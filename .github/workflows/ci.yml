@@ -71,6 +71,31 @@ jobs:
           key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
       - run: pnpm exec playwright install --only-shell chromium
       - run: pnpm test:web
+  # The TSX format in Rust (engine/format): the crate's fmt, clippy and tests, and its Wasm built again to the bytes
+  # committed in engine/format/dist (what ops/tsx-parse.ts runs). Rust comes from engine/format/rust-toolchain.toml
+  # (rustup is on the runner); wasm-bindgen-cli is a prebuilt binary at the crate's wasm-bindgen version.
+  format:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.ci != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with: { node-version: 26, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: rustup show active-toolchain || rustup toolchain install
+        working-directory: engine/format
+      - uses: taiki-e/install-action@v2
+        with: { tool: wasm-bindgen@0.2.130 }
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            engine/format/target
+          key: format-${{ runner.os }}-${{ hashFiles('engine/format/Cargo.lock', 'engine/format/rust-toolchain.toml') }}
+      - run: pnpm test:format
   # The formal models a change reaches (scripts/changes.ts formalModels: its folder, the code it names or that names it),
   # each in every order: every config gives the result its formal/<name>/check.mjs expects. The runner image has java;
   # TLC's jar is cached by formal/tlc.mjs's hash. Two checks import the code they stand for, so the project is installed.

@@ -6,6 +6,7 @@
 // (node scripts/studio-seed.ts).
 import { expect, open, test } from 'nsh/test';
 
+import { openWords } from './words';
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 /** A point on the toolbar's own padding: the surface, no control. */
 const EDGE = { x: 6, y: 6 };
@@ -42,6 +43,7 @@ for (const colorScheme of ['light', 'dark'] as const)
       await app.wait(300);
       expect(bar()).toEqual(start);
       expect(app.shows('id:toolbar-ground-raised')).toBe(false);
+      await openWords(app);
       expect(app.shows('id:selection-toolbar')).toBe(true);
 
       // held: raised; dragged: it follows; lifted: it settles where it was let go

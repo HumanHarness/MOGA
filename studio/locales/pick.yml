@@ -11,6 +11,16 @@ pick.circle:
   de: 'Eingekreist'
   fr: 'Zone entourée'
   pt: 'Área marcada'
+pick.comment:
+  en: 'Comment'
+  zh: '批注'
+  zh-Hant: '批註'
+  ja: 'コメント'
+  ko: '코멘트'
+  es: 'Comentar'
+  de: 'Kommentieren'
+  fr: 'Commenter'
+  pt: 'Comentar'
 pick.component:
   en: 'Component'
   zh: '组件'
@@ -61,6 +71,16 @@ pick.n_components:
   de: 'Elemente: %{n}'
   fr: 'Éléments : %{n}'
   pt: 'Elementos: %{n}'
+pick.quote:
+  en: 'Quote in the chat'
+  zh: '引用到对话'
+  zh-Hant: '引用到對話'
+  ja: 'チャットに引用'
+  ko: '대화에 인용'
+  es: 'Citar en el chat'
+  de: 'Im Chat zitieren'
+  fr: 'Citer dans le chat'
+  pt: 'Citar no chat'
 pick.range:
   en: 'A stretch'
   zh: '一段'

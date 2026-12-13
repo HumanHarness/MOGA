@@ -4,6 +4,7 @@
 import { expect, open, test } from 'nsh/test';
 import { quiet } from './place';
 
+import { openWords } from './words';
 // the Studio in Chinese: on the web target the browser's language would win
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 
@@ -35,6 +36,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.type('id:clock', '6.2');
     await app.submit('id:clock');
     await app.keyboard.press('c');
+    await openWords(app, 5000);
     await app.waitFor('id:toolbar-draft', { timeout: 5000 });
     await app.type('id:toolbar-draft', `按钮太挤 ${colorScheme}`);
     // the send key keeps the note; handed to the chat, it waits in the composer as a quote

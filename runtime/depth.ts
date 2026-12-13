@@ -12,15 +12,20 @@ import { cssBlur, drawn } from './transitions.ts';
  */
 /** The stacking order of an element in front (props.front): over every depth, under the frame's fixed ones. */
 const FRONT = 10_000_000;
+/** Each element placed in a depth space: the camera, its depth and the frame it was last projected with, so the
+ * transform box can tell where its x and y land on the frame (box-frame.ts). */
+export const depthOf = new WeakMap<HTMLElement, { cam: Cam; z: number; W: number; H: number }>();
 export function placeInDepth(e: HTMLElement, l: CompiledLayer, p: Record<string, any>, cam: Cam, W: number, H: number): number {
   // an element on the frame (fixed) is drawn over the whole space, ordered among the others on the frame by its z
   if (l.fixed) {
+    depthOf.delete(e);
     e.style.zIndex = String(10_000_001 + Math.max(0, Math.round((Number(p.z) || 0) * 100)));
     return 1;
   }
   const line = l.type === 'shape' ? linePoints(p.points) : null;
   if (line) return paintLine(e, p, line, cam, W, H);
   const q = project(Number(p.x) || 0, Number(p.y) || 0, Number(p.z) || 0, cam, W, H);
+  depthOf.set(e, { cam, z: Number(p.z) || 0, W, H });
   const seen = nearFade(q.d, cam.lens);
   e.dataset.depth = q.d.toFixed(1);
   if (seen <= 0) {

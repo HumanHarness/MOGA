@@ -23,6 +23,7 @@ pub mod media;
 pub mod morph;
 pub mod outside;
 pub mod paint;
+pub mod protocol;
 pub mod scene;
 pub mod shader;
 pub mod shapes;

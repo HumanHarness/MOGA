@@ -7,11 +7,39 @@ import { testFiles } from './tests.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
 
+const git = (...args: string[]) => execFileSync('git', args, { cwd: REPO, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+
+/** The branch a local change grew from: of main and the long-lived branches beside it (origin/feature/*, origin/feat/*),
+ * the one whose merge base leaves the fewest commits of this branch's own. A branch off feature/wgpu is compared with
+ * feature/wgpu, not with main, which that branch has run hundreds of files ahead of (feature/wgpu's own pushes and
+ * CI checked those). `MOGA_CHECK_BASE=<ref>` names it by hand. */
+export function localBase(): string {
+  const named = process.env.MOGA_CHECK_BASE;
+  if (named) return git('merge-base', 'HEAD', named).trim();
+  const refs = git('for-each-ref', '--format=%(refname:short)', 'refs/remotes/origin/main', 'refs/remotes/origin/feature/', 'refs/remotes/origin/feat/')
+    .split('\n')
+    .filter(Boolean)
+    .sort((a, b) => Number(b === 'origin/main') - Number(a === 'origin/main'));
+  let best: { base: string; ahead: number } | undefined;
+  for (const ref of refs.length ? refs : ['origin/main']) {
+    let base: string;
+    try {
+      base = git('merge-base', 'HEAD', ref).trim();
+    } catch {
+      continue;
+    }
+    const ahead = Number(git('rev-list', '--count', `${base}..HEAD`));
+    // a tie keeps main, sorted first
+    if (!best || ahead < best.ahead) best = { base, ahead };
+  }
+  if (!best) throw new Error('no base to compare with');
+  return best.base;
+}
+
 /** Local checks include the working tree. CI passes the base of the tested merge or push and compares commits. */
 export function changedFiles(ciBase?: string): string[] | null {
-  const git = (...args: string[]) => execFileSync('git', args, { cwd: REPO, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
   try {
-    const base = ciBase ?? git('merge-base', 'HEAD', 'origin/main').trim();
+    const base = ciBase ?? localBase();
     // Keep both sides of renames and preserve filenames containing whitespace.
     const tracked = git('diff', '--no-renames', '--name-only', '-z', base, ...(ciBase === undefined ? [] : ['HEAD']), '--');
     const untracked = ciBase === undefined ? git('ls-files', '--others', '--exclude-standard', '-z') : '';
@@ -49,8 +77,17 @@ export const SKIP = {
   render: [...PROSE, /^studio\//, /^hub\//, /^bench\//, fastTest, otherExample],
 };
 
+// The example projects the UI checks reach: the ones the web version builds in (web/vite.config.ts prebuiltComponents)
+// and opens in its measured Studio (scripts/ui-perf/studio.ts, ui-heavy's copy of the sample)
+const UI_EXAMPLES = new Set(['sample', 'sample-en', 'tobs']);
+const otherUiExample = {
+  test: (f: string) => {
+    const m = /^examples\/([^/]+)\//.exec(f);
+    return m !== null && !UI_EXAMPLES.has(m[1]);
+  },
+};
 // Unknown paths may feed the web build, the fixtures or the check itself. Skip only known unrelated files.
-const NO_UI = [/^docs\//, /^[^/]+\.md$/, /^test\//, /^formal\//, /^bench\/native-render\//];
+const NO_UI = [/^docs\//, /^[^/]+\.md$/, /^test\//, /^formal\//, /^bench\/native-render\//, otherUiExample];
 export const reachesUi = (files: string[] | null) => reaches(files, NO_UI);
 export const reachesCi = (files: string[] | null) => reaches(files, [/^docs\/(?!design\.md$)/, /^[^/]+\.md$/]);
 // The formal models (formal/<name>, `pnpm verify:<name>`) a change reaches: its own folder, TLC's runner, a file of the

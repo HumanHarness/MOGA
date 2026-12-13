@@ -1,12 +1,16 @@
 // Feedback on what a person points at: a component picked on the preview, a block or lane on the timeline, a circled
 // region. One selection, the stretch of time it is about (set by dragging the range on the ruler while the preview
 // follows), and what the person says about it: a comment, or good or bad.
+import { keyOf, keysInput } from './key-pick';
+import { keyPicked } from './key-picked';
+import { keyParams, rows } from './timeline-rows';
 import { track } from './consent';
 import { askShare } from './feedback-share';
 import { batch, effect, untracked } from 'nsh';
 import { togglesOne, type Held } from '../ui/held';
 import type { RpcInput } from '../../core/operation-rpc.ts';
 import { rpc, type Ref, type Region, type Timeline } from '../api';
+import type { Keys } from '../../core/feedback-targets.ts';
 import {
   active,
   asset,
@@ -580,12 +584,16 @@ export async function submit(mode: SayMode | boolean = 'quote', mentions: string
   const at = here();
   // every element picked, or the track, goes with the note: the agent gets each of them as it is now
   const layers = about ? [] : [...new Set([...picksOf(s).map((k) => k.layer), ...(s.scope === 'frame' && !s.region ? (s.layers ?? []) : [])])];
+  // keyframes picked on the timeline: the note points at them and its time follows them (feedback.md §3)
+  const keys = about ? [] : wordKeys();
+  const keyed = keys.length && !selection() ? wordKeyStretch() : null;
   const given =
     w === 'note'
       ? await addNote(
           {
-            t: span().from,
-            ...(span().to > span().from ? { to: span().to } : {}),
+            t: keyed ? keyed.from : span().from,
+            ...(keyed ? (keyed.to > keyed.from ? { to: keyed.to } : {}) : span().to > span().from ? { to: span().to } : {}),
+            ...(keys.length ? { keys } : {}),
             ...(about?.untimed || (item && timeless()) ? { untimed: true } : {}),
             scene: about ? about.scene : s.scene,
             // a nested composition picked whole: the note is on it, not on the film
@@ -609,17 +617,29 @@ export async function submit(mode: SayMode | boolean = 'quote', mentions: string
   // the first feedback asks once whether to share it with the MOGA team
   askShare(given?.id);
 }
-// something picked is something to say about: the card opens ready to write
+// a pick no longer opens the words (docs/decisions/feedback.md#pick-toolbar): 批注 in the pick toolbar does. Nothing
+// picked any more, the words opened on it close (what was written stays in the draft)
+let pickedBefore = false;
 scopeEffect(() => {
-  if (selection() && !untracked(writing)) writing.set('note');
+  const now = !!selection() || keyPicked().size > 0;
+  if (pickedBefore && !now && !untracked(subject)) writing.set(null);
+  pickedBefore = now;
 });
 
-/** Puts what is selected into the composer, as a moment of the video with the component and the stretch named. */
+/** Puts what is selected into the composer, as a moment of the video with the component and the stretch named, and
+ * the keyframes picked by element path and value (as feedback targets name them, docs/decisions/feedback.md §11). */
 export function quoteSelection(s: Selection | null) {
-  const t = s?.t ?? s?.from ?? playhead();
-  const to = s?.to !== undefined && s.to > t ? s.to : undefined;
+  const ks = keyStretch();
+  const t = s?.t ?? s?.from ?? ks?.from ?? playhead();
+  const to = s?.to !== undefined && s.to > t ? s.to : ks && !s && ks.to > t ? ks.to : undefined;
+  const keys = new Map<string, Keys>();
+  for (const k of pickedKeyInput()) {
+    const g = keys.get(`${k.element}\u0000${k.value}`) ?? { keys: `${composition()}/${k.element}`, value: k.value, at: [] };
+    g.at = [...new Set([...g.at!, +k.t.toFixed(3)])].sort((a, b) => a - b);
+    keys.set(`${k.element}\u0000${k.value}`, g);
+  }
   // a nested composition picked whole is the element it is about, as a note on it records
-  const layers = s?.layer ? [s.layer] : s?.scope === 'scene' && s.scene ? [s.scene] : (s?.layers ?? []);
+  const layers = s?.layer ? [s.layer] : s?.scope === 'scene' && s.scene ? [s.scene] : (s?.layers ?? [...new Set(pickedKeyInput().map((k) => k.element))]);
   quote({
     kind: 'moment',
     composition: composition(),
@@ -628,6 +648,7 @@ export function quoteSelection(s: Selection | null) {
     ...(s?.region ? { region: s.region } : {}),
     ...(layers.length ? { layers } : {}),
     ...(s?.scope === 'track' && s.track ? { track: s.track } : {}),
+    ...(keys.size ? { keys: [...keys.values()] } : {}),
   });
 }
 
@@ -656,6 +677,9 @@ export function focusSay() {
 }
 /** Comment on what was just picked: the toolbar shows for the pick a turn later, then its words take the focus. */
 export function sayAboutIt() {
+  // the keyframes picked when the words open are what they are about, even once another press lets them go
+  wordKeys.set(untracked(pickedKeyInput));
+  wordKeyStretch.set(untracked(keyStretch));
   writing.set('note');
   setTimeout(() => void focusSay(), 0);
 }
@@ -704,3 +728,18 @@ scopeEffect(() => {
     if (t < s.from - 1e-6 || t >= s.to) playhead.set(s.from);
   });
 });
+
+/** The keyframes the words were opened on (sayAboutIt), and where they are on the composition's clock. */
+const wordKeys = scoped<ReturnType<typeof pickedKeyInput>>([]);
+const wordKeyStretch = scoped<{ from: number; to: number } | null>(null);
+/** The keyframes picked on the timeline, as add_note and move_keyframes name them. */
+export const pickedKeyInput = () => keysInput(keyPicked(), rows()?.fps ?? 30);
+/** Where the picked keyframes are on the composition's clock: the first and the last. */
+function keyStretch(): { from: number; to: number } | null {
+  const fps = rows()?.fps ?? 30;
+  const ts = [...keyPicked()].map(keyOf).flatMap((k) => {
+    const p = keyParams()[k.element];
+    return p ? [p.start + k.frame / fps] : [];
+  });
+  return ts.length ? { from: +Math.min(...ts).toFixed(3), to: +Math.max(...ts).toFixed(3) } : null;
+}

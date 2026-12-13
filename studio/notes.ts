@@ -6,7 +6,18 @@ import { here } from './scope';
 
 /** A comment on a moment, or on a stretch from t to `to`, optionally about one layer. */
 export async function addNote(
-  at: { t: number; to?: number; scene?: string; layer?: string; layers?: string[]; track?: string; region?: Region; untimed?: boolean },
+  at: {
+    t: number;
+    to?: number;
+    scene?: string;
+    layer?: string;
+    layers?: string[];
+    track?: string;
+    region?: Region;
+    untimed?: boolean;
+    /** Keyframes it is about (their element, value and time from the element's start). */
+    keys?: { element: string; value: string; t: number }[];
+  },
   text: string,
   rating: Rating = {},
 ) {
@@ -23,6 +34,7 @@ export async function addNote(
           ...(at.layers?.length ? { elements: at.layers } : {}),
           ...(at.track ? { track: at.track } : {}),
           ...(at.region ? { region: at.region } : {}),
+          ...(at.keys?.length ? { keys: at.keys } : {}),
           text,
           ...extras(rating),
         }
@@ -52,6 +64,12 @@ export async function resolveNote(id: string) {
 export async function settleNote(id: string, status: 'open' | 'resolved') {
   const w = here();
   await rpc('set_note_status', { ...threadTarget(), id, status }, w);
+  await w.run(refresh);
+}
+/** The person opened feedback about an element made again (docs/decisions/feedback.md §6): its rebuilt mark goes. */
+export async function seenRebuilt(id: string) {
+  const w = here();
+  await rpc('seen_rebuilt', { ...threadTarget(), id }, w);
   await w.run(refresh);
 }
 /** The person's verdict on a fix: accepted keeps what it changed; not_fixed opens the note again with what is still wrong. */

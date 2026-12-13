@@ -11,6 +11,7 @@ import { beforeProject } from '../before-project';
 import { t as tr } from 'nsh/i18n';
 import { here, perScope, scoped, scopeEffect } from '../scope';
 import { browse, folder, items, keyOf, listing, newName, picked, renaming, scope, type Row } from './assets-library';
+import { dropOnTimeline } from './timeline-drop';
 
 export const enter = (f: string) => {
   folder.set(f);
@@ -199,7 +200,8 @@ export async function dropAt(p: { x: number; y: number }) {
   return null;
 }
 /** Dragging a row files it: let go over a folder, the row to go up, or a crumb of the path, and it moves there (the
- * picked rows with it). Rows of another project stay where they are; let go anywhere else, nothing moves. */
+ * picked rows with it). Let go over the timeline's lanes, it goes into the composition there (timeline-drop.ts). Rows
+ * of another project stay where they are; let go anywhere else, nothing moves. */
 export const dragProps = (r: Row) => ({
   panActivation: DRAG_SIDEWAYS,
   onPanStart: () => {
@@ -214,7 +216,11 @@ export const dragProps = (r: Row) => ({
     dropOn.set(null);
     if (!rows || e.cancelled) return;
     const w = here();
-    void dropAt(unzoom({ x: e.origin.x + e.translation.x, y: e.origin.y + e.translation.y })).then((to) => {
+    const p = unzoom({ x: e.origin.x + e.translation.x, y: e.origin.y + e.translation.y });
+    // let go over the timeline's lanes, they go into the composition there; else over a folder, they are filed
+    void dropOnTimeline(rows, p, w).then(async (done) => {
+      if (done) return;
+      const to = await dropAt(p);
       const moving = to === null ? [] : rows.filter((x) => x.folder !== to);
       if (to !== null && moving.length) w.run(() => void moveRows(moving, to));
     });

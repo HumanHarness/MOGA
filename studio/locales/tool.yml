@@ -452,6 +452,16 @@ tool.read_tsx:
   de: 'TSX-Komposition lesen'
   fr: 'Lire la composition TSX'
   pt: 'Ler composição TSX'
+tool.set_tsx_attr:
+  en: 'Set element attribute'
+  zh: '设置元素属性'
+  zh-Hant: '設定元素屬性'
+  ja: '要素の属性を設定'
+  ko: '요소 속성 설정'
+  es: 'Definir atributo del elemento'
+  de: 'Elementattribut festlegen'
+  fr: "Définir l'attribut de l'élément"
+  pt: 'Definir atributo do elemento'
 tool.write_tsx_nodes:
   en: 'Edit layer nodes'
   zh: '修改图层节点'

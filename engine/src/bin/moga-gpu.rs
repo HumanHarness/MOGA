@@ -31,6 +31,13 @@
 //! run. Without it such pages draw nothing. `--unexact` then draws every frame again in reverse order and fails on any
 //! that differs (html/unexact, docs/decisions/html-pages.md), naming its pages.
 //!
+//!   moga-gpu --serve [--no-device-fonts]
+//!
+//! `--serve` keeps the engine running and answers the engine protocol (engine/src/protocol.rs) on its standard input
+//! and output, as the engine worker answers it in the browser: each message is a 4-byte little-endian length and that
+//! many bytes of JSON, then a 4-byte length and that many bytes beside it (0 for none: a face's file in, a frame's
+//! pixels out). It draws headless; `draw` draws into a texture of its own. It ends when its input does.
+//!
 //! Pictures and video frames are read from `--media <dir>` (the project's folder; default the working folder), decoded by
 //! this platform's own decoders (engine/src/media: AVFoundation on macOS, ffmpeg elsewhere) or by
 //! `--media-backend ffmpeg|avfoundation`.
@@ -72,6 +79,9 @@ fn main() {
 }
 
 fn run() -> Result<(), String> {
+    if std::env::args().nth(1).as_deref() == Some("--serve") {
+        return serve(!std::env::args().any(|a| a == "--no-device-fonts"));
+    }
     let mut args = std::env::args().skip(1);
     let mut no_device_fonts = false;
     let mut colour = moga_gpu::colour::Output::Srgb;
@@ -649,6 +659,12 @@ fn unexact_check(
         }
     }
     outside_done(gpu)?;
+    if let Some(o) = &gpu.outside {
+        eprintln!(
+            "moga-gpu: html: pages loaded again to go back in time: {}",
+            o.reloads()
+        );
+    }
     if differ.is_empty() {
         eprintln!(
             "moga-gpu: html/unexact: {} frames the same in either order",
@@ -690,4 +706,78 @@ fn outside_done(gpu: &mut Renderer) -> Result<(), String> {
         return Ok(());
     }
     Err(gpu.outside_errors.join("\n"))
+}
+
+/// One message of `--serve`: its JSON and the bytes beside it; None at the end of the input.
+fn take(input: &mut impl std::io::Read) -> Result<Option<(Vec<u8>, Vec<u8>)>, String> {
+    let mut part = |first: bool| -> Result<Option<Vec<u8>>, String> {
+        let mut len = [0u8; 4];
+        match input.read_exact(&mut len) {
+            Ok(()) => {}
+            Err(e) if first && e.kind() == std::io::ErrorKind::UnexpectedEof => return Ok(None),
+            Err(e) => return Err(format!("serve: {e}")),
+        }
+        let mut buf = vec![0u8; u32::from_le_bytes(len) as usize];
+        input
+            .read_exact(&mut buf)
+            .map_err(|e| format!("serve: {e}"))?;
+        Ok(Some(buf))
+    };
+    let Some(json) = part(true)? else {
+        return Ok(None);
+    };
+    let bytes = part(false)?.unwrap_or_default();
+    Ok(Some((json, bytes)))
+}
+
+fn put(
+    out: &mut impl std::io::Write,
+    json: &serde_json::Value,
+    bytes: &[u8],
+) -> Result<(), String> {
+    let json = json.to_string();
+    for part in [json.as_bytes(), bytes] {
+        out.write_all(&(part.len() as u32).to_le_bytes())
+            .and_then(|_| out.write_all(part))
+            .map_err(|e| format!("serve: {e}"))?;
+    }
+    out.flush().map_err(|e| format!("serve: {e}"))
+}
+
+/// The engine protocol on standard input and output (`--serve`), headless.
+fn serve(device_fonts: bool) -> Result<(), String> {
+    use moga_gpu::protocol::{self, Request, Session, Step};
+    let instance =
+        wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
+    let (_, device, queue) = pollster::block_on(gpu::device(&instance, None))?;
+    let mut gpu = Renderer::new(device, queue);
+    let mut session = Session::new(device_fonts);
+    let (mut input, mut out) = (std::io::stdin().lock(), std::io::stdout().lock());
+    while let Some((json, bytes)) = take(&mut input)? {
+        let answered = serde_json::from_slice::<Request>(&json)
+            .map_err(|e| format!("request: {e}"))
+            .and_then(|req| session.answer(req, (!bytes.is_empty()).then_some(&bytes[..])))
+            .and_then(|step| match step {
+                Step::Done(v) => Ok((v, vec![])),
+                Step::Show(frame) => {
+                    let (prims, tally) = session.painter.paint(&frame);
+                    let target = gpu.target(prims.width.max(1), prims.height.max(1));
+                    gpu.draw_target(
+                        &prims,
+                        &target.create_view(&wgpu::TextureViewDescriptor::default()),
+                    );
+                    Ok((protocol::tally(tally), vec![]))
+                }
+                Step::Read(frame) => {
+                    let (w, h, px) =
+                        pollster::block_on(protocol::read(&mut session.painter, &mut gpu, &frame))?;
+                    Ok((serde_json::json!({ "width": w, "height": h }), px))
+                }
+            });
+        match answered {
+            Ok((v, px)) => put(&mut out, &v, &px)?,
+            Err(e) => put(&mut out, &serde_json::json!({ "error": e }), &[])?,
+        }
+    }
+    Ok(())
 }
