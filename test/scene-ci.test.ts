@@ -51,7 +51,14 @@ test('CI and the local UI check skip only known unrelated paths', () => {
 });
 
 test('the engine job runs for the crate, its browser build and the toolchain, and nothing else', () => {
-  for (const f of ['engine/src/web.rs', 'engine/web/check.ts', 'runtime/engine-worker.ts', 'rust-toolchain.toml', '.github/workflows/ci.yml'])
+  for (const f of [
+    'engine/src/web.rs',
+    'engine/web/check.ts',
+    'runtime/engine-worker.ts',
+    'runtime/engine-media.ts',
+    'rust-toolchain.toml',
+    '.github/workflows/ci.yml',
+  ])
     assert.equal(reachesEngine([f]), true, f);
   for (const f of ['runtime/engine-stage.ts', 'studio/app.tsx', 'docs/decisions/web.md']) assert.equal(reachesEngine([f]), false, f);
   assert.equal(reachesEngine(null), true, 'when git cannot say, it runs');
