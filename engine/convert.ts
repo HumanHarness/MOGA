@@ -281,9 +281,18 @@ function group(w: Writer, g: CompiledGroup, depth: number) {
     const keyed: CompiledLayer = focusRefs(cam).length
       ? {
           ...cam,
-          props: { ...cam.props, focus: zOf(cam.props.focus, g.start) as CompiledLayer['props'][string] },
+          props: {
+            ...cam.props,
+            focus: zOf(cam.props.focus, g.start) as CompiledLayer['props'][string],
+          },
           anim: cam.anim.map((s) =>
-            s.prop === 'focus' ? { ...s, from: zOf(s.from, g.start + s.at) as typeof s.from, to: zOf(s.to, g.start + s.at + (s.dur ?? 0)) as typeof s.to } : s,
+            s.prop === 'focus'
+              ? {
+                  ...s,
+                  from: zOf(s.from, g.start + s.at) as typeof s.from,
+                  to: zOf(s.to, g.start + s.at + (s.dur ?? 0)) as typeof s.to,
+                }
+              : s,
           ),
         }
       : cam;
@@ -295,7 +304,13 @@ function group(w: Writer, g: CompiledGroup, depth: number) {
     let held: number | null = lens(n0);
     for (let n = n0; n <= n1 && held !== null; n++) if (lens(n) !== held) held = null;
     const eye = (n: number) => (Number(p(n).z) || 0) + lens(n);
-    const zKeys = held === null ? null : (authoredKeys(keyed, 'z', c, theme, g.start)?.map((k) => ({ ...k, value: k.value + held! })) ?? null);
+    const zKeys =
+      held === null
+        ? null
+        : (authoredKeys(keyed, 'z', c, theme, g.start)?.map((k) => ({
+            ...k,
+            value: k.value + held!,
+          })) ?? null);
     const a = [
       C('x', 0, (n) => Number(p(n).x) || 0),
       C('y', 0, (n) => Number(p(n).y) || 0),
@@ -345,7 +360,13 @@ function liveFocus(c: Compiled, cam: CompiledLayer, g: CompiledGroup, n0: number
     ...cam,
     props: { ...cam.props, focus: as(cam.props.focus) },
     anim: cam.anim.map((s) =>
-      s.prop === 'focus' ? { ...s, from: s.from === undefined ? undefined : (as(s.from) as typeof s.from), to: as(s.to) as typeof s.to } : s,
+      s.prop === 'focus'
+        ? {
+            ...s,
+            from: s.from === undefined ? undefined : (as(s.from) as typeof s.from),
+            to: as(s.to) as typeof s.to,
+          }
+        : s,
     ),
   };
   const keys = authoredKeys(keyed, 'focus', c, theme, g.start);
@@ -926,6 +947,8 @@ const renamed: Record<string, Record<string, string>> = {
   'url-reveal': { start: 'delay' },
   'kinetic-line': { start: 'delay' },
   'stagger-list': { start: 'delay' },
+  'nav-pill': { start: 'delay' },
+  'keyword-captions': { position: 'place' },
   // industrial-ui's own size (a group's `scale` would scale it about its centre, not its corner)
   'section-head': { scale: 'zoom' },
   'spec-table': { scale: 'zoom', step: 'pace' },
@@ -938,7 +961,9 @@ const renamed: Record<string, Record<string, string>> = {
 /** A prop the component's TSX takes as another value (given or not: the prop, else undefined): an accent named by its
  * role, as the colour token it is; null leaves the TSX's default (an empty logo-draw mark is its built-in one). */
 const valued: Record<string, Record<string, (v: unknown, own: (k: string) => unknown) => string | null>> = {
-  'lower-third': { accent: (v) => (v == null ? null : `{md.sys.color.${String(v)}}`) },
+  'lower-third': {
+    accent: (v) => (v == null ? null : `{md.sys.color.${String(v)}}`),
+  },
   // a picture the project names, from where the converted file is
   'screen-card': { src: (v) => (v == null ? null : v ? media(String(v)) : '') },
   'logo-draw': { d: (v) => String(v ?? '').trim() || null },
@@ -963,7 +988,9 @@ const valued: Record<string, Record<string, (v: unknown, own: (k: string) => unk
     c3: (_, own) => meshPool(own, 3),
     theme: () => (theme === 'dark' ? 'dark' : null),
   },
-  'halftone-dots': { ink: (v) => (v == null || v === '' ? null : roleToken(String(v))) },
+  'halftone-dots': {
+    ink: (v) => (v == null || v === '' ? null : roleToken(String(v))),
+  },
   'type-writer': {
     theme: () => (theme === 'dark' ? 'dark' : null),
   },
@@ -976,9 +1003,87 @@ const valued: Record<string, Record<string, (v: unknown, own: (k: string) => unk
 /** Components whose lists are beats in seconds: sorted, as the stage sorts them. */
 const beatLists = new Set(['dot-field', 'light-sweep']);
 /** A list the component's TSX takes that the stage worked out from other props: a type-writer's keystrokes. */
-const listed: Record<string, Record<string, (own: (k: string) => unknown) => string[]>> = {
-  'type-writer': { keys: (own) => keystrokes(String(own('text') ?? 'trymoga.app'), Number(own('cps')) || 14).map((s) => String(Number(s.toFixed(4)))) },
+const listed: Record<string, Record<string, (own: (k: string) => unknown, duration: number) => string[]>> = {
+  'type-writer': {
+    keys: (own) => keystrokes(String(own('text') ?? 'trymoga.app'), Number(own('cps')) || 14).map((s) => String(Number(s.toFixed(4)))),
+  },
+  // the stage's { at, to } steps as "at,to", in time order
+  'nav-pill': {
+    steps: (own) =>
+      (
+        (own('steps') as { at: number; to: number }[] | undefined) ?? [
+          { at: 1.2, to: 2 },
+          { at: 2.2, to: 1 },
+          { at: 3, to: 3 },
+        ]
+      )
+        .map((s) => ({ at: Number(s.at) || 0, to: Number(s.to) || 0 }))
+        .sort((a, b) => a.at - b.at)
+        .map((s) => `${s.at},${s.to}`),
+  },
+  'keyword-captions': {
+    units: (own, d) => captionUnits(own, d).map((u) => u.text),
+    info: (own, d) => captionUnits(own, d).map((u) => `${u.page},${Number(u.at.toFixed(4))},${u.key ? 1 : 0},${u.space ? 1 : 0}`),
+    spans: (own, d) => captionTiming(own, d).spans.map((s) => `${Number(s.at.toFixed(4))},${Number(s.to.toFixed(4))}`),
+  },
 };
+/** keyword-captions' captions as the stage parses and times them (its component.ts): the spoken units of every caption
+ * in order, each with its caption, when it is said, whether it is a [keyword] and whether a space comes before it. */
+const CAPTION_CJK = '\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af\uff00-\uffef';
+const captionCjk = (s: string) => new RegExp(`[${CAPTION_CJK}]`).test(s);
+type CaptionUnit = { text: string; key: boolean; space: boolean };
+function parseCaption(line: string): CaptionUnit[] {
+  const out: CaptionUnit[] = [];
+  for (const part of line.split(/(\[[^\]]+\])/)) {
+    if (!part) continue;
+    if (/^\[[^\]]+\]$/.test(part)) out.push({ text: part.slice(1, -1), key: true, space: false });
+    else
+      for (const u of part.match(new RegExp(`[${CAPTION_CJK}]|[^\\s${CAPTION_CJK}]+|\\s+`, 'g')) ?? [])
+        out.push({ text: u, key: false, space: /^\s+$/.test(u) });
+  }
+  return out;
+}
+const sayOf = (u: CaptionUnit, pace: number) => (u.space ? 0 : (captionCjk(u.text) ? [...u.text].length * 0.5 : 1) / pace);
+function captionTiming(own: (k: string) => unknown, end: number) {
+  const lines = ((own('lines') as string[] | undefined) ?? ['One element per [caption]', 'Words land as they are [said]', 'Keywords [pop]']).map(String);
+  const cues = ((own('cues') as number[] | undefined) ?? []).map(Number);
+  const pace = Math.min(6, Math.max(1, Number(own('pace')) || 2.6));
+  const spans: { at: number; to: number }[] = [];
+  let t = 0;
+  let last = 0;
+  lines.forEach((line, i) => {
+    const cue = Number(cues[i]);
+    const at = Math.max(Number.isFinite(cue) ? cue : t, last);
+    last = at;
+    const say = parseCaption(line).reduce((s, u) => s + sayOf(u, pace), 0);
+    spans.push({ at, to: at + say + 0.6 });
+    t = at + say + 0.6;
+  });
+  spans.forEach((s, i) => {
+    const next = spans[i + 1];
+    if (next) s.to = Math.min(s.to, next.at);
+    else if (Number.isFinite(end) && end > s.at) s.to = Math.max(s.to, end);
+  });
+  return { lines, pace, spans };
+}
+function captionUnits(own: (k: string) => unknown, end: number) {
+  const { lines, pace, spans } = captionTiming(own, end);
+  return lines.flatMap((line, page) => {
+    let said = spans[page]!.at;
+    let space = false;
+    const out: (CaptionUnit & { page: number; at: number })[] = [];
+    for (const u of parseCaption(line)) {
+      const at = said;
+      said += sayOf(u, pace);
+      if (u.space) space = true;
+      else {
+        out.push({ ...u, space, page, at });
+        space = false;
+      }
+    }
+    return out;
+  });
+}
 /** type-writer's keystrokes (its component.ts): seconds from the start of typing to each character's, 0.7–1.3 of a
  * beat at random (the stage's hash), a beat longer after a space or a stop. */
 function keystrokes(text: string, cps: number): number[] {
@@ -1043,7 +1148,7 @@ const GLYPH_SETS: Record<string, string> = {
   cjk: '永字八法山水日月风云光影声色天地人和动静开合',
 };
 /** A component sized by its own box rather than scaled from 1080p: its TSX takes the box as `boxW` × `boxH`. */
-const boxed = new Set(['stat-tile', 'stagger-list']);
+const boxed = new Set(['stat-tile', 'stagger-list', 'nav-pill']);
 
 /** @moga/industrial-ui's components (examples/industrial-ui): their colours are the pack's palette for the
  * instance's `theme` (auto follows the film: light-dark), `accent` and `paper`, worked out here and passed as colour
@@ -1103,14 +1208,23 @@ function industrialLists(tag: string, a: (k: string) => unknown): Record<string,
   // chip-grid: its tiles, `no|label` a row
   if (tag === 'chip-grid') {
     const r = rows(String(a('tiles') ?? schemaDefault(tag, 'tiles') ?? ''));
-    return { numbers: r.map((x) => x[0] ?? ''), labels: r.map((x) => x[1] ?? '') };
+    return {
+      numbers: r.map((x) => x[0] ?? ''),
+      labels: r.map((x) => x[1] ?? ''),
+    };
   }
   // spec-table: its header row (a first row starting with #), and its cells a row at a time, each in the one list
   // its kind draws (a short Chinese name, a wide English label, or a value), the others holding "" there
   if (tag === 'spec-table') {
     const t = specTable(a);
     const pick = (kind: string) => t.body.flatMap((r) => t.cols.map((_, j) => (t.kind(r[j] ?? '') === kind ? (r[j] ?? '') : '')));
-    return { head: t.head, cn: pick('cn'), en: pick('en'), v: pick('v'), tags: t.body.map((_, i) => String(i + 1).padStart(2, '0')) };
+    return {
+      head: t.head,
+      cn: pick('cn'),
+      en: pick('en'),
+      v: pick('v'),
+      tags: t.body.map((_, i) => String(i + 1).padStart(2, '0')),
+    };
   }
   // boot-readout: its rows, `LABEL|中文|value`, the value in `vals` or, when Chinese, in `cjkVals`
   if (tag === 'boot-readout') {
@@ -1152,7 +1266,15 @@ function industrialLists(tag: string, a: (k: string) => unknown): Record<string,
     const r = rows(String(a('rows') ?? schemaDefault(tag, 'rows') ?? ''));
     const ts = rows(String(a('totals') ?? schemaDefault(tag, 'totals') ?? ''));
     const col = (x: string[][], j: number) => x.map((c) => c[j] ?? '');
-    return { tags: col(r, 0), dates: col(r, 1), names: col(r, 2), counts: col(r, 3), tfinal: col(ts, 0), tunits: col(ts, 1), tlabels: col(ts, 2) };
+    return {
+      tags: col(r, 0),
+      dates: col(r, 1),
+      names: col(r, 2),
+      counts: col(r, 3),
+      tfinal: col(ts, 0),
+      tunits: col(ts, 1),
+      tlabels: col(ts, 2),
+    };
   }
   return {};
 }
@@ -1178,7 +1300,10 @@ function specTable(a: (k: string) => unknown, w = 0) {
   const widths = all2.map((x) => (x.endsWith('fr') ? (frs ? (free * (parseFloat(x) || 1)) / frs : 0) : parseFloat(x) || 0));
   const lefts = widths.map((_, i) => widths.slice(0, i).reduce((s, x) => s + x + gap, 0));
   const off = numbered ? 1 : 0;
-  const cols = Array.from({ length: nc }, (_, j) => ({ x: lefts[j + off] ?? w, w: widths[j + off] ?? 0 }));
+  const cols = Array.from({ length: nc }, (_, j) => ({
+    x: lefts[j + off] ?? w,
+    w: widths[j + off] ?? 0,
+  }));
   const kind = (v: string) => (/[\u4e00-\u9fff]/.test(v) && v.length <= 8 ? 'cn' : /^[A-Z][A-Z0-9 /&.+-]*$/.test(v) ? 'en' : 'v');
   return { head, body, cols, kind };
 }
@@ -1188,12 +1313,18 @@ function curvePlot(a: (k: string) => unknown, n: number) {
   const W = Number(a('@w')) || 800,
     H = Number(a('@h')) || 460;
   const gap = 40 * (W / 640);
-  return { sz: Math.min((W - gap * (Math.max(1, n) - 1)) / Math.max(1, n), H * 0.5) };
+  return {
+    sz: Math.min((W - gap * (Math.max(1, n) - 1)) / Math.max(1, n), H * 0.5),
+  };
 }
 /** A cubic-bezier easing (snap, mech, ease, or x1,y1,x2,y2) plotted in a square `sz` wide, its start at the bottom left,
  * at 48 steps across as the stage samples it. */
 function curvePath(curve: string, sz: number): string {
-  const named: Record<string, number[]> = { snap: [0.16, 1, 0.3, 1], mech: [0.7, 0, 0.2, 1], ease: [0.2, 0.7, 0.1, 1] };
+  const named: Record<string, number[]> = {
+    snap: [0.16, 1, 0.3, 1],
+    mech: [0.7, 0, 0.2, 1],
+    ease: [0.2, 0.7, 0.1, 1],
+  };
   const nums = curve.split(',').map(Number);
   const [x1, y1, x2, y2] = nums.length === 4 && nums.every(Number.isFinite) ? nums : (named[curve] ?? named.snap!);
   const fn = iuBezier(x1!, y1!, x2!, y2!);
@@ -1289,7 +1420,10 @@ function industrialColours(tag: string, a: (k: string) => unknown): Record<strin
     words.markOn = mark && String(a('cn') ?? '').includes(mark) ? 'cn' : 'body';
     own.bodyColor = (p) => (a('bodyStyle') === 'bold' ? p.ink : p.ink2);
   }
-  return { ...Object.fromEntries(Object.entries(own).map(([k, f]) => [k, pick(f)])), ...words };
+  return {
+    ...Object.fromEntries(Object.entries(own).map(([k, f]) => [k, pick(f)])),
+    ...words,
+  };
 }
 
 /** A project component the engine has in TSX: an instance of it, its props as its parameters (a boolean as 1 or 0, a
@@ -1318,7 +1452,7 @@ function libraryComponent(
     if (d.type === 'list') {
       const derive = listed[tag]?.[d.name];
       const raw = derive
-        ? derive((o) => a(n0, names[o] ?? o))
+        ? derive((o) => a(n0, names[o] ?? o), Number(l.end) - Number(l.start))
         : (a(n0, k) ?? (industrialUi.has(tag) ? industrialLists(tag, (k) => (k === '@w' ? P(n0).w : k === '@h' ? P(n0).h : a(n0, k)))[d.name] : undefined));
       // a list the stage wrote as one comma string ("1.6, 3.2"): its items, numbers in order
       const items =
@@ -2974,7 +3108,11 @@ const transitionKit = await (async () => {
     const defaults: Record<string, unknown> = {};
     for (const [k, v] of Object.entries((schema.properties ?? {}) as Record<string, { default?: unknown }>))
       if (v.default !== undefined) defaults[k] = v.default;
-    kits.set(tag, { mod: await import(path.join(at, 'component.ts')), cover: await import(path.join(at, 'cover.ts')), defaults });
+    kits.set(tag, {
+      mod: await import(path.join(at, 'component.ts')),
+      cover: await import(path.join(at, 'cover.ts')),
+      defaults,
+    });
   }
   return kits;
 })();
@@ -2984,7 +3122,11 @@ function transition(w: Writer, l: CompiledLayer, depth: number, place: string[],
     fps = c.meta.fps,
     tag = String(P(n0).tag);
   const kit = transitionKit.get(tag);
-  if (!kit) return w.missing.push({ id: l.id, why: `component <${tag}> (its files are not in the project)` });
+  if (!kit)
+    return w.missing.push({
+      id: l.id,
+      why: `component <${tag}> (its files are not in the project)`,
+    });
   const { mod, cover } = kit;
   const W = Number(P(n0).w) || c.meta.width,
     H = Number(P(n0).h) || c.meta.height;
@@ -3002,7 +3144,10 @@ function transition(w: Writer, l: CompiledLayer, depth: number, place: string[],
   // its props as the component reads them: the schema's defaults under its attributes, numbers as numbers
   const props = (n: number) => {
     const q = P(n);
-    const out: Record<string, any> = { ...kit.defaults, ...(q.attrs as object) };
+    const out: Record<string, any> = {
+      ...kit.defaults,
+      ...(q.attrs as object),
+    };
     for (const k in q) if (k.startsWith('attr:')) out[k.slice(5)] = q[k];
     for (const k in out) if (typeof kit.defaults[k] === 'number' && typeof out[k] === 'string') out[k] = Number(out[k]);
     return out;
