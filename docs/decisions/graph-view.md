@@ -127,6 +127,11 @@ group in a layer groups that layer's elements; one at the composition's top grou
 in step. A new group is written just above the first element it groups. Where it sits and how big it is stay in
 `<name>.graph.json`, keyed by the section's id (the file's key is still `frames`).
 
+Built (issue 1252): the composition's graph draws what is written straight in the composition. A note sits under
+the first layer it is about, a section is drawn round the layers it holds; neither has a place of its own there, since
+the composition's layers are laid out each time. A note's dot binds layers as in a layer's graph; a section's dot takes
+a layer in or out of `of`; its chip renames and deletes it.
+
 ## Presets: a layer's graph to reuse and share
 
 A preset is one `Layer` saved as its own file, `presets/<name>.layer.tsx`, so it can be imported into another

@@ -307,9 +307,61 @@ export function compGraph(tree: TsxTree): CompGraph {
     return v;
   };
   const top = [...layers].reverse();
-  const boxes = top.map((l, i) => ({ id: l.id, tag: l.tag, nodes: l.children.length, x: 40 + i * COMP_COL, y: 24 + d(l.id) * COMP_ROW }));
+  // room above for a section's title, when the composition has a section
+  const y0 = (tree.root[0]?.children ?? []).some((c) => c.tag === 'Section') ? 64 : 24;
+  const boxes = top.map((l, i) => ({ id: l.id, tag: l.tag, nodes: l.children.length, x: 40 + i * COMP_COL, y: y0 + d(l.id) * COMP_ROW }));
   return { boxes, wires };
 }
 
 /** The places of a file for one layer, or none. */
 export const placesFor = (f: GraphFile | null | undefined, layer: string): LayerPlaces | null => f?.layers[layer] ?? null;
+
+/** A composition graph's layer box, as compGraph draws it. */
+export const COMP_W = 200;
+export const COMP_H = 56;
+/** What is written straight in the composition for people and agents, drawn in its graph (issue 1252): each `<Note>`
+ * under the first layer it is about (or in a row under the layers), each `<Section>` round the layers it holds (`of`),
+ * or, holding none yet, in a row of its own under the notes. Neither has a place of its own: the composition graph's
+ * boxes are laid out each time, and what is drawn round them follows. */
+export function compExtras(tree: TsxTree, boxes: CompBox[]): { notes: NoteBox[]; frames: GraphFrame[] } {
+  const top = (tree.root[0]?.children ?? []).filter(isNote);
+  const under = Math.max(24, ...boxes.map((b) => b.y + COMP_H)) + 48;
+  const taken = new Map<number, number>();
+  const notes = top
+    .filter((c) => c.tag === 'Note')
+    .map((c, i) => {
+      const about = aboutOf(c);
+      const first = boxes.find((b) => about.includes(b.id));
+      const x = first ? first.x : 40 + i * (NOTE_W + 24);
+      const n = taken.get(x) ?? 0;
+      taken.set(x, n + 1);
+      return { id: c.id, text: unquote(c.attrs.text) ?? '', about, x, y: under + n * (NOTE_H + 16), placed: false };
+    });
+  const below = Math.max(under, ...notes.map((n) => n.y + NOTE_H + 16)) + FRAME_PAD + 32;
+  let free = 40;
+  const frames = top
+    .filter((c) => c.tag === 'Section')
+    .map((c) => {
+      const of = aboutOf(c);
+      const title = unquote(c.attrs.title) ?? c.id;
+      const held = boxes.filter((b) => of.includes(b.id));
+      if (!held.length) {
+        const x = free;
+        free += COMP_W + FRAME_PAD * 2 + 24;
+        return { id: c.id, title, of, x, y: below, w: COMP_W + FRAME_PAD * 2, h: COMP_H + FRAME_PAD * 2, placed: false };
+      }
+      const x = Math.min(...held.map((b) => b.x)) - FRAME_PAD;
+      const y = Math.min(...held.map((b) => b.y)) - FRAME_PAD;
+      return {
+        id: c.id,
+        title,
+        of,
+        x,
+        y,
+        w: Math.max(...held.map((b) => b.x + COMP_W)) + FRAME_PAD - x,
+        h: Math.max(...held.map((b) => b.y + COMP_H)) + FRAME_PAD - y,
+        placed: false,
+      };
+    });
+  return { notes, frames };
+}

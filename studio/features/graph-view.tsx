@@ -20,7 +20,7 @@ import type { Frame } from '../../core/node-places.ts';
 import type { TsxEl } from '../../core/tsx-tree.ts';
 import { scoped } from '../scope';
 import { COMP, controls, cutLine, drag, gestureNow, graphSaid, Surface, viewCtl, ZOOM_MAX, ZOOM_MIN, type ViewCtl, type XY } from './graph-surface';
-import { addNote, aboutLines, noteLink, NoteView, notePicked } from './graph-note';
+import { addNote, aboutLines, boxAt, noteLink, NoteView, notePicked } from './graph-note';
 import { crossed, cutWires, fitView, graphHere, graphTool, relayout, toggleCut, type GraphHere } from './graph-tools';
 import { FRAME_HEAD, FrameView, frameDrafts, framePicked } from './graph-frame';
 import { Button, IconButton } from '../ui/button';
@@ -48,6 +48,7 @@ import {
 } from './graph-model';
 import { cancelPlace, commitPlace, graphHeld, graphHeldMany, holdPlace, placeDraft, unplaced } from './held-graph';
 import { CompView, compWire, cutCompWire } from './graph-comp';
+import { CompTools } from './graph-comp-extras';
 import { reveal } from './tsx-nodes';
 import { editTsx, placeTsx, tsxOpen, tsxState } from './tsx-open';
 import { findLayer, pickedNode, type TsxPick } from './tsx-pick';
@@ -184,6 +185,9 @@ function Crumbs(props: { layer: TsxEl | null; ctl: ViewCtl }) {
         </If>
         <If when={!props.layer && compWire()}>
           <IconButton size="sm" icon="unlink" label={tr('graph.unlink')} onPress={() => void cutCompWire()} testID="graph-comp-unlink" />
+        </If>
+        <If when={!props.layer}>
+          <CompTools />
         </If>
         <If when={props.layer}>
           <IconButton size="sm" icon="maximize" label={tr('graph.fit')} onPress={() => toolsFor(props.layer!, props.ctl).fit()} testID="graph-fit" />
@@ -460,7 +464,7 @@ function LayerView(props: { layer: TsxEl; ctl: ViewCtl }) {
                 shown={() => placed().notes.find((x) => x.id === n().id) ?? n()}
                 layer={props.layer}
                 ctl={props.ctl}
-                boxes={() => graph().boxes}
+                over={(at) => boxAt(graph().boxes, at)}
               />
             )}
           </Each>

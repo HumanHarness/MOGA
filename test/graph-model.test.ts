@@ -11,7 +11,7 @@ import path from 'node:path';
 import { parseTsx } from '../ops/tsx-parse.ts';
 import { refsOf } from '../core/node-edits.ts';
 import type { TsxEl } from '../core/tsx-tree.ts';
-import { boxHeight, BOX_W, compGraph, compLayers, layerGraph, outType, portAt, ROW_H } from '../studio/features/graph-model.ts';
+import { boxHeight, BOX_W, COMP_H, COMP_W, compExtras, compGraph, compLayers, layerGraph, outType, portAt, ROW_H } from '../studio/features/graph-model.ts';
 import { shownPick } from '../studio/features/tsx-pick.ts';
 
 const DIR = path.join(import.meta.dirname, '../engine/fixture/source');
@@ -123,4 +123,30 @@ test('a pick of what was deleted reads as what held it', () => {
   assert.deepEqual(shownPick(wire, tree), wire);
   assert.deepEqual(shownPick({ ...wire, from: 'bar' }, tree), { kind: 'layer', layer: 'badge' });
   assert.deepEqual(shownPick({ kind: 'node', layer: 'badge', node: 'bar' }, null), { kind: 'none' });
+});
+
+test("the composition's notes sit under the layer they are about, its sections round the layers they hold", () => {
+  const src = fs
+    .readFileSync(path.join(import.meta.dirname, '../engine/fixture/source/layers.tsx'), 'utf8')
+    .replace(
+      /(<Composition[^>]*>)/,
+      '$1\n    <Note id="n1" about={[ref("title")]} text="a" />\n    <Section id="s1" of={[ref("title"), ref("badge")]} title="g" />\n    <Section id="s2" of={[]} title="empty" />',
+    );
+  const tree = parseTsx(src);
+  const g = compGraph(tree);
+  const { notes, frames } = compExtras(tree, g.boxes);
+  const at = (id: string) => g.boxes.find((b) => b.id === id)!;
+  // room above the layers for a section's title
+  assert.ok(Math.min(...g.boxes.map((b) => b.y)) >= 64);
+  const n1 = notes.find((n) => n.id === 'n1')!;
+  assert.equal(n1.x, at('title').x);
+  assert.ok(n1.y >= Math.max(...g.boxes.map((b) => b.y + COMP_H)));
+  const s1 = frames.find((f) => f.id === 's1')!;
+  for (const id of ['title', 'badge']) {
+    const b = at(id);
+    assert.ok(b.x > s1.x && b.x + COMP_W < s1.x + s1.w && b.y > s1.y && b.y + COMP_H < s1.y + s1.h, id);
+  }
+  assert.ok(!(at('dots').x > s1.x && at('dots').x + COMP_W < s1.x + s1.w), 'dots is not in it');
+  const s2 = frames.find((f) => f.id === 's2')!;
+  assert.ok(s2.y > n1.y, 'a section holding nothing sits under the notes');
 });

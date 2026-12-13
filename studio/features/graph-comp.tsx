@@ -9,7 +9,9 @@ import { Button as Press } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
 import { scoped } from '../scope';
 import { COMP_ATTRS, compLinkAsk, compUnlinkAsk, type CompAttr } from './graph-gesture';
-import { COMP_ROW, compGraph, compLayers, extent, type CompGraph, type CompWire } from './graph-model';
+import { COMP_H, COMP_ROW, COMP_W, compExtras, compGraph, compLayers, extent, NOTE_H, NOTE_W, type CompGraph, type CompWire } from './graph-model';
+import { compAboutLines, compBoxAt, CompSection, compSectionPicked } from './graph-comp-extras';
+import { noteLink, NoteView, notePicked } from './graph-note';
 import { controls, drag, graphSaid, Surface, type ViewCtl, type XY } from './graph-surface';
 import { reveal } from './tsx-nodes';
 import { editTsx, tsxOpen } from './tsx-open';
@@ -17,8 +19,6 @@ import { pickTsx } from './tsx-picked';
 
 const LABEL = 'text-(length:--type-label-medium) leading-(--type-label-medium-line)';
 const SMALL = 'text-(length:--type-body-small) leading-(--type-body-small-line)';
-const COMP_W = 200;
-const COMP_H = 56;
 const DOT = 12;
 const DOT_HIT = 22;
 const WIRE_HIT = 7;
@@ -48,7 +48,13 @@ const asksFor = (from: string, to: string) => {
 export function CompView(props: { ctl: ViewCtl }) {
   const graph = (): CompGraph => compGraph(tsxOpen()!.tree);
   const at = () => new Map(graph().boxes.map((b) => [b.id, b]));
-  const size = () => extent(graph().boxes.map((b) => ({ x: b.x, y: b.y, h: COMP_ROW })));
+  const extras = () => compExtras(tsxOpen()!.tree, graph().boxes);
+  const size = () =>
+    extent(
+      graph().boxes.map((b) => ({ x: b.x, y: b.y, h: COMP_ROW })),
+      [...extras().frames, ...extras().notes.map((n) => ({ x: n.x, y: n.y, w: NOTE_W, h: NOTE_H }))],
+    );
+  const over = (p: XY) => compBoxAt(graph().boxes, p);
   const curves = () =>
     graph().wires.flatMap((w) => {
       const a = at().get(w.from);
@@ -94,6 +100,8 @@ export function CompView(props: { ctl: ViewCtl }) {
       onPress={(p) => {
         choosing.set(null);
         graphSaid.set(null);
+        notePicked.set(null);
+        compSectionPicked.set(null);
         compWire.set(near(p));
       }}
     >
@@ -101,6 +109,17 @@ export function CompView(props: { ctl: ViewCtl }) {
         class="absolute inset-0"
         style={{ pointerEvents: 'none' }}
         draw={(cx) => {
+          // each note's dashed line to the layers it is about, and the line held from a note's or a section's dot
+          const l = noteLink();
+          cx.strokeStyle = token('label-amber') as string;
+          cx.lineWidth = 1.5;
+          cx.setLineDash([4, 4]);
+          for (const [p0, p1, p2, p3] of [...compAboutLines(extras().notes, graph().boxes), ...(l?.layer === '' ? [[l.a, l.a, l.at, l.at] as XY[]] : [])]) {
+            cx.beginPath();
+            cx.moveTo(p0!.x, p0!.y);
+            cx.bezierCurveTo(p1!.x, p1!.y, p2!.x, p2!.y, p3!.x, p3!.y);
+            cx.stroke();
+          }
           for (const c of curves()) {
             const [p0, p1, p2, p3] = controls(c);
             const on = isPicked(c.w);
@@ -137,6 +156,9 @@ export function CompView(props: { ctl: ViewCtl }) {
             testID={`graph-ref-${c().w.from}-${c().w.to}-${c().w.attr}${isPicked(c().w) ? '-picked' : ''}`}
           />
         )}
+      </Each>
+      <Each of={extras().frames} key={(f) => f.id}>
+        {(f) => <CompSection frame={f()} part="under" ctl={props.ctl} over={over} />}
       </Each>
       <Each of={graph().boxes} key={(b) => b.id}>
         {(b) => {
@@ -193,6 +215,12 @@ export function CompView(props: { ctl: ViewCtl }) {
             </View>
           );
         }}
+      </Each>
+      <Each of={extras().frames} key={(f) => f.id}>
+        {(f) => <CompSection frame={f()} part="over" ctl={props.ctl} over={over} />}
+      </Each>
+      <Each of={extras().notes} key={(n) => n.id}>
+        {(n) => <NoteView note={n()} shown={() => n()} layer={null} ctl={props.ctl} over={over} />}
       </Each>
       <If when={choosing()}>
         <Choice from={choosing()!.from} to={choosing()!.to} at={choosing()!.at} />

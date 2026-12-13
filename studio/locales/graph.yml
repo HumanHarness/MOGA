@@ -501,3 +501,13 @@ graph.wire_none:
   de: 'Kein Knoten hier nimmt diese Ausgabe'
   fr: 'Aucun nœud ici ne prend cette sortie'
   pt: 'Nenhum nó aqui aceita esta saída'
+graph.section_bind:
+  en: 'Drag to a layer to put it in this section, or take it out'
+  zh: '拖到图层上，把它放进或移出这个分组'
+  zh-Hant: '拖到圖層上，把它放進或移出這個分組'
+  ja: 'レイヤーへドラッグしてこのセクションに入れる・外す'
+  ko: '레이어로 끌어 이 섹션에 넣거나 뺍니다'
+  es: 'Arrastra a una capa para meterla en esta sección o sacarla'
+  de: 'Auf eine Ebene ziehen, um sie in diesen Abschnitt aufzunehmen oder herauszunehmen'
+  fr: 'Faire glisser sur un calque pour l’ajouter à cette section ou l’en retirer'
+  pt: 'Arraste para uma camada para colocá-la nesta seção ou tirá-la'

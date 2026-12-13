@@ -9,8 +9,9 @@ import type { NodeEdit } from '../../core/node-edits.ts';
 import type { GraphFile } from '../../core/node-places.ts';
 import type { TsxTree } from '../../core/tsx-tree.ts';
 
-/** One edit of one layer's nodes, as write_tsx_nodes takes it. */
-export type LayerEdit = { layer: string; edit: NodeEdit };
+/** One edit of one layer's nodes, or (layer null) of the notes and sections written straight in the composition, as
+ * write_tsx_nodes takes it. */
+export type LayerEdit = { layer: string | null; edit: NodeEdit };
 /** One attribute of any element (a `<Layer>`'s parent or matte), as set_tsx_attr takes it: its source, or null to take
  * it away. */
 export type AttrEdit = { set: { element: string; attr: string; value: string | null } };

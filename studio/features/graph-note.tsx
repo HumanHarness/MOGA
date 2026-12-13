@@ -18,25 +18,33 @@ import { editTsx, placeTsx } from './tsx-open';
 
 /** The note picked (layer/id): only it shows its text to edit, the boxes it is about, and its ×. */
 export const notePicked = scoped<string | null>(null);
+/** The composition's section picked, by id (graph-comp-extras.tsx): one thing is picked at a time, so a note picked
+ * lets go of it. */
+export const compSectionPicked = scoped<string | null>(null);
 /** A line held from a note's dot: let go on a box, the note is about it too, or no longer is when it was. */
 export const noteLink = scoped<{ layer: string; note: string; a: XY; at: XY; over: string | null } | null>(null);
+/** The view a note lives in: a layer's graph by its id, or the composition's ('' here, null to write_tsx_nodes). */
+const viewOf = (layer: TsxEl | null) => layer?.id ?? '';
 
-/** The note's `about` written: these boxes, or none. */
-function writeAbout(layer: string, note: string, about: string[]) {
+/** A note's `about` (or a section's `of`) written: these boxes, or none. `layer` null: straight in the composition. */
+export function writeAbout(layer: string | null, note: string, about: string[], attr = 'about') {
   const value = about.length ? `{[${about.map((id) => `ref(${JSON.stringify(id)})`).join(', ')}]}` : null;
-  return editTsx({ layer, edit: { edit: 'value', node: note, attr: 'about', value } });
+  return editTsx({ layer, edit: { edit: 'value', node: note, attr, value } });
 }
 /** The box under a point, if any. */
-const boxAt = (boxes: Box[], at: XY) => boxes.find((b) => at.x >= b.x && at.x <= b.x + BOX_W && at.y >= b.y && at.y <= b.y + boxHeight(b))?.id ?? null;
+export const boxAt = (boxes: Box[], at: XY) => boxes.find((b) => at.x >= b.x && at.x <= b.x + BOX_W && at.y >= b.y && at.y <= b.y + boxHeight(b))?.id ?? null;
 
 const SMALL = 'text-(length:--type-body-small) leading-(--type-body-small-line)';
 
-export function NoteView(props: { note: NoteBox; shown: () => XY; layer: TsxEl; ctl: ViewCtl; boxes: () => Box[] }) {
+/** A note in a layer's graph (`layer`), held to move it; or in the composition's (`layer` null), where nothing has a
+ * place of its own, so it stays where it is drawn. `over` names the box under a point, for the bind dot. */
+export function NoteView(props: { note: NoteBox; shown: () => XY; layer: TsxEl | null; ctl: ViewCtl; over: (at: XY) => string | null }) {
   const n = () => props.note;
-  const key = () => `${props.layer.id}/${n().id}`;
+  const lid = () => props.layer?.id ?? null;
+  const key = () => `${viewOf(props.layer)}/${n().id}`;
   const picked = () => notePicked() === key();
   const text = signal(n().text);
-  const adapter = () => graphHeld(props.layer.id, n().id, props.shown, () => unplaced(props.layer));
+  const adapter = () => graphHeld(viewOf(props.layer), n().id, props.shown, () => (props.layer ? unplaced(props.layer) : {}));
   let a = adapter();
   let at0: XY = { x: 0, y: 0 };
   const move = drag(props.ctl, 'moving', {
@@ -56,12 +64,12 @@ export function NoteView(props: { note: NoteBox; shown: () => XY; layer: TsxEl; 
   const bind = drag(props.ctl, 'linking', {
     start: () => {
       a0 = { x: n().x + NOTE_W, y: n().y + NOTE_H / 2 };
-      noteLink.set({ layer: props.layer.id, note: n().id, a: a0, at: a0, over: null });
+      noteLink.set({ layer: viewOf(props.layer), note: n().id, a: a0, at: a0, over: null });
     },
     near: () => a0,
     move: (d) => {
       const at = { x: a0.x + d.x, y: a0.y + d.y };
-      noteLink.set({ layer: props.layer.id, note: n().id, a: a0, at, over: boxAt(props.boxes(), at) });
+      noteLink.set({ layer: viewOf(props.layer), note: n().id, a: a0, at, over: props.over(at) });
     },
     end: () => {
       const l = noteLink();
@@ -70,23 +78,25 @@ export function NoteView(props: { note: NoteBox; shown: () => XY; layer: TsxEl; 
       notePicked.set(key()); // picked, so its chips show what it is about now
       const about = n().about.includes(l.over) ? n().about.filter((x) => x !== l.over) : [...n().about, l.over];
       // what is shown where it is not yet placed is pinned first, so the note stays put rather than moving to its new boxes
-      const pin = n().placed ? Promise.resolve() : placeTsx(props.layer.id, { at: unplaced(props.layer) });
-      void pin.then(() => writeAbout(props.layer.id, n().id, about));
+      const pin = n().placed || !props.layer ? Promise.resolve() : placeTsx(props.layer.id, { at: unplaced(props.layer) });
+      void pin.then(() => writeAbout(lid(), n().id, about));
     },
     cancel: () => noteLink.set(null),
   });
   const save = () => {
     const t = text().trim();
-    if (t !== n().text) void editTsx({ layer: props.layer.id, edit: { edit: 'value', node: n().id, attr: 'text', value: JSON.stringify(t) } });
+    if (t !== n().text) void editTsx({ layer: lid(), edit: { edit: 'value', node: n().id, attr: 'text', value: JSON.stringify(t) } });
   };
   return (
     <View
-      {...move.props}
+      {...(props.layer ? move.props : {})}
       onPress={() => {
-        if (!move.moved()) notePicked.set(key());
+        if (move.moved()) return;
+        compSectionPicked.set(null);
+        notePicked.set(key());
       }}
       class={`absolute gap-(--space-1) rounded-(--radius-lg) bg-label-amber/25 p-(--space-2) ${picked() ? 'shadow-lg' : 'shadow-sm'}`}
-      style={{ left: n().x, top: n().y, width: NOTE_W, minHeight: NOTE_H, cursor: dragCursor(gestureNow() === 'moving') }}
+      style={{ left: n().x, top: n().y, width: NOTE_W, minHeight: NOTE_H, cursor: props.layer ? dragCursor(gestureNow() === 'moving') : 'default' }}
       accessibilityLabel={tr('graph.note', { text: n().text })}
       testID={`graph-note-${n().id}${picked() ? '-picked' : ''}`}
     >
@@ -116,7 +126,7 @@ export function NoteView(props: { note: NoteBox; shown: () => XY; layer: TsxEl; 
             label={tr('graph.note_remove')}
             onPress={() => {
               notePicked.set(null);
-              void editTsx({ layer: props.layer.id, edit: { edit: 'delete', nodes: [n().id] } });
+              void editTsx({ layer: lid(), edit: { edit: 'delete', nodes: [n().id] } });
             }}
             testID={`graph-note-remove-${n().id}`}
           />
@@ -136,7 +146,7 @@ export function NoteView(props: { note: NoteBox; shown: () => XY; layer: TsxEl; 
                   label={tr('graph.note_unbind', { node: id() })}
                   onPress={() =>
                     void writeAbout(
-                      props.layer.id,
+                      lid(),
                       n().id,
                       n().about.filter((x) => x !== id()),
                     )
@@ -164,15 +174,13 @@ export function NoteView(props: { note: NoteBox; shown: () => XY; layer: TsxEl; 
   );
 }
 
-/** A note added: about the box picked (written just above it in the TSX), or about nothing (after the nodes). */
-export async function addNote(layer: TsxEl, about: string | null) {
-  const id = newId(
-    'note',
-    layer.children.map((c) => c.id),
-  );
+/** A note added: about the box picked (written just above it in the TSX), or about nothing (after the nodes). `layer`
+ * null: straight in the composition, `comp` its element. */
+export async function addNote(layer: TsxEl | null, about: string | null, comp?: TsxEl) {
+  const id = newId('note', (layer ?? comp)?.children.map((c) => c.id) ?? []);
   const attrs: Record<string, string> = { text: JSON.stringify(tr('graph.note_new')) };
   if (about) attrs.about = `{[ref(${JSON.stringify(about)})]}`;
-  if (await editTsx({ layer: layer.id, edit: { edit: 'add', node: { id, tag: 'Note', attrs } } })) notePicked.set(`${layer.id}/${id}`);
+  if (await editTsx({ layer: layer?.id ?? null, edit: { edit: 'add', node: { id, tag: 'Note', attrs } } })) notePicked.set(`${viewOf(layer)}/${id}`);
 }
 
 /** Where a note's dashed line to each box it is about runs: between the sides that face each other, curved like a wire. */
