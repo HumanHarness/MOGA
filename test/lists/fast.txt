@@ -72,6 +72,7 @@ test/engine-render.test.ts
 test/engines.test.ts
 test/events.test.ts
 test/exchange.test.ts
+test/explicit-layers.test.ts
 test/export-rpc.test.ts
 test/feedback-events.test.ts
 test/feedback-export.test.ts

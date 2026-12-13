@@ -311,9 +311,14 @@ edits ship as functions over the TSX tree with their monkey, and the panels foll
   Nested inputs (today's `<Union><Rect /><Ellipse /></Union>`) still compile. Checks: a test per lint code, its
   message and its fix; a Union by reference draws as the Union that nests the same shapes. `Trim` and the table test
   of [§9](#checks) come with the node table (TB6).
-- **Then (TB2b).** `engine/convert.ts` writes the new form: nested inputs as `in`, and every `Group` that holds shapes
-  as a `<Layer>` with its `Draw` and `Output`, with the same frames; a `Group` that times, masks or nests layers stays
-  until `Group` becomes a folder only. Checks: every fixture and example converted draws the same frames.
+- **Then (TB2b).** `engine/convert.ts` writes the new form (`engine/explicit.ts`): every `Group` that only holds
+  shapes becomes a `<Layer>` with its `Draw` (what the group drew, in its order) and `Output`, and each path
+  operation's nested inputs are written above it and named in `in`. A `Group` that times, masks, clips, turns in depth
+  or holds anything that is not a node stays until `Group` becomes a folder only. Checks:
+  `test/explicit-layers.test.ts` (every layer made breaks no rule, on every engine TSX file) and
+  `test/explicit-frames.test.ts` (every fixture, and every example converted, draws the same display list on every
+  tenth frame with no new lint; run by hand with the engine built). A file the tree cannot read, such as one where
+  the converter gives two siblings one id, is still written as before.
 - **Then (TB3).** An error stops only its layer: the engine reads a layer with an error of [§5](#lint) (so what
   follows it still resolves), leaves it out of the picture and draws the rest; only an error outside every layer
   stops the file. Checks: the oracle that an error in one layer leaves every other layer's frames as they were

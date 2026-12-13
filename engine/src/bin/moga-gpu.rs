@@ -5,7 +5,8 @@
 //!   moga-gpu --source film.tsx [--from 0 --to 119] [--step 2] [--check] …
 //!
 //! `--source` compiles MOGA's source format (engine/src/format.rs) and samples its frames in process, with no display
-//! list in between; `--check` only prints its diagnostics, as JSON, and exits 2 when there are errors.
+//! list in between; `--check` only prints its diagnostics, as JSON, and exits 2 when there are errors; `--items` prints
+//! each frame's display list, one line a frame, and draws nothing (to compare two sources that should draw the same).
 //!
 //! The faces listed are drawn first; a family they do not have is looked up among the device's own fonts unless
 //! `--no-device-fonts`.
@@ -69,6 +70,8 @@ fn run() -> Result<(), String> {
     let (mut source, mut from, mut to, mut check) = (None::<String>, 0u64, None::<u64>, false);
     // every step-th frame only (a quicker look at a long film)
     let mut step = 1usize;
+    // print each frame's display list (its items, as Debug) instead of drawing it
+    let mut items = false;
     let mut export = Export::default();
     let (mut media_root, mut media_backend) = (None::<String>, None::<String>);
     while let Some(a) = args.next() {
@@ -79,6 +82,7 @@ fn run() -> Result<(), String> {
             "--to" => to = args.next().and_then(|v| v.parse().ok()),
             "--step" => step = args.next().and_then(|v| v.parse().ok()).unwrap_or(1).max(1),
             "--check" => check = true,
+            "--items" => items = true,
             // a turned camera sees elements facing it, not as planes at an angle (camera.md A/B row 1)
             "--facing" => moga_gpu::format::FACING.with(|f| f.set(true)),
             "--faces" => faces = args.next(),
@@ -118,6 +122,13 @@ fn run() -> Result<(), String> {
             }
         }
         let comp = compiled.comp.ok_or("nothing compiled")?;
+        if items {
+            let last = to.unwrap_or((comp.frames().max(1) - 1) as u64);
+            for n in (from..=last).step_by(step) {
+                println!("{n} {:?}", comp.frame(n as f64 / comp.fps).items);
+            }
+            return Ok(());
+        }
         export.fps.get_or_insert(comp.fps);
         chars = Some(comp.chars());
         let last = to.unwrap_or((comp.frames().max(1) - 1) as u64);

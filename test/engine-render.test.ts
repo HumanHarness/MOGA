@@ -76,5 +76,7 @@ test("a scene's own background is drawn, and a transition between scenes is draw
   assert.match(plain.tsx, /<Rect id="a-ground" x=\{50\} y=\{50\} w=\{100\} h=\{100\} fill="#123456" \/>/);
   const faded = run(film({ transition: { type: 'fade', dur: 0.5 } }));
   assert.deepEqual(faded.missing, []);
-  assert.match(faded.tsx, /<Group id="b-look"[^>]* opacity=\{\[/);
+  // printed as live sync prints it (attributes by name, a long tag over lines), its shapes a layer (engine/explicit.ts)
+  assert.match(faded.tsx, /<Group\s+id="b-look"[^>]*\sopacity=\{\[/);
+  assert.match(faded.tsx, /<Layer id="b-world">/);
 });
