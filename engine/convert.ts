@@ -910,6 +910,7 @@ const renamed: Record<string, Record<string, string>> = {
   'ledger-table': { scale: 'zoom' },
   'curve-plot': { step: 'pace' },
   'terminal-card': { scale: 'zoom' },
+  'wide-title': { scale: 'zoom' },
   'swatch-row': { names: 'showNames' },
   'ticker-band': { speed: 'pace' },
 };
@@ -1028,6 +1029,11 @@ function industrialLists(tag: string, a: (k: string) => unknown): Record<string,
   if (tag === 'swatch-row') {
     const names = swatchNames(a);
     return { labels: names, colours: names.map((n) => iuAccents[n] ?? n) };
+  }
+  // wide-title: its meta lines, `label|value` a row
+  if (tag === 'wide-title') {
+    const r = rows(String(a('meta') ?? schemaDefault(tag, 'meta') ?? ''));
+    return { metaLabels: r.map((c) => c[0] ?? ''), metaValues: r.map((c) => c[1] ?? '') };
   }
   // record-list: its records, `tag|date|name|count` a row, and its totals, `value|unit|LABEL` a row
   if (tag === 'record-list') {
@@ -1169,6 +1175,14 @@ function industrialColours(tag: string, a: (k: string) => unknown): Record<strin
       words[`tv${j}`] = String(Number(raw) || 0);
       words[`td${j}`] = String(raw.includes('.') ? Math.min(2, raw.split('.')[1]!.length) : 0);
     }
+  }
+  if (tag === 'wide-title') {
+    // the Chinese title split round the words on the accent (all of it when no mark is given)
+    const sub = String(a('sub') ?? schemaDefault(tag, 'sub') ?? '');
+    const mark = String(a('mark') ?? '') || sub;
+    const at = mark ? sub.indexOf(mark) : -1;
+    [words.subA, words.subM, words.subB] = at < 0 ? [sub, '', ''] : [sub.slice(0, at), mark, sub.slice(at + mark.length)];
+    own.hatchLine = (p) => iuAlpha(p.ink, 0.22);
   }
   if (tag === 'terminal-card') {
     // the prompt and the command as one line, typed after the prompt
