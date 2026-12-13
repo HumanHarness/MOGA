@@ -72,6 +72,8 @@
         "ops/feedback.ts",
         "core/feedback-targets.ts",
         "core/feedback-place.ts",
+        "core/feedback-carry.ts",
+        "ops/feedback-carry.ts",
         "ops/composition-note-addresses.ts",
         "ops/note-on.ts",
         "ops/references.ts",
