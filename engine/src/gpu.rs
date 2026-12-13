@@ -789,8 +789,9 @@ impl Renderer {
                         }
                     }
                     if let Some([dx, dy]) = streak {
-                        // a copy every pixel or two along the move, up to 64
-                        let taps = (dx.hypot(*dy) / 1.5).ceil().clamp(2.0, 64.0);
+                        // a copy at least every pixel along the move (up to 400), so a short streak is a smear and
+                        // not a few ghosts: copies 1.5 px apart or more show as doubled edges on thin text
+                        let taps = (dx.hypot(*dy).ceil() + 1.0).clamp(2.0, 400.0);
                         l.streak = [*dx, *dy, taps, 0.0];
                         // it reaches half the move either way
                         let (hx, hy) = (dx.abs() / 2.0 + 1.0, dy.abs() / 2.0 + 1.0);
