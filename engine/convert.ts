@@ -908,6 +908,7 @@ const renamed: Record<string, Record<string, string>> = {
   'countdown-flip': { start: 'delay' },
   'decode-text': { start: 'delay' },
   'name-reveal': { start: 'delay' },
+  'word-swap': { start: 'delay' },
   'mesh-gradient': { speed: 'flow' },
   'film-grain': { speed: 'flow' },
   'dot-field': { speed: 'flow', x: 'originX', y: 'originY' },
@@ -953,6 +954,24 @@ const valued: Record<string, Record<string, (v: unknown, own: (k: string) => unk
 };
 /** Components whose lists are beats in seconds: sorted, as the stage sorts them. */
 const beatLists = new Set(['dot-field', 'light-sweep']);
+/** A number prop the component's TSX takes as another value, from the instance's other props: a kinetic line's size
+ * when it gave none (the stage's autoSize, for the longest the line gets). */
+const numbered: Record<string, Record<string, (v: number, own: (k: string) => unknown) => number>> = {
+  'word-swap': {
+    size: (v, own) => {
+      if (v > 0) return v;
+      const words = (own('words') as unknown[] | undefined) ?? ['faster', 'clearer', 'yours'];
+      const longest = words.map(String).reduce((a, w) => (w.length > a.length ? w : a), '');
+      return autoSize(`${String(own('lead') ?? 'Make it')}${longest}${String(own('trail') ?? '')}`);
+    },
+  },
+};
+/** The kinetic-type stage's type size at 1080p for a line no size was given for (kinetic.ts autoSize). */
+function autoSize(text: string): number {
+  const cjk = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af\uff00-\uffef]/.test(text);
+  const n = [...text].length * (cjk ? 1.8 : 1);
+  return n <= 10 ? 200 : n <= 18 ? 160 : n <= 30 ? 112 : n <= 48 ? 80 : 60;
+}
 /** A scheme role ("primary") as its colour token; a colour written out stays as it is. */
 const roleToken = (r: string) => (/^(#|rgb)/i.test(r.trim()) ? r.trim() : `{md.sys.color.${r.trim()}}`);
 /** mesh-gradient's pool i, as the stage picks it (component.ts): the named colours in turn, else the tone's in this theme. */
@@ -1025,9 +1044,11 @@ function libraryComponent(
       if (v != null && v !== d.default) attrs.push(`${d.name}=${str(v)}`);
       continue;
     }
+    const as = numbered[tag]?.[d.name];
     const v = (n: number) => {
       const x = a(n, k);
-      return x === true ? 1 : x === false ? 0 : x == null || x === '' ? Number(d.default) : Number(x);
+      const plain = x === true ? 1 : x === false ? 0 : x == null || x === '' ? Number(d.default) : Number(x);
+      return as ? as(plain, (o) => a(n, names[o] ?? o)) : plain;
     };
     const at = attr(d.name, v, n0, n1, fps, t0, Number(d.default));
     if (at) attrs.push(at);
