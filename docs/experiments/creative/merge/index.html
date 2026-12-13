@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>组合方向 · MOGA</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #f5f5f0;
+      color: #1f2928;
+      font:
+        14px/1.55 system-ui,
+        sans-serif;
+    }
+    main {
+      max-width: 1140px;
+      margin: auto;
+      padding: 28px 4%;
+    }
+    header,
+    .row,
+    .actions,
+    .labels,
+    .foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    h1,
+    h2,
+    p,
+    figure {
+      margin: 0;
+    }
+    h1 {
+      font-size: 25px;
+      letter-spacing: 0.02em;
+    }
+    h2 {
+      font-size: 17px;
+    }
+    small,
+    .muted,
+    summary {
+      color: #616b65;
+      font-size: 13px;
+    }
+    summary {
+      cursor: pointer;
+    }
+    #sources,
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 12px;
+      margin: 18px 0;
+    }
+    svg {
+      display: block;
+      width: 100%;
+      border-radius: 10px;
+    }
+    figcaption {
+      margin-top: 6px;
+      font-size: 13px;
+    }
+    button,
+    input,
+    select {
+      font: inherit;
+      color: inherit;
+      border: 1px solid #c8d0cc;
+      background: white;
+      border-radius: 9px;
+      padding: 9px 13px;
+    }
+    button,
+    select {
+      cursor: pointer;
+    }
+    button:hover,
+    select:hover {
+      border-color: #146552;
+    }
+    button:disabled {
+      opacity: 0.44;
+      cursor: default;
+    }
+    .primary {
+      background: #165e4c;
+      color: white;
+      border-color: #165e4c;
+      font-weight: 600;
+    }
+    form input {
+      flex: 1;
+      min-width: 0;
+      padding: 11px 14px;
+    }
+    .grid {
+      grid-template-columns: 1fr 1.04fr;
+      align-items: start;
+    }
+    section {
+      background: white;
+      border: 1px solid #e1e4de;
+      border-radius: 16px;
+      padding: 19px;
+      min-width: 0;
+    }
+    .labels {
+      margin: 10px 0;
+      justify-content: flex-start;
+    }
+    select {
+      padding: 5px 7px;
+      font-weight: 650;
+      color: #165e4c;
+      background: #f4faf7;
+    }
+    .labels span {
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
+    .warning,
+    .choice {
+      background: #fff3df;
+      color: #7f430b;
+      border-radius: 10px;
+      padding: 12px;
+      margin-top: 9px;
+      font-size: 13px;
+    }
+    .actions {
+      flex-wrap: wrap;
+      justify-content: flex-start;
+      margin-top: 8px;
+      gap: 7px;
+    }
+    .actions button {
+      padding: 6px 10px;
+      font-size: 13px;
+    }
+    .foot {
+      margin-top: 15px;
+      flex-wrap: wrap;
+    }
+    .choice {
+      background: #e9f4ed;
+      color: #22543f;
+    }
+    #screen {
+      margin: 14px 0;
+    }
+    #screen div {
+      aspect-ratio: 16/9;
+      display: grid;
+      place-items: center;
+      padding: 14px;
+      text-align: center;
+      color: #616b65;
+      background: repeating-linear-gradient(135deg, #f5f6f3, #f5f6f3 9px, #f0f2ee 9px, #f0f2ee 10px);
+      border-radius: 10px;
+    }
+    #frame {
+      min-width: 40px;
+      flex: 1;
+      padding: 0;
+      accent-color: #165e4c;
+    }
+    #time {
+      font: 13px monospace;
+    }
+    #saved {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 12px;
+    }
+    [hidden] {
+      display: none !important;
+    }
+    pre {
+      max-height: 250px;
+      overflow: auto;
+      font-size: 12px;
+    }
+    details {
+      margin-top: 14px;
+    }
+    #provenance {
+      font-size: 13px;
+      margin-top: 12px;
+    }
+    @media (max-width: 760px) {
+      .grid,
+      #sources {
+        grid-template-columns: 1fr 1fr;
+      }
+      .grid {
+        grid-template-columns: 1fr;
+      }
+      main {
+        padding: 16px;
+      }
+      section {
+        padding: 14px;
+      }
+      .labels {
+        font-size: 13px;
+      }
+    }
+  </style>
+  <main>
+    <header>
+      <h1>组合方向</h1>
+      <small>离线示例 · 仅本页保留</small>
+    </header>
+    <div id="sources"></div>
+    <form class="row">
+      <input id="prompt" aria-label="组合要求" autocomplete="off" /><button class="primary">拆解</button><button type="button" id="reset">示例</button>
+    </form>
+    <p id="error" class="warning" role="alert" hidden></p>
+    <div class="grid">
+      <section>
+        <header>
+          <h2>来源与依赖</h2>
+          <small id="status"></small>
+        </header>
+        <div id="bindings"></div>
+        <div id="issues"></div>
+        <div class="foot"><small>原方向 A–D 保持不变</small><button class="primary" id="preview">预览组合</button></div>
+        <details>
+          <summary>查看结构化计划</summary>
+          <pre id="plan"></pre>
+        </details>
+      </section>
+      <section>
+        <header>
+          <h2 id="title">组合预览</h2>
+          <small>4 秒 · 24 fps</small>
+        </header>
+        <div id="screen"></div>
+        <div id="controls" hidden class="row">
+          <button id="play">播放并试听</button><input id="frame" type="range" value="0" min="0" max="95" aria-label="预览帧" /><span id="time"></span>
+        </div>
+        <p id="provenance"></p>
+        <div class="foot"><button id="cancel" disabled>取消</button><button id="create" class="primary" disabled>创建新方向</button></div>
+      </section>
+    </div>
+    <section>
+      <header>
+        <h2>新方向</h2>
+        <small id="count">尚未创建</small>
+      </header>
+      <div id="saved"></div>
+    </section>
+  </main>
+  <script src="model.js"></script>
+  <script src="ui.js"></script>
+</html>
