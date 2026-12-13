@@ -95,6 +95,7 @@ test/frame-keys.test.ts
 test/frame-rpc.test.ts
 test/geometry-queries.test.ts
 test/grade.test.ts
+test/graph-model.test.ts
 test/held-value.test.ts
 test/held-writes-lint.test.ts
 test/held.test.ts

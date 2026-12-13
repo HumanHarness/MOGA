@@ -93,6 +93,7 @@ import { addressReady, followLinks, incoming, offerDesktop, showPlace } from './
 import { opensProject } from '../core/place-link.ts';
 import { launcherReady, launchWindow, reloaded } from './launch';
 import { Splash, splashReady } from './features/splash';
+import { GraphPane } from './features/graph-view';
 import { ensureEngine } from './features/engine';
 import { PhoneApp } from './features/phone';
 import { InAppMoga } from './features/in-app-view';
@@ -159,6 +160,17 @@ onScope(() => {
     order: 0,
     chrome: false,
     render: () => <PreviewPane />,
+  });
+  // how a composition in TSX is built: the picked layer's nodes and wires, or its layers (features/graph-view.tsx)
+  registerPanel({
+    id: 'graph',
+    get title() {
+      return tr('panel.graph');
+    },
+    icon: 'workflow',
+    place: 'sub',
+    order: 10,
+    render: () => <GraphPane />,
   });
 });
 

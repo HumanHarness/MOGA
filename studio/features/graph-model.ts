@@ -1,0 +1,237 @@
+// What the graph view draws (docs/decisions/graph-view.md, nodes.md TB10), worked out from the TSX tree and the places in
+// graph.json, pure: a box per node with its typed ports, a wire per reference, and the composition's graph (a box per
+// layer, the references that cross layers). Nothing here is drawn or written: graph-view.tsx draws it, and every write
+// goes through core/node-edits.ts and place_nodes.
+import type { GraphFile, LayerPlaces } from '../../core/node-places.ts';
+import { graphOf, isEffect, isPath, isPoints, refsOf, stateOf, takesAny, takesIn, type Graph, type NodeState } from '../../core/node-edits.ts';
+import type { TsxEl, TsxTree } from '../../core/tsx-tree.ts';
+
+/** What a wire carries, and the colour of the ports that take it (nodes.md §4). */
+export type PortType = 'Path' | 'Vector' | 'Pixel' | 'Points';
+
+/** One input of a box: a port, the type it takes, and the ids it names, in order. `through`: named inside an
+ * expression (`ref`, `prop`, `size`), drawn as such. */
+export type Port = { name: string; type: PortType | null; refs: string[]; through?: true };
+/** A value written on the box, as source: a literal, keyframes, an expression. */
+export type BoxValue = { name: string; src: string };
+export type Box = {
+  id: string;
+  tag: string;
+  /** Draw and Output: the layer's own boxes, written like any node */
+  fixed: boolean;
+  out: PortType | null;
+  state: NodeState | null;
+  ports: Port[];
+  values: BoxValue[];
+  x: number;
+  y: number;
+};
+export type Wire = { from: string; to: string; port: string; through: boolean };
+export type LayerGraph = { layer: string; boxes: Box[]; wires: Wire[]; frames: LayerPlaces['frames'] };
+
+/** A box's width, its header's height and a row's: the wires' ends and the canvas size are worked out from them. */
+export const BOX_W = 208;
+export const HEAD_H = 36;
+export const ROW_H = 26;
+
+/** The attributes that are wires (shown as ports), not values. */
+const WIRE_ATTRS = new Set(['in', 'of', 'map']);
+
+/** What a node gives out: the type a port of another node must take for a wire to go there. */
+export function outType(e: TsxEl): PortType | null {
+  if (e.tag === 'Output') return null;
+  if (e.tag === 'Draw' || isEffect(e)) return 'Pixel';
+  if (isPoints(e.tag)) return 'Points';
+  // a path operation or a shape with no paint is an outline; with a fill or a stroke it is drawn
+  if (isPath(e.tag) && e.attrs.fill === undefined && e.attrs.stroke === undefined) return 'Path';
+  return 'Vector';
+}
+
+/** The type port `name` of a node takes. */
+function portType(e: TsxEl, name: string): PortType | null {
+  if (e.tag === 'Output') return 'Pixel';
+  if (e.tag === 'Draw') return 'Vector';
+  if (isEffect(e)) return 'Pixel';
+  if (name === 'of') return 'Vector';
+  if (!takesIn(e.tag)) return null;
+  if (e.tag === 'Solver' || e.tag === 'Instances') return 'Points';
+  return takesAny(e.tag) ? 'Vector' : 'Path';
+}
+
+/** The ids named inside an expression: `ref("a")`, `prop("a", …)`, `size("a")`. */
+export function namedIn(src: string): string[] {
+  const out: string[] = [];
+  for (const m of src.matchAll(/\b(?:ref|prop|size)\(\s*(?:"([^"]*)"|'([^']*)')/g)) out.push(m[1] ?? m[2]!);
+  return [...new Set(out)];
+}
+
+/** A layer's graph: each of its children a box at its place (graph.json's, else the automatic layout's), each wire
+ * one reference. A reference written inside an expression is a wire marked through it. */
+export function layerGraph(layer: TsxEl, places: LayerPlaces | null): LayerGraph {
+  const g = graphOf(layer);
+  const ids = new Set(layer.children.map((c) => c.id));
+  const have = places?.nodes ?? {};
+  const boxes: Box[] = [];
+  const wires: Wire[] = [];
+  for (const c of layer.children) {
+    const ports: Port[] = [];
+    const values: BoxValue[] = [];
+    for (const [name, src] of Object.entries(c.attrs)) {
+      if (WIRE_ATTRS.has(name)) {
+        const refs = (refsOf(src) ?? namedIn(src)).filter((r) => ids.has(r));
+        ports.push({ name, type: portType(c, name), refs });
+        for (const r of refs) wires.push({ from: r, to: c.id, port: name, through: false });
+        continue;
+      }
+      const named = namedIn(src).filter((r) => ids.has(r) && r !== c.id);
+      if (named.length) {
+        ports.push({ name, type: null, refs: named, through: true });
+        for (const r of named) wires.push({ from: r, to: c.id, port: name, through: true });
+      }
+      values.push({ name, src });
+    }
+    // Draw's list is its stacking: a port per node it draws, top last, as the file writes it
+    const isNode = g.nodes.some((n) => n.id === c.id);
+    const xy = have[c.id] ?? { x: NaN, y: NaN };
+    boxes.push({
+      id: c.id,
+      tag: c.tag,
+      fixed: c.tag === 'Draw' || c.tag === 'Output',
+      out: outType(c),
+      state: isNode ? stateOf(g, c.id) : null,
+      ports,
+      values,
+      x: xy.x,
+      y: xy.y,
+    });
+  }
+  placeRest(g, boxes);
+  return { layer: layer.id, boxes, wires, frames: places?.frames ?? [] };
+}
+
+const COL = 248;
+const GAP = 24;
+/** Places for the boxes the file gives none, as the automatic layout of core/node-places.ts does (a column per step
+ * from the nodes that take nothing; Draw, then each effect in its chain, then Output after them), stepping down a column
+ * by each box's own height so none overlaps. A box placed keeps its place; this never moves one. */
+function placeRest(g: Graph, boxes: Box[]) {
+  const depth = new Map<string, number>();
+  const d = (id: string): number => {
+    if (depth.has(id)) return depth.get(id)!;
+    depth.set(id, 0);
+    const v = Math.max(0, ...(g.takes.get(id) ?? []).map((s) => d(s) + 1));
+    depth.set(id, v);
+    return v;
+  };
+  for (const n of g.nodes) d(n.id);
+  const last = Math.max(-1, ...depth.values()) + 1;
+  const col = (id: string) => {
+    if (id === g.draw?.id) return last;
+    const fx = g.effects.findIndex((e) => e.id === id);
+    if (fx >= 0) return last + 1 + fx;
+    if (id === g.output?.id) return last + 1 + g.effects.length;
+    return depth.get(id) ?? 0;
+  };
+  const used = new Map<number, number>();
+  for (const b of boxes) if (Number.isFinite(b.x)) used.set(col(b.id), Math.max(used.get(col(b.id)) ?? 0, b.y + boxHeight(b) + GAP));
+  for (const b of boxes) {
+    if (Number.isFinite(b.x)) continue;
+    const k = col(b.id);
+    const y = used.get(k) ?? 24;
+    b.x = 40 + k * COL;
+    b.y = y;
+    used.set(k, y + boxHeight(b) + GAP);
+  }
+}
+
+/** Where a wire ends on its box: the output at the header's right, an input at its port's row on the left. Draw's `in`
+ * has a row per node it lists, so each of its wires ends at its own. */
+export function portAt(b: Box, port: string | null, ref?: string): { x: number; y: number } {
+  if (port === null) return { x: b.x + BOX_W, y: b.y + HEAD_H / 2 };
+  let row = 0;
+  for (const p of b.ports) {
+    if (p.name === port) {
+      const i = b.tag === 'Draw' && ref !== undefined ? Math.max(0, p.refs.indexOf(ref)) : 0;
+      return { x: b.x, y: b.y + HEAD_H + (row + i) * ROW_H + ROW_H / 2 };
+    }
+    row += rowsOf(b, p);
+  }
+  return { x: b.x, y: b.y + HEAD_H / 2 };
+}
+/** The rows a port takes: one, or Draw's list one per node. */
+const rowsOf = (b: Box, p: Port) => (b.tag === 'Draw' && p.name === 'in' ? Math.max(1, p.refs.length) : 1);
+/** A box's height: its header, its ports, its values. */
+export const boxHeight = (b: Box) => HEAD_H + (b.ports.reduce((n, p) => n + rowsOf(b, p), 0) + b.values.length) * ROW_H + 6;
+
+/** The size the boxes and frames take, with room around them. */
+export function extent(boxes: { x: number; y: number; h: number }[], frames: { x: number; y: number; w: number; h: number }[] = []) {
+  let w = 0;
+  let h = 0;
+  for (const b of boxes) {
+    w = Math.max(w, b.x + BOX_W);
+    h = Math.max(h, b.y + b.h);
+  }
+  for (const f of frames) {
+    w = Math.max(w, f.x + f.w);
+    h = Math.max(h, f.y + f.h);
+  }
+  return { width: w + 80, height: h + 80 };
+}
+
+// ---------------------------------------------------------------- the composition's graph
+
+/** A reference from one layer to another: what names it (`prop`, `parent`, `matte`, an adjustment's `to`, a sound's
+ * `level`), from the layer or one of its nodes. */
+export type CompWire = { from: string; to: string; attr: string };
+export type CompBox = { id: string; tag: string; nodes: number; x: number; y: number };
+export type CompGraph = { boxes: CompBox[]; wires: CompWire[] };
+
+/** The layers of a composition: its root's elements, a `<Group>` (a timeline folder) opened, since the graph shows data,
+ * not folders. */
+export function compLayers(tree: TsxTree): TsxEl[] {
+  const open = (els: TsxEl[]): TsxEl[] => els.flatMap((e) => (e.tag === 'Group' ? open(e.children) : [e]));
+  return open(tree.root[0]?.children ?? []);
+}
+
+export const COMP_ROW = 96;
+export const COMP_COL = 240;
+
+/** The composition's graph: a box per layer, in stacking order (top first, as a layer list reads, left to right), and
+ * a wire per reference that crosses layers. A layer that others read stands a row above them. */
+export function compGraph(tree: TsxTree): CompGraph {
+  const layers = compLayers(tree);
+  const ids = new Set(layers.map((l) => l.id));
+  const wires: CompWire[] = [];
+  const seen = new Set<string>();
+  for (const l of layers) {
+    const scan = (e: TsxEl) => {
+      for (const [attr, src] of Object.entries(e.attrs)) {
+        const named = [...(attr === 'parent' || attr === 'matte' || attr === 'to' ? (refsOf(src) ?? []) : []), ...namedIn(src)];
+        for (const r of named) {
+          const key = `${r}>${l.id}:${attr}`;
+          if (r !== l.id && ids.has(r) && !seen.has(key)) {
+            seen.add(key);
+            wires.push({ from: r, to: l.id, attr });
+          }
+        }
+      }
+      for (const c of e.children) scan(c);
+    };
+    scan(l);
+  }
+  const depth = new Map<string, number>();
+  const d = (id: string, trail = new Set<string>()): number => {
+    if (depth.has(id)) return depth.get(id)!;
+    if (trail.has(id)) return 0;
+    trail.add(id);
+    const v = Math.max(0, ...wires.filter((w) => w.to === id).map((w) => d(w.from, trail) + 1));
+    depth.set(id, v);
+    return v;
+  };
+  const top = [...layers].reverse();
+  const boxes = top.map((l, i) => ({ id: l.id, tag: l.tag, nodes: l.children.length, x: 40 + i * COMP_COL, y: 24 + d(l.id) * COMP_ROW }));
+  return { boxes, wires };
+}
+
+/** The places of a file for one layer, or none. */
+export const placesFor = (f: GraphFile | null | undefined, layer: string): LayerPlaces | null => f?.layers[layer] ?? null;

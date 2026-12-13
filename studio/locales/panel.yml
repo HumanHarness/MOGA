@@ -51,6 +51,16 @@ panel.preview:
   de: 'Vorschau'
   fr: 'Aperçu'
   pt: 'Prévia'
+panel.graph:
+  en: 'Nodes'
+  zh: '节点图'
+  zh-Hant: '節點圖'
+  ja: 'ノード'
+  ko: '노드'
+  es: 'Nodos'
+  de: 'Knoten'
+  fr: 'Nœuds'
+  pt: 'Nós'
 panel.history:
   en: 'History'
   zh: '历史'

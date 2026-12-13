@@ -192,6 +192,7 @@ import magnet from '../icons/magnet.svg';
 import spline from '../icons/spline.svg';
 import rotateCcw from '../icons/rotate-ccw.svg';
 import redo2 from '../icons/redo-2.svg';
+import workflow from '../icons/workflow.svg';
 import creditCard from '../icons/credit-card.svg';
 import mail from '../icons/mail.svg';
 import minus from '../icons/minus.svg';
@@ -395,6 +396,7 @@ export const ICONS = {
   spline: spline,
   'rotate-ccw': rotateCcw,
   'redo-2': redo2,
+  workflow: workflow,
   'credit-card': creditCard,
   mail: mail,
   minus: minus,

@@ -209,6 +209,8 @@ export const ICONS = [
   'spline',
   'rotate-ccw',
   'redo-2',
+  // the graph view: a layer's nodes and their wires (studio/features/graph-view.tsx)
+  'workflow',
   // Team: buying it and its members (studio/features/team-flow.tsx, org-page.tsx)
   'credit-card',
   'mail',

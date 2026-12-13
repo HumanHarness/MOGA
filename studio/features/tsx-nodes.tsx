@@ -22,6 +22,8 @@ import { iconsOnly } from './tab-layout';
 import { editTsx, tsxState } from './tsx-open';
 import { layersOf } from './tsx-keys';
 import { shownPhase } from './tsx-phase';
+import { pickedLayer, pickedNode } from './tsx-pick';
+import { pickTsx, tsxPick } from './tsx-picked';
 import { valuesAt } from './stage-values';
 import { keyAt, keyedAt, sourceOf, valueAt, valueOf, type Value } from './tsx-values';
 
@@ -32,6 +34,13 @@ const toggle = (key: string) => {
   if (!next.delete(key)) next.add(key);
   opened.set(next);
 };
+/** Opens a layer's row, and a node's under it, so what was picked elsewhere (the graph view) shows here. */
+export function reveal(layer: string, node?: string) {
+  const next = new Set(opened());
+  next.add(layer);
+  if (node) next.add(`${layer}/${node}`);
+  opened.set(next);
+}
 
 /** The part shows with a TSX tab in front and the column wide enough for names. */
 export const tsxShown = () => activeTab()?.kind === 'tsx' && !iconsOnly();
@@ -114,12 +123,13 @@ export function TsxNodes() {
   );
 }
 
-function Row(props: { open: boolean; title: string; detail: string; depth: number; onPress: () => void; testID: string }) {
+function Row(props: { open: boolean; picked: boolean; title: string; detail: string; depth: number; onPress: () => void; testID: string }) {
   return (
     <Press
       onPress={props.onPress}
       accessibilityLabel={`${props.title} ${props.detail}`}
-      class={`h-8 flex-row items-center gap-(--space-2) rounded-(--radius-full) px-(--space-3) hover:bg-accent ${props.depth ? 'ml-(--space-4)' : ''}`}
+      accessibilityState={{ selected: props.picked }}
+      class={`h-8 flex-row items-center gap-(--space-2) rounded-(--radius-full) px-(--space-3) ${props.picked ? 'bg-secondary-container' : 'hover:bg-accent'} ${props.depth ? 'ml-(--space-4)' : ''}`}
       testID={props.testID}
     >
       <Icon name={props.open ? 'chevron-down' : 'chevron-right'} size={16} tone="muted-foreground" />
@@ -140,10 +150,14 @@ function LayerRow(props: { layer: TsxEl }) {
     <View class="gap-(--space-1)">
       <Row
         open={open()}
+        picked={tsxPick().kind === 'layer' && pickedLayer(tsxPick()) === props.layer.id}
         title={props.layer.id}
         detail={tr('preview.tsx_nodes', { n: props.layer.children.length })}
         depth={0}
-        onPress={() => toggle(props.layer.id)}
+        onPress={() => {
+          toggle(props.layer.id);
+          pickTsx({ kind: 'layer', layer: props.layer.id });
+        }}
         testID={`tsx-layer-${props.layer.id}`}
       />
       <If when={open()}>
@@ -155,10 +169,14 @@ function LayerRow(props: { layer: TsxEl }) {
               <View class="gap-(--space-1)">
                 <Row
                   open={opened().has(key())}
+                  picked={pickedLayer(tsxPick()) === props.layer.id && pickedNode(tsxPick()) === n().id}
                   title={`${n().tag} · ${n().id}`}
                   detail={stateWord(state())}
                   depth={1}
-                  onPress={() => toggle(key())}
+                  onPress={() => {
+                    toggle(key());
+                    pickTsx({ kind: 'node', layer: props.layer.id, node: n().id });
+                  }}
                   testID={`tsx-node-${n().id}`}
                 />
                 <If when={opened().has(key())}>

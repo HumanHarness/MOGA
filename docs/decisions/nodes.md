@@ -455,6 +455,23 @@ edits ship as functions over the TSX tree with their monkey, and the panels foll
   places, a wire per reference, the Draw box with its stacking, ports coloured by type; the composition's graph when
   nothing is picked; a press picks the node everywhere (the shared pick of [§7](#states)). Checks: Studio tests for
   each selection of the table in [§7](#states).
+
+  Done: 节点图 is a panel of its own (`graph`, under the preview by default, as there is no timeline panel yet),
+  drawing what `studio/features/graph-model.ts` works out from the tree and graph.json: a box per child of the picked
+  layer with its values as source, a port per wire attribute (`in`, `of`, `map`) in its type's colour (Path teal,
+  Vector amber, Pixel green, Points pink), Draw's `in` a row per node it lists, top last, and a wire per reference, dashed
+  where it is named inside an expression (`ref`, `prop`, `size`). A box the file gives no place is laid out as
+  `autoPlace` does, stepping down its column by its own height; a placed one never moves. With nothing picked, the
+  composition's graph: a box per layer (a `<Group>` opened), top first from the left, and a dashed wire per reference
+  across layers (`prop`, `parent`, `matte`, `to`, `level`), a layer read by another a row above it. The shared pick is
+  `studio/features/tsx-pick.ts` (nothing, a layer, a node, a wire; a pick of what is gone reads as what held it) and
+  `tsx-picked.ts` (its state, per file): a press on a box, a wire or a layer's box picks there and in the tab column,
+  whose rows pick too and are lit while picked. The view moves by a drag on its background or the wheel, the
+  Studio's own state. Checks: `test/graph-model.test.ts` (every fixture: each wire on two boxes, each reference a
+  wire, Draw's rows in order, no auto-placed box over another, the composition's graph, the pick's fall-backs) and
+  `studio/test/graph-view.test.tsx` (nothing, a layer, a node and a wire picked, from the graph and the column, light
+  and dark).
+
 - **Then (TB11).** The graph view, writing: a box dragged (`place_nodes`), a wire dragged from an output with the
   inputs that take it marked and the rest dimmed (`link_nodes`, the refusal said beside the pointer), a wire deleted, a
   node added from the menu, zoom and scroll with the edge scrolling a held drag, frames drawn, moved with what they
