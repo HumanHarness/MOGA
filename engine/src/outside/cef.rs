@@ -961,7 +961,11 @@ impl OutsideRenderer for Cef {
             "duration": request.duration,
             "mode": if matches!(request.mode, Mode::Preview { .. }) { "preview" } else { "export" },
             "params": request.params.iter().map(|(k, v)| (k.clone(), v.js())).collect::<serde_json::Map<_, _>>(),
-            "css": request.params.iter().map(|(k, v)| (k.clone(), serde_json::Value::String(v.css()))).collect::<serde_json::Map<_, _>>(),
+            // the parameters as CSS variables, and the element's own size: the viewport is [`MARKER`] px taller, so a page
+            // that must fill the element exactly sizes itself by these rather than by `100vh`
+            "css": request.params.iter().map(|(k, v)| (k.clone(), serde_json::Value::String(v.css())))
+                .chain([("moga-width", request.css[0]), ("moga-height", request.css[1])].map(|(k, v)| (k.to_owned(), serde_json::Value::String(format!("{v}px")))))
+                .collect::<serde_json::Map<_, _>>(),
             "limit": if request.mode == Mode::Export { PROMISE_LIMIT.as_millis() as u64 } else { 0 },
         });
         // the same frame again changes nothing in the page: an export asks for a repaint; a preview whose page is still

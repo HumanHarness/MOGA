@@ -325,5 +325,11 @@ test("with --live-components a project's own component is a page the engine draw
   for (const f of ['index.html', 'component.js', 'host.js']) assert.ok(fs.existsSync(path.join(host, f)), f);
   const config = JSON.parse(/<script type="application\/json" id="moga-host">(.*)<\/script>/.exec(fs.readFileSync(path.join(host, 'index.html'), 'utf8'))![1]!);
   assert.equal(config.tag, 'arrow-note');
+  // the page declares every parameter an element passes it (html/param-unknown otherwise), and sizes itself by the
+  // element (--moga-height), not by the viewport
+  const html = fs.readFileSync(path.join(host, 'index.html'), 'utf8');
+  const declared = JSON.parse(/<script type="application\/moga\+json">(.*?)<\/script>/.exec(html)![1]!).params;
+  for (const [, name] of page.matchAll(/param:([A-Za-z_$][\w$]*)=/g)) assert.ok(declared[name!], `param:${name} is declared`);
+  assert.match(html, /height: var\(--moga-height/);
   assert.match(fs.readFileSync(path.join(host, 'host.js'), 'utf8'), /renderAt/);
 });
