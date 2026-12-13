@@ -119,6 +119,8 @@ export const AREAS: [string, string[]][] = [
     [
       'new_composition',
       'put_composition',
+      'read_tsx',
+      'write_tsx_nodes',
       'separate_compositions',
       'put_asset',
       'set_format',

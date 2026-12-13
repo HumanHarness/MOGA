@@ -543,6 +543,7 @@
         "ops/live-copy.ts",
         "ops/live-tsx.ts",
         "ops/tsx-parse.ts",
+        "ops/tsx-nodes.ts",
         "ops/live-link.ts",
         "ops/live-answer.ts",
         "ops/live-files.ts",

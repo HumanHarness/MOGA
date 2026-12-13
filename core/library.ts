@@ -306,6 +306,8 @@ export type LibraryRow = {
   verdict?: 'good' | 'bad';
   /** A composition's or a video's length in seconds (its thumbnail is a frame from it). */
   duration?: number;
+  /** A composition written in TSX: its file (compositions/<name>.tsx), opened in a TSX tab. */
+  tsx?: string;
   /** A composition stored in its owner's document, at its time on the owner's clock. */
   inline?: { composition: string; parent: string; element: string; start: number };
   /** A media file live sync left in the cloud (the web version): listed, not on this device until played. */

@@ -1,0 +1,280 @@
+// The tab column's part for a composition written in TSX (docs/decisions/nodes.md TB7, layout A of the mock-up): its
+// layers, a layer's row opening its nodes under it and a node's row its values, each value one row with its field by
+// kind (tsx-values.ts) and, for a number, its ◇ (keyframes started at the playhead) or ◆ (a keyframe set there). What the
+// file is doing is always said: reading, ready, writing, could not be read (and why), and why the last edit was refused
+// (tsx-phase.ts). A number or a colour is held under the hand (held-tsx.ts): tuned on the stage as it moves, written
+// once as it is let go, and kept on the stage until the stage has loaded what was written.
+import { Scroll, signal, Text, untracked, View } from 'nsh';
+import { Button as Press } from 'nsh/base';
+import { t as tr } from 'nsh/i18n';
+import { graphOf, stateOf } from '../../core/node-edits.ts';
+import type { TsxEl } from '../../core/tsx-tree.ts';
+import { activeTab, playhead } from '../store';
+import { scoped } from '../scope';
+import { IconButton } from '../ui/button';
+import { ColorValue } from '../ui/color';
+import { TextField } from '../ui/field';
+import { Icon } from '../ui/icon';
+import { NumberField } from '../ui/scrub';
+import { Switch } from '../ui/switch';
+import { holdTsx, setTsx, tsxDraft, type TsxValueAt } from './held-tsx';
+import { iconsOnly } from './tab-layout';
+import { editTsx, tsxState } from './tsx-open';
+import { shownPhase } from './tsx-phase';
+import { keyAt, keyedAt, sourceOf, valueAt, valueOf, type Value } from './tsx-values';
+
+/** Open rows, by key: a layer's id, or layer/node. Kept while the app is open. */
+const opened = scoped<ReadonlySet<string>>(new Set());
+const toggle = (key: string) => {
+  const next = new Set(opened());
+  if (!next.delete(key)) next.add(key);
+  opened.set(next);
+};
+
+/** The layers of the file, wherever they are in it. */
+function layersOf(els: TsxEl[]): TsxEl[] {
+  return els.flatMap((e) => (e.tag === 'Layer' ? [e, ...layersOf(e.children)] : layersOf(e.children)));
+}
+
+/** The part shows with a TSX tab in front and the column wide enough for names. */
+export const tsxShown = () => activeTab()?.kind === 'tsx' && !iconsOnly();
+
+const LABEL = 'text-(length:--type-label-medium) leading-(--type-label-medium-line)';
+const SMALL = 'text-(length:--type-body-small) leading-(--type-body-small-line)';
+
+export function TsxNodes() {
+  const s = () => tsxState();
+  const phase = () => shownPhase(s());
+  return (
+    <If when={tsxShown()}>
+      <View class="min-h-0 flex-1 gap-(--space-1)" testID="tsx-nodes">
+        <View class="h-8 flex-row items-center gap-(--space-2) px-(--space-3)">
+          <Text class={`flex-1 ${LABEL} font-medium text-muted-foreground`}>{tr('preview.tsx_layers')}</Text>
+          <Text class={`${SMALL} text-muted-foreground`} testID={`tsx-phase-${phase()}`}>
+            {tr(`preview.tsx_phase.${phase()}`)}
+          </Text>
+        </View>
+        <If when={s().phase === 'failed'}>
+          <Text class={`px-(--space-3) ${SMALL} text-destructive`} testID="tsx-why">
+            {s().why ?? ''}
+          </Text>
+        </If>
+        <If when={s().refused}>
+          <View class="mx-(--space-2) rounded-(--radius-lg) bg-surface-container-low px-(--space-3) py-(--space-2)" testID="tsx-refused">
+            <Text class={`${SMALL} text-destructive`}>{tr('preview.tsx_refused', { why: s().refused ?? '' })}</Text>
+          </View>
+        </If>
+        <Scroll class="min-h-0 flex-1" contentClass="gap-(--space-1) pb-(--space-2)" testID="tsx-rows">
+          <Each of={layersOf(s().tree?.root ?? [])} key={(l: TsxEl) => l.id}>
+            {(l: () => TsxEl) => <LayerRow layer={l()} />}
+          </Each>
+        </Scroll>
+      </View>
+    </If>
+  );
+}
+
+function Row(props: { open: boolean; title: string; detail: string; depth: number; onPress: () => void; testID: string }) {
+  return (
+    <Press
+      onPress={props.onPress}
+      accessibilityLabel={`${props.title} ${props.detail}`}
+      class={`h-8 flex-row items-center gap-(--space-2) rounded-(--radius-full) px-(--space-3) hover:bg-accent ${props.depth ? 'ml-(--space-4)' : ''}`}
+      testID={props.testID}
+    >
+      <Icon name={props.open ? 'chevron-down' : 'chevron-right'} size={16} tone="muted-foreground" />
+      <Text class={`flex-1 truncate ${LABEL} text-foreground`}>{props.title}</Text>
+      <Text class={`${SMALL} text-muted-foreground`}>{props.detail}</Text>
+    </Press>
+  );
+}
+
+/** A node's state, said beside it: Draw and Output have none. */
+const stateWord = (s: 'drawn' | 'taken' | 'unused' | null) => (s ? tr(`preview.tsx_state.${s}`) : '');
+
+function LayerRow(props: { layer: TsxEl }) {
+  const open = () => opened().has(props.layer.id);
+  // its nodes, Draw and Output among them, in the file's order; a node's state is said beside it, never only drawn
+  const graph = () => graphOf(props.layer);
+  return (
+    <View class="gap-(--space-1)">
+      <Row
+        open={open()}
+        title={props.layer.id}
+        detail={tr('preview.tsx_nodes', { n: props.layer.children.length })}
+        depth={0}
+        onPress={() => toggle(props.layer.id)}
+        testID={`tsx-layer-${props.layer.id}`}
+      />
+      <If when={open()}>
+        <Each of={props.layer.children} key={(n: TsxEl) => n.id}>
+          {(n: () => TsxEl) => {
+            const key = () => `${props.layer.id}/${n().id}`;
+            const state = () => (graph().nodes.some((x) => x.id === n().id) ? stateOf(graph(), n().id) : null);
+            return (
+              <View class="gap-(--space-1)">
+                <Row
+                  open={opened().has(key())}
+                  title={`${n().tag} · ${n().id}`}
+                  detail={stateWord(state())}
+                  depth={1}
+                  onPress={() => toggle(key())}
+                  testID={`tsx-node-${n().id}`}
+                />
+                <If when={opened().has(key())}>
+                  <NodeValues layer={props.layer.id} node={n()} />
+                </If>
+              </View>
+            );
+          }}
+        </Each>
+      </If>
+    </View>
+  );
+}
+
+function NodeValues(props: { layer: string; node: TsxEl }) {
+  const names = () => Object.keys(props.node.attrs).filter((a) => a !== 'id');
+  return (
+    <View
+      class="ml-(--space-8) gap-(--space-1) rounded-(--radius-lg) bg-surface-container-low px-(--space-2) py-(--space-2)"
+      testID={`tsx-values-${props.node.id}`}
+    >
+      <If when={names().length > 0} else={<Text class={`px-(--space-2) ${SMALL} text-muted-foreground`}>{tr('preview.tsx_no_values')}</Text>}>
+        {/* a row is made again when its source changes: its field is the kind the new source is */}
+        <Each of={names().map((name) => ({ name, src: props.node.attrs[name] ?? '' }))} key={(x: { name: string; src: string }) => `${x.name}=${x.src}`}>
+          {(x: () => { name: string; src: string }) => <ValueRow layer={props.layer} node={props.node.id} name={x().name} src={x().src} />}
+        </Each>
+      </If>
+    </View>
+  );
+}
+
+function ValueRow(props: { layer: string; node: string; name: string; src: string }) {
+  const v = () => valueOf(props.src);
+  const id = () => `tsx-value-${props.node}-${props.name}`;
+  const at = { layer: props.layer, node: props.node, attr: props.name };
+  /** Source written as typed (an expression, keyframes of text): no draft, nothing on the stage. */
+  const source = (src: string) => void editTsx({ layer: props.layer, edit: { edit: 'value', node: props.node, attr: props.name, value: src } });
+  return (
+    <View class="min-h-8 flex-row items-center gap-(--space-2) px-(--space-1)" testID={id()}>
+      <Text class={`w-20 truncate ${SMALL} text-muted-foreground`}>{props.name}</Text>
+      <View class="flex-1 flex-row items-center gap-(--space-1)">
+        <Field v={v()} at={at} id={id()} source={source} />
+      </View>
+    </View>
+  );
+}
+
+/** A number's held value: written as the number, or as a keyframe at the playhead when it has keyframes. */
+function numberAt(at: Pick<TsxValueAt, 'layer' | 'node' | 'attr'>, v: Value): TsxValueAt {
+  const keys = v.kind === 'keys' ? v.stops : null;
+  return {
+    ...at,
+    read: (src) => {
+      const now = src === undefined ? undefined : valueOf(src);
+      return now?.kind === 'number' ? now.n : now?.kind === 'keys' && now.numeric ? valueAt(now.stops, untracked(playhead)) : undefined;
+    },
+    source: (n) => sourceOf(keys ? { kind: 'keys', stops: keyAt(keys, untracked(playhead), n as number), numeric: true } : { kind: 'number', n: n as number }),
+  };
+}
+const colorAt = (at: Pick<TsxValueAt, 'layer' | 'node' | 'attr'>): TsxValueAt => ({
+  ...at,
+  read: (src) => {
+    const now = src === undefined ? undefined : valueOf(src);
+    return now?.kind === 'color' ? now.color : undefined;
+  },
+  source: (c) => sourceOf({ kind: 'color', color: c as string }),
+});
+
+function Field(props: { v: Value; at: Pick<TsxValueAt, 'layer' | 'node' | 'attr'>; id: string; source: (src: string) => void }) {
+  const v = props.v;
+  const name = props.at.attr;
+  if (v.kind === 'number' || (v.kind === 'keys' && v.numeric)) {
+    const held = numberAt(props.at, v);
+    const keys = v.kind === 'keys' ? v.stops : null;
+    const now = () => (tsxDraft(props.at) as number | undefined) ?? (keys ? valueAt(keys, playhead()) : (v as { n: number }).n);
+    return (
+      <>
+        <If
+          when={keys}
+          else={
+            <IconButton
+              icon="diamond-plus"
+              label={tr('preview.tsx_key_start')}
+              size="sm"
+              onPress={() => props.source(sourceOf({ kind: 'keys', stops: [{ at: +playhead().toFixed(4), value: now() }], numeric: true }))}
+              testID={`${props.id}-key`}
+            />
+          }
+        >
+          <IconButton
+            icon="diamond-filled"
+            label={tr('preview.tsx_key_here')}
+            selected={!!keys && keyedAt(keys, playhead())}
+            size="sm"
+            onPress={() => props.source(held.source(now()))}
+            testID={`${props.id}-key`}
+          />
+        </If>
+        <NumberField
+          value={now()}
+          min={-1e6}
+          max={1e6}
+          step={0.01}
+          onChange={(n) => holdTsx(held, n)}
+          onEnd={(n) => void setTsx(held, n)}
+          label={name}
+          testID={`${props.id}-field`}
+        />
+      </>
+    );
+  }
+  if (v.kind === 'color') {
+    const held = colorAt(props.at);
+    const now = () => (tsxDraft(props.at) as string | undefined) ?? v.color;
+    return (
+      <ColorValue
+        value={now()}
+        color={now()}
+        title={now()}
+        presets={[]}
+        onMove={(c) => holdTsx(held, c)}
+        onChange={(c) => void setTsx(held, c)}
+        label={name}
+        testID={`${props.id}-color`}
+      />
+    );
+  }
+  if (v.kind === 'switch')
+    return <Switch checked={v.on} onChange={(on) => props.source(sourceOf({ kind: 'switch', on }))} label={name} testID={`${props.id}-switch`} />;
+  if (v.kind === 'ref')
+    return (
+      <Text class={`${SMALL} text-foreground`} testID={`${props.id}-ref`}>
+        {v.ids.join(' · ')}
+      </Text>
+    );
+  // text, and anything that is no kind of its own (an expression, keyframes of text): edited as written
+  return (
+    <Typed
+      initial={v.kind === 'text' ? v.text : sourceOf(v)}
+      name={name}
+      id={props.id}
+      done={(t) => props.source(v.kind === 'text' ? sourceOf({ kind: 'text', text: t }) : t)}
+    />
+  );
+}
+
+/** A field typed in: written as it is left or submitted, when it changed. */
+function Typed(props: { initial: string; name: string; id: string; done: (t: string) => void }) {
+  // what is typed, until it is written; null shows the value as it is in the file
+  const draft = signal<string | null>(null);
+  const end = () => {
+    const t = draft();
+    if (t !== null && t !== props.initial) props.done(t);
+    draft.set(null);
+  };
+  return (
+    <TextField value={draft() ?? props.initial} onChange={(t) => draft.set(t)} onSubmit={end} onBlur={end} label={props.name} testID={`${props.id}-text`} />
+  );
+}

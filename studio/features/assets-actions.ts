@@ -75,6 +75,8 @@ export function open(r: Row) {
   // a file that is not there opens the list of missing files, at it
   if (r.missing) return openMissing(r.missing.src);
   if (!opens(r)) return cite(r);
+  // a composition written in TSX opens as its file, read and edited by its layers' nodes (tsx-open.ts)
+  if (r.tsx) return openPreview({ kind: 'tsx', name: r.tsx });
   if (r.inline) {
     const { composition, parent, element, start } = r.inline;
     openPreview({ kind: 'doc', name: `layer:${composition}#${parent}#${element}` });

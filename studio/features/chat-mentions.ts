@@ -173,7 +173,8 @@ export function mentionOptions(query: string): Option[] {
         });
   }
   for (const t of tabs()) {
-    if (t.kind === 'market') continue;
+    // a composition in TSX is not yet a reference the agent takes (it reads one with read_tsx)
+    if (t.kind === 'market' || t.kind === 'tsx') continue;
     if (t.kind === 'doc') {
       // an open rule or code file is offered as itself; a skill is reached with /
       const [kind, ...rest] = t.name.split(':');

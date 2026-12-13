@@ -1,0 +1,131 @@
+// A composition in TSX open in a tab (studio/features/tsx-phase.ts), by a monkey: tabs opened and closed, edits made
+// (some refused), the file changed by someone else (live sync, an agent) and read again, answers coming back late and
+// the server answering in its own time. After every step one request at most is in flight, the revision never goes down
+// and goes up exactly when the text taken changes; at the end, once everything is answered, every edit made was written
+// or refused (none dropped) and the tab holds the file as it is. formal/tsx-open checks the same under TLC. Seeded:
+// SEED=7 replays one; SEEDS=500 STEPS=200 for a longer run.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { CLOSED, shownPhase, step, type TsxEvent, type TsxSend, type TsxState } from '../studio/features/tsx-phase.ts';
+import type { TsxTree } from '../core/tsx-tree.ts';
+
+const SEEDS = Number(process.env.SEEDS ?? 60);
+const STEPS = Number(process.env.STEPS ?? 120);
+const PATHS = ['compositions/a.tsx', 'compositions/b.tsx'];
+
+function rng(seed: number) {
+  let s = seed >>> 0 || 1;
+  return () => {
+    s ^= s << 13;
+    s ^= s >>> 17;
+    s ^= s << 5;
+    return (s >>> 0) / 4294967296;
+  };
+}
+const tree = (text: string): TsxTree => ({ $tsx: 1, tops: [], form: 'value', root: [{ id: text, tag: 'Composition', attrs: {}, children: [] }] });
+
+test('a tab reads its file, writes an edit, and says what it is doing at each step', () => {
+  let s: TsxState = CLOSED;
+  let out: TsxSend[];
+  [s, out] = step(s, { type: 'open', path: 'compositions/a.tsx' });
+  assert.equal(shownPhase(s), 'reading');
+  assert.deepEqual(out, [{ type: 'read', n: 1, path: 'compositions/a.tsx' }]);
+  [s, out] = step(s, { type: 'edit', edit: { layer: 'l', edit: { edit: 'delete', nodes: ['x'] } } });
+  assert.equal(s.refused, 'the file is not read yet', 'an edit before the file is read is refused, and says so');
+  [s] = step(s, { type: 'read', n: 1, tree: tree('v0'), text: 'v0' });
+  assert.equal(shownPhase(s), 'ready');
+  assert.equal(s.revision, 1);
+  [s, out] = step(s, { type: 'edit', edit: { layer: 'l', edit: { edit: 'value', node: 'x', attr: 'w', value: '{1}' } } });
+  assert.equal(shownPhase(s), 'writing');
+  assert.equal(out[0]?.type, 'write');
+  [s, out] = step(s, { type: 'reread' });
+  assert.deepEqual(out, [], 'a read asked for while writing waits for the write');
+  [s, out] = step(s, { type: 'written', n: 2, tree: tree('v1'), text: 'v1' });
+  assert.equal(s.revision, 2);
+  assert.deepEqual(out, [{ type: 'read', n: 3, path: 'compositions/a.tsx' }]);
+  [s] = step(s, { type: 'unread', n: 3, why: 'syntax: Unexpected token' });
+  assert.equal(shownPhase(s), 'failed');
+  assert.equal(s.why, 'syntax: Unexpected token');
+});
+
+for (let seed = 1; seed <= SEEDS; seed++) {
+  if (process.env.SEED && Number(process.env.SEED) !== seed) continue;
+  test(`monkey ${seed}: one request in flight, the revision follows the text, no edit dropped, the tab ends on the file`, () => {
+    const r = rng(seed);
+    const pick = <T>(xs: readonly T[]) => xs[Math.floor(r() * xs.length)]!;
+    // the files on the server, and its answers on their way back (a closed tab's included)
+    const files = new Map(PATHS.map((p) => [p, `${p}:0`]));
+    let version = 0;
+    const broken = new Set<string>();
+    const coming: TsxEvent[] = [];
+    let s: TsxState = CLOSED;
+    // edits made on the file open, and their ends
+    let made = 0;
+    let ended = 0;
+    const open = new Set<number>();
+    const serve = (out: TsxSend[]) => {
+      for (const o of out) {
+        const text = files.get(o.path)!;
+        if (o.type === 'read') coming.push(broken.has(o.path) ? { type: 'unread', n: o.n, why: 'syntax' } : { type: 'read', n: o.n, tree: tree(text), text });
+        else if (r() < 0.3) coming.push({ type: 'refused', n: o.n, why: 'node-arity' });
+        else {
+          const next = `${o.path}:${++version}`;
+          files.set(o.path, next);
+          coming.push({ type: 'written', n: o.n, tree: tree(next), text: next });
+        }
+      }
+    };
+    const apply = (e: TsxEvent) => {
+      const before = s;
+      const [after, out] = step(s, e);
+      // an edit ends when it is refused at once, or answered while it was the one in flight
+      if (e.type === 'edit' && before.path && before.phase !== 'ready') ended++;
+      if ((e.type === 'written' || e.type === 'refused') && before.flight && !before.flight.read && before.flight.n === e.n) ended++;
+      if (e.type === 'unread' && before.flight?.read && before.flight.n === e.n) ended += before.queue.length;
+      if (e.type === 'open' || e.type === 'close') {
+        // a tab closed or another opened: what it still had to write is dropped with it, as the person left it
+        if (before.path !== after.path) ended += before.queue.length + (before.flight && !before.flight.read ? 1 : 0);
+      }
+      s = after;
+      // requests of this tab's file still unanswered (a closed tab's are no longer its)
+      if (before.path !== after.path) open.clear();
+      if ('n' in e) open.delete(e.n);
+      for (const o of out) open.add(o.n);
+      assert.ok(open.size <= 1, `one request in flight at a time: ${[...open]}`);
+      assert.equal(after.flight?.n, [...open][0]);
+      if (before.path === after.path && after.path) {
+        assert.ok(after.revision >= before.revision, 'the revision never goes down');
+        assert.equal(after.revision !== before.revision, after.text !== before.text, 'the revision goes up exactly when the text changes');
+      }
+      serve(out);
+    };
+    for (let i = 0; i < STEPS; i++) {
+      const c = r();
+      if (c < 0.08) apply({ type: 'open', path: pick(PATHS) });
+      else if (c < 0.11) apply({ type: 'close' });
+      else if (c < 0.4) {
+        if (s.path) made++;
+        apply({ type: 'edit', edit: { layer: 'l', edit: { edit: 'value', node: 'x', attr: 'w', value: `{${i}}` } } });
+      } else if (c < 0.5) {
+        // someone else changes a file, or breaks it, or mends it
+        const p = pick(PATHS);
+        if (r() < 0.2) broken.add(p);
+        else broken.delete(p);
+        files.set(p, `${p}:${++version}`);
+        apply({ type: 'reread' });
+      } else if (coming.length) apply(coming.splice(Math.floor(r() * coming.length), 1)[0]!);
+    }
+    // everything answered, then one read more: the tab holds the file as it is
+    broken.clear();
+    while (coming.length) apply(coming.shift()!);
+    if (s.path) {
+      apply({ type: 'reread' });
+      while (coming.length) apply(coming.shift()!);
+      assert.equal(s.text, files.get(s.path), 'the tab ends on the file');
+      assert.equal(shownPhase(s), 'ready');
+    }
+    assert.equal(s.flight, null);
+    assert.deepEqual(s.queue, []);
+    assert.equal(ended, made, 'every edit made was written or refused');
+  });
+}

@@ -17,6 +17,7 @@ import { boxOf, columnRefs, gridSlot, inside, openIndex, pin, pinKey, pins, unpi
 import { TabPeek } from './tab-card';
 import { ElementList, elementsShown } from './tab-elements';
 import { ParamList, paramsShown } from './param-rows';
+import { TsxNodes, tsxShown } from './tsx-nodes';
 import { WithEdits } from './compare-edits';
 import { drawnOf, peek, tabElements } from './peek';
 import { elementsOpen, folded, iconsOnly, liveWidth, paramsOpen, setTabs, TAB_MAX, TAB_MIN, tabsPlace, tabsShare, tabWidth, toggleFold } from './tab-layout';
@@ -140,8 +141,8 @@ function TabColumn(props: { side: 'left' | 'right' }) {
   // the tabs as tall as they are, uncut: the pin grid, the gap (--space-3), the list and the space under it (--space-2)
   const needs = () => grid() + 8 + listNeeds() + 4;
   // something under the tabs (elements or values), and whether it is open past its heading
-  const under = () => elementsShown() || paramsShown();
-  const open = () => (elementsShown() && elementsOpen()) || (paramsShown() && paramsOpen());
+  const under = () => elementsShown() || paramsShown() || tsxShown();
+  const open = () => (elementsShown() && elementsOpen()) || (paramsShown() && paramsOpen()) || tsxShown();
   const most = () => Math.max(TOP_MIN, Math.min(needs(), height() - (open() ? BOTTOM_MIN : FOLDED_MIN)));
   // folded under them, the tabs take what they need; open, their share of the column
   const size = () => (open() ? Math.min(most(), Math.max(TOP_MIN, tabsShare() * height())) : most());
@@ -181,6 +182,8 @@ function TabColumn(props: { side: 'left' | 'right' }) {
               <ElementList />
             </WithEdits>
             <ParamList />
+            {/* a composition in TSX: its layers, their nodes and their values */}
+            <TsxNodes />
           </View>
         </ResizablePanel>
       </ResizablePanelGroup>

@@ -36,6 +36,8 @@ import { streamTurn } from './chat-stream';
 import { assignmentsWorking, lookAgain, working } from './assignments';
 import { withRef } from './log';
 import { frontAfter } from './features/tabs-gone';
+import { tsxEvent } from './features/tsx-open';
+export { tsxOpen } from './features/tsx-open';
 import { keepMessages } from './features/chat-keep';
 import { openSide } from './panels';
 import { askPermission, excerpt, LONG_TURN_MS, notify } from './notify';
@@ -59,7 +61,8 @@ export const setTimeUnit = (u: 'time' | 'frame') => {
 // ---- the project, and what is open in tabs: compositions and assets, several at once like a browser's tabs
 export const info = scoped<Info | null>(null);
 export type Tab = {
-  kind: 'composition' | 'asset' | 'reference' | 'media' | 'doc' | 'market';
+  /** tsx: a composition written in TSX, by its file (compositions/<name>.tsx), read and edited by its layers' nodes. */
+  kind: 'composition' | 'asset' | 'reference' | 'media' | 'doc' | 'market' | 'tsx';
   /** A doc tab: "<kind>:<name>" of what it shows as text (a rule, a skill, a code file); a layer's tab, layer:<composition>#<scene>#<layer>, plays the element. */
   name: string;
   /** Its compare mode: the change it shows before and after (features/review.tsx openCompare), until the compare bar's ✕. */
@@ -292,6 +295,8 @@ export async function switchProject(id: string) {
 
 export async function refresh() {
   const s = here();
+  // the file may have changed (live sync, an agent, undo): read again, after any edit in flight
+  if (activeTab()?.kind === 'tsx') tsxEvent({ type: 'reread' }, s);
   // a sound plays on its own clock as a reference video does (ops/registry/clip-timeline.ts)
   const sound = /\.(mp3|wav|m4a|aac|ogg|flac|opus)$/i.test(mediaFile()) ? { media: mediaFile() } : null;
   const target = composition() ? { composition: composition() } : asset() ? { asset: asset() } : reference() ? { reference: reference() } : sound;
@@ -359,6 +364,8 @@ function show(i: number) {
     reference.set(t.kind === 'reference' ? t.name : '');
     mediaFile.set(t.kind === 'media' ? t.name : '');
     docItem.set(t.kind === 'doc' ? t.name : '');
+    // a composition in TSX is read as its tree (features/tsx-open.ts); any other tab closes the one open
+    tsxEvent(t.kind === 'tsx' ? { type: 'open', path: t.name } : { type: 'close' });
     playhead.set(v?.playhead ?? 0);
     selection.set(v?.selection ?? null);
   });
@@ -390,6 +397,7 @@ function closeTabs(stay: (j: number) => boolean, to?: number) {
       tabs.set(next);
       active.set(0);
       for (const s of [composition, asset, reference, mediaFile, docItem] as const) s.set('');
+      tsxEvent({ type: 'close' });
       timeline.set(null);
       selection.set(null);
     });
@@ -494,7 +502,8 @@ export const withTab = scoped(true);
 export const focusRef = (): Ref | null => {
   const t = tabs()[active()];
   if (!t) return null;
-  if (t.kind === 'market') return null;
+  // a composition in TSX is not yet a reference the agent takes (it reads one with read_tsx)
+  if (t.kind === 'market' || t.kind === 'tsx') return null;
   // a doc tab is about the rule or code file it shows (a skill is asked for with /name, not pointed at)
   if (t.kind === 'doc') {
     const [kind, ...rest] = t.name.split(':');

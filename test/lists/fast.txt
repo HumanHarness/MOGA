@@ -265,8 +265,11 @@ test/tokens.test.ts
 test/toolset.test.ts
 test/trail.test.ts
 test/transitions.test.ts
+test/tsx-nodes.test.ts
+test/tsx-open.test.ts
 test/tsx-sync-monkey.test.ts
 test/tsx-tree.test.ts
+test/tsx-values.test.ts
 test/tune-values.test.ts
 test/turn-lock.test.ts
 test/turn-stretches.test.ts

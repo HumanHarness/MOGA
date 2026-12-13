@@ -1,0 +1,116 @@
+// A node's value in a composition written in TSX, as the tab column shows it (docs/decisions/nodes.md TB7, the value
+// kinds of §2): read from its source text (core/tsx-tree.ts keeps every attribute as `"text"` or `{expression}`) into
+// the kind its field edits, and written back as source. What is not one of the kinds below is shown as its source and
+// edited as source. Keyframes are worked out here at the playhead (straight between them) until the engine answers a
+// value at a time itself (engine.valueAt). Pure.
+
+export type Stop = { at: number; value: number | string; ease?: string };
+
+export type Value =
+  | { kind: 'number'; n: number }
+  | { kind: 'switch'; on: boolean }
+  | { kind: 'color'; color: string }
+  | { kind: 'text'; text: string }
+  /** keyframes: the value is the list; `numeric` when every value is a number (worked out at the playhead) */
+  | { kind: 'keys'; stops: Stop[]; numeric: boolean }
+  /** a wire: the nodes it names (in, of, map), drawn as chips and changed by linking */
+  | { kind: 'ref'; ids: string[]; list: boolean }
+  | { kind: 'source'; src: string };
+
+const COLOR = /^(#[0-9a-f]{3,8}|rgba?\(.*\)|hsla?\(.*\))$/i;
+
+/** A keyframe list written as a literal, or null when it is anything else. */
+export function stopsOf(src: string): Stop[] | null {
+  const inner = src.replace(/^\{\s*/, '').replace(/\s*\}$/, '');
+  if (!inner.startsWith('[')) return null;
+  const json = inner
+    .replace(/'((?:[^'\\]|\\.)*)'/g, (_, s: string) => JSON.stringify(s.replace(/\\'/g, "'")))
+    .replace(/([{,]\s*)([A-Za-z_]\w*)\s*:/g, '$1"$2":');
+  try {
+    const v = JSON.parse(json) as unknown;
+    if (!Array.isArray(v) || !v.length) return null;
+    const ok = v.every(
+      (s) =>
+        s &&
+        typeof s === 'object' &&
+        typeof (s as Stop).at === 'number' &&
+        (typeof (s as Stop).value === 'number' || typeof (s as Stop).value === 'string') &&
+        ((s as Stop).ease === undefined || typeof (s as Stop).ease === 'string') &&
+        Object.keys(s).every((k) => k === 'at' || k === 'value' || k === 'ease'),
+    );
+    return ok ? (v as Stop[]) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function valueOf(src: string): Value {
+  if (src.startsWith('"')) {
+    let text: string;
+    try {
+      text = JSON.parse(src) as string;
+    } catch {
+      return { kind: 'source', src };
+    }
+    return COLOR.test(text) ? { kind: 'color', color: text } : { kind: 'text', text };
+  }
+  const inner = src.replace(/^\{/, '').replace(/\}$/, '').trim();
+  if (/^-?(\d+\.?\d*|\.\d+)(e-?\d+)?$/i.test(inner)) return { kind: 'number', n: Number(inner) };
+  if (inner === 'true' || inner === 'false') return { kind: 'switch', on: inner === 'true' };
+  const refs = [...inner.matchAll(/ref\(\s*['"]([^'"]+)['"]\s*\)/g)].map((m) => m[1]!);
+  if (refs.length && /^(\[\s*)?(ref\(\s*['"][^'"]+['"]\s*\)\s*,?\s*)+\]?$/.test(inner)) return { kind: 'ref', ids: refs, list: inner.startsWith('[') };
+  const stops = stopsOf(src);
+  if (stops) return { kind: 'keys', stops, numeric: stops.every((s) => typeof s.value === 'number') };
+  return { kind: 'source', src };
+}
+
+/** A value of a kind written back as source text. */
+export function sourceOf(v: Value): string {
+  switch (v.kind) {
+    case 'number':
+      return `{${+v.n.toFixed(6)}}`;
+    case 'switch':
+      return `{${v.on}}`;
+    case 'color':
+      return JSON.stringify(v.color);
+    case 'text':
+      return JSON.stringify(v.text);
+    case 'keys':
+      return `{[${v.stops
+        .map(
+          (s) =>
+            `{ at: ${+s.at.toFixed(6)}, value: ${typeof s.value === 'number' ? +s.value.toFixed(6) : `'${s.value.replace(/'/g, "\\'")}'`}${s.ease ? `, ease: '${s.ease}'` : ''} }`,
+        )
+        .join(', ')}]}`;
+    case 'ref':
+      return !v.list ? `{ref('${v.ids[0]}')}` : `{[${v.ids.map((id) => `ref('${id}')`).join(', ')}]}`;
+    case 'source':
+      return v.src;
+  }
+}
+
+/** Numeric keyframes at time t: held before the first and after the last, straight between. */
+export function valueAt(stops: Stop[], t: number): number {
+  const s = [...stops].sort((a, b) => a.at - b.at) as { at: number; value: number }[];
+  if (t <= s[0]!.at) return s[0]!.value;
+  for (let i = 1; i < s.length; i++) {
+    const a = s[i - 1]!;
+    const b = s[i]!;
+    if (t <= b.at) return b.at === a.at ? b.value : a.value + ((b.value - a.value) * (t - a.at)) / (b.at - a.at);
+  }
+  return s[s.length - 1]!.value;
+}
+
+/** Times are the same keyframe within half a frame at 120 fps. */
+const SAME = 1 / 240;
+
+/** The keyframes with one at t set to value (made, or the one there changed), in time order. */
+export function keyAt(stops: Stop[], t: number, value: number): Stop[] {
+  const at = +t.toFixed(4);
+  const i = stops.findIndex((s) => Math.abs(s.at - at) < SAME);
+  const next = i >= 0 ? stops.map((s, j) => (j === i ? { ...s, value } : s)) : [...stops, { at, value }];
+  return next.sort((a, b) => a.at - b.at);
+}
+
+/** Whether a keyframe stands at t. */
+export const keyedAt = (stops: Stop[], t: number) => stops.some((s) => Math.abs(s.at - t) < SAME);

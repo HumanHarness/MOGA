@@ -6,7 +6,7 @@
 // refused here, with the reason, and changes nothing. The engine reads the same rules (engine/src/format.rs `drawn`,
 // `inputs`); formal/node-lint models them. Pure: a write answers a new layer and never changes the one it was given.
 
-import type { TsxEl } from './tsx-tree.ts';
+import { canonValue, type TsxEl } from './tsx-tree.ts';
 
 /** What a node of each kind takes in `in`: its least and most inputs, all Paths, (`any`) any node that is drawn, as a
  * copy or a layout takes it, or (`points`) particles, an `<Emitter>`'s or a `<Solver>`'s. */
@@ -195,6 +195,40 @@ export function deleteNodes(layer: TsxEl, ids: string[]): Written {
   const freed = [...new Set(ids.flatMap((id) => g.takes.get(id) ?? []))].filter((s) => !gone.has(s) && !takersOf(after, s).length && !g.drawn.includes(s));
   return { ok: true, layer: rebuild(layer, nodes, [...g.drawn.filter((d) => !gone.has(d)), ...freed]) };
 }
+
+/** The attributes that are wires, written only by the wiring edits (link, unlink, Draw's order), never as a value. */
+const WIRING = new Set(['id', 'in', 'of', 'map']);
+
+/** set_value: one value of a node or an effect of the layer, as source text (`{120}`, `"#f5a524"`,
+ * `{(t) => t * 20}`, a keyframe list), or null to take it away (the node's default then). Its wires are refused: they
+ * are written by the edits that keep Draw's list and the order true. */
+export function setValue(layer: TsxEl, id: string, attr: string, src: string | null): Written {
+  const at = layer.children.findIndex((c) => c.id === id && !WIRES.has(c.tag));
+  if (at < 0) return refuse(`\`${id}\` is not a node of layer \`${layer.id}\``);
+  if (WIRING.has(attr)) return refuse(`\`${attr}\` is a wire: link or unlink the nodes`);
+  if (!/^[A-Za-z_][\w]*$/.test(attr)) return refuse(`\`${attr}\` is not a value's name`);
+  const n = layer.children[at]!;
+  const attrs = { ...n.attrs };
+  if (src === null) delete attrs[attr];
+  else {
+    const v = canonValue(src);
+    if (!/^(".*"|\{[\s\S]*\})$/.test(v)) return refuse(`a value is written "text" or {expression}; \`${src}\` is neither`);
+    attrs[attr] = v;
+  }
+  const children = layer.children.slice();
+  children[at] = { ...n, attrs };
+  return { ok: true, layer: { ...layer, children } };
+}
+
+/** One edit of a layer's nodes, as the Studio, MCP and agents send it. */
+export type NodeEdit =
+  | { edit: 'value'; node: string; attr: string; value: string | null }
+  | { edit: 'add'; node: { id: string; tag: string; attrs?: Record<string, string> }; inputs?: string[] }
+  | { edit: 'delete'; nodes: string[] }
+  | { edit: 'rename'; node: string; to: string }
+  | { edit: 'link' | 'unlink'; from: string; to: string }
+  | { edit: 'order'; node: string; at: number }
+  | { edit: 'drawn'; node: string; drawn: boolean };
 
 /** rename_node: the id, and every reference to it in the layer, in the same write. */
 export function renameNode(layer: TsxEl, id: string, to: string): Written {
