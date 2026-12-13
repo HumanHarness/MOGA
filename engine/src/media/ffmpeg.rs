@@ -255,3 +255,20 @@ impl Decoder for Clip {
         Ok(p)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The sample project's screen recordings: VP9 in WebM, which only ffmpeg decodes on macOS and Windows.
+    #[test]
+    fn the_sample_webm_decodes() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../examples/sample/media/app.webm");
+        let mut clip = Ffmpeg::default().open_clip(&path).unwrap();
+        for i in [0, 1, 30, 5] {
+            let p = clip.frame(i).unwrap();
+            assert_eq!((p.width, p.height), (1440, 880), "frame {i}");
+            assert_eq!(p.packed().len(), p.layout.bytes(1440, 880), "frame {i}");
+        }
+    }
+}
