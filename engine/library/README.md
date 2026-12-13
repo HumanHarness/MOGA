@@ -3,6 +3,9 @@
 Each official component the engine draws itself is a TSX component here, `<pack>/<tag>.tsx`, written in the format
 `engine/src/format.rs` compiles ([tsx-expressions](../../docs/decisions/tsx-expressions.md)). `m3e/` holds M3
 Expressive's shapes; `motion/` is the reference port of `@moga/motion` (`examples/motion/components`).
+`industrial-ui/` is `@moga/industrial-ui` (`examples/industrial-ui/components`), written by the scripts in its
+`generate/` (`node engine/library/industrial-ui/generate/<name>.ts`): its parts repeat (digits, bars, two layouts of the
+same words), so edit the generator, not the `.tsx`. It brings its own face, Saira, in `fonts.css`.
 
 ## Porting a component
 
@@ -36,3 +39,10 @@ element draws is a `list` parameter (`items: { type: 'list', default: ['a', 'b']
 `size('row')` inside the template reads its own copy), `items.length` counts them, and `sum(items, (item, j) => …)`
 adds up a value over them, its `size('row')` reading copy j (`list-reveal`'s times and pill). A colour that differs by theme is
 written `light-dark(a, b)`.
+
+A pack whose colours come from string props (industrial-ui's `accent`, `paper`, `theme`) gets them from the converter
+as colour parameters, worked out with the pack's own palette (`industrialColours` in `engine/convert.ts`), since a TSX
+colour cannot yet be chosen by a string parameter. The converter also hands such a pack what its stage component reads
+from `ctx`: its box (`boxW`, `boxH`, for a component anchored at a corner, never scaled by it), the film's frame rate
+(`rate`) and a picture's own size (`imageW`, `imageH`), and turns a prop written as one string into the list the TSX
+takes (`industrialLists`).
