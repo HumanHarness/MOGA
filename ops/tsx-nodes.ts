@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { printTree, type TsxEl, type TsxTree } from '../core/tsx-tree.ts';
 import { addNode, deleteNodes, linkNodes, orderDrawn, renameNode, setDrawn, setValue, unlinkNodes, type NodeEdit, type Written } from '../core/node-edits.ts';
+import { editFrame, emptyFile, keepPlaces, placeNodes, type FrameEdit, type GraphFile } from '../core/node-places.ts';
 import { parseTsx } from './tsx-parse.ts';
 import { writeFileAtomic } from './write-atomic.ts';
 
@@ -38,11 +39,31 @@ function checked(dir: string, rel: string): string {
   return norm;
 }
 
-/** A composition in TSX as its tree, with its text: what the tab column shows. A file that does not parse says why. */
-export function readTsx(dir: string, rel: string): { path: string; tree: TsxTree; text: string } {
+/** Where the graph view draws a composition's nodes: `compositions/<name>.graph.json` beside its file. */
+export const graphPath = (rel: string) => rel.replace(/\.tsx$/, '.graph.json');
+
+/** A composition's graph.json (core/node-places.ts): its places, null when it has none, or why it could not be read
+ * (it does not parse, or is not a graph file); a broken one is said, never taken as empty. */
+export function readPlaces(dir: string, rel: string): { places: GraphFile | null; placesWhy?: string } {
+  const file = path.join(dir, graphPath(rel));
+  if (!fs.existsSync(file)) return { places: null };
+  try {
+    const f = JSON.parse(fs.readFileSync(file, 'utf8')) as GraphFile;
+    if (!f || typeof f !== 'object' || typeof f.layers !== 'object' || f.layers === null) throw new Error('it has no "layers"');
+    return { places: f };
+  } catch (e) {
+    return { places: null, placesWhy: `${graphPath(rel)} could not be read: ${(e as Error).message}` };
+  }
+}
+
+const writePlaces = (dir: string, rel: string, f: GraphFile) => writeFileAtomic(path.join(dir, graphPath(rel)), JSON.stringify(f, null, 2) + '\n');
+
+/** A composition in TSX as its tree, with its text and the places of its nodes in the graph view (graph.json, null
+ * when it has none): what the tab column and the graph view show. A file that does not parse says why. */
+export function readTsx(dir: string, rel: string): { path: string; tree: TsxTree; text: string; places: GraphFile | null; placesWhy?: string } {
   const p = checked(dir, rel);
   const text = fs.readFileSync(path.join(dir, p), 'utf8');
-  return { path: p, tree: parseTsx(text), text };
+  return { path: p, tree: parseTsx(text), text, ...readPlaces(dir, p) };
 }
 
 /** The layer of this id anywhere in the tree, and a way to put a changed one in its place. */
@@ -81,10 +102,20 @@ function apply(layer: TsxEl, e: NodeEdit): Written {
   }
 }
 
+/** The layers of a tree, wherever they are in it. */
+const layersIn = (els: TsxEl[]): TsxEl[] => els.flatMap((e) => (e.tag === 'Layer' ? [e, ...layersIn(e.children)] : layersIn(e.children)));
+
 /** One edit of one layer's nodes, written to the file (printed canonically) when node-edits takes it; refused, with
- * why, when it does not, and the file is left as it was. */
-export function writeTsxNodes(dir: string, rel: string, layerId: string, e: NodeEdit): { path: string; tree: TsxTree; text: string } {
-  const { path: p, tree } = readTsx(dir, rel);
+ * why, when it does not, and the file is left as it was. The composition's graph.json, when it has one, follows in the
+ * same write (N7): a deleted node's place is dropped, a renamed one keeps its place under its new id, a new one gets
+ * a place. */
+export function writeTsxNodes(
+  dir: string,
+  rel: string,
+  layerId: string,
+  e: NodeEdit,
+): { path: string; tree: TsxTree; text: string; places: GraphFile | null; placesWhy?: string } {
+  const { path: p, tree, places, placesWhy } = readTsx(dir, rel);
   const found = layerOf(tree, layerId);
   if (!found) throw new Error(`${p} has no <Layer> "${layerId}"`);
   const w = apply(found.layer, e);
@@ -92,5 +123,30 @@ export function writeTsxNodes(dir: string, rel: string, layerId: string, e: Node
   const next = found.put(w.layer);
   const text = printTree(next);
   writeFileAtomic(path.join(dir, p), text);
-  return { path: p, tree: next, text };
+  if (!places) return { path: p, tree: next, text, places, ...(placesWhy ? { placesWhy } : {}) };
+  const renamed = e.edit === 'rename' ? { [layerId]: { [e.node]: e.to } } : {};
+  const kept = keepPlaces(places, layersIn(next.root), renamed);
+  if (JSON.stringify(kept) !== JSON.stringify(places)) writePlaces(dir, p, kept);
+  return { path: p, tree: next, text, places: kept };
+}
+
+/** place_nodes: boxes put where they were let go (`at`, by node id) and a frame drawn, moved with the boxes in it,
+ * resized, renamed or deleted (`frame`), in one write of the composition's graph.json only: no frame of the picture
+ * changes. A layer the file does not have, or a graph.json that cannot be read, is refused with why. */
+export function placeTsxNodes(
+  dir: string,
+  rel: string,
+  layerId: string,
+  edit: { at?: Record<string, { x: number; y: number }>; frame?: FrameEdit },
+): { path: string; places: GraphFile } {
+  const { path: p, tree, places, placesWhy } = readTsx(dir, rel);
+  if (placesWhy) throw new Error(placesWhy);
+  const found = layerOf(tree, layerId);
+  if (!found) throw new Error(`${p} has no <Layer> "${layerId}"`);
+  if (!edit.at && !edit.frame) throw new Error('place_nodes needs at (boxes by node id) or frame (a frame edit)');
+  let f = places ?? emptyFile();
+  if (edit.at) f = placeNodes(f, found.layer, edit.at);
+  if (edit.frame) f = editFrame(f, layerId, edit.frame);
+  writePlaces(dir, p, f);
+  return { path: p, places: f };
 }
