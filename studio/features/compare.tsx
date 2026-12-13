@@ -27,6 +27,7 @@ import { isOpen, PREVIEW } from '../panels';
 import { picksOf } from './feedback';
 import { changeRanges } from './change-ranges';
 import { comparing, DIFF_LOOK, diffStatus, diffUnits, stepUnits, target, units } from './diff-status';
+import { grid, gridTime, gridLengths, gridLayout, VersionGrid, GridBar } from './version-grid';
 import { diffHovered } from './element-hover';
 
 export { comparing, target, units };
@@ -146,7 +147,7 @@ scopeEffect(() => {
   if (!target()) return compareLength.set(0);
   const b = lengths.before(),
     a = lengths.after();
-  const ends = [b - delta(), a].filter((x) => Number.isFinite(x) && x > 0);
+  const ends = (grid() ? gridLengths.slice(0, grid()?.length).map((len) => len()) : [b - delta(), a]).filter((x) => Number.isFinite(x) && x > 0);
   compareLength.set(ends.length ? Math.max(...ends) : 0);
 });
 /** The words in a frame's corner: which side, at what time, or that it is not there. */
@@ -191,15 +192,16 @@ const soloLayers = () => {
 };
 
 /** One version on its own stage page. */
-function Stage(props: { version: string; side: 'before' | 'after'; testID: string; delta?: number }) {
-  const t = () => Math.max(0, playhead() + (props.delta ?? 0));
+function Stage(props: { version: string; side: 'before' | 'after' | number; testID: string; delta?: number }) {
+  const t = () => (typeof props.side === 'number' ? gridTime(props.side) : Math.max(0, playhead() + (props.delta ?? 0)));
   let web: WebViewRef | null = null;
   const ready = signal(false);
   /** Why nothing shows yet: still loading, the version has no such thing, or it could not be loaded. */
   const why = signal<'loading' | 'missing' | 'failed'>('loading');
   /** The version's length: past its end (a scene deleted, the video shorter) it holds its last frame, not a blank. */
-  const length = () => lengths[props.side]();
-  const at = () => Math.max(0, Math.min(t(), length() - 1 / 30));
+  const length = typeof props.side === 'number' ? gridLengths[props.side]! : lengths[props.side];
+  let fps = 30;
+  const at = () => Math.max(0, Math.min(t(), length() - 1 / fps));
   let tries = 0;
   let disposed = false;
   let timeout: ReturnType<typeof setTimeout>;
@@ -259,7 +261,7 @@ function Stage(props: { version: string; side: 'before' | 'after'; testID: strin
     lang();
     revision();
     ready.set(false);
-    lengths[props.side].set(Infinity);
+    length.set(Infinity);
     load();
   });
   effect(() => post({ type: 'theme', theme: mode() }));
@@ -271,13 +273,14 @@ function Stage(props: { version: string; side: 'before' | 'after'; testID: strin
   });
   // the changed elements, followed while they are outlined: the stage says where each is as the frame changes
   effect(() => {
+    if (typeof props.side === 'number') return;
     const picks = look() === 'side' ? marked(props.side) : [];
     if (!picks.length) markBoxes[props.side].set([]);
     if (ready()) post({ type: 'follow', picks });
   });
   const message = (data: string) => {
     if (disposed) return;
-    let m: { type: string; seq?: number; duration?: number; message?: string; boxes?: Mark[] };
+    let m: { type: string; seq?: number; fps?: number; duration?: number; message?: string; boxes?: Mark[] };
     try {
       m = JSON.parse(data);
     } catch {
@@ -287,11 +290,12 @@ function Stage(props: { version: string; side: 'before' | 'after'; testID: strin
     if (m.type === 'hello') load();
     else if (m.type === 'loaded') {
       clearTimeout(timeout);
-      lengths[props.side].set(m.duration && m.duration > 0 ? m.duration : Infinity);
+      fps = m.fps && m.fps > 0 ? m.fps : 30;
+      length.set(m.duration && m.duration > 0 ? m.duration : Infinity);
       ready.set(true);
       post({ type: 'frame', t: at() });
       post({ type: 'solo', layers: soloLayers(), hidden: [] });
-    } else if ((m.type === 'boxes' || m.type === 'time') && m.boxes) markBoxes[props.side].set(m.boxes);
+    } else if ((m.type === 'boxes' || m.type === 'time') && m.boxes && typeof props.side !== 'number') markBoxes[props.side].set(m.boxes);
     else if (m.type === 'error') why.set((m.message ?? '').includes('not found:') ? 'missing' : 'failed');
   };
   return (
@@ -567,75 +571,91 @@ export function CompareBar(props: { start?: JSX.Element; end?: JSX.Element }) {
     <If when={comparing() && target()}>
       <View class="flex-row flex-wrap items-center gap-(--space-2) pb-(--space-3)" testID="compare-bar">
         {props.start}
-        <Chip label={tr('compare.side')} size="md" icon="panels-top-left" selected={look() === 'side'} onPress={() => pickLook('side')} testID="look-side" />
-        {lookChip('wipe')}
-        {lookChip('onion')}
-        <If when={look() === 'side'}>
-          <Chip label={tr('compare.marks')} size="md" icon="square-dashed" selected={marks()} onPress={toggleMarks} testID="compare-marks" />
+        <If
+          when={grid()}
+          else={
+            <>
+              <Chip
+                label={tr('compare.side')}
+                size="md"
+                icon="panels-top-left"
+                selected={look() === 'side'}
+                onPress={() => pickLook('side')}
+                testID="look-side"
+              />
+              {lookChip('wipe')}
+              {lookChip('onion')}
+              <If when={look() === 'side'}>
+                <Chip label={tr('compare.marks')} size="md" icon="square-dashed" selected={marks()} onPress={toggleMarks} testID="compare-marks" />
+              </If>
+              <IconButton
+                icon={labels() ? 'captions' : 'captions-off'}
+                label={tr('compare.labels')}
+                size="md"
+                selected={labels()}
+                onPress={toggleLabels}
+                testID="compare-labels"
+              />
+              {/* with no preview on screen (History's own frames) there is no header: what the frames show stays in the bar */}
+              <If when={inline()}>
+                <CompareScope />
+              </If>
+              <If when={moved(unit())}>
+                <Chip
+                  label={tr('compare.align_enter')}
+                  size="md"
+                  icon="clock"
+                  selected={align() === 'element'}
+                  onPress={() => {
+                    if (align() === 'element') return align.set('clock');
+                    align.set('element');
+                    // lined up by entrance: early in it, where the two ways of coming in still differ
+                    const a = unit()?.after;
+                    if (!a) return;
+                    playing.set(false);
+                    playhead.set(a.enter + Math.max(0, a.at - a.enter) * 0.15);
+                  }}
+                  testID="align-element"
+                />
+              </If>
+              <If when={whole() && shifted()}>
+                <Chip
+                  label={tr('compare.align_span')}
+                  size="md"
+                  icon="clock"
+                  selected={align() === 'span'}
+                  onPress={() => {
+                    if (align() === 'span') return align.set('clock');
+                    align.set('span');
+                    // lined up by the changes: from where they start
+                    const a = spans().after;
+                    if (!a) return;
+                    playing.set(false);
+                    playhead.set(a.from);
+                  }}
+                  testID="align-span"
+                />
+              </If>
+              <If when={whole() && touched().length > 1}>
+                {touched().map((c) => (
+                  <Chip
+                    label={c}
+                    size="md"
+                    icon={compositionIcon(c)}
+                    ink={LOOK[compositionLabel(c)].ink}
+                    selected={target()?.composition === c}
+                    onPress={() => openCompare({ from: target()!.from, to: target()!.to, title: target()!.title, composition: c })}
+                    testID={`compare-composition-${c}`}
+                  />
+                ))}
+              </If>
+              <View class="flex-1" />
+              {props.end}
+            </>
+          }
+        >
+          <GridBar />
         </If>
-        <IconButton
-          icon={labels() ? 'captions' : 'captions-off'}
-          label={tr('compare.labels')}
-          size="md"
-          selected={labels()}
-          onPress={toggleLabels}
-          testID="compare-labels"
-        />
-        {/* with no preview on screen (History's own frames) there is no header: what the frames show stays in the bar */}
-        <If when={inline()}>
-          <CompareScope />
-        </If>
-        <If when={moved(unit())}>
-          <Chip
-            label={tr('compare.align_enter')}
-            size="md"
-            icon="clock"
-            selected={align() === 'element'}
-            onPress={() => {
-              if (align() === 'element') return align.set('clock');
-              align.set('element');
-              // lined up by entrance: early in it, where the two ways of coming in still differ
-              const a = unit()?.after;
-              if (!a) return;
-              playing.set(false);
-              playhead.set(a.enter + Math.max(0, a.at - a.enter) * 0.15);
-            }}
-            testID="align-element"
-          />
-        </If>
-        <If when={whole() && shifted()}>
-          <Chip
-            label={tr('compare.align_span')}
-            size="md"
-            icon="clock"
-            selected={align() === 'span'}
-            onPress={() => {
-              if (align() === 'span') return align.set('clock');
-              align.set('span');
-              // lined up by the changes: from where they start
-              const a = spans().after;
-              if (!a) return;
-              playing.set(false);
-              playhead.set(a.from);
-            }}
-            testID="align-span"
-          />
-        </If>
-        <If when={whole() && touched().length > 1}>
-          {touched().map((c) => (
-            <Chip
-              label={c}
-              size="md"
-              icon={compositionIcon(c)}
-              ink={LOOK[compositionLabel(c)].ink}
-              selected={target()?.composition === c}
-              onPress={() => openCompare({ from: target()!.from, to: target()!.to, title: target()!.title, composition: c })}
-              testID={`compare-composition-${c}`}
-            />
-          ))}
-        </If>
-        <View class="flex-1" />
-        {props.end}
       </View>
     </If>
   );
@@ -654,6 +674,7 @@ export const changedRanges = () => {
 /** Each frame's size in `room` (and whether two stand one over the other): the frames take all the room, how they are
  * looked at and the verdicts being in the review side panel. The preview's drag around them scrubs by this width. */
 export function compareFrame(room: { width: number; height: number }) {
+  if (grid()) return { ...gridLayout(room), stacked: false };
   const aw = timeline()?.width ?? 16,
     ah = timeline()?.height ?? 9;
   const H = Math.max(80, room.height - 24),
@@ -675,7 +696,9 @@ export function CompareStage(props: { room: { width: number; height: number } })
   return (
     <If when={target()}>
       <View class="flex-1 items-center justify-center self-stretch" style={{ width: props.room.width }} testID="compare">
-        <Frames width={frame().width} height={frame().height} stacked={frame().stacked} />
+        <If when={grid()} else={<Frames width={frame().width} height={frame().height} stacked={frame().stacked} />}>
+          <VersionGrid room={props.room} scrub={scrub} stage={(id, i) => <Stage version={id} side={i} testID={`stage-grid-${i}`} />} />
+        </If>
       </View>
     </If>
   );

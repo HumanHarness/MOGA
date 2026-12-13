@@ -252,7 +252,17 @@ export type Turn = { from: string; to: string; title: string };
 /** A tab's compare mode (store.ts Tab): the change it shows before and after (from..to), what it is shown on, and the
  * turn it is a step of. `against`: the tab's own element or composition as it is now against version `from` (the
  * history popover's diff), not a change. */
-export type CompareView = { from: string; to: string; title: string; composition?: string; asset?: string; chat?: boolean; turn?: Turn; against?: boolean };
+export type CompareView = {
+  grid?: { id: string; title: string }[];
+  from: string;
+  to: string;
+  title: string;
+  composition?: string;
+  asset?: string;
+  chat?: boolean;
+  turn?: Turn;
+  against?: boolean;
+};
 /** One change in the version history (op history). */
 export type { ListedCommit as Commit } from '../core/history.ts';
 export type FieldChange = { path: string; before?: unknown; after?: unknown };

@@ -14,7 +14,7 @@ export const comparing = () => !!activeTab()?.compare;
 export const target = () => activeTab()?.compare ?? null;
 export const units = () => {
   const t = target();
-  return t ? (changes()[`${t.from}..${t.to}`]?.units ?? []) : [];
+  return t && !t.grid ? (changes()[`${t.from}..${t.to}`]?.units ?? []) : [];
 };
 /** The step's elements on what the tab shows (its composition, or its asset). */
 export const stepUnits = () => {
