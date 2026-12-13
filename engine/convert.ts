@@ -21,6 +21,7 @@ import { Project } from '../ops/project.ts';
 import { motionCtx, seeded } from '../runtime/component-ctx.ts';
 import { eIO, groupLook } from '../runtime/transitions.ts';
 import {
+  ACCENTS as iuAccents,
   alpha as iuAlpha,
   bezier as iuBezier,
   palette as iuPalette,
@@ -908,6 +909,8 @@ const renamed: Record<string, Record<string, string>> = {
   'boot-readout': { scale: 'zoom', step: 'pace' },
   'ledger-table': { scale: 'zoom' },
   'curve-plot': { step: 'pace' },
+  'terminal-card': { scale: 'zoom' },
+  'swatch-row': { names: 'showNames' },
   'ticker-band': { speed: 'pace' },
 };
 /** A prop the component's TSX takes as another value: an accent named by its role, as the colour token it is. */
@@ -1019,6 +1022,13 @@ function industrialLists(tag: string, a: (k: string) => unknown): Record<string,
       paths: r.map((c) => curvePath(c[2] ?? 'snap', sz)),
     };
   }
+  // terminal-card: its answer lines, a row's cells joined as the stage joins them
+  if (tag === 'terminal-card') return { outs: rows(String(a('output') ?? schemaDefault(tag, 'output') ?? '')).map((r) => r.join(' | ')) };
+  // swatch-row: its colours, named (an accent's name) or written, and their names
+  if (tag === 'swatch-row') {
+    const names = swatchNames(a);
+    return { labels: names, colours: names.map((n) => iuAccents[n] ?? n) };
+  }
   // record-list: its records, `tag|date|name|count` a row, and its totals, `value|unit|LABEL` a row
   if (tag === 'record-list') {
     const r = rows(String(a('rows') ?? schemaDefault(tag, 'rows') ?? ''));
@@ -1070,6 +1080,15 @@ function curvePath(curve: string, sz: number): string {
   const [x1, y1, x2, y2] = nums.length === 4 && nums.every(Number.isFinite) ? nums : (named[curve] ?? named.snap!);
   const fn = iuBezier(x1!, y1!, x2!, y2!);
   return Array.from({ length: 49 }, (_, j) => `${j ? 'L' : 'M'}${((j / 48) * sz).toFixed(1)} ${(sz - fn(j / 48) * sz).toFixed(1)}`).join('');
+}
+
+/** swatch-row's colours as the stage lists them: comma or line separated */
+function swatchNames(a: (k: string) => unknown): string[] {
+  return rows(String(a('swatches') ?? schemaDefault('swatch-row', 'swatches') ?? ''))
+    .flat()
+    .flatMap((x) => x.split(','))
+    .map((x) => x.trim())
+    .filter(Boolean);
 }
 
 /** industrial-ui texts that keep their spaces as written (CSS white-space: pre). */
@@ -1150,6 +1169,21 @@ function industrialColours(tag: string, a: (k: string) => unknown): Record<strin
       words[`tv${j}`] = String(Number(raw) || 0);
       words[`td${j}`] = String(raw.includes('.') ? Math.min(2, raw.split('.')[1]!.length) : 0);
     }
+  }
+  if (tag === 'terminal-card') {
+    // the prompt and the command as one line, typed after the prompt
+    const prompt = String(a('prompt') ?? '$');
+    words.line = `${prompt} ${String(a('command') ?? schemaDefault(tag, 'command') ?? '')}`;
+    words.lead = String([...prompt].length + 1);
+  }
+  if (tag === 'swatch-row') {
+    // each chip's side and the gap between them, as the stage fits them in its box
+    const n = Math.max(1, swatchNames(a).length);
+    const W = Number(a('@w')) || 600,
+      H = Number(a('@h')) || 160;
+    const side = Math.min(H - (a('names') !== false ? 40 : 0), (W - (n - 1) * 20) / n);
+    words.side = String(side);
+    words.gap = String(n > 1 ? Math.min(28, (W - side * n) / (n - 1)) : 0);
   }
   if (tag === 'curve-plot') {
     const n = rows(String(a('curves') ?? schemaDefault(tag, 'curves') ?? '')).length;
