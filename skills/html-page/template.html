@@ -1,0 +1,76 @@
+<!doctype html>
+<!--
+  A page for an <Html> element (docs/decisions/html-pages.md). It is a normal web page: MOGA sets its clock to the
+  frame being drawn, so CSS animations, requestAnimationFrame and timers all land on the same frame every time.
+  The block below says which values the timeline may key; each frame MOGA sets them as --color and --spin on the root
+  (for CSS) and in moga.params (for JS).
+-->
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <script type="application/moga+json">
+      {
+        "params": {
+          "color": { "type": "color", "default": "#6750a4", "group": "Look", "label": "Colour" },
+          "spin": { "type": "number", "default": 1, "min": 0, "max": 4, "group": "Motion", "label": "Turns a second" }
+        }
+      }
+    </script>
+    <style>
+      html,
+      body {
+        margin: 0;
+        width: 100%;
+        height: 100%;
+        background: transparent;
+      }
+      body {
+        display: grid;
+        place-items: center;
+      }
+      .ring {
+        width: 40vmin;
+        height: 40vmin;
+        border-radius: 50%;
+        border: 4vmin solid var(--color, #6750a4);
+        border-top-color: transparent;
+      }
+      canvas {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="ring"></div>
+    <canvas></canvas>
+    <script>
+      // A canvas draws from t in moga.onFrame: the same t always gives the same picture, in any order.
+      const canvas = document.querySelector('canvas');
+      const ring = document.querySelector('.ring');
+      const g = canvas.getContext('2d');
+      const draw = (t, params) => {
+        const w = (canvas.width = innerWidth * devicePixelRatio);
+        const h = (canvas.height = innerHeight * devicePixelRatio);
+        const turn = t * (params.spin ?? 1);
+        ring.style.rotate = `${turn}turn`;
+        g.clearRect(0, 0, w, h);
+        g.fillStyle = params.color ?? '#6750a4';
+        const r = Math.min(w, h) * 0.24;
+        const a = turn * Math.PI * 2;
+        g.beginPath();
+        g.arc(w / 2 + Math.cos(a) * r, h / 2 + Math.sin(a) * r, Math.min(w, h) * 0.03, 0, Math.PI * 2);
+        g.fill();
+      };
+      // in a browser without MOGA the page still plays, on its own clock
+      if (window.moga) moga.onFrame(draw);
+      else
+        requestAnimationFrame(function loop(ms) {
+          draw(ms / 1000, { color: '#6750a4', spin: 1 });
+          requestAnimationFrame(loop);
+        });
+    </script>
+  </body>
+</html>
