@@ -173,6 +173,9 @@ pub enum Op {
         warp: Option<[f64; 9]>,
         /// drawn through a filter's shader before its blur and its streak
         filter: Option<FilterOp>,
+        /// a displacement map's reach (x, y, screen px): with `mask` Displace, how far the mask's red and green move
+        /// the content
+        displace: [f32; 2],
     },
     /// a masked push's mask is done; what follows is its content
     MaskEnd,
@@ -455,8 +458,14 @@ impl Painter {
                     blur,
                     warp,
                     filter,
+                    displace,
                 } => {
                     let m = parent * Affine::new(*matrix);
+                    // in screen pixels, turned and scaled as the layer is (its length along each axis)
+                    let displace = displace.map_or([0.0; 2], |[x, y]| {
+                        let k = m.as_coeffs();
+                        [(x * k[0].hypot(k[1])) as f32, (y * k[2].hypot(k[3])) as f32]
+                    });
                     // a filter's shader, read once; one that does not read is left out, and said
                     let filter = filter
                         .as_ref()
@@ -548,6 +557,7 @@ impl Painter {
                             blur,
                             warp,
                             filter,
+                            displace,
                         });
                     }
                     stack.push((m, opens));
@@ -1577,6 +1587,7 @@ impl Painter {
                                 blur,
                                 warp: None,
                                 filter: None,
+                                displace: [0.0; 2],
                             });
                         }
                         soft = blur;
@@ -1835,6 +1846,7 @@ fn draw_svg(out: &mut Prims, m: Affine, svg: Option<&svg::Svg>, src: &str, b: Sv
                 blur: 0.0,
                 warp: None,
                 filter: None,
+                displace: [0.0; 2],
             });
         }
         let opacity = if layer { 1.0 } else { b.opacity };

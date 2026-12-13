@@ -759,6 +759,7 @@ impl Renderer {
                     blur,
                     warp,
                     filter,
+                    displace,
                 } => {
                     let filter = filter.as_ref().map(|f| {
                         filters.push(f);
@@ -834,7 +835,12 @@ impl Renderer {
                         Some(MaskMode::Alpha) => 1.0,
                         Some(MaskMode::Luma) => 2.0,
                         Some(MaskMode::Inverse) => 3.0,
+                        Some(MaskMode::Displace) => 4.0,
                     };
+                    // a displacement's reach, in the LUT bounds' spare lanes (a displaced layer's content is graded
+                    // by a layer of its own)
+                    l.lut_min[3] = displace[0];
+                    l.lut_max[3] = displace[1];
                     if let Some(inv) = warp.and_then(|w| crate::inv3(&w)) {
                         let f = inv.map(|v| v as f32);
                         l.warp0 = [f[0], f[1], f[2], 0.0];
@@ -910,10 +916,11 @@ impl Renderer {
                     // it shows only around what was drawn into it: as far as the blur reaches, and half the streak
                     let reach = 3.0 * o.blur;
                     let mut l = o.layer;
+                    // (and as far as a displacement map moves it)
                     let spread = inflate(
                         o.area,
-                        reach + l.streak[0].abs() / 2.0 + 1.0,
-                        reach + l.streak[1].abs() / 2.0 + 1.0,
+                        reach + l.streak[0].abs() / 2.0 + l.lut_min[3].abs() + 1.0,
+                        reach + l.streak[1].abs() / 2.0 + l.lut_max[3].abs() + 1.0,
                     );
                     l.bounds = meet(l.bounds, spread);
                     if let Some(w) = o.warp {

@@ -206,6 +206,7 @@ impl App {
                 mask: None,
                 warp: None,
                 filter: None,
+                displace: None,
             },
         );
         frame.items.push(moga_gpu::scene::Item::Pop);

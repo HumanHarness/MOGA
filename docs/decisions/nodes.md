@@ -106,7 +106,7 @@ only its type; `Path` is an outline with no paint, `Vector` paint that is still 
 | `Shader` generator          | 3     | none (first node of a `Layer`)                            | Pixel                             | its declared uniforms                                                       |
 | `Grade`                     | 3     | `in`: Pixel, exactly 1                                    | Pixel                             | `exposure`, `contrast`, `saturation`, `temperature`, `lut` (source)         |
 | `Blur`, `Glow`, `Shadow`    | 3     | `in`: Pixel, exactly 1                                    | Pixel                             | `radius` / `blur`, `color`, `y`, `opacity`                                  |
-| `Displace`                  | 3     | `in`: Pixel, exactly 1; `map`: Pixel, exactly 1           | Pixel                             | `amount`                                                                    |
+| `Displace`                  | 3     | `in`: Pixel, exactly 1; `map`: Pixel, exactly 1           | Pixel                             | `x`, `y`                                                                    |
 | `Shader` filter             | 3     | `in`: Pixel, exactly 1                                    | Pixel                             | its declared uniforms                                                       |
 | `Output`                    | 6     | `in`: Pixel, exactly 1                                    | the layer                         | the layer's transform, matte, blend                                         |
 
@@ -362,7 +362,13 @@ edits ship as functions over the TSX tree with their monkey, and the panels foll
     and lays its motion blur down after it, writing what it gives back in linear light (`engine/src/shader.rs`,
     `engine/src/gpu.rs` `Kind::Filter`). A `<Shader>` without `in` that reads `uIn` is `bad-shader`. Checks: the
     shader tests for the block and the WGSL, the engine test that it draws as one layer through it, and
-    `engine/fixture/source/filter.tsx` rendered. Then `Displace` with `map`.
+    `engine/fixture/source/filter.tsx` rendered. Then `Displace` (TB6f): `in` takes the picture as every effect does,
+    and `map` names one node of the layer, written above it, that Draw need not list (a node a map takes is used). The
+    map's red moves the picture across by up to `x` px, its green down by up to `y`, mid grey and where the map is not
+    drawn not at all, as After Effects' Displacement Map. The engine draws it as a masked group whose mask is the map
+    (`MaskMode::Displace`; `engine/src/shaders.wgsl` `displaced`). Checks: the engine test that it draws the map then
+    the moved picture, the lint for no map, a map that is not a node, and an effect as a map; and
+    `engine/fixture/source/displace.tsx` rendered.
 
   Each adds its table rows, its lint tests, its catalogue entries and a fixture.
 

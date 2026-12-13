@@ -47,7 +47,7 @@ struct LayerPrim {
   inv: vec4<f32>,     // frame pixels to the clip's space
   inv_t: vec4<f32>,   // e f, clip units per pixel, opacity
   bounds: vec4<f32>,
-  clip: vec4<f32>,    // w h, 1 when it clips, mask mode (1 alpha, 2 luma, 3 inverse)
+  clip: vec4<f32>,    // w h, 1 when it clips, mask mode (1 alpha, 2 luma, 3 inverse, 4 displace)
   corners: vec4<f32>, // the clip's radii: top left, top right, bottom right, bottom left
   streak: vec4<f32>,  // motion blur: the move in px, copies along it (a blur pass: step x y, σ, taps)
   grade: vec4<f32>,   // a colour grade: white balance gains (linear), 2^exposure
@@ -301,6 +301,29 @@ fn layer_color(in: Out) -> vec4<f32> {
 // A colour grade as core/grade.ts GRADE_GLSL applies it, on display values: white balance and exposure in linear
 // light, contrast about 18 % grey, saturation against Rec. 709 luma, back to display values, then the LUT, and the
 // graded picture mixed over the untouched one.
+// A layer moved by a displacement map (After Effects' Displacement Map): where the map is drawn, its red moves the
+// content across by up to lut_min.w px and its green down by up to lut_max.w, as display values about mid grey; where
+// it is not, nothing moves. Read between the content's four nearest pixels.
+fn displaced(l: LayerPrim, m: vec4<f32>, px: vec2<f32>) -> vec4<f32> {
+  var d = vec2(0.5);
+  if (m.a > 0.0) {
+    d = mix(vec2(0.5), to_display(clamp(m.rgb / m.a, vec3(0.0), vec3(1.0))).rg, m.a);
+  }
+  let p = px - (d - 0.5) * 2.0 * vec2(l.lut_min.w, l.lut_max.w);
+  let size = vec2<i32>(textureDimensions(layer_tex));
+  let q = p - 0.5;
+  let i0 = vec2<i32>(floor(q));
+  let f = q - floor(q);
+  var c = vec4(0.0);
+  for (var j = 0; j < 4; j++) {
+    let o = vec2<i32>(j & 1, j >> 1);
+    let at = clamp(i0 + o, vec2(0), size - 1);
+    let w = select(1.0 - f.x, f.x, o.x == 1) * select(1.0 - f.y, f.y, o.y == 1);
+    c += textureLoad(layer_tex, at, 0) * w;
+  }
+  return graded(l, c) * l.inv_t.w;
+}
+
 // A layer turned in depth: each pixel where it is seen reads the flat layer where that point was drawn, between
 // its four nearest pixels
 fn warped(l: LayerPrim, px: vec2<f32>) -> vec4<f32> {
@@ -386,6 +409,9 @@ fn blur_fs(in: Out) -> @location(0) vec4<f32> {
 fn masked_fs(in: Out) -> @location(0) vec4<f32> {
   let l = layers[in.index];
   let m = textureLoad(mask_tex, vec2<i32>(in.pos.xy), 0);
+  if (l.clip.w > 3.5) {
+    return displaced(l, m, in.pos.xy);
+  }
   var k = m.a;
   if (l.clip.w > 2.5) {
     k = 1.0 - m.a;
