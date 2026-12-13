@@ -20,7 +20,7 @@ try {
   const engine = await openEngine(document.getElementById('stage'), (e) => played?.(e), { page: params.has('page') });
   const faces = await (await fetch('/out/fonts/faces.json')).json();
   for (const f of faces) {
-    const bytes = new Uint8Array(await (await fetch('/out/fonts/' + f.file.split('/').pop())).arrayBuffer());
+    const bytes = new Uint8Array(await (await fetch('/out/fonts/' + f.file.split(/[\\/]/).pop())).arrayBuffer());
     await engine.ask(
       {
         op: 'font',
