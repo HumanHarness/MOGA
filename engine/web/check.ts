@@ -5,7 +5,8 @@
 //   node engine/web/check.ts --out <dir that engine/compare.ts or frames.ts + moga-gpu wrote> --frames 0,60 [--play 5]
 //   node engine/web/check.ts --source stdlib.tsx --out <dir> --frames 0,45 [--play 5] [--page]
 //     a source in engine/fixture/source, compiled and sampled in Wasm, against <dir>/gpu from
-//     `moga-gpu --source engine/fixture/source/stdlib.tsx --out <dir>/gpu`; the page still needs <dir>/fonts
+//     `moga-gpu --source engine/fixture/source/stdlib.tsx --out <dir>/gpu`; the faces its text needs are written to <dir>/fonts
+//     (give native the same with --faces <dir>/fonts/faces.json --no-device-fonts)
 //   The engine runs in its worker (runtime/engine-worker.ts), drawing to an OffscreenCanvas; --page runs it on the page.
 //   --bench <n> draws n frames back to back with no clock and reports the most frames a second the tab can draw.
 //   --browser-rgb takes clips' frames as the browser converts them to RGB, not as the engine does from their planes.
@@ -19,6 +20,8 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { chromium } from 'playwright';
 import { PNG } from 'pngjs';
+import { sourceFiles } from '../../ops/engine-preview.ts';
+import { writeFaces } from '../fonts.ts';
 import { serve } from './serve.ts';
 
 const { values } = parseArgs({
@@ -40,6 +43,12 @@ const out = path.resolve(values.out!);
 // --source may be a path: its folder is served as the sources (and its media/ as /media/)
 const sources = values.source?.includes('/') ? path.dirname(path.resolve(values.source)) : undefined;
 if (sources) values.source = path.basename(values.source!);
+// the faces every character of the source and the files it imports needs (a face's slices are kept only when its text
+// uses them, so the entry alone would leave out what its components write)
+if (values.source) {
+  const { files } = sourceFiles(path.join(sources ?? path.join(import.meta.dirname, '..', 'fixture', 'source'), values.source));
+  writeFaces(path.join(out, 'fonts'), Object.values(files).join(''));
+}
 const server = await serve(Number(values.port), out, { sources });
 const browser = await chromium.launch({
   headless: !values.headed,
