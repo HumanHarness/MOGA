@@ -89,6 +89,7 @@ import { compareSeries, imageFrames, measure, videoFrames, type Region } from '.
 import type { Context } from './context.ts';
 import * as history from './history.ts';
 import { carried } from './feedback-carry.ts';
+import { VERSION_OPERATIONS } from './registry/versions.ts';
 import * as elementHistory from './element-history.ts';
 import { reminder } from './trail.ts';
 import * as review from './review.ts';
@@ -2988,14 +2989,7 @@ export const OPERATIONS: Operation[] = [
       return { id: c.id, message: c.message, redoes: c.redoes };
     },
   }),
-  {
-    name: 'undo_state',
-    fr: 'FR1',
-    description:
-      'What undo would take back and what redo would put back now (their messages), or null. Files changed outside MOGA since the last change are what undo takes back first, and leave nothing to redo.',
-    input: { type: 'object', properties: {} },
-    run: (ctx) => history.undoState(ctx.project),
-  },
+  ...VERSION_OPERATIONS,
   rpcOperation('snapshot', {
     writes: true,
     fr: 'FR1',

@@ -102,6 +102,7 @@
         "ops/library-sort.ts",
         "core/history.ts",
         "ops/history.ts",
+        "ops/directions.ts",
         "ops/write-signal.ts",
         "ops/element-history.ts",
         "ops/history-check.ts",
@@ -219,6 +220,11 @@
           "id": "FR1.10",
           "fr": "Find a picture, clip, sound or part by what it shows, without looking at it again.",
           "dp": "DP1.10 Descriptions: words and timed marks an agent writes once it has seen a media file, component, motion preset, asset or composition, kept by ref with a fingerprint of what they describe (stale when it changes) and searched with the rest."
+        },
+        {
+          "id": "FR1.11",
+          "fr": "Explore several directions for a composition, choose one version and return to any earlier idea without judging the others.",
+          "dp": "DP1.11 Creative directions: a local list of retained commits per composition and direction, with the intent, fork point and feedback. A choice names an exact commit independently of subsequent work."
         }
       ]
     },

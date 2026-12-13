@@ -163,3 +163,23 @@ overwrite are arguments and operations that write these times ([studio](studio.m
 stores "after the one before". A composition without `timeline` draws its elements in order, as now. A composition
 written with `sequence: true` and `attach` is migrated into this form (track 1 for its parts, the tracks above for what
 was attached), and neither is written again ([studio](studio.md#timeline)).
+
+## Creative directions keep versions, and choosing one leaves taste alone
+
+<a id="creative-directions"></a>
+_New in #1274._
+
+A direction belongs to a composition path. Its first version is the fork point and its latest retained version is its head.
+A new direction can start at any version retained by its source. A choice names the direction and exact version, so
+advancing that direction later keeps the choice intact. Only an explicit restore changes the composition.
+
+Each project copy records these references in `history/directions.jsonl` beside its own edit history. The log names full
+commit ids and may link feedback by id. It shares the existing stored files. Saves must name the expected head and
+cannot move back to an already retained commit. The project lock protects that check across processes. Working files
+remain shared, so agents must sequence edits and restores on the same composition. Concurrent cloud saves of this log
+have no merge policy.
+
+An idea set aside for one cut can work for a later one. Use `choose_direction` for that decision. Reserve
+`pick_variant` for a comparison where a person explicitly means to judge each of the alternatives good or bad.
+
+Enforced by `test/directions.test.ts`.

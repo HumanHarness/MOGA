@@ -18,6 +18,9 @@ _Avoid_: description (that is what someone wrote after looking at an item), summ
 A video with its own size, frame rate, length and elements. Every composition is independent and has one entry in the project's library. Several elements can show the same composition.
 _Avoid_: scene, group, precomp, sub-composition, clip, shot
 
+**Creative direction** (创作方向):
+One idea for a composition, with the intent behind it and the versions retained as it develops. Choosing a version leaves every direction open and says nothing about taste.
+
 **Nesting elements** (预合成):
 Moving elements of a composition into a new composition and putting a composition element that shows it in their place, so every frame draws as before and the animation, made once, can be nested elsewhere (`nest_elements`). After Effects calls it Pre-compose.
 _Avoid_: precomp (the result is a composition), grouping
