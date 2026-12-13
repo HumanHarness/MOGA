@@ -374,9 +374,16 @@ pub enum Kind {
     Glow,
     /// an effect of a layer: a blurred copy of its picture's shape in one colour, moved, laid under it
     Shadow,
+    /// an effect of a layer: its picture moved pixel by pixel by a map, another node of the layer (`map`): the map's
+    /// red moves it across by up to `x` px, its green down by up to `y`, mid grey not at all (After Effects'
+    /// Displacement Map)
+    Displace,
     /// a w × h box drawn by its own fragment shader (`frag`, GLSL as WebGL writes it: see `crate::shader`), each
     /// uniform it declares given by the attribute of its name
     Shader,
+    /// a page or a component an outside renderer draws (gpu-engine.md, "Browser content"): a w × h picture at the
+    /// element's own time; for now its frames baked ahead, `frames` naming each by its number (`{n}`)
+    Html,
 }
 
 #[derive(Debug, Clone)]
@@ -467,6 +474,7 @@ impl Compiler<'_, '_> {
         });
         self.wires.push(Wire {
             output,
+            map: vec![],
             id,
             span: el.span,
             refs,
@@ -507,11 +515,41 @@ impl Compiler<'_, '_> {
                 Some("in={ref(\"draw\")}".into()),
             );
         }
+        // a displacement's map: one node of the layer
+        let map = if tag == "Displace" {
+            let value = el.opening_element.attributes.iter().find_map(|a| match a {
+                JSXAttributeItem::Attribute(a) if attr_name(a) == "map" => Some(a),
+                _ => None,
+            });
+            let map = match value.and_then(|v| v.value.as_ref()) {
+                Some(JSXAttributeValue::ExpressionContainer(c)) => {
+                    match c.expression.as_expression() {
+                        Some(x) => self.refs(unparen(x), tag, &layer, true),
+                        None => vec![],
+                    }
+                }
+                _ => vec![],
+            };
+            if map.len() != 1 {
+                self.error(
+                    "node-arity",
+                    &format!("<Displace> `{id}` is moved by exactly one map: a node of its layer"),
+                    el.opening_element.span,
+                    Some(id),
+                    Some("map"),
+                    Some("map={ref(\"noise\")}".into()),
+                );
+            }
+            map
+        } else {
+            vec![]
+        };
         self.effects.push(Wire {
             output: false,
             id: id.to_owned(),
             span: el.span,
             refs,
+            map,
         });
     }
 
@@ -819,11 +857,63 @@ impl Compiler<'_, '_> {
                 Some("move <Output> to the end of the layer".into()),
             );
         }
+        // each map: a node of this layer that draws (not an effect), written above the effect it moves
+        for e in &effects {
+            for (r, span) in &e.map {
+                match nodes.iter().find(|n| n.id == *r) {
+                    None => {
+                        ok = false;
+                        self.error(
+                            "node-missing",
+                            &format!(
+                                "`{}` is moved by `{r}`, which is not a node of layer `{layer}`",
+                                e.id
+                            ),
+                            *span,
+                            Some(layer),
+                            Some("map"),
+                            closest(r, &ids).map(|c| format!("did you mean ref(\"{c}\")?")),
+                        );
+                    }
+                    Some(_) if effects.iter().any(|f| f.id == *r) => {
+                        ok = false;
+                        self.error(
+                            "node-type",
+                            &format!("a map is drawn; `{r}` is an effect, which takes a picture"),
+                            *span,
+                            Some(layer),
+                            Some("map"),
+                            Some(
+                                "name a node above <Draw>: a shape, a <Shader> or an <Image>"
+                                    .into(),
+                            ),
+                        );
+                    }
+                    Some(_) if at.get(r).is_some_and(|a| *a > e.span.start) => {
+                        ok = false;
+                        self.error(
+                            "node-order",
+                            &format!("`{r}` is written below `{}`, which takes it; an input is written above", e.id),
+                            *span,
+                            Some(layer),
+                            Some("map"),
+                            Some(format!("move `{r}` above `{}`", e.id)),
+                        );
+                    }
+                    Some(_) => {}
+                }
+            }
+        }
         let taken: std::collections::HashSet<String> = self
             .read
             .iter()
             .filter(|n| takes_in(n.kind))
             .flat_map(|n| n.children.iter().map(|c| c.id.clone()))
+            .chain(
+                effects
+                    .iter()
+                    .flat_map(|e| e.map.iter().map(|(r, _)| r.clone())),
+            )
             .collect();
         for n in &nodes {
             if effects.iter().any(|e| e.id == n.id) {
@@ -858,7 +948,11 @@ impl Compiler<'_, '_> {
             let Some(n) = nodes.iter().find(|n| n.id == e.id) else {
                 continue;
             };
-            drawn = through(n, drawn);
+            let map = e
+                .map
+                .first()
+                .and_then(|(r, _)| nodes.iter().find(|m| m.id == *r));
+            drawn = through(n, map, drawn);
         }
         drawn
     }
@@ -953,7 +1047,7 @@ fn made(id: String, kind: Kind, props: Props, children: Vec<Node>) -> Node {
 /// What a layer draws once `effect` has taken the picture `content` draws: a blur, a grade or a shader filter an
 /// adjustment after it; a shadow a blurred copy of its shape under it, moved; a glow a blurred copy under it, added;
 /// each a group of its own.
-fn through(effect: &Node, mut content: Vec<Node>) -> Vec<Node> {
+fn through(effect: &Node, map: Option<&Node>, mut content: Vec<Node>) -> Vec<Node> {
     let take = |k: &str| effect.props.get(k).cloned();
     let fixed = |v: Value| Param::Fixed(v);
     match effect.kind {
@@ -1018,6 +1112,19 @@ fn through(effect: &Node, mut content: Vec<Node>) -> Vec<Node> {
             // both laid under the picture: a shadow seen where it is moved out, a glow (added) around its edges
             vec![copy, picture]
         }
+        Kind::Displace => {
+            // the map, drawn first in its own texture, moves what follows it (a group masked by it, as a mask is)
+            let Some(map) = map else { return content };
+            let mut props = Props::default();
+            props.insert("mask", fixed(Value::Str("displace".into())));
+            props.insert("displaceX", take("x").unwrap_or(fixed(Value::Num(10.0))));
+            props.insert("displaceY", take("y").unwrap_or(fixed(Value::Num(10.0))));
+            let mut m = map.clone();
+            m.id = format!("{}:map", effect.id);
+            let mut children = vec![m];
+            children.extend(content);
+            vec![made(effect.id.clone(), Kind::Group, props, children)]
+        }
         Kind::Shader => {
             // marked a filter: an adjustment drawing what is before it through its shader, not a box of its own
             let mut filter = effect.clone();
@@ -1046,8 +1153,10 @@ impl Node {
 
 /// Whether this element is an effect of a layer: it takes a picture (`in={ref("draw")}`) and gives one.
 fn is_effect(kind: Kind, el: &JSXElement) -> bool {
-    matches!(kind, Kind::Blur | Kind::Glow | Kind::Shadow)
-        || (matches!(kind, Kind::Grade | Kind::Shader) && has_attr(el, "in"))
+    matches!(
+        kind,
+        Kind::Blur | Kind::Glow | Kind::Shadow | Kind::Displace
+    ) || (matches!(kind, Kind::Grade | Kind::Shader) && has_attr(el, "in"))
 }
 
 /// Whether a node of this kind takes what is drawn (a copy or a layout of it), not Paths.
@@ -2681,6 +2790,14 @@ const MORPH: &[Spec] = &[
     DRAW[4],
     DRAW[5],
 ];
+/// a page or component drawn by an outside renderer: what it is (`src`), its box, and where its baked frames are
+/// (`frames`, a path with `{n}` for the frame number, five digits)
+const HTML: &[Spec] = &[
+    p("src", Type::String, false, None),
+    p("w", Type::Number, true, Some((0.0, 1e5))),
+    p("h", Type::Number, true, Some((0.0, 1e5))),
+    p("frames", Type::String, false, None),
+];
 const FITS: &[&str] = &["cover", "contain", "fill", "none", "scale-down"];
 const IMAGE: &[Spec] = &[
     p("src", Type::String, false, None),
@@ -2910,6 +3027,11 @@ const GLOW: &[Spec] = &[
     p("color", Type::Color, false, None),
     p("opacity", Type::Number, true, Some((0.0, 1.0))),
 ];
+/// an effect: its picture moved by a map node's red (across, up to `x` px) and green (down, up to `y`)
+const DISPLACE: &[Spec] = &[
+    p("x", Type::Number, true, None),
+    p("y", Type::Number, true, None),
+];
 /// an effect: its picture's shape, blurred, in `color`, moved by `x` `y` and laid under it (CSS drop-shadow)
 const SHADOW: &[Spec] = &[
     p("blur", Type::Number, true, Some((0.0, 1e3))),
@@ -2944,6 +3066,7 @@ fn specs(kind: Option<Kind>) -> Vec<&'static Spec> {
         Some(Kind::Image) => IMAGE,
         Some(Kind::Shader) => SHADER,
         Some(Kind::Video) => VIDEO,
+        Some(Kind::Html) => HTML,
         Some(Kind::Union | Kind::Intersect | Kind::Subtract | Kind::Xor) => BOOLEAN,
         Some(Kind::Text) => TEXT,
         Some(Kind::Group) => GROUP,
@@ -2951,6 +3074,7 @@ fn specs(kind: Option<Kind>) -> Vec<&'static Spec> {
         Some(Kind::Grade) => GRADE,
         Some(Kind::Blur) => BLUR,
         Some(Kind::Glow) => GLOW,
+        Some(Kind::Displace) => DISPLACE,
         Some(Kind::Shadow) => SHADOW,
     };
     let place: &[Spec] = if kind.is_some() { PLACE } else { &[] };
@@ -2972,6 +3096,7 @@ fn tag_kind(tag: &str) -> Option<Kind> {
         "Image" => Some(Kind::Image),
         "Shader" => Some(Kind::Shader),
         "Video" => Some(Kind::Video),
+        "Html" => Some(Kind::Html),
         "Union" => Some(Kind::Union),
         "Intersect" => Some(Kind::Intersect),
         "Subtract" => Some(Kind::Subtract),
@@ -2986,6 +3111,7 @@ fn tag_kind(tag: &str) -> Option<Kind> {
         "Grade" => Some(Kind::Grade),
         "Blur" => Some(Kind::Blur),
         "Glow" => Some(Kind::Glow),
+        "Displace" => Some(Kind::Displace),
         "Shadow" => Some(Kind::Shadow),
         _ => None,
     }
@@ -3004,6 +3130,7 @@ const TAGS: &[&str] = &[
     "Repeat",
     "Image",
     "Video",
+    "Html",
     "Shader",
     "Union",
     "Intersect",
@@ -3111,14 +3238,18 @@ pub fn compile(source: &str) -> Output {
 }
 
 /// Compiles the file at `entry` and every component it imports, reading each through `read` (a path in, its text out,
-/// None when there is no such file). Imports are static and relative (`import Badge from "./badge.tsx"`); a cycle is an
-/// error. A file whose default export is a component (not a `<Composition>`) compiles on its own too: its declared
-/// parameters come back in `params`.
+/// None when there is no such file). Imports are static: relative (`import Badge from "./badge.tsx"`), or of a package
+/// of the project by its name (`import Card from "@moga/motion/title-card.tsx"`, the project's copy in
+/// `packages/@moga/motion/`); a cycle is an error. A file whose default export is a component (not a `<Composition>`)
+/// compiles on its own too: its declared parameters come back in `params`.
 pub fn compile_files(entry: &str, read: &dyn Fn(&str) -> Option<String>) -> Output {
+    let (root, packages) = project_root(entry, read);
     let project = std::cell::RefCell::new(Project {
         read,
         done: HashMap::new(),
         chain: vec![],
+        root,
+        packages,
     });
     let Some(source) = read(entry) else {
         let mut out = Output::default();
@@ -3148,6 +3279,53 @@ struct Project<'r> {
     done: HashMap<String, Option<Arc<Component>>>,
     /// the files being compiled, outermost first: an import of one of them is a cycle
     chain: Vec<String>,
+    /// the project's folder (where its moga.json is; the entry's folder when none is found), "" for the current one
+    root: String,
+    /// the packages its moga.json names by package name (`@moga/motion`); keys that are a component's tag are 0.x
+    /// packages, not imported by name
+    packages: std::collections::BTreeSet<String>,
+}
+
+/// The project an entry file is in: the nearest folder up from it with a moga.json (read through `read`), and the
+/// package names that moga.json's `packages` holds.
+fn project_root(
+    entry: &str,
+    read: &dyn Fn(&str) -> Option<String>,
+) -> (String, std::collections::BTreeSet<String>) {
+    let mut parts: Vec<&str> = entry.split('/').collect();
+    parts.pop();
+    let start = parts.join("/");
+    loop {
+        let dir = parts.join("/");
+        let at = if dir.is_empty() {
+            "moga.json".to_owned()
+        } else {
+            format!("{dir}/moga.json")
+        };
+        if let Some(text) = read(&at) {
+            let packages = serde_json::from_str::<serde_json::Value>(&text)
+                .ok()
+                .and_then(|v| v.get("packages")?.as_object().cloned())
+                .map(|m| m.keys().filter(|k| k.starts_with('@')).cloned().collect())
+                .unwrap_or_default();
+            return (dir, packages);
+        }
+        // up a folder; never past the first part of an absolute path
+        if parts.is_empty() || parts == [""] {
+            return (start, Default::default());
+        }
+        parts.pop();
+    }
+}
+
+/// A package import's name and its file inside the package: `@moga/motion/title-card.tsx` →
+/// (`@moga/motion`, `title-card.tsx`).
+fn package_spec(spec: &str) -> Option<(String, String)> {
+    let rest = spec.strip_prefix('@')?;
+    let mut it = rest.splitn(3, '/');
+    let (scope, name, file) = (it.next()?, it.next()?, it.next()?);
+    (!scope.is_empty() && !name.is_empty() && !file.is_empty())
+        .then(|| (format!("@{scope}/{name}"), file.to_owned()))
 }
 
 /// `file` names the file in diagnostics when it is not the entry.
@@ -3365,6 +3543,8 @@ struct Wire {
     id: String,
     span: Span,
     refs: Vec<(String, Span)>,
+    /// a `<Displace>`'s map: the node it is moved by
+    map: Vec<(String, Span)>,
 }
 
 /// A measure an expression reads: in element `el`'s `param`, where element `id` is (its depth, when `depth`).
@@ -3453,10 +3633,13 @@ impl Compiler<'_, '_> {
                 );
                 continue;
             };
-            if !(spec.starts_with("./") || spec.starts_with("../")) || !spec.ends_with(".tsx") {
+            let package = package_spec(&spec).filter(|_| spec.ends_with(".tsx"));
+            if package.is_none()
+                && (!(spec.starts_with("./") || spec.starts_with("../")) || !spec.ends_with(".tsx"))
+            {
                 self.error(
                     "bad-import",
-                    &format!("\"{spec}\" is not a relative path to a .tsx file; imports are static and relative"),
+                    &format!("\"{spec}\" is not a relative path to a .tsx file or a file of a package (\"@moga/motion/title-card.tsx\"); imports are static"),
                     imp.source.span,
                     None,
                     None,
@@ -3464,7 +3647,33 @@ impl Compiler<'_, '_> {
                 );
                 continue;
             }
-            let path = resolve(&self.path, &spec);
+            let path = match &package {
+                // the project's copy of the package: named in moga.json, or there among its files
+                Some((name, file)) => {
+                    let (root, named) = {
+                        let p = self.project.borrow();
+                        (p.root.clone(), p.packages.contains(name))
+                    };
+                    let path = if root.is_empty() {
+                        format!("packages/{name}/{file}")
+                    } else {
+                        format!("{root}/packages/{name}/{file}")
+                    };
+                    if !named && (self.project.borrow().read)(&path).is_none() {
+                        self.error(
+                            "unknown-package",
+                            &format!("\"{name}\" is not a package of this project: moga.json's packages does not name it"),
+                            imp.source.span,
+                            None,
+                            None,
+                            Some(format!("moga add {name}")),
+                        );
+                        continue;
+                    }
+                    path
+                }
+                None => resolve(&self.path, &spec),
+            };
             let chain = self.project.borrow().chain.clone();
             if let Some(at) = chain.iter().position(|p| *p == path) {
                 let mut cycle = chain[at..].to_vec();
@@ -4650,12 +4859,18 @@ impl Compiler<'_, '_> {
             // a path operation's inputs are references, read by the element itself (`inputs`)
             if name == "id"
                 || (name == "in" && self.filter_instance)
+                || (name == "map" && kind == Some(Kind::Displace))
                 || (name == "in"
                     && kind.is_some_and(|k| {
                         takes_in(k)
                             || matches!(
                                 k,
-                                Kind::Blur | Kind::Glow | Kind::Shadow | Kind::Grade | Kind::Shader
+                                Kind::Blur
+                                    | Kind::Glow
+                                    | Kind::Shadow
+                                    | Kind::Grade
+                                    | Kind::Shader
+                                    | Kind::Displace
                             )
                     }))
             {
@@ -7784,6 +7999,7 @@ impl Node {
                 | Kind::Blur
                 | Kind::Glow
                 | Kind::Shadow
+                | Kind::Displace
         ) {
             return None;
         }
@@ -7830,6 +8046,7 @@ impl Node {
                 | Kind::Blur
                 | Kind::Glow
                 | Kind::Shadow
+                | Kind::Displace
         ) {
             return 0.0;
         }
@@ -8630,7 +8847,7 @@ impl Node {
     fn extent(&self, t: At, cx: &Cx) -> ([f64; 2], [f64; 2]) {
         let wh = |d: f64| [self.num("w", t, d), self.num("h", t, d)];
         match self.kind {
-            Kind::Rect | Kind::Ellipse | Kind::Image | Kind::Video | Kind::Shader => {
+            Kind::Rect | Kind::Ellipse | Kind::Image | Kind::Video | Kind::Shader | Kind::Html => {
                 (wh(100.0), [0.0, 0.0])
             }
             Kind::Text => (cx.text_size(&self.text_item(self.place(t), t)), [0.0, 0.0]),
@@ -8701,6 +8918,7 @@ impl Node {
                         | Kind::Blur
                         | Kind::Glow
                         | Kind::Shadow
+                        | Kind::Displace
                 ) && !c.adjusts()
                     && c.drawn(t)
             })
@@ -8835,6 +9053,7 @@ impl Node {
                             blur,
                             warp: None,
                             filter: None,
+                            displace: None,
                         });
                     }
                     items.push(Item::Geometry {
@@ -8906,6 +9125,23 @@ impl Node {
                     stroke_width: self.num("strokeWidth", t, 0.0),
                 })
             }
+            // the outside renderer's frame at the element's own time, as a picture (none when it is not baked)
+            Kind::Html => {
+                if let Some(frames) = self.str("frames") {
+                    let n = (t.t * t.fps + 1e-6).floor().max(0.0) as i64;
+                    items.push(Item::Image {
+                        place,
+                        w: self.num("w", t, 100.0),
+                        h: self.num("h", t, 100.0),
+                        src: frames.replace("{n}", &format!("{n:05}")),
+                        fit: Some("fill".into()),
+                        radius: 0.0,
+                        fill: None,
+                        stroke: None,
+                        stroke_width: 0.0,
+                    });
+                }
+            }
             // seen through, or heard: nothing to draw
             Kind::Camera
             | Kind::Null
@@ -8913,7 +9149,8 @@ impl Node {
             | Kind::Grade
             | Kind::Blur
             | Kind::Glow
-            | Kind::Shadow => {}
+            | Kind::Shadow
+            | Kind::Displace => {}
             Kind::Text => items.push(self.text_item(place, t)),
             Kind::Shader => items.push(Item::Shader {
                 place,
@@ -8955,6 +9192,7 @@ impl Node {
                     blur: 0.0,
                     warp: None,
                     filter: None,
+                    displace: None,
                 });
                 let (fill, stroke) = (self.color("fill", t), self.color("stroke", t));
                 if fill.is_some() || stroke.is_some() {
@@ -9023,6 +9261,7 @@ impl Node {
                     Some("alpha") => Some(MaskMode::Alpha),
                     Some("luma") => Some(MaskMode::Luma),
                     Some("inverse") => Some(MaskMode::Inverse),
+                    Some("displace") => Some(MaskMode::Displace),
                     _ => None,
                 };
                 let clip = self
@@ -9058,6 +9297,8 @@ impl Node {
                     blur: 0.0,
                     warp,
                     filter: None,
+                    displace: (mask == Some(MaskMode::Displace))
+                        .then(|| [self.num("displaceX", t, 0.0), self.num("displaceY", t, 0.0)]),
                 });
                 let inner = At {
                     t: inner_t,
@@ -9087,6 +9328,7 @@ impl Node {
                     blur: 0.0,
                     warp: None,
                     filter: None,
+                    displace: None,
                 });
                 let count = self.num("count", t, 1.0).round().clamp(0.0, 100_000.0) as usize;
                 let cols =
@@ -9163,6 +9405,7 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
             blur: 0.0,
             warp: None,
             filter: None,
+            displace: None,
         });
     }
     // depth orders what has it (nearer over farther), the rest keep their order; under a perspective camera an
@@ -9238,6 +9481,7 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
                 time: inner.t,
                 uniforms: g.uniforms(inner),
             }),
+            displace: None,
         });
     }
     for (n, ch, piece) in order {
@@ -9256,6 +9500,7 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
                 blur: ch.num("blur", inner, 0.0).max(0.0),
                 warp: None,
                 filter: None,
+                displace: None,
             });
             for c in &ch.children {
                 c.paint(inner, cx, items);
@@ -9286,6 +9531,7 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
                 blur,
                 warp: None,
                 filter: None,
+                displace: None,
             });
         }
         // a fixed element is drawn where it is on the frame: the flat camera's move undone for it
@@ -9312,6 +9558,7 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
                 blur: 0.0,
                 warp: None,
                 filter: None,
+                displace: None,
             });
         }
         if piece.is_some() {
@@ -9358,6 +9605,7 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
                         blur: 0.0,
                         warp: Some(warp),
                         filter: None,
+                        displace: None,
                     });
                     let flat = At {
                         cam: None,
@@ -9829,6 +10077,125 @@ mod tests {
                 .any(|d| d.code == "bad-shader" && d.message.contains("uIn")),
             "{:?}",
             loose.diagnostics
+        );
+    }
+
+    #[test]
+    fn a_package_is_imported_by_its_name_from_the_projects_copy() {
+        let main = |spec: &str| {
+            format!(
+                r##"import Card from "{spec}";
+export default (
+  <Composition id="t" width={{400}} height={{400}} fps={{10}} duration={{2}}>
+    <Card id="card" />
+  </Composition>
+);"##
+            )
+        };
+        let card = r##"import Plate from "./plate.tsx";
+export default () => (<Group id="g"><Plate id="p" /></Group>);"##;
+        let plate = r##"export default () => (<Rect id="r" w={100} h={40} fill="#6b4f8a" />);"##;
+        let named = r#"{ "format": "1.0", "packages": { "bar-chart": { "name": "bar-chart", "version": "0.3.0", "hash": "x" }, "@moga/motion": { "name": "@moga/motion", "version": "2.0.0", "hash": "sha256-x" } } }"#;
+        let run = |moga: Option<&str>, spec: &str, copied: bool| {
+            let mut files: HashMap<String, String> = HashMap::new();
+            files.insert("film/main.tsx".into(), main(spec));
+            if let Some(m) = moga {
+                files.insert("film/moga.json".into(), m.into());
+            }
+            if copied {
+                files.insert("film/packages/@moga/motion/card.tsx".into(), card.into());
+                files.insert("film/packages/@moga/motion/plate.tsx".into(), plate.into());
+            }
+            compile_files("film/main.tsx", &|p: &str| files.get(p).cloned())
+        };
+        // the import's own error (an element of the component it did not get follows it)
+        let codes = |o: &Output| {
+            o.diagnostics
+                .iter()
+                .map(|d| d.code)
+                .take(1)
+                .collect::<Vec<_>>()
+        };
+        // named in moga.json, its files in packages/@moga/motion/, importing each other relatively
+        let ok = run(Some(named), "@moga/motion/card.tsx", true);
+        assert_eq!(ok.errors(), 0, "{:#?}", ok.diagnostics);
+        assert!(format!("{:?}", ok.comp.unwrap().nodes).contains("card/p/r"));
+        // there among the project's files, though moga.json does not name it
+        assert_eq!(run(Some("{}"), "@moga/motion/card.tsx", true).errors(), 0);
+        // neither: what adds it
+        let unknown = run(
+            Some(r#"{ "packages": { "bar-chart": {} } }"#),
+            "@moga/motion/card.tsx",
+            false,
+        );
+        assert_eq!(codes(&unknown), ["unknown-package"]);
+        assert_eq!(
+            unknown.diagnostics[0].suggestion.as_deref(),
+            Some("moga add @moga/motion")
+        );
+        // named, but its copy is not there
+        assert_eq!(
+            codes(&run(Some(named), "@moga/motion/card.tsx", false)),
+            ["missing-file"]
+        );
+        // a package spec that names no file in it, or a bare module
+        assert_eq!(
+            codes(&run(Some(named), "@moga/motion", true)),
+            ["bad-import"]
+        );
+        assert_eq!(codes(&run(Some(named), "react", true)), ["bad-import"]);
+    }
+
+    #[test]
+    fn a_displace_moves_its_picture_by_a_map_node_of_its_layer() {
+        let map = "      <Ellipse id=\"blob\" w={200} h={200} fill=\"#ff8000\" />\n";
+        let src = |effect: &str| {
+            layer_through(effect, "move").replace(
+                "      <Draw id=\"draw\"",
+                &format!("{map}      <Draw id=\"draw\""),
+            )
+        };
+        let c = compile(&src(
+            "      <Displace id=\"move\" in={ref(\"draw\")} map={ref(\"blob\")} x={(t) => t * 20} y={5} />",
+        ));
+        assert!(c.diagnostics.is_empty(), "{:?}", c.diagnostics);
+        let items = c.comp.unwrap().frame(0.5).items;
+        // the map first, in a masked push that moves what follows it
+        let at = items
+            .iter()
+            .position(|i| {
+                matches!(
+                    i,
+                    Item::Push {
+                        mask: Some(MaskMode::Displace),
+                        displace: Some([10.0, 5.0]),
+                        ..
+                    }
+                )
+            })
+            .unwrap_or_else(|| panic!("{items:?}"));
+        assert!(matches!(items[at + 1], Item::Geometry { .. }), "{items:?}");
+        assert!(items[at..].iter().any(|i| matches!(i, Item::MaskEnd)));
+
+        let codes = |effect: &str| -> Vec<&'static str> {
+            compile(&src(effect))
+                .diagnostics
+                .iter()
+                .map(|d| d.code)
+                .collect()
+        };
+        assert_eq!(
+            codes("      <Displace id=\"move\" in={ref(\"draw\")} x={4} />"),
+            // (and the map it would take is not drawn)
+            ["node-arity", "unused"]
+        );
+        assert_eq!(
+            codes("      <Displace id=\"move\" in={ref(\"draw\")} map={ref(\"nope\")} />"),
+            ["node-missing", "unused"]
+        );
+        assert_eq!(
+            codes("      <Displace id=\"move\" in={ref(\"draw\")} map={ref(\"move\")} />"),
+            ["node-type", "unused"]
         );
     }
 
@@ -11963,6 +12330,32 @@ export default (
         assert_eq!((num("c/bar-0", "w"), num("c/bar-1", "w")), (420.0, 315.0));
         assert_eq!((num("c/bar-0", "h"), num("c/bar-1", "h")), (20.0, 30.0));
         assert_eq!((num("c/bar-0", "x"), num("c/bar-1", "x")), (-5.0, 12.5));
+    }
+
+    #[test]
+    fn an_html_element_shows_its_baked_frame_at_its_own_time() {
+        let out = compile(
+            r##"export default (
+  <Composition id="t" width={400} height={400} fps={10} duration={3}>
+    <Group id="g" start={1} duration={2}>
+      <Html id="page" x={200} y={200} w={300} h={150} src="components/km-cloud" frames="baked/ab/f{n}.png" />
+    </Group>
+  </Composition>
+);"##,
+        );
+        assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+        let comp = out.comp.unwrap();
+        let src = |t: f64| {
+            comp.frame(t).items.iter().find_map(|i| match i {
+                Item::Image { src, w, h, .. } => Some((src.clone(), *w, *h)),
+                _ => None,
+            })
+        };
+        assert_eq!(
+            src(1.25),
+            Some(("baked/ab/f00002.png".into(), 300.0, 150.0))
+        );
+        assert_eq!(src(0.5), None);
     }
 
     #[test]

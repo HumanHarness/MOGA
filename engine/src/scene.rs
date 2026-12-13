@@ -295,6 +295,9 @@ pub enum Item {
         /// it as `uIn`), before its blur and its streak
         #[serde(default, skip_serializing_if = "Option::is_none")]
         filter: Option<Filter>,
+        /// a displacement map's reach (x, y, in its own units): how far its red and green move the content
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        displace: Option<[f64; 2]>,
     },
     /// ends a masked push's mask; its content follows
     MaskEnd,
@@ -359,6 +362,9 @@ pub enum MaskMode {
     Luma,
     /// shown where the mask is not
     Inverse,
+    /// shown whole, each pixel moved by the mask (a displacement map): its red across, its green down, mid grey not
+    /// at all, by up to the push's `displace` (px)
+    Displace,
 }
 
 fn weight() -> f64 {

@@ -260,7 +260,7 @@ test('a pill headline’s words keep the component’s own font stack and its li
   const pill = {
     id: 'line',
     type: 'component',
-    props: { tag: 'pill-headline', x: 400, y: 100, w: 800, h: 200, attrs: { before: '它自己的', after: '品味', fontSize: 96 } },
+    props: { tag: 'pill-headline', x: 400, y: 100, w: 800, h: 200, attrs: { before: '它自己的', after: '装上 MOGA', fontSize: 96 } },
   };
   fs.writeFileSync(
     path.join(dir, 'compositions', 'f.json'),
@@ -273,11 +273,11 @@ test('a pill headline’s words keep the component’s own font stack and its li
   const out = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-pill-out-'));
   const r = spawnSync(process.execPath, ['engine/convert.ts', dir, 'f', '--out', out], { encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
-  const word = fs
-    .readFileSync(path.join(out, 'f.tsx'), 'utf8')
-    .split('\n')
-    .find((l) => l.includes('<Text id="w0"'));
+  const tsx = fs.readFileSync(path.join(out, 'f.tsx'), 'utf8');
+  const word = tsx.split('\n').find((l) => l.includes('<Text id="w0"'));
   assert.ok(word);
   assert.ok(word.includes(`font="Inter, 'SF Pro Display', -apple-system, 'PingFang SC', 'Noto Sans CJK SC', sans-serif"`), word);
   assert.match(word, / lineHeight=\{1\}/);
+  // the component keeps the space between words; a word's own leading space would be dropped
+  assert.ok(tsx.includes('text="\u00a0MOGA"'), tsx);
 });
