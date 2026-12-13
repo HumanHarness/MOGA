@@ -86,29 +86,29 @@ Each node: its stage, its inputs (port, type, how many, ordered or not), what it
 only its type; `Path` is an outline with no paint, `Vector` paint that is still sharp at any size, `Pixel` a picture,
 `Points` particles.
 
-| Node                        | Stage | Inputs                                                    | Output                            | Values (all keyable unless marked)                                          |
-| --------------------------- | ----- | --------------------------------------------------------- | --------------------------------- | --------------------------------------------------------------------------- |
-| `Rect`                      | 1     | none                                                      | Path; with `fill`/`stroke` Vector | `w h`, `radius`, `x y`, `rotate`, `fill`?, `stroke`?, `strokeWidth`         |
-| `Ellipse`                   | 1     | none                                                      | as `Rect`                         | `w h`, `x y`, `fill`?, `stroke`?, `strokeWidth`                             |
-| `Polygon`, `Star`           | 1     | none                                                      | as `Rect`                         | `sides` / `points` (integer), `radius`, `inner`, `x y`, paint               |
-| `Path`                      | 1     | none                                                      | as `Rect`                         | `d` (text, held), `x y`, paint                                              |
-| `Text`                      | 1     | none                                                      | Vector                            | `text` (held), `size`, `font` (choice), `x y`, `fill`, per-unit expressions |
-| `Union`, `Intersect`, `Xor` | 1     | `in`: Path, 1 or more, unordered                          | Path; with `fill` Vector          | `x y`, `rotate`, `fill`?                                                    |
-| `Subtract`                  | 1     | `in`: Path, 2 or more, ordered (the first minus the rest) | as `Union`                        | as `Union`                                                                  |
-| `Morph`                     | 1     | `in`: Path, exactly 2, ordered                            | Path; with `fill` Vector          | `progress`, `fill`?                                                         |
-| `Trim`                      | 1     | `in`: Path, exactly 1                                     | Path; with `stroke` Vector        | `start`, `end`, `offset`, `stroke`?                                         |
-| `Repeat`                    | 1     | `in`: Vector, 1 or more, ordered (stacking in each copy)  | Vector                            | `count` (integer), `gap`, `columns` (integer), `x y`                        |
-| `Row`, `Column`             | 1     | `in`: Vector, 1 or more, ordered (along the axis)         | Vector                            | `gap`, `padding`, `align` (choice), `fill`?                                 |
+| Node                        | Stage | Inputs                                                    | Output                            | Values (all keyable unless marked)                                             |
+| --------------------------- | ----- | --------------------------------------------------------- | --------------------------------- | ------------------------------------------------------------------------------ |
+| `Rect`                      | 1     | none                                                      | Path; with `fill`/`stroke` Vector | `w h`, `radius`, `x y`, `rotate`, `fill`?, `stroke`?, `strokeWidth`            |
+| `Ellipse`                   | 1     | none                                                      | as `Rect`                         | `w h`, `x y`, `fill`?, `stroke`?, `strokeWidth`                                |
+| `Polygon`, `Star`           | 1     | none                                                      | as `Rect`                         | `sides` / `points` (integer), `radius`, `inner`, `x y`, paint                  |
+| `Path`                      | 1     | none                                                      | as `Rect`                         | `d` (text, held), `x y`, paint                                                 |
+| `Text`                      | 1     | none                                                      | Vector                            | `text` (held), `size`, `font` (choice), `x y`, `fill`, per-unit expressions    |
+| `Union`, `Intersect`, `Xor` | 1     | `in`: Path, 1 or more, unordered                          | Path; with `fill` Vector          | `x y`, `rotate`, `fill`?                                                       |
+| `Subtract`                  | 1     | `in`: Path, 2 or more, ordered (the first minus the rest) | as `Union`                        | as `Union`                                                                     |
+| `Morph`                     | 1     | `in`: Path, exactly 2, ordered                            | Path; with `fill` Vector          | `progress`, `fill`?                                                            |
+| `Trim`                      | 1     | `in`: Path, exactly 1                                     | Path; with `stroke` Vector        | `start`, `end`, `offset`, `stroke`?                                            |
+| `Repeat`                    | 1     | `in`: Vector, 1 or more, ordered (stacking in each copy)  | Vector                            | `count` (integer), `gap`, `columns` (integer), `x y`                           |
+| `Row`, `Column`             | 1     | `in`: Vector, 1 or more, ordered (along the axis)         | Vector                            | `gap`, `padding`, `align` (choice), `fill`?                                    |
 | `Emitter`                   | 1     | none                                                      | Points                            | `rate`, `seed` (integer, not keyed), `x y`, `angle`, `spread`, `speed`, `life` |
-| `Solver`                    | 1     | `in`: Points, exactly 1                                   | Points                            | `gravity`, `drag`                                                           |
-| `Instances`                 | 1     | `in`: Points, exactly 1; `of`: Vector, exactly 1          | Vector                            | `scale`, `shrink` (not keyed)                                               |
-| `Draw`                      | 2     | `in`: Vectors, 1 or more, ordered (the stacking)          | Pixel                             | none (its list is its order)                                                |
-| `Shader` generator          | 3     | none (first node of a `Layer`)                            | Pixel                             | its declared uniforms                                                       |
-| `Grade`                     | 3     | `in`: Pixel, exactly 1                                    | Pixel                             | `exposure`, `contrast`, `saturation`, `temperature`, `lut` (source)         |
-| `Blur`, `Glow`, `Shadow`    | 3     | `in`: Pixel, exactly 1                                    | Pixel                             | `radius` / `blur`, `color`, `y`, `opacity`                                  |
-| `Displace`                  | 3     | `in`: Pixel, exactly 1; `map`: Pixel, exactly 1           | Pixel                             | `x`, `y`                                                                    |
-| `Shader` filter             | 3     | `in`: Pixel, exactly 1                                    | Pixel                             | its declared uniforms                                                       |
-| `Output`                    | 6     | `in`: Pixel, exactly 1                                    | the layer                         | the layer's transform, matte, blend                                         |
+| `Solver`                    | 1     | `in`: Points, exactly 1                                   | Points                            | `gravity`, `drag`                                                              |
+| `Instances`                 | 1     | `in`: Points, exactly 1; `of`: Vector, exactly 1          | Vector                            | `scale`, `shrink` (not keyed)                                                  |
+| `Draw`                      | 2     | `in`: Vectors, 1 or more, ordered (the stacking)          | Pixel                             | none (its list is its order)                                                   |
+| `Shader` generator          | 3     | none (first node of a `Layer`)                            | Pixel                             | its declared uniforms                                                          |
+| `Grade`                     | 3     | `in`: Pixel, exactly 1                                    | Pixel                             | `exposure`, `contrast`, `saturation`, `temperature`, `lut` (source)            |
+| `Blur`, `Glow`, `Shadow`    | 3     | `in`: Pixel, exactly 1                                    | Pixel                             | `radius` / `blur`, `color`, `y`, `opacity`                                     |
+| `Displace`                  | 3     | `in`: Pixel, exactly 1; `map`: Pixel, exactly 1           | Pixel                             | `x`, `y`                                                                       |
+| `Shader` filter             | 3     | `in`: Pixel, exactly 1                                    | Pixel                             | its declared uniforms                                                          |
+| `Output`                    | 6     | `in`: Pixel, exactly 1                                    | the layer                         | the layer's transform, matte, blend                                            |
 
 Every wire is written; nothing is implicit ([layers and nodes](tsx-expressions.md#layers-and-nodes)). A vector
 layer holds one `Draw` and one `Output`; a pixel layer with effects holds one `Output`; a layer with no nodes is its
