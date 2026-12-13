@@ -199,6 +199,7 @@ test/review.test.ts
 test/room-keep.test.ts
 test/room-meta.test.ts
 test/room-share.test.ts
+test/said-clusters.test.ts
 test/sample-package.test.ts
 test/sampler.test.ts
 test/scene-ci.test.ts

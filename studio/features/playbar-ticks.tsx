@@ -17,17 +17,12 @@ import { noteFocused } from './feedback';
 import { RightMenu } from '../ui/menu';
 import { openSaid, saidMenu } from './said-menu';
 import { inTime, items, type Item, type Kind } from './said';
+import { CHIP, clusters, MARK } from './said-clusters';
 import { lit, litOf } from './feedback-lit';
 import { TargetChips } from './said-targets';
 import { labelOf } from './presence';
 import { LOOK } from '../ui/labels';
 
-/** An icon's circle, centred on its moment, and the whole of what a press takes (px). */
-const MARK = 24;
-/** A cluster's chip: its kind's icon and how many (px). */
-const CHIP = 40;
-/** The least room between two icons; closer, they are one chip (px). */
-const GAP = 2;
 /** The row, as high as the keyframe row (h-7), an icon centred in it (px). */
 export const SAID_ROW = 28;
 const TOP = (SAID_ROW - MARK) / 2;
@@ -132,42 +127,15 @@ function look(s: { picked: boolean; unread: boolean; open: boolean }, it: Item):
   return { box: KIND[it.kind].box, ink: KIND[it.kind].ink, text: KIND[it.kind].text };
 }
 
-/** At most this many rows of what was said; more at one place gather into a chip with their count. */
-const LANES = 2;
-
-/** What was said, in rows: left to right, each goes in the first row it does not overlap (`span` is how much of the
- * row it takes, from its icon's left edge to the end of its stretch); with no row free it joins the last one placed in
- * the bottom row, which is then one chip at their middle. */
-export function stack<T>(all: readonly T[], span: (it: T) => [number, number], lanes = LANES): { lane: number; x: number; items: T[] }[] {
-  const out: { lane: number; x: number; items: T[]; sum: number }[] = [];
-  const ends: number[] = [];
-  for (const it of [...all].sort((a, b) => span(a)[0] - span(b)[0])) {
-    const [a, b] = span(it);
-    const x = a + MARK / 2;
-    let lane = 0;
-    while (lane < lanes && ends[lane] !== undefined && ends[lane]! + GAP > a) lane++;
-    if (lane < lanes) {
-      out.push({ lane, x, items: [it], sum: x });
-      ends[lane] = b;
-      continue;
-    }
-    const last = out.findLast((g) => g.lane === lanes - 1)!;
-    last.items.push(it);
-    last.sum += x;
-    last.x = last.sum / last.items.length;
-    ends[lanes - 1] = Math.max(b, last.x + CHIP / 2);
-  }
-  return out.map(({ lane, x, items }) => ({ lane, x, items }));
-}
-
 /**
  * The feedback bar, over the play bar's track on the same clock (`from` to `to`, the bar's own range): each comment and
  * good / bad mark that still waits a dot at its moment, or a bar from its moment to the end of its stretch, in its
- * author's colour (a mark in its verdict's), news not yet read with a dot; ones that overlap stack in rows (`stack`),
- * and more than the rows hold at one place are one chip with their count that opens their list. What is settled or
- * lapsed is not on it (反馈与历史 keeps it), unless it is the one open, which grows into an island (`Island`). Pointing
- * at one lights what it is about (feedback-lit.tsx). Each row is as high as the keyframe row; it takes no height when
- * nothing waits in the range (a row of PlayBar's column, over the keyframes).
+ * author's colour (a mark in its verdict's), news not yet read with a dot. One row, as the keyframe row is: bars may
+ * overlap, and icons too close to sit side by side are one chip with their count that opens their list (`clusters`),
+ * spread apart again as the bar's window narrows. What is settled or lapsed is not on it (the 批注 panel keeps it),
+ * unless it is the one open, which grows into an island (`Island`). Pointing at one lights what it is about
+ * (feedback-lit.tsx). As high as the keyframe row; it takes no height when nothing waits in the range (a row of
+ * PlayBar's column, over the keyframes).
  */
 export function Ticks(props: { from: number; to: number }) {
   const width = signal(0);
@@ -175,25 +143,26 @@ export function Ticks(props: { from: number; to: number }) {
   const shown = computed(() => items().filter((it) => inTime(it) && (it.open || picked(it)) && it.t >= props.from - 1e-3 && it.t <= props.to + 1e-3));
   const x = (t: number) => ((Math.max(props.from, Math.min(props.to, t)) - props.from) / (props.to - props.from || 1)) * width();
   const end = (it: Item) => (it.to !== undefined && x(it.to) - x(it.t) > 1 ? x(it.to) : null);
-  const groups = computed(() => stack(shown(), (it) => [x(it.t) - MARK / 2, (end(it) ?? x(it.t)) + MARK / 2]));
-  const rows = computed(() => Math.max(1, ...groups().map((g) => g.lane + 1)));
+  // one row: clusters by where each icon is; the longer bars drawn first, so a shorter one over them stays in reach
+  const span = (g: { items: Item[] }) => (g.items.length > 1 || end(g.items[0]!) === null ? 0 : end(g.items[0]!)! - x(g.items[0]!.t));
+  const groups = computed(() => clusters(shown(), (it) => x(it.t)).sort((a, b) => span(b) - span(a)));
   return (
     <If when={shown().length}>
       {/* over the track's row (z-10): the playhead's handle, standing at a moment an icon marks, reaches up to it */}
       <View
         class="z-10 w-full rounded-(--radius-sm) bg-surface-container-highest"
-        style={{ height: SAID_ROW * rows(), pointerEvents: 'box-none' }}
+        style={{ height: SAID_ROW, pointerEvents: 'box-none' }}
         onLayout={(e) => width.set(e.bounds.size.width)}
         onMouseLeave={() => lit.set(null)}
         testID="playbar-ticks"
       >
         {groups().map((g) =>
           g.items.length > 1 ? (
-            <Cluster items={g.items} x={g.x} top={g.lane * SAID_ROW + TOP} picked={picked} />
+            <Cluster items={g.items} x={g.x} top={TOP} picked={picked} />
           ) : picked(g.items[0]!) ? (
-            <Island it={g.items[0]!} x={x(g.items[0]!.t)} end={end(g.items[0]!)} row={width()} top={g.lane * SAID_ROW + TOP} />
+            <Island it={g.items[0]!} x={x(g.items[0]!.t)} end={end(g.items[0]!)} row={width()} top={TOP} />
           ) : (
-            <Mark it={g.items[0]!} x={x(g.items[0]!.t)} end={end(g.items[0]!)} top={g.lane * SAID_ROW + TOP} />
+            <Mark it={g.items[0]!} x={x(g.items[0]!.t)} end={end(g.items[0]!)} top={TOP} />
           ),
         )}
       </View>

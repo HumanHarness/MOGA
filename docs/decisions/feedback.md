@@ -158,8 +158,9 @@ they open are kept as their targets (`add_note { keys }`, a keys target first so
 <a id="feedback-bar"></a>
 
 - **The feedback bar** is the comment row above the play bar: each piece of feedback a dot (a moment) or a bar (a
-  stretch) in its author's colour, at its worked-out time; overlapping ones stack in rows. Lapsed and resolved
-  feedback is not on it.
+  stretch) in its author's colour, at its worked-out time, all on one row like the keyframe row: bars may overlap, and icons too
+  close to tell apart gather into a chip with their count, which parts as the play bar's window narrows. Lapsed and
+  resolved feedback is not on it.
 - **Pointing at one** lights every target at once: its elements on the frame, its clips and keyframes on the
   timeline, its region, and its stretch on the ruler, each by a deeper fill, never an outline.
 - **Pressing one** moves the playhead to it and opens its card above it: the time and one chip per target (a gone one
@@ -169,8 +170,9 @@ they open are kept as their targets (`add_note { keys }`, a keys target first so
   the pick" (feedback with a target in the pick, or whose time meets a picked stretch).
 - Rows and keyframes carry at most a count of the open feedback about them, never a pin.
 
-Enforced by (F6): `Ticks` in `studio/features/playbar-ticks.tsx` (`stack`: at most two rows; more at one place gather
-into a chip with their count, which opens their list; a comment in its author's colour, `labelOf`, a mark in its
+Enforced by (F6): `Ticks` in `studio/features/playbar-ticks.tsx` (one row; `clusters` in
+`studio/features/said-clusters.ts` gathers icons that would overlap into a chip with their count, which opens their
+list, and parts as the window narrows, `test/said-clusters.test.ts`; a comment in its author's colour, `labelOf`, a mark in its
 verdict's), `studio/features/said.ts` (the worked-out time, lapsed left out), `studio/features/feedback-lit.tsx` (what
 is lit: the frame's fill, the clips not lit dimmed, the keyframes in the primary colour, the moment or stretch on the
 ruler) and `studio/features/said-targets.tsx` (the card's chips). `studio/test/feedback-lit.test.tsx`,

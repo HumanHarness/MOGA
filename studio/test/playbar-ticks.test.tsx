@@ -1,6 +1,6 @@
-// Where something was said, on the play bar (the feedback bar): rows over the track shaped as the keyframe row (h-7), a
-// dot for each comment and good / bad mark of the composition shown that still waits, a bar for a stretch; what
-// overlaps stacks in a second row, and more than that at one place is one chip with their count, which opens their list. Pressing an icon (or a row of that list) takes the
+// Where something was said, on the play bar (the feedback bar): one row over the track shaped as the keyframe row (h-7),
+// a dot for each comment and good / bad mark of the composition shown that still waits, a bar for a stretch (bars may
+// overlap); icons too close to sit side by side are one chip with their count, which opens their list. Pressing an icon (or a row of that list) takes the
 // playhead there and opens it on the preview, with its thread, and the icon grows into an island to where its stretch
 // ends, naming the elements it is about; pressing the island closes it. nsh test --target web test/playbar-ticks.test.tsx, against a freshly seeded demo
 // (node scripts/studio-seed.ts).
@@ -40,14 +40,14 @@ for (const colorScheme of ['light', 'dark'] as const)
     expect(Math.abs(icon.x + 12 - bar.x)).toBeLessThanOrEqual(1);
     expect(icon.width).toBeGreaterThan(bar.width * 0.15);
     expect(app.shows('id:playbar-ticks >> id:tick-span')).toBe(true);
-    // what overlaps it stacks in a second row, each as high as the keyframe row, the bar in the first one's middle
-    expect(row.height).toBe(56);
-    expect(Math.abs(icon.y + icon.height / 2 - (row.y + 14))).toBeLessThanOrEqual(1);
+    // one row as high as the keyframe row, the bar in its middle: what overlaps the stretch sits over the bar
+    expect(row.height).toBe(28);
+    expect(Math.abs(icon.y + icon.height / 2 - (row.y + row.height / 2))).toBeLessThanOrEqual(1);
     // pointing at it lights its stretch on the ruler when the timeline is open, and nothing once the pointer leaves
     await app.hover(`id:playbar-ticks >> ${NOTE}`);
     await app.wait(300);
     await app.screenshot(out(`playbar-ticks-lit-${colorScheme}`));
-    // the mark and the comment at 2.2 s, in the second row: one chip saying there are two, neither icon on its own
+    // the mark and the comment at 2.2 s: one chip saying there are two, neither icon on its own
     expect(app.shows('id:playbar-ticks >> id:tick-cluster')).toBe(true);
     expect(app.shows(`id:playbar-ticks >> ${SAID}`)).toBe(false);
     await app.wait(300);
