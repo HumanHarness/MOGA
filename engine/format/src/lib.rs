@@ -15,6 +15,8 @@ pub mod eval;
 #[cfg(feature = "compile")]
 pub mod format;
 #[cfg(feature = "compile")]
+pub mod html_page;
+#[cfg(feature = "compile")]
 pub mod morph;
 #[cfg(feature = "compile")]
 pub mod outside;

@@ -213,6 +213,7 @@ test/presence-where.test.ts
 test/presence.test.ts
 test/presentation-deck-media.test.ts
 test/presentation-deck.test.ts
+test/presets.test.ts
 test/preview-frames-ahead.test.ts
 test/preview-frames-budget.test.ts
 test/preview-framing.test.ts

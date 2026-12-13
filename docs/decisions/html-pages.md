@@ -1,7 +1,8 @@
 # Web pages as a picture source: what a page needs, and how its parameters are keyed
 
 Date: 2026-12-13 · Status: accepted (VeReach, 2026-12-13); the clock and the viewport are built
-(`engine/src/outside/`), parameters into the page, `moga.onFrame`, video seeking and the page lint are not
+(`engine/src/outside/`), and so are the page checks, template and skill; parameters into the page, `moga.onFrame`,
+video seeking and checking `param:<name>` against the page are not
 
 A person or an agent writes an ordinary web page (HTML, CSS, JavaScript, three.js, canvas, GSAP) and uses it as one
 layer of a composition, with some of its values keyframed on the timeline like any other attribute. How the page is
@@ -161,4 +162,7 @@ code layers had no declared parameters, so none are added.
 - Format (the TSX format thread): `param:<name>` attributes on `Html` and their checking against the page's block in
   [tsx-format.md](tsx-format.md#web-content); the open item there on how a web-content element's parameters reach the
   panels is answered by section 2.
-- Lint, the template and the skill: not assigned yet.
+- Page checks, the template and the skill (built): `engine/format/src/html_page.rs` reads a page's block (`page_params`,
+  `html/block`), flags `html/network` and `html/clock` (`page_issues`) and checks a literal against its parameter
+  (`param_value_issue`), each issue with a byte span in the page; the format checker calls it where it reads an
+  `Html` element's page. The template and the agent's skill are `skills/html-page/`.
