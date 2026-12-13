@@ -1,0 +1,1256 @@
+{
+  "branch": "claude/baked-decode-reuse-1797087178",
+  "commit": "aab35cc",
+  "runs": [
+    {
+      "what": "decode-only",
+      "film": "4k-three-clips@0.5",
+      "fresh": false,
+      "round": 1,
+      "load": "{ 3.48 7.12 6.09 }",
+      "result": {
+        "decodeMs": {
+          "median": 6.945375,
+          "p95": 8.739042000000001
+        },
+        "decodeSteps": {
+          "checksum": {
+            "median": 1.703875,
+            "p95": 1.879542
+          },
+          "unfilter": {
+            "median": 0.18525,
+            "p95": 0.281042
+          },
+          "zstd": {
+            "median": 4.9996670000000005,
+            "p95": 6.822959
+          }
+        },
+        "frames": 300,
+        "freshBuffers": false,
+        "readMs": {
+          "median": 0.9596669999999999,
+          "p95": 1.27275
+        }
+      }
+    },
+    {
+      "what": "decode-only",
+      "film": "4k-three-clips@0.5",
+      "fresh": true,
+      "round": 1,
+      "load": "{ 3.68 7.10 6.09 }",
+      "result": {
+        "decodeMs": {
+          "median": 6.980625,
+          "p95": 7.995834
+        },
+        "decodeSteps": {
+          "checksum": {
+            "median": 1.7015419999999999,
+            "p95": 1.8065419999999999
+          },
+          "unfilter": {
+            "median": 0.187625,
+            "p95": 0.196416
+          },
+          "zstd": {
+            "median": 4.987374999999999,
+            "p95": 6.342167
+          }
+        },
+        "frames": 300,
+        "freshBuffers": true,
+        "readMs": {
+          "median": 0.28479200000000005,
+          "p95": 0.409333
+        }
+      }
+    },
+    {
+      "what": "decode-only",
+      "film": "4k-three-clips@1",
+      "fresh": false,
+      "round": 1,
+      "load": "{ 3.68 7.10 6.09 }",
+      "result": {
+        "decodeMs": {
+          "median": 31.354584,
+          "p95": 34.161084
+        },
+        "decodeSteps": {
+          "checksum": {
+            "median": 6.269417,
+            "p95": 6.6834169999999995
+          },
+          "unfilter": {
+            "median": 0.7721250000000001,
+            "p95": 0.896417
+          },
+          "zstd": {
+            "median": 24.120541999999997,
+            "p95": 28.109208
+          }
+        },
+        "frames": 300,
+        "freshBuffers": false,
+        "readMs": {
+          "median": 2.779541,
+          "p95": 3.094416
+        }
+      }
+    },
+    {
+      "what": "decode-only",
+      "film": "4k-three-clips@1",
+      "fresh": true,
+      "round": 1,
+      "load": "{ 3.35 6.92 6.04 }",
+      "result": {
+        "decodeMs": {
+          "median": 31.555874999999997,
+          "p95": 35.017084
+        },
+        "decodeSteps": {
+          "checksum": {
+            "median": 6.292292,
+            "p95": 6.676292
+          },
+          "unfilter": {
+            "median": 0.765875,
+            "p95": 0.8312499999999999
+          },
+          "zstd": {
+            "median": 24.123583,
+            "p95": 28.550041
+          }
+        },
+        "frames": 300,
+        "freshBuffers": true,
+        "readMs": {
+          "median": 1.879125,
+          "p95": 2.1764580000000002
+        }
+      }
+    },
+    {
+      "what": "decode-only",
+      "film": "4k-three-clips@0.5",
+      "fresh": false,
+      "round": 2,
+      "load": "{ 3.14 6.76 5.99 }",
+      "result": {
+        "decodeMs": {
+          "median": 6.915792,
+          "p95": 7.944084
+        },
+        "decodeSteps": {
+          "checksum": {
+            "median": 1.70075,
+            "p95": 1.79525
+          },
+          "unfilter": {
+            "median": 0.183792,
+            "p95": 0.19020800000000002
+          },
+          "zstd": {
+            "median": 4.973375000000001,
+            "p95": 6.345042
+          }
+        },
+        "frames": 300,
+        "freshBuffers": false,
+        "readMs": {
+          "median": 0.289333,
+          "p95": 0.584459
+        }
+      }
+    },
+    {
+      "what": "decode-only",
+      "film": "4k-three-clips@0.5",
+      "fresh": true,
+      "round": 2,
+      "load": "{ 2.96 6.66 5.96 }",
+      "result": {
+        "decodeMs": {
+          "median": 7.0272499999999996,
+          "p95": 8.012792
+        },
+        "decodeSteps": {
+          "checksum": {
+            "median": 1.702708,
+            "p95": 1.802917
+          },
+          "unfilter": {
+            "median": 0.185042,
+            "p95": 0.196667
+          },
+          "zstd": {
+            "median": 5.002208,
+            "p95": 6.3466249999999995
+          }
+        },
+        "frames": 300,
+        "freshBuffers": true,
+        "readMs": {
+          "median": 0.29395899999999997,
+          "p95": 0.44345799999999996
+        }
+      }
+    },
+    {
+      "what": "decode-only",
+      "film": "4k-three-clips@1",
+      "fresh": false,
+      "round": 2,
+      "load": "{ 2.96 6.66 5.96 }",
+      "result": {
+        "decodeMs": {
+          "median": 31.38175,
+          "p95": 34.497959
+        },
+        "decodeSteps": {
+          "checksum": {
+            "median": 6.287,
+            "p95": 6.671875
+          },
+          "unfilter": {
+            "median": 0.777958,
+            "p95": 0.916125
+          },
+          "zstd": {
+            "median": 24.138042,
+            "p95": 28.112624999999998
+          }
+        },
+        "frames": 300,
+        "freshBuffers": false,
+        "readMs": {
+          "median": 1.9300000000000002,
+          "p95": 2.191333
+        }
+      }
+    },
+    {
+      "what": "decode-only",
+      "film": "4k-three-clips@1",
+      "fresh": true,
+      "round": 2,
+      "load": "{ 2.66 6.47 5.90 }",
+      "result": {
+        "decodeMs": {
+          "median": 31.69375,
+          "p95": 34.427875
+        },
+        "decodeSteps": {
+          "checksum": {
+            "median": 6.291375,
+            "p95": 6.697
+          },
+          "unfilter": {
+            "median": 0.777292,
+            "p95": 0.9359999999999999
+          },
+          "zstd": {
+            "median": 24.213584,
+            "p95": 28.098708
+          }
+        },
+        "frames": 300,
+        "freshBuffers": true,
+        "readMs": {
+          "median": 1.994292,
+          "p95": 2.1752920000000002
+        }
+      }
+    },
+    {
+      "what": "window-fps60",
+      "film": "4k-three-clips@1",
+      "fresh": false,
+      "round": 1,
+      "load": "{ 2.41 6.29 5.84 }",
+      "result": {
+        "adapter": "Apple M2 Pro (Metal, AutoNoVsync)",
+        "betweenShownMs": {
+          "max": 94.339875,
+          "median": 16.666625,
+          "p95": 16.670208
+        },
+        "decodeMs": {
+          "max": 62.150499999999994,
+          "median": 35.863,
+          "p95": 41.611208
+        },
+        "decodeSteps": {
+          "checksum": {
+            "median": 6.654625,
+            "p95": 8.486458
+          },
+          "unfilter": {
+            "median": 1.0175830000000001,
+            "p95": 1.9750840000000003
+          },
+          "zstd": {
+            "median": 28.553083,
+            "p95": 32.76225
+          }
+        },
+        "drawMs": {
+          "max": 16.110416999999998,
+          "median": 6.291166,
+          "p95": 6.857042
+        },
+        "due": 600,
+        "fps": 60,
+        "frame": [3840, 2160],
+        "freshBuffers": false,
+        "gpuMs": {
+          "max": 8.729291,
+          "median": 2.618208,
+          "p95": 2.6672089999999997
+        },
+        "missed": 8,
+        "missedDecodedButPassed": 4,
+        "missedInFlight": 4,
+        "missedNotStarted": 0,
+        "readMs": {
+          "max": 7.333667,
+          "median": 1.170959,
+          "p95": 2.292084
+        },
+        "shown": 592,
+        "threads": 8,
+        "unreadable": 0,
+        "uploadMs": {
+          "max": 6.333082999999999,
+          "median": 3.715625,
+          "p95": 4.166916
+        }
+      }
+    },
+    {
+      "what": "window-fps60",
+      "film": "4k-three-clips@1",
+      "fresh": true,
+      "round": 1,
+      "load": "{ 4.61 6.64 5.97 }",
+      "result": {
+        "adapter": "Apple M2 Pro (Metal, AutoNoVsync)",
+        "betweenShownMs": {
+          "max": 83.33391599999999,
+          "median": 16.666625,
+          "p95": 16.670167
+        },
+        "decodeMs": {
+          "max": 60.509167000000005,
+          "median": 35.801958,
+          "p95": 41.33825
+        },
+        "decodeSteps": {
+          "checksum": {
+            "median": 6.663291,
+            "p95": 8.028459
+          },
+          "unfilter": {
+            "median": 0.9976659999999999,
+            "p95": 1.720666
+          },
+          "zstd": {
+            "median": 27.760125,
+            "p95": 32.50025
+          }
+        },
+        "drawMs": {
+          "max": 15.365166,
+          "median": 6.367583,
+          "p95": 6.848959
+        },
+        "due": 600,
+        "fps": 60,
+        "frame": [3840, 2160],
+        "freshBuffers": true,
+        "gpuMs": {
+          "max": 9.431291,
+          "median": 2.618208,
+          "p95": 2.667541
+        },
+        "missed": 7,
+        "missedDecodedButPassed": 3,
+        "missedInFlight": 4,
+        "missedNotStarted": 0,
+        "readMs": {
+          "max": 7.520958,
+          "median": 1.1620840000000001,
+          "p95": 2.340208
+        },
+        "shown": 593,
+        "threads": 8,
+        "unreadable": 0,
+        "uploadMs": {
+          "max": 4.936958,
+          "median": 3.79325,
+          "p95": 4.169875
+        }
+      }
+    },
+    {
+      "what": "window-fps60",
+      "film": "4k-three-clips@1",
+      "fresh": false,
+      "round": 2,
+      "load": "{ 3.75 6.22 5.85 }",
+      "result": {
+        "adapter": "Apple M2 Pro (Metal, AutoNoVsync)",
+        "betweenShownMs": {
+          "max": 83.331666,
+          "median": 16.666708,
+          "p95": 16.6705
+        },
+        "decodeMs": {
+          "max": 61.546125,
+          "median": 35.5525,
+          "p95": 41.758209
+        },
+        "decodeSteps": {
+          "checksum": {
+            "median": 6.663542,
+            "p95": 8.737708
+          },
+          "unfilter": {
+            "median": 0.9868329999999998,
+            "p95": 1.7845
+          },
+          "zstd": {
+            "median": 28.136000000000003,
+            "p95": 32.281666
+          }
+        },
+        "drawMs": {
+          "max": 13.855667,
+          "median": 6.262833,
+          "p95": 6.779
+        },
+        "due": 600,
+        "fps": 60,
+        "frame": [3840, 2160],
+        "freshBuffers": false,
+        "gpuMs": {
+          "max": 8.097167,
+          "median": 2.616333,
+          "p95": 2.659042
+        },
+        "missed": 7,
+        "missedDecodedButPassed": 3,
+        "missedInFlight": 4,
+        "missedNotStarted": 0,
+        "readMs": {
+          "max": 6.3229999999999995,
+          "median": 1.1675,
+          "p95": 2.114167
+        },
+        "shown": 593,
+        "threads": 8,
+        "unreadable": 0,
+        "uploadMs": {
+          "max": 5.3545,
+          "median": 3.69125,
+          "p95": 4.092458000000001
+        }
+      }
+    },
+    {
+      "what": "window-fps60",
+      "film": "4k-three-clips@1",
+      "fresh": true,
+      "round": 2,
+      "load": "{ 3.34 6.01 5.78 }",
+      "result": {
+        "adapter": "Apple M2 Pro (Metal, AutoNoVsync)",
+        "betweenShownMs": {
+          "max": 83.334333,
+          "median": 16.666667,
+          "p95": 16.670333
+        },
+        "decodeMs": {
+          "max": 58.42825,
+          "median": 36.0675,
+          "p95": 41.889500000000005
+        },
+        "decodeSteps": {
+          "checksum": {
+            "median": 6.681042,
+            "p95": 7.867582999999999
+          },
+          "unfilter": {
+            "median": 1.014166,
+            "p95": 1.7675
+          },
+          "zstd": {
+            "median": 27.92125,
+            "p95": 32.41925
+          }
+        },
+        "drawMs": {
+          "max": 12.769375,
+          "median": 6.391666,
+          "p95": 6.957375
+        },
+        "due": 600,
+        "fps": 60,
+        "frame": [3840, 2160],
+        "freshBuffers": true,
+        "gpuMs": {
+          "max": 6.9157910000000005,
+          "median": 2.622916,
+          "p95": 2.660375
+        },
+        "missed": 7,
+        "missedDecodedButPassed": 3,
+        "missedInFlight": 4,
+        "missedNotStarted": 0,
+        "readMs": {
+          "max": 7.5850420000000005,
+          "median": 1.1693339999999999,
+          "p95": 2.235792
+        },
+        "shown": 593,
+        "threads": 8,
+        "unreadable": 0,
+        "uploadMs": {
+          "max": 4.784667000000001,
+          "median": 3.7919579999999997,
+          "p95": 4.254875
+        }
+      }
+    },
+    {
+      "what": "window-fps120",
+      "film": "4k-three-clips@1",
+      "fresh": false,
+      "round": 1,
+      "load": "{ 3.59 5.98 5.77 }",
+      "result": {
+        "adapter": "Apple M2 Pro (Metal, AutoNoVsync)",
+        "betweenShownMs": {
+          "max": 116.66862499999999,
+          "median": 20.879042000000002,
+          "p95": 116.66862499999999
+        },
+        "decodeMs": {
+          "max": 154.32062499999998,
+          "median": 46.085333,
+          "p95": 154.32062499999998
+        },
+        "decodeSteps": {
+          "checksum": {
+            "median": 9.056834,
+            "p95": 44.106333
+          },
+          "unfilter": {
+            "median": 1.1165,
+            "p95": 17.965334
+          },
+          "zstd": {
+            "median": 35.90562499999999,
+            "p95": 124.7265
+          }
+        },
+        "drawMs": {
+          "max": 20.845084,
+          "median": 12.011375,
+          "p95": 20.845084
+        },
+        "due": 600,
+        "fps": 120,
+        "frame": [3840, 2160],
+        "freshBuffers": false,
+        "gpuMs": {
+          "max": 6.802125,
+          "median": 2.657583,
+          "p95": 6.802125
+        },
+        "missed": 593,
+        "missedDecodedButPassed": 9,
+        "missedInFlight": 16,
+        "missedNotStarted": 567,
+        "readMs": {
+          "max": 15.005332999999998,
+          "median": 2.1201250000000003,
+          "p95": 15.005332999999998
+        },
+        "shown": 7,
+        "threads": 8,
+        "unreadable": 0,
+        "uploadMs": {
+          "max": 4.136916,
+          "median": 3.776542,
+          "p95": 4.136916
+        }
+      }
+    },
+    {
+      "what": "window-fps120",
+      "film": "4k-three-clips@1",
+      "fresh": true,
+      "round": 1,
+      "load": "{ 3.38 5.89 5.74 }",
+      "result": {
+        "adapter": "Apple M2 Pro (Metal, AutoNoVsync)",
+        "betweenShownMs": {
+          "max": 75.000333,
+          "median": 8.333458,
+          "p95": 8.358917
+        },
+        "decodeMs": {
+          "max": 78.878416,
+          "median": 37.061125,
+          "p95": 42.721083
+        },
+        "decodeSteps": {
+          "checksum": {
+            "median": 6.801708,
+            "p95": 8.276666
+          },
+          "unfilter": {
+            "median": 1.1103750000000001,
+            "p95": 1.777584
+          },
+          "zstd": {
+            "median": 29.169417,
+            "p95": 33.373332999999995
+          }
+        },
+        "drawMs": {
+          "max": 23.468959,
+          "median": 6.680375,
+          "p95": 7.76975
+        },
+        "due": 600,
+        "fps": 120,
+        "frame": [3840, 2160],
+        "freshBuffers": true,
+        "gpuMs": {
+          "max": 12.721875,
+          "median": 2.629083,
+          "p95": 2.6747910000000004
+        },
+        "missed": 32,
+        "missedDecodedButPassed": 24,
+        "missedInFlight": 6,
+        "missedNotStarted": 2,
+        "readMs": {
+          "max": 6.213625,
+          "median": 1.250041,
+          "p95": 3.218958
+        },
+        "shown": 568,
+        "threads": 8,
+        "unreadable": 0,
+        "uploadMs": {
+          "max": 5.743416000000001,
+          "median": 3.9992919999999996,
+          "p95": 4.366417
+        }
+      }
+    },
+    {
+      "what": "window-fps120",
+      "film": "4k-three-clips@1",
+      "fresh": false,
+      "round": 2,
+      "load": "{ 3.67 5.91 5.75 }",
+      "result": {
+        "adapter": "Apple M2 Pro (Metal, AutoNoVsync)",
+        "betweenShownMs": {
+          "max": 77.478875,
+          "median": 8.333292,
+          "p95": 11.413124999999999
+        },
+        "decodeMs": {
+          "max": 64.394,
+          "median": 36.646834000000005,
+          "p95": 43.201417
+        },
+        "decodeSteps": {
+          "checksum": {
+            "median": 6.783417,
+            "p95": 8.689792
+          },
+          "unfilter": {
+            "median": 1.103958,
+            "p95": 1.828875
+          },
+          "zstd": {
+            "median": 28.826375000000002,
+            "p95": 34.042291000000006
+          }
+        },
+        "drawMs": {
+          "max": 25.224417,
+          "median": 6.61025,
+          "p95": 9.220708
+        },
+        "due": 600,
+        "fps": 120,
+        "frame": [3840, 2160],
+        "freshBuffers": false,
+        "gpuMs": {
+          "max": 14.880333,
+          "median": 2.62875,
+          "p95": 2.679208
+        },
+        "missed": 33,
+        "missedDecodedButPassed": 27,
+        "missedInFlight": 6,
+        "missedNotStarted": 0,
+        "readMs": {
+          "max": 11.582042000000001,
+          "median": 1.2737079999999998,
+          "p95": 2.6451249999999997
+        },
+        "shown": 567,
+        "threads": 8,
+        "unreadable": 0,
+        "uploadMs": {
+          "max": 5.562583,
+          "median": 3.925458,
+          "p95": 4.234417
+        }
+      }
+    },
+    {
+      "what": "window-fps120",
+      "film": "4k-three-clips@1",
+      "fresh": true,
+      "round": 2,
+      "load": "{ 3.86 5.91 5.75 }",
+      "result": {
+        "adapter": "Apple M2 Pro (Metal, AutoNoVsync)",
+        "betweenShownMs": {
+          "max": 76.61262500000001,
+          "median": 8.333416999999999,
+          "p95": 10.405958
+        },
+        "decodeMs": {
+          "max": 63.34316700000001,
+          "median": 37.573542,
+          "p95": 45.173792
+        },
+        "decodeSteps": {
+          "checksum": {
+            "median": 6.781166,
+            "p95": 9.194167
+          },
+          "unfilter": {
+            "median": 1.115958,
+            "p95": 1.7711249999999998
+          },
+          "zstd": {
+            "median": 29.695958,
+            "p95": 34.504208
+          }
+        },
+        "drawMs": {
+          "max": 23.299708,
+          "median": 6.692667,
+          "p95": 9.130167
+        },
+        "due": 600,
+        "fps": 120,
+        "frame": [3840, 2160],
+        "freshBuffers": true,
+        "gpuMs": {
+          "max": 12.956416,
+          "median": 2.629334,
+          "p95": 2.6993329999999998
+        },
+        "missed": 34,
+        "missedDecodedButPassed": 28,
+        "missedInFlight": 6,
+        "missedNotStarted": 0,
+        "readMs": {
+          "max": 11.273792,
+          "median": 1.252625,
+          "p95": 2.895917
+        },
+        "shown": 566,
+        "threads": 8,
+        "unreadable": 0,
+        "uploadMs": {
+          "max": 8.081083,
+          "median": 3.998583,
+          "p95": 4.389958999999999
+        }
+      }
+    }
+  ],
+  "repeats120": [
+    {
+      "adapter": "Apple M2 Pro (Metal, AutoNoVsync)",
+      "betweenShownMs": {
+        "max": 111.596083,
+        "median": 8.333333999999999,
+        "p95": 8.34
+      },
+      "decodeMs": {
+        "max": 96.106375,
+        "median": 37.700083,
+        "p95": 56.251042
+      },
+      "decodeSteps": {
+        "checksum": {
+          "median": 6.81275,
+          "p95": 10.920042
+        },
+        "unfilter": {
+          "median": 1.107375,
+          "p95": 2.151916
+        },
+        "zstd": {
+          "median": 30.360708,
+          "p95": 43.200207999999996
+        }
+      },
+      "drawMs": {
+        "max": 17.217583,
+        "median": 6.602542000000001,
+        "p95": 7.079166
+      },
+      "due": 600,
+      "fps": 120,
+      "frame": [3840, 2160],
+      "freshBuffers": false,
+      "gpuMs": {
+        "max": 9.582958000000001,
+        "median": 2.6275,
+        "p95": 2.6771249999999998
+      },
+      "missed": 26,
+      "missedDecodedButPassed": 17,
+      "missedInFlight": 9,
+      "missedNotStarted": 3,
+      "readMs": {
+        "max": 7.802458,
+        "median": 1.263167,
+        "p95": 3.025208
+      },
+      "shown": 574,
+      "threads": 8,
+      "unreadable": 0,
+      "uploadMs": {
+        "max": 8.15325,
+        "median": 3.917792,
+        "p95": 4.282625
+      }
+    },
+    {
+      "adapter": "Apple M2 Pro (Metal, AutoNoVsync)",
+      "betweenShownMs": {
+        "max": 64.59425,
+        "median": 8.333459,
+        "p95": 10.638375
+      },
+      "decodeMs": {
+        "max": 80.784875,
+        "median": 37.455917,
+        "p95": 46.141667
+      },
+      "decodeSteps": {
+        "checksum": {
+          "median": 6.8055,
+          "p95": 8.668042000000002
+        },
+        "unfilter": {
+          "median": 1.107208,
+          "p95": 1.9901670000000002
+        },
+        "zstd": {
+          "median": 29.76,
+          "p95": 35.706500000000005
+        }
+      },
+      "drawMs": {
+        "max": 23.421167,
+        "median": 6.577375,
+        "p95": 8.7225
+      },
+      "due": 600,
+      "fps": 120,
+      "frame": [3840, 2160],
+      "freshBuffers": true,
+      "gpuMs": {
+        "max": 15.340209,
+        "median": 2.626083,
+        "p95": 3.870041
+      },
+      "missed": 31,
+      "missedDecodedButPassed": 25,
+      "missedInFlight": 6,
+      "missedNotStarted": 0,
+      "readMs": {
+        "max": 8.256124999999999,
+        "median": 1.249458,
+        "p95": 2.891667
+      },
+      "shown": 569,
+      "threads": 8,
+      "unreadable": 0,
+      "uploadMs": {
+        "max": 7.781416999999999,
+        "median": 3.896833,
+        "p95": 4.37975
+      }
+    },
+    {
+      "adapter": "Apple M2 Pro (Metal, AutoNoVsync)",
+      "betweenShownMs": {
+        "max": 77.81525,
+        "median": 8.333333999999999,
+        "p95": 9.866375
+      },
+      "decodeMs": {
+        "max": 59.851292,
+        "median": 36.955166999999996,
+        "p95": 43.284749999999995
+      },
+      "decodeSteps": {
+        "checksum": {
+          "median": 6.770542,
+          "p95": 8.595583
+        },
+        "unfilter": {
+          "median": 1.0885829999999999,
+          "p95": 1.7318749999999998
+        },
+        "zstd": {
+          "median": 29.125375,
+          "p95": 33.570334
+        }
+      },
+      "drawMs": {
+        "max": 22.200875,
+        "median": 6.599584,
+        "p95": 7.997959000000001
+      },
+      "due": 600,
+      "fps": 120,
+      "frame": [3840, 2160],
+      "freshBuffers": false,
+      "gpuMs": {
+        "max": 12.625166,
+        "median": 2.6310000000000002,
+        "p95": 2.6901249999999997
+      },
+      "missed": 32,
+      "missedDecodedButPassed": 26,
+      "missedInFlight": 6,
+      "missedNotStarted": 0,
+      "readMs": {
+        "max": 6.420042,
+        "median": 1.254708,
+        "p95": 2.958583
+      },
+      "shown": 568,
+      "threads": 8,
+      "unreadable": 0,
+      "uploadMs": {
+        "max": 7.802542,
+        "median": 3.9068330000000002,
+        "p95": 4.2605
+      }
+    },
+    {
+      "adapter": "Apple M2 Pro (Metal, AutoNoVsync)",
+      "betweenShownMs": {
+        "max": 72.693709,
+        "median": 8.333416999999999,
+        "p95": 8.359791999999999
+      },
+      "decodeMs": {
+        "max": 67.045125,
+        "median": 37.810292000000004,
+        "p95": 44.9485
+      },
+      "decodeSteps": {
+        "checksum": {
+          "median": 6.782500000000001,
+          "p95": 8.811667
+        },
+        "unfilter": {
+          "median": 1.1045,
+          "p95": 1.9027079999999998
+        },
+        "zstd": {
+          "median": 29.9005,
+          "p95": 34.674959
+        }
+      },
+      "drawMs": {
+        "max": 25.059667,
+        "median": 6.677041,
+        "p95": 7.522458
+      },
+      "due": 600,
+      "fps": 120,
+      "frame": [3840, 2160],
+      "freshBuffers": true,
+      "gpuMs": {
+        "max": 12.721125,
+        "median": 2.6287089999999997,
+        "p95": 2.685542
+      },
+      "missed": 31,
+      "missedDecodedButPassed": 25,
+      "missedInFlight": 6,
+      "missedNotStarted": 0,
+      "readMs": {
+        "max": 7.982792000000001,
+        "median": 1.2685000000000002,
+        "p95": 2.777666
+      },
+      "shown": 569,
+      "threads": 8,
+      "unreadable": 0,
+      "uploadMs": {
+        "max": 6.218917,
+        "median": 3.992916,
+        "p95": 4.363458
+      }
+    },
+    {
+      "adapter": "Apple M2 Pro (Metal, AutoNoVsync)",
+      "betweenShownMs": {
+        "max": 81.943875,
+        "median": 8.333292,
+        "p95": 8.360292
+      },
+      "decodeMs": {
+        "max": 61.144208,
+        "median": 37.033667,
+        "p95": 42.538332999999994
+      },
+      "decodeSteps": {
+        "checksum": {
+          "median": 6.7770410000000005,
+          "p95": 8.661583
+        },
+        "unfilter": {
+          "median": 1.1024159999999998,
+          "p95": 1.789625
+        },
+        "zstd": {
+          "median": 28.770792,
+          "p95": 33.881541
+        }
+      },
+      "drawMs": {
+        "max": 24.951792,
+        "median": 6.595875,
+        "p95": 7.2433749999999995
+      },
+      "due": 600,
+      "fps": 120,
+      "frame": [3840, 2160],
+      "freshBuffers": false,
+      "gpuMs": {
+        "max": 13.587583,
+        "median": 2.6295830000000002,
+        "p95": 2.6765410000000003
+      },
+      "missed": 30,
+      "missedDecodedButPassed": 24,
+      "missedInFlight": 7,
+      "missedNotStarted": 0,
+      "readMs": {
+        "max": 6.7227500000000004,
+        "median": 1.251625,
+        "p95": 2.843708
+      },
+      "shown": 570,
+      "threads": 8,
+      "unreadable": 0,
+      "uploadMs": {
+        "max": 4.712583,
+        "median": 3.9057079999999997,
+        "p95": 4.254
+      }
+    },
+    {
+      "adapter": "Apple M2 Pro (Metal, AutoNoVsync)",
+      "betweenShownMs": {
+        "max": 71.171541,
+        "median": 8.333459,
+        "p95": 9.4885
+      },
+      "decodeMs": {
+        "max": 63.986125,
+        "median": 37.689084,
+        "p95": 44.187
+      },
+      "decodeSteps": {
+        "checksum": {
+          "median": 6.796042000000001,
+          "p95": 8.663792
+        },
+        "unfilter": {
+          "median": 1.117542,
+          "p95": 1.8705
+        },
+        "zstd": {
+          "median": 29.677709,
+          "p95": 33.959834
+        }
+      },
+      "drawMs": {
+        "max": 24.025416,
+        "median": 6.714582999999999,
+        "p95": 8.078
+      },
+      "due": 600,
+      "fps": 120,
+      "frame": [3840, 2160],
+      "freshBuffers": true,
+      "gpuMs": {
+        "max": 12.898791,
+        "median": 2.63075,
+        "p95": 2.69625
+      },
+      "missed": 31,
+      "missedDecodedButPassed": 25,
+      "missedInFlight": 6,
+      "missedNotStarted": 0,
+      "readMs": {
+        "max": 6.7453330000000005,
+        "median": 1.2489999999999999,
+        "p95": 2.719833
+      },
+      "shown": 569,
+      "threads": 8,
+      "unreadable": 0,
+      "uploadMs": {
+        "max": 8.699250000000001,
+        "median": 4.028791,
+        "p95": 4.41075
+      }
+    },
+    {
+      "adapter": "Apple M2 Pro (Metal, AutoNoVsync)",
+      "betweenShownMs": {
+        "max": 78.075666,
+        "median": 8.333416,
+        "p95": 11.8325
+      },
+      "decodeMs": {
+        "max": 58.823750000000004,
+        "median": 36.793125,
+        "p95": 42.314583000000006
+      },
+      "decodeSteps": {
+        "checksum": {
+          "median": 6.790667,
+          "p95": 8.229416
+        },
+        "unfilter": {
+          "median": 1.0990419999999999,
+          "p95": 1.844875
+        },
+        "zstd": {
+          "median": 29.258292,
+          "p95": 33.787083
+        }
+      },
+      "drawMs": {
+        "max": 25.960666,
+        "median": 6.641375,
+        "p95": 9.269875
+      },
+      "due": 600,
+      "fps": 120,
+      "frame": [3840, 2160],
+      "freshBuffers": false,
+      "gpuMs": {
+        "max": 12.749292,
+        "median": 2.628916,
+        "p95": 2.695958
+      },
+      "missed": 35,
+      "missedDecodedButPassed": 29,
+      "missedInFlight": 6,
+      "missedNotStarted": 0,
+      "readMs": {
+        "max": 10.96475,
+        "median": 1.241083,
+        "p95": 2.811
+      },
+      "shown": 565,
+      "threads": 8,
+      "unreadable": 0,
+      "uploadMs": {
+        "max": 5.588709,
+        "median": 3.944083,
+        "p95": 4.260167
+      }
+    },
+    {
+      "adapter": "Apple M2 Pro (Metal, AutoNoVsync)",
+      "betweenShownMs": {
+        "max": 66.66620900000001,
+        "median": 8.333416,
+        "p95": 8.824167000000001
+      },
+      "decodeMs": {
+        "max": 61.365167,
+        "median": 37.945459,
+        "p95": 44.688792
+      },
+      "decodeSteps": {
+        "checksum": {
+          "median": 6.791125,
+          "p95": 8.909875
+        },
+        "unfilter": {
+          "median": 1.0903340000000001,
+          "p95": 1.8931250000000002
+        },
+        "zstd": {
+          "median": 30.102583,
+          "p95": 34.946540999999996
+        }
+      },
+      "drawMs": {
+        "max": 22.733041999999998,
+        "median": 6.6798329999999995,
+        "p95": 8.012125
+      },
+      "due": 600,
+      "fps": 120,
+      "frame": [3840, 2160],
+      "freshBuffers": true,
+      "gpuMs": {
+        "max": 11.519917,
+        "median": 2.631208,
+        "p95": 2.700834
+      },
+      "missed": 33,
+      "missedDecodedButPassed": 27,
+      "missedInFlight": 7,
+      "missedNotStarted": 0,
+      "readMs": {
+        "max": 7.5919170000000005,
+        "median": 1.261292,
+        "p95": 2.773708
+      },
+      "shown": 567,
+      "threads": 8,
+      "unreadable": 0,
+      "uploadMs": {
+        "max": 4.831958,
+        "median": 3.997209,
+        "p95": 4.4128750000000005
+      }
+    }
+  ]
+}

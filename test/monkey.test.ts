@@ -11,7 +11,8 @@ import assert from 'node:assert/strict';
 import { bakeFrameKeyer } from '../core/bake-key.ts';
 import { forgetReusedFrameKeys } from '../core/frame-keyer.ts';
 import { propsOf } from '../core/props.ts';
-import type { Compiled } from '../core/types.ts';
+import { scattered } from '../core/group-layers.ts';
+import type { Compiled, Doc } from '../core/types.ts';
 import { createContext } from '../ops/context.ts';
 import { frameKeys } from '../ops/frame-keys.ts';
 import { clearMemos } from '../ops/memo.ts';
@@ -39,7 +40,7 @@ test('every prop of every kind the monkey acts on has values or says why not yet
 // How often each operation ran, over every seed.
 const tally: Record<string, number> = {};
 // More seeds by hand: MONKEY_SEEDS=4,5,6 node scripts/tests.ts fast test/monkey.test.ts
-const SEEDS = process.env.MONKEY_SEEDS ? process.env.MONKEY_SEEDS.split(',').map(Number) : [1, 2, 3];
+const SEEDS = process.env.MONKEY_SEEDS ? process.env.MONKEY_SEEDS.split(',').map(Number) : [1, 2, 6];
 for (const seed of SEEDS) {
   test(`monkey ${seed}: after each of 400 random operations, frame keys equal a cold project's, and the same files give the same keys`, async () => {
     // Keys read a file's stamp, not its pixels: any bytes will do, two of a kind of the same size (a file replaced by
@@ -78,6 +79,9 @@ for (const seed of SEEDS) {
         const now = (await head()).id;
         if (!at.has(now)) at.set(now, p.tracked());
         tally[`${operation.category}.${operation.name}`] = (tally[`${operation.category}.${operation.name}`] ?? 0) + 1;
+        // I9: every group layer's members side by side, whatever moved, pasted or restacked them
+        for (const n of p.ctx.project.list('compositions'))
+          assert.equal(scattered(p.ctx.project.get('compositions', n) as Doc), null, `${label}: ${n}'s group layer is split`);
         // the film, and the film in French once there are translations (row 13)
         const films = (ctx: typeof p.ctx) =>
           JSON.stringify([

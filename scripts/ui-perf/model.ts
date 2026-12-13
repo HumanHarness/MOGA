@@ -121,9 +121,17 @@ export const ACTIONS: Action[] = [
         .click({ timeout: 2000 }),
   },
   {
+    // a pick shows the pick toolbar by the hand; its 批注 opens the words on the pick (docs/decisions/feedback.md#pick-toolbar)
+    name: 'comment',
+    weight: 2,
+    plan: async (page) => ((await shows(page, 'pick-toolbar')) ? {} : null),
+    run: async (page) => page.locator(tid('pick-comment')).first().click({ timeout: 2000 }),
+  },
+  {
     name: 'key',
     weight: 2,
-    plan: async (page, r) => ((await shows(page, 'selection-toolbar')) ? { key: r.pick(['f', 'h', 'Escape']) } : { key: 'Escape' }),
+    plan: async (page, r) =>
+      (await shows(page, 'selection-toolbar')) || (await shows(page, 'pick-toolbar')) ? { key: r.pick(['f', 'h', 'Escape']) } : { key: 'Escape' },
     run: async (page, p) => page.keyboard.press(String(p.key)),
   },
   {

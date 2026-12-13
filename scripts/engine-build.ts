@@ -51,7 +51,7 @@ const flag = (k: string) => {
 const run = (cmd: string, args: string[], cwd = ROOT) => execFileSync(cmd, args, { cwd, stdio: 'inherit', shell: process.platform === 'win32' });
 
 /** What the engine's CLI keeps as installed packages; everything else is bundled into dist/moga.js. */
-const KEEP = ['playwright', '@anthropic-ai/claude-agent-sdk', 'esbuild', '@fontsource/', 'three', '@jsquash/'];
+const KEEP = ['playwright', '@anthropic-ai/claude-agent-sdk', 'esbuild', '@fontsource/', 'three', '@jsquash/', 'hash-wasm'];
 
 /** The CLI bundled with its packages but KEEP, for Node to load as one file. */
 async function bundleCli(outfile: string) {
@@ -66,8 +66,9 @@ async function bundleCli(outfile: string) {
     // Node retains the bundle source. Compact it while keeping identifiers for error reports.
     minifySyntax: true,
     minifyWhitespace: true,
-    // @jsquash/webp: ops/webp.ts reads its .wasm from the installed package
-    external: ['playwright', 'playwright-core', '@anthropic-ai/claude-agent-sdk', 'esbuild', '@jsquash/webp'],
+    // @jsquash/webp: ops/webp.ts reads its .wasm from the installed package; hash-wasm: the frame decoders' worker
+    // threads load it from where it is installed (ops/frame-decode.ts)
+    external: ['playwright', 'playwright-core', '@anthropic-ai/claude-agent-sdk', 'esbuild', '@jsquash/webp', 'hash-wasm'],
     // packages written for CommonJS call require (and read __dirname) inside the ES module
     banner: {
       js: "import { createRequire as __mogaRequire } from 'node:module'; import { fileURLToPath as __mogaPath } from 'node:url'; import { dirname as __mogaDir } from 'node:path'; const require = __mogaRequire(import.meta.url); const __filename = __mogaPath(import.meta.url); const __dirname = __mogaDir(__filename);",

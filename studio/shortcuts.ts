@@ -12,7 +12,19 @@ import { here } from './scope';
 import { newWindow } from './windows';
 import { opName } from './features/history';
 import { undoLook } from './features/visibility';
-import { focusSay, commentOnPreviewed, quotePreviewed, subject, quoteSelection, seek, setEnd, toggleFocus, toggleHide, writing } from './features/feedback';
+import {
+  focusSay,
+  commentOnPreviewed,
+  quotePreviewed,
+  sayAboutIt,
+  subject,
+  quoteSelection,
+  seek,
+  setEnd,
+  toggleFocus,
+  toggleHide,
+  writing,
+} from './features/feedback';
 import { t as tr } from 'nsh/i18n';
 import { resetZoom, zoomIn, zoomLabel, zoomOut, ZOOMS } from './ui/zoom';
 import { heardKeyboard } from './ui/keyboard';
@@ -20,13 +32,19 @@ import { pressSwitch, railPanels } from './panels';
 import { upOneLevel } from './features/used-in';
 import { deletePicked } from './features/delete-elements';
 import { deleteFocusedKey } from './features/key-edit';
+import { deletePickedKeys, keyPicked, pasteKeys } from './features/held-picked';
+import { splitPicked, trimToPlayhead } from './features/timeline-split';
+import { copyPicked, duplicatePicked, pasteElements } from './features/timeline-paste';
+import { groupPicked, ungroupPicked } from './features/timeline-group';
+import { setParamsView, snapping } from './features/params';
 import { spaceOverPreview } from './features/preview-zoom';
 import { spaceOverCurve } from './features/curve-tools';
 import { columnTabs } from './features/pins';
 
 /** `repeat`: a held key keeps doing it (stepping), else once per press. `always`: in a text field too (Escape).
  * `over`: before the focused control's own binding of the keys (a text field's Ctrl+= and Ctrl+−). `overClicked`:
- * before the press of a button a click focused (Space plays after a click on a menu button), not one Tab focused. */
+ * before the press of a button a click focused (Space plays after a click on a menu button), not one Tab focused.
+ * `passThrough`: the page still gets the keys (⌘C still copies text that is selected). */
 export type Action = {
   id: string;
   label: string;
@@ -36,6 +54,7 @@ export type Action = {
   always?: boolean;
   over?: boolean;
   overClicked?: boolean;
+  passThrough?: boolean;
 };
 
 const fps = () => timeline()?.fps ?? 30;
@@ -222,11 +241,12 @@ export const ACTIONS: Action[] = [
     get label() {
       return tr('shortcut.comment');
     },
-    // the preview's 批注 button: what the preview shows, whole, at the playhead; what is picked stays picked
+    // the pick toolbar's 批注: the words on what is picked; nothing picked, what the preview shows, whole, at the playhead
     keys: 'c',
     run: () => {
       if ((!composition() && !noteOn()) || !free()) return;
-      commentOnPreviewed();
+      if ((selection() || keyPicked().size) && !subject()) sayAboutIt();
+      else commentOnPreviewed();
     },
   },
   {
@@ -254,14 +274,105 @@ export const ACTIONS: Action[] = [
     run: toggleHide,
   },
   {
+    id: 'snap',
+    get label() {
+      return tr('shortcut.snap');
+    },
+    // the magnet (the play bar's and the timeline's): drags stop at the playhead, edges, keyframes and whole seconds
+    keys: 's',
+    run: () => setParamsView({ snap: !snapping() }),
+  },
+  {
     id: 'delete',
     get label() {
       return tr('shortcut.delete');
     },
-    // the Mac's delete key (Backspace elsewhere): the keyframe picked out on the play bar goes (key-edit.ts), else what
-    // is picked leaves the composition; one undo brings it back
+    // the Mac's delete key (Backspace elsewhere): the keyframe picked out on the play bar goes (key-edit.ts), else the
+    // keyframes picked on the timeline (held-picked.ts), else what is picked leaves the composition; one undo brings it
+    // back
     keys: 'backspace',
-    run: () => void (deleteFocusedKey() || deletePicked()),
+    run: () => void (deleteFocusedKey() || deletePickedKeys() || deletePicked()),
+  },
+  {
+    id: 'ripple-delete',
+    get label() {
+      return tr('shortcut.ripple_delete');
+    },
+    // what is picked leaves the composition and, in a track composition, what comes after closes the gap
+    keys: 'shift+backspace',
+    run: () => void deletePicked({ ripple: true }),
+  },
+  {
+    id: 'trim-head',
+    get label() {
+      return tr('shortcut.trim_head');
+    },
+    // the picked element starts at the playhead (timeline-split.ts), as Alt+[ does in Premiere
+    keys: 'alt+[',
+    run: () => void trimToPlayhead('head'),
+  },
+  {
+    id: 'trim-tail',
+    get label() {
+      return tr('shortcut.trim_tail');
+    },
+    keys: 'alt+]',
+    run: () => void trimToPlayhead('tail'),
+  },
+  {
+    id: 'split',
+    get label() {
+      return tr('shortcut.split');
+    },
+    // the picked element cut in two at the playhead (timeline-split.ts), as B does in Premiere and DaVinci
+    keys: 'b',
+    run: () => void splitPicked(),
+  },
+  {
+    id: 'duplicate',
+    get label() {
+      return tr('shortcut.duplicate');
+    },
+    // what is picked, copied right after itself (timeline-paste.ts)
+    keys: 'mod+d',
+    run: () => void duplicatePicked(),
+  },
+  {
+    id: 'group',
+    get label() {
+      return tr('shortcut.group');
+    },
+    // the picked layers in one group layer (timeline-group.tsx)
+    keys: 'mod+g',
+    run: () => void groupPicked(),
+  },
+  {
+    id: 'ungroup',
+    get label() {
+      return tr('shortcut.ungroup');
+    },
+    // the picked layers' group layer taken away, the layers left where they are
+    keys: 'mod+shift+g',
+    run: () => void ungroupPicked(),
+  },
+  {
+    id: 'copy',
+    get label() {
+      return tr('shortcut.copy');
+    },
+    // the picked keyframes, else what is picked, kept for ⌘V (timeline-paste.ts); text selected on the page still copies
+    keys: 'mod+c',
+    passThrough: true,
+    run: () => void copyPicked(),
+  },
+  {
+    id: 'paste-keys',
+    get label() {
+      return tr('shortcut.paste_keys');
+    },
+    // the keyframes copied, else the elements copied, at the playhead (held-picked.ts, timeline-paste.ts)
+    keys: 'mod+v',
+    run: () => void (pasteKeys() || pasteElements()),
   },
   {
     id: 'cite',
@@ -272,7 +383,7 @@ export const ACTIONS: Action[] = [
     keys: 'shift+c',
     run: () => {
       if (!composition() || !free()) return;
-      if (selection() && !subject()) quoteSelection(selection());
+      if ((selection() || keyPicked().size) && !subject()) quoteSelection(selection());
       else quotePreviewed();
     },
   },
@@ -294,8 +405,9 @@ export const ACTIONS: Action[] = [
     keys: 'escape',
     // 批注's toolbar closes first, leaving what is picked as it was
     run: () => {
+      // the words opened on a pick close first, leaving the pick
       if (subject()) subject.set(null);
-      else selection.set(null);
+      else if (!writing() || !(selection() || keyPicked().size)) selection.set(null);
       writing.set(null);
     },
   },
@@ -451,13 +563,14 @@ export function bindShortcuts() {
     const anywhere: Record<string, () => void> = {};
     const over: Record<string, () => void> = {};
     const clicked: Record<string, () => void> = {};
+    const through: Record<string, () => void> = {};
     const menu = menuTakesKeys();
     for (const a of ACTIONS) {
       if (menu && MENU_ACTIONS.includes(a.id)) continue;
       const k = keysOf(a);
       // a shortcut the keymap runs was pressed on a keyboard of keys, which keyboard.ts tells the composers
       if (shown(k))
-        (a.over ? over : a.always ? anywhere : a.repeat ? held : a.overClicked ? clicked : once)[k] = () => {
+        (a.over ? over : a.always ? anywhere : a.repeat ? held : a.overClicked ? clicked : a.passThrough ? through : once)[k] = () => {
           heardKeyboard();
           a.run();
         };
@@ -465,6 +578,7 @@ export function bindShortcuts() {
     const off = [
       keymap.bind(once, { when: 'notEditing' }),
       keymap.bind(clicked, { when: 'notEditing', overFocused: 'pointer' }),
+      keymap.bind(through, { when: 'notEditing', passThrough: true }),
       keymap.bind(held, { when: 'notEditing', repeat: true }),
       keymap.bind(anywhere, { when: 'always' }),
       keymap.bind(over, { when: 'always', overFocused: true }),

@@ -2,17 +2,23 @@
 // or bad mark. Read as review notes (core/types.ts Note) by what works on notes: the trail, verification, the
 // conversation. A note's text is the record's `note`; its time is `t` (or from..to).
 import { isMark, Library, trackOf, type Example } from './library.ts';
-import { docLayers, groupOf, layerLive, layersOf, migrate } from '../core/core.ts';
+import { docLayers, findElement, groupOf, layerLive, layersOf, migrate, timedOf } from '../core/core.ts';
+import * as history from './history.ts';
 import type { Project } from './project.ts';
 import type { Note, Who } from '../core/types.ts';
+import { feedbackShape, ownClockStart, type Look } from '../core/feedback-targets.ts';
+export { keysTags, type Keys } from '../core/feedback-targets.ts';
+import { placeFeedback, type ElementNow, type World } from '../core/feedback-place.ts';
+import { elementParams } from '../core/params.ts';
 
 /** Open: something to do about it. A mark said nothing of it: a bad one is open until a rule guards it. */
 export const statusOf = (e: Example): 'open' | 'resolved' => e.status ?? (e.verdict === 'bad' && !e.guard ? 'open' : 'resolved');
 
-/** A feedback record as a review note. */
-export function asNote(e: Example): Note & { mark?: boolean } {
+/** A feedback record as a review note; `look` lets a record from before name a track's elements and their clocks. */
+export function asNote(e: Example, look?: Look): Note & { mark?: boolean } {
   const t = e.t ?? e.from ?? 0;
   return {
+    ...(e.on ? {} : feedbackShape(e, look)),
     id: e.id,
     t,
     ...(e.to !== undefined && e.to > t ? { to: e.to } : {}),
@@ -49,10 +55,108 @@ export const hiddenFrom = (e: Example, r: NoteReader) => r !== 'person' && (!!e.
 
 /** Every piece of feedback on a composition, as notes, oldest first, as `reader` may see them (hiddenFrom). */
 export function notesOf(p: Project, composition: string, reader: NoteReader = 'person'): (Note & { mark?: boolean })[] {
+  const look = lookIn(p, composition);
+  const world = worldIn(p, composition);
   return new Library(p)
     .examples({ composition, all: true })
     .filter((e) => e.scope !== 'asset' && e.scope !== 'reference' && !hiddenFrom(e, reader))
-    .map(asNote);
+    .map((e) => placed(asNote(e, look), world));
+}
+
+/** A note with where it is now (core/feedback-place.ts). */
+export function placed<N extends Note>(n: N, w: World): N {
+  if (!n.targets || !n.time) return n;
+  return { ...n, placed: placeFeedback(n as N & Required<Pick<Note, 'targets' | 'time'>>, { t: n.t, ...(n.to !== undefined ? { to: n.to } : {}) }, w) };
+}
+
+/** What a record from before needs from its composition to be read as targets: a track's elements, each one's clock. */
+export function lookIn(p: Project, composition: string): Look {
+  let c: ReturnType<Project['compiled']> | undefined;
+  const compiled = () => (c ??= p.compiled({ composition }));
+  return {
+    track: (track) => trackElements(p, composition, track),
+    clockStart: (id) => {
+      const l = layerIn(id);
+      return l ? ownClockStart(l.start, l.props as { in?: unknown; rate?: unknown }) : undefined;
+    },
+    kind: (id) => layerIn(id)?.type,
+  };
+  function layerIn(id: string) {
+    try {
+      return layersOf(compiled()).find((x) => x.id === id);
+    } catch {
+      return undefined;
+    }
+  }
+}
+
+/** The composition as it is now, for placing its feedback (core/feedback-place.ts): gone when it is not there. An
+ * element inside a composition element (`intro/hero`) is placed on the home's clock through it. */
+export function worldIn(p: Project, composition: string): World {
+  const top = elementsIn(p, composition);
+  if (!top) return { home: false, duration: 0, near: 0, element: () => undefined };
+  const memo = new Map<string, ReturnType<typeof elementsIn>>([[composition, top]]);
+  const inside = (name: string) => (memo.has(name) ? memo.get(name) : (memo.set(name, elementsIn(p, name)), memo.get(name)));
+  return {
+    home: true,
+    duration: top.duration,
+    near: top.near,
+    element: (path) => {
+      const [first, ...rest] = path.split('/');
+      let e = top.byId.get(first!);
+      let at = e;
+      for (const id of rest) {
+        const nested = at?.composition !== undefined ? inside(at.composition) : undefined;
+        const child = nested?.byId.get(id);
+        if (!at || !child) return undefined;
+        // its times on the nesting element's own clock, which runs at its rate
+        const { clockStart: c0, rate } = at;
+        const on = (t: number) => c0 + t / rate;
+        e = {
+          ...child,
+          start: on(child.start),
+          end: Math.min(on(child.end), at.end),
+          clockStart: on(child.clockStart),
+          keys: (v) => child.keys(v).map((k) => k / rate),
+          rate: rate * child.rate,
+        };
+        at = e;
+      }
+      return e;
+    },
+  };
+}
+
+type Here = ElementNow & { composition?: string; rate: number };
+/** Each element of a composition as it is now, by id, on its clock; undefined when it cannot be read. */
+function elementsIn(p: Project, composition: string) {
+  let c: ReturnType<Project['compiled']>;
+  try {
+    c = p.compiled({ composition });
+  } catch {
+    return undefined;
+  }
+  const fps = c.meta.fps ?? 30;
+  const raw = new Map(docLayers(migrate(p.get('compositions', composition))).map((x) => [x.layer.id, x.layer]));
+  const nowOf = (l: ReturnType<typeof layersOf>[number]): Here => {
+    let stops: Record<string, number[]> | undefined;
+    const props = l.props as { in?: unknown; rate?: unknown; composition?: unknown };
+    return {
+      kind: l.type,
+      start: l.start,
+      end: l.end,
+      clockStart: ownClockStart(l.start, props),
+      rate: Number(props?.rate ?? 1),
+      ...(l.type === 'composition' && typeof props?.composition === 'string' ? { composition: props.composition } : {}),
+      keys: (value) => {
+        stops ??= Object.fromEntries(
+          elementParams(l, undefined, fps, c.tokens, undefined, raw.get(l.id)?.anim).params.map((x) => [x.name, (x.stops ?? []).map((s) => s.t)]),
+        );
+        return stops[value] ?? [];
+      },
+    };
+  };
+  return { duration: c.frames / fps, near: 0.5 / fps, byId: new Map(layersOf(c).map((l) => [l.id, nowOf(l)])) };
 }
 
 /** Every comment on a library item that is not a composition (kind:name, ops/note-on.ts), oldest first. */
@@ -60,7 +164,7 @@ export function notesOn(p: Project, on: string, reader: NoteReader = 'person'): 
   return new Library(p)
     .examples({ on, all: true })
     .filter((e) => !hiddenFrom(e, reader))
-    .map(asNote);
+    .map((e) => asNote(e));
 }
 
 /** Stable references the person inserted in the comment, alongside its display text. */
@@ -143,4 +247,45 @@ export function fixOf(e: Example): Partial<Example> {
   for (const x of e.attempts!) delete x.fixed;
   a.fixed = true;
   return e.resolution ? {} : { resolution: a.message };
+}
+
+/**
+ * Where each note sits now: an anchored note follows its element (its offset into it), is lost when the element is gone,
+ * and is stale when what it is about changed after it was said (changed: how many fields).
+ */
+export function placeNotes(p: Project, composition: string, c: ReturnType<Project['compiled']>, notes: Note[]) {
+  const file = `compositions/${composition}.json`;
+  const since = new Map<string, string[]>();
+  const changedSince = (v: string) => {
+    if (!since.has(v))
+      try {
+        since.set(
+          v,
+          history.diff(p, v, undefined, file).files.flatMap((f) => f.changes.map((x) => x.path).filter((p) => !p.startsWith('/notes'))),
+        );
+      } catch {
+        since.set(v, []);
+      }
+    return since.get(v)!;
+  };
+  return notes.map((n) => {
+    if (!n.anchor) return n;
+    // about an element: on its clock; else on the clock of the composition it was said in ("" the top one)
+    const id = n.layer ?? n.anchor.in;
+    if (id === undefined) return n;
+    // (a version 1 scene that is now the composition itself has no nested composition of its own: the top one's clock)
+    const whole = id === '' || id === 'main' || (!n.layer && !groupOf(c, id));
+    const s = whole ? c.groups[0] : timedOf(c, id);
+    const at = whole ? { key: '' } : findElement(c.doc, id);
+    if (!s || !at) return { ...n, lost: true };
+    const t = +Math.min(s.start + n.anchor.offset, s.end).toFixed(3);
+    const to = n.to !== undefined ? +Math.min(t + (n.to - n.t), s.end).toFixed(3) : undefined;
+    const under = at.key;
+    // moving it in the cut is not a change to what the note is about
+    const moved = new Set([`${under}/start`, `${under}/end`]);
+    // counted from the last fix made for it: the fix itself is the answer, not a sign the note is out of date
+    const from = [...(n.thread || [])].reverse().find((r) => r.commit)?.commit ?? n.anchor.version;
+    const changed = changedSince(from).filter((p) => (!under || p === under || p.startsWith(under + '/')) && !moved.has(p)).length;
+    return { ...n, t, ...(to !== undefined ? { to } : {}), ...(changed ? { changed } : {}) };
+  });
 }

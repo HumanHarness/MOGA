@@ -56,6 +56,8 @@ import { chatStoreInputs, type ChatStoreResults } from './chat-rpc.ts';
 import { chatTurnInputs, type ChatTurnResults } from './chat-turn-rpc.ts';
 import { modelInputs, type ModelResults } from './model-rpc.ts';
 import { settingsInputs, type SettingsResults } from './settings-rpc.ts';
+import { bakeInputs, type BakeResults } from './bake-rpc.ts';
+import { timelineEditInputs, type TimelineEditResults } from './timeline-edit-rpc.ts';
 import type { FromSchema } from 'json-schema-to-ts';
 import type { Hono } from 'hono';
 import type { ElementParams } from './params.ts';
@@ -127,12 +129,14 @@ export const rpcInputs = {
   ...chatTurnInputs,
   ...modelInputs,
   ...settingsInputs,
+  ...bakeInputs,
   ...missingMediaInputs,
   ...changeInputs,
   ...historyInputs,
   ...libraryInputs,
   ...exampleInputs,
   ...noteInputs,
+  ...timelineEditInputs,
   search: elementSearchInput,
   elements_at: elementsAtInput,
   timeline: timelineInput,
@@ -333,6 +337,7 @@ export const rpcInputs = {
 } as const;
 
 export type RpcResults = CurvePresetResults &
+  TimelineEditResults &
   RenderResults &
   AccountResults &
   BetaResults &
@@ -353,6 +358,7 @@ export type RpcResults = CurvePresetResults &
   ChatTurnResults &
   ModelResults &
   SettingsResults &
+  BakeResults &
   MissingMediaResults &
   LibraryResults &
   Record<NoteThreadOperation, Note> & {
