@@ -22,6 +22,8 @@ import { duration, flattenTokens, groupsAt, isRef, layerProps, nestedTime, resol
 import { cameraProps, FOCUS_REF, focusRefs, zAt } from '../core/depth.ts';
 import { drawsPath, pathOf } from '../core/shapes.ts';
 import type { Compiled, CompiledGroup, CompiledLayer } from '../core/types.ts';
+import { componentsDir } from '../ops/components.ts';
+import { folderFiles } from '../ops/packages.ts';
 import { Project } from '../ops/project.ts';
 import { motionCtx, seeded } from '../runtime/component-ctx.ts';
 import { eIO, groupLook } from '../runtime/transitions.ts';
@@ -962,14 +964,32 @@ function subtitleTrack(w: Writer, l: CompiledLayer, depth: number, place: string
   w.line(depth, '</Group>');
 }
 
-/** The engine's own TSX of a project component (engine/library/<pack>/<tag>.tsx), if it has one. */
+/** The engine's own TSX of a project component (engine/library/<pack>/<tag>.tsx), when the component is the official
+ * one of that pack: imported from `@moga/<pack>` (moga.json records it, as a bundle's item or a package of its own),
+ * or the very files of the pack's example (examples/<pack>/components/<tag>). Another component under the same tag
+ * (someone's own `bar-chart`) is drawn as it is. */
 function libraryFile(tag: string): string | null {
+  if (tag in officialFiles) return officialFiles[tag]!;
   const root = path.resolve(import.meta.dirname, 'library');
+  let found: string | null = null;
   for (const pack of fs.readdirSync(root, { withFileTypes: true })) {
     const f = path.join(root, pack.name, `${tag}.tsx`);
-    if (pack.isDirectory() && fs.existsSync(f)) return f;
+    if (pack.isDirectory() && fs.existsSync(f) && isOfficial(pack.name, tag)) found = f;
   }
-  return null;
+  return (officialFiles[tag] = found);
+}
+const officialFiles: Record<string, string | null> = {};
+function isOfficial(pack: string, tag: string): boolean {
+  const config = project.config as { bundles?: Record<string, { items?: Record<string, string> }>; packages?: Record<string, { name?: string }> };
+  if (config.bundles?.[`@moga/${pack}`]?.items?.[`component:${tag}`] != null) return true;
+  if (config.packages?.[tag]?.name === `@moga/${pack}`) return true;
+  const mine = path.join(componentsDir(project.dir), tag);
+  const theirs = path.resolve(import.meta.dirname, '../examples', pack, 'components', tag);
+  if (!fs.existsSync(mine) || !fs.existsSync(theirs)) return false;
+  const a = folderFiles(mine),
+    b = folderFiles(theirs);
+  const names = Object.keys(a);
+  return names.length === Object.keys(b).length && names.every((n) => b[n] && Buffer.compare(a[n]!, b[n]!) === 0);
 }
 
 /** A component's parameters as its file declares them (`name: { type: 'number', default: 0.2, … }`). */
