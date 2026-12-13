@@ -162,7 +162,7 @@ code layers had no declared parameters, so none are added.
 - Format (the TSX format thread): `param:<name>` attributes on `Html` and their checking against the page's block in
   [tsx-format.md](tsx-format.md#web-content); the open item there on how a web-content element's parameters reach the
   panels is answered by section 2.
-- Page checks, the template and the skill (built): `engine/src/html_page.rs` reads a page's block (`page_params`,
+- Page checks, the template and the skill (built): `engine/format/src/html_page.rs` reads a page's block (`page_params`,
   `html/block`), flags `html/network` and `html/clock` (`page_issues`) and checks a literal against its parameter
   (`param_value_issue`), each issue with a byte span in the page; the format checker calls it where it reads an
   `Html` element's page. The template and the agent's skill are `skills/html-page/`.

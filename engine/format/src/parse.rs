@@ -8,9 +8,8 @@ use oxc_allocator::Allocator;
 use oxc_ast::ast::*;
 use oxc_span::{GetSpan, SourceType, Span};
 use serde::Serialize;
-use serde_json::{Map, Value};
 
-use crate::tree::{El, Top, Tree, canon_value, free_id, some};
+use crate::tree::{Attrs, El, Top, Tree, canon_value, free_id, some};
 
 /// Why a file is not the format: a code (`syntax`, `unknown-element`, `bad-id`, `unsupported-syntax`,
 /// `unsupported-child`, `duplicate-id`, `no-export`, `duplicate-import`), what is wrong, and where.
@@ -134,7 +133,7 @@ impl Reader<'_> {
             attrs: vec![],
         });
         let mut id: Option<String> = None;
-        let mut attrs = Map::new();
+        let mut attrs = Attrs::default();
         let mut between = vec![];
         for item in &o.attributes {
             between.extend(self.before(item.span().start));
@@ -174,7 +173,7 @@ impl Reader<'_> {
                 Some(v) => canon_value(self.src(v.span()), self.has_comment(v.span())),
                 None => "{true}".into(),
             };
-            attrs.insert(name, Value::String(v));
+            attrs.insert(name, v);
             self.inside(a.span.end);
         }
         between.extend(self.before(o.span.end));
@@ -229,9 +228,9 @@ impl Reader<'_> {
                             _ => unreachable!(),
                         };
                         self.inside(x.span.end);
-                        let mut a = Map::new();
-                        a.insert("list".into(), Value::String(list.clone()));
-                        a.insert("params".into(), Value::String(params));
+                        let mut a = Attrs::default();
+                        a.insert("list".into(), list.clone());
+                        a.insert("params".into(), params);
                         children.push(El {
                             id: format!("{{map}}{list}"),
                             tag: "{map}".into(),
