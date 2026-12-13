@@ -1,3 +1,4 @@
+import type { FeedbackTime, Target } from './feedback-targets.ts';
 import type { Label } from './labels.ts';
 import type { Attempt, NoteReply, Who } from './types.ts';
 
@@ -238,6 +239,10 @@ export type Example = {
   held?: boolean;
   /** Handed to the built-in agent (into its chat): no agent outside MOGA sees it. */
   toChat?: boolean;
+  /** What it is about, by path from its composition (docs/decisions/feedback.md#time-and-targets); none on a record from before. */
+  targets?: Target[];
+  /** Where it sits in time: following one of its targets, or fixed on its composition's clock. */
+  time?: FeedbackTime;
 };
 
 export type JudgedExample = Example & { verdict: Verdict };

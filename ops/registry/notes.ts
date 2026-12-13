@@ -6,8 +6,9 @@ import crypto from 'node:crypto';
 import type { RpcInput } from '../../core/operation-rpc.ts';
 import { noteOnField as ON } from '../../core/note-rpc.ts';
 import type { Note } from '../../core/types.ts';
+import { feedbackShape } from '../../core/feedback-targets.ts';
 import type { Context } from '../context.ts';
-import { asNote, fixOf, onFeedback, readerKind, statusOf, trackElements } from '../feedback.ts';
+import { asNote, fixOf, lookIn, onFeedback, readerKind, statusOf, trackElements } from '../feedback.ts';
 import * as history from '../history.ts';
 import { feedbackState, inbox, listNotes, markRead, reply, waitFeedback, whoOf, withIds } from '../inbox.ts';
 import { Library, type Example } from '../library.ts';
@@ -225,6 +226,7 @@ export const NOTE_OPERATIONS: Operation[] = [
         anchor: { offset: +(i.t - on.start).toFixed(3), version: history.checkpoint(ctx.project), ...(i.element ? {} : { in: (on as { id: string }).id }) },
       };
       delete e.snapshot;
+      Object.assign(e, feedbackShape(e, lookIn(ctx.project, i.composition)));
       new Library(ctx.project).save(e);
       markRead(ctx.project, me, [e.id]);
       return asNote(e);

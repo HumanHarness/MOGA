@@ -5,14 +5,16 @@ import { isMark, Library, trackOf, type Example } from './library.ts';
 import { docLayers, groupOf, layerLive, layersOf, migrate } from '../core/core.ts';
 import type { Project } from './project.ts';
 import type { Note, Who } from '../core/types.ts';
+import { feedbackShape, ownClockStart, type Look } from '../core/feedback-targets.ts';
 
 /** Open: something to do about it. A mark said nothing of it: a bad one is open until a rule guards it. */
 export const statusOf = (e: Example): 'open' | 'resolved' => e.status ?? (e.verdict === 'bad' && !e.guard ? 'open' : 'resolved');
 
-/** A feedback record as a review note. */
-export function asNote(e: Example): Note & { mark?: boolean } {
+/** A feedback record as a review note; `look` lets a record from before name a track's elements and their clocks. */
+export function asNote(e: Example, look?: Look): Note & { mark?: boolean } {
   const t = e.t ?? e.from ?? 0;
   return {
+    ...(e.on ? {} : feedbackShape(e, look)),
     id: e.id,
     t,
     ...(e.to !== undefined && e.to > t ? { to: e.to } : {}),
@@ -52,7 +54,24 @@ export function notesOf(p: Project, composition: string, reader: NoteReader = 'p
   return new Library(p)
     .examples({ composition, all: true })
     .filter((e) => e.scope !== 'asset' && e.scope !== 'reference' && !hiddenFrom(e, reader))
-    .map(asNote);
+    .map((e) => asNote(e, lookIn(p, composition)));
+}
+
+/** What a record from before needs from its composition to be read as targets: a track's elements, each one's clock. */
+export function lookIn(p: Project, composition: string): Look {
+  let c: ReturnType<Project['compiled']> | undefined;
+  const compiled = () => (c ??= p.compiled({ composition }));
+  return {
+    track: (track) => trackElements(p, composition, track),
+    clockStart: (id) => {
+      try {
+        const l = layersOf(compiled()).find((x) => x.id === id);
+        return l ? ownClockStart(l.start, l.props as { in?: unknown; rate?: unknown }) : undefined;
+      } catch {
+        return undefined;
+      }
+    },
+  };
 }
 
 /** Every comment on a library item that is not a composition (kind:name, ops/note-on.ts), oldest first. */
@@ -60,7 +79,7 @@ export function notesOn(p: Project, on: string, reader: NoteReader = 'person'): 
   return new Library(p)
     .examples({ on, all: true })
     .filter((e) => !hiddenFrom(e, reader))
-    .map(asNote);
+    .map((e) => asNote(e));
 }
 
 /** Stable references the person inserted in the comment, alongside its display text. */
