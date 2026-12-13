@@ -2,7 +2,8 @@
 // source (/api/engine-source) and its faces, `frame` draws one time, `play` runs the clock and answers `time` each frame
 // and `ended` at the end. What the engine cannot draw exactly comes back as an `error` naming why, so the Studio keeps
 // the DOM stage for it. Picking and following answer from the engine's own boxes (`boxes`, `hit`): `follow`, `pick`,
-// `hit` (a marquee or lasso), `drawn` and `near`, each in the DOM stage's words (runtime/host.ts).
+// `hit` (a marquee or lasso), `drawn` and `near`, each in the DOM stage's words (runtime/host.ts); `solo` draws only
+// the elements named, or leaves those hidden out.
 import { onFrame, picks, type Box, type Outline } from './region.ts';
 import { groundsLast, nearestOver } from '../core/near.ts';
 
@@ -22,6 +23,8 @@ type Msg = {
   region?: Box;
   path?: Outline;
   layers?: string[];
+  layer?: string;
+  hidden?: string[];
   max?: number;
 };
 /** core/preview-boxes.ts `PreviewBox`, as the engine answers it: the local box's corners in frame pixels. */
@@ -33,6 +36,7 @@ type Engine = {
   drawAt(t: number): unknown;
   boxes(t: number, ids: string): string;
   hit(t: number, x: number, y: number): string;
+  setShown(solo: string, hidden: string): void;
 };
 type Face = { family: string; weight: number | null; italic: boolean; ranges: [number, number][]; url?: string; base64?: string };
 type NshWindow = Window & { nsh?: { postMessage(data: string): void } };
@@ -55,6 +59,10 @@ let loadGen = 0;
 /** Each element the Studio can pick, by id, with the group (scene) it is in (ops/engine-preview.ts `pickable`). */
 let owners: Record<string, string> = {};
 let follow: Pick[] = [];
+/** The Studio's solo and hide (runtime/host.ts `soloedOut`): what it leaves out is neither drawn nor picked. */
+let solo: string[] = [];
+let hidden: string[] = [];
+const shownHere = (id: string) => (!solo.length || solo.includes(id)) && !hidden.includes(id);
 let width = 0;
 let height = 0;
 
@@ -77,7 +85,7 @@ const followed = () =>
     follow.map((p) => p.layer),
   ).map(({ id, box }) => ({ scene: follow.find((p) => p.layer === id)!.scene, layer: id, box }));
 /** Every pickable element drawn at `at`, with its group and box (runtime/host.ts `drawnNow`). */
-const drawnAt = (at: number) => boxesAt(at, Object.keys(owners)).map(({ id, box }) => ({ element: id, scene: owners[id]!, box }));
+const drawnAt = (at: number) => boxesAt(at, Object.keys(owners).filter(shownHere)).map(({ id, box }) => ({ element: id, scene: owners[id]!, box }));
 /** The message's own time (`t`, or `t` to `to`, a note's stretch), else the frame shown. */
 const timesOf = (m: Msg) => (typeof m.t !== 'number' ? [t] : typeof m.to === 'number' && m.to > m.t ? [m.t, m.to] : [m.t]);
 
@@ -179,9 +187,16 @@ async function handle(m: Msg) {
     return reply({ type: 'boxes', t, boxes: followed() });
   }
   if (!engine) return;
+  if (m.type === 'solo') {
+    solo = Array.isArray(m.layers) ? m.layers : m.layer ? [m.layer] : [];
+    hidden = Array.isArray(m.hidden) ? m.hidden : [];
+    engine.setShown(JSON.stringify(solo), JSON.stringify(hidden));
+    if (!running) engine.drawAt(t);
+    return;
+  }
   if (m.type === 'pick' && typeof m.x === 'number' && typeof m.y === 'number') {
     // the element under the point and the groups holding it, innermost first, as far as the Studio can pick them
-    const under = (JSON.parse(engine.hit(t, m.x, m.y)) as string[]).filter((id) => id in owners);
+    const under = (JSON.parse(engine.hit(t, m.x, m.y)) as string[]).filter((id) => id in owners && shownHere(id));
     const found = boxesAt(t, under).sort((a, b) => under.indexOf(a.id) - under.indexOf(b.id));
     const ordered = groundsLast(
       found.map(({ id, box }) => ({ layer: id, box })),
