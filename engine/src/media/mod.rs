@@ -39,6 +39,13 @@ pub mod baked;
     not(target_os = "android")
 ))]
 pub mod ffmpeg;
+#[cfg(all(
+    feature = "libav",
+    not(target_arch = "wasm32"),
+    not(target_os = "ios"),
+    not(target_os = "android")
+))]
+pub mod libav;
 #[cfg(target_arch = "wasm32")]
 mod web;
 #[cfg(windows)]
@@ -284,8 +291,9 @@ pub fn decode_picture(bytes: &[u8]) -> Result<Picture, Error> {
     Ok(Picture::new(w, h, Layout::Rgba8, rgba.into_raw(), 0))
 }
 
-/// This platform's own decoders: AVFoundation on macOS and iOS, Media Foundation on Windows, ffmpeg on Linux; on Android and the web
-/// pictures only, until their video backends are written (the web's frames are handed in by the page).
+/// This platform's own decoders: AVFoundation on macOS and iOS, Media Foundation on Windows; on Linux the FFmpeg libraries
+/// in process when built with `libav`, else the ffmpeg process; on Android and the web pictures only, until their video
+/// backends are written (the web's frames are handed in by the page).
 pub fn native() -> Box<dyn Backend> {
     #[cfg(target_vendor = "apple")]
     return Box::new(apple::AvFoundation);
@@ -297,14 +305,19 @@ pub fn native() -> Box<dyn Backend> {
         not(target_os = "android"),
         not(windows)
     ))]
-    return Box::new(ffmpeg::Ffmpeg::default());
+    {
+        #[cfg(feature = "libav")]
+        return Box::new(libav::Libav::default());
+        #[cfg(not(feature = "libav"))]
+        return Box::new(ffmpeg::Ffmpeg::default());
+    }
     #[cfg(target_os = "android")]
     return Box::new(android::MediaCodec);
     #[cfg(target_arch = "wasm32")]
     return Box::new(web::WebCodecs);
 }
 
-/// A backend by name (`native`, `ffmpeg`, `avfoundation`), for comparing them on one machine.
+/// A backend by name (`native`, `ffmpeg`, `libav`, `avfoundation`), for comparing them on one machine.
 pub fn backend(name: &str) -> Result<Box<dyn Backend>, Error> {
     match name {
         "native" => Ok(native()),
@@ -314,6 +327,13 @@ pub fn backend(name: &str) -> Result<Box<dyn Backend>, Error> {
             not(target_os = "android")
         ))]
         "ffmpeg" => Ok(Box::new(ffmpeg::Ffmpeg::default())),
+        #[cfg(all(
+            feature = "libav",
+            not(target_arch = "wasm32"),
+            not(target_os = "ios"),
+            not(target_os = "android")
+        ))]
+        "libav" => Ok(Box::new(libav::Libav::default())),
         #[cfg(target_vendor = "apple")]
         "avfoundation" => Ok(Box::new(apple::AvFoundation)),
         #[cfg(windows)]
