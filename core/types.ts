@@ -1,5 +1,6 @@
 // The MOGA document model (DP1). These types describe the JSON files in a project and what compile() makes of them.
 import type { CompositionIcon, Label } from './labels.ts';
+import type { FeedbackTime, Target } from './feedback-targets.ts';
 
 /** Seconds (2.5), frames ("75f") or beats ("4b", needs meta.bpm). */
 export type Time = number | string;
@@ -327,6 +328,10 @@ export type Note = {
   /** Handed to the built-in agent (into its chat): no agent outside MOGA sees it. */
   toChat?: boolean;
   mark?: boolean;
+  /** What it is about, by path from its composition (core/feedback-targets.ts). */
+  targets?: Target[];
+  /** Where it sits in time: following one of its targets, or fixed on its composition's clock. */
+  time?: FeedbackTime;
 };
 /** One element feedback points at. */
 export type WhereElement = {
