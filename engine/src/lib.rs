@@ -1194,10 +1194,15 @@ impl Painter {
                 _ => (box_w - lw) / 2.0,
             } - first.unwrap_or(0.0);
             let (mut x0, mut x1, mut foot, mut head) = (f64::MAX, f64::MIN, 0.0f64, f64::MAX);
+            let mut seen = None;
             for item in line.items() {
                 let PositionedLayoutItem::GlyphRun(run) = item else {
                     continue;
                 };
+                // a run split where its style changes (a unit's own look) is walked once, from its first part
+                if seen.replace(run.run().index()) == Some(run.run().index()) {
+                    continue;
+                }
                 let r = run.run();
                 let mut x = run.offset() as f64 + dx;
                 for c in r.visual_clusters() {
@@ -1308,10 +1313,14 @@ impl Painter {
                 && s.mark_line > 0.0
             {
                 let (mut x0, mut x1, mut foot, mut head) = (f64::MAX, f64::MIN, 0.0f64, f64::MAX);
+                let mut seen = None;
                 for item in line.items() {
                     let PositionedLayoutItem::GlyphRun(run) = item else {
                         continue;
                     };
+                    if seen.replace(run.run().index()) == Some(run.run().index()) {
+                        continue;
+                    }
                     let r = run.run();
                     let mut x = run.offset() as f64 + dx;
                     for c in r.visual_clusters() {
@@ -1366,10 +1375,14 @@ impl Painter {
             // inline-block, as the stage's spans are)
             let mut spans: HashMap<usize, (f64, f64)> = HashMap::new();
             if !unit_of.is_empty() {
+                let mut seen = None;
                 for item in line.items() {
                     let PositionedLayoutItem::GlyphRun(run) = item else {
                         continue;
                     };
+                    if seen.replace(run.run().index()) == Some(run.run().index()) {
+                        continue;
+                    }
                     let mut x = run.offset() as f64;
                     for c in run.run().visual_clusters() {
                         let adv = c.advance() as f64;
@@ -1381,11 +1394,17 @@ impl Painter {
                     }
                 }
             }
+            // where each glyph run starts among its shaped run's glyphs: a run splits where its style changes
+            let (mut seen, mut before) = (None, 0usize);
             for item in line.items() {
                 let PositionedLayoutItem::GlyphRun(run) = item else {
                     continue;
                 };
                 let r = run.run();
+                let count = run.glyphs().count();
+                let base = if seen == Some(r.index()) { before } else { 0 };
+                seen = Some(r.index());
+                before = base + count;
                 let font = r.font();
                 let coords: Vec<i16> = r.normalized_coords().iter().map(|c| c.to_bits()).collect();
                 let run_brush = run.style().brush;
@@ -1402,6 +1421,7 @@ impl Painter {
                             .collect()
                     };
                 for (gi, g) in run.positioned_glyphs().enumerate() {
+                    let gi = base + gi;
                     tally.glyphs += 1;
                     // a unit shown as another character (a decode's scramble): it, centred in this one's advance
                     let mut swap_dx = 0.0;
