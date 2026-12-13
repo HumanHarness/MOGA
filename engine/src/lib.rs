@@ -19,6 +19,7 @@ pub mod eval;
 pub mod fonts;
 pub mod format;
 pub mod gpu;
+pub mod html_page;
 pub mod media;
 pub mod morph;
 pub mod outside;
