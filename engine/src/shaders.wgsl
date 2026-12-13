@@ -210,6 +210,13 @@ fn area(px: vec2<f32>, start: u32, count: u32, m: vec4<f32>, mt: vec2<f32>) -> f
     if (min(a.x, b.x) >= px.x + 1.0) {
       continue;
     }
+    // wholly left of it: covers the pixel for its whole height there. Exact, where the general case below would
+    // subtract two nearly equal numbers far from the pixel and divide by their tiny difference: an edge turned by a
+    // hundredth of a degree lost whole rows that way on NVIDIA's Vulkan (#1279)
+    if (max(a.x, b.x) <= px.x) {
+      acc += dir * (y1 - y0);
+      continue;
+    }
     let k = (b.x - a.x) / (b.y - a.y);
     let xa = a.x + k * (y0 - a.y);
     let xb = a.x + k * (y1 - a.y);
