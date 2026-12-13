@@ -26,6 +26,10 @@
 //! `--fps` is for a display list; a source has its own. `--sound` is the film's mixed sound (any file with an audio
 //! track, as long as the film), written beside the picture as AAC.
 //!
+//! `--outside cef` draws `<Html>` pages (an http(s) URL or an .html file of the project) with an offscreen Chromium
+//! (engine/src/outside/cef.rs; built with `--features cef`, macOS only); a frame a page cannot give exactly fails the
+//! run. Without it such pages draw nothing.
+//!
 //! Pictures and video frames are read from `--media <dir>` (the project's folder; default the working folder), decoded by
 //! this platform's own decoders (engine/src/media: AVFoundation on macOS, ffmpeg elsewhere) or by
 //! `--media-backend ffmpeg|avfoundation`.
@@ -55,6 +59,11 @@ struct Line {
 }
 
 fn main() {
+    // CEF starts its own processes as this executable again
+    #[cfg(all(feature = "cef", target_os = "macos"))]
+    if let Some(code) = moga_gpu::outside::cef::subprocess() {
+        std::process::exit(code);
+    }
     if let Err(e) = run() {
         eprintln!("moga-gpu: {e}");
         std::process::exit(1);
@@ -74,6 +83,7 @@ fn run() -> Result<(), String> {
     let mut items = false;
     let mut export = Export::default();
     let (mut media_root, mut media_backend) = (None::<String>, None::<String>);
+    let mut outside = None::<String>;
     while let Some(a) = args.next() {
         match a.as_str() {
             "--frames" => frames = args.next(),
@@ -96,6 +106,7 @@ fn run() -> Result<(), String> {
             a if export.arg(a, &mut args)? => {}
             "--media" => media_root = args.next(),
             "--media-backend" => media_backend = args.next(),
+            "--outside" => outside = args.next(),
             _ => return Err(format!("unknown argument {a}")),
         }
     }
@@ -149,10 +160,24 @@ fn run() -> Result<(), String> {
         Some(name) => moga_gpu::media::backend(name).map_err(|e| e.to_string())?,
         None => moga_gpu::media::native(),
     };
+    // a source's pictures, clips and pages are found beside it unless --media says otherwise
+    #[cfg_attr(
+        not(all(feature = "cef", target_os = "macos")),
+        allow(unused_variables)
+    )]
+    let project = media_root
+        .clone()
+        .or_else(|| {
+            source.as_ref().and_then(|s| {
+                std::path::Path::new(s)
+                    .parent()
+                    .map(|p| p.to_string_lossy().into_owned())
+            })
+        })
+        .unwrap_or_else(|| ".".into());
     painter.media = Some(
         moga_gpu::media::Media::new(
             backend,
-            // a source's pictures and clips are found beside it unless --media says otherwise
             media_root
                 .or_else(|| {
                     source.as_ref().and_then(|s| {
@@ -233,6 +258,18 @@ fn run() -> Result<(), String> {
     let info = adapter.get_info();
     let mut gpu = Renderer::new(device, queue);
     gpu.output = colour;
+    match outside.as_deref() {
+        None => {}
+        #[cfg(all(feature = "cef", target_os = "macos"))]
+        Some("cef") => {
+            gpu.outside = Some(Box::new(moga_gpu::outside::cef::Cef::new(project.clone())?));
+        }
+        Some(other) => {
+            return Err(format!(
+                "--outside {other}: this moga-gpu has no such renderer (cef needs a macOS build with --features cef)"
+            ));
+        }
+    }
     let init_ms = t0.elapsed().as_secs_f64() * 1e3;
 
     let (w, h) = (
@@ -242,7 +279,7 @@ fn run() -> Result<(), String> {
     let target = gpu.target(w, h);
     let view = target.create_view(&wgpu::TextureViewDescriptor::default());
     if let Some(path) = &export.path {
-        return export.run(
+        let done = export.run(
             path,
             &mut painter,
             &mut gpu,
@@ -252,6 +289,7 @@ fn run() -> Result<(), String> {
             h,
             json,
         );
+        return done.and_then(|()| outside_done(&mut gpu));
     }
     if let Some(dir) = &out {
         std::fs::create_dir_all(dir).map_err(|e| format!("{dir}: {e}"))?;
@@ -279,6 +317,8 @@ fn run() -> Result<(), String> {
             tally,
         ));
     }
+
+    outside_done(&mut gpu)?;
 
     // throughput: draw every frame again, waiting for the GPU once per frame but reading nothing back
     let mut thr = None;
@@ -567,4 +607,15 @@ impl Export {
         }
         Ok(())
     }
+}
+
+/// Prints the renderer's notes, and fails when a page could not give a frame.
+fn outside_done(gpu: &mut Renderer) -> Result<(), String> {
+    for n in gpu.notes.drain(..) {
+        eprintln!("moga-gpu: {n}");
+    }
+    if gpu.outside_errors.is_empty() {
+        return Ok(());
+    }
+    Err(gpu.outside_errors.join("\n"))
 }

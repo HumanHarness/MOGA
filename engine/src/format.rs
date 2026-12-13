@@ -8933,9 +8933,24 @@ impl Node {
                     stroke_width: self.num("strokeWidth", t, 0.0),
                 })
             }
-            // the outside renderer's frame at the element's own time, as a picture (none when it is not baked)
+            // the outside renderer's frame at the element's own time: baked frames as a picture, or a page (a URL or
+            // an .html file of the project) drawn live by the renderer the engine runs with (none: nothing is drawn)
             Kind::Html => {
-                if let Some(frames) = self.str("frames") {
+                let src = self.str("src").unwrap_or_default();
+                let page = src.starts_with("http://")
+                    || src.starts_with("https://")
+                    || src.to_ascii_lowercase().ends_with(".html");
+                if self.str("frames").is_none() && page {
+                    items.push(Item::Outside {
+                        place,
+                        w: self.num("w", t, 100.0),
+                        h: self.num("h", t, 100.0),
+                        src,
+                        t: t.t,
+                        fps: t.fps,
+                        params: vec![],
+                    });
+                } else if let Some(frames) = self.str("frames") {
                     let n = (t.t * t.fps + 1e-6).floor().max(0.0) as i64;
                     items.push(Item::Image {
                         place,
@@ -11991,6 +12006,41 @@ export default (
         assert_eq!((num("c/bar-0", "w"), num("c/bar-1", "w")), (420.0, 315.0));
         assert_eq!((num("c/bar-0", "h"), num("c/bar-1", "h")), (20.0, 30.0));
         assert_eq!((num("c/bar-0", "x"), num("c/bar-1", "x")), (-5.0, 12.5));
+    }
+
+    #[test]
+    fn an_html_page_with_no_baked_frames_is_drawn_by_the_outside_renderer() {
+        let out = compile(
+            r##"export default (
+  <Composition id="t" width={400} height={400} fps={10} duration={3}>
+    <Group id="g" start={1} duration={2}>
+      <Html id="page" x={200} y={200} w={300} h={150} src="pages/chart.html" />
+      <Html id="web" x={200} y={200} w={300} h={150} src="https://example.com/" />
+      <Html id="component" x={200} y={200} w={300} h={150} src="components/km-cloud" />
+    </Group>
+  </Composition>
+);"##,
+        );
+        assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+        let comp = out.comp.unwrap();
+        let pages: Vec<_> = comp
+            .frame(1.5)
+            .items
+            .iter()
+            .filter_map(|i| match i {
+                Item::Outside {
+                    src, t, fps, w, h, ..
+                } => Some((src.clone(), *t, *fps, *w, *h)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            pages,
+            vec![
+                ("pages/chart.html".into(), 0.5, 10.0, 300.0, 150.0),
+                ("https://example.com/".into(), 0.5, 10.0, 300.0, 150.0),
+            ]
+        );
     }
 
     #[test]

@@ -21,6 +21,7 @@ pub mod format;
 pub mod gpu;
 pub mod media;
 pub mod morph;
+pub mod outside;
 pub mod paint;
 pub mod scene;
 pub mod shader;
@@ -74,10 +75,31 @@ pub struct Prims {
     /// what its `<Shader>`s draw before the frame, each into a texture a [`PicturePrim`] then shows
     /// (`picture: SHADER_PICTURE | i`)
     pub shaders: Vec<ShaderJob>,
+    /// the pages its `<Html>` elements show, each asked of the outside renderer before the frame and drawn into a
+    /// texture a [`PicturePrim`] then shows (`picture: OUTSIDE_PICTURE | i`)
+    pub outside: Vec<OutsideJob>,
 }
 
 /// A [`PicturePrim::picture`] with this bit set shows [`Prims::shaders`]' job, not a picture.
 pub const SHADER_PICTURE: u32 = 1 << 31;
+
+/// A [`PicturePrim::picture`] with this bit set shows [`Prims::outside`]' job, not a picture.
+pub const OUTSIDE_PICTURE: u32 = 1 << 30;
+
+/// A page an `<Html>` element shows this frame (`crate::outside`).
+pub struct OutsideJob {
+    /// the same for the same element frame after frame (its place in the frame and its page), so its texture is kept
+    pub key: u64,
+    pub src: String,
+    /// seconds into the element's own time
+    pub t: f64,
+    pub fps: f64,
+    /// its size in CSS pixels, and device pixels per CSS pixel (the texture is their product)
+    pub css: [u32; 2],
+    pub scale: f32,
+    pub size: [u32; 2],
+    pub params: Vec<(String, f64)>,
+}
 
 /// A `<Shader>` drawn this frame: its shader, the texture size it draws at, its uniform block.
 pub struct ShaderJob {
@@ -830,6 +852,57 @@ impl Painter {
                         stroke: [0.0; 4],
                         opacity: place.opacity.min(1.0) as f32,
                         picture: SHADER_PICTURE | (out.shaders.len() - 1) as u32,
+                        uv: [(1.0 / w) as f32, 0.0, 0.0, (1.0 / h) as f32, 0.0, 0.0],
+                        dest: [0.0, 0.0, *w as f32, *h as f32],
+                    }));
+                }
+                Item::Outside {
+                    place,
+                    w,
+                    h,
+                    src,
+                    t,
+                    fps,
+                    params,
+                } => {
+                    tally.items += 1;
+                    if place.opacity <= 0.0 || *w < 1.0 || *h < 1.0 {
+                        continue;
+                    }
+                    let transform = parent * placed(place, *w, *h);
+                    // the page at as many device pixels per CSS pixel as the element covers in the frame (at least 1)
+                    let k = transform.as_coeffs();
+                    let scale = ((k[0] * k[3] - k[1] * k[2]).abs().sqrt()).clamp(1.0, 4.0) as f32;
+                    let css = [
+                        (w.round() as u32).clamp(1, 4096),
+                        (h.round() as u32).clamp(1, 4096),
+                    ];
+                    let size = css.map(|v| ((v as f32 * scale).round() as u32).clamp(1, 8192));
+                    let key = {
+                        use std::hash::{Hash, Hasher};
+                        let mut hh = std::collections::hash_map::DefaultHasher::new();
+                        (out.outside.len(), src, css, scale.to_bits()).hash(&mut hh);
+                        hh.finish()
+                    };
+                    out.outside.push(OutsideJob {
+                        key,
+                        src: src.clone(),
+                        t: *t,
+                        fps: *fps,
+                        css,
+                        scale,
+                        size,
+                        params: params.clone(),
+                    });
+                    out.ops.push(Op::Picture(PicturePrim {
+                        transform,
+                        size: [*w as f32, *h as f32],
+                        radius: 0.0,
+                        border: 0.0,
+                        fill: [0.0; 4],
+                        stroke: [0.0; 4],
+                        opacity: place.opacity.min(1.0) as f32,
+                        picture: OUTSIDE_PICTURE | (out.outside.len() - 1) as u32,
                         uv: [(1.0 / w) as f32, 0.0, 0.0, (1.0 / h) as f32, 0.0, 0.0],
                         dest: [0.0, 0.0, *w as f32, *h as f32],
                     }));

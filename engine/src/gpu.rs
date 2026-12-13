@@ -200,6 +200,11 @@ fn shader_id(job: &crate::ShaderJob) -> u64 {
     job.key | 1 << 63
 }
 
+/// The texture id of an `<Html>` page's frame: its key in a range no picture or shader uses.
+fn outside_id(job: &crate::OutsideJob) -> u64 {
+    (job.key & !(1 << 63)) | 1 << 62
+}
+
 /// One render pass: a target (0 the frame, n the layer at depth n), cleared or kept, and its draws in order.
 struct Pass {
     depth: usize,
@@ -247,6 +252,13 @@ pub struct Renderer {
     shader_pipes: HashMap<u64, wgpu::RenderPipeline>,
     shader_group: wgpu::BindGroupLayout,
     shader_vs: wgpu::ShaderModule,
+    /// what draws `<Html>` pages (`crate::outside`); none: they draw nothing, with a note
+    pub outside: Option<Box<dyn crate::outside::OutsideRenderer>>,
+    /// how long a page's frame may take: an export's exact frame unless set
+    pub outside_mode: crate::outside::Mode,
+    /// what went wrong drawing pages, in order (an export fails on any); a page with no renderer is noted once
+    pub outside_errors: Vec<String>,
+    pub notes: Vec<String>,
 }
 
 impl Renderer {
@@ -483,6 +495,10 @@ impl Renderer {
             shader_pipes: HashMap::new(),
             shader_group,
             shader_vs,
+            outside: None,
+            outside_mode: crate::outside::Mode::Export,
+            outside_errors: vec![],
+            notes: vec![],
         }
     }
 
@@ -684,6 +700,8 @@ impl Renderer {
                     let (i, t) = coeffs(inv);
                     let id = if b.picture & crate::SHADER_PICTURE != 0 {
                         shader_id(&prims.shaders[(b.picture & !crate::SHADER_PICTURE) as usize])
+                    } else if b.picture & crate::OUTSIDE_PICTURE != 0 {
+                        outside_id(&prims.outside[(b.picture & !crate::OUTSIDE_PICTURE) as usize])
                     } else {
                         prims.pictures[b.picture as usize].id
                     };
@@ -717,7 +735,10 @@ impl Renderer {
                         stroke: space(b.stroke),
                         uv: [b.uv[0], b.uv[1], b.uv[2], b.uv[3]],
                         uv_t: {
-                            let [tf, prim] = if b.picture & crate::SHADER_PICTURE != 0 {
+                            let [tf, prim] = if b.picture
+                                & (crate::SHADER_PICTURE | crate::OUTSIDE_PICTURE)
+                                != 0
+                            {
                                 crate::colour::Source::SRGB.ids()
                             } else {
                                 prims.pictures[b.picture as usize].colour.ids()
@@ -1243,6 +1264,7 @@ impl Renderer {
             );
         }
         self.draw_shaders(prims);
+        self.draw_outside(prims);
         let spare = &mut self.spare;
         self.textures.retain(|_, t| {
             let keep = t.used + 2 > frame;
@@ -1254,6 +1276,86 @@ impl Renderer {
         // a few, the newest: sizes not seen again soon are let go
         let over = self.spare.len().saturating_sub(SPARE);
         self.spare.drain(..over);
+    }
+
+    /// Asks the outside renderer for each `<Html>` page of the frame, into its texture (kept from the frame before when
+    /// the same size, so a late preview frame shows the one before). With no renderer the texture stays transparent.
+    fn draw_outside(&mut self, prims: &Prims) {
+        let frame = self.frame;
+        for job in &prims.outside {
+            let id = outside_id(job);
+            let fresh = match self.textures.get(&id) {
+                Some(t) => t.texture.width() != job.size[0] || t.texture.height() != job.size[1],
+                None => true,
+            };
+            if fresh {
+                let texture = self.device.create_texture(&wgpu::TextureDescriptor {
+                    label: Some("moga-gpu outside"),
+                    size: wgpu::Extent3d {
+                        width: job.size[0],
+                        height: job.size[1],
+                        depth_or_array_layers: 1,
+                    },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    // a page's picture: sRGB-encoded, straight alpha
+                    format: wgpu::TextureFormat::Rgba8Unorm,
+                    usage: wgpu::TextureUsages::TEXTURE_BINDING
+                        | wgpu::TextureUsages::RENDER_ATTACHMENT
+                        | wgpu::TextureUsages::COPY_SRC,
+                    view_formats: &[],
+                });
+                let group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: None,
+                    layout: &self.group2,
+                    entries: &[
+                        wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: wgpu::BindingResource::TextureView(
+                                &texture.create_view(&Default::default()),
+                            ),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 1,
+                            resource: wgpu::BindingResource::Sampler(&self.sampler),
+                        },
+                    ],
+                });
+                self.textures.insert(
+                    id,
+                    Texture {
+                        texture,
+                        copied: false,
+                        _source: None,
+                        group,
+                        used: frame,
+                    },
+                );
+            }
+            let t = self.textures.get_mut(&id).unwrap();
+            t.used = frame;
+            let Some(outside) = self.outside.as_mut() else {
+                let note = "html: a page (an http(s) URL or an .html file) needs an outside renderer (moga-gpu --outside cef); drawn as nothing".to_string();
+                if !self.notes.contains(&note) {
+                    self.notes.push(note);
+                }
+                continue;
+            };
+            let request = crate::outside::Request {
+                src: &job.src,
+                t: job.t,
+                fps: job.fps,
+                css: job.css,
+                scale: job.scale,
+                params: &job.params,
+                mode: self.outside_mode,
+            };
+            if let Err(e) = outside.frame(&self.device, &self.queue, &request, &t.texture) {
+                self.outside_errors
+                    .push(format!("html {} at {:.3} s: {e}", job.src, job.t));
+            }
+        }
     }
 
     /// Draws each `<Shader>` of the frame into its texture (kept from the frame before when the same size), for its

@@ -234,7 +234,7 @@ and existing components are rewritten into it, by AI, in bulk.
   between layers, nodes in the same graph.
 - **Browser content through an outside renderer.** See [Browser content](#browser-content).
 
-## Browser content: an outside renderer (accepted 2026-12-13; baked export built, live not)
+## Browser content: an outside renderer (accepted 2026-12-13; baked export built, live export on macOS built)
 
 <a id="web-content-the-chromium-plugin"></a>
 <a id="browser-content"></a>
@@ -314,9 +314,31 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
   - **Kept for reuse:** CEF in `~/code/.cache/cef/<version>/` (README: URL, sha256, `CEF_PATH`). Building the `cef`
     crate needs cmake and ninja, and a macOS bundle with its helper apps.
 - **Not decided:** its place in the 1.0 list.
-- **First experiments, on the Mac:**
-  - an offscreen Chromium's IOSurface into wgpu: latency and time a frame;
-  - one GSAP page shown live and exported frame by frame, compared pixel for pixel.
+- **Built second: live pages in the engine, macOS** (`engine/src/outside/`, cargo feature `cef`). A `<Html>` whose
+  `src` is an http(s) URL or an `.html` file of the project, with no `frames`, is an `Outside` item. Each frame the
+  renderer asks `OutsideRenderer::frame(t, size, scale, params, mode)` to fill a texture of the element's size, then
+  draws it as a picture. With no renderer it draws nothing, noted once. `moga-gpu --outside cef` turns it on.
+  - **One CEF per process**, a browser per page (source, size and scale). CEF starts its processes as the engine's
+    own executable (`outside::cef::subprocess` runs first in `main`), with the framework from `CEF_PATH`, so no app
+    bundle is needed.
+  - **The page is told its frame** (`__moga.goto(n, fps)`) and steps to it in its next animation frame, rather than
+    one frame per begin-frame. So a resent begin-frame cannot advance the clock twice. An earlier frame reloads the
+    page and steps again.
+  - **Every picture carries its frame.** The viewport is 4 CSS px taller than the element, and 16 cells there hold
+    frame + 1. A paint is used only when its marker is the frame asked for. An export fails on a page that passes it
+    or never reaches it (30 s), and a preview keeps the frame before.
+  - **The fixture** (`engine/fixture/outside`, 1280×720) has a rAF particle loop, an inline tween timeline, a CSS
+    animation, timers and text from `performance.now` and `Date`. Two exports of 0–2 s at 30 fps are byte-identical,
+    60 of 60, and frames reached by skipping ahead (`--step 7`) are those of a full run. The check is
+    `engine/tests/outside_cef.rs`, ignored by default since CI has no CEF. moga-gpu draws and reads back about 15 ms a
+    frame, the page included.
+  - **Not yet:**
+    - the live preview (moga-play, the Studio) with its deadline;
+    - `param:` values reaching the page;
+    - the page's colour space (sRGB assumed);
+    - pages that use `vh` see the 4 marker pixels;
+    - Windows (shared D3D textures) and Linux;
+    - old projects' components hosted live instead of baked.
 
 ## The minimal core
 
