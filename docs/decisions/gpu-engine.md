@@ -293,6 +293,26 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
   of the element's own time as a picture, placed, faded and filmed in depth like any other. A kiko-agent the
   converter cannot draw whole (a rounded cube or an antenna) is baked too. 云窗 kumomado-launch: 94 components,
   about 25 min and 580 MB to bake on Linux; frames 518/1208/1898 go from 13.6/14.9/14.6 to 37.7/33.3/32.5 dB.
+- **The first experiment, on the Mac (2026-12-13; M2 Pro, 1920×1080):**
+  - **Setup.** CEF 158 (Chromium 158), windowless, with shared textures and external begin-frames. A shim makes
+    `requestAnimationFrame`, `performance.now`, `Date` and `Math.random` virtual, and each begin-frame advances exactly
+    one frame. The IOSurface from `OnAcceleratedPaint` is wrapped on the engine's Metal device, as
+    `apple_surface.rs` does.
+  - **Latency** (begin-frame to frame in an engine texture, GPU done): shared IOSurface 8.9 ms median and 9.5 ms p95;
+    CPU `OnPaint` plus upload 10.2 / 11.6 ms. The wrap itself takes 0.35 ms. The rest is Chromium's own frame.
+  - **Pacing.** A begin-frame sent within about 4 ms of the last paint is dropped about a quarter of the time. One
+    resent too early advances the clock twice. `disable-frame-rate-limit` and `disable-gpu-vsync` unhook
+    `requestAnimationFrame` from begin-frames, so they must not be set.
+  - **Exact.** Two runs of t = 0..2 s at 30 fps gave 61 of 61 frames byte-identical, with no frame lost.
+  - **Not the stage's pixels.** Against headless Chromium stills of the same page at the same t: about 26 dB overall
+    and 45–49 dB on shapes (GPU against software raster). Canvas text drew heavier. So preview and export both come
+    from the outside renderer. Stills baked by the stage are a stopgap.
+  - **Interface.** The engine hands in t and a texture of its own, and the renderer fills it before it returns (late
+    in a preview). CEF's surface is good only during its callback, from a small recycled pool, so it is sampled at once
+    (it cannot be copied: no `COPY_SRC`). The renderer owns the pacing and checks a frame marker, so a skipped or
+    doubled frame fails an export instead of passing as a wrong frame.
+  - **Kept for reuse:** CEF in `~/code/.cache/cef/<version>/` (README: URL, sha256, `CEF_PATH`). Building the `cef`
+    crate needs cmake and ninja, and a macOS bundle with its helper apps.
 - **Not decided:** its place in the 1.0 list.
 - **First experiments, on the Mac:**
   - an offscreen Chromium's IOSurface into wgpu: latency and time a frame;
