@@ -168,6 +168,32 @@ test('a text that needs an escape is written in braces, since a JSX string reads
   assert.ok(tsx.includes('text="a  b"'), tsx);
 });
 
+test('an outlined M3 shape is drawn inside its box, smaller by half its stroke on every side, as the stage draws it', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-inset-'));
+  fs.mkdirSync(path.join(dir, 'compositions'));
+  fs.writeFileSync(path.join(dir, 'moga.json'), '{ "name": "t" }');
+  const attrs = { from: 'circle', to: 'circle', width: 220, height: 220, color: '#4e5e8c', strokeWidth: 20 };
+  const ring = { id: 'ring', type: 'component', props: { tag: 'm3e-shape', x: 100, y: 100, w: 220, h: 220, attrs } };
+  fs.writeFileSync(
+    path.join(dir, 'compositions', 'f.json'),
+    JSON.stringify({
+      version: 2,
+      meta: { width: 200, height: 200, fps: 30 },
+      elements: [{ id: 'a', type: 'composition', start: 0, end: 1, elements: [ring] }],
+    }),
+  );
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-inset-out-'));
+  const r = spawnSync(process.execPath, ['engine/convert.ts', dir, 'f', '--out', out], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  const tsx = fs.readFileSync(path.join(out, 'f.tsx'), 'utf8');
+  const morph = tsx.split('\n').find((l) => l.includes('<Morph id="shape"'));
+  assert.ok(morph, tsx);
+  // (220 − 20) / 100, and a stroke that is 20 px once scaled
+  assert.match(morph, / scale=\{2\}/);
+  assert.match(morph, / strokeWidth=\{10\}/);
+});
+
 test('a night ground keeps its fine dot grid: a shader with a tile of a 480th of the film’s width', async () => {
   const { spawnSync } = await import('node:child_process');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-night-'));
