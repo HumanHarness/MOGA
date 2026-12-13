@@ -64,9 +64,14 @@ export function editFrame(f: GraphFile, layer: string, e: FrameEdit): GraphFile 
 }
 
 /** The file after a write to the layer's nodes: places of nodes that are gone are dropped, a renamed node keeps its
- * place under its new id (`renamed`), and a node with no place gets one from `autoPlace`. Layers that are gone lose
+ * place under its new id (`renamed`), and a node with no place gets one from `autoPlace` (by `heightOf` when given). Layers that are gone lose
  * their places. */
-export function keepPlaces(f: GraphFile, layers: TsxEl[], renamed: Record<string, Record<string, string>> = {}): GraphFile {
+export function keepPlaces(
+  f: GraphFile,
+  layers: TsxEl[],
+  renamed: Record<string, Record<string, string>> = {},
+  heightOf?: (layer: string, id: string) => number,
+): GraphFile {
   const out: GraphFile = { layers: {} };
   for (const layer of layers) {
     const p = placesOf(f, layer.id);
@@ -77,16 +82,21 @@ export function keepPlaces(f: GraphFile, layers: TsxEl[], renamed: Record<string
       const now = re[id] ?? id;
       if (ids.has(now)) nodes[now] = xy;
     }
-    out.layers[layer.id] = { nodes: { ...autoPlace(graphOf(layer), layer, nodes), ...nodes }, frames: p.frames };
+    out.layers[layer.id] = { nodes: { ...autoPlace(graphOf(layer), layer, nodes, heightOf && ((id) => heightOf(layer.id, id))), ...nodes }, frames: p.frames };
   }
   return out;
 }
 
 const COL = 240;
 const ROW = 120;
+/** The space between two boxes of a column when their heights are known. */
+const GAP = 24;
 /** Places for the boxes that have none: a column per step from the nodes that take nothing (Draw and Output last),
- * below the boxes already in that column. A box placed once keeps its place; this never moves one. */
-export function autoPlace(g: Graph, layer: TsxEl, have: LayerPlaces['nodes']): LayerPlaces['nodes'] {
+ * below the boxes already in that column, each the height the graph view draws it (`heightOf`) and a gap below the
+ * one above, or a fixed row of 120 when no heights are given. A box placed once keeps its place; this never moves
+ * one. */
+export function autoPlace(g: Graph, layer: TsxEl, have: LayerPlaces['nodes'], heightOf?: (id: string) => number): LayerPlaces['nodes'] {
+  const step = (id: string) => (heightOf ? heightOf(id) + GAP : ROW);
   const depth = new Map<string, number>();
   const d = (id: string): number => {
     if (depth.has(id)) return depth.get(id)!;
@@ -99,14 +109,14 @@ export function autoPlace(g: Graph, layer: TsxEl, have: LayerPlaces['nodes']): L
   const last = Math.max(0, ...depth.values()) + 1;
   const col = (id: string) => (id === g.draw?.id ? last : id === g.output?.id ? last + 1 : (depth.get(id) ?? 0));
   const used = new Map<number, number>();
-  for (const [id, xy] of Object.entries(have)) used.set(col(id), Math.max(used.get(col(id)) ?? 0, xy.y + ROW));
+  for (const [id, xy] of Object.entries(have)) used.set(col(id), Math.max(used.get(col(id)) ?? 0, xy.y + step(id)));
   const out: LayerPlaces['nodes'] = {};
   for (const c of layer.children) {
     if (have[c.id]) continue;
     const k = col(c.id);
     const y = used.get(k) ?? 40;
     out[c.id] = { x: 40 + k * COL, y };
-    used.set(k, y + ROW);
+    used.set(k, y + step(c.id));
   }
   return out;
 }
