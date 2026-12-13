@@ -14,7 +14,10 @@
 //   node engine/convert.ts <project> <composition> [--out dir] [--theme light] [--tune '{"<element>":{"<prop>":value}}']
 //   (--tune: values the Studio tuned and has not written, drawn in place of the element's own at every time, as the
 //   stage's runtime/props.ts propsOf draws them)
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { groundOf } from '../core/ground.ts';
@@ -232,8 +235,11 @@ class Writer {
   imports = new Map<string, string>();
   missing: Missing[] = [];
   c: Compiled;
-  constructor(c: Compiled) {
+  /** the composition it writes (its file under compositions/) */
+  name: string;
+  constructor(c: Compiled, name: string) {
     this.c = c;
+    this.name = name;
   }
   line(depth: number, s: string) {
     this.lines.push('  '.repeat(depth) + s);
@@ -266,7 +272,7 @@ function convert(name: string, c: Compiled): string {
   const file = `${name}.tsx`;
   if (written.has(name)) return written.get(name)!;
   written.set(name, tagOf(name));
-  const w = new Writer(c);
+  const w = new Writer(c, name);
   const g0 = c.groups.find((g) => g.parent === null)!;
   // the film itself paints the surface when it names no ground, as it always did (core/ground.ts); one inside it paints
   // only what it names
@@ -291,6 +297,109 @@ function convert(name: string, c: Compiled): string {
   fs.writeFileSync(path.join(out, file), explicit(head.join('\n')));
   report.push(...w.missing.map((m) => ({ composition: name, ...m })));
   return tagOf(name);
+}
+
+/** Each composition file's elements by id, as written (their own props and anim, not compiled). */
+const rawElements = new Map<string, Map<string, Record<string, any>>>();
+function rawElement(name: string, id: string): Record<string, any> | undefined {
+  if (!rawElements.has(name)) {
+    const byId = new Map<string, Record<string, any>>();
+    const f = path.join(dir, 'compositions', `${name}.json`);
+    const walk = (els: unknown) => {
+      for (const e of Array.isArray(els) ? (els as Record<string, any>[]) : []) {
+        if (typeof e?.id === 'string' && !byId.has(e.id)) byId.set(e.id, e);
+        walk(e?.elements);
+      }
+    };
+    if (fs.existsSync(f)) walk(JSON.parse(fs.readFileSync(f, 'utf8')).elements);
+    rawElements.set(name, byId);
+  }
+  return rawElements.get(name)!.get(id);
+}
+
+/** What the engine places itself (where, how large, turned, faded, blurred, in depth): left out of a baked picture. */
+const PLACED = new Set([
+  'x',
+  'y',
+  'z',
+  'scale',
+  'scaleX',
+  'scaleY',
+  'rotate',
+  'rotateX',
+  'rotateY',
+  'rotateZ',
+  'opacity',
+  'blur',
+  'skewX',
+  'skewY',
+  'motionBlur',
+]);
+
+/**
+ * A project's own component, which the converter does not translate: an <Html> element the outside renderer draws
+ * (docs/decisions/gpu-engine.md#browser-content). For now its frames are baked by the stage, the component alone in its
+ * own box with only its own attributes moving, into out/baked/<hash>/ (kept: the same component, attributes and
+ * frames are not drawn twice); the engine places, fades and films the picture as it does any other.
+ */
+function html(w: Writer, l: CompiledLayer, depth: number, place: string[], n0: number, n1: number) {
+  const raw = rawElement(w.name, l.id);
+  const props = (raw?.props ?? l.props) as Record<string, any>;
+  const W = Math.max(1, Math.round(Number(props.w) || 100)),
+    H = Math.max(1, Math.round(Number(props.h) || 100));
+  const frames = n1 - n0 + 1;
+  const fps = w.c.meta.fps;
+  const own = Object.fromEntries(Object.entries(props).filter(([k]) => !PLACED.has(k)));
+  const element = {
+    id: 'html',
+    type: 'component',
+    props: { ...own, x: W / 2, y: H / 2, w: W, h: H },
+    anim: ((raw?.anim ?? []) as { prop: string }[]).filter((a) => !PLACED.has(a.prop)),
+    start: '0f',
+    end: `${frames}f`,
+  };
+  const bake = { version: 2, meta: { width: W, height: H, fps, duration: frames / fps, background: 'transparent', theme }, elements: [element] };
+  const tag = String(props.tag);
+  const sources = fs
+    .readdirSync(path.join(dir, 'components', tag))
+    .sort()
+    .map((f) => {
+      const file = path.join(dir, 'components', tag, f);
+      return fs.statSync(file).isFile() ? fs.readFileSync(file) : Buffer.alloc(0);
+    });
+  const hash = createHash('sha256').update(JSON.stringify(bake)).update(Buffer.concat(sources)).digest('hex').slice(0, 16);
+  const into = path.join(path.resolve(dir), 'out/baked', hash);
+  if (!fs.existsSync(path.join(into, 'done'))) bakeFrames(bake, into, frames);
+  w.line(
+    depth,
+    `<Html id=${attr_(l.id)} ${place.join(' ')} w={${W}} h={${H}} src=${attr_(`components/${tag}`)} frames=${attr_(path.relative(out, path.join(into, 'f{n}.png')))} />`,
+  );
+}
+
+/** Draws a bake composition's frames on the stage, in a project of its own beside this one, into `into`. */
+function bakeFrames(bake: object, into: string, frames: number) {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-bake-'));
+  try {
+    for (const e of fs.readdirSync(dir)) if (e !== 'compositions' && e !== 'out') fs.symlinkSync(path.resolve(dir, e), path.join(tmp, e));
+    fs.mkdirSync(path.join(tmp, 'compositions'));
+    fs.writeFileSync(path.join(tmp, 'compositions', 'bake.json'), JSON.stringify(bake));
+    fs.mkdirSync(into, { recursive: true });
+    for (let a = 0; a < frames; a += 500) {
+      const ns = Array.from({ length: Math.min(500, frames - a) }, (_, i) => `${a + i}f`);
+      execFileSync(process.execPath, [path.join(import.meta.dirname, '../cli/moga.ts'), 'still', 'bake', JSON.stringify(ns)], {
+        cwd: tmp,
+        stdio: ['ignore', 'ignore', 'inherit'],
+        maxBuffer: 1 << 28,
+      });
+    }
+    for (let n = 0; n < frames; n++) {
+      const f = `f${String(n).padStart(5, '0')}.png`;
+      fs.renameSync(path.join(tmp, 'out/stills/bake', f), path.join(into, f));
+    }
+    fs.writeFileSync(path.join(into, 'done'), '');
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
 }
 
 /** A group's camera and elements, painted in order. */
@@ -897,12 +1006,14 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
       else if (p0.tag === 'taste-card') tasteCard(w, l, depth, place, P, n0, n1, t0);
       else if (p0.tag === 'web-preview') webPreview(w, l, depth, place, P, n0, n1, t0);
       else if (p0.tag === 'studio-window') studioWindow(w, l, depth, place, P, n0, n1, t0);
+      else if (p0.tag === 'kiko-agent' && !kikoTranslates(P(n0)) && fs.existsSync(path.join(dir, 'components', 'kiko-agent'))) html(w, l, depth, place, n0, n1);
       else if (p0.tag === 'kiko-agent') kikoAgent(w, l, depth, place, P, n0, n1, t0);
       else if (transitionKit.has(String(p0.tag))) transition(w, l, depth, place, P, n0, n1, t0);
       else if (p0.tag === 'subtitle-track') subtitleTrack(w, l, depth, place, P, n0, n1, t0);
       else if (libraryFile(String(p0.tag))) {
         libraryComponent(w, l, depth, place, P, n0, n1, t0);
-      } else why(`component <${p0.tag}>`);
+      } else if (fs.existsSync(path.join(dir, 'components', String(p0.tag)))) html(w, l, depth, place, n0, n1);
+      else why(`component <${p0.tag}>`);
       break;
     }
     case 'adjustment': {
@@ -3022,6 +3133,13 @@ function turnScaleTurn([a, b, c, d]: M2, near?: Turn): Turn {
     }
   }
   return best;
+}
+
+/** Whether kikoAgent draws this kiko as the stage does: the ball without an antenna (a cube or an antenna is baked). */
+function kikoTranslates(p: Record<string, any>) {
+  const a = (k: string) => p['attr:' + k] ?? (p.attrs as Record<string, unknown> | undefined)?.[k];
+  const n = (k: string, d: number) => (a(k) === undefined || a(k) === null || a(k) === '' || !Number.isFinite(Number(a(k))) ? d : Number(a(k)));
+  return n('round', 0) >= 0.5 && n('antenna', 1) <= 0.01;
 }
 
 /**

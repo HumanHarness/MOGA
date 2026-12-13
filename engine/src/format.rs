@@ -377,6 +377,9 @@ pub enum Kind {
     /// a w × h box drawn by its own fragment shader (`frag`, GLSL as WebGL writes it: see `crate::shader`), each
     /// uniform it declares given by the attribute of its name
     Shader,
+    /// a page or a component an outside renderer draws (gpu-engine.md, "Browser content"): a w × h picture at the
+    /// element's own time; for now its frames baked ahead, `frames` naming each by its number (`{n}`)
+    Html,
 }
 
 #[derive(Debug, Clone)]
@@ -2645,6 +2648,14 @@ const MORPH: &[Spec] = &[
     DRAW[4],
     DRAW[5],
 ];
+/// a page or component drawn by an outside renderer: what it is (`src`), its box, and where its baked frames are
+/// (`frames`, a path with `{n}` for the frame number, five digits)
+const HTML: &[Spec] = &[
+    p("src", Type::String, false, None),
+    p("w", Type::Number, true, Some((0.0, 1e5))),
+    p("h", Type::Number, true, Some((0.0, 1e5))),
+    p("frames", Type::String, false, None),
+];
 const FITS: &[&str] = &["cover", "contain", "fill", "none", "scale-down"];
 const IMAGE: &[Spec] = &[
     p("src", Type::String, false, None),
@@ -2908,6 +2919,7 @@ fn specs(kind: Option<Kind>) -> Vec<&'static Spec> {
         Some(Kind::Image) => IMAGE,
         Some(Kind::Shader) => SHADER,
         Some(Kind::Video) => VIDEO,
+        Some(Kind::Html) => HTML,
         Some(Kind::Union | Kind::Intersect | Kind::Subtract | Kind::Xor) => BOOLEAN,
         Some(Kind::Text) => TEXT,
         Some(Kind::Group) => GROUP,
@@ -2936,6 +2948,7 @@ fn tag_kind(tag: &str) -> Option<Kind> {
         "Image" => Some(Kind::Image),
         "Shader" => Some(Kind::Shader),
         "Video" => Some(Kind::Video),
+        "Html" => Some(Kind::Html),
         "Union" => Some(Kind::Union),
         "Intersect" => Some(Kind::Intersect),
         "Subtract" => Some(Kind::Subtract),
@@ -2968,6 +2981,7 @@ const TAGS: &[&str] = &[
     "Repeat",
     "Image",
     "Video",
+    "Html",
     "Shader",
     "Union",
     "Intersect",
@@ -8518,7 +8532,7 @@ impl Node {
     fn extent(&self, t: At, cx: &Cx) -> ([f64; 2], [f64; 2]) {
         let wh = |d: f64| [self.num("w", t, d), self.num("h", t, d)];
         match self.kind {
-            Kind::Rect | Kind::Ellipse | Kind::Image | Kind::Video | Kind::Shader => {
+            Kind::Rect | Kind::Ellipse | Kind::Image | Kind::Video | Kind::Shader | Kind::Html => {
                 (wh(100.0), [0.0, 0.0])
             }
             Kind::Text => (cx.text_size(&self.text_item(self.place(t), t)), [0.0, 0.0]),
@@ -8793,6 +8807,23 @@ impl Node {
                     stroke: self.color("stroke", t),
                     stroke_width: self.num("strokeWidth", t, 0.0),
                 })
+            }
+            // the outside renderer's frame at the element's own time, as a picture (none when it is not baked)
+            Kind::Html => {
+                if let Some(frames) = self.str("frames") {
+                    let n = (t.t * t.fps + 1e-6).floor().max(0.0) as i64;
+                    items.push(Item::Image {
+                        place,
+                        w: self.num("w", t, 100.0),
+                        h: self.num("h", t, 100.0),
+                        src: frames.replace("{n}", &format!("{n:05}")),
+                        fit: Some("fill".into()),
+                        radius: 0.0,
+                        fill: None,
+                        stroke: None,
+                        stroke_width: 0.0,
+                    });
+                }
             }
             // seen through, or heard: nothing to draw
             Kind::Camera
@@ -11770,6 +11801,32 @@ export default (
         assert_eq!((num("c/bar-0", "w"), num("c/bar-1", "w")), (420.0, 315.0));
         assert_eq!((num("c/bar-0", "h"), num("c/bar-1", "h")), (20.0, 30.0));
         assert_eq!((num("c/bar-0", "x"), num("c/bar-1", "x")), (-5.0, 12.5));
+    }
+
+    #[test]
+    fn an_html_element_shows_its_baked_frame_at_its_own_time() {
+        let out = compile(
+            r##"export default (
+  <Composition id="t" width={400} height={400} fps={10} duration={3}>
+    <Group id="g" start={1} duration={2}>
+      <Html id="page" x={200} y={200} w={300} h={150} src="components/km-cloud" frames="baked/ab/f{n}.png" />
+    </Group>
+  </Composition>
+);"##,
+        );
+        assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+        let comp = out.comp.unwrap();
+        let src = |t: f64| {
+            comp.frame(t).items.iter().find_map(|i| match i {
+                Item::Image { src, w, h, .. } => Some((src.clone(), *w, *h)),
+                _ => None,
+            })
+        };
+        assert_eq!(
+            src(1.25),
+            Some(("baked/ab/f00002.png".into(), 300.0, 150.0))
+        );
+        assert_eq!(src(0.5), None);
     }
 
     #[test]
