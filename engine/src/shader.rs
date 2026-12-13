@@ -3,8 +3,11 @@
 //!
 //! What it sees: `uRes` (the size it draws at, px), `uT` (seconds, the element's own time) and each `uniform` it
 //! declares, given by the element's attribute of the same name (an array's element i by `name_i`). Numbers, vectors
-//! and colours (sRGB, straight, 0–1) only; no textures. What it writes is premultiplied, as in a WebGL canvas
-//! (`vec4(col * a, a)`).
+//! and colours (sRGB, straight, 0–1). What it writes is premultiplied, as in a WebGL canvas (`vec4(col * a, a)`).
+//!
+//! A filter (a `<Shader in={ref(..)}>`, an effect of its layer) also declares `uniform sampler2D uIn;`, the one picture
+//! it takes: `texture2D(uIn, uv)` gives it as a WebGL texture would (premultiplied sRGB, uv from the bottom left over
+//! `uRes`, the layer's bounds), and what it writes goes back into the layer in linear light. No other texture.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -30,7 +33,13 @@ pub struct Prepared {
     pub uniforms: Vec<Uniform>,
     /// the block's size in bytes (a multiple of 16)
     pub size: usize,
+    /// a filter: it reads `uIn` (a texture and a sampler at set 1, bindings 0 and 1), and writes linear premultiplied
+    /// light; the block ends with `moga_box` (the bounds' top left in the layer's texture, px, and that texture's size)
+    pub takes_in: bool,
 }
+
+/// The uniform a filter's block ends with: where its bounds sit in the layer's texture.
+pub const BOX: &str = "moga_box";
 
 impl Prepared {
     /// The block's bytes: `uRes`, `uT`, and each uniform from `values` by name (an array's element i from
@@ -91,6 +100,7 @@ pub fn prepare(frag: &str) -> Result<Prepared, String> {
         ("float".into(), "uT".into(), 1),
     ];
     let mut body = String::new();
+    let mut takes_in = false;
     for statement in split_statements(frag) {
         let s = statement.trim();
         if s.starts_with("precision ") || s.starts_with("#version") {
@@ -113,6 +123,15 @@ pub fn prepare(frag: &str) -> Result<Prepared, String> {
                     ),
                     None => (name, 1),
                 };
+                if ty == "sampler2D" {
+                    if name != "uIn" {
+                        return Err(format!(
+                            "uniform `{name}` is a sampler2D; a shader takes one picture, `uniform sampler2D uIn;`, given by in={{ref(\"draw\")}}"
+                        ));
+                    }
+                    takes_in = true;
+                    continue;
+                }
                 if !matches!(ty, "float" | "vec2" | "vec3" | "vec4" | "int") {
                     return Err(format!(
                         "uniform `{name}` is a {ty}; a shader takes float, vec2, vec3, vec4 and int uniforms"
@@ -126,6 +145,9 @@ pub fn prepare(frag: &str) -> Result<Prepared, String> {
             continue;
         }
         body.push_str(&statement);
+    }
+    if takes_in {
+        uniforms.push(("vec4".into(), BOX.into(), 1));
     }
     // std140: a vec3 or vec4 at 16, a vec2 at 8; an array's elements 16 apart
     let mut layout = vec![];
@@ -169,10 +191,41 @@ pub fn prepare(frag: &str) -> Result<Prepared, String> {
             }
         })
         .collect();
+    // a filter's picture: the layer's texture (linear, premultiplied) as WebGL would give it, premultiplied sRGB
+    let input = if takes_in {
+        "layout(set = 1, binding = 0) uniform texture2D moga_in_t;\n\
+         layout(set = 1, binding = 1) uniform sampler moga_in_s;\n\
+         vec3 moga_encode(vec3 c) {\n\
+           c = clamp(c, 0.0, 1.0);\n\
+           return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));\n\
+         }\n\
+         vec3 moga_decode(vec3 c) {\n\
+           return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c));\n\
+         }\n\
+         vec4 moga_texture2D(vec2 uv) {\n\
+           vec2 px = moga_box.xy + vec2(uv.x, 1.0 - uv.y) * uRes;\n\
+           vec4 c = texture(sampler2D(moga_in_t, moga_in_s), px / moga_box.zw);\n\
+           vec3 s = c.a > 0.0 ? moga_encode(c.rgb / c.a) : vec3(0.0);\n\
+           return vec4(s * c.a, c.a);\n\
+         }\n\
+         #define texture2D(s, uv) moga_texture2D(uv)\n"
+    } else {
+        ""
+    };
+    let at = if takes_in { "moga_box.xy" } else { "vec2(0.0)" };
+    let out = if takes_in {
+        // back into the layer: linear, premultiplied (clamped to 0-1 first, as WebGL clamps what it writes)
+        "moga_out = c.a > 0.0 ? vec4(moga_decode(min(c.rgb / c.a, vec3(1.0))) * c.a, c.a) : vec4(0.0);"
+    } else {
+        // WebGL's canvas holds what it writes premultiplied (clamped to 0-1, as WebGL clamps it); the texture is laid
+        // down as a straight picture, so it is unpremultiplied here
+        "moga_out = c.a > 0.0 ? vec4(min(c.rgb / c.a, vec3(1.0)), c.a) : vec4(0.0);"
+    };
     let src = format!(
         "#version 450\n\
          layout(set = 0, binding = 0) uniform MogaUniforms {{\n{members}}};\n\
          layout(location = 0) out vec4 moga_out;\n\
+         {input}\
          vec4 moga_FragCoord;\n\
          vec4 moga_FragColor;\n\
          #define gl_FragCoord moga_FragCoord\n\
@@ -183,13 +236,12 @@ pub fn prepare(frag: &str) -> Result<Prepared, String> {
          #undef gl_FragCoord\n\
          #undef gl_FragColor\n\
          void main() {{\n\
-           moga_FragCoord = vec4(gl_FragCoord.x, uRes.y - gl_FragCoord.y, gl_FragCoord.z, gl_FragCoord.w);\n\
+           vec2 p = gl_FragCoord.xy - {at};\n\
+           moga_FragCoord = vec4(p.x, uRes.y - p.y, gl_FragCoord.z, gl_FragCoord.w);\n\
            moga_FragColor = vec4(0.0);\n\
            moga_main();\n\
-           // WebGL's canvas holds what it writes premultiplied (clamped to 0-1, as WebGL clamps it); the texture\n\
-           // is laid down as a straight picture, so it is unpremultiplied here\n\
            vec4 c = clamp(moga_FragColor, 0.0, 1.0);\n\
-           moga_out = c.a > 0.0 ? vec4(min(c.rgb / c.a, vec3(1.0)), c.a) : vec4(0.0);\n\
+           {out}\n\
          }}\n"
     );
     let module = naga::front::glsl::Frontend::default()
@@ -223,6 +275,7 @@ pub fn prepare(frag: &str) -> Result<Prepared, String> {
         wgsl,
         uniforms: layout,
         size,
+        takes_in,
     })
 }
 
@@ -361,7 +414,38 @@ mod tests {
         assert!(
             prepare("uniform sampler2D tex; void main() {}")
                 .unwrap_err()
-                .contains("sampler2D")
+                .contains("uIn")
+        );
+    }
+
+    #[test]
+    fn a_filter_reads_its_picture_as_uin_and_its_bounds_end_the_block() {
+        let p = prepare(
+            "precision mediump float;\nuniform sampler2D uIn;\nuniform float uAmount;\n\
+             void main() { vec2 uv = gl_FragCoord.xy / uRes; vec4 c = texture2D(uIn, uv);\n\
+             gl_FragColor = vec4(c.rgb * uAmount, c.a); }",
+        )
+        .unwrap();
+        assert!(p.takes_in);
+        let at: Vec<(&str, usize)> = p
+            .uniforms
+            .iter()
+            .map(|u| (u.name.as_str(), u.offset))
+            .collect();
+        assert_eq!(at, [("uRes", 0), ("uT", 8), ("uAmount", 12), (BOX, 16)]);
+        assert_eq!(p.size, 32);
+        assert!(p.wgsl.contains("texture_2d"), "{}", p.wgsl);
+        let b = p.block(
+            [40.0, 20.0],
+            0.0,
+            &[(BOX.into(), vec![10.0, 5.0, 200.0, 100.0])],
+        );
+        let f = |at: usize| f32::from_le_bytes(b[at..at + 4].try_into().unwrap());
+        assert_eq!((f(16), f(20), f(24), f(28)), (10.0, 5.0, 200.0, 100.0));
+        assert!(
+            !prepare("void main() { gl_FragColor = vec4(1.0); }")
+                .unwrap()
+                .takes_in
         );
     }
 }

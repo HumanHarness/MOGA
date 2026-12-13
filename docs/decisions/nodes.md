@@ -355,8 +355,14 @@ edits ship as functions over the TSX tree with their monkey, and the panels foll
     in its `color` (black at half opacity unless set) moved by `x` `y`, a glow in its `color` or the picture's own,
     added (`through`). Checks: the engine tests that each chain draws as a group written by hand at three times, and
     the lint for a picture Output cannot show, an effect below what takes it, Draw listing an effect, two inputs, and
-    an effect outside a layer; the `dots` and `title` layers of `engine/fixture/source/layers.tsx`. Then `Displace`
-    with `map` and `Shader`, cut with the engine's own work on those passes.
+    an effect outside a layer; the `dots` and `title` layers of `engine/fixture/source/layers.tsx`. Then `Shader` as a
+    filter (TB6e): a `<Shader>` with `in` declares `uniform sampler2D uIn;` and reads the picture with
+    `texture2D(uIn, uv)` as WebGL gives a texture (premultiplied sRGB, uv from the bottom left, `uRes` the bounds of
+    what the layer drew); the engine draws the layer through it into a spare texture and back, before the layer's blur,
+    and lays its motion blur down after it, writing what it gives back in linear light (`engine/src/shader.rs`,
+    `engine/src/gpu.rs` `Kind::Filter`). A `<Shader>` without `in` that reads `uIn` is `bad-shader`. Checks: the
+    shader tests for the block and the WGSL, the engine test that it draws as one layer through it, and
+    `engine/fixture/source/filter.tsx` rendered. Then `Displace` with `map`.
 
   Each adds its table rows, its lint tests, its catalogue entries and a fixture.
 

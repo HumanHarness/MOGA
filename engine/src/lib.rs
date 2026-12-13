@@ -89,6 +89,14 @@ pub struct ShaderJob {
     pub block: Vec<u8>,
 }
 
+/// A layer drawn through a `<Shader in={ref(..)}>`: its shader, read once, and what its block is made from (the
+/// layer's bounds are known only once it is drawn).
+pub struct FilterOp {
+    pub shader: Arc<shader::Prepared>,
+    pub time: f32,
+    pub uniforms: Vec<(String, Vec<f64>)>,
+}
+
 /// A layer's colour grade (core/grade.ts) as the shader applies it.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct GradeOp {
@@ -163,6 +171,8 @@ pub enum Op {
         blur: f32,
         /// turned in depth: from the flat layer's frame pixels to where it is seen (3 × 3, row by row)
         warp: Option<[f64; 9]>,
+        /// drawn through a filter's shader before its blur and its streak
+        filter: Option<FilterOp>,
     },
     /// a masked push's mask is done; what follows is its content
     MaskEnd,
@@ -444,8 +454,23 @@ impl Painter {
                     streak,
                     blur,
                     warp,
+                    filter,
                 } => {
                     let m = parent * Affine::new(*matrix);
+                    // a filter's shader, read once; one that does not read is left out, and said
+                    let filter = filter
+                        .as_ref()
+                        .and_then(|f| match self.shaders.get(&f.frag) {
+                            Ok(shader) => Some(FilterOp {
+                                shader,
+                                time: f.time as f32,
+                                uniforms: f.uniforms.clone(),
+                            }),
+                            Err(e) => {
+                                out.missing.push(format!("shader: {e}"));
+                                None
+                            }
+                        });
                     // the turn, from the flat layer's frame pixels to where it is seen: m · H · m⁻¹
                     let warp = warp.map(|h| {
                         let a = m.as_coeffs();
@@ -502,7 +527,8 @@ impl Painter {
                         || streak.is_some()
                         || blur > 0.0
                         || grade.is_some()
-                        || warp.is_some();
+                        || warp.is_some()
+                        || filter.is_some();
                     if opens {
                         out.ops.push(Op::Push {
                             opacity: opacity.clamp(0.0, 1.0) as f32,
@@ -521,6 +547,7 @@ impl Painter {
                             streak,
                             blur,
                             warp,
+                            filter,
                         });
                     }
                     stack.push((m, opens));
@@ -749,6 +776,13 @@ impl Painter {
                         continue;
                     }
                     let shader = match self.shaders.get(frag) {
+                        Ok(s) if s.takes_in => {
+                            out.missing.push(
+                                "shader: `uIn` is the picture a <Shader in={ref(..)}> takes; this one takes none"
+                                    .into(),
+                            );
+                            continue;
+                        }
                         Ok(s) => s,
                         Err(e) => {
                             out.missing.push(format!("shader: {e}"));
@@ -1542,6 +1576,7 @@ impl Painter {
                                 streak: None,
                                 blur,
                                 warp: None,
+                                filter: None,
                             });
                         }
                         soft = blur;
@@ -1799,6 +1834,7 @@ fn draw_svg(out: &mut Prims, m: Affine, svg: Option<&svg::Svg>, src: &str, b: Sv
                 streak: None,
                 blur: 0.0,
                 warp: None,
+                filter: None,
             });
         }
         let opacity = if layer { 1.0 } else { b.opacity };
