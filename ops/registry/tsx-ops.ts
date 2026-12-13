@@ -15,6 +15,7 @@ import {
   tsxSplitElement,
   tsxTrimElements,
 } from './tsx-timeline.ts';
+import { tsxSetParam, tsxSetProps } from './tsx-elements.ts';
 
 type Route<N extends RpcName> = {
   /** The TSX composition the input names, or null: then the operation runs as before. Default: its `composition`. */
@@ -42,12 +43,20 @@ const ROUTES: Routes = {
   move_keyframes: { run: tsxMoveKeyframes },
   delete_keyframes: { run: tsxDeleteKeyframes },
   ease_keyframes: { run: tsxEaseKeyframes },
+  // element edits (step 4, batch 2)
+  set_param: { run: tsxSetParam },
+};
+
+/** Operations whose input has no schema of its own in core/operation-rpc.ts. */
+type PlainRoute = { of?: (ctx: Context, i: { composition?: string }) => string | null; run: (ctx: Context, rel: string, i: never) => unknown };
+const PLAIN: Record<string, PlainRoute> = {
+  set_props: { run: tsxSetProps },
 };
 
 /** The operations, each with a route above sending a TSX composition there. */
 export function tsxRouted(ops: Operation[]): Operation[] {
   return ops.map((op) => {
-    const route = ROUTES[op.name as RpcName] as Route<RpcName> | undefined;
+    const route = (ROUTES[op.name as RpcName] ?? PLAIN[op.name]) as PlainRoute | undefined;
     if (!route) return op;
     const of = route.of ?? ((ctx: Context, i: { composition?: string }) => tsxOf(ctx, i));
     const run = op.run;
