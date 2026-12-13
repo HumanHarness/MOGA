@@ -96,6 +96,10 @@ _Avoid_: render (for this step alone), flatten
 A child of a layer: a shape, text, generator, path operation or effect, evaluated in its layer's time; a node never has a time of its own ([decision](docs/decisions/tsx-expressions.md#layers-and-nodes)).
 _Avoid_: layer (for a node), sub-layer
 
+**Shader file** (着色器文件):
+A filter written once as a TSX file and imported wherever it is used: its `params`, and one `<Shader>` whose GLSL reads the layer's picture (`uIn`). Placed in a layer after its `<Draw>` (`<Vignette id="v" in={ref("draw")} amount={0.4} />`), it is an effect node whose values are its parameters, keyframed like any other. MOGA's presets (`engine/library/shaders/`) are shader files ([decision](docs/decisions/nodes.md#node-catalogue)).
+_Avoid_: shader preset node, built-in shader (for these)
+
 **Group**:
 A folder of rows in the timeline (`<Group>`), nested as deep as wanted, that draws nothing and takes no place in the stacking order: no transform, effect or time of its own; its bar runs from its earliest child's start to its latest child's end ([decision](docs/decisions/tsx-expressions.md#layers-and-nodes)).
 _Avoid_: composition, precomp, layer folder; group for what moves its children together (that is a `<Layer>`)

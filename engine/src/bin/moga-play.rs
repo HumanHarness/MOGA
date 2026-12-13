@@ -202,6 +202,7 @@ impl App {
                 clip: None,
                 corners: None,
                 grade: None,
+                filter: None,
                 blend: Default::default(),
                 mask: None,
                 warp: None,

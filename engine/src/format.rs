@@ -1055,6 +1055,39 @@ fn takes_drawn(kind: Kind) -> bool {
     matches!(kind, Kind::Repeat | Kind::Row | Kind::Column)
 }
 
+/// Where line `n` (from 1) of a `<Shader>`'s `frag` is written, its indent left out.
+fn frag_line(e: &JSXElement, n: usize) -> Option<Span> {
+    let value = e.opening_element.attributes.iter().find_map(|a| match a {
+        JSXAttributeItem::Attribute(a) if attr_name(a) == "frag" => a.value.as_ref(),
+        _ => None,
+    })?;
+    let (start, raw) = match value {
+        JSXAttributeValue::StringLiteral(s) => (s.span.start + 1, s.value.as_str()?.to_owned()),
+        JSXAttributeValue::ExpressionContainer(c) => {
+            match c.expression.as_expression().map(unparen)? {
+                Expression::TemplateLiteral(tl) if tl.quasis.len() == 1 => {
+                    let q = &tl.quasis[0];
+                    (q.span.start, q.value.raw.to_string())
+                }
+                Expression::StringLiteral(s) => (s.span.start + 1, s.value.as_str()?.to_owned()),
+                _ => return None,
+            }
+        }
+        _ => return None,
+    };
+    let mut at = 0usize;
+    for (i, line) in raw.split('\n').enumerate() {
+        if i + 1 == n {
+            let pad = line.len() - line.trim_start().len();
+            let text = line.trim();
+            let from = start + (at + pad) as u32;
+            return Some(Span::new(from, from + text.len().max(1) as u32));
+        }
+        at += line.len() + 1;
+    }
+    None
+}
+
 fn has_attr(e: &JSXElement, name: &str) -> bool {
     e.opening_element
         .attributes
@@ -1383,6 +1416,9 @@ pub struct ParamDecl {
 pub struct Component {
     pub params: Vec<ParamDecl>,
     pub body: Vec<Node>,
+    /// a shader file: its one element is a `<Shader>` that reads `uIn`, so each instance is a filter of its layer
+    /// (`<Vignette id="v" in={ref("draw")} amount={0.4} />`), the shader's node itself rather than a group around it
+    pub filter: bool,
 }
 
 /// A name that lives as long as the program: parameter names are keys of a node's props, as built-in names are.
@@ -3134,6 +3170,8 @@ fn compile_file(
         components: HashMap::new(),
         scope: vec![],
         in_component: false,
+        shader_root: false,
+        filter_instance: false,
         locals: vec![],
         own: None,
         clip: vec![],
@@ -3286,6 +3324,11 @@ struct Compiler<'s, 'r> {
     /// compiling a component, whose `duration` and `start` (outside a group of its own that times them) are its
     /// instance's: two arguments after its parameters, filled in by each instance
     in_component: bool,
+    /// compiling a component whose one element is a `<Shader>`: one that reads `uIn` is a shader file, whose
+    /// instances take the picture (`Component::filter`)
+    shader_root: bool,
+    /// reading the attributes of a shader file's instance, which takes `in` as an effect does
+    filter_instance: bool,
     /// an expression's own `const` names, innermost last, each as what it computes
     locals: Vec<(String, Expr)>,
     /// the keyframes under the expression being compiled (`{ keys, expr: (value, t) => … }`): `value`, and what
@@ -3514,11 +3557,16 @@ impl Compiler<'_, '_> {
             );
             return;
         };
+        self.shader_root = tag_name(root) == "Shader";
         let body: Vec<Node> = self.element(root, "component").into_iter().collect();
+        let filter = matches!(body.as_slice(), [n] if n.kind == Kind::Shader
+            && matches!(n.props.get("frag"), Some(Param::Fixed(Value::Str(f)))
+                if crate::shader::prepare(f).is_ok_and(|p| p.takes_in)));
         self.out.params = self.scope.clone();
         self.out.component = Some(Component {
             params: self.scope.clone(),
             body,
+            filter,
         });
     }
 
@@ -4289,24 +4337,35 @@ impl Compiler<'_, '_> {
         if kind == Kind::Shader
             && let Some(Param::Fixed(Value::Str(frag))) = props.get("frag")
         {
-            match crate::shader::prepare(frag) {
-                Err(e) => self.error(
-                    "bad-shader",
-                    &format!("the shader does not compile: {e}"),
-                    el.opening_element.span,
-                    Some(&id),
-                    Some("frag"),
-                    Some("a fragment shader as WebGL writes it: `uniform float uSpeed;` and `void main() { gl_FragColor = …; }`, with `uRes` and `uT` given".into()),
-                ),
-                Ok(p) if p.takes_in && !has_attr(el, "in") => self.error(
+            // a shader file's one <Shader> takes its picture from each instance's `in`
+            let in_file = self.in_component && self.shader_root;
+            match crate::shader::check(frag) {
+                Err(e) => {
+                    let span = e
+                        .line
+                        .and_then(|l| frag_line(el, l))
+                        .unwrap_or(el.opening_element.span);
+                    self.error(
+                        "bad-shader",
+                        &format!("the shader does not compile: {e}"),
+                        span,
+                        Some(&id),
+                        Some("frag"),
+                        Some("a fragment shader as WebGL writes it: `uniform float uSpeed;` and `void main() { gl_FragColor = …; }`, with `uRes` and `uT` given".into()),
+                    )
+                }
+                Ok(p) if p.takes_in && !has_attr(el, "in") && !in_file => self.error(
                     "bad-shader",
                     &format!("<Shader> `{id}` reads `uIn`, a picture, but takes none"),
                     el.opening_element.span,
                     Some(&id),
                     Some("frag"),
-                    Some("make it a filter of its layer: in={ref(\"draw\")}, after its <Draw>".into()),
+                    Some(
+                        "make it a filter of its layer: in={ref(\"draw\")}, after its <Draw>"
+                            .into(),
+                    ),
                 ),
-                Ok(_) => {}
+                Ok(p) => self.uniforms_given(el, &id, &p),
             }
         }
         if props.contains_key("mask") && children.len() < 2 {
@@ -4329,11 +4388,139 @@ impl Compiler<'_, '_> {
         })
     }
 
+    /// A shader file's instance: its `<Shader>` with each parameter filled in, under the instance's id, an effect of
+    /// its layer taking the picture its `in` names, exactly as a `<Shader in={ref(..)}>` written out would be.
+    #[allow(clippy::too_many_arguments)]
+    fn filter_of(
+        &mut self,
+        el: &JSXElement,
+        tag: &str,
+        id: String,
+        own: Props,
+        c: &Component,
+        nums: &[Expr],
+        texts: &[String],
+    ) -> Option<Node> {
+        if has_attr(el, "in") {
+            self.effect_in(el, tag, &id);
+        } else {
+            self.error(
+                "node-arity",
+                &format!("<{tag}> `{id}` is a shader filter: it takes its layer's picture, and names none"),
+                el.opening_element.span,
+                Some(&id),
+                Some("in"),
+                Some("put it in a <Layer> after its <Draw>, with in={ref(\"draw\")}".into()),
+            );
+        }
+        // a filter has its parameters and `in`; where it sits and how it shows are its layer's
+        for k in own.keys() {
+            let span = el
+                .opening_element
+                .attributes
+                .iter()
+                .find_map(|a| match a {
+                    JSXAttributeItem::Attribute(a) if attr_name(a) == *k => Some(a.span),
+                    _ => None,
+                })
+                .unwrap_or(el.opening_element.span);
+            let names: Vec<&str> = c.params.iter().map(|d| d.name).collect();
+            self.error(
+                "unknown-prop",
+                &format!("<{tag}> is a shader filter; `{k}` is its layer's, not its own"),
+                span,
+                Some(&id),
+                Some(k),
+                Some(if names.is_empty() {
+                    "write it on the <Layer>".into()
+                } else {
+                    format!(
+                        "<{tag}> takes `in` and {}; write `{k}` on the <Layer>",
+                        names.join(", ")
+                    )
+                }),
+            );
+        }
+        let mut node = c.body[0].filled(&id, nums, texts);
+        node.id = id;
+        Some(node)
+    }
+
+    /// A `<Shader>`'s uniforms against its attributes: one it declares that no attribute gives reads 0
+    /// (`shader-uniform-unset`), and an attribute naming no uniform it declares changes nothing
+    /// (`shader-uniform-unknown`). Both draw; each is most often a typo on one side.
+    fn uniforms_given(&mut self, el: &JSXElement, id: &str, p: &crate::shader::Prepared) {
+        let declared: Vec<(&str, bool)> = p
+            .uniforms
+            .iter()
+            .filter(|u| !matches!(u.name.as_str(), "uRes" | "uT" | crate::shader::BOX))
+            .map(|u| (u.name.as_str(), u.count > 1))
+            .collect();
+        // `uC_0` gives element 0 of the array `uC`
+        let names = |given: &str| -> Option<String> {
+            if declared.iter().any(|(d, _)| *d == given) {
+                return Some(given.to_owned());
+            }
+            let (base, i) = given.rsplit_once('_')?;
+            (!i.is_empty()
+                && i.chars().all(|c| c.is_ascii_digit())
+                && declared.iter().any(|(d, array)| *array && *d == base))
+            .then(|| base.to_owned())
+        };
+        let mut given = HashSet::new();
+        for a in &el.opening_element.attributes {
+            let JSXAttributeItem::Attribute(a) = a else {
+                continue;
+            };
+            let name = attr_name(a);
+            if !is_uniform(&name) || name == "uRes" || name == "uT" {
+                continue;
+            }
+            match names(&name) {
+                Some(d) => {
+                    given.insert(d);
+                }
+                None => {
+                    let all: Vec<&str> = declared.iter().map(|(d, _)| *d).collect();
+                    let mut d = self.diag(
+                        Severity::Warning,
+                        "shader-uniform-unknown",
+                        format!("<Shader> `{id}` declares no `uniform … {name};`, so `{name}` changes nothing"),
+                        a.name.span(),
+                    );
+                    d.element = Some(id.to_owned());
+                    d.param = Some(name.clone());
+                    d.suggestion = closest(&name, &all)
+                        .map(|n| format!("did you mean `{n}`?"))
+                        .or_else(|| Some(format!("declare it in `frag`: `uniform float {name};`")));
+                    self.out.diagnostics.push(d);
+                }
+            }
+        }
+        for (u, _) in &declared {
+            if given.contains(*u) {
+                continue;
+            }
+            let mut d = self.diag(
+                Severity::Warning,
+                "shader-uniform-unset",
+                format!("<Shader> `{id}` declares `{u}`, but no attribute gives it, so it reads 0"),
+                el.opening_element.span,
+            );
+            d.element = Some(id.to_owned());
+            d.param = Some((*u).to_owned());
+            d.suggestion = Some(format!("give it a value: {u}={{…}}"));
+            self.out.diagnostics.push(d);
+        }
+    }
+
     /// A component placed: a group (with a group's own attributes) holding the component's elements, each value that
     /// names a parameter filled in with what this instance gives it.
     fn instance(&mut self, el: &JSXElement, tag: &str, c: &Component) -> Option<Node> {
         let extra = Self::instance_specs(c);
+        self.filter_instance = c.filter;
         let (id, props) = self.attrs(el, Some(Kind::Group), &extra);
+        self.filter_instance = false;
         let id = id.unwrap_or_default();
         if el
             .children
@@ -4384,6 +4571,9 @@ impl Compiler<'_, '_> {
             ),
         });
         nums.push(Expr::Num(start));
+        if c.filter {
+            return self.filter_of(el, tag, id, own, c, &nums, &texts);
+        }
         Some(Node {
             children: Node::filled_all(&c.body, &id, &nums, &texts),
             id,
@@ -4459,6 +4649,7 @@ impl Compiler<'_, '_> {
             let name = attr_name(a);
             // a path operation's inputs are references, read by the element itself (`inputs`)
             if name == "id"
+                || (name == "in" && self.filter_instance)
                 || (name == "in"
                     && kind.is_some_and(|k| {
                         takes_in(k)
@@ -7357,6 +7548,7 @@ impl Comp {
         children.extend(self.nodes);
         Component {
             params: vec![],
+            filter: false,
             body: vec![Node {
                 parent: None,
                 memo: Memo::default(),
@@ -9638,6 +9830,153 @@ mod tests {
             "{:?}",
             loose.diagnostics
         );
+    }
+
+    /// A shader file: a component whose one element is a `<Shader>` reading `uIn`.
+    const TINT_FILE: &str = r##"export const params = {
+  amount: { type: "number", default: 0.5, min: 0, max: 1 },
+};
+export default () => (
+  <Shader
+    id="tint"
+    uAmount={(t) => amount}
+    frag={`uniform sampler2D uIn;
+uniform float uAmount;
+void main() {
+  vec4 c = texture2D(uIn, gl_FragCoord.xy / uRes);
+  gl_FragColor = vec4(c.rgb * uAmount, c.a);
+}`}
+  />
+);"##;
+
+    fn with_tint(effects: &str, out: &str) -> Output {
+        let main = format!(
+            "import Tint from \"./shaders/tint.tsx\";\n{}",
+            layer_through(effects, out)
+        );
+        let files: HashMap<&str, &str> =
+            HashMap::from([("shaders/tint.tsx", TINT_FILE), ("main.tsx", main.as_str())]);
+        compile_files("main.tsx", &|p: &str| files.get(p).map(|s| s.to_string()))
+    }
+
+    #[test]
+    fn a_shader_file_imported_into_a_layer_is_its_filter_with_keyframed_parameters() {
+        let c = with_tint(
+            "      <Tint id=\"t\" in={ref(\"draw\")} amount={[{ at: 0, value: 0 }, { at: 1, value: 1 }]} />",
+            "t",
+        );
+        assert!(c.diagnostics.is_empty(), "{:?}", c.diagnostics);
+        let items = c.comp.unwrap().frame(0.5).items;
+        let Some(Item::Push {
+            filter: Some(f), ..
+        }) = items.get(1)
+        else {
+            panic!("{items:?}")
+        };
+        assert!(f.frag.contains("uniform float uAmount;"));
+        let amount = f.uniforms.iter().find(|(k, _)| k == "uAmount").unwrap();
+        assert!((amount.1[0] - 0.5).abs() < 1e-6, "{:?}", f.uniforms);
+        assert!(!items.iter().any(|i| matches!(i, Item::Shader { .. })));
+
+        // its default, where the instance gives none
+        let c = with_tint("      <Tint id=\"t\" in={ref(\"draw\")} />", "t");
+        let items = c.comp.unwrap().frame(0.5).items;
+        let Some(Item::Push {
+            filter: Some(f), ..
+        }) = items.get(1)
+        else {
+            panic!("{items:?}")
+        };
+        assert_eq!(f.uniforms, [("uAmount".to_string(), vec![0.5])]);
+    }
+
+    #[test]
+    fn a_shader_file_takes_a_picture_its_parameters_and_nothing_of_a_layer() {
+        let c = with_tint("      <Tint id=\"t\" />", "draw");
+        assert!(
+            c.diagnostics
+                .iter()
+                .any(|d| d.code == "node-arity" && d.element.as_deref() == Some("t")),
+            "{:?}",
+            c.diagnostics
+        );
+        let c = with_tint(
+            "      <Tint id=\"t\" in={ref(\"draw\")} opacity={0.5} />",
+            "t",
+        );
+        assert!(
+            c.diagnostics
+                .iter()
+                .any(|d| d.code == "unknown-prop" && d.param.as_deref() == Some("opacity")),
+            "{:?}",
+            c.diagnostics
+        );
+        let c = with_tint("      <Tint id=\"t\" in={ref(\"draw\")} amount={3} />", "t");
+        assert!(codes(&c).contains(&"out-of-range"), "{:?}", c.diagnostics);
+    }
+
+    #[test]
+    fn a_shader_says_which_uniform_no_attribute_gives_and_which_attribute_names_none() {
+        const FRAG: &str = "uniform float uAmount; uniform float uSpeed; uniform vec3 uC[2]; void main() { gl_FragColor = vec4(uAmount * uSpeed + uC[0].x + uC[1].x); }";
+        let c = compile(&group_of(&format!(
+            "      <Shader id=\"s\" w={{100}} h={{100}} uAmount={{1}} uSped={{2}} uC_0=\"#ffffff\" uC_1=\"#000000\" frag=\"{FRAG}\" />"
+        )));
+        let found: Vec<(&str, Option<&str>)> = c
+            .diagnostics
+            .iter()
+            .map(|d| (d.code, d.param.as_deref()))
+            .collect();
+        assert_eq!(
+            found,
+            [
+                ("shader-uniform-unknown", Some("uSped")),
+                ("shader-uniform-unset", Some("uSpeed")),
+            ],
+            "{:?}",
+            c.diagnostics
+        );
+        let unknown = &c.diagnostics[0];
+        assert_eq!(unknown.severity, Severity::Warning);
+        assert_eq!(
+            unknown.suggestion.as_deref(),
+            Some("did you mean `uSpeed`?")
+        );
+    }
+
+    #[test]
+    fn a_shader_that_does_not_compile_is_said_on_its_own_line() {
+        let src = "export default (\n  <Composition id=\"c\" width={640} height={360} fps={30} duration={1}>\n    <Shader\n      id=\"s\"\n      w={100}\n      h={100}\n      frag={`void main() {\n  float k = 1.0;\n  gl_FragColor = vec4(k, nope, 0.0, 1.0);\n}`}\n    />\n  </Composition>\n);";
+        let c = compile(src);
+        let d = c
+            .diagnostics
+            .iter()
+            .find(|d| d.code == "bad-shader")
+            .unwrap_or_else(|| panic!("{:?}", c.diagnostics));
+        assert!(d.message.contains("line 3"), "{}", d.message);
+        // the TSX line holding `nope`, from its first character
+        assert_eq!((d.line, d.column), (9, 3), "{d:?}");
+    }
+
+    #[test]
+    fn every_shader_preset_compiles_as_a_filter_with_its_parameters_given() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let read = |p: &str| std::fs::read_to_string(root.join("fixture/source").join(p)).ok();
+        let out = compile_files("shaders.tsx", &read);
+        assert!(out.diagnostics.is_empty(), "{:#?}", out.diagnostics);
+        let items = out.comp.unwrap().frame(1.0).items;
+        let filters = items
+            .iter()
+            .filter(|i| {
+                matches!(
+                    i,
+                    Item::Push {
+                        filter: Some(_),
+                        ..
+                    }
+                )
+            })
+            .count();
+        assert_eq!(filters, 12, "{items:?}");
     }
 
     /// A group `card` holding `body`, as the layer fixtures place it.

@@ -582,6 +582,10 @@ never a lost device. naga writes it out as WGSL. Each frame it draws into a text
 holds), at `resolution` of the pixels the box covers, and that texture is laid down as a picture: placed, turned,
 faded and blended as any picture is. The same path serves the web, as naga is pure Rust.
 
+A filter is written once as a shader file, a component whose one element is a `<Shader>` reading `uIn`, and imported
+where it is used; its instance is that `<Shader>` as an effect of its layer, its `params` the node's values
+([nodes](nodes.md#node-catalogue)). MOGA's presets are files of that kind in `engine/library/shaders/`.
+
 ## MOGA 1.0.0: what it takes (desktop and web; phones later)
 
 The engine draws both benchmark projects close to the old route (side-by-side videos of extract taste and moga-promo),

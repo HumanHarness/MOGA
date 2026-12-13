@@ -15,6 +15,7 @@ import {
   broken,
   deleteNodes,
   graphOf,
+  isEffect,
   linkNodes,
   newLayer,
   orderDrawn,
@@ -62,6 +63,18 @@ test('the fixture layers hold, and every node is drawn or taken', () => {
     assert.deepEqual(broken(l), [], l.id);
     const g = graphOf(l);
     for (const n of g.nodes) assert.notEqual(stateOf(g, n.id), 'unused', `${l.id}/${n.id}`);
+  }
+});
+
+test('a shader file placed in a layer with `in` is its effect, as a <Shader> with `in` is', () => {
+  const presets = parseTsx(fs.readFileSync(path.join(REPO, 'engine/fixture/source/shaders.tsx'), 'utf8'));
+  const cards = presets.root[0]!.children.filter((c) => c.tag === 'Layer');
+  assert.equal(cards.length, 12);
+  for (const l of cards) {
+    assert.deepEqual(broken(l), [], l.id);
+    const filter = l.children.find((c) => c.id === l.id.replace(/-card$/, ''))!;
+    assert.ok(isEffect(filter), filter.tag);
+    assert.ok(!graphOf(l).nodes.some((n) => n.id === filter.id), l.id);
   }
 });
 

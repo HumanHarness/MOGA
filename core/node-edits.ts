@@ -24,8 +24,9 @@ const TAKES: Record<string, { least: number; most: number; says: string; any?: t
 const PATHS = new Set(['Rect', 'Ellipse', 'Polygon', 'Star', 'Path', ...Object.keys(TAKES).filter((k) => !TAKES[k]!.any)]);
 const WIRES = new Set(['Draw', 'Output']);
 /** Whether a layer's child is an effect: it takes the picture Draw or another effect makes (`<Blur>`, `<Glow>`,
- * `<Shadow>`, a `<Grade>` or a `<Shader>` with `in`), and is written between Draw and Output. */
-export const isEffect = (e: TsxEl) => ['Blur', 'Glow', 'Shadow'].includes(e.tag) || ((e.tag === 'Grade' || e.tag === 'Shader') && e.attrs.in !== undefined);
+ * `<Shadow>`; a `<Grade>`, a `<Shader>` or a shader file's instance, `<Vignette>`, with `in`), and is written between
+ * Draw and Output. Any other tag with `in` is a path operation or a layout. */
+export const isEffect = (e: TsxEl) => ['Blur', 'Glow', 'Shadow'].includes(e.tag) || (e.attrs.in !== undefined && !(e.tag in TAKES) && !WIRES.has(e.tag));
 
 export const takesIn = (kind: string) => kind in TAKES;
 /** Whether a node of this kind takes any node (a copy, a layout), not only Paths. */
