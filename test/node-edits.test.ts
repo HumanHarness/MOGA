@@ -112,6 +112,8 @@ test('a value is written as source and taken away with null; a wire is never a v
   assert.equal(badge.children.find((c) => c.id === 'bar')!.attrs.radius, '{30}', 'the layer given is not changed');
   const keyed = setValue(w.layer, 'spark', 'radius', '{[{ at: 0, value: 40 }, { at: 1, value: 60 }]}');
   assert.ok(keyed.ok);
+  const named = setValue(w.layer, 'bar', 'param:speed', '{2}');
+  assert.ok(named.ok, 'a namespaced value (an Html page parameter) is a value');
   const gone = setValue(keyed.layer, 'bar', 'radius', null);
   assert.ok(gone.ok);
   assert.equal('radius' in gone.layer.children.find((c) => c.id === 'bar')!.attrs, false);

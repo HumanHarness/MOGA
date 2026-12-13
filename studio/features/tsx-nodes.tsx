@@ -20,6 +20,7 @@ import { Switch } from '../ui/switch';
 import { holdTsx, setTsx, tsxDraft, type TsxValueAt } from './held-tsx';
 import { iconsOnly } from './tab-layout';
 import { editTsx, tsxState } from './tsx-open';
+import { layersOf } from './tsx-keys';
 import { shownPhase } from './tsx-phase';
 import { valuesAt } from './stage-values';
 import { keyAt, keyedAt, sourceOf, valueAt, valueOf, type Value } from './tsx-values';
@@ -31,11 +32,6 @@ const toggle = (key: string) => {
   if (!next.delete(key)) next.add(key);
   opened.set(next);
 };
-
-/** The layers of the file, wherever they are in it. */
-function layersOf(els: TsxEl[]): TsxEl[] {
-  return els.flatMap((e) => (e.tag === 'Layer' ? [e, ...layersOf(e.children)] : layersOf(e.children)));
-}
 
 /** The part shows with a TSX tab in front and the column wide enough for names. */
 export const tsxShown = () => activeTab()?.kind === 'tsx' && !iconsOnly();

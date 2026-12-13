@@ -7,6 +7,10 @@ import type { Adapter } from './held-value';
 import { held } from './held-param';
 import { draft, frameOf, moveStop, params, removeStop, setStop, undraft, type Params } from './params';
 import { tune, untune } from './preview-stage';
+import type { NodeAt } from '../param-data';
+
+/** A value drawn on the stage while held: an element's by its id and prop, a node's (in TSX) by its id and attribute. */
+const tuneAs = (element: string, prop: string, node: NodeAt | undefined, v: unknown) => (node ? tune(node.node, node.attr, v) : tune(element, prop, v));
 
 /** A keyframe dragged along the row: which (its value and moment on the composition's clock), and the element's values
  * as the drag started. Its held value is the moment it is at now. */
@@ -26,7 +30,7 @@ export function stopHeld(d: KeyDrag, show: (to: number | null) => void): Adapter
     draw: (to) => {
       show(Number(to));
       playhead.set(Number(to));
-      if (x && value !== undefined) tune(p.element, x.prop, value);
+      if (x && value !== undefined) tuneAs(p.element, x.prop, x.node, value);
     },
     write: (to) => (frame(to) === frame(d.t) ? Promise.resolve(true) : moveStop(d.name, d.t - p.start, Number(to) - p.start)),
     settle: (written) => untune(written),
@@ -46,7 +50,7 @@ export const cancelStop = (d: KeyDrag, show: (to: number | null) => void) => hel
 
 /** A keyframe's value open over the row: where it is (the element's composition and id, the value's name and prop, the
  * keyframe's moment from the element's start) and what it held as it opened. */
-export type OpenValue = { composition: string; element: string; name: string; prop: string; t: number; from: unknown };
+export type OpenValue = { composition: string; element: string; name: string; prop: string; t: number; from: unknown; tsx?: string; node?: NodeAt };
 
 /** The adapter for a keyframe's value open over the row: shown in its control and on the stage; written on the keyframe
  * once, as the value closes. */
@@ -60,9 +64,9 @@ export function openHeld(o: OpenValue): Adapter {
     },
     draw: (v) => {
       draft.set({ ...untracked(draft), [o.name]: v });
-      tune(o.element, o.prop, v);
+      tuneAs(o.element, o.prop, o.node, v);
     },
-    write: (v) => setStop({ composition: o.composition, layer: o.element }, o.name, o.t, v),
+    write: (v) => setStop({ composition: o.composition, layer: o.element, ...(o.tsx ? { tsx: o.tsx } : {}) }, o.name, o.t, v),
     settle: (written) => untune(written),
     drop: (v) => {
       if (untracked(draft)[o.name] === v) undraft(o.name);

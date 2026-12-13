@@ -8,8 +8,7 @@ import { t as tr } from 'nsh/i18n';
 import { Chip } from '../ui/chip';
 import { PARAM_LOOK } from '../ui/param-look';
 import { pressKey } from './key-edit';
-import { valueFocus } from './adjusted';
-import { filtered, keyFilter, keyed, lookOf, params, type Params } from './params';
+import { filtered, keyFilter, keyed, keysFocus, lookOf, params, type Params } from './params';
 
 /** Each chip of the line over the row, by its value's name ('' for 全部): revealed when its value is picked from the
  * row, so the picked one is in sight. */
@@ -82,7 +81,7 @@ export function KeyChips(props: { p: Params; line?: boolean; pinned?: (name: str
 /** The line of chips over the play bar's keyframe row, in an element's tab with keyframes. */
 export function KeyChipLine() {
   return (
-    <If when={params() && valueFocus() && keyed(params()!).length > 0}>
+    <If when={params() && keysFocus() && keyed(params()!).length > 0}>
       <KeyChips p={params()!} line />
     </If>
   );
