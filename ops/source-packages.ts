@@ -1,0 +1,161 @@
+// Source packages (docs/decisions/tsx-format.md#refs): components in the engine's format, kept whole in a project's
+// packages/<name>/ and imported there by name (`import Card from '@moga/callouts/arrow-note.tsx'`). The format is in
+// package-format.ts (kind "source"). Packing takes a folder's .tsx files and what they read (fonts.css, the files they
+// import); importing writes the folder and records it in moga.json "packages" under its name, which a component's tag
+// can never be (a tag has no @):
+//   { "@moga/callouts": { name, version, hash, url? } }
+// The copy is pinned by its hash: a render never fetches it, and a copy changed here is the project's from then on
+// (an import over it needs replace).
+import fs from 'node:fs';
+import path from 'node:path';
+import { checkFileType, contentHash, readAny, sha, SOURCE_COMPONENT, zipPackage, type SourceManifest } from './package-format.ts';
+import { checkLicense } from './package-format.ts';
+import { folderFiles, type PackageRecord } from './packages.ts';
+import { parseTsx } from './tsx-parse.ts';
+import type { Project } from './project.ts';
+
+/** The format version source packages are written in today (moga.json "format"). */
+export const FORMAT = '1.0';
+
+/** Where a source package lives in a project: packages/@scope/name/. */
+export const sourceDir = (projectDir: string, name: string) => path.join(projectDir, 'packages', ...name.split('/'));
+
+const isSource = (key: string) => key.startsWith('@');
+
+/** The source packages recorded in moga.json, by name. */
+export const sourceRecords = (p: Project): Record<string, PackageRecord> =>
+  Object.fromEntries(Object.entries((p.config as { packages?: Record<string, PackageRecord> }).packages ?? {}).filter(([k]) => isSource(k)));
+
+function setSourceRecord(p: Project, name: string, rec: PackageRecord | undefined): void {
+  const file = path.join(p.dir, 'moga.json');
+  const json = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const all = { ...json.packages };
+  if (rec) all[name] = rec;
+  else delete all[name];
+  if (Object.keys(all).length) json.packages = Object.fromEntries(Object.entries(all).sort(([a], [b]) => a.localeCompare(b)));
+  else delete json.packages;
+  fs.writeFileSync(file, JSON.stringify(json, null, 2) + '\n');
+  (p.config as { packages?: unknown }).packages = json.packages;
+}
+
+/** The hash of what is in packages/<name>/ now, or null when the folder is gone. */
+export function sourceHash(projectDir: string, name: string): string | null {
+  const dir = sourceDir(projectDir, name);
+  if (!fs.existsSync(dir)) return null;
+  return contentHash(Object.fromEntries(Object.entries(folderFiles(dir)).map(([rel, b]) => [rel, sha(b)])));
+}
+
+export type SourceStatus = PackageRecord & { modified: boolean; missing: boolean };
+/** Every source package here: what it is and whether it was changed here since (modified) or its folder is gone. */
+export function sourceStatus(p: Project): SourceStatus[] {
+  return Object.values(sourceRecords(p)).map((r) => {
+    const now = sourceHash(p.dir, r.name);
+    return { ...r, modified: now !== null && now !== r.hash, missing: now === null };
+  });
+}
+
+/** Refuses a .tsx file that does not read as the engine's format, naming it and where. */
+function checkSourceFile(rel: string, b: Uint8Array): void {
+  try {
+    parseTsx(new TextDecoder().decode(b));
+  } catch (e) {
+    throw new Error(`${rel}: ${(e as Error).message}`);
+  }
+}
+
+export type SourceMeta = { name: string; version: string; title: string; description: string; license?: string; tags?: string[] };
+
+/**
+ * A folder packed as a source package: each top-level .tsx is a component, and every other file the package may hold
+ * comes too (fonts.css, files the components import); hidden files and `skip`ped folders (a generator's) stay out.
+ */
+export function packSource(
+  dir: string,
+  meta: SourceMeta,
+  o: { skip?: string[]; previews?: Record<string, Uint8Array> } = {},
+): { bytes: Uint8Array; manifest: SourceManifest } {
+  if (!meta.name.startsWith('@')) throw new Error(`a source package is named @scope/name, as a composition imports it: ${meta.name}`);
+  const skip = new Set(o.skip ?? []);
+  const files = Object.fromEntries(Object.entries(folderFiles(dir)).filter(([rel]) => !skip.has(rel.split('/')[0]!)));
+  for (const [rel, b] of Object.entries(files)) {
+    checkFileType(rel);
+    if (rel.endsWith('.tsx')) checkSourceFile(rel, b);
+  }
+  const components = Object.keys(files)
+    .filter((rel) => !rel.includes('/') && rel.endsWith('.tsx'))
+    .map((rel) => rel.slice(0, -4))
+    .filter((c) => SOURCE_COMPONENT.test(c))
+    .sort();
+  if (!components.length) throw new Error(`${dir} has no components (.tsx files at its top)`);
+  const hashes = Object.fromEntries(Object.entries(files).map(([rel, b]) => [rel, sha(b)]));
+  const manifest: SourceManifest = {
+    format: 1,
+    kind: 'source',
+    name: meta.name,
+    version: meta.version,
+    title: meta.title,
+    description: meta.description,
+    license: checkLicense(meta.license ?? 'MIT'),
+    engine: FORMAT,
+    components,
+    ...(meta.tags?.length ? { tags: meta.tags } : {}),
+    files: hashes,
+    hash: contentHash(hashes),
+  };
+  return { bytes: zipPackage(manifest, files, o.previews), manifest };
+}
+
+export type SourceImport = {
+  name: string;
+  version: string;
+  hash: string;
+  /** where it is, from the project: packages/@scope/name */
+  folder: string;
+  components: string[];
+  /** Already here, the same: nothing was written. */
+  already?: boolean;
+  /** Another version of it was replaced. */
+  replaced?: { version: string; modified: boolean };
+};
+
+/**
+ * Writes a source package into packages/<name>/ and records it. The same content already there is left (already);
+ * another version replaces the one here when it was not changed here since, else only with replace. Every .tsx is
+ * read first, so a package that does not parse changes nothing.
+ */
+export function importSource(p: Project, bytes: Uint8Array, o: { replace?: boolean; url?: string } = {}): SourceImport {
+  const { manifest: m, files } = readAny(bytes);
+  if (m.kind !== 'source') throw new Error(`this package is a ${m.kind}, not a source package`);
+  for (const [rel, b] of Object.entries(files)) if (rel.endsWith('.tsx')) checkSourceFile(rel, b);
+  const dir = sourceDir(p.dir, m.name);
+  const rec = sourceRecords(p)[m.name];
+  const base = { name: m.name, version: m.version, hash: m.hash, folder: path.relative(p.dir, dir).split(path.sep).join('/'), components: m.components };
+  let replaced: SourceImport['replaced'];
+  if (fs.existsSync(dir)) {
+    const now = sourceHash(p.dir, m.name);
+    if (now === m.hash) {
+      if (!rec || rec.version !== m.version || rec.hash !== m.hash) setSourceRecord(p, m.name, { ...rec, name: m.name, version: m.version, hash: m.hash });
+      return { ...base, already: true };
+    }
+    const modified = !rec || now !== rec.hash;
+    if (modified && !o.replace)
+      throw new Error(
+        rec
+          ? `packages/${m.name}/ was changed here since ${m.name}@${rec.version} was imported; replace: true drops the changes`
+          : `packages/${m.name}/ is already here and is not a package this project imported; replace: true overwrites it`,
+      );
+    if (rec) replaced = { version: rec.version, modified };
+  }
+  // write beside, then swap, so a failure leaves the folder as it was
+  const next = `${dir}.importing-${process.pid}`;
+  fs.rmSync(next, { recursive: true, force: true });
+  for (const [rel, b] of Object.entries(files)) {
+    const f = path.join(next, ...rel.split('/'));
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    fs.writeFileSync(f, b);
+  }
+  fs.rmSync(dir, { recursive: true, force: true });
+  fs.renameSync(next, dir);
+  setSourceRecord(p, m.name, { name: m.name, version: m.version, hash: m.hash, ...(o.url ? { url: o.url } : {}) });
+  return { ...base, ...(replaced ? { replaced } : {}) };
+}

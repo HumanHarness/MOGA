@@ -120,6 +120,16 @@ export type BundleImport = {
 export type PackageOrigin = { package: string; version: string; hash: string; title: string; license: string; url?: string };
 /** ops/hub.ts's ProjectOpened: a project package opened as a new project. */
 export type ProjectOpened = ProjectEntry & { later?: number; from: PackageOrigin; opened: true };
+/** ops/source-packages.ts's SourceImport: a source package written into packages/<name>/. */
+export type SourceImport = {
+  name: string;
+  version: string;
+  hash: string;
+  folder: string;
+  components: string[];
+  already?: boolean;
+  replaced?: { version: string; modified: boolean };
+};
 /** ops/hub.ts's Outdated: an imported package (or the project itself) the Hub has another version of, or took down. */
 export type Outdated = {
   tag: string;
@@ -137,7 +147,7 @@ export type Skipped = { kind: string; name: string; why: string };
 export type Published = { name: string; version: string; hash: string; latest?: string; already?: boolean; visibility?: 'public' | 'private'; review?: string };
 
 export type PublishResults = {
-  hub_import: ImportResult | BundleImport | ProjectOpened;
+  hub_import: ImportResult | BundleImport | ProjectOpened | SourceImport;
   hub_outdated: Outdated[];
   folder_bundle: { items: { kind: BundleKind; name: string }[]; skipped: Skipped[]; brought?: string[] };
   package_tags: { tags: string[]; description?: string };

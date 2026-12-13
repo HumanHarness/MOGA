@@ -14,6 +14,7 @@ import { previewDoc, previewHint } from './component-build.ts';
 import type { ComponentSchema } from '../core/types.ts';
 import { importPackage, records, packageStatus, type ImportResult } from './packages.ts';
 import { bundleRecords, bundleStatus, importBundle, type BundleImport } from './bundles.ts';
+import { importSource, sourceRecords, sourceStatus, type SourceImport } from './source-packages.ts';
 import { CHUNK, componentFolders, joinMedia, readAny, splitMedia, type PackageKind, type Remote } from './package-format.ts';
 import { openProjectPackage, type PackageOrigin } from './project-package.ts';
 import { placeholderOf } from './placeholder.ts';
@@ -200,6 +201,7 @@ export async function searchFor(p: Project, query = '', limit = 30, sort: HubSor
   const mine = new Map([
     ...Object.entries(records(p)).map(([tag, r]) => [r.name, { tag, version: r.version }] as const),
     ...Object.values(bundleRecords(p)).map((r) => [r.name, { tag: r.folder, version: r.version }] as const),
+    ...Object.values(sourceRecords(p)).map((r) => [r.name, { tag: '', version: r.version }] as const),
   ]);
   const r = await search(query, limit, sort, kind, offset, tag);
   return { packages: r.packages.map((c) => (mine.has(c.name) ? { ...c, imported: mine.get(c.name) } : c)) };
@@ -244,7 +246,14 @@ export async function infoFor(p: Project, name: string) {
   const { items, ...r } = await info(name);
   const rec = bundleRecords(p)[r.name];
   const own = Object.entries(records(p)).find(([, x]) => x.name === r.name);
-  const imported = own ? { tag: own[0], version: own[1].version } : rec ? { tag: rec.folder, version: rec.version } : undefined;
+  const source = sourceRecords(p)[r.name];
+  const imported = own
+    ? { tag: own[0], version: own[1].version }
+    : rec
+      ? { tag: rec.folder, version: rec.version }
+      : source
+        ? { tag: '', version: source.version }
+        : undefined;
   return {
     ...r,
     ...(imported ? { imported } : {}),
@@ -405,11 +414,15 @@ export function importFetched(
   p: Project,
   { bytes, url, builds }: HubFetch,
   o: { as?: string; replace?: boolean; items?: string[] } = {},
-): ImportResult | BundleImport | ProjectOpened {
+): ImportResult | BundleImport | ProjectOpened | SourceImport {
   const kind = readAny(bytes).manifest.kind;
   if (kind === 'project') {
     if (o.items?.length || o.replace) throw new Error('a project opens whole as a new project; items and replace pick from a bundle');
     return { ...openProjectPackage(bytes, { url, name: o.as }), opened: true };
+  }
+  if (kind === 'source') {
+    if (o.items?.length || o.as) throw new Error('a source package comes whole, under its name: items and as pick from a bundle');
+    return importSource(p, bytes, { replace: o.replace, url });
   }
   // where esbuild is not (the web version), its components import and draw with the Hub's builds of them
   const built = prebuild(bytes, builds);
@@ -427,7 +440,7 @@ export async function importFromHub(
   p: Project,
   ref: string,
   o: { as?: string; replace?: boolean; items?: string[] } = {},
-): Promise<ImportResult | BundleImport | ProjectOpened> {
+): Promise<ImportResult | BundleImport | ProjectOpened | SourceImport> {
   return importFetched(p, await fetchFromHub(p, ref), o);
 }
 
@@ -442,6 +455,8 @@ export function openPackage(bytes: Uint8Array, o: { url?: string; builds?: Recor
   const { manifest: m, remote } = readAny(bytes);
   // a project package is a project already: it opens as itself
   if (m.kind === 'project') return openProjectPackage(bytes, o);
+  if (m.kind === 'source')
+    throw new Error('a source package is imported into a project (import_package or hub_import), whose compositions import its components by name');
   const folders = componentFolders(m);
   const built = prebuild(bytes, o.builds);
   const base = (o.name || m.title || m.name).replace(/[\\/:*?"<>|]/g, '-').trim() || 'package';
@@ -543,6 +558,7 @@ export async function outdated(p: Project, o: { project?: boolean } = {}): Promi
   const all = [
     ...packageStatus(p).map((s) => ({ tag: s.tag, name: s.name, version: s.version, modified: s.modified })),
     ...bundleStatus(p).map((s) => ({ tag: s.folder, name: s.name, version: s.version, modified: s.modified, bundle: true })),
+    ...sourceStatus(p).map((s) => ({ tag: '', name: s.name, version: s.version, modified: s.modified })),
   ];
   for (const s of all) {
     let pkg: HubInfo;

@@ -25,6 +25,12 @@
 // files, remote?, hash }) whose items are all media, its files under media-package/ at media/<path>, each item with
 // what it is (media: type, use, duration, size, loop, credit…, media-meta.ts), under an open media licence. The Hub
 // lists it only when asked (kind media), as a MOGA from before it refuses one.
+// A source package is components in the engine's format (docs/decisions/tsx-format.md#refs): { format: 1, kind:
+// "source", name, version, title, description, license, engine: "<the format version it is written in>", components:
+// [<file name without .tsx>, …], tags?, files, hash }, its files under source/ at their paths in the package's folder
+// (<component>.tsx, what they import, fonts.css). It is kept whole in a project's packages/<name>/ and imported there by
+// name (`import Card from '@moga/motion/title-card.tsx'`), never copied into the project's own components; the Hub
+// lists it only when asked (kind source), as a MOGA from before it refuses one.
 import crypto from 'node:crypto';
 import { unzipSync, zipSync, type Zippable } from 'fflate';
 import { TOKEN_TYPES } from '../core/types.ts';
@@ -38,12 +44,21 @@ export const MANIFEST = 'moga-package.json';
 export const PREFIX = 'component/';
 export const BUNDLE_PREFIX = 'bundle/';
 export const PROJECT_PREFIX = 'project/';
+export const SOURCE_PREFIX = 'source/';
 export const MEDIA_PACKAGE_PREFIX = 'media-package/';
 /** The kinds of package, and the folder of the zip each keeps its files in. */
-export const PACKAGE_KINDS = ['component', 'bundle', 'project', 'media'] as const;
+export const PACKAGE_KINDS = ['component', 'bundle', 'project', 'media', 'source'] as const;
 export type PackageKind = (typeof PACKAGE_KINDS)[number];
 const prefixOf = (kind: PackageKind) =>
-  kind === 'component' ? PREFIX : kind === 'bundle' ? BUNDLE_PREFIX : kind === 'media' ? MEDIA_PACKAGE_PREFIX : PROJECT_PREFIX;
+  kind === 'component'
+    ? PREFIX
+    : kind === 'bundle'
+      ? BUNDLE_PREFIX
+      : kind === 'media'
+        ? MEDIA_PACKAGE_PREFIX
+        : kind === 'source'
+          ? SOURCE_PREFIX
+          : PROJECT_PREFIX;
 /** What a package may hold, by extension: code, text, data, fonts and pictures. Video and sound never. */
 // code and text, pictures, fonts
 export const FILE_TYPES = ['ts', 'tsx', 'js', 'jsx', 'mjs', 'cjs', 'json', 'css', 'html', 'md', 'txt', 'yml', 'yaml', 'glsl', 'vert', 'frag', 'wgsl', 'cube']
@@ -207,7 +222,32 @@ export type ManifestItem = {
 export type MediaManifest = Omit<BundleManifest, 'kind'> & { kind: 'media' };
 /** The packages a project imports item by item. */
 export type ItemsManifest = BundleManifest | MediaManifest;
-export type AnyManifest = Manifest | ItemsManifest | ProjectManifest;
+export type AnyManifest = Manifest | ItemsManifest | ProjectManifest | SourceManifest;
+
+/** Components in the engine's format, kept whole in a project's packages/<name>/ and imported there by name. */
+export type SourceManifest = {
+  format: 1;
+  kind: 'source';
+  /** @scope/name, as a composition imports it */
+  name: string;
+  version: string;
+  title: string;
+  description: string;
+  license: string;
+  /** The version of the format its files are written in (moga.json's "format"). */
+  engine: string;
+  /** Its components, each the file <name>.tsx at the package's top. */
+  components: string[];
+  /** What the Marketplace finds it by (tags.ts). Outside the hash. */
+  tags?: string[];
+  /** Each file by its path in the package's folder, with the sha256 of its bytes. */
+  files: Record<string, string>;
+  hash: string;
+};
+/** A source package's component: the file name a composition imports, without .tsx. */
+export const SOURCE_COMPONENT = /^[a-z0-9][a-z0-9-]{0,63}$/;
+/** The format versions a source package may say it is written in. */
+export const FORMAT_VERSION = /^\d+\.\d+$/;
 
 export type ProjectManifest = {
   format: 1;
@@ -353,7 +393,9 @@ export function readAny(bytes: Uint8Array): {
   }
   if (m.format !== 1) throw new Error(`this package is format ${JSON.stringify(m.format)}; this MOGA reads format 1 (update MOGA)`);
   if (!(PACKAGE_KINDS as readonly unknown[]).includes(m.kind))
-    throw new Error(`this package holds a ${JSON.stringify((m as { kind: unknown }).kind)}; this MOGA imports components, bundles, projects and media`);
+    throw new Error(
+      `this package holds a ${JSON.stringify((m as { kind: unknown }).kind)}; this MOGA imports components, bundles, projects, media and source packages`,
+    );
   if (!NAME.test(m.name || '') || !VERSION.test(m.version || '')) throw new Error('the package has no valid name and version');
   if (m.kind === 'component') checkTag(m.tag);
   // tags are words to find it by, never part of its content: whatever a manifest says is read as tags.ts writes them
@@ -389,7 +431,7 @@ export function readAny(bytes: Uint8Array): {
   const remote: Remote = {};
   for (const rel of Object.keys(m.files)) {
     if (files[rel]) continue;
-    const r = m.kind !== 'component' ? m.remote?.[rel] : undefined;
+    const r = m.kind !== 'component' && m.kind !== 'source' ? m.remote?.[rel] : undefined;
     if (!r) throw new Error(`the package lists ${rel} but does not hold it`);
     checkFileType(rel, rel.startsWith('media/'));
     if (!rel.startsWith('media/') || !Number.isSafeInteger(r.size) || r.size <= 0 || !Array.isArray(r.chunks))
@@ -410,6 +452,10 @@ export function readAny(bytes: Uint8Array): {
   if (contentHash(m.files) !== m.hash) throw new Error('the package hash does not match its files');
   if (m.kind === 'project') {
     checkProject(m, files);
+    return { manifest: m, files, previews, remote };
+  }
+  if (m.kind === 'source') {
+    checkSource(m, files, remote);
     return { manifest: m, files, previews, remote };
   }
   if (m.kind === 'bundle' || m.kind === 'media') {
@@ -437,7 +483,11 @@ export function piecesOf(b: Uint8Array): string[] {
 
 /** A bundle or a project package zipped as packing writes it: the manifest, its files under bundle/ or project/ (media
  * stored, not deflated: they are compressed already) and its covers. */
-export function zipPackage(m: ItemsManifest | ProjectManifest, files: Record<string, Uint8Array>, previews: Record<string, Uint8Array> = {}): Uint8Array {
+export function zipPackage(
+  m: ItemsManifest | ProjectManifest | SourceManifest,
+  files: Record<string, Uint8Array>,
+  previews: Record<string, Uint8Array> = {},
+): Uint8Array {
   const entries: Zippable = { [MANIFEST]: new TextEncoder().encode(JSON.stringify(m, null, 2) + '\n') };
   const prefix = prefixOf(m.kind);
   for (const rel of Object.keys(files).sort()) entries[prefix + rel] = MEDIA_TYPES.includes(extOf(rel)) ? [files[rel], { level: 0 }] : files[rel];
@@ -450,7 +500,7 @@ export function zipPackage(m: ItemsManifest | ProjectManifest, files: Record<str
  * its zip, comes back as it was. */
 export function splitMedia(bytes: Uint8Array): { bytes: Uint8Array; media: Record<string, Uint8Array> } {
   const { manifest: m, files, previews, remote } = readAny(bytes);
-  if (m.kind === 'component') return { bytes, media: {} };
+  if (m.kind === 'component' || m.kind === 'source') return { bytes, media: {} };
   const media = Object.fromEntries(Object.entries(files).filter(([rel]) => rel.startsWith('media/') && MEDIA_TYPES.includes(extOf(rel))));
   if (!Object.keys(media).length) return { bytes, media };
   const kept = Object.fromEntries(Object.entries(files).filter(([rel]) => !media[rel]));
@@ -461,7 +511,7 @@ export function splitMedia(bytes: Uint8Array): { bytes: Uint8Array; media: Recor
 /** A bundle or project package whose remote media were fetched, whole again: each piece and each file checked against its hash. */
 export function joinMedia(bytes: Uint8Array, pieces: (rel: string, i: number, hash: string) => Uint8Array): Uint8Array {
   const { manifest: m, files, previews, remote } = readAny(bytes);
-  if (m.kind === 'component' || !Object.keys(remote).length) return bytes;
+  if (m.kind === 'component' || m.kind === 'source' || !Object.keys(remote).length) return bytes;
   const all = { ...files };
   for (const [rel, r] of Object.entries(remote)) {
     const parts = r.chunks.map((h, i) => {
@@ -479,6 +529,19 @@ export function joinMedia(bytes: Uint8Array, pieces: (rel: string, i: number, ha
 }
 
 /** A project package holds a project: its moga.json, the compositions it lists, and nothing a project package leaves out. */
+function checkSource(m: SourceManifest, files: Record<string, Uint8Array>, remote: Remote): void {
+  if (!m.name.startsWith('@')) throw new Error(`a source package is named @scope/name, as a composition imports it: ${m.name}`);
+  if (typeof m.engine !== 'string' || !FORMAT_VERSION.test(m.engine))
+    throw new Error('the package does not say which format version it is written in (engine)');
+  if (!Array.isArray(m.components) || !m.components.length) throw new Error('the package lists no components');
+  for (const c of m.components) {
+    if (typeof c !== 'string' || !SOURCE_COMPONENT.test(c))
+      throw new Error(`invalid component name ${JSON.stringify(c)}: lowercase letters, digits and hyphens`);
+    if (!files[`${c}.tsx`]) throw new Error(`the package lists the component ${c} but holds no ${c}.tsx`);
+  }
+  if (Object.keys(remote).length) throw new Error('a source package holds its files itself');
+}
+
 function checkProject(m: ProjectManifest, files: Record<string, Uint8Array>): void {
   if (!files['moga.json']) throw new Error('the project package has no moga.json');
   try {
@@ -575,8 +638,9 @@ export type PackageItem = {
 /** What a package holds, item by item, with the title and description each gives itself: a component's schema.json,
  * a skill's SKILL.md front matter, a rule's reason, a token's $description. Read from the checked files, no disk. */
 export function itemsOf(m: AnyManifest, files: Record<string, Uint8Array>): PackageItem[] {
-  // a project is listed whole, never item by item
+  // a project is listed whole, never item by item; a source package by its components (their file names)
   if (m.kind === 'project') return [];
+  if (m.kind === 'source') return m.components.map((c) => ({ kind: 'component', name: c, title: c, description: '' }));
   const text = (rel: string) => (files[rel] ? new TextDecoder().decode(files[rel]) : '');
   const json = (rel: string): Record<string, unknown> => {
     try {

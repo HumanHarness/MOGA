@@ -67,3 +67,12 @@ takes (`industrialLists`).
 - The stage CSS of these packs sets `font-variant-numeric: tabular-nums`, so their texts are `tabular`; the stage
   measures text for layout on a canvas, without letter spacing or tabular figures, and the ports measure hidden copies
   set the same way.
+
+## Shipping a pack
+
+`node scripts/official-package.ts <pack>` packs `engine/library/<pack>/` (its `generate/` left out) as the source
+package `@moga/<pack>` 2.0.0 (`ops/source-packages.ts`) into `out/packages/`; `--publish` sends it to MOGA Hub as MOGA,
+and each project named gets it in `packages/@moga/<pack>/`. `--stage` packs the 0.x bundle from `examples/<pack>`.
+Until compositions import these files by name, the converter draws a project component with its port only when the
+component is the pack's own (imported from `@moga/<pack>`, or the example's very files: `libraryFile` in
+`engine/convert.ts`).

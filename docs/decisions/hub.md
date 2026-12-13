@@ -510,3 +510,18 @@ Decided 2026-12-08 (Vain: "最好有一套安全的一键 script 轮换机制。
 Nothing is ever deleted: the Worker opens every key it ever had through the chain of keyrings (each wrapped with the next), so a room not opened for a year still opens, and every key is in the archive for people (`--recover <entry> <private>`). A stop at any step is safe to run again: a key used before is refused, a key set is never taken away, and sealing again passes over what is done. What a leak cannot undo: bytes copied out while the key was out stay readable to whoever copied them.
 
 Enforced by: [key rotation](../../test/hub-keyring.test.ts).
+
+<a id="source-packages"></a>
+
+## Official packs become source packages under the same names
+
+Decided 2026-12-13 by the owner: MOGA 1.0's official packs ship the engine's own components (`engine/library/<pack>/`),
+not the 0.x stage components. A source package (kind `source`, `ops/source-packages.ts`) carries those `.tsx` files and
+what they read; a project keeps it whole in `packages/<name>/`, records it in `moga.json` `packages` under its name (a
+tag never starts with `@`, so the 0.x records by tag sit beside it) and its compositions import it by name, as
+[tsx-format](tsx-format.md#refs) says. Nothing converts the old packs: nobody depended on them yet, so each official
+bundle's next version (2.0.0) is its source package, under the same name. The Hub lets a bundle become a source package
+and refuses every other change of kind. A MOGA from before 1.0 searches with no kind and so never lists a source
+package, as it never lists projects or media packages; `--stage` still packs a pack's 0.x bundle for projects the
+stage draws. Open: covers drawn by the engine (a source package has none yet), the Marketplace's live preview of one
+(the Hub builds only 0.x components), and trymoga.app's chip for the kind.

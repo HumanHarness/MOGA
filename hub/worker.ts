@@ -136,7 +136,7 @@ async function search(env: Env, u: URL): Promise<Response> {
      FROM packages p JOIN versions v ON v.name = p.name AND v.version = p.latest
      LEFT JOIN users u ON u.id = p.owner
      ${r.join}
-     WHERE p.latest IS NOT NULL AND p.listed = 1 AND p.visibility = 'public' AND (CASE WHEN ? = '' THEN p.kind NOT IN ('project', 'media') WHEN ? = 'all' THEN 1 ELSE p.kind = ? END) AND (? = '' OR lower(p.name) LIKE ? ESCAPE '\\' OR lower(p.title) LIKE ? ESCAPE '\\'
+     WHERE p.latest IS NOT NULL AND p.listed = 1 AND p.visibility = 'public' AND (CASE WHEN ? = '' THEN p.kind NOT IN ('project', 'media', 'source') WHEN ? = 'all' THEN 1 ELSE p.kind = ? END) AND (? = '' OR lower(p.name) LIKE ? ESCAPE '\\' OR lower(p.title) LIKE ? ESCAPE '\\'
        OR lower(p.description) LIKE ? ESCAPE '\\' OR lower(p.tag) LIKE ? ESCAPE '\\'
        OR p.name IN (SELECT name FROM package_tags WHERE tag = ?)
        OR EXISTS (SELECT 1 FROM json_each(coalesce(v.items, '[]')) j WHERE lower(coalesce(json_extract(j.value, '$.description'), '')) LIKE ? ESCAPE '\\'))
@@ -285,7 +285,10 @@ async function publish(env: Env, req: Request, who: Who): Promise<Response> {
   // a new package goes to the space named (x-moga-space: an organization of theirs), else to the publisher's own
   const space = owner?.owner ?? spaceOf(req, who);
   if (!may(who, space)) return fail(403, 'you are not in that organization');
-  if (owner && owner.kind !== m.kind) return fail(409, `${m.name} is a ${owner.kind}; publish this ${m.kind} under another name`);
+  // a bundle's next version may be its components in the engine's format (a source package: MOGA 1.0's official packs),
+  // under the same name; any other change of kind is another package
+  const becomesSource = owner?.kind === 'bundle' && m.kind === 'source';
+  if (owner && owner.kind !== m.kind && !becomesSource) return fail(409, `${m.name} is a ${owner.kind}; publish this ${m.kind} under another name`);
   if (!owner && !who.admin && m.name.startsWith('@moga/')) return fail(403, "@moga/ is MOGA's own; publish under another name");
   const had = await env.DB.prepare(`SELECT hash FROM versions WHERE name = ? AND version = ?`).bind(m.name, m.version).first<{ hash: string }>();
   if (had && had.hash !== m.hash) return fail(409, `${m.name}@${m.version} is already published with other content; publish a new version`);
@@ -330,7 +333,8 @@ async function publish(env: Env, req: Request, who: Who): Promise<Response> {
   await onMarketplace(env, space);
   await env.DB.batch([
     owner
-      ? env.DB.prepare(`UPDATE packages SET tag = ?, title = ?, description = ?, license = ?, visibility = ?, updated_at = ? WHERE name = ?`).bind(
+      ? env.DB.prepare(`UPDATE packages SET kind = ?, tag = ?, title = ?, description = ?, license = ?, visibility = ?, updated_at = ? WHERE name = ?`).bind(
+          becomesSource ? m.kind : owner.kind,
           tag,
           m.title,
           m.description,
