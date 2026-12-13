@@ -385,6 +385,8 @@ pub enum MaskMode {
     /// shown whole, each pixel moved by the mask (a displacement map): its red across, its green down, mid grey not
     /// at all, by up to the push's `displace` (px)
     Displace,
+    /// The filter samples the map itself. The layer is laid down without a second masking pass.
+    ShaderMap,
 }
 
 fn weight() -> f64 {

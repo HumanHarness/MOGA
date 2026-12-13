@@ -175,6 +175,7 @@ enum Kind {
 struct FilterJob {
     key: u64,
     from: usize,
+    map: Option<usize>,
     bounds: [f32; 4],
     block: Vec<u8>,
 }
@@ -863,7 +864,7 @@ impl Renderer {
                         );
                     }
                     l.clip[3] = match mask {
-                        None => 0.0,
+                        None | Some(MaskMode::ShaderMap) => 0.0,
                         Some(MaskMode::Alpha) => 1.0,
                         Some(MaskMode::Luma) => 2.0,
                         Some(MaskMode::Inverse) => 3.0,
@@ -936,11 +937,17 @@ impl Renderer {
                 Op::Pop => {
                     let Some(o) = open.pop() else { continue };
                     let depth = open.len() + 1;
+                    let filter = o.filter.map(|i| filters[i]);
                     let kind = match o.stage {
                         Stage::Plain => Some(Kind::Layer(depth, o.mode)),
                         Stage::Content => {
                             open.pop();
-                            Some(Kind::Masked(depth, o.mode))
+                            // A shader map has already been sampled when the filtered layer is laid down.
+                            if filter.is_some_and(|f| f.shader.takes_map) {
+                                Some(Kind::Layer(depth, o.mode))
+                            } else {
+                                Some(Kind::Masked(depth, o.mode))
+                            }
                         }
                         // a mask with no content shows nothing
                         Stage::Mask => None,
@@ -979,7 +986,7 @@ impl Renderer {
                         l.bounds = clamp_bounds(inflate(seen, 1.0, 1.0), full);
                     }
                     let shows = kind.is_some() && !is_empty(o.area) && !is_empty(l.bounds);
-                    if let (true, Some(f)) = (shows, o.filter.map(|i| filters[i])) {
+                    if let (true, Some(f)) = (shows, filter) {
                         // through its shader into the free texture one deeper, in the bounds of what was drawn (its
                         // uRes), then back: before the blur, and the streak laid down after it
                         let region = meet(clamp_bounds(o.area, full), o.layer.bounds);
@@ -992,6 +999,7 @@ impl Renderer {
                             filter_jobs.push(FilterJob {
                                 key: self.shader_pipe(&f.shader, WORK),
                                 from: depth,
+                                map: f.shader.takes_map.then_some(depth - 1),
                                 bounds: region,
                                 block: f.shader.block(
                                     [region[2] - region[0], region[3] - region[1]],
@@ -1201,6 +1209,9 @@ impl Renderer {
                         rp.set_pipeline(&self.shader_pipes[&j.key]);
                         rp.set_bind_group(0, &filter_groups[*i], &[]);
                         rp.set_bind_group(1, &self.stack[j.from].2, &[]);
+                        if let Some(map) = j.map {
+                            rp.set_bind_group(2, &self.stack[map].2, &[]);
+                        }
                         rp.set_viewport(x0, y0, x1 - x0, y1 - y0, 0.0, 1.0);
                         rp.draw(0..3, 0..1);
                         continue;
@@ -1503,7 +1514,7 @@ impl Renderer {
     }
 
     /// The pipeline drawing `shader` into a texture of `format`, made the first time; its key in `shader_pipes`. A
-    /// filter's reads its picture through a second bind group (a texture and a sampler).
+    /// filter reads its picture through a second bind group and its optional map through a third.
     fn shader_pipe(
         &mut self,
         shader: &crate::shader::Prepared,
@@ -1524,12 +1535,17 @@ impl Renderer {
                 label: Some("moga-gpu <Shader>"),
                 source: wgpu::ShaderSource::Wgsl(shader.wgsl.as_str().into()),
             });
-        let groups = [Some(&self.shader_group), Some(&self.group2)];
+        let groups = [
+            Some(&self.shader_group),
+            Some(&self.group2),
+            Some(&self.group2),
+        ];
+        let count = 1 + usize::from(shader.takes_in) + usize::from(shader.takes_map);
         let layout = self
             .device
             .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: None,
-                bind_group_layouts: &groups[..if shader.takes_in { 2 } else { 1 }],
+                bind_group_layouts: &groups[..count],
                 immediate_size: 0,
             });
         let pipe = self

@@ -5,9 +5,10 @@
 //! declares, given by the element's attribute of the same name (an array's element i by `name_i`). Numbers, vectors
 //! and colours (sRGB, straight, 0–1). What it writes is premultiplied, as in a WebGL canvas (`vec4(col * a, a)`).
 //!
-//! A filter (a `<Shader in={ref(..)}>`, an effect of its layer) also declares `uniform sampler2D uIn;`, the one picture
+//! A filter (a `<Shader in={ref(..)}>`, an effect of its layer) also declares `uniform sampler2D uIn;`, the picture
 //! it takes: `texture2D(uIn, uv)` gives it as a WebGL texture would (premultiplied sRGB, uv from the bottom left over
-//! `uRes`, the layer's bounds), and what it writes goes back into the layer in linear light. No other texture.
+//! `uRes`, the layer's bounds), and what it writes goes back into the layer in linear light. An optional `uMap` samples a
+//! second node of that layer in the same coordinates.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -36,6 +37,8 @@ pub struct Prepared {
     /// a filter: it reads `uIn` (a texture and a sampler at set 1, bindings 0 and 1), and writes linear premultiplied
     /// light; the block ends with `moga_box` (the bounds' top left in the layer's texture, px, and that texture's size)
     pub takes_in: bool,
+    /// A second picture, drawn into its own layer texture and bound at set 2.
+    pub takes_map: bool,
 }
 
 /// The uniform a filter's block ends with: where its bounds sit in the layer's texture.
@@ -136,6 +139,7 @@ fn prepare_inner(frag: &str) -> Result<Prepared, (String, Option<String>)> {
     ];
     let mut body = String::new();
     let mut takes_in = false;
+    let mut takes_map = false;
     for statement in split_statements(frag) {
         let s = statement.trim();
         if s.starts_with("precision ") || s.starts_with("#version") {
@@ -167,15 +171,18 @@ fn prepare_inner(frag: &str) -> Result<Prepared, (String, Option<String>)> {
                     None => (name, 1),
                 };
                 if ty == "sampler2D" {
-                    if name != "uIn" {
-                        return Err((
-                            format!(
-                                "uniform `{name}` is a sampler2D; a shader takes one picture, `uniform sampler2D uIn;`, given by in={{ref(\"draw\")}}"
-                            ),
-                            Some(s.to_owned()),
-                        ));
+                    match name {
+                        "uIn" if !takes_in && !decl.contains('[') => takes_in = true,
+                        "uMap" if !takes_map && !decl.contains('[') => takes_map = true,
+                        _ => {
+                            return Err((
+                                format!(
+                                    "invalid sampler2D `{name}`: declare `uIn` and optionally `uMap`, each once, without arrays"
+                                ),
+                                Some(s.to_owned()),
+                            ));
+                        }
                     }
-                    takes_in = true;
                     continue;
                 }
                 if !matches!(ty, "float" | "vec2" | "vec3" | "vec4" | "int") {
@@ -194,6 +201,12 @@ fn prepare_inner(frag: &str) -> Result<Prepared, (String, Option<String>)> {
             continue;
         }
         body.push_str(&statement);
+    }
+    if takes_map && !takes_in {
+        return Err((
+            "a filter with `uMap` also needs `uniform sampler2D uIn;`".into(),
+            None,
+        ));
     }
     if takes_in {
         uniforms.push(("vec4".into(), BOX.into(), 1));
@@ -241,8 +254,13 @@ fn prepare_inner(frag: &str) -> Result<Prepared, (String, Option<String>)> {
         })
         .collect();
     // a filter's picture: the layer's texture (linear, premultiplied) as WebGL would give it, premultiplied sRGB
+    let map = if takes_map {
+        "layout(set = 2, binding = 0) uniform texture2D uMap;\n"
+    } else {
+        ""
+    };
     let input = if takes_in {
-        "layout(set = 1, binding = 0) uniform texture2D moga_in_t;\n\
+        "layout(set = 1, binding = 0) uniform texture2D uIn;\n\
          layout(set = 1, binding = 1) uniform sampler moga_in_s;\n\
          vec3 moga_encode(vec3 c) {\n\
            c = clamp(c, 0.0, 1.0);\n\
@@ -251,13 +269,15 @@ fn prepare_inner(frag: &str) -> Result<Prepared, (String, Option<String>)> {
          vec3 moga_decode(vec3 c) {\n\
            return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c));\n\
          }\n\
-         vec4 moga_texture2D(vec2 uv) {\n\
+         vec2 moga_uv(vec2 uv) {\n\
            vec2 px = moga_box.xy + vec2(uv.x, 1.0 - uv.y) * uRes;\n\
-           vec4 c = texture(sampler2D(moga_in_t, moga_in_s), px / moga_box.zw);\n\
+           return px / moga_box.zw;\n\
+         }\n\
+         vec4 moga_sample(vec4 c) {\n\
            vec3 s = c.a > 0.0 ? moga_encode(c.rgb / c.a) : vec3(0.0);\n\
            return vec4(s * c.a, c.a);\n\
          }\n\
-         #define texture2D(s, uv) moga_texture2D(uv)\n"
+         #define texture2D(s, uv) moga_sample(texture(sampler2D(s, moga_in_s), moga_uv(uv)))\n"
     } else {
         ""
     };
@@ -274,7 +294,7 @@ fn prepare_inner(frag: &str) -> Result<Prepared, (String, Option<String>)> {
         "#version 450\n\
          layout(set = 0, binding = 0) uniform MogaUniforms {{\n{members}}};\n\
          layout(location = 0) out vec4 moga_out;\n\
-         {input}\
+         {map}{input}\
          vec4 moga_FragCoord;\n\
          vec4 moga_FragColor;\n\
          #define gl_FragCoord moga_FragCoord\n\
@@ -334,6 +354,7 @@ fn prepare_inner(frag: &str) -> Result<Prepared, (String, Option<String>)> {
         uniforms: layout,
         size,
         takes_in,
+        takes_map,
     })
 }
 
@@ -481,6 +502,25 @@ mod tests {
             prepare("uniform sampler2D tex; void main() {}")
                 .unwrap_err()
                 .contains("uIn")
+        );
+    }
+
+    #[test]
+    fn a_filter_keeps_each_texture_and_rejects_invalid_samplers() {
+        let shader = prepare("uniform sampler2D uIn, uMap; void main() { vec2 uv = gl_FragCoord.xy / uRes; gl_FragColor = texture2D(uMap, uv) + texture2D(uIn, uv); }").unwrap();
+        assert!(shader.takes_in && shader.takes_map);
+        assert!(shader.wgsl.contains("@group(2)"), "{}", shader.wgsl);
+        for decl in ["uMap", "uIn, uIn", "uIn, uMap[1]", "uIn, uMap, uOther"] {
+            assert!(
+                prepare(&format!("uniform sampler2D {decl}; void main() {{}}")).is_err(),
+                "{decl}"
+            );
+        }
+        assert!(
+            prepare(
+                "uniform sampler2D uIn; void main() { gl_FragColor = texture2D(uMap, vec2(0.0)); }"
+            )
+            .is_err()
         );
     }
 

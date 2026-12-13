@@ -491,7 +491,7 @@ impl Compiler<'_, '_> {
     }
 
     /// An effect's `in`: the one picture it takes, a `<Draw>` or another effect of its layer.
-    fn effect_in(&mut self, el: &JSXElement, tag: &str, id: &str) {
+    fn effect_in(&mut self, el: &JSXElement, tag: &str, id: &str, takes_map: bool) {
         let Some(layer) = self.layer.clone() else {
             self.error(
                 "node-stage",
@@ -524,8 +524,8 @@ impl Compiler<'_, '_> {
                 Some("in={ref(\"draw\")}".into()),
             );
         }
-        // a displacement's map: one node of the layer
-        let map = if tag == "Displace" {
+        // A displacement or shader map is one drawing node of the same layer.
+        let map = if takes_map {
             let value = el.opening_element.attributes.iter().find_map(|a| match a {
                 JSXAttributeItem::Attribute(a) if attr_name(a) == "map" => Some(a),
                 _ => None,
@@ -542,7 +542,7 @@ impl Compiler<'_, '_> {
             if map.len() != 1 {
                 self.error(
                     "node-arity",
-                    &format!("<Displace> `{id}` is moved by exactly one map: a node of its layer"),
+                    &format!("<{tag}> `{id}` takes exactly one map: a node of its layer"),
                     el.opening_element.span,
                     Some(id),
                     Some("map"),
@@ -1084,7 +1084,7 @@ impl Compiler<'_, '_> {
                 Some("move <Output> to the end of the layer".into()),
             );
         }
-        // each map: a node of this layer that draws (not an effect), written above the effect it moves
+        // each map: a node of this layer that draws (not an effect), written above the effect that reads it
         for e in &effects {
             for (r, span) in &e.map {
                 match nodes.iter().find(|n| n.id == *r) {
@@ -1093,7 +1093,7 @@ impl Compiler<'_, '_> {
                         self.missing(
                             r,
                             format!(
-                                "`{}` is moved by `{r}`, which is not a node of layer `{layer}`",
+                                "`{}` reads the map `{r}`, which is not a node of layer `{layer}`",
                                 e.id
                             ),
                             *span,
@@ -1111,7 +1111,7 @@ impl Compiler<'_, '_> {
                             Some(layer),
                             Some("map"),
                             Some(
-                                "name a node above <Draw>: a shape, a <Shader> or an <Image>"
+                                "name a node above <Draw>: a shape, a <Shader> or a component"
                                     .into(),
                             ),
                         );
@@ -1358,6 +1358,11 @@ fn through(effect: &Node, map: Option<&Node>, mut content: Vec<Node>) -> Vec<Nod
             // marked a filter: an adjustment drawing what is before it through its shader, not a box of its own
             let mut filter = effect.clone();
             filter.props.insert(FILTER, fixed(Value::Bool(true)));
+            if let Some(map) = map {
+                let mut child = map.clone();
+                child.id = format!("{}:map", effect.id);
+                filter.children.push(child);
+            }
             content.push(filter);
             content
         }
@@ -1827,6 +1832,8 @@ pub struct Component {
     /// a shader file: its one element is a `<Shader>` that reads `uIn`, so each instance is a filter of its layer
     /// (`<Vignette id="v" in={ref("draw")} amount={0.4} />`), the shader's node itself rather than a group around it
     pub filter: bool,
+    /// Its instance supplies a second picture with map={ref(...)}.
+    pub filter_map: bool,
 }
 
 /// A name that lives as long as the program: parameter names are keys of a node's props, as built-in names are.
@@ -3906,7 +3913,7 @@ struct Wire {
     id: String,
     span: Span,
     refs: Vec<(String, Span)>,
-    /// a `<Displace>`'s map: the node it is moved by
+    /// A displacement or shader filter can also take a map.
     map: Vec<(String, Span)>,
 }
 
@@ -4289,14 +4296,18 @@ impl Compiler<'_, '_> {
         };
         self.shader_root = tag_name(root) == "Shader";
         let body: Vec<Node> = self.element(root, "component").into_iter().collect();
-        let filter = matches!(body.as_slice(), [n] if n.kind == Kind::Shader
-            && matches!(n.props.get("frag"), Some(Param::Fixed(Value::Str(f)))
-                if crate::shader::prepare(f).is_ok_and(|p| p.takes_in)));
+        let shader = match body.as_slice() {
+            [n] if n.kind == Kind::Shader => {
+                n.str("frag").and_then(|f| crate::shader::prepare(&f).ok())
+            }
+            _ => None,
+        };
         self.out.params = self.scope.clone();
         self.out.component = Some(Component {
             params: self.scope.clone(),
             body,
-            filter,
+            filter: shader.as_ref().is_some_and(|p| p.takes_in),
+            filter_map: shader.is_some_and(|p| p.takes_map),
         });
     }
 
@@ -4953,7 +4964,12 @@ impl Compiler<'_, '_> {
             self.page_check(el, &id);
         }
         if is_effect(kind, el) {
-            self.effect_in(el, &tag, &id);
+            self.effect_in(
+                el,
+                &tag,
+                &id,
+                kind == Kind::Displace || (kind == Kind::Shader && has_attr(el, "map")),
+            );
         }
         let boolean = matches!(
             kind,
@@ -5111,6 +5127,20 @@ impl Compiler<'_, '_> {
                             .into(),
                     ),
                 ),
+                Ok(p) if has_attr(el, "map") != (p.takes_map && !in_file) => self.error(
+                    "bad-shader",
+                    if in_file {
+                        "give the shader file its map on the instance in the layer"
+                    } else if p.takes_map {
+                        "a filter reading `uMap` needs map={ref(\"…\")}"
+                    } else {
+                        "a shader with a map needs `uniform sampler2D uIn, uMap;`"
+                    },
+                    el.opening_element.span,
+                    Some(&id),
+                    Some("map"),
+                    None,
+                ),
                 Ok(p) => self.uniforms_given(el, &id, &p),
             }
         }
@@ -5152,8 +5182,18 @@ impl Compiler<'_, '_> {
         nums: &[Expr],
         texts: &[String],
     ) -> Option<Node> {
+        if !c.filter_map && has_attr(el, "map") && !c.params.iter().any(|d| d.name == "map") {
+            self.error(
+                "bad-shader",
+                &format!("<{tag}> does not read `uMap`"),
+                el.opening_element.span,
+                Some(&id),
+                Some("map"),
+                None,
+            );
+        }
         if has_attr(el, "in") {
-            self.effect_in(el, tag, &id);
+            self.effect_in(el, tag, &id, c.filter_map);
         } else {
             self.error(
                 "node-arity",
@@ -5401,7 +5441,9 @@ impl Compiler<'_, '_> {
             // a path operation's inputs are references, read by the element itself (`inputs`)
             if name == "id"
                 || (name == "in" && self.filter_instance)
-                || (name == "map" && kind == Some(Kind::Displace))
+                || (name == "map"
+                    && (matches!(kind, Some(Kind::Displace | Kind::Shader))
+                        || (self.filter_instance && !extra.iter().any(|d| d.name == "map"))))
                 || (name == "of" && kind == Some(Kind::Instances))
                 || (name == "in"
                     && kind.is_some_and(|k| {
@@ -8426,6 +8468,7 @@ impl Comp {
         Component {
             params: vec![],
             filter: false,
+            filter_map: false,
             body: vec![Node {
                 parent: None,
                 memo: Memo::default(),
@@ -10303,6 +10346,7 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
         .collect();
     for g in grades.iter().rev() {
         let filter = g.kind == Kind::Shader;
+        let map = g.children.first().filter(|_| filter);
         items.push(Item::Push {
             matrix: [1.0, 0.0, 0.0, 1.0, 0.0, 0.0],
             opacity: 1.0,
@@ -10310,7 +10354,7 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
             corners: None,
             grade: (!filter).then(|| g.grade(inner)),
             blend: Default::default(),
-            mask: None,
+            mask: map.map(|_| MaskMode::ShaderMap),
             streak: None,
             blur: if filter {
                 0.0
@@ -10325,6 +10369,10 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
             }),
             displace: None,
         });
+        if let Some(map) = map {
+            map.paint(inner, cx, items);
+            items.push(Item::MaskEnd);
+        }
     }
     for (n, ch, piece) in order {
         if ch.kind == Kind::Grade && !ch.children.is_empty() {
@@ -11140,6 +11188,95 @@ export default () => (<Group id="g"><Plate id="p" /></Group>);"##;
             ["bad-import"]
         );
         assert_eq!(codes(&run(Some(named), "react", true)), ["bad-import"]);
+    }
+
+    #[test]
+    fn shader_map_uses_one_layer_node_and_never_takes_an_effect() {
+        let source = layer_through(
+            r#"<Shader id="tint" in={ref("draw")} map={ref("ring")}
+                    frag="uniform sampler2D uIn, uMap; void main() { gl_FragColor = texture2D(uIn, vec2(0.0)) + texture2D(uMap, vec2(0.5)); }" />"#,
+            "tint",
+        ).replace(r#"[ref("ring"), ref("bar")]"#, r#"[ref("bar")]"#);
+        let compiled = compile(&source);
+        assert!(
+            compiled.diagnostics.is_empty(),
+            "{:?}",
+            compiled.diagnostics
+        );
+        let items = compiled.comp.unwrap().frame(0.5).items;
+        assert!(
+            matches!(
+                items.get(1..4),
+                Some([
+                    Item::Push {
+                        mask: Some(MaskMode::ShaderMap),
+                        filter: Some(_),
+                        ..
+                    },
+                    Item::Geometry { .. },
+                    Item::MaskEnd,
+                ])
+            ),
+            "{items:?}"
+        );
+        for (from, to, code) in [
+            (r#"map={ref("ring")}"#, "", "bad-shader"),
+            (
+                r#"map={ref("ring")}"#,
+                r#"map={ref("missing")}"#,
+                "node-missing",
+            ),
+            (r#"map={ref("ring")}"#, r#"map={ref("tint")}"#, "node-type"),
+            (
+                r#"map={ref("ring")}"#,
+                r#"map={[ref("ring"), ref("bar")]}"#,
+                "node-arity",
+            ),
+        ] {
+            let out = compile(&source.replace(from, to));
+            assert!(codes(&out).contains(&code), "{:?}", out.diagnostics);
+        }
+        let no_map = compile(
+            &source
+                .replace(", uMap;", ";")
+                .replace("texture2D(uMap,", "texture2D(uIn,"),
+        );
+        assert!(codes(&no_map).contains(&"bad-shader"));
+    }
+
+    #[test]
+    fn a_shader_file_gets_its_map_from_the_instance() {
+        let source = layer_through(
+            r#"<Tint id="tint" in={ref("draw")} map={ref("ring")} />"#,
+            "tint",
+        );
+        let read = |main: &str| {
+            compile_files("main.tsx", &|p| match p {
+                "main.tsx" => Some(format!("import Tint from \"./tint.tsx\";\n{main}")),
+                "tint.tsx" => Some(
+                    TINT_FILE
+                        .replace("sampler2D uIn;", "sampler2D uMap, uIn;")
+                        .replace("texture2D(uIn,", "texture2D(uMap,"),
+                ),
+                _ => None,
+            })
+        };
+        let compiled = read(&source);
+        assert!(
+            compiled.diagnostics.is_empty(),
+            "{:?}",
+            compiled.diagnostics
+        );
+        let items = compiled.comp.unwrap().frame(0.0).items;
+        assert!(items.iter().any(|i| matches!(
+            i,
+            Item::Push {
+                mask: Some(MaskMode::ShaderMap),
+                filter: Some(_),
+                ..
+            }
+        )));
+        assert!(codes(&read(&source.replace(r#"map={ref("ring")}"#, ""))).contains(&"node-arity"));
     }
 
     #[test]

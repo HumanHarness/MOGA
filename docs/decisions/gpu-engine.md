@@ -674,8 +674,7 @@ WebGL 1 writes one (`gl_FragCoord` from the bottom left, `gl_FragColor`, loose `
 (backgrounds, footage) and a person's own move over unchanged. `uRes` (the pixels it draws at) and `uT` (its element's
 seconds) are given; every other `uniform` it declares comes from the attribute of its name: a number, keys or an
 expression, or a colour (straight sRGB 0–1, or a choice between colours: `cond ? "#000" : accent`), a vector from
-`uOrigin={[x, y]}` (each number its own value), and an array's element i from `name_i`. Floats, vectors and ints only;
-no textures yet.
+`uOrigin={[x, y]}` (each number its own value), and an array's element i from `name_i`. Generator uniforms take floats, vectors and ints. A filter also takes pictures.
 
 `engine/src/shader.rs` lifts the uniforms into one std140 block, wraps the source as GLSL 450, and reads and checks it
 with naga (wgpu's own shader compiler), so a shader that does not compile is a diagnostic when the source compiles,
@@ -686,6 +685,37 @@ faded and blended as any picture is. The same path serves the web, as naga is pu
 A filter is written once as a shader file, a component whose one element is a `<Shader>` reading `uIn`, and imported
 where it is used; its instance is that `<Shader>` as an effect of its layer, its `params` the node's values
 ([nodes](nodes.md#node-catalogue)). MOGA's presets are files of that kind in `engine/library/shaders/`.
+
+### A second picture in a shader filter
+
+A filter can combine a picture with another drawing in the same layer. For example, to put a moving mark over
+a plate, place both nodes above `Draw`, list only the plate in `Draw`, and follow it with this effect.
+
+```tsx
+<Shader
+  id="over"
+  in={ref('draw')}
+  map={ref('mark')}
+  frag={`uniform sampler2D uIn, uMap;
+void main() {
+  vec2 uv = gl_FragCoord.xy / uRes;
+  vec4 a = texture2D(uIn, uv);
+  vec4 b = texture2D(uMap, uv);
+  gl_FragColor = b + a * (1.0 - b.a);
+}`}
+/>
+```
+
+The first picture determines the output bounds and `uRes`. Both textures use those same coordinates, with the
+origin at bottom left. The map keeps its own placement, leaving transparent black where it draws nothing. Sampling
+filters in linear light and returns premultiplied sRGB. On a shader file, give `map` to the instance. A map follows
+the same reference rules as a displacement map. It must name an earlier drawing node in the layer. The compiler
+rejects missing references, effects as maps and extra samplers.
+
+The renderer draws the map into one extra stack texture, reused at the same depth. The filter samples it with
+the same sampler as the input, then lays down the result once. A filter with only `uIn` keeps its two bind groups.
+Run `node engine/shader-map-check.ts` after building the release binary to check differently sized PNGs, half-pixel
+sampling, moving and hidden maps, and reverse playback. Each PNG in the example is an imported component.
 
 ## MOGA 1.0.0: what it takes (desktop and web; phones later)
 

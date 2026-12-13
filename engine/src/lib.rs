@@ -541,6 +541,10 @@ impl Painter {
                     let filter = filter
                         .as_ref()
                         .and_then(|f| match self.shaders.get(&f.frag) {
+                            Ok(shader) if shader.takes_map != (*mask == Some(scene::MaskMode::ShaderMap)) => {
+                                out.missing.push("shader: a second picture requires both a map and `uniform sampler2D uMap;`".into());
+                                None
+                            }
                             Ok(shader) => Some(FilterOp {
                                 shader,
                                 time: f.time as f32,

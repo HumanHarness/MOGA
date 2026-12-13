@@ -97,7 +97,7 @@ A child of a layer: a shape, text, generator, path operation or effect, evaluate
 _Avoid_: layer (for a node), sub-layer
 
 **Shader file** (着色器文件):
-A filter written once as a TSX file and imported wherever it is used: its `params`, and one `<Shader>` whose GLSL reads the layer's picture (`uIn`). Placed in a layer after its `<Draw>` (`<Vignette id="v" in={ref("draw")} amount={0.4} />`), it is an effect node whose values are its parameters, keyframed like any other. MOGA's presets (`engine/library/shaders/`) are shader files ([decision](docs/decisions/nodes.md#node-catalogue)).
+A filter written once as a TSX file and imported wherever it is used: its `params`, and one `<Shader>` whose GLSL reads the layer's picture (`uIn`) and optionally a second picture from a node of that layer (`map={ref("mark")}` supplies `uMap`). Placed in a layer after its `<Draw>` (`<Vignette id="v" in={ref("draw")} amount={0.4} />`), it is an effect node whose values are its parameters, keyframed like any other. MOGA's presets (`engine/library/shaders/`) are shader files ([decision](docs/decisions/nodes.md#node-catalogue)).
 _Avoid_: shader preset node, built-in shader (for these)
 
 **Group**:
