@@ -324,8 +324,9 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
     own executable (`outside::cef::subprocess` runs first in `main`), with the framework from `CEF_PATH`, so no app
     bundle is needed.
   - **The page is told its frame** (`__moga.goto(n, fps)`) and steps to it in its next animation frame, rather than
-    one frame per begin-frame. So a resent begin-frame cannot advance the clock twice. An earlier frame reloads the
-    page and steps again.
+    one frame per begin-frame. So a resent begin-frame cannot advance the clock twice. An earlier frame seeks a page
+    that has `window.seek` (it says so once ready) and reloads any other, which then steps again: drawn in reverse,
+    `fixture/outside/seek.tsx` loads 0 times again, `film.tsx` 59.
   - **Every picture carries its frame.** The viewport is 4 CSS px taller than the element, and 16 cells there hold
     frame + 1. A paint is used only when its marker is the frame asked for. An export fails on a page that passes it
     or never reaches it (30 s), and a preview keeps the frame before.
@@ -335,12 +336,37 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
     `engine/tests/outside_cef.rs`, ignored by default since CI has no CEF. moga-gpu draws and reads back about 15 ms a
     frame, the page included.
   - **Not yet:**
-    - the live preview (moga-play, the Studio) with its deadline;
-    - `param:` values reaching the page;
+    - the live preview in the Studio (moga-play has it: below);
     - the page's colour space (sRGB assumed);
     - pages that use `vh` see the 4 marker pixels;
     - Windows (shared D3D textures) and Linux;
     - old projects' components hosted live instead of baked.
+- **Built third: the live preview in moga-play** (`moga-play --outside cef`). Each frame the player asks every page
+  for its frame with no wait (`Mode::Preview`), lets them draw together for half the frame interval
+  (`OutsideRenderer::pump`), then takes what each gave. A page asked for frame n keeps working on it across player
+  frames, and any picture it finishes in between lands in its texture.
+  - **A page never holds the player up.** A page still loading, or late, keeps the picture it had (`Got::Stale`). One
+    late but moving on shows the newest frame it finished (`Got::Behind`), never a frame from the future. Asking a page
+    for the frame it is already working on does not start it again, so a slow `onFrame` promise still finishes.
+  - **CEF's message pump waits on the display** under a window's event loop: one `do_message_loop_work` took about
+    one refresh (6.9 ms at 144 Hz) in moga-play, against microseconds in moga-gpu. Pages are pumped together once a
+    frame, not each in turn. Pumping each in turn held 4 pages at 17 frames/s; pumping them together lets the player
+    run at 136.
+  - **Measured** (2026-12-14, M2 Pro, a 144 Hz display, vsync, 8 s a run, at 1920×1080). "Fresh" counts the film's
+    frames shown at their own time at some draw while due; the rest showed an earlier frame of the page.
+
+    | film                                    | drawn/s | p95 frame | film frames fresh | per page                                          |
+    | --------------------------------------- | ------- | --------- | ----------------- | ------------------------------------------------- |
+    | `film.tsx` (one page at 1080p), 30 fps  | 108     | 13.9 ms   | 232/237, 28.3/s   |                                                   |
+    | `film.tsx`, 60 fps                      | 79      | 13.9 ms   | 420/473, 51.3/s   |                                                   |
+    | `live.tsx` (four 960×540 pages), 30 fps | 136     | 7.0 ms    | 20/236, 2.4/s     | params 230, seek 230, promise 64, video 68 of 236 |
+    | `live.tsx`, 60 fps                      | 136     | 7.1 ms    | 0/471             | params 326, seek 363, promise 0, video 1 of 471   |
+    | `promise.html` alone at 1080p, 30 fps   | 55      | 20.9 ms   | 86/237, 10.5/s    |                                                   |
+    | `promise.html` alone, 60 fps            | 76      | 13.9 ms   | 0/473             |                                                   |
+
+    A plain page keeps up at 30 fps and nearly at 60. A page that waits (an `onFrame` promise that draws an
+    `ImageBitmap`, or a video seeked and waited for at each frame) takes 2 to 3 begin-frames a frame, about 50 ms. So
+    it shows every second or third frame at 30 fps, and falls behind at 60.
 
 ## The minimal core
 
