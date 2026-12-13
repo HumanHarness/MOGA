@@ -250,7 +250,8 @@ After every operation, and after every file an agent writes that passes lint:
 - `N3` Every port holds inputs of its type, as many as it takes.
 - `N4` Every node is in a stage its layer has, and stage order holds in the source.
 - `N5` A vector layer with nodes has exactly one `Draw` and one `Output`, a pixel layer with nodes one `Output`;
-  every node the Studio adds is wired as it is added, so a write of the Studio never leaves a node Unused.
+  every node is in Draw's list or taken by a node, unless the person took it out of Draw's list (then it is shown
+  as 未使用): a node the Studio adds goes into the list, one taken leaves it, one no longer taken goes back.
 - `N6` A value without keyframes in its kind has none; a value with keyframes has at least one.
 - `N7` graph.json names only nodes that exist (a deleted node's place is dropped with it), and nothing in it changes a
   frame key.
@@ -277,8 +278,9 @@ After every operation, and after every file an agent writes that passes lint:
   layer leaves every other layer's frames as they were.
 - **TLC.** `formal/graph-held/`: the held gestures of [§7](#states) with remote edits and agent writes during a hold
   (`OneWritePerRelease`, `NoSilentOverwrite`, `RefusedLinkChangesNothing`), each with a config that takes its guard out
-  and must fail. `formal/node-lint/`: operations and agent writes over a small graph, checking `N1`–`N5` and `N8` (an
-  error stays inside its layer).
+  and must fail. `formal/node-lint/`: the Studio's writes to a layer's nodes (add, delete,
+  link, unlink, Draw's list) over three nodes of three kinds, checking `N1`, `N2`, `N3` and `N5`, each guard with a
+  config that takes it out and must fail. `N8` is the engine's oracle (`an_error_in_a_layer_stops_only_that_layer`).
 - **Studio tests.** Each state of [§7](#states) in `studio/test/`, light and dark.
 
 ## 10. What ships, in order
@@ -312,11 +314,11 @@ edits ship as functions over the TSX tree with their monkey, and the panels foll
 - **Then (TB2b).** `engine/convert.ts` writes the new form: nested inputs as `in`, and every `Group` that holds shapes
   as a `<Layer>` with its `Draw` and `Output`, with the same frames; a `Group` that times, masks or nests layers stays
   until `Group` becomes a folder only. Checks: every fixture and example converted draws the same frames.
-- **Then (TB3).** An error stops only its layer: the engine skips a layer with an error of [§5](#lint) and draws the
-  rest; an attribute error draws that attribute's default. The Studio marks the layer's row and timeline bar and lists
-  the message. Checks: the oracle that an error in one layer leaves every other layer's frames as they were (`N8`);
-  `formal/node-lint/` with TLC, checking `N1`–`N5` and `N8` over operations and agent writes on a small graph, each
-  invariant with a config that takes its guard out and must fail.
+- **Then (TB3).** An error stops only its layer: the engine reads a layer with an error of [§5](#lint) (so what
+  follows it still resolves), leaves it out of the picture and draws the rest; only an error outside every layer
+  stops the file. Checks: the oracle that an error in one layer leaves every other layer's frames as they were
+  (`N8`); `formal/node-lint/` with TLC ([§9](#checks)). Still to come: an attribute error drawing that attribute's
+  default, and the Studio marking the layer (with the panels).
 - **Then (TB4).** The node operations: `set_param { node }`, `add_nodes`, `delete_nodes`, `rename_node`,
   `link_nodes`, `unlink_nodes`, `order_nodes`, in `core/operation-rpc.ts` and from the CLI, MCP and HTTP. Each writes
   the TSX through `core/tsx-tree.ts` (an input above its consumer, references renamed with the node), is one undo step,
