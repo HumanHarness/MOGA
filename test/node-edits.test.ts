@@ -30,6 +30,7 @@ import {
   type Written,
 } from '../core/node-edits.ts';
 
+const NOTE_TAGS = new Set(['Note', 'Frame', 'Marker']);
 const REPO = path.resolve(import.meta.dirname, '..');
 const FIXTURE = fs.readFileSync(path.join(REPO, 'engine/fixture/source/layers.tsx'), 'utf8');
 const SEEDS = Number(process.env.SEEDS ?? 40);
@@ -149,18 +150,16 @@ test('a note is no node: never drawn, never wired, kept where it stands, and fol
     ['a', 'b'],
   );
   assert.deepEqual(broken(n.layer), []);
-  assert.deepEqual(
-    n.layer.children.map((c) => c.id),
-    ['a', 'b', 'why', 'card-draw', 'card-out'],
-    'written after the nodes',
-  );
-  // a node added after stays below the note: a note stays before what followed it
+  const order = (w: Written) => (w.ok ? w.layer.children.map((x) => x.id) : w.why);
+  assert.deepEqual(order(n), ['why', 'a', 'b', 'card-draw', 'card-out'], 'written just above the first it is about');
+  const aside = addNode(l, { id: 'aside', tag: 'Note', attrs: { text: '"later"' } });
+  assert.deepEqual(order(aside), ['a', 'b', 'aside', 'card-draw', 'card-out'], 'about nothing: after the nodes');
+  const onB = addNode(n.layer, { id: 'b-why', tag: 'Note', attrs: { text: '"b"', about: '{ref("b")}' } });
+  assert.deepEqual(order(onB), ['why', 'a', 'b-why', 'b', 'card-draw', 'card-out'], 'each note its own, beside its node');
+  // a node added after: each note stays before what followed it
   const c = addNode(n.layer, { id: 'c', tag: 'Rect', attrs: { fill: '"#222"' } });
   assert.ok(c.ok);
-  assert.deepEqual(
-    c.layer.children.map((x) => x.id),
-    ['a', 'b', 'c', 'why', 'card-draw', 'card-out'],
-  );
+  assert.deepEqual(order(c), ['why', 'a', 'b', 'c', 'card-draw', 'card-out']);
   const renamed = renameNode(c.layer, 'a', 'dot');
   assert.ok(renamed.ok);
   assert.deepEqual(aboutOf(graphOf(renamed.layer).notes[0]!), ['dot', 'b']);
@@ -176,6 +175,30 @@ test('a note is no node: never drawn, never wired, kept where it stands, and fol
     gone.layer.children.map((x) => x.id),
     ['a', 'b', 'card-draw', 'card-out'],
   );
+});
+
+test('a frame names what it holds: kept empty when they all go, its `of` written as a value', () => {
+  let l = newLayer('card');
+  for (const id of ['a', 'b']) {
+    const w = addNode(l, { id, tag: 'Ellipse', attrs: { fill: '"#222"' } });
+    assert.ok(w.ok);
+    l = w.layer;
+  }
+  const f = addNode(l, { id: 'dots', tag: 'Frame', attrs: { title: '"the dots"', of: '{[ref("b")]}' } });
+  assert.ok(f.ok);
+  assert.deepEqual(
+    f.layer.children.map((c) => c.id),
+    ['a', 'dots', 'b', 'card-draw', 'card-out'],
+  );
+  assert.deepEqual(graphOf(f.layer).drawn, ['a', 'b'], 'a frame is not drawn');
+  const both = setValue(f.layer, 'dots', 'of', '{[ref("a"), ref("b")]}');
+  assert.ok(both.ok, 'a frame takes what it holds as a value');
+  assert.ok(!setValue(f.layer, 'dots', 'of', '{[ref("q")]}').ok, 'not what is not there');
+  assert.ok(!setValue(f.layer, 'a', 'of', '{[ref("b")]}').ok, "a node's `of` is still a wire");
+  const empty = deleteNodes(both.ok ? both.layer : f.layer, ['a', 'b']);
+  assert.ok(empty.ok);
+  assert.equal(graphOf(empty.layer).notes[0]!.attrs.of, '{[]}', 'a frame holding nothing is kept, empty');
+  assert.deepEqual(broken(empty.layer), []);
 });
 
 test('straight in the composition only notes and markers are written', () => {
@@ -220,11 +243,24 @@ for (let seed = 1; seed <= SEEDS; seed++) {
       const any = () => pick(ids) ?? 'none';
       // a node, or now and then a note: deleted and renamed as nodes are
       const anyOrNote = () => (r() < 0.25 && notes.length ? pick(notes)! : any());
-      const op = pick(['add', 'add', 'note', 'delete', 'rename', 'link', 'link', 'unlink', 'order', 'undraw', 'redraw'])!;
+      const op = pick(['add', 'add', 'note', 'frame', 'delete', 'rename', 'link', 'link', 'unlink', 'order', 'undraw', 'redraw'])!;
       let w: Written;
       let gone: string[] = [];
       let swap: [string, string] | null = null;
       switch (op) {
+        case 'frame':
+          w = addNode(layer, {
+            id: `n${++made}`,
+            tag: 'Frame',
+            attrs: {
+              title: '"part"',
+              of: `{[${ids
+                .filter(() => r() < 0.3)
+                .map((i) => `ref("${i}")`)
+                .join(', ')}]}`,
+            },
+          });
+          break;
         case 'note':
           w = addNode(layer, {
             id: `n${++made}`,
@@ -282,7 +318,15 @@ for (let seed = 1; seed <= SEEDS; seed++) {
       // the notes stay in the order written, each about nodes there are, following a rename or a delete
       const named = (id: string) => (swap && id === swap[0] ? swap[1] : id);
       const kept = g.notes.filter((n) => !gone.includes(n.id)).map((n) => named(n.id));
-      assert.deepEqual(after.notes.map((n) => n.id).slice(0, kept.length), kept, `seed ${seed} step ${i}: ${op} keeps the notes`);
+      // each note kept stays just above what followed it, when that is still there
+      const nextOf = (children: TsxEl[], id: string) => children.slice(children.findIndex((c) => c.id === id) + 1).find((c) => !NOTE_TAGS.has(c.tag))?.id;
+      for (const id of kept) {
+        const was = g.notes.find((n) => named(n.id) === id)!.id;
+        const follows = nextOf(layer.children, was);
+        if (follows === undefined || gone.includes(follows)) continue;
+        assert.equal(nextOf(w.layer.children, id), named(follows), `seed ${seed} step ${i}: ${op} keeps ${id} above ${follows}`);
+      }
+      assert.equal(after.notes.length, kept.length + (op === 'note' || op === 'frame' ? 1 : 0));
       const keptIds = new Set(after.nodes.map((n) => n.id));
       for (const n of after.notes) for (const a of aboutOf(n)) assert.ok(keptIds.has(a), `seed ${seed} step ${i}: ${n.id} is about ${a}, a node`);
       for (const c of chosen) if (!after.nodes.some((n) => n.id === c) || stateOf(after, c) !== 'unused') chosen.delete(c);

@@ -562,7 +562,6 @@ impl Compiler<'_, '_> {
         });
     }
 
-    /// `ref("a")`, or `[ref("a"), ref("b")]` where a list is taken: the ids named, each with where it is written.
     /// A name an input gives that is no node of the layer: a note's (`note-ref`, a note is never a picture), else
     /// `node-missing` with the nearest node's name.
     fn missing(
@@ -577,7 +576,7 @@ impl Compiler<'_, '_> {
         if self.notes.contains(r) {
             self.error(
                 "note-ref",
-                &format!("`{r}` is a <Note>: a note is read by people and agents, never drawn or taken as an input"),
+                &format!("`{r}` is a note or a frame: read by people and agents, never drawn or taken as an input"),
                 span,
                 Some(layer),
                 Some(param),
@@ -595,15 +594,20 @@ impl Compiler<'_, '_> {
         }
     }
 
-    /// A `<Note>` (an `id` and its `text`, anywhere an element is) or a `<Marker>` (an `id`, a moment `at` in seconds
-    /// and an optional `text`, only straight in the composition): read by people and agents, never drawn
+    /// A `<Note>` (an `id`, its `text` and what it is `about`, anywhere an element is), a `<Frame>` (an `id`, a
+    /// `title` and what it holds, `of`: the graph view's box around nodes) or a `<Marker>` (an `id`, a moment `at` in
+    /// seconds and an optional `text`, only straight in the composition): read by people and agents, never drawn
     /// (tsx-format.md, notes and markers). Its attributes are checked; nothing of it reaches the picture.
-    fn note(&mut self, el: &JSXElement, marker: bool, parent: &str) {
-        let tag = if marker { "Marker" } else { "Note" };
-        let takes = if marker {
-            "`id`, `at` and `text`"
-        } else {
-            "`id`, `text` and `about`"
+    fn note(&mut self, el: &JSXElement, tag: &str, parent: &str) {
+        let marker = tag == "Marker";
+        let frame = tag == "Frame";
+        // what names what it is about: a note's `about`, a frame's `of`
+        let names = if frame { "of" } else { "about" };
+        let words = if frame { "title" } else { "text" };
+        let takes = match tag {
+            "Marker" => "`id`, `at` and `text`",
+            "Frame" => "`id`, `title` and `of`",
+            _ => "`id`, `text` and `about`",
         };
         if marker && (self.layer.is_some() || self.in_component || parent != self.top) {
             self.error(
@@ -636,14 +640,14 @@ impl Compiler<'_, '_> {
                 {
                     id = s.value.as_str().map(str::to_owned)
                 }
-                ("text", Some(JSXAttributeValue::StringLiteral(_))) => {}
-                ("about", Some(JSXAttributeValue::ExpressionContainer(c))) if !marker => {
+                (n, Some(JSXAttributeValue::StringLiteral(_))) if n == words => {}
+                (n, Some(JSXAttributeValue::ExpressionContainer(c))) if !marker && n == names => {
                     if let Some(x) = c.expression.as_expression() {
                         let x = unparen(x);
                         let one = !matches!(x, Expression::ArrayExpression(_));
                         let layer = self.layer.clone();
                         for (r, span) in self.refs(x, tag, parent, one) {
-                            self.abouts.push((layer.clone(), r, span));
+                            self.abouts.push((layer.clone(), r, span, frame));
                         }
                     }
                 }
@@ -660,12 +664,12 @@ impl Compiler<'_, '_> {
                         ),
                     }
                 }
-                ("text", _) => self.error(
+                (n, _) if n == words => self.error(
                     "not-literal",
-                    &format!("<{tag}>'s `text` is written as a string: text=\"…\""),
+                    &format!("<{tag}>'s `{words}` is written as a string: {words}=\"…\""),
                     a.span,
                     Some(parent),
-                    Some("text"),
+                    Some(words),
                     None,
                 ),
                 (other, _) => self.error(
@@ -713,10 +717,7 @@ impl Compiler<'_, '_> {
                     format!("<{tag}> has no id; every element needs one, so edits and references can find it"),
                     el.opening_element.span,
                 );
-                d.suggestion = Some(format!(
-                    "add id=\"{}\"",
-                    if marker { "marker" } else { "note" }
-                ));
+                d.suggestion = Some(format!("add id=\"{}\"", tag.to_lowercase()));
                 self.out.diagnostics.push(d);
             }
         }
@@ -733,7 +734,7 @@ impl Compiler<'_, '_> {
                 _ => None,
             })
             .collect();
-        for (layer, r, span) in std::mem::take(&mut self.abouts) {
+        for (layer, r, span, frame) in std::mem::take(&mut self.abouts) {
             let names: Vec<String> = match &layer {
                 Some(l) => self
                     .elsewhere
@@ -752,16 +753,21 @@ impl Compiler<'_, '_> {
                 None => "in the composition".into(),
             };
             self.error(
-                "note-about",
-                &format!("a <Note> is about `{r}`, which is not {place}"),
+                if frame { "frame-of" } else { "note-about" },
+                &if frame {
+                    format!("a <Frame> holds `{r}`, which is not {place}")
+                } else {
+                    format!("a <Note> is about `{r}`, which is not {place}")
+                },
                 span,
                 layer.as_deref(),
-                Some("about"),
+                Some(if frame { "of" } else { "about" }),
                 closest(&r, &near).map(|c| format!("did you mean ref(\"{c}\")?")),
             );
         }
     }
 
+    /// `ref("a")`, or `[ref("a"), ref("b")]` where a list is taken: the ids named, each with where it is written.
     fn refs(&mut self, x: &Expression, tag: &str, layer: &str, one: bool) -> Vec<(String, Span)> {
         let one_ref = |x: &Expression| -> Option<(String, Span)> {
             let Expression::CallExpression(c) = x else {
@@ -3481,6 +3487,7 @@ const TAGS: &[&str] = &[
     "Row",
     "Column",
     "Note",
+    "Frame",
     "Marker",
 ];
 
@@ -3883,10 +3890,11 @@ struct Compiler<'s, 'r> {
     notes: std::collections::HashSet<String>,
     /// the composition's id: what a `<Marker>` is written straight in
     top: String,
-    /// each name a `<Note>`'s `about` gives, with the layer the note is in (None: straight in the composition),
+    /// each name a `<Note>`'s `about` or a `<Frame>`'s `of` gives, with the layer it is in (None: straight in the
+    /// composition) and whether it is a frame's,
     /// checked once the composition is read (`check_abouts`): a layer's note is about its nodes, the composition's
     /// about what it holds
-    abouts: Vec<(Option<String>, String, Span)>,
+    abouts: Vec<(Option<String>, String, Span, bool)>,
 }
 
 /// A `<Draw>` or an `<Output>` in a layer: its id, where it is, and the nodes its `in` names.
@@ -4759,9 +4767,9 @@ impl Compiler<'_, '_> {
         if let Some(c) = self.components.get(&tag).cloned() {
             return self.instance(el, &tag, &c);
         }
-        // a component imported under the name is that component; else a note or a marker, never drawn
-        if tag == "Note" || tag == "Marker" {
-            self.note(el, tag == "Marker", parent);
+        // a component imported under the name is that component; else a note, a frame or a marker, never drawn
+        if matches!(tag.as_str(), "Note" | "Frame" | "Marker") {
+            self.note(el, &tag, parent);
             return None;
         }
         let Some(kind) = tag_kind(&tag) else {
@@ -10691,6 +10699,36 @@ mod tests {
             "      <Note text=\"…\" />\n{SHAPES}\n      <Draw id=\"draw\" in={{[ref(\"ring\"), ref(\"bar\")]}} />\n      <Output id=\"out\" in={{ref(\"draw\")}} />"
         )));
         assert_eq!(codes(&nameless), ["missing-id"]);
+    }
+
+    #[test]
+    fn a_frame_holds_nodes_in_the_graph_view_and_is_never_drawn() {
+        let body = |frame: &str| {
+            layer(&format!(
+                "{frame}\n{SHAPES}\n      <Draw id=\"draw\" in={{[ref(\"ring\"), ref(\"bar\")]}} />\n      <Output id=\"out\" in={{ref(\"draw\")}} />"
+            ))
+        };
+        let ok = compile(&body(
+            "      <Frame id=\"parts\" title=\"the badge\" of={[ref(\"ring\"), ref(\"bar\")]} />",
+        ));
+        assert!(ok.diagnostics.is_empty(), "{:?}", ok.diagnostics);
+        let empty = compile(&body(
+            "      <Frame id=\"parts\" title=\"later\" of={[]} />",
+        ));
+        assert!(empty.diagnostics.is_empty(), "{:?}", empty.diagnostics);
+        let typo = compile(&body(
+            "      <Frame id=\"parts\" title=\"…\" of={[ref(\"rnig\")]} />",
+        ));
+        let d = typo
+            .diagnostics
+            .iter()
+            .find(|d| d.code == "frame-of")
+            .expect("frame-of");
+        assert_eq!(d.suggestion.as_deref(), Some("did you mean ref(\"ring\")?"));
+        assert_eq!(
+            codes(&compile(&body("      <Frame id=\"parts\" text=\"…\" />"))),
+            ["unknown-prop"]
+        );
     }
 
     #[test]
