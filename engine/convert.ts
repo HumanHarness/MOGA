@@ -9,7 +9,9 @@
 // as linear keys, as few as keep it within that tolerance. What the engine does not draw yet is listed, element by
 // element, in convert.json.
 //
-//   node engine/convert.ts <project> <composition> [--out dir] [--theme light]
+//   node engine/convert.ts <project> <composition> [--out dir] [--theme light] [--tune '{"<element>":{"<prop>":value}}']
+//   (--tune: values the Studio tuned and has not written, drawn in place of the element's own at every time, as the
+//   stage's runtime/props.ts propsOf draws them)
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
@@ -32,12 +34,13 @@ import { authoredKeys, sampleKeys, writeKeys, type Key } from './convert-keys.ts
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
-  options: { out: { type: 'string' }, theme: { type: 'string' } },
+  options: { out: { type: 'string' }, theme: { type: 'string' }, tune: { type: 'string' } },
 });
 const [dir, composition] = positionals;
 if (!dir || !composition) throw new Error('usage: node engine/convert.ts <project> <composition> [--out dir]');
 const project = new Project(dir);
 const top = project.compiled({ composition });
+if (values.tune) tuneIn(top, JSON.parse(values.tune) as Record<string, Record<string, unknown>>);
 const theme = values.theme ?? top.meta.theme ?? 'light';
 // the colour tokens the engine knows (M3 Expressive's, engine/src/eval/tokens.rs), in this film's scheme
 const m3e = flattenTokens(JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '../tokens/m3e.json'), 'utf8')), {
@@ -3827,3 +3830,18 @@ console.log(
     2,
   ),
 );
+
+/** Values tuned in the Studio drawn in place of the element's own, here and in every composition inside: the value
+ * stands at every time, so the prop's own motion goes. */
+function tuneIn(c: Compiled, over: Record<string, Record<string, unknown>>, seen = new Set<Compiled>()) {
+  if (seen.has(c)) return;
+  seen.add(c);
+  for (const g of c.groups)
+    for (const l of g.layers) {
+      const o = over[l.id];
+      if (!o) continue;
+      l.props = { ...l.props, ...(o as CompiledLayer['props']) };
+      l.anim = l.anim.filter((s) => !(s.prop in o));
+    }
+  for (const n of Object.values(c.nested ?? {})) tuneIn(n, over, seen);
+}

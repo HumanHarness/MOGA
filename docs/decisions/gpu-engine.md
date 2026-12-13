@@ -180,7 +180,12 @@ preview and choose the page:
    grades nothing), and what it leaves out is not picked. Not yet: picking a nested composition as a whole, and an
    element's text in `drawn`.
 4. **Editing live**: `tune` sets a value on the compiled composition without compiling it again (the parameter's
-   id), as dragging a slider needs at 60 fps; any other edit loads the source again.
+   id), as dragging a slider needs at 60 fps; any other edit loads the source again. Built first, correct but slow:
+   the engine page asks for the source again with the values tuned (`/api/engine-source?tune=`, `convert.ts --tune`:
+   each value in place of the element's own at every time, its motion gone, as `runtime/props.ts` draws it), about a
+   second each, converted into one `out/engine/<name>-tuned` folder and never kept; the frame shown stays until it
+   lands, and tunes that come meanwhile are taken together. Next: the converter names each value it writes, so a
+   tune sets it in the engine directly.
 5. **Sound, video and baked frames**: the media thread's decoders feed the engine's pictures; sound stays in the
    page's audio, timed by the engine's clock.
 6. **The native surface on the desktop**, when the Wasm page measures slower than native by more than the frame
