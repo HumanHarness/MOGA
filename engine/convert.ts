@@ -693,10 +693,25 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
           A('h', 'h', 0, (n) => Math.max(0, N('h')(n) - sw(n))),
           A('radius', 'radius', 0, (n) => Math.max(0, N('radius')(n) - sw(n) / 2)),
         ].filter(Boolean);
-        w.line(
-          depth,
-          `<Rect id=${id} ${[...place, ...size].join(' ')}${fill}${stroke ? `${stroke} ${A('strokeWidth', 'strokeWidth', 2, sw) ?? ''}` : ''} ${draw.join(' ')} />`,
-        );
+        const box = `${size.join(' ')}${fill}${stroke ? `${stroke} ${A('strokeWidth', 'strokeWidth', 2, sw) ?? ''}` : ''} ${draw.join(' ')}`;
+        if (!p0.shadow) w.line(depth, `<Rect id=${id} ${place.join(' ')} ${box} />`);
+        else {
+          if (varies('shadow')) why('its shadow turns on or off over time (kept as at first)');
+          // its shadow, as the stage's box-shadow draws it (runtime/runtime.ts): two soft boxes under it, each moved
+          // down, shrunk by its spread and blurred (a CSS shadow blur of B is a Gaussian of B / 2), the element's
+          // opacity over all three together
+          w.line(depth, `<Group id=${id} ${place.join(' ')}>`);
+          for (const [k, dy, b, spread, alpha] of [
+            [1, 30, 80, 30, 0.35],
+            [2, 8, 24, 12, 0.18],
+          ] as const) {
+            const less = (q: string) => attr(q, (n) => Math.max(0, N(q)(n) - (q === 'radius' ? spread : 2 * spread)), n0, n1, fps, t0, 0);
+            const at = [less('w'), less('h'), less('radius')].filter(Boolean).join(' ');
+            w.line(depth + 1, `<Rect id="shadow${k}" y={${dy}} ${at} fill="rgba(15, 17, 21, ${alpha})" blur={${b / 2}} />`);
+          }
+          w.line(depth + 1, `<Rect id="box" ${box} />`);
+          w.line(depth, '</Group>');
+        }
       }
       break;
     }
@@ -794,6 +809,7 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
       );
       break;
     case 'composition': {
+      if (p0.shadow) why('a nested composition is drawn without its shadow');
       const name = String(p0.composition);
       const child = c.nested?.[name];
       if (!child) {
