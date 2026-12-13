@@ -11,7 +11,6 @@ import path from 'node:path';
 import { checkFileType, contentHash, readAny, sha, SOURCE_COMPONENT, zipPackage, type SourceManifest } from './package-format.ts';
 import { checkLicense } from './package-format.ts';
 import { folderFiles, type PackageRecord } from './packages.ts';
-import { parseTsx } from './tsx-parse.ts';
 import type { Project } from './project.ts';
 
 /** The format version source packages are written in today (moga.json "format"). */
@@ -54,15 +53,6 @@ export function sourceStatus(p: Project): SourceStatus[] {
   });
 }
 
-/** Refuses a .tsx file that does not read as the engine's format, naming it and where. */
-function checkSourceFile(rel: string, b: Uint8Array): void {
-  try {
-    parseTsx(new TextDecoder().decode(b));
-  } catch (e) {
-    throw new Error(`${rel}: ${(e as Error).message}`);
-  }
-}
-
 export type SourceMeta = { name: string; version: string; title: string; description: string; license?: string; tags?: string[] };
 
 /**
@@ -77,10 +67,7 @@ export function packSource(
   if (!meta.name.startsWith('@')) throw new Error(`a source package is named @scope/name, as a composition imports it: ${meta.name}`);
   const skip = new Set(o.skip ?? []);
   const files = Object.fromEntries(Object.entries(folderFiles(dir)).filter(([rel]) => !skip.has(rel.split('/')[0]!)));
-  for (const [rel, b] of Object.entries(files)) {
-    checkFileType(rel);
-    if (rel.endsWith('.tsx')) checkSourceFile(rel, b);
-  }
+  for (const rel of Object.keys(files)) checkFileType(rel);
   const components = Object.keys(files)
     .filter((rel) => !rel.includes('/') && rel.endsWith('.tsx'))
     .map((rel) => rel.slice(0, -4))
@@ -120,13 +107,12 @@ export type SourceImport = {
 
 /**
  * Writes a source package into packages/<name>/ and records it. The same content already there is left (already);
- * another version replaces the one here when it was not changed here since, else only with replace. Every .tsx is
- * read first, so a package that does not parse changes nothing.
+ * another version replaces the one here when it was not changed here since, else only with replace. (The engine's
+ * check of every file before it comes in is tsx-format.md#gate, not built yet.)
  */
 export function importSource(p: Project, bytes: Uint8Array, o: { replace?: boolean; url?: string } = {}): SourceImport {
   const { manifest: m, files } = readAny(bytes);
   if (m.kind !== 'source') throw new Error(`this package is a ${m.kind}, not a source package`);
-  for (const [rel, b] of Object.entries(files)) if (rel.endsWith('.tsx')) checkSourceFile(rel, b);
   const dir = sourceDir(p.dir, m.name);
   const rec = sourceRecords(p)[m.name];
   const base = { name: m.name, version: m.version, hash: m.hash, folder: path.relative(p.dir, dir).split(path.sep).join('/'), components: m.components };

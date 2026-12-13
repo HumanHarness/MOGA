@@ -108,7 +108,7 @@ import { agentRoute } from './mcp.ts';
 import { projectsMcpRoute } from './mcp-projects.ts';
 import { oauthRoute } from './oauth.ts';
 import { becomeCreator, creatorOf } from './creators.ts';
-import { applyPublish, planPublish, PRIVATE, reviewFor, reviewRoute } from './review.ts';
+import { applyPublish, nextKindMay, planPublish, PRIVATE, reviewFor, reviewRoute } from './review.ts';
 import { compareVersions, refreshLatest } from './versions.ts';
 
 export { compareVersions } from './versions.ts';
@@ -285,10 +285,7 @@ async function publish(env: Env, req: Request, who: Who): Promise<Response> {
   // a new package goes to the space named (x-moga-space: an organization of theirs), else to the publisher's own
   const space = owner?.owner ?? spaceOf(req, who);
   if (!may(who, space)) return fail(403, 'you are not in that organization');
-  // a bundle's next version may be its components in the engine's format (a source package: MOGA 1.0's official packs),
-  // under the same name; any other change of kind is another package
-  const becomesSource = owner?.kind === 'bundle' && m.kind === 'source';
-  if (owner && owner.kind !== m.kind && !becomesSource) return fail(409, `${m.name} is a ${owner.kind}; publish this ${m.kind} under another name`);
+  if (owner && !nextKindMay(owner.kind, m.kind)) return fail(409, `${m.name} is a ${owner.kind}; publish this ${m.kind} under another name`);
   if (!owner && !who.admin && m.name.startsWith('@moga/')) return fail(403, "@moga/ is MOGA's own; publish under another name");
   const had = await env.DB.prepare(`SELECT hash FROM versions WHERE name = ? AND version = ?`).bind(m.name, m.version).first<{ hash: string }>();
   if (had && had.hash !== m.hash) return fail(409, `${m.name}@${m.version} is already published with other content; publish a new version`);
@@ -334,7 +331,7 @@ async function publish(env: Env, req: Request, who: Who): Promise<Response> {
   await env.DB.batch([
     owner
       ? env.DB.prepare(`UPDATE packages SET kind = ?, tag = ?, title = ?, description = ?, license = ?, visibility = ?, updated_at = ? WHERE name = ?`).bind(
-          becomesSource ? m.kind : owner.kind,
+          m.kind,
           tag,
           m.title,
           m.description,

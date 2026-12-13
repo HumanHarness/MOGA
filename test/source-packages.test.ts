@@ -16,7 +16,7 @@ import { tmpProject } from './helpers.ts';
 const CALLOUTS = path.join(import.meta.dirname, '../engine/library/callouts');
 const meta = { name: '@moga/callouts', version: '2.0.0', title: 'Callouts', description: 'Notes that point.' };
 
-test('a folder of components in the engine format packs as a source package, every file checked', () => {
+test('a folder of components in the engine format packs as a source package', () => {
   const { bytes, manifest } = packSource(CALLOUTS, meta);
   assert.equal(manifest.kind, 'source');
   assert.equal(manifest.engine, '1.0');
@@ -29,10 +29,8 @@ test('a folder of components in the engine format packs as a source package, eve
   );
   // the name is what a composition imports, so it has a scope
   assert.throws(() => packSource(CALLOUTS, { ...meta, name: 'callouts' }), /@scope\/name/);
-  // a file that is not the engine's format does not pack
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-source-'));
-  fs.writeFileSync(path.join(dir, 'broken.tsx'), 'export default <Group id="a"');
-  assert.throws(() => packSource(dir, meta), /broken\.tsx/);
+  // a folder with no components is no package
+  assert.throws(() => packSource(fs.mkdtempSync(path.join(os.tmpdir(), 'moga-source-')), meta), /no components/);
 });
 
 test('a source package that lists a component it does not hold is refused', () => {

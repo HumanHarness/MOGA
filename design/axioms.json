@@ -116,6 +116,7 @@
         "ops/exchange.ts",
         "ops/packages.ts",
         "ops/bundles.ts",
+        "ops/source-packages.ts",
         "ops/market-preview.ts",
         "ops/bundle-compositions.ts",
         "ops/media-meta.ts",

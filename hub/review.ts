@@ -479,3 +479,7 @@ export async function reviewRoute(req: Request, env: Env, u: URL): Promise<Respo
   const id = decodeURIComponent(u.pathname.slice('/v1/admin/users/'.length));
   return req.method === 'POST' && id ? setUser(env, req, who, id) : fail(405, 'method not allowed');
 }
+
+/** Whether a package published as one kind may publish its next version as another: only a bundle as its source
+ * package, under the same name (docs/decisions/hub.md#source-packages); any other kind is another package. */
+export const nextKindMay = (was: string, now: string) => was === now || (was === 'bundle' && now === 'source');
