@@ -20,13 +20,14 @@ uses and `ops/references.ts` (framesOf) gives the stage, so every backend shows 
 `moga-media` (and `engine/media-check.ts` for the fixtures) holds a backend to ffmpeg's stills frame by frame, forward
 and shuffled.
 
-| platform      | decoder                                    | state                                                                                                                |
-| ------------- | ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------- |
-| macOS, iOS    | AVFoundation, `AVAssetReader` (`apple.rs`) | exact on every fixture; open 13 ms, next frame 0.1–0.4 ms, seek 7–20 ms (M2 Pro)                                     |
-| Windows       | Media Foundation (`windows.rs`)            | exact; HEVC and ProRes fall back to ffmpeg when the system has no decoder; open 0.2–1 s, seek 40–100 ms (i5-12600KF) |
-| Linux, others | an ffmpeg process per clip (`ffmpeg.rs`)   | exact                                                                                                                |
-| Android       | MediaCodec (`android.rs`)                  | stub; mobile is paused                                                                                               |
-| the web       | WebCodecs in the page (`web.rs`)           | the page hands frames in (`Media::insert`)                                                                           |
+| platform   | decoder                                    | state                                                                                                                |
+| ---------- | ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------- |
+| macOS, iOS | AVFoundation, `AVAssetReader` (`apple.rs`) | exact on every fixture; open 13 ms, next frame 0.1–0.4 ms, seek 7–20 ms (M2 Pro)                                     |
+| Windows    | Media Foundation (`windows.rs`)            | exact; HEVC and ProRes fall back to ffmpeg when the system has no decoder; open 0.2–1 s, seek 40–100 ms (i5-12600KF) |
+| Linux      | FFmpeg's libraries in process (`libav.rs`) | exact (the ffmpeg process's frames bit for bit in software); built with the `libav` feature, else the ffmpeg process |
+| others     | an ffmpeg process per clip (`ffmpeg.rs`)   | exact                                                                                                                |
+| Android    | MediaCodec (`android.rs`)                  | stub; mobile is paused                                                                                               |
+| the web    | WebCodecs in the page (`web.rs`)           | the page hands frames in (`Media::insert`)                                                                           |
 
 Why not ffmpeg everywhere: a phone cannot start a process, and the platform's decoder writes into GPU-shareable memory
 that ffmpeg's pipe never can.
@@ -196,8 +197,16 @@ The proposal:
    only on DX12, and the submit it would save is under half of a cuts frame. Next, by the numbers: decode to NV12 (3 MB
    instead of 8 to upload, no CPU colour conversion in Media Foundation) and convert on the GPU.
 7. **Hardware first on Linux and Windows decode.** The rule everywhere: the platform's hardware decoder and encoder
-   first, software only for what the hardware cannot do. Linux keeps the ffmpeg backend and asks it for hardware,
-   frames copied back as NV12 (what WeftCut ships; FilmCraft reads VA-API pictures back too, and neither imports them
+   first, software only for what the hardware cannot do. On Linux (measured on a Dell G15: i7-11800H, RTX 3060,
+   ffmpeg 8.0.1) the ffmpeg process could not get there: every seek started a process, 150 ms in software and 400 to
+   550 ms with CUDA or VA-API, which set up their device in each one, so an export of a film of cuts fell from 66 to
+   47 fps with NVDEC though its CPU fell from 900 % to 360 %, and VA-API hung with three clips seeking at once. One
+   NVDEC stream also decodes slower than eight cores (1080p 550 against 850 fps): the hardware's gain is the CPU it
+   leaves to the encoder, and it pays only with a decoder kept open. So Linux decodes in process (`libav.rs`, the
+   `libav` feature, linking the system's libavcodec): a demuxer and decoder kept open a clip, a seek a jump to the key
+   frame before (open 134 → 17 ms, a shuffled seek's median 123 → 71 ms in the cloud container, software), and one
+   hardware device for the process shared by every clip, CUDA where NVIDIA's driver is loaded and VA-API elsewhere
+   (`MOGA_HWDEC=cuda|vaapi|off`), at most six clips on it at once. Frames are copied back as NV12 (what WeftCut ships; FilmCraft reads VA-API pictures back too, and neither imports them
    into the GPU yet): VA-API on Intel and AMD, NVDEC on NVIDIA, for 8-bit H.264 and HEVC (Main 10 where the GPU has
    it); AV1, VP9, H.264 High 10 and 4:2:2 stay in software. Encode tries NVENC, then VA-API, then libx264. Lessons from
    both: a decoder that fails mid-clip hands over to software (FilmCraft's `HybridDecoder`); a probe can promise more
@@ -216,3 +225,12 @@ The proposal:
     and write 10-bit HDR (BT.2020 PQ or HLG, in HEVC or ProRes), with footage converted from its own tags. It changes
     how films look, so preview and export switch together on the wgpu line.
 11. **Later, with mobile**: MediaCodec decode and encode on Android, the iOS app's use of the Apple backends.
+12. **Linux packages, once Linux is stable** (the owner's call, 2026-12-13): a person installs MOGA and configures
+    nothing. The app carries its own FFmpeg decode libraries, built in CI under the LGPL with VA-API and NVDEC (the
+    `libav` feature then links those, not the system's; the -dev packages and clang are for building only). NVIDIA
+    decodes through the driver's own libcuda and libnvcuvid, loaded at run time; Intel and AMD through VA-API, which
+    their Mesa drivers bring. With no device, an old driver or a failure, software. A driver updated but not yet
+    loaded (NVML "version mismatch") says to restart and decodes in software meanwhile. Channels, in order: an
+    AppImage on GitHub Releases behind the Studio's own updater (0008-studio-updates.md); then a signed apt
+    repository (.deb from CI, updates left to apt, the in-app updater off); then Flathub. Before any of them, export
+    must not ship GPL x264: NVENC or VA-API encode, or x264 kept out of the package.

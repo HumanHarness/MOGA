@@ -14,6 +14,10 @@ crate-type = ["rlib", "cdylib"]
 # the outside renderer (src/outside/cef.rs): an offscreen Chromium (CEF) draws <Html> pages, macOS only for now.
 # Needs CEF on disk: CEF_PATH names a cef-rs layout (see engine/README.md), and cmake + ninja to build its wrapper.
 cef = ["dep:cef"]
+# video decoded in process by the system's FFmpeg libraries (src/media/libav.rs): one decoder a clip kept open, hardware
+# decoding through VA-API or CUDA. Needs libavcodec, libavformat, libavutil and libswscale with their headers (Debian
+# and Ubuntu: libavcodec-dev libavformat-dev libavutil-dev libswscale-dev) and clang. Without it the ffmpeg process.
+libav = ["dep:ffmpeg-sys-next"]
 
 [dependencies]
 # wgpu 29: the version nsh-gpu 0.9 draws its GPU views with, so the engine can share the Studio's device
@@ -134,6 +138,9 @@ objc2-core-graphics = { version = "0.3", default-features = false, features = ["
 cef = { version = "=158.1.1", optional = true }
 
 # video decoding through Media Foundation (Windows): the system's decoders, hardware ones included
+[target.'cfg(not(any(target_arch = "wasm32", target_os = "android", target_os = "ios")))'.dependencies]
+ffmpeg-sys-next = { version = "9", optional = true, default-features = false, features = ["avcodec", "avformat", "swscale"] }
+
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", features = [
   "Win32_Foundation",
