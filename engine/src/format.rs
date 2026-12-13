@@ -370,6 +370,10 @@ pub enum Kind {
     Grade,
     /// an effect of a layer: its picture blurred (`radius`, a Gaussian's standard deviation), as a grade blurs it
     Blur,
+    /// an effect of a layer: a blurred copy of its picture in one colour (or its own), added under it
+    Glow,
+    /// an effect of a layer: a blurred copy of its picture's shape in one colour, moved, laid under it
+    Shadow,
     /// a w × h box drawn by its own fragment shader (`frag`, GLSL as WebGL writes it: see `crate::shader`), each
     /// uniform it declares given by the attribute of its name
     Shader,
@@ -854,19 +858,7 @@ impl Compiler<'_, '_> {
             let Some(n) = nodes.iter().find(|n| n.id == e.id) else {
                 continue;
             };
-            let mut n = n.clone();
-            if n.kind == Kind::Blur {
-                let mut props = Props::default();
-                if let Some(r) = n.props.get("radius") {
-                    props.insert("blur", r.clone());
-                }
-                n = Node {
-                    kind: Kind::Grade,
-                    props,
-                    ..n
-                };
-            }
-            drawn.push(n);
+            drawn = through(n, drawn);
         }
         drawn
     }
@@ -946,9 +938,96 @@ fn takes_in(kind: Kind) -> bool {
     )
 }
 
+/// A node made here, not written: what an effect draws as.
+fn made(id: String, kind: Kind, props: Props, children: Vec<Node>) -> Node {
+    Node {
+        id,
+        kind,
+        props,
+        children,
+        parent: None,
+        memo: Memo::default(),
+    }
+}
+
+/// What a layer draws once `effect` has taken the picture `content` draws: a blur or a grade an adjustment after it;
+/// a shadow a blurred copy of its shape under it, moved; a glow a blurred copy under it, added; each a group of its own.
+fn through(effect: &Node, mut content: Vec<Node>) -> Vec<Node> {
+    let take = |k: &str| effect.props.get(k).cloned();
+    let fixed = |v: Value| Param::Fixed(v);
+    match effect.kind {
+        Kind::Blur => {
+            let mut props = Props::default();
+            if let Some(r) = take("radius") {
+                props.insert("blur", r);
+            }
+            content.push(made(effect.id.clone(), Kind::Grade, props, vec![]));
+            content
+        }
+        Kind::Glow | Kind::Shadow => {
+            let glow = effect.kind == Kind::Glow;
+            let picture = made(
+                format!("{}:picture", effect.id),
+                Kind::Group,
+                Props::default(),
+                content,
+            );
+            let mut props = Props::default();
+            props.insert(
+                "blur",
+                take(if glow { "radius" } else { "blur" }).unwrap_or(fixed(Value::Num(if glow {
+                    12.0
+                } else {
+                    8.0
+                }))),
+            );
+            props.insert(
+                "opacity",
+                take("opacity").unwrap_or(fixed(Value::Num(if glow { 1.0 } else { 0.5 }))),
+            );
+            if glow {
+                props.insert("blend", fixed(Value::Str("add".into())));
+            } else {
+                props.insert("x", take("x").unwrap_or(fixed(Value::Num(0.0))));
+                props.insert("y", take("y").unwrap_or(fixed(Value::Num(4.0))));
+            }
+            let mut shape = picture.clone();
+            shape.id = format!("{}:shape", effect.id);
+            let color = take("color").or((!glow).then(|| fixed(Value::Str("#000000".into()))));
+            let copy = match color {
+                // the picture's alpha, in one colour: a colour as large as anything is drawn, through it
+                Some(color) => {
+                    props.insert("mask", fixed(Value::Str("alpha".into())));
+                    let mut fill = Props::default();
+                    fill.insert("w", fixed(Value::Num(1e5)));
+                    fill.insert("h", fixed(Value::Num(1e5)));
+                    fill.insert("fill", color);
+                    made(
+                        effect.id.clone(),
+                        Kind::Group,
+                        props,
+                        vec![
+                            shape,
+                            made(format!("{}:color", effect.id), Kind::Rect, fill, vec![]),
+                        ],
+                    )
+                }
+                None => made(effect.id.clone(), Kind::Group, props, vec![shape]),
+            };
+            // both laid under the picture: a shadow seen where it is moved out, a glow (added) around its edges
+            vec![copy, picture]
+        }
+        _ => {
+            content.push(effect.clone());
+            content
+        }
+    }
+}
+
 /// Whether this element is an effect of a layer: it takes a picture (`in={ref("draw")}`) and gives one.
 fn is_effect(kind: Kind, el: &JSXElement) -> bool {
-    kind == Kind::Blur || (kind == Kind::Grade && has_attr(el, "in"))
+    matches!(kind, Kind::Blur | Kind::Glow | Kind::Shadow)
+        || (kind == Kind::Grade && has_attr(el, "in"))
 }
 
 /// Whether a node of this kind takes what is drawn (a copy or a layout of it), not Paths.
@@ -2769,6 +2848,20 @@ const GRADE: &[Spec] = &[
 ];
 /// an effect: the picture it takes, blurred
 const BLUR: &[Spec] = &[p("radius", Type::Number, true, Some((0.0, 1e3)))];
+/// an effect: its picture's blurred copy added under it, in `color` when set (its own colours when not)
+const GLOW: &[Spec] = &[
+    p("radius", Type::Number, true, Some((0.0, 1e3))),
+    p("color", Type::Color, false, None),
+    p("opacity", Type::Number, true, Some((0.0, 1.0))),
+];
+/// an effect: its picture's shape, blurred, in `color`, moved by `x` `y` and laid under it (CSS drop-shadow)
+const SHADOW: &[Spec] = &[
+    p("blur", Type::Number, true, Some((0.0, 1e3))),
+    p("color", Type::Color, false, None),
+    p("x", Type::Number, true, None),
+    p("y", Type::Number, true, None),
+    p("opacity", Type::Number, true, Some((0.0, 1.0))),
+];
 /// sound: played, not drawn
 const AUDIO: &[Spec] = &[
     p("src", Type::String, false, None),
@@ -2801,6 +2894,8 @@ fn specs(kind: Option<Kind>) -> Vec<&'static Spec> {
         Some(Kind::Row | Kind::Column) => ROW,
         Some(Kind::Grade) => GRADE,
         Some(Kind::Blur) => BLUR,
+        Some(Kind::Glow) => GLOW,
+        Some(Kind::Shadow) => SHADOW,
     };
     let place: &[Spec] = if kind.is_some() { PLACE } else { &[] };
     place.iter().chain(own.iter()).collect()
@@ -2834,6 +2929,8 @@ fn tag_kind(tag: &str) -> Option<Kind> {
         "Column" => Some(Kind::Column),
         "Grade" => Some(Kind::Grade),
         "Blur" => Some(Kind::Blur),
+        "Glow" => Some(Kind::Glow),
+        "Shadow" => Some(Kind::Shadow),
         _ => None,
     }
 }
@@ -4333,7 +4430,10 @@ impl Compiler<'_, '_> {
             // a path operation's inputs are references, read by the element itself (`inputs`)
             if name == "id"
                 || (name == "in"
-                    && kind.is_some_and(|k| takes_in(k) || matches!(k, Kind::Blur | Kind::Grade)))
+                    && kind.is_some_and(|k| {
+                        takes_in(k)
+                            || matches!(k, Kind::Blur | Kind::Glow | Kind::Shadow | Kind::Grade)
+                    }))
             {
                 continue;
             }
@@ -7452,7 +7552,13 @@ impl Node {
     fn streak(&self, t: At) -> Option<[f64; 2]> {
         if matches!(
             self.kind,
-            Kind::Camera | Kind::Null | Kind::Audio | Kind::Grade | Kind::Blur
+            Kind::Camera
+                | Kind::Null
+                | Kind::Audio
+                | Kind::Grade
+                | Kind::Blur
+                | Kind::Glow
+                | Kind::Shadow
         ) {
             return None;
         }
@@ -7492,7 +7598,13 @@ impl Node {
     fn blur(&self, t: At, flat: Option<Cam>) -> f64 {
         if matches!(
             self.kind,
-            Kind::Camera | Kind::Null | Kind::Audio | Kind::Grade | Kind::Blur
+            Kind::Camera
+                | Kind::Null
+                | Kind::Audio
+                | Kind::Grade
+                | Kind::Blur
+                | Kind::Glow
+                | Kind::Shadow
         ) {
             return 0.0;
         }
@@ -8310,7 +8422,13 @@ impl Node {
             .filter(|c| {
                 !matches!(
                     c.kind,
-                    Kind::Camera | Kind::Null | Kind::Audio | Kind::Grade | Kind::Blur
+                    Kind::Camera
+                        | Kind::Null
+                        | Kind::Audio
+                        | Kind::Grade
+                        | Kind::Blur
+                        | Kind::Glow
+                        | Kind::Shadow
                 ) && c.drawn(t)
             })
             .map(|c| {
@@ -8515,7 +8633,13 @@ impl Node {
                 })
             }
             // seen through, or heard: nothing to draw
-            Kind::Camera | Kind::Null | Kind::Audio | Kind::Grade | Kind::Blur => {}
+            Kind::Camera
+            | Kind::Null
+            | Kind::Audio
+            | Kind::Grade
+            | Kind::Blur
+            | Kind::Glow
+            | Kind::Shadow => {}
             Kind::Text => items.push(self.text_item(place, t)),
             Kind::Shader => items.push(Item::Shader {
                 place,
@@ -9400,6 +9524,74 @@ mod tests {
                     .any(|i| matches!(i, Item::Push { grade: Some(_), .. })),
                 "{effects}"
             );
+            for t in [0.0, 0.5, 0.9] {
+                assert_eq!(
+                    format!("{:?}", a.frame(t).items),
+                    format!("{:?}", b.frame(t).items),
+                    "{effects} at {t}"
+                );
+            }
+        }
+    }
+
+    /// A group `card` holding `body`, as the layer fixtures place it.
+    fn group_of(body: &str) -> String {
+        format!(
+            r##"export default (
+  <Composition id="c" width={{640}} height={{360}} fps={{30}} duration={{1}}>
+    <Group id="card" x={{320}} y={{180}}>
+{body}
+    </Group>
+  </Composition>
+);"##
+        )
+    }
+
+    #[test]
+    fn a_shadow_or_a_glow_draws_as_a_blurred_copy_of_the_picture_under_it() {
+        let shapes = |id: &str| format!("<Group id=\"{id}\">\n{SHAPES}\n</Group>");
+        let cases = [
+            (
+                "      <Shadow id=\"sh\" in={ref(\"draw\")} blur={(t) => 2 + t * 8} y={8} color=\"#102030\" opacity={0.4} />",
+                "sh",
+                format!(
+                    "<Group id=\"sh\" blur={{(t) => 2 + t * 8}} opacity={{0.4}} x={{0}} y={{8}} mask=\"alpha\">\n{}\n<Rect id=\"sh:color\" w={{100000}} h={{100000}} fill=\"#102030\" />\n</Group>\n{}",
+                    shapes("sh:shape"),
+                    shapes("sh:picture")
+                ),
+            ),
+            (
+                "      <Glow id=\"gl\" in={ref(\"draw\")} radius={10} />",
+                "gl",
+                format!(
+                    "<Group id=\"gl\" blur={{10}} opacity={{1}} blend=\"add\">\n{}\n</Group>\n{}",
+                    shapes("gl:shape"),
+                    shapes("gl:picture")
+                ),
+            ),
+            (
+                "      <Glow id=\"gl\" in={ref(\"draw\")} radius={6} color=\"#ffcc00\" opacity={0.7} />\n      <Blur id=\"soft\" in={ref(\"gl\")} radius={2} />",
+                "soft",
+                format!(
+                    "<Group id=\"gl\" blur={{6}} opacity={{0.7}} blend=\"add\" mask=\"alpha\">\n{}\n<Rect id=\"gl:color\" w={{100000}} h={{100000}} fill=\"#ffcc00\" />\n</Group>\n{}\n<Grade id=\"soft\" blur={{2}} />",
+                    shapes("gl:shape"),
+                    shapes("gl:picture")
+                ),
+            ),
+        ];
+        for (effects, out, by_hand) in cases {
+            let a = compile(&layer_through(effects, out));
+            assert!(a.diagnostics.is_empty(), "{effects}: {:?}", a.diagnostics);
+            let b = compile(&group_of(&by_hand));
+            assert!(
+                b.diagnostics
+                    .iter()
+                    .all(|d| d.severity == Severity::Warning),
+                "{by_hand}: {:?}",
+                b.diagnostics
+            );
+            let (a, b) = (a.comp.unwrap(), b.comp.unwrap());
+            assert!(a.frame(0.5).items.len() > b.frame(0.5).items.len() / 2);
             for t in [0.0, 0.5, 0.9] {
                 assert_eq!(
                     format!("{:?}", a.frame(t).items),

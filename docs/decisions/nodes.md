@@ -350,11 +350,13 @@ edits ship as functions over the TSX tree with their monkey, and the panels foll
   - The stage-3 nodes inside a layer, which reach the engine's picture passes. `Blur` and `Grade` first (TB6c): each
     takes exactly one picture in `in`, `<Draw>` or the effect before it, written above what takes it, and `<Output>`
     shows `<Draw>` or the last effect of that chain; the engine draws the chain as adjustments of the layer, in order
-    (`engine/src/format.rs` `effect_in`, `drawn`), separate from the layer's depth of field. Checks: the engine tests
-    that each chain draws as a group with those adjustments at three times, and the lint for a picture Output cannot
-    show, an effect below what takes it, Draw listing an effect, two inputs, and an effect outside a layer; the `dots`
-    layer of `engine/fixture/source/layers.tsx`. Then `Glow`, `Shadow`, `Displace` with `map` and `Shader`, cut with
-    the engine's own work on those passes.
+    (`engine/src/format.rs` `effect_in`, `drawn`), separate from the layer's depth of field. Then `Glow` and `Shadow`
+    (TB6d), from the passes the engine has: each lays a blurred copy of the picture so far under it, a shadow's shape
+    in its `color` (black at half opacity unless set) moved by `x` `y`, a glow in its `color` or the picture's own,
+    added (`through`). Checks: the engine tests that each chain draws as a group written by hand at three times, and
+    the lint for a picture Output cannot show, an effect below what takes it, Draw listing an effect, two inputs, and
+    an effect outside a layer; the `dots` and `title` layers of `engine/fixture/source/layers.tsx`. Then `Displace`
+    with `map` and `Shader`, cut with the engine's own work on those passes.
 
   Each adds its table rows, its lint tests, its catalogue entries and a fixture.
 
