@@ -42,6 +42,7 @@ import { coverStill, stillsDir } from './registry/cover-still.ts';
 import { typeHint, unquoteJson, type Schema } from './registry/coerce.ts';
 export { unquoteJson };
 import { S, background, langSuffix, needTarget, range, rel, stretch, target, toFrame } from './registry/inputs.ts';
+import { dropMade, dropMarks } from './registry/made.ts';
 import { MG, Project as ProjectDir, type Target } from './project.ts';
 import { timelineTracks } from './registry/timeline-tracks.ts';
 import { searchElements } from './element-search.ts';
@@ -229,34 +230,6 @@ const sizeOf = (f: string): number => {
   const st = fs.statSync(f);
   return st.isDirectory() ? fs.readdirSync(f).reduce((n, x) => n + sizeOf(path.join(f, x)), 0) : st.size;
 };
-/** What was made from a composition or asset under out/: renders, previews and sheets. Removed with it. */
-function dropMade(ctx: Context, name: string) {
-  const made: string[] = [];
-  const mine = (f: string) => f === name || f.startsWith(name + '-') || f.startsWith(name + '.');
-  for (const d of [ctx.outDir, path.join(ctx.outDir, 'preview')])
-    if (fs.existsSync(d))
-      for (const f of fs.readdirSync(d))
-        if (mine(f)) {
-          fs.rmSync(path.join(d, f), { recursive: true, force: true });
-          made.push(rel(ctx, path.join(d, f)));
-        }
-  return made.length ? { removed: made } : {};
-}
-/** Marks on something deleted: kept (they list as gone, with their clip and snapshot) or deleted with their files. */
-function dropMarks(ctx: Context, on: (e: Example) => boolean, what: 'keep' | 'delete' = 'keep') {
-  const lib = new Library(ctx.project);
-  const ids = lib
-    .examples()
-    .filter(on)
-    .map((e) => e.id);
-  if (what === 'delete')
-    for (const id of ids) {
-      lib.remove(id);
-      forget(ctx.project, { kind: 'example', name: id });
-    }
-  return ids.length ? { [what === 'delete' ? 'examples_deleted' : 'examples_kept']: ids } : {};
-}
-
 // ---- a mark on a stretch keeps the stretch as a clip: rendered after the mark is saved, so marking stays instant
 const clipping = new Set<Promise<void>>();
 /** Resolves when every clip being kept has been written (tests, and a CLI run that should not exit early). */
