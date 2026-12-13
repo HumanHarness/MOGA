@@ -336,7 +336,10 @@ gpu-engine.md's 1.0 list for the desktop; the web adds the part written here.
 | 19  | the page's start                                                                                                                                                                                | nothing checks for WebGPU                                             | a check before the Studio loads, and the page naming working browsers        | 1 d                               |
 | 20  | `<Html>` on the web (section 7a)                                                                                                                                                                | no outside renderer in the browser                                    | HTML-in-Canvas on the page's thread, the CEF clock shim; refusal elsewhere   | 1.5 wk                            |
 
-**Done:** rows 2 and 3. The engine protocol is `engine/src/protocol.rs` (`Request`, `Session`: every time is
+**Done:** rows 1, 2 and 3. Row 1: `rust-toolchain.toml` pins Rust 1.100.1 with wasm32, and CI's `engine` job
+(`.github/workflows/ci.yml`, run when `scripts/changes.ts` `reachesEngine`) runs the crate's tests, builds it natively
+and for wasm32, and draws `layers.tsx` frames 20 and 60 both ways, failing under 60 dB (`check.ts --min-psnr`), in the
+worker and on the page. The engine protocol is `engine/src/protocol.rs` (`Request`, `Session`: every time is
 `{ frame, rate: { num, den } }`, never seconds); the Wasm build answers it through one call, `handle(json, bytes?)`
 (`engine/src/web.rs`), drawing to an `OffscreenCanvas`, a page's canvas or nothing (headless); `moga-gpu --serve`
 answers the same messages natively on its standard input and output, length-prefixed. The engine worker is

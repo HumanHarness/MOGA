@@ -7,6 +7,7 @@
 //     a source in engine/fixture/source, compiled and sampled in Wasm, against <dir>/gpu from
 //     `moga-gpu --source engine/fixture/source/stdlib.tsx --out <dir>/gpu`; the page still needs <dir>/fonts
 //   The engine runs in its worker (runtime/engine-worker.ts), drawing to an OffscreenCanvas; --page runs it on the page.
+//   --min-psnr <dB> fails (exit 1) when any frame is further from native than that, or a page error came up (CI).
 //   --gpu draws on the machine's own GPU (add --headed where headless Chromium has none) instead of SwiftShader.
 //
 // Headless Chromium on a machine with no GPU draws WebGPU with SwiftShader (on the CPU): pixels are meaningful there,
@@ -28,6 +29,7 @@ const { values } = parseArgs({
     gpu: { type: 'boolean' },
     source: { type: 'string' },
     page: { type: 'boolean' },
+    'min-psnr': { type: 'string' },
   },
 });
 const out = path.resolve(values.out!);
@@ -111,6 +113,12 @@ try {
       2,
     ),
   );
+  const floor = values['min-psnr'] === undefined ? null : Number(values['min-psnr']);
+  const low = floor === null ? [] : rows.filter((r) => r.psnr !== 'identical' && Number(r.psnr) < floor);
+  if (low.length) {
+    console.error(`frames under ${floor} dB: ${low.map((r) => `${r.frame} (${r.psnr})`).join(', ')}`);
+    process.exitCode = 1;
+  }
 } finally {
   await browser.close();
   server.close();

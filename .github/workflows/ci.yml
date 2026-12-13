@@ -14,6 +14,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       ci: ${{ steps.paths.outputs.ci }}
+      engine: ${{ steps.paths.outputs.engine }}
       ui: ${{ steps.paths.outputs.ui }}
       formal: ${{ steps.paths.outputs.formal }}
     steps:
@@ -71,6 +72,46 @@ jobs:
           key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
       - run: pnpm exec playwright install --only-shell chromium
       - run: pnpm test:web
+  # The engine (docs/decisions/web.md, section 10 row 1): its tests, the native build, the browser build (wasm32, with
+  # wasm-bindgen at Cargo.lock's version), and the same frames drawn by both, the browser's in the engine worker over
+  # SwiftShader against native's over lavapipe, so a native-only call breaks the PR that adds it. The toolchain is
+  # rust-toolchain.toml's.
+  engine:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.engine == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: engine
+      - run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends mesa-vulkan-drivers
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen@0.2.130
+      - run: cargo test --release --lib --manifest-path engine/Cargo.toml
+      - run: cargo build --release --bin moga-gpu --manifest-path engine/Cargo.toml
+      - run: cargo build --release --lib --target wasm32-unknown-unknown --manifest-path engine/Cargo.toml
+      - run: wasm-bindgen --target web --out-dir engine/pkg engine/target/wasm32-unknown-unknown/release/moga_gpu.wasm
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with: { node-version: 26, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - id: pw
+        run: echo "version=$(node -p "require('playwright/package.json').version")" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
+      - run: pnpm exec playwright install --only-shell chromium
+      - name: the same frames, native and in the browser's engine worker
+        run: |
+          node -e "import('./engine/fonts.ts').then((m) => m.writeFaces('engine/out/fonts', require('fs').readFileSync('engine/fixture/source/layers.tsx', 'utf8')))"
+          engine/target/release/moga-gpu --source engine/fixture/source/layers.tsx --faces engine/out/fonts/faces.json --no-device-fonts --from 20 --to 60 --step 40 --out engine/out/gpu
+          node engine/web/check.ts --source layers.tsx --out engine/out --frames 20,60 --min-psnr 60
+          node engine/web/check.ts --source layers.tsx --out engine/out --frames 60 --page --min-psnr 60
   # The formal models a change reaches (scripts/changes.ts formalModels: its folder, the code it names or that names it),
   # each in every order: every config gives the result its formal/<name>/check.mjs expects. The runner image has java;
   # TLC's jar is cached by formal/tlc.mjs's hash. Two checks import the code they stand for, so the project is installed.

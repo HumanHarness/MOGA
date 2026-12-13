@@ -1,0 +1,7 @@
+# The engine's toolchain (engine/), pinned so every machine and CI builds it with the same Rust: oxc 0.162 needs 1.98 or
+# later. wasm32 is the engine's browser build (docs/decisions/web.md, section 10 row 1).
+[toolchain]
+channel = "1.100.1"
+components = ["rustfmt", "clippy"]
+targets = ["wasm32-unknown-unknown"]
+profile = "minimal"
