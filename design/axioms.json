@@ -140,6 +140,7 @@
         "core/sync-patch.ts",
         "core/tsx-tree.ts",
         "core/node-edits.ts",
+        "core/tsx-attr.ts",
         "core/node-places.ts",
         "core/machine.ts",
         "ops/media-used.ts",

@@ -6,7 +6,7 @@ import type { Operation } from '../operation.ts';
 import type { NodeEdit } from '../../core/node-edits.ts';
 import type { LibraryRow } from '../../core/library.ts';
 import type { FrameEdit } from '../../core/node-places.ts';
-import { placeTsxNodes, readTsx, tsxCompositions, writeTsxNodes } from '../tsx-nodes.ts';
+import { placeTsxNodes, readTsx, tsxCompositions, writeTsxAttr, writeTsxNodes } from '../tsx-nodes.ts';
 
 const VALUE = {
   type: ['string', 'null'],
@@ -56,6 +56,25 @@ export const TSX_OPERATIONS: Operation[] = [
     },
     positional: ['path', 'layer'],
     run: (ctx, i) => writeTsxNodes(ctx.project.dir, i.path, i.layer, i.edit as NodeEdit),
+  },
+  {
+    name: 'set_tsx_attr',
+    fr: 'FR4',
+    description:
+      'Set or take away one attribute of any element in a composition written in TSX, printed back to the file: what the parameter panel writes. element: its id, or where ids repeat, the ids from the root down joined with / (layers/badge/bar). value: source text, null takes the attribute away. Refused with why, and the file left as it was: no such element or more than one, id (rename it), a layer node\'s in, of or map (link or unlink), a value neither "text" nor {expression}. Answers the file\'s new tree and text, like read_tsx.',
+    mutates: true,
+    input: {
+      type: 'object',
+      required: ['path', 'element', 'attr', 'value'],
+      properties: {
+        path: { type: 'string', description: 'compositions/<name>.tsx' },
+        element: { type: 'string', description: 'The element: its id, or its path of ids from the root joined with /' },
+        attr: { type: 'string', description: 'The attribute' },
+        value: VALUE,
+      },
+    },
+    positional: ['path', 'element', 'attr'],
+    run: (ctx, i) => writeTsxAttr(ctx.project.dir, i.path, i.element, i.attr, i.value as string | null),
   },
   {
     name: 'place_nodes',

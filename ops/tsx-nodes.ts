@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { printTree, type TsxEl, type TsxTree } from '../core/tsx-tree.ts';
 import { addNode, deleteNodes, linkNodes, orderDrawn, renameNode, setDrawn, setValue, unlinkNodes, type NodeEdit, type Written } from '../core/node-edits.ts';
+import { setAttr } from '../core/tsx-attr.ts';
 import { editFrame, emptyFile, keepPlaces, placeNodes, type FrameEdit, type GraphFile } from '../core/node-places.ts';
 import { parseTsx } from './tsx-parse.ts';
 import { writeFileAtomic } from './write-atomic.ts';
@@ -128,6 +129,24 @@ export function writeTsxNodes(
   const kept = keepPlaces(places, layersIn(next.root), renamed);
   if (JSON.stringify(kept) !== JSON.stringify(places)) writePlaces(dir, p, kept);
   return { path: p, tree: next, text, places: kept };
+}
+
+/** set_tsx_attr: one attribute of any element (core/tsx-attr.ts), written to the file printed canonically; refused,
+ * with why, and the file left as it was, when it cannot be. The graph view's places do not change: no node is added,
+ * renamed or deleted. */
+export function writeTsxAttr(
+  dir: string,
+  rel: string,
+  element: string,
+  attr: string,
+  value: string | null,
+): { path: string; tree: TsxTree; text: string; places: GraphFile | null; placesWhy?: string } {
+  const { path: p, tree, places, placesWhy } = readTsx(dir, rel);
+  const w = setAttr(tree, element, attr, value);
+  if (!w.ok) throw new Error(w.why);
+  const text = printTree(w.tree);
+  writeFileAtomic(path.join(dir, p), text);
+  return { path: p, tree: w.tree, text, places, ...(placesWhy ? { placesWhy } : {}) };
 }
 
 /** place_nodes: boxes put where they were let go (`at`, by node id) and a frame drawn, moved with the boxes in it,

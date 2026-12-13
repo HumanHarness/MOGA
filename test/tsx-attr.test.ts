@@ -1,0 +1,66 @@
+// set_tsx_attr (core/tsx-attr.ts, ops/tsx-nodes.ts writeTsxAttr): one attribute of any element, set or taken away,
+// printed back to the file and read back the same; an element named by id or, where ids repeat, by its path; and every
+// refusal leaving the file as it was.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { setAttr, findElement } from '../core/tsx-attr.ts';
+import { readTsx, writeTsxAttr } from '../ops/tsx-nodes.ts';
+import { parseTsx } from '../ops/tsx-parse.ts';
+
+const REPO = path.resolve(import.meta.dirname, '..');
+const SOURCE = fs.readFileSync(path.join(REPO, 'engine/fixture/source/layers.tsx'), 'utf8');
+
+function project() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-tsx-attr-'));
+  fs.mkdirSync(path.join(dir, 'compositions'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'compositions/layers.tsx'), SOURCE);
+  return dir;
+}
+
+test("a composition's, a layer's and a node's attribute are set, printed and read back the same", () => {
+  const dir = project();
+  const rel = 'compositions/layers.tsx';
+  writeTsxAttr(dir, rel, 'layers', 'duration', '{ 4 }');
+  writeTsxAttr(dir, rel, 'badge', 'x', '{400}');
+  const w = writeTsxAttr(dir, rel, 'spark', 'fill', '"#ffffff"');
+  const file = fs.readFileSync(path.join(dir, rel), 'utf8');
+  assert.equal(file, w.text);
+  assert.match(file, /<Composition id="layers"[^>]*duration=\{4\}/);
+  assert.match(file, /<Layer id="badge".*x=\{400\}/);
+  assert.match(file, /<Star id="spark"[^>]*fill="#ffffff"/);
+  assert.deepEqual(readTsx(dir, rel).tree, w.tree);
+});
+
+test('null takes an attribute away', () => {
+  const dir = project();
+  const w = writeTsxAttr(dir, 'compositions/layers.tsx', 'bar', 'radius', null);
+  assert.doesNotMatch(w.text, /<Rect id="bar"[^>]*radius=/);
+});
+
+test('an element is named by its id, or by its path where its id repeats', () => {
+  const tree = parseTsx(SOURCE.replace('id="words"', 'id="bar"'));
+  const twice = findElement(tree, 'bar');
+  assert.ok('why' in twice && /layers\/badge\/bar.*layers\/title\/bar/.test(twice.why));
+  const w = setAttr(tree, 'layers/title/bar', 'size', '{48}');
+  assert.ok(w.ok);
+  const title = w.tree.root[0]!.children.find((l) => l.id === 'title')!;
+  assert.equal(title.children.find((c) => c.id === 'bar')!.attrs.size, '{48}');
+});
+
+test('refused with why, the file left as it was', () => {
+  const dir = project();
+  const rel = 'compositions/layers.tsx';
+  const file = path.join(dir, rel);
+  const before = fs.readFileSync(file, 'utf8');
+  assert.throws(() => writeTsxAttr(dir, rel, 'nope', 'x', '{1}'), /no element `nope`/);
+  assert.throws(() => writeTsxAttr(dir, rel, 'bar', 'id', '"other"'), /rename/);
+  assert.throws(() => writeTsxAttr(dir, rel, 'donut', 'in', '{[]}'), /wire of layer `badge`/);
+  assert.throws(() => writeTsxAttr(dir, rel, 'bar', 'two words', '{1}'), /not an attribute's name/);
+  assert.throws(() => writeTsxAttr(dir, rel, 'bar', 'radius', '12'), /neither/);
+  assert.throws(() => writeTsxAttr(dir, rel, 'bar', 'stroke', null), /no `stroke` to take away/);
+  assert.throws(() => writeTsxAttr(dir, '../x.tsx', 'bar', 'radius', '{1}'), /not a composition/);
+  assert.equal(fs.readFileSync(file, 'utf8'), before);
+});
