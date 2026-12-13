@@ -111,7 +111,7 @@ other examples miss components.
 ## 5. Time is counted in integer ticks, frame rates are fractions
 
 <a id="ticks"></a>
-_Accepted. Built: fractional rates, exact still selection in Rust (`engine/src/time.rs`) and TypeScript (`core/rate.ts`).
+_Accepted. Built: fractional rates, exact still selection in Rust (`engine/format/src/time.rs`) and TypeScript (`core/rate.ts`).
 Built since: drop-frame timecode on export (ffmpeg's timecode track; not yet on the AVAssetWriter path), footage
 rates snapped from ffprobe's averaged rate (`footageFps`), VideoToolbox time stamps on the exact fraction. Not yet:
 evaluation taking (frame, rate)._
@@ -143,7 +143,7 @@ The proposal:
   the mean of the durations near the median, snapped to a standard fraction within 0.5 % (phone footage stamped in
   whole milliseconds reads as 30, not 29.94), else `n/1000`. MXF, AVI and Y4M store a fraction and keep it. Which
   source frame a still shows stays ffmpeg's rule, so renders keep matching.
-- One small Rust module, `engine/src/time.rs`, holds `Rate { num, den }` and the tick helpers. Evaluation takes a
+- One small Rust module, `engine/format/src/time.rs`, holds `Rate { num, den }` and the tick helpers. Evaluation takes a
   frame as (index, rate) and asks for `t = n · den / num` once per frame, so 29.97 never accumulates; eases and keys
   stay in `f64` seconds, being continuous in `t`. Evaluation's video still (`eval/media.rs`) calls `still_frames`
   rather than repeating the rule.
@@ -158,7 +158,7 @@ The proposal:
 - The engine work owns everything else in `engine/` and how its window enters the Studio.
 - The live-or-bake work owns the stage's read-ahead and baked frames (`runtime/preview-frames.ts`,
   `runtime/frame-budget.ts`, `ops/preview-rgba.ts`, `ops/registry/bake*`).
-- Frame time (section 5) is this work's on both sides: `engine/src/time.rs`, `still_frames`, and in TypeScript
+- Frame time (section 5) is this work's on both sides: `engine/format/src/time.rs`, `still_frames`, and in TypeScript
   `framesOf`, compile's `toFrames` and `fps` in the schema; the time evaluation work uses them. Its rule for read-ahead, which the engine
   mirrors: keep a running average of how long one read takes, and while playing start reads only for frames at least
   that far ahead of the playhead; drop reads for frames the playhead has passed.

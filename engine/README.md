@@ -4,35 +4,36 @@ MOGA's frames drawn with wgpu by MOGA's own shaders (Parley lays out text), nati
 from display lists that `display-list.ts` samples with MOGA's own core. Why, and what it shows: [the
 decision](../docs/decisions/gpu-engine.md).
 
-| File                  | What it is                                                                                |
-| --------------------- | ----------------------------------------------------------------------------------------- |
-| `src/format.rs`       | MOGA's TSX source compiled in Rust (oxc): errors, lint, write-back, keyframes, springs    |
-| `src/eval/`           | Time in Rust: springs, beziers, curves, keys, motion paths; colour tokens, light and dark |
-| `eval-golden.ts`      | The TypeScript core's numbers the Rust evaluation must give back (`fixture/eval/`)        |
-| `eval-tokens.ts`      | M3 Expressive's colour tokens in every scheme, as the Rust table (`eval/m3e_colors.rs`)   |
-| `src/fonts.rs`        | The stage's `@font-face` faces, found and loaded by the engine itself                     |
-| `src/shapes.rs`       | The M3 Expressive shapes, morphed and placed natively (`m3e_shapes.rs` generated)         |
-| `src/morph.rs`        | Any outlines turned into one another: matched once, blended each frame                    |
-| `library/m3e/`        | The M3 Expressive shapes as components of plain paths (`library/m3e.ts` writes them)      |
-| `src/scene.rs`        | A frame as the engine draws it: boxes, paths, texts, pushes                               |
-| `src/lib.rs`          | `Painter`: fonts, text layout and glyph outlines; a frame as GPU primitives               |
-| `src/gpu.rs`          | `Renderer`: the pipelines, layers, the RGBA16F working texture and the present            |
-| `src/colour.rs`       | The working colour space; pictures in from their tags, frames out to sRGB, P3, PQ, HLG    |
-| `src/shaders.wgsl`    | Rounded boxes (signed distance), paths and glyphs (exact area coverage), layers           |
-| `src/pictures.wgsl`   | Pictures and video frames: a box with a picture fitted and clipped inside its border      |
-| `src/media/`          | The media seam: pictures, and video by each platform's decoder (AVFoundation, MF, ffmpeg) |
-| `src/bin/moga-media`  | A media backend against the stills renders paint: the right frame for every still         |
-| `media-check.ts`      | Makes test clips (H.264, HEVC, ProRes, a turned phone video) and runs `moga-media`        |
-| `colour-check.ts`     | Frames, videos and footage in P3, PQ and HLG against the sRGB frame and their own tags    |
-| `src/bin/moga-gpu.rs` | Native, no window: display lists to PNG, with timings                                     |
-| `src/web.rs`          | The Wasm build's API: `createEngine(canvas)`, `addFont`, `draw`, `pixels`                 |
-| `display-list.ts`     | A composition at a frame as a display list (and what it leaves out, and why)              |
-| `frames.ts`           | Writes a composition's display lists and the stage's faces                                |
-| `fonts.ts`            | The faces the stage loads, with family, weight and unicode-range, as faces.json           |
-| `compare.ts`          | The same frames from the stage (`moga still`) and the engine: PSNR and diff images        |
-| `coverage.ts`         | How much of a set of projects the engine draws                                            |
-| `web/`                | The page, its server, and `check.ts` (Wasm against native, pixel for pixel)               |
-| `fixture/`            | Shapes and text with springs (`film`), Chinese and a device font (`zh`)                   |
+| File                   | What it is                                                                                 |
+| ---------------------- | ------------------------------------------------------------------------------------------ |
+| `format/`              | The `moga-format` crate: TSX read, printed and checked, and compiled, with no GPU (lib.rs) |
+| `format/src/format.rs` | MOGA's TSX source compiled in Rust (oxc): errors, lint, write-back, keyframes, springs     |
+| `format/src/eval/`     | Time in Rust: springs, beziers, curves, keys, motion paths; colour tokens, light and dark  |
+| `eval-golden.ts`       | The TypeScript core's numbers the Rust evaluation must give back (`fixture/eval/`)         |
+| `eval-tokens.ts`       | M3 Expressive's colour tokens in every scheme, as the Rust table (`eval/m3e_colors.rs`)    |
+| `src/fonts.rs`         | The stage's `@font-face` faces, found and loaded by the engine itself                      |
+| `src/shapes.rs`        | The M3 Expressive shapes, morphed and placed natively (`m3e_shapes.rs` generated)          |
+| `format/src/morph.rs`  | Any outlines turned into one another: matched once, blended each frame                     |
+| `library/m3e/`         | The M3 Expressive shapes as components of plain paths (`library/m3e.ts` writes them)       |
+| `format/src/scene.rs`  | A frame as the engine draws it: boxes, paths, texts, pushes                                |
+| `src/lib.rs`           | `Painter`: fonts, text layout and glyph outlines; a frame as GPU primitives                |
+| `src/gpu.rs`           | `Renderer`: the pipelines, layers, the RGBA16F working texture and the present             |
+| `src/colour.rs`        | The working colour space; pictures in from their tags, frames out to sRGB, P3, PQ, HLG     |
+| `src/shaders.wgsl`     | Rounded boxes (signed distance), paths and glyphs (exact area coverage), layers            |
+| `src/pictures.wgsl`    | Pictures and video frames: a box with a picture fitted and clipped inside its border       |
+| `src/media/`           | The media seam: pictures, and video by each platform's decoder (AVFoundation, MF, ffmpeg)  |
+| `src/bin/moga-media`   | A media backend against the stills renders paint: the right frame for every still          |
+| `media-check.ts`       | Makes test clips (H.264, HEVC, ProRes, a turned phone video) and runs `moga-media`         |
+| `colour-check.ts`      | Frames, videos and footage in P3, PQ and HLG against the sRGB frame and their own tags     |
+| `src/bin/moga-gpu.rs`  | Native, no window: display lists to PNG, with timings                                      |
+| `src/web.rs`           | The Wasm build's API: `createEngine(canvas)`, `addFont`, `draw`, `pixels`                  |
+| `display-list.ts`      | A composition at a frame as a display list (and what it leaves out, and why)               |
+| `frames.ts`            | Writes a composition's display lists and the stage's faces                                 |
+| `fonts.ts`             | The faces the stage loads, with family, weight and unicode-range, as faces.json            |
+| `compare.ts`           | The same frames from the stage (`moga still`) and the engine: PSNR and diff images         |
+| `coverage.ts`          | How much of a set of projects the engine draws                                             |
+| `web/`                 | The page, its server, and `check.ts` (Wasm against native, pixel for pixel)                |
+| `fixture/`             | Shapes and text with springs (`film`), Chinese and a device font (`zh`)                    |
 
 ## Run it
 
