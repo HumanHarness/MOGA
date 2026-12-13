@@ -45,7 +45,7 @@ test('a note or frame added to a placed layer gets no box place: the graph view 
       .readFileSync(path.join(REPO, 'engine/fixture/source/layers.tsx'), 'utf8')
       .replace(
         '<Ellipse id="ring"',
-        '<Note id="note1" about={[ref("donut")]} text="a" />\n      <Frame id="frame1" of={[ref("bar")]} title="g" />\n      <Ellipse id="ring"',
+        '<Note id="note1" about={[ref("donut")]} text="a" />\n      <Section id="frame1" of={[ref("bar")]} title="g" />\n      <Ellipse id="ring"',
       ),
   ).root[0]!.children.filter((c) => c.tag === 'Layer');
   const nodes = keepPlaces(placed, badge).layers.badge!.nodes;

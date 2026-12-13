@@ -1,6 +1,6 @@
 // Notes and groups written in the TSX (graph-note.tsx, graph-frame.tsx; graph-view.md "Notes in the graph", "Groups
 // in the TSX"), on the web target: a note added about the box picked is a <Note> drawn above it with a dashed line to
-// it, its text edited and written, and deleted; a group drawn round the box picked is a <Frame> holding it, and moving
+// it, its text edited and written, and deleted; a group drawn round the box picked is a <Section> holding it, and moving
 // the group moves the box. Pictures land in out/studio-nsh/graph-notes-*.png.
 // Against `moga serve --project <a copy of examples/tobs with engine/fixture/source/layers.tsx as compositions/layers.tsx>`
 // on its default port (each run leaves the file as it found it; the places it moved stay in graph.json):
@@ -97,19 +97,19 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.waitUntil(() => !app.shows('id:graph-note-about-note1-hole'));
     expect(sent(app, 'write_tsx_nodes') - edits0).toBe(4);
 
-    // a group round bar: a <Frame of={[ref("bar")]}>; held by its chip and moved, bar goes with it
+    // a group round bar: a <Section of={[ref("bar")]}>; held by its chip and moved, bar goes with it
     await app.press('id:graph-frame-add');
-    await app.waitFor('id:graph-frame-frame1-picked');
+    await app.waitFor('id:graph-frame-section1-picked');
     expect(sent(app, 'write_tsx_nodes') - edits0).toBe(5);
     const bar0 = app.layout('id:graph-box-bar')!;
-    await app.drag('id:graph-frame-move-frame1', { x: 60, y: 30 });
+    await app.drag('id:graph-frame-move-section1', { x: 60, y: 30 });
     await app.waitUntil(() => Math.round(app.layout('id:graph-box-bar')!.x - bar0.x) === 60);
     await app.wait(400);
     await shot(app, `graph-notes-after-${colorScheme}`);
 
     // both deleted: the file is as it was (bar put back)
-    await app.press('id:graph-frame-remove-frame1');
-    await app.waitUntil(() => !app.shows('id:graph-frame-frame1'));
+    await app.press('id:graph-frame-remove-section1');
+    await app.waitUntil(() => !app.shows('id:graph-frame-section1'));
     // nothing picked (a press on empty background), so F fits everything, the note too
     const sf = app.layout('id:graph-surface-badge')!;
     await app.press('id:graph-surface-badge', { position: { x: sf.width - 24, y: sf.height - 24 } });

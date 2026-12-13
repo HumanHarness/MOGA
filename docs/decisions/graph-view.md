@@ -119,11 +119,11 @@ box it is about, and laying out puts the note above them. Where a note sits is k
 ## Groups in the TSX
 
 Decided 2026-12-14 by VeReach: a group is written in the TSX too, like a note, so an agent reads and writes groups
-directly. `<Frame id="badge-shape" title="徽章形状" of={[ref("ring"), ref("hole")]} />` (`Group` is taken: it is the engine's drawn group) is its own element; it does not
+directly. `<Section id="badge-shape" title="徽章形状" of={[ref("ring"), ref("hole")]} />` (`Group` is taken: it is the engine's drawn group; it was first named `Frame`, renamed because a frame reads as a video frame) is its own element; it does not
 wrap the elements it groups, so it changes neither their nesting nor what is drawn, and nothing can refer to it. A
 group in a layer groups that layer's elements; one at the composition's top groups layers. Rename and delete keep `of`
 in step. A new group is written just above the first element it groups. Where it sits and how big it is stay in
-`<name>.graph.json`, keyed by the frame's id.
+`<name>.graph.json`, keyed by the section's id (the file's key is still `frames`).
 
 ## Presets: a layer's graph to reuse and share
 
@@ -132,7 +132,8 @@ composition or shared on the market as it is. It declares what it needs from out
 `Layer` attribute, for example `takes={{ in: 'Pixel' }}`; a preset that draws by itself leaves `takes` out. That is
 what decides where it applies: a preset that takes `Pixel` applies to a layer that has a picture to hand it, one
 without `takes` applies anywhere. Its notes come with it. Saving a layer as a preset and applying one go through the
-same TSX writes as any other edit, and the engine checks `takes` when the preset is applied.
+same TSX writes as any other edit, and the engine checks `takes` when the preset is applied. The format, its ports
+and the `list_presets`, `save_preset` and `apply_preset` ops are in [tsx-format.md](tsx-format.md#presets).
 
 ## Open
 

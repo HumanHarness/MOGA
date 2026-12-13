@@ -29,7 +29,7 @@ export type Box = {
 export type Wire = { from: string; to: string; port: string; through: boolean };
 /** A `<Note>` in the layer: its text, the boxes it is about, and where it sits (graph.json's place, else above them). */
 export type NoteBox = { id: string; text: string; about: string[]; x: number; y: number; placed: boolean };
-/** A `<Frame>` in the layer: its title and the boxes it holds (`of`), where it sits and how big (graph.json's frame by
+/** A `<Section>` in the layer: its title and the boxes it holds (`of`), where it sits and how big (graph.json's frame by
  * its id, else fitted round what it holds). `placed`: graph.json has it. */
 export type GraphFrame = { id: string; title: string; of: string[]; x: number; y: number; w: number; h: number; placed: boolean };
 export type LayerGraph = { layer: string; boxes: Box[]; wires: Wire[]; frames: GraphFrame[]; notes: NoteBox[] };
@@ -120,10 +120,10 @@ export const FRAME_PAD = 20;
 export const NOTE_W = 220;
 export const NOTE_H = 88;
 
-/** The layer's frames: each `<Frame>` where graph.json has it, or fitted round the boxes it holds. */
+/** The layer's frames: each `<Section>` where graph.json has it, or fitted round the boxes it holds. */
 function framesOf(layer: TsxEl, boxes: Box[], places: LayerPlaces | null): GraphFrame[] {
   return layer.children
-    .filter((c) => c.tag === 'Frame')
+    .filter((c) => c.tag === 'Section')
     .map((c) => {
       const of = aboutOf(c);
       const title = unquote(c.attrs.title) ?? c.id;

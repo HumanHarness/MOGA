@@ -14,7 +14,7 @@ const COL_GAP = 56;
 const ROW_GAP = 24;
 const PAD = 20;
 
-/** The boxes a group holds: those its `<Frame>` names (`of`), or, for a frame given no `of`, those whose top left is
+/** The boxes a group holds: those its `<Section>` names (`of`), or, for a frame given no `of`, those whose top left is
  * inside it; each in the first group that holds it. */
 export function members(boxes: Box[], frames: GF[]): Map<string, string> {
   const of = new Map<string, string>();
@@ -23,7 +23,7 @@ export function members(boxes: Box[], frames: GF[]): Map<string, string> {
       if (!of.has(b.id) && (f.of ? f.of.includes(b.id) : b.x >= f.x && b.y >= f.y && b.x < f.x + f.w && b.y < f.y + f.h)) of.set(b.id, f.id);
   return of;
 }
-/** A group as laid out: where it sits and how big, and what its `<Frame>` names, when it has one. */
+/** A group as laid out: where it sits and how big, and what its `<Section>` names, when it has one. */
 type GF = Frame & { of?: string[] };
 
 type Block = { id: string; w: number; h: number; y: number };

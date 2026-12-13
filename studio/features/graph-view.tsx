@@ -254,19 +254,19 @@ async function cut(layer: TsxEl, p: TsxPick) {
 }
 const tsxStateSay = (why: string) => graphSaid.set(why);
 
-/** A frame drawn around the box picked (a `<Frame>` holding it, written just above it in the TSX), or an empty one at
+/** A frame drawn around the box picked (a `<Section>` holding it, written just above it in the TSX), or an empty one at
  * the top left of what is in view; then where it sits, so it is drawn where it was made. */
 async function addFrame(layer: TsxEl, ctl: ViewCtl) {
   const g = layerGraph(layer, placesFor(placesNow(), layer.id));
   const id = newId(
-    'frame',
+    'section',
     layer.children.map((c) => c.id),
   );
   const b = g.boxes.find((x) => x.id === pickedNode(tsxPick()));
   const title = tr('graph.frame_title');
   const attrs: Record<string, string> = { title: JSON.stringify(title), of: b ? `{[ref(${JSON.stringify(b.id)})]}` : '{[]}' };
   framePicked.set(`${layer.id}/${id}`);
-  if (!(await editTsx({ layer: layer.id, edit: { edit: 'add', node: { id, tag: 'Frame', attrs } } }))) return;
+  if (!(await editTsx({ layer: layer.id, edit: { edit: 'add', node: { id, tag: 'Section', attrs } } }))) return;
   if (b) return;
   const fr: Frame = { id, x: ctl.pan().x / ctl.zoom() + 24, y: ctl.pan().y / ctl.zoom() + 24 + FRAME_HEAD, w: 320, h: 200, title };
   void placeTsx(layer.id, { at: unplaced(layer), frame: { add: fr } });

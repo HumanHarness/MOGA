@@ -117,31 +117,31 @@ for (const colorScheme of ['light', 'dark'] as const)
     // corner, renamed, and deleted (the box stays); a press elsewhere unpicks it, and its corners go
     await app.press('id:graph-node-bar');
     await app.press('id:graph-frame-add');
-    await app.waitFor('id:graph-frame-frame1-picked');
-    for (const c of ['nw', 'ne', 'sw', 'se']) expect(app.shows(`id:graph-frame-size-${c}-frame1`)).toBe(true);
+    await app.waitFor('id:graph-frame-section1-picked');
+    for (const c of ['nw', 'ne', 'sw', 'se']) expect(app.shows(`id:graph-frame-size-${c}-section1`)).toBe(true);
     const barIn = app.layout('id:graph-box-bar')!;
-    await app.drag('id:graph-frame-move-frame1', { x: 80, y: 0 });
+    await app.drag('id:graph-frame-move-section1', { x: 80, y: 0 });
     await app.waitUntil(() => Math.round(app.layout('id:graph-box-bar')!.x - barIn.x) === 80);
-    const fr0 = app.layout('id:graph-frame-frame1-picked')!;
-    await app.drag('id:graph-frame-size-nw-frame1', { x: -30, y: -20 });
-    await app.waitUntil(() => Math.round(app.layout('id:graph-frame-frame1-picked')!.width - fr0.width) === 30);
-    expect(Math.round(app.layout('id:graph-frame-frame1-picked')!.x - fr0.x)).toBe(-30);
+    const fr0 = app.layout('id:graph-frame-section1-picked')!;
+    await app.drag('id:graph-frame-size-nw-section1', { x: -30, y: -20 });
+    await app.waitUntil(() => Math.round(app.layout('id:graph-frame-section1-picked')!.width - fr0.width) === 30);
+    expect(Math.round(app.layout('id:graph-frame-section1-picked')!.x - fr0.x)).toBe(-30);
     expect(Math.round(app.layout('id:graph-box-bar')!.x - barIn.x)).toBe(80);
-    await app.clear('id:graph-frame-title-frame1');
-    await app.type('id:graph-frame-title-frame1', '徽章');
-    await app.submit('id:graph-frame-title-frame1');
-    await app.waitUntil(() => app.value('id:graph-frame-title-frame1') === '徽章');
+    await app.clear('id:graph-frame-title-section1');
+    await app.type('id:graph-frame-title-section1', '徽章');
+    await app.submit('id:graph-frame-title-section1');
+    await app.waitUntil(() => app.value('id:graph-frame-title-section1') === '徽章');
     await app.wait(600);
     await app.screenshot(out(`graph-edit-frame-${colorScheme}`));
     await app.press('id:graph-node-ring');
-    await app.waitFor('id:graph-frame-frame1');
-    expect(app.shows('id:graph-frame-size-nw-frame1')).toBe(false);
+    await app.waitFor('id:graph-frame-section1');
+    expect(app.shows('id:graph-frame-size-nw-section1')).toBe(false);
     await app.wait(300);
     await app.screenshot(out(`graph-edit-frame-unpicked-${colorScheme}`));
-    await app.press('id:graph-frame-move-frame1');
-    await app.waitFor('id:graph-frame-frame1-picked');
-    await app.press('id:graph-frame-remove-frame1');
-    await app.waitUntil(() => !app.shows('id:graph-frame-frame1'));
+    await app.press('id:graph-frame-move-section1');
+    await app.waitFor('id:graph-frame-section1-picked');
+    await app.press('id:graph-frame-remove-section1');
+    await app.waitUntil(() => !app.shows('id:graph-frame-section1'));
     expect(app.shows('id:graph-box-bar')).toBe(true);
 
     // bar put back where it started, by a drag (the next run starts from the same picture)

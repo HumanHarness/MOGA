@@ -1,4 +1,4 @@
-// A group around boxes in a layer's graph (graph-view.tsx; graph-view.md "Groups in the TSX"): a `<Frame title of>` in
+// A group around boxes in a layer's graph (graph-view.tsx; graph-view.md "Groups in the TSX"): a `<Section title of>` in
 // the TSX says what it holds and its title (write_tsx_nodes); where it sits and how big is graph.json's (place_nodes),
 // each written once as it is let go. Moving it moves the boxes it holds (`of`) with it.
 import { signal, Text, View } from 'nsh';
@@ -205,7 +205,7 @@ export function FrameView(props: {
   );
 }
 
-/** A frame deleted: its `<Frame>` out of the TSX, then its place out of graph.json (the boxes it held stay). */
+/** A frame deleted: its `<Section>` out of the TSX, then its place out of graph.json (the boxes it held stay). */
 export async function removeFrame(layer: string, f: GraphFrame) {
   framePicked.set(null);
   if (!(await editTsx({ layer, edit: { edit: 'delete', nodes: [f.id] } }))) return;
