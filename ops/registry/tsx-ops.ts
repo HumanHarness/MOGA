@@ -19,6 +19,7 @@ import { tsxSetParam, tsxSetProps } from './tsx-elements.ts';
 import { tsxEditElements } from './tsx-edit-elements.ts';
 import { tsxAddElements } from './tsx-add.ts';
 import { tsxNestElements } from './tsx-nest.ts';
+import { tsxTransformElements } from './tsx-transform.ts';
 import { tsxPasteElements, tsxPasteKeyframes, tsxSlipElements } from './tsx-paste.ts';
 import { tsxGroupElements, tsxMoveElement, tsxSetKeyframe, tsxUngroupElements } from './tsx-arrange.ts';
 
@@ -53,6 +54,7 @@ const ROUTES: Routes = {
   paste_elements: { run: tsxPasteElements },
   paste_keyframes: { run: tsxPasteKeyframes },
   slip_elements: { run: tsxSlipElements },
+  transform_elements: { run: tsxTransformElements },
   // element edits (step 4, batch 2)
   set_param: { run: tsxSetParam },
   edit_elements: { run: tsxEditElements },
