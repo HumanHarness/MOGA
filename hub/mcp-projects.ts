@@ -16,7 +16,7 @@
 // into Claude's or ChatGPT's desktop app.
 import { cors, type Env, type Who } from './base.ts';
 import { call as hubCall, TOOLS as HUB_TOOLS, VERSIONS, type Route } from './mcp.ts';
-import { challenge, MCP_PROJECTS } from './oauth.ts';
+import { challenge, MCP_CHATGPT, MCP_PROJECTS } from './oauth.ts';
 import { liveMeta } from './room-meta.ts';
 import { may, whoIs } from './who.ts';
 import { placeLinks, WEB_APP } from '../core/place-link.ts';
@@ -133,24 +133,47 @@ export const EDIT_TOOLS = [
   },
 ];
 
-/** The engine's core operations as tools: the operation's own schema, with project added. */
-async function coreTools() {
+const chatgptTitles: Record<string, string> = {
+  get_composition: 'Read a composition',
+  timeline: 'Inspect a composition at a time',
+  trail: 'Read review threads and changes',
+  edit_elements: 'Edit composition elements',
+  patch_composition: 'Patch a composition',
+  new_composition: 'Create an empty composition',
+  put_composition: 'Create or replace a composition',
+  note: 'Add or resolve a review note',
+  lookup: 'Read a project item by reference',
+  search: 'Search a project',
+  add_code: 'Add or replace a code element',
+  lint: 'Check a composition or asset',
+};
+
+async function coreTools(chatgpt: boolean) {
   const e = await loadEngine();
-  return e.REMOTE_CORE.map((n) => {
+  const names = chatgpt ? e.REMOTE_CORE.filter((n) => Object.hasOwn(chatgptTitles, n)) : e.REMOTE_CORE;
+  return names.map((n) => {
     const o = e.describeOp(n);
+    const title = chatgpt ? chatgptTitles[n]! : n.replace(/_/g, ' ');
+    const label = chatgpt ? title : n;
     const input = o.input as { properties?: Record<string, unknown>; required?: string[] };
     return {
       name: n,
-      title: n.replace(/_/g, ' '),
+      title,
       description: o.description,
       inputSchema: { ...input, type: 'object', properties: { project: PROJECT_ARG, ...input.properties }, required: ['project', ...(input.required ?? [])] },
-      annotations: o.mutates ? edit(n) : read(n),
+      annotations: o.mutates ? edit(label, chatgpt && ['edit_elements', 'patch_composition', 'put_composition', 'add_code'].includes(n)) : read(label),
     };
   });
 }
 
 const HUB = HUB_TOOLS.map((t) => ({ ...t, annotations: { ...t.annotations, destructiveHint: false } }));
-const tools = async () => [...PROJECT_TOOLS, ...EDIT_TOOLS, ...(await coreTools()), ...HUB];
+// ChatGPT reviews each operation individually. Discovery and dispatch share this list.
+const tools = async (chatgpt: boolean) => [
+  ...PROJECT_TOOLS,
+  ...EDIT_TOOLS.filter((t) => !chatgpt || t.name === 'create_project'),
+  ...(await coreTools(chatgpt)),
+  ...HUB,
+];
 
 /** The web app this Hub's people sign in to: UAT's own on UAT, so a link from it opens where they signed in. */
 const appOf = (env: Env) => (env.MOGA_ENV === 'uat' ? 'https://uat-app.trymoga.app/' : WEB_APP);
@@ -400,14 +423,15 @@ async function create(env: Env, who: Who, token: string, a: Record<string, unkno
  * MOGA Hub's public ones, and answers any other tool with 401 and where to sign in (oauth.ts challenge), which starts the
  * client's OAuth: a client signs in when the server asks. A token that no longer signs anyone in answers 401 at once. */
 export async function projectsMcpRoute(req: Request, u: URL, env: Env, route: Route): Promise<Response | null> {
-  if (u.pathname !== MCP_PROJECTS) return null;
+  const chatgpt = u.pathname === MCP_CHATGPT;
+  if (!chatgpt && u.pathname !== MCP_PROJECTS) return null;
   const headers = { 'content-type': 'application/json', ...cors };
   const auth = req.headers.get('authorization') ?? '';
   const token = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
   const who = token ? await whoIs(req, env) : null;
-  if (token && (!who || who.admin)) return challenge(u.origin, 'this sign-in has ended; sign in to MOGA again');
+  if (token && (!who || who.admin)) return challenge(u.origin, 'this sign-in has ended; sign in to MOGA again', u.pathname);
   if (req.method !== 'POST')
-    return new Response(JSON.stringify(error(null, -32000, `POST JSON-RPC messages to ${MCP_PROJECTS}; this server keeps no stream`)), {
+    return new Response(JSON.stringify(error(null, -32000, `POST JSON-RPC messages to ${u.pathname}; this server keeps no stream`)), {
       status: 405,
       headers: { ...headers, allow: 'POST' },
     });
@@ -429,7 +453,9 @@ export async function projectsMcpRoute(req: Request, u: URL, env: Env, route: Ro
         protocolVersion: VERSIONS.includes(asked) ? asked : VERSIONS[0],
         capabilities: { tools: { listChanged: false } },
         serverInfo: { name: 'moga', title: 'MOGA', version: '1.0.0' },
-        instructions: INSTRUCTIONS,
+        instructions: chatgpt
+          ? 'Search MOGA Hub components, media and design tokens without signing in. For cloud projects, sign in and use list_projects. Read the composition before editing. Changes sync to every open copy. Use open_in_moga to preview and export in MOGA.'
+          : INSTRUCTIONS,
       });
       break;
     }
@@ -437,13 +463,13 @@ export async function projectsMcpRoute(req: Request, u: URL, env: Env, route: Ro
       out = reply(msg.id, {});
       break;
     case 'tools/list':
-      out = reply(msg.id, { tools: await tools() });
+      out = reply(msg.id, { tools: await tools(chatgpt) });
       break;
     case 'tools/call': {
       const name = String(p.name);
       const args = (p.arguments as Record<string, unknown>) ?? {};
-      const known = (await tools()).some((t) => t.name === name);
-      if (known && !who && !HUB.some((t) => t.name === name)) return challenge(u.origin, 'sign in to MOGA');
+      const known = (await tools(chatgpt)).some((t) => t.name === name);
+      if (known && !who && !HUB.some((t) => t.name === name)) return challenge(u.origin, 'sign in to MOGA', u.pathname);
       const r = !known
         ? null
         : who
