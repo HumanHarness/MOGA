@@ -24,8 +24,9 @@ const TAKES: Record<string, { least: number; most: number; says: string; any?: t
 const PATHS = new Set(['Rect', 'Ellipse', 'Polygon', 'Star', 'Path', ...Object.keys(TAKES).filter((k) => !TAKES[k]!.any)]);
 const WIRES = new Set(['Draw', 'Output']);
 /** Whether a layer's child is an effect: it takes the picture Draw or another effect makes (`<Blur>`, `<Glow>`,
- * `<Shadow>`, a `<Grade>` or a `<Shader>` with `in`), and is written between Draw and Output. */
-export const isEffect = (e: TsxEl) => ['Blur', 'Glow', 'Shadow'].includes(e.tag) || ((e.tag === 'Grade' || e.tag === 'Shader') && e.attrs.in !== undefined);
+ * `<Shadow>`, `<Displace>`, a `<Grade>` or a `<Shader>` with `in`), and is written between Draw and Output. */
+export const isEffect = (e: TsxEl) =>
+  ['Blur', 'Glow', 'Shadow', 'Displace'].includes(e.tag) || ((e.tag === 'Grade' || e.tag === 'Shader') && e.attrs.in !== undefined);
 
 export const takesIn = (kind: string) => kind in TAKES;
 /** Whether a node of this kind takes any node (a copy, a layout), not only Paths. */
@@ -70,8 +71,11 @@ export function graphOf(layer: TsxEl): Graph {
   const effects = layer.children.filter(isEffect);
   return { nodes, takes, draw, output, effects, drawn: (draw && refsOf(draw.attrs.in)) ?? [] };
 }
-/** The nodes that take this one. */
-export const takersOf = (g: Graph, id: string) => [...g.takes].filter(([, ins]) => ins.includes(id)).map(([d]) => d);
+/** The nodes that take this one, by `in`, or as a side input: a `<Displace>`'s `map`. */
+export const takersOf = (g: Graph, id: string) => [
+  ...[...g.takes].filter(([, ins]) => ins.includes(id)).map(([d]) => d),
+  ...g.effects.filter((e) => e.attrs.map !== undefined && (refsOf(e.attrs.map) ?? []).includes(id)).map((e) => e.id),
+];
 
 /** A node's state, shown on its box, its row and its line (nodes.md, states of a node). */
 export type NodeState = 'drawn' | 'taken' | 'unused';

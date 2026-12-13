@@ -374,6 +374,10 @@ pub enum Kind {
     Glow,
     /// an effect of a layer: a blurred copy of its picture's shape in one colour, moved, laid under it
     Shadow,
+    /// an effect of a layer: its picture moved pixel by pixel by a map, another node of the layer (`map`): the map's
+    /// red moves it across by up to `x` px, its green down by up to `y`, mid grey not at all (After Effects'
+    /// Displacement Map)
+    Displace,
     /// a w × h box drawn by its own fragment shader (`frag`, GLSL as WebGL writes it: see `crate::shader`), each
     /// uniform it declares given by the attribute of its name
     Shader,
@@ -470,6 +474,7 @@ impl Compiler<'_, '_> {
         });
         self.wires.push(Wire {
             output,
+            map: vec![],
             id,
             span: el.span,
             refs,
@@ -510,11 +515,41 @@ impl Compiler<'_, '_> {
                 Some("in={ref(\"draw\")}".into()),
             );
         }
+        // a displacement's map: one node of the layer
+        let map = if tag == "Displace" {
+            let value = el.opening_element.attributes.iter().find_map(|a| match a {
+                JSXAttributeItem::Attribute(a) if attr_name(a) == "map" => Some(a),
+                _ => None,
+            });
+            let map = match value.and_then(|v| v.value.as_ref()) {
+                Some(JSXAttributeValue::ExpressionContainer(c)) => {
+                    match c.expression.as_expression() {
+                        Some(x) => self.refs(unparen(x), tag, &layer, true),
+                        None => vec![],
+                    }
+                }
+                _ => vec![],
+            };
+            if map.len() != 1 {
+                self.error(
+                    "node-arity",
+                    &format!("<Displace> `{id}` is moved by exactly one map: a node of its layer"),
+                    el.opening_element.span,
+                    Some(id),
+                    Some("map"),
+                    Some("map={ref(\"noise\")}".into()),
+                );
+            }
+            map
+        } else {
+            vec![]
+        };
         self.effects.push(Wire {
             output: false,
             id: id.to_owned(),
             span: el.span,
             refs,
+            map,
         });
     }
 
@@ -822,11 +857,63 @@ impl Compiler<'_, '_> {
                 Some("move <Output> to the end of the layer".into()),
             );
         }
+        // each map: a node of this layer that draws (not an effect), written above the effect it moves
+        for e in &effects {
+            for (r, span) in &e.map {
+                match nodes.iter().find(|n| n.id == *r) {
+                    None => {
+                        ok = false;
+                        self.error(
+                            "node-missing",
+                            &format!(
+                                "`{}` is moved by `{r}`, which is not a node of layer `{layer}`",
+                                e.id
+                            ),
+                            *span,
+                            Some(layer),
+                            Some("map"),
+                            closest(r, &ids).map(|c| format!("did you mean ref(\"{c}\")?")),
+                        );
+                    }
+                    Some(_) if effects.iter().any(|f| f.id == *r) => {
+                        ok = false;
+                        self.error(
+                            "node-type",
+                            &format!("a map is drawn; `{r}` is an effect, which takes a picture"),
+                            *span,
+                            Some(layer),
+                            Some("map"),
+                            Some(
+                                "name a node above <Draw>: a shape, a <Shader> or an <Image>"
+                                    .into(),
+                            ),
+                        );
+                    }
+                    Some(_) if at.get(r).is_some_and(|a| *a > e.span.start) => {
+                        ok = false;
+                        self.error(
+                            "node-order",
+                            &format!("`{r}` is written below `{}`, which takes it; an input is written above", e.id),
+                            *span,
+                            Some(layer),
+                            Some("map"),
+                            Some(format!("move `{r}` above `{}`", e.id)),
+                        );
+                    }
+                    Some(_) => {}
+                }
+            }
+        }
         let taken: std::collections::HashSet<String> = self
             .read
             .iter()
             .filter(|n| takes_in(n.kind))
             .flat_map(|n| n.children.iter().map(|c| c.id.clone()))
+            .chain(
+                effects
+                    .iter()
+                    .flat_map(|e| e.map.iter().map(|(r, _)| r.clone())),
+            )
             .collect();
         for n in &nodes {
             if effects.iter().any(|e| e.id == n.id) {
@@ -861,7 +948,11 @@ impl Compiler<'_, '_> {
             let Some(n) = nodes.iter().find(|n| n.id == e.id) else {
                 continue;
             };
-            drawn = through(n, drawn);
+            let map = e
+                .map
+                .first()
+                .and_then(|(r, _)| nodes.iter().find(|m| m.id == *r));
+            drawn = through(n, map, drawn);
         }
         drawn
     }
@@ -956,7 +1047,7 @@ fn made(id: String, kind: Kind, props: Props, children: Vec<Node>) -> Node {
 /// What a layer draws once `effect` has taken the picture `content` draws: a blur, a grade or a shader filter an
 /// adjustment after it; a shadow a blurred copy of its shape under it, moved; a glow a blurred copy under it, added;
 /// each a group of its own.
-fn through(effect: &Node, mut content: Vec<Node>) -> Vec<Node> {
+fn through(effect: &Node, map: Option<&Node>, mut content: Vec<Node>) -> Vec<Node> {
     let take = |k: &str| effect.props.get(k).cloned();
     let fixed = |v: Value| Param::Fixed(v);
     match effect.kind {
@@ -1021,6 +1112,19 @@ fn through(effect: &Node, mut content: Vec<Node>) -> Vec<Node> {
             // both laid under the picture: a shadow seen where it is moved out, a glow (added) around its edges
             vec![copy, picture]
         }
+        Kind::Displace => {
+            // the map, drawn first in its own texture, moves what follows it (a group masked by it, as a mask is)
+            let Some(map) = map else { return content };
+            let mut props = Props::default();
+            props.insert("mask", fixed(Value::Str("displace".into())));
+            props.insert("displaceX", take("x").unwrap_or(fixed(Value::Num(10.0))));
+            props.insert("displaceY", take("y").unwrap_or(fixed(Value::Num(10.0))));
+            let mut m = map.clone();
+            m.id = format!("{}:map", effect.id);
+            let mut children = vec![m];
+            children.extend(content);
+            vec![made(effect.id.clone(), Kind::Group, props, children)]
+        }
         Kind::Shader => {
             // marked a filter: an adjustment drawing what is before it through its shader, not a box of its own
             let mut filter = effect.clone();
@@ -1049,8 +1153,10 @@ impl Node {
 
 /// Whether this element is an effect of a layer: it takes a picture (`in={ref("draw")}`) and gives one.
 fn is_effect(kind: Kind, el: &JSXElement) -> bool {
-    matches!(kind, Kind::Blur | Kind::Glow | Kind::Shadow)
-        || (matches!(kind, Kind::Grade | Kind::Shader) && has_attr(el, "in"))
+    matches!(
+        kind,
+        Kind::Blur | Kind::Glow | Kind::Shadow | Kind::Displace
+    ) || (matches!(kind, Kind::Grade | Kind::Shader) && has_attr(el, "in"))
 }
 
 /// Whether a node of this kind takes what is drawn (a copy or a layout of it), not Paths.
@@ -2885,6 +2991,11 @@ const GLOW: &[Spec] = &[
     p("color", Type::Color, false, None),
     p("opacity", Type::Number, true, Some((0.0, 1.0))),
 ];
+/// an effect: its picture moved by a map node's red (across, up to `x` px) and green (down, up to `y`)
+const DISPLACE: &[Spec] = &[
+    p("x", Type::Number, true, None),
+    p("y", Type::Number, true, None),
+];
 /// an effect: its picture's shape, blurred, in `color`, moved by `x` `y` and laid under it (CSS drop-shadow)
 const SHADOW: &[Spec] = &[
     p("blur", Type::Number, true, Some((0.0, 1e3))),
@@ -2927,6 +3038,7 @@ fn specs(kind: Option<Kind>) -> Vec<&'static Spec> {
         Some(Kind::Grade) => GRADE,
         Some(Kind::Blur) => BLUR,
         Some(Kind::Glow) => GLOW,
+        Some(Kind::Displace) => DISPLACE,
         Some(Kind::Shadow) => SHADOW,
     };
     let place: &[Spec] = if kind.is_some() { PLACE } else { &[] };
@@ -2963,6 +3075,7 @@ fn tag_kind(tag: &str) -> Option<Kind> {
         "Grade" => Some(Kind::Grade),
         "Blur" => Some(Kind::Blur),
         "Glow" => Some(Kind::Glow),
+        "Displace" => Some(Kind::Displace),
         "Shadow" => Some(Kind::Shadow),
         _ => None,
     }
@@ -3387,6 +3500,8 @@ struct Wire {
     id: String,
     span: Span,
     refs: Vec<(String, Span)>,
+    /// a `<Displace>`'s map: the node it is moved by
+    map: Vec<(String, Span)>,
 }
 
 /// A measure an expression reads: in element `el`'s `param`, where element `id` is (its depth, when `depth`).
@@ -4553,12 +4668,18 @@ impl Compiler<'_, '_> {
             let name = attr_name(a);
             // a path operation's inputs are references, read by the element itself (`inputs`)
             if name == "id"
+                || (name == "map" && kind == Some(Kind::Displace))
                 || (name == "in"
                     && kind.is_some_and(|k| {
                         takes_in(k)
                             || matches!(
                                 k,
-                                Kind::Blur | Kind::Glow | Kind::Shadow | Kind::Grade | Kind::Shader
+                                Kind::Blur
+                                    | Kind::Glow
+                                    | Kind::Shadow
+                                    | Kind::Grade
+                                    | Kind::Shader
+                                    | Kind::Displace
                             )
                     }))
             {
@@ -7686,6 +7807,7 @@ impl Node {
                 | Kind::Blur
                 | Kind::Glow
                 | Kind::Shadow
+                | Kind::Displace
         ) {
             return None;
         }
@@ -7732,6 +7854,7 @@ impl Node {
                 | Kind::Blur
                 | Kind::Glow
                 | Kind::Shadow
+                | Kind::Displace
         ) {
             return 0.0;
         }
@@ -8603,6 +8726,7 @@ impl Node {
                         | Kind::Blur
                         | Kind::Glow
                         | Kind::Shadow
+                        | Kind::Displace
                 ) && !c.adjusts()
                     && c.drawn(t)
             })
@@ -8737,6 +8861,7 @@ impl Node {
                             blur,
                             warp: None,
                             filter: None,
+                            displace: None,
                         });
                     }
                     items.push(Item::Geometry {
@@ -8832,7 +8957,8 @@ impl Node {
             | Kind::Grade
             | Kind::Blur
             | Kind::Glow
-            | Kind::Shadow => {}
+            | Kind::Shadow
+            | Kind::Displace => {}
             Kind::Text => items.push(self.text_item(place, t)),
             Kind::Shader => items.push(Item::Shader {
                 place,
@@ -8874,6 +9000,7 @@ impl Node {
                     blur: 0.0,
                     warp: None,
                     filter: None,
+                    displace: None,
                 });
                 let (fill, stroke) = (self.color("fill", t), self.color("stroke", t));
                 if fill.is_some() || stroke.is_some() {
@@ -8942,6 +9069,7 @@ impl Node {
                     Some("alpha") => Some(MaskMode::Alpha),
                     Some("luma") => Some(MaskMode::Luma),
                     Some("inverse") => Some(MaskMode::Inverse),
+                    Some("displace") => Some(MaskMode::Displace),
                     _ => None,
                 };
                 let clip = self
@@ -8977,6 +9105,8 @@ impl Node {
                     blur: 0.0,
                     warp,
                     filter: None,
+                    displace: (mask == Some(MaskMode::Displace))
+                        .then(|| [self.num("displaceX", t, 0.0), self.num("displaceY", t, 0.0)]),
                 });
                 let inner = At {
                     t: inner_t,
@@ -9006,6 +9136,7 @@ impl Node {
                     blur: 0.0,
                     warp: None,
                     filter: None,
+                    displace: None,
                 });
                 let count = self.num("count", t, 1.0).round().clamp(0.0, 100_000.0) as usize;
                 let cols =
@@ -9082,6 +9213,7 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
             blur: 0.0,
             warp: None,
             filter: None,
+            displace: None,
         });
     }
     // depth orders what has it (nearer over farther), the rest keep their order; under a perspective camera an
@@ -9157,6 +9289,7 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
                 time: inner.t,
                 uniforms: g.uniforms(inner),
             }),
+            displace: None,
         });
     }
     for (n, ch, piece) in order {
@@ -9175,6 +9308,7 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
                 blur: ch.num("blur", inner, 0.0).max(0.0),
                 warp: None,
                 filter: None,
+                displace: None,
             });
             for c in &ch.children {
                 c.paint(inner, cx, items);
@@ -9205,6 +9339,7 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
                 blur,
                 warp: None,
                 filter: None,
+                displace: None,
             });
         }
         // a fixed element is drawn where it is on the frame: the flat camera's move undone for it
@@ -9231,6 +9366,7 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
                 blur: 0.0,
                 warp: None,
                 filter: None,
+                displace: None,
             });
         }
         if piece.is_some() {
@@ -9277,6 +9413,7 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
                         blur: 0.0,
                         warp: Some(warp),
                         filter: None,
+                        displace: None,
                     });
                     let flat = At {
                         cam: None,
@@ -9815,6 +9952,59 @@ export default () => (<Group id="g"><Plate id="p" /></Group>);"##;
             ["bad-import"]
         );
         assert_eq!(codes(&run(Some(named), "react", true)), ["bad-import"]);
+    }
+
+    #[test]
+    fn a_displace_moves_its_picture_by_a_map_node_of_its_layer() {
+        let map = "      <Ellipse id=\"blob\" w={200} h={200} fill=\"#ff8000\" />\n";
+        let src = |effect: &str| {
+            layer_through(effect, "move").replace(
+                "      <Draw id=\"draw\"",
+                &format!("{map}      <Draw id=\"draw\""),
+            )
+        };
+        let c = compile(&src(
+            "      <Displace id=\"move\" in={ref(\"draw\")} map={ref(\"blob\")} x={(t) => t * 20} y={5} />",
+        ));
+        assert!(c.diagnostics.is_empty(), "{:?}", c.diagnostics);
+        let items = c.comp.unwrap().frame(0.5).items;
+        // the map first, in a masked push that moves what follows it
+        let at = items
+            .iter()
+            .position(|i| {
+                matches!(
+                    i,
+                    Item::Push {
+                        mask: Some(MaskMode::Displace),
+                        displace: Some([10.0, 5.0]),
+                        ..
+                    }
+                )
+            })
+            .unwrap_or_else(|| panic!("{items:?}"));
+        assert!(matches!(items[at + 1], Item::Geometry { .. }), "{items:?}");
+        assert!(items[at..].iter().any(|i| matches!(i, Item::MaskEnd)));
+
+        let codes = |effect: &str| -> Vec<&'static str> {
+            compile(&src(effect))
+                .diagnostics
+                .iter()
+                .map(|d| d.code)
+                .collect()
+        };
+        assert_eq!(
+            codes("      <Displace id=\"move\" in={ref(\"draw\")} x={4} />"),
+            // (and the map it would take is not drawn)
+            ["node-arity", "unused"]
+        );
+        assert_eq!(
+            codes("      <Displace id=\"move\" in={ref(\"draw\")} map={ref(\"nope\")} />"),
+            ["node-missing", "unused"]
+        );
+        assert_eq!(
+            codes("      <Displace id=\"move\" in={ref(\"draw\")} map={ref(\"move\")} />"),
+            ["node-type", "unused"]
+        );
     }
 
     /// A group `card` holding `body`, as the layer fixtures place it.
