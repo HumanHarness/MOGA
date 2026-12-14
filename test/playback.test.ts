@@ -399,12 +399,24 @@ test('a clip the page cannot decode plays from its proxy, and every frame painte
 test('the engine page decodes previews by element, reopens after a cut and reads full-sized pixels for export', async () => {
   const { makeProxy } = await import('../ops/proxy.ts');
   const src = 'media/portrait.mp4';
-  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=480x800:rate=24:duration=0.5', '-c:v', 'libx264', path.join(dir, src)]);
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=900x1500:rate=24:duration=0.5', '-c:v', 'libx264', path.join(dir, src)]);
   assert.ok(await makeProxy(dir, src));
   const page = await browser.newPage();
   try {
     await page.goto('http://127.0.0.1:' + (server.address() as { port: number }).port + '/runtime/stage.html');
-    const result = await page.evaluate(async (src) => {
+    // Studio also runs the engine inside a srcdoc frame, with its media served from the project's base URL.
+    await page.evaluate(
+      () =>
+        new Promise<void>((done) => {
+          const frame = document.createElement('iframe');
+          frame.onload = () => done();
+          frame.srcdoc = '<base href="' + document.baseURI + '">';
+          document.body.append(frame);
+        }),
+    );
+    const studio = page.frames().find((frame) => frame.url() === 'about:srcdoc');
+    assert.ok(studio);
+    const decode = async (src: string) => {
       const { mediaDriver } = (await import('/runtime/engine-media.ts' as string)) as typeof import('../runtime/engine-media.ts');
       const received: { op: string; preview?: string; height?: number; times?: number[] }[] = [];
       const errors: string[] = [];
@@ -413,7 +425,7 @@ test('the engine page decodes previews by element, reopens after a cut and reads
           received.push(req);
           return { answer: {} };
         },
-        (file) => new URL('/' + file, location.href).href,
+        (file) => new URL('/' + file, document.baseURI).href,
         () => {},
         { planes: false, unplayable: (_, error) => errors.push(error) },
       );
@@ -434,17 +446,19 @@ test('the engine page decodes previews by element, reopens after a cut and reads
       await send(true);
       await send(false);
       return received.map((r) => [r.preview ?? 'original', r.times?.length ?? r.height]);
-    }, src);
-    assert.deepEqual(result, [
+    };
+    const expected = [
       ['a', 12],
-      ['a', 720],
+      ['a', 1200],
       ['b', 12],
-      ['b', 720],
+      ['b', 1200],
       ['a', 12],
-      ['a', 720],
+      ['a', 1200],
       ['original', 12],
-      ['original', 800],
-    ]);
+      ['original', 1500],
+    ];
+    assert.deepEqual(await page.evaluate(decode, src), expected);
+    assert.deepEqual(await studio.evaluate(decode, src), expected);
   } finally {
     await page.close();
   }

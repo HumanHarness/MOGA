@@ -95,6 +95,10 @@ export function previewClips(o: { playing(): boolean; scrubbing(): boolean; late
         cv.style.display = '';
         img.style.display = 'none';
       }
+      if (o.playing()) {
+        diag.tally.decodedSamples++;
+        if (got?.n !== n) diag.tally.decodeLate++;
+      }
       if (got?.n !== n) o.late();
       e.dispatchEvent(new CustomEvent('moga:frame', { bubbles: true, detail: { n: Number(cv.dataset.n ?? -1), target: n, painted } }));
       return;

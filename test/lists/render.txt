@@ -27,6 +27,7 @@ test/presentation-deck-components-render.test.ts
 test/presentation-deck-media-render.test.ts
 test/presentation-deck-render.test.ts
 test/project-cover.test.ts
+test/proxy-formats.test.ts
 test/references.test.ts
 test/render-jobs.test.ts
 test/render-media.test.ts

@@ -123,6 +123,7 @@ const timesOf = (m: Msg) => (typeof m.t !== 'number' ? [t] : typeof m.to === 'nu
 
 /** What the engine says unasked: each frame playing drew, then the end; and a clip or picture this browser cannot
  * decode (`unplayable`, drawn without it), which the Studio tells the user of. */
+let reported = 0;
 function onPlay(e: PlayEvent) {
   if (e.moga === 'unplayable') return reply({ type: 'unplayable', src: e.src, message: e.error, ...(e.html ? { html: true } : {}) });
   if (!running) return;
@@ -132,6 +133,10 @@ function onPlay(e: PlayEvent) {
     return reply({ type: 'ended' });
   }
   t = secondsOf(e.frame, rate);
+  if (e.decodedSamples !== undefined && performance.now() - reported >= 1000) {
+    reported = performance.now();
+    reply({ type: 'perf', t, frames: e.frame, painted: 0, still: 0, layers: 0, decodedSamples: e.decodedSamples, decodeLate: e.decodeLate });
+  }
   const boxes = e.boxes ? withScenes(toBoxes(e.boxes as EngineBox[])) : null;
   reply(boxes && follow.length ? { type: 'time', t, boxes } : { type: 'time', t });
 }
@@ -343,6 +348,7 @@ async function handle(m: Msg) {
   if (m.type === 'compare-sound') return comparison.sync(m);
   if (m.type === 'volume' && typeof m.volume === 'number') return setVolume(m.volume);
   if (m.type === 'load') return load(m);
+  if (m.type === 'proxy-settings') return ready?.ask({ op: 'proxy-settings' });
   if (m.type === 'frame' && typeof m.t === 'number') {
     await stop(ready);
     t = m.t;

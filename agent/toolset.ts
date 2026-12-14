@@ -22,7 +22,7 @@ export const CORE = ['get_composition', 'timeline', 'trail', 'element_params', '
 export const APP_ONLY = new Set(
   (
     'info list_engines list_agent_models list_providers set_provider add_model remove_model remove_provider list_models usage activity record_activity logs export_logs analytics set_analytics set_feedback_text share_feedback set_cloud_sync live_sync live_sync_status live_sync_restore live_sync_seen live_sync_reconnect presence presence_set track ' +
-    'beta beta_redeem beta_apply beta_tags beta_related_tags beta_invites beta_sign_out list_prices set_price ' +
+    'proxy_demand beta beta_redeem beta_apply beta_tags beta_related_tags beta_invites beta_sign_out list_prices set_price ' +
     'list_skills list_chats get_chat chat_context new_chat chat_send stop_chat withdraw_message answer_agent rename_chat delete_chat ' +
     'create_assignment send_to_assignment wait_assignments list_assignments read_assignment resolve_assignment orchestration set_orchestration ' +
     'list_projects working_projects open_project indexed_folders index_folder memory set_memory export_project pack_project export_feedback reveal open_pack new_project use_project rename_project project_settings duplicate_project forget_project delete_project ' +
@@ -177,6 +177,8 @@ export const AREAS: [string, string[]][] = [
     'Files, references, library',
     [
       'import_file',
+      'proxy_settings',
+      'create_proxy',
       'link_reference',
       'relink_reference',
       'missing_media',

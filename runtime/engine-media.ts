@@ -155,12 +155,13 @@ export function mediaDriver(
       };
       const proxy = async () => {
         if (!preview || opts.files || opts.opfs || /^(https?|blob|data):/.test(src)) return null;
-        const route = new URL('/footage?proxy&src=' + encodeURIComponent(src), location.href).href;
+        // Studio's sandboxed frame is about:srcdoc. Use the same project base as the original.
+        const route = url('footage?proxy&src=' + encodeURIComponent(src));
         const response = await fetch(route + '&timing');
         if (!response.ok) return null;
-        const timing = (await response.json()) as { times: number[]; end: number } | null;
+        const timing = (await response.json()) as { times: number[]; end: number; variant?: string } | null;
         if (!timing) return null;
-        const clip = await read(new m.UrlSource(route + '&bytes'));
+        const clip = await read(new m.UrlSource(route + '&bytes&variant=' + encodeURIComponent(timing.variant ?? '')));
         if (clip.times.length === timing.times.length) return { clip, timing };
         clip.input.dispose();
         return null;
@@ -313,5 +314,18 @@ export function mediaDriver(
     }
   };
 
-  return { want, exact };
+  // An explicit change takes effect at the next request, even if the engine
+  // already knows the original timestamps and never requests a second open.
+  function refreshProxy() {
+    for (const key of previews.keys()) {
+      const [src, preview] = JSON.parse(key) as [string, string];
+      const previous = clips.get(key);
+      broken.delete(key);
+      void open({ src, preview, frames: [], waited: false, open: true }).finally(() => {
+        void previous?.then((c) => c?.input.dispose());
+        changed();
+      });
+    }
+  }
+  return { want, exact, refreshProxy };
 }
