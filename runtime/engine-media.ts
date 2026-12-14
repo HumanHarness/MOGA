@@ -35,7 +35,45 @@ export function mediabunnyFrom(load: () => Promise<Mb>) {
 /** Mediabunny, loaded the first time it is needed. */
 export const load = () => (mb ??= from());
 
-type Clip = { input: Input; sink: VideoSampleSink; times: number[]; tagged: VideoColorSpaceInit; turn: number; next: number[]; busy: boolean };
+type Cursor = { index: number; samples: ReturnType<VideoSampleSink['samplesAtTimestamps']> };
+type Clip = { input: Input; sink: VideoSampleSink; times: number[]; tagged: VideoColorSpaceInit; turn: number; next: number[]; busy: boolean; cursor?: Cursor };
+
+function releaseCursor(clip: Clip) {
+  void clip.cursor?.samples.return();
+  clip.cursor = undefined;
+}
+
+function dispose(clip: Clip | null) {
+  if (!clip) return;
+  releaseCursor(clip);
+  clip.input.dispose();
+}
+
+// After the initial read-ahead the engine usually asks for one new frame per draw.
+// Let Mediabunny pull timestamps lazily so successive draws share its bounded decode queue.
+function* forward(times: number[], index: number) {
+  for (; index < times.length; index++) yield times[index]!;
+}
+
+async function* readRun(clip: Clip, run: number[], live: boolean) {
+  const start = run[0]!;
+  if (!live || !run.every((index, k) => index === start + k)) {
+    releaseCursor(clip);
+    yield* clip.sink.samplesAtTimestamps(run.map((i) => clip.times[i]!).filter((t) => t !== undefined));
+    return;
+  }
+  if (clip.cursor?.index !== start) {
+    releaseCursor(clip);
+    clip.cursor = { index: start, samples: clip.sink.samplesAtTimestamps(forward(clip.times, start)) };
+  }
+  const cursor = clip.cursor;
+  for (const _ of run) {
+    const sample = await cursor.samples.next();
+    if (sample.done) return;
+    cursor.index++;
+    yield sample.value;
+  }
+}
 
 const PICTURE = /\.(png|jpe?g|webp|gif|avif|bmp)$/i;
 /** Files the engine reads as they are (`file`): an SVG, drawn as shapes, and a grade's .cube table. */
@@ -105,7 +143,7 @@ export function mediaDriver(
   ask: (req: Ask, bytes?: Uint8Array) => Promise<Answered>,
   url: (src: string) => string,
   changed: () => void,
-  opts: { planes?: boolean; opfs?: string; files?: ProjectFiles; unplayable?: (src: string, error: string) => void } = {},
+  opts: { planes?: boolean; opfs?: string; files?: ProjectFiles; playing?: () => boolean; unplayable?: (src: string, error: string) => void } = {},
 ) {
   const planes = opts.planes ?? true;
   const clips = new Map<string, Promise<Clip | null>>();
@@ -229,9 +267,8 @@ export function mediaDriver(
       while (current && current === clips.get(key) && clip.next.length) {
         const run = clip.next;
         clip.next = [];
-        const times = run.map((i) => clip.times[i]!).filter((t) => t !== undefined);
         let k = 0;
-        for await (const sample of clip.sink.samplesAtTimestamps(times)) {
+        for await (const sample of readRun(clip, run, !!preview && !!opts.playing?.())) {
           if (current !== clips.get(key)) {
             sample?.close();
             return;
@@ -259,14 +296,21 @@ export function mediaDriver(
             await ask({ op: 'frame', src, preview, index, width: w, height: h, turn: clip.turn }, px);
           }
           if (k === 1) changed();
-          // a newer ask came: the rest of this run is no longer what is wanted next
-          if (clip.next.length) break;
+          // A new draw can still ask for the frame being handed over. Keep the matching
+          // tail of this batch, but let a seek replace it immediately.
+          if (clip.next.length) {
+            if (!preview) break;
+            if (clip.next[0] === index) clip.next = clip.next.slice(1);
+            if (!clip.next.length || clip.next[0] !== run[k]) break;
+          }
         }
       }
     } catch (e) {
+      releaseCursor(clip);
       if (current === clips.get(key)) fail(src, e, key);
     } finally {
       clip.busy = false;
+      if (!opts.playing?.()) releaseCursor(clip);
     }
   };
 
@@ -277,7 +321,7 @@ export function mediaDriver(
     // returning on the expiry draw needs its timing handed in again.
     for (const [key, seen] of previews) {
       if (seen + 2 >= draw) continue;
-      void clips.get(key)?.then((c) => c?.input.dispose());
+      void clips.get(key)?.then(dispose);
       previews.delete(key);
       clips.delete(key);
       broken.delete(key);
@@ -322,10 +366,16 @@ export function mediaDriver(
       const previous = clips.get(key);
       broken.delete(key);
       void open({ src, preview, frames: [], waited: false, open: true }).finally(() => {
-        void previous?.then((c) => c?.input.dispose());
+        void previous?.then(dispose);
         changed();
       });
     }
   }
-  return { want, exact, refreshProxy };
+  function pause() {
+    for (const key of previews.keys())
+      void clips.get(key)?.then((clip) => {
+        if (clip && !clip.busy) releaseCursor(clip);
+      });
+  }
+  return { want, exact, refreshProxy, pause };
 }

@@ -159,7 +159,11 @@ is announced with its frames' times (`Media::feed`, protocol `clip`), the engine
 (`Media::put_frame`, protocol `frame`; a picture with `picture`). A preview holds the frame shown before; `pixels`, what
 an export and a check read, draws again until nothing it shows is missing. On the web nothing is opened by the engine
 (`Backend::fed`). The driver is `runtime/engine-media.ts` in the engine worker: mediabunny demuxes by byte range, the
-packets give the times, `VideoSampleSink` decodes with `VideoDecoder`. The A/B on `engine/fixture/source/webcodecs.tsx`
+packets give the times, `VideoSampleSink` decodes with `VideoDecoder`. During playback each preview keeps its timestamp
+iterator across consecutive draws. Feeding timestamps lazily lets the decoder bound its own queue and avoids returning
+to the keyframe for every new frame. A draw asking again for a frame still in flight shares that delivery. A seek
+replaces the iterator, and a pause or cut releases it. Sparse requests and exports read only their requested times.
+The A/B on `engine/fixture/source/webcodecs.tsx`
 (VP9 testsrc2, 640×360, untagged) in Chromium against native ffmpeg: the browser's own conversion to RGB 31.0 dB, worst
 channel 146; the decoder's planes as NV12 into the engine's `yuv.wgsl` 64.0 dB, worst 3. So frames go in as NV12, their
 matrix as the file tags it (mediabunny's `getColorSpace`: Chrome fills an untagged frame's `colorSpace` with BT.709,

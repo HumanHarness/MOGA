@@ -420,14 +420,21 @@ test('the engine page decodes previews by element, reopens after a cut and reads
       const { mediaDriver } = (await import('/runtime/engine-media.ts' as string)) as typeof import('../runtime/engine-media.ts');
       const received: { op: string; preview?: string; height?: number; times?: number[] }[] = [];
       const errors: string[] = [];
+      const delivered: number[] = [];
+      const request = (frames: number[]) => driver.want([{ src, preview: 'a', waited: true, frames }]);
       const driver = mediaDriver(
         async (req) => {
-          received.push(req);
+          if (req.op === 'frame' && req.preview === 'a' && Number(req.index) >= 6) {
+            delivered.push(Number(req.index));
+            // The next draw still wants the frame in flight. A subsequent seek supersedes the rest.
+            if (delivered.length === 1) request([6, 7, 8, 9]);
+            if (req.index === 7) request([10, 11]);
+          } else received.push(req);
           return { answer: {} };
         },
         (file) => new URL('/' + file, document.baseURI).href,
         () => {},
-        { planes: false, unplayable: (_, error) => errors.push(error) },
+        { planes: false, playing: () => true, unplayable: (_, error) => errors.push(error) },
       );
       async function send(open: boolean, preview?: string) {
         const n = received.length;
@@ -443,9 +450,13 @@ test('the engine page decodes previews by element, reopens after a cut and reads
       // Exactly two drawings without a, then a new open for a on the third.
       await send(true, 'a');
       await send(false, 'a');
+      request([6, 7, 8]);
+      const end = performance.now() + 10000;
+      while (!errors.length && !delivered.includes(11) && performance.now() < end) await new Promise((r) => setTimeout(r, 10));
       await send(true);
       await send(false);
-      return received.map((r) => [r.preview ?? 'original', r.times?.length ?? r.height]);
+      const sizes = received.map((r) => [r.preview ?? 'original', r.times?.length ?? r.height]);
+      return { sizes, delivered, errors };
     };
     const expected = [
       ['a', 12],
@@ -457,8 +468,12 @@ test('the engine page decodes previews by element, reopens after a cut and reads
       ['original', 12],
       ['original', 1500],
     ];
-    assert.deepEqual(await page.evaluate(decode, src), expected);
-    assert.deepEqual(await studio.evaluate(decode, src), expected);
+    for (const frame of [page.mainFrame(), studio]) {
+      const result = await frame.evaluate(decode, src);
+      assert.deepEqual(result.errors, []);
+      assert.deepEqual(result.sizes, expected);
+      assert.deepEqual(result.delivered, [6, 7, 10, 11]);
+    }
   } finally {
     await page.close();
   }

@@ -232,7 +232,7 @@ export async function serveEngine(
         if (lastAt) void draw(lastAt);
       });
     },
-    { planes: !opts.browserRgb, opfs: opts.opfs, files: opts.files, unplayable: (src, error) => emit({ moga: 'unplayable', src, error }) },
+    { planes: !opts.browserRgb, opfs: opts.opfs, files: opts.files, playing: isPlaying, unplayable: (src, error) => emit({ moga: 'unplayable', src, error }) },
   );
   /** Draws a frame and takes up what it wants: clip frames to decode, pages to draw. */
   const draw = async (at: At) => {
@@ -284,8 +284,7 @@ export async function serveEngine(
           await draw(at);
           if (run !== playing) return;
           if (frame >= last) {
-            playing++;
-            playingNow = false;
+            pause();
             return emit({ moga: 'ended', frame });
           }
           const boxes = follow.length ? (await ask({ op: 'boxes', at, ids: follow })).answer : undefined;
@@ -300,6 +299,7 @@ export async function serveEngine(
   const pause = () => {
     playing++;
     playingNow = false;
+    media.pause();
     return shown;
   };
   return {
