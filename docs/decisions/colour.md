@@ -35,8 +35,8 @@ on the way in with sRGB's curve mirrored about 0, as CSS Color 4 extends sRGB, s
 ## 2. In from the source's own tags, out to the target's space at the end
 
 <a id="in-and-out"></a>
-_Accepted; built for the ffmpeg and Apple decoders and encoders (run on the Mac mini, 2026-12-14); the Windows decoder
-still treats every clip as SDR._
+_Accepted; built for the ffmpeg and Apple decoders and encoders (run on the Mac mini, 2026-12-14) and the Media
+Foundation decoder (BEAR-PC, 2026-12-14, #1285)._
 
 **In.** A picture or clip carries its own colour (`media::Picture::colour`, `colour::Source`): primaries (BT.709,
 Display P3, BT.2020) and transfer (sRGB, linear, PQ, HLG), read from its tags (ffprobe's `color_primaries` and
@@ -222,7 +222,7 @@ frame. The one SDR change is light pushed past white by an exposure grade: `exam
 ## Backlog (in order)
 
 1. ~~**`render` takes the colour**~~: built (section 2, `ops/engine-render.ts`, #1280).
-2. **Decoders read the tags on Apple and Windows**: ~~Apple~~ (#1284): AVFoundation applies no colour conversion or tone
+2. ~~**Decoders read the tags on Apple and Windows**~~: Apple (#1284): AVFoundation applies no colour conversion or tone
    mapping at all. It hands over the decoder's own planes (10-bit `x420`/`x422`, 8-bit `420v`: media.md backlog 9), and
    a clip tagged as anything but sRGB / BT.709 SDR is turned into 16-bit RGBA on the GPU with its own matrix (BT.2020
    non-constant luminance for HDR), its values still in the clip's encoding as ffmpeg's `rgba64le` leaves them, with
@@ -236,8 +236,36 @@ frame. The one SDR change is light pushed past white by an exposure grade: `exam
    AVFoundation turned them into 8-bit BGRA drawn as sRGB: 24.2, 27.5, 30.4 and 24.3 dB from ffmpeg's. SDR clips draw
    byte for byte as before. `engine/colour-check.ts --encoder auto` now also draws every file it writes as footage with
    both backends (section 7 of the script): VideoToolbox's H.264 identical, P3 49.3 dB, PQ 53.7, HLG 51.3, PQ ProRes
-   53.8, and its PQ film tone mapped into an sRGB frame from the 9026 cd/m² VideoToolbox wrote 50.7. Windows (Media
-   Foundation) is left.
+   53.8, and its PQ film tone mapped into an sRGB frame from the 9026 cd/m² VideoToolbox wrote 50.7.
+
+   Windows (#1285): Media Foundation reads the clip's primaries, transfer and, for PQ, MaxCLL or the mastering
+   display's peak (`MF_MT_MAX_LUMINANCE_LEVEL`, `MF_MT_MAX_MASTERING_LUMINANCE`; an AV1 decoder says them only on its
+   output type, after the first frame). A clip in its own colour, or HEVC Main 10, is read by a reader with no video
+   processor as the decoder's P010 (else NV12), on the GPU's video engine by the same rules as an SDR clip's NV12
+   (`mediafoundation-hw`, copied back from its texture; in software where the GPU does not take it), and turned into
+   rgba64le on the CPU (`yuv_to_rgba16`: its matrix, limited range, chroma bilinear from the middle of its four pixels
+   as `yuv.wgsl` takes NV12's). Not the video processor: it would make 8-bit RGB32, and its P010 from the H.264 decoder
+   came with its chroma all zero. Plain sRGB clips go through NV12 or RGB32 exactly as before (SDR H.264, AV1 8- and
+   10-bit and VP9 frames byte-identical to the build before). Measured on BEAR-PC (1280×720 clips drawn into an sRGB
+   frame, frames 15 and 45, PSNR of the Media Foundation frame, decoded on the GPU, against the ffmpeg backend's;
+   before the change in brackets; decoded in software with `MOGA_HWDEC=off`, the frames are as far from ffmpeg's):
+
+   | clip                                           | a recording (studio-take) | testsrc2 chart |
+   | ---------------------------------------------- | ------------------------- | -------------- |
+   | PQ, AV1 10-bit, bt2020/smpte2084/bt2020nc, CLL | 50.8, 50.8 dB (22.8)      | 30.5, 29.6 dB  |
+   | HLG, AV1 10-bit, bt2020/arib-std-b67/bt2020nc  | 53.2, 53.2 dB (29.2)      | 33.0, 32.5 dB  |
+   | P3, H.264 8-bit, smpte432/bt709/bt709          | 51.3, 51.4 dB (46.5)      | 34.9, 34.7 dB  |
+   | SDR, H.264 8-bit, bt709                        | identical                 | identical      |
+
+   The recording is `examples/sample/media/studio-take.webm` re-encoded with each set of tags; turned a quarter (a
+   display matrix of 90°), its PQ clip comes out upright, 56.6 dB drawn 405×720. The chart's hard colour edges are
+   where the two differ: ffmpeg's `-pix_fmt rgba64le` repeats each chroma sample across its two columns, and the same
+   conversion with that rule reaches 38.6 / 41.1 / 44.6 dB. BEAR-PC has no HEVC decoder (Microsoft's extension is not
+   installed), so HEVC clips there still go to ffmpeg, and PQ and HLG were checked with AV1. Still open on Windows:
+   VP9 in MP4 (Media Foundation does not read its `vpcC` tags, so a PQ VP9 clip is drawn as SDR, as before), and an
+   AV1 clip tagged SDR but stored in 10 bits stays 8-bit (its decoder offers the same outputs for both; the bit depth
+   is only in the sequence header).
+
 3. ~~**Run the Apple encoder paths** (HEVC Main 10, ProRes, PQ metadata) on the Mac mini.~~ (section 2, measured.)
 4. ~~**Tone mapping**~~: built, BT.2390's EETF (section 2, #1281).
 5. ~~**Grades in the working space**~~: built (section 4, #1282).
