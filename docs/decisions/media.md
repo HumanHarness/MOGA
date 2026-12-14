@@ -78,7 +78,7 @@ the next distinct frames from there. Only consecutive reads contribute to the de
 a reader can rejoin the clock after a run of 48 source frames, the native decoders' sequential window. This keeps
 a slow seek from causing a longer one on the next draw. A stationary playhead lets the reader reach its exact frame.
 Reading across a loop must leave the current reader moving forward until the playhead wraps. At that boundary
-the player drops its held pictures. For live playback the FFmpeg process seeks to a keyframe at or before the
+the player drops its held pictures and reuses the cued opening frames within its read-ahead budget. For live playback the FFmpeg process seeks to a keyframe at or before the
 requested picture and trims in presentation order. Seeking straight to a B-frame before an open GOP can return
 the following keyframe instead and shift the rest of that run by one.
 

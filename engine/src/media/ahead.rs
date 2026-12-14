@@ -93,6 +93,8 @@ pub(super) struct Reader {
     base: Vec<usize>,
     /// frames a coming cut will show ([`Reader::pin`]): asked for behind the others, and kept until shown
     pinned: Vec<usize>,
+    /// The cued opening pictures stay in the same cache while this reader is visible.
+    opening: Vec<usize>,
     /// how long a frame takes to decode, in milliseconds: a moving average, 0.8 of the old and 0.2 of the newest, as
     /// the stage's read-ahead keeps it (runtime/preview-frames.ts)
     pub read_ms: f64,
@@ -142,6 +144,7 @@ impl Reader {
             live: None,
             previous: None,
             pinned: Vec::new(),
+            opening: Vec::new(),
             base: Vec::new(),
             read_ms: 0.0,
             workers,
@@ -259,7 +262,7 @@ impl Reader {
     fn let_go(&mut self, at: usize) {
         let kept = self.ready.split_off(&at);
         let mut gone = std::mem::replace(&mut self.ready, kept);
-        for i in &self.pinned {
+        for i in self.pinned.iter().chain(&self.opening) {
             if let Some(p) = gone.remove(i) {
                 self.ready.insert(*i, p);
             }
@@ -292,6 +295,16 @@ impl Reader {
             self.pinned = frames;
             self.ask(self.base.clone());
         }
+    }
+
+    /// Keep the first draw available at a loop boundary. Leave room for at
+    /// least one forward read within this reader's current share of the cache.
+    pub fn live_depth(&mut self, first: bool, budget: usize) -> usize {
+        if first {
+            self.opening.clone_from(&self.pinned);
+        }
+        self.opening.truncate(budget.saturating_sub(1));
+        budget - self.opening.len()
     }
 
     /// The frames pinned for a coming cut.

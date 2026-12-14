@@ -1304,14 +1304,14 @@ impl Media {
             Source::Ahead(r) => {
                 // as many ahead as decode at once, and never fewer than the stage reads ahead
                 let mut depth = AHEAD.max(r.workers);
-                if pace == Pace::Live
-                    && r.workers == 1
-                    && let Some((_, p)) = &clip.last
-                {
-                    // Share one GiB of read-ahead across active readers, leaving the picture
-                    // on screen and the one being decoded outside this cache.
-                    let bytes = p.layout.bytes(p.width, p.height).max(1);
-                    depth = depth.min(((1 << 30) / readers / bytes).max(1));
+                if pace == Pace::Live && r.workers == 1 {
+                    // The opening pictures share the read-ahead budget. Their size
+                    // becomes known on the first draw, before we release any of them.
+                    let budget = clip.last.as_ref().map_or(AHEAD, |(_, p)| {
+                        let bytes = p.layout.bytes(p.width, p.height).max(1);
+                        ((1 << 30) / readers / bytes).max(1)
+                    });
+                    depth = depth.min(r.live_depth(frame == 1 && clip.last.is_none(), budget));
                 }
                 match (pace, &clip.last) {
                     // a clip coming back into view waits for its frame: the one it showed last time is from
@@ -1914,6 +1914,30 @@ mod tests {
             Media::new(native(), "/")
                 .put_frame("x.mp4", 0, px(0))
                 .is_err()
+        );
+    }
+
+    #[test]
+    fn a_visible_reader_reuses_its_cued_opening_across_a_loop() {
+        let (m, decoded) = counted(400, 0, Pace::Live);
+        let mut p = crate::Painter::new(false);
+        p.media = Some(m);
+        let until = crate::clock::Instant::now() + std::time::Duration::from_secs(5);
+        assert!(p.cue(0., 0.5, until, |_, t| film(t)));
+        let m = p.media.as_mut().unwrap();
+        for k in 0..20 {
+            m.next_frame();
+            while m.still("d.mp4", k, 30.).unwrap().pixels[0] != k as u8 {
+                assert!(crate::clock::Instant::now() < until);
+                std::thread::yield_now();
+            }
+        }
+        m.restart();
+        m.next_frame();
+        assert_eq!(m.still("d.mp4", 0, 30.).unwrap().pixels[0], 0);
+        assert_eq!(
+            decoded.lock().unwrap().iter().filter(|&&k| k == 0).count(),
+            1
         );
     }
 
