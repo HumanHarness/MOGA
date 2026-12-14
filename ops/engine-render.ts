@@ -14,6 +14,7 @@ import type { Compiled, Range } from '../core/types.ts';
 import { ENCODE_DEFAULTS, type Encode } from './encode.ts';
 import type { Target } from './project.ts';
 import { cefEnv, cefFound } from './cef.ts';
+import { PAGE_FRAME_BUDGET } from './disk-budget.ts';
 
 const ENGINE = path.resolve(import.meta.dirname, '../engine');
 /** The converter: engine/convert.ts in a checkout, dist/convert.js beside dist/moga.js in a package (the npm package
@@ -65,12 +66,26 @@ export function sourceHasPages(file: string): boolean {
 /** How moga-gpu is started to draw a source: with `<Html>` layers, the build with CEF drawing them (`--outside cef`,
  * docs/decisions/gpu-engine.md: pages are drawn by CEF, never translated); without, the plain build, so a composition
  * with no page never starts CEF. The desktop app's build finds the CEF the app carries on its library path, as the page
- * server's does (server/pages.ts); a build from source finds the CEF it was built with. */
-export function engineCommand(pages: boolean): { bin: string; outside: string[]; env: NodeJS.ProcessEnv } {
+ * server's does (server/pages.ts); a build from source finds the CEF it was built with. With `project`, the frames
+ * the pages give are kept in its out/baked/pages/ and read back next time (pageCacheArgs). */
+export function engineCommand(pages: boolean, project?: string): { bin: string; outside: string[]; env: NodeJS.ProcessEnv } {
   if (!pages || !fs.existsSync(pagesBinary())) return { bin: engineBinary(), outside: [], env: process.env };
   const cef = process.env.MOGA_DESKTOP === '1' ? cefFound() : undefined;
-  return { bin: pagesBinary(), outside: ['--outside', 'cef'], env: cef ? { ...process.env, ...cefEnv(cef) } : process.env };
+  return {
+    bin: pagesBinary(),
+    outside: ['--outside', 'cef', ...(project ? pageCacheArgs(project) : [])],
+    env: cef ? { ...process.env, ...cefEnv(cef) } : process.env,
+  };
 }
+
+/** Where the `<Html>` frames a project's pages gave are kept (engine/src/outside/cache.rs), as moga-gpu takes it: a
+ * frame drawn once, by an export or the desktop's preview, is read from there instead of drawn again. */
+export const pageCacheArgs = (project: string) => [
+  '--page-cache',
+  path.join(project, 'out', 'baked', 'pages'),
+  '--page-cache-budget',
+  String(PAGE_FRAME_BUDGET),
+];
 
 /** The colour a render asks for, when it is one only the engine writes (anything but sdr). */
 const engineOnly = (a: Pick<EngineAsk, 'encode'>) => (a.encode?.colour && a.encode.colour !== 'sdr' ? a.encode.colour : undefined);
@@ -180,7 +195,7 @@ export function engineVideo(a: EngineAsk, onFrame?: (done: number, total: number
   ];
   const total = a.range.toFrame - a.range.fromFrame;
   return new Promise((resolve) => {
-    const run = engineCommand(sourceHasPages(src.file));
+    const run = engineCommand(sourceHasPages(src.file), a.dir);
     const p = spawn(run.bin, [...args, ...run.outside], { stdio: ['ignore', 'pipe', 'pipe'], env: run.env });
     let said = '',
       err = '';

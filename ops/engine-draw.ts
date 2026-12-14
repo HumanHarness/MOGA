@@ -20,10 +20,11 @@ import type { Progress } from './render-jobs.ts';
 import { tsxTarget } from './tsx-target.ts';
 
 type Ran = { code: number | null; out: string; err: string };
-/** moga-gpu with these arguments; with `pages`, the build that draws the composition's `<Html>` layers with CEF. */
-const gpu = (args: string[], pages = false): Promise<Ran> =>
+/** moga-gpu with these arguments; with `pages`, the build that draws the composition's `<Html>` layers with CEF,
+ * keeping their frames in `project`'s out/baked/pages/. */
+const gpu = (args: string[], pages = false, project?: string): Promise<Ran> =>
   new Promise((resolve, reject) => {
-    const run = engineCommand(pages);
+    const run = engineCommand(pages, project);
     const p = spawn(run.bin, [...args, ...run.outside], { stdio: ['ignore', 'pipe', 'pipe'], env: run.env });
     let out = '',
       err = '';
@@ -89,6 +90,7 @@ export async function engineStills(dir: string, rel: string, frames: number[], o
       const r = await gpu(
         ['--source', file, '--media', dir, '--from', String(run.from), '--to', String(run.to), '--step', String(run.step), '--out', tmp],
         pages,
+        dir,
       );
       if (r.code) throw new Error(`moga-gpu could not draw frames ${run.from}–${run.to}: ${lastLine(r)}`);
     }
@@ -139,6 +141,7 @@ export async function engineVideoOf(dir: string, rel: string, o: VideoOptions): 
         ...engineEncodeArgs(e, o.fast),
       ],
       f.pages,
+      dir,
     );
     // "<out>: 120 frames of 1920×1080 with VideoToolbox H.264 (hardware) in …"
     const m = /: (\d+) frames of \S+ with (.+?) in /.exec(r.out);
