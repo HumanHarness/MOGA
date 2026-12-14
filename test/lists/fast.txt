@@ -335,6 +335,7 @@ test/tune-values.test.ts
 test/turn-lock.test.ts
 test/turn-stretches.test.ts
 test/uat-deploy.test.ts
+test/ui-nodes-model.test.ts
 test/ui-perf-machine.test.ts
 test/undo.test.ts
 test/usage.test.ts

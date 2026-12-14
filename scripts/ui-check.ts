@@ -26,6 +26,9 @@ for (const args of [
   ['web:build'],
   ['ui:budget'],
   ['ui:fuzz', '--seed', '1', '--steps', String(steps), '--every', '20'],
+  // the TSX panels at 200 nodes in a layer (docs/decisions/nodes.md TB15); the graph view stays shut here until a pick in
+  // it at 200 boxes answers within a frame budget (the nightly run, .github/workflows/ui-fuzz.yml, takes it in)
+  ['ui:fuzz', '--nodes', '--seed', '1', '--steps', String(Math.min(steps, 60)), '--every', '20', '--without', 'open-graph'],
   ['ui:heavy'],
 ]) {
   const code = run('pnpm', args);
