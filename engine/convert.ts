@@ -41,6 +41,7 @@ import {
 } from '../examples/industrial-ui/components/hud-chrome/kit.ts';
 import { authoredKeys, sampleKeys, writeKeys, type Key } from './convert-keys.ts';
 import { explicitLayers } from './explicit.ts';
+import { stageLook } from './stage-look.ts';
 import { printTree } from '../core/tsx-tree.ts';
 import { parseTsx } from '../ops/tsx-parse.ts';
 
@@ -256,18 +257,23 @@ class Writer {
 
 const written = new Map<string, string>();
 
-/** The file with each group of shapes written as a layer with its Draw and Output (engine/explicit.ts), printed as
- * live sync prints it. A file the tree cannot read (two siblings with one id) is written as it is; lint says why. */
-function explicit(text: string): string {
-  // the form before this one, which test/explicit-frames.test.ts draws to compare
-  if (process.env.MOGA_CONVERT_GROUPS) return text;
+/** The file with its dark translucent layers raised to the stage's look (engine/stage-look.ts) and each group of shapes
+ * written as a layer with its Draw and Output (engine/explicit.ts), printed as live sync prints it. A file the tree
+ * cannot read (two siblings with one id) is written as it is; lint says why. */
+function explicit(text: string, c: Compiled): string {
   let tree;
   try {
     tree = parseTsx(text);
   } catch {
     return text;
   }
-  const after = explicitLayers(tree);
+  const colourOf = (v: string) => {
+    const r: unknown = resolve(v, c.tokens, theme);
+    return typeof r === 'string' ? r : undefined;
+  };
+  const looked = stageLook(tree, colourOf);
+  // the form before this one, which test/explicit-frames.test.ts draws to compare
+  const after = process.env.MOGA_CONVERT_GROUPS ? looked : explicitLayers(looked);
   return JSON.stringify(after) === JSON.stringify(tree) ? text : printTree(after);
 }
 
@@ -298,7 +304,7 @@ function convert(name: string, c: Compiled): string {
     ');',
     '',
   ];
-  fs.writeFileSync(path.join(out, file), explicit(head.join('\n')));
+  fs.writeFileSync(path.join(out, file), explicit(head.join('\n'), c));
   report.push(...w.missing.map((m) => ({ composition: name, ...m })));
   return tagOf(name);
 }
@@ -354,16 +360,26 @@ function html(w: Writer, l: CompiledLayer, depth: number, place: string[], n0: n
     H = Math.max(1, Math.round(Number(props.h) || 100));
   const frames = n1 - n0 + 1;
   const fps = w.c.meta.fps;
+  // a box that grows (a shape that carries a cut grows into what it becomes) is baked on a canvas of its largest size,
+  // the component centred in it at each frame's size as the stage lays it out; the engine centres the canvas where the
+  // box's centre is. A box that keeps its size is baked as before, so its frames are not baked again.
+  let CW = W,
+    CH = H;
+  for (let n = n0; n <= n1; n++) {
+    const at = layerProps(l, n / fps - l.start, w.c, theme) as Record<string, unknown>;
+    CW = Math.max(CW, Math.ceil(Number(at.w) || 0));
+    CH = Math.max(CH, Math.ceil(Number(at.h) || 0));
+  }
   const own = Object.fromEntries(Object.entries(props).filter(([k]) => !PLACED.has(k)));
   const element = {
     id: 'html',
     type: 'component',
-    props: { ...own, x: W / 2, y: H / 2, w: W, h: H },
+    props: { ...own, x: CW / 2, y: CH / 2, w: W, h: H },
     anim: ((raw?.anim ?? []) as { prop: string }[]).filter((a) => !PLACED.has(a.prop)),
     start: '0f',
     end: `${frames}f`,
   };
-  const bake = { version: 2, meta: { width: W, height: H, fps, duration: frames / fps, background: 'transparent', theme }, elements: [element] };
+  const bake = { version: 2, meta: { width: CW, height: CH, fps, duration: frames / fps, background: 'transparent', theme }, elements: [element] };
   const tag = String(props.tag);
   const sources = fs
     .readdirSync(path.join(dir, 'components', tag))
@@ -377,7 +393,7 @@ function html(w: Writer, l: CompiledLayer, depth: number, place: string[], n0: n
   if (!fs.existsSync(path.join(into, 'done'))) bakeFrames(bake, into, frames);
   w.line(
     depth,
-    `<Html id=${attr_(l.id)} ${place.join(' ')} w={${W}} h={${H}} src=${attr_(`components/${tag}`)} frames=${attr_(path.relative(out, path.join(into, 'f{n}.png')))} />`,
+    `<Html id=${attr_(l.id)} ${place.join(' ')} w={${CW}} h={${CH}} src=${attr_(`components/${tag}`)} frames=${attr_(path.relative(out, path.join(into, 'f{n}.png')))} />`,
   );
 }
 
@@ -2662,6 +2678,13 @@ function expressiveShape(
   m3eShape(w, l, depth, place, (n) => ({ ...P(n), attrs: as(n) }), n0, n1, t0);
 }
 
+/** A project component's prop defaults, as its components/<tag>/schema.json gives them (none: {}). */
+function schemaDefaults(tag: string): Record<string, unknown> {
+  const file = path.join(dir, 'components', tag, 'schema.json');
+  const props: Record<string, { default?: unknown }> = (fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')).properties : null) ?? {};
+  return Object.fromEntries(Object.entries(props).map(([k, p]) => [k, p.default]));
+}
+
 /** The pill-headline component's own font (`font: <weight> <size>/1 …`), as it writes it. */
 const PILL_FONT = "Inter, 'SF Pro Display', -apple-system, 'PingFang SC', 'Noto Sans CJK SC', sans-serif";
 
@@ -2674,7 +2697,10 @@ function pillHeadline(w: Writer, l: CompiledLayer, depth: number, place: string[
   const c = w.c,
     fps = c.meta.fps;
   const why = (s: string) => w.missing.push({ id: l.id, why: s });
-  const a = (n: number, k: string) => P(n)['attr:' + k] ?? (P(n).attrs as Record<string, unknown> | undefined)?.[k];
+  // a prop left unset is its schema's default, as the stage fills it (runtime/component-ctx.ts): the project's own
+  // components/pill-headline/schema.json says `open` and `dots` are 1
+  const defaults = schemaDefaults('pill-headline');
+  const a = (n: number, k: string) => P(n)['attr:' + k] ?? (P(n).attrs as Record<string, unknown> | undefined)?.[k] ?? defaults[k];
   const color = (v: unknown, d: string) => String(resolve(v ?? d, c.tokens, theme) ?? d);
   if (a(n0, 'anchor') === 'slot') why('pill-headline anchor slot');
   const fs = Number(a(n0, 'fontSize')) || 100;
@@ -2730,17 +2756,37 @@ function pillHeadline(w: Writer, l: CompiledLayer, depth: number, place: string[
   const accent = color(a(n0, 'accent'), '#0f9d63');
   const pillW = attr('w', (n) => full * open(n), n0, n1, fps, t0);
   const k = (n: number) => clamp(Number(a(n, 'dots')) || 0) * (colors.length + 1);
-  const shows = accent !== 'transparent' || colors.length > 1;
   w.line(
     depth + 1,
     `<Row id=${attr_(`${l.id}-pill`)} ${pillW} h={${num(fs * 1.12)}} radius={${num(fs * 0.56)}} gap={${num(gap)}} justify="center" clip${accent !== 'transparent' ? ` fill=${attr_(accent)}` : ''}>`,
   );
-  if (shows)
-    colors.forEach((col, j) => {
-      const s = (n: number) => clamp(k(n) - j);
-      const sc = attr('scale', (n) => (s(n) < 1 ? s(n) * (1 + 0.35 * Math.sin(s(n) * Math.PI)) : 1), n0, n1, fps, t0, 1);
-      w.line(depth + 2, `<Ellipse id=${attr_(`d${j}`)} w={${num(dot)}} h={${num(dot)}} fill=${attr_(col)} ${sc ?? ''} />`);
-    });
+  // the dots show in a transparent pill too (a slot's one white dot); a white one has a faint ring inside its edge
+  // (`box-shadow: inset 0 0 0 2px rgba(0,0,0,.12)`), drawn as its stroke
+  colors.forEach((col, j) => {
+    const s = (n: number) => clamp(k(n) - j);
+    const sc = attr('scale', (n) => (s(n) < 1 ? s(n) * (1 + 0.35 * Math.sin(s(n) * Math.PI)) : 1), n0, n1, fps, t0, 1);
+    // the ring is 12% black over the dot's own opaque fill: written as the colour that makes in sRGB, as CSS draws it
+    // (a translucent stroke would be blended in linear light, much fainter)
+    const ring = /^#(ffffff|f7f8fd)$/i.test(col)
+      ? ` stroke="#${[1, 3, 5]
+          .map((i) =>
+            Math.round(parseInt(col.slice(i, i + 2), 16) * 0.88)
+              .toString(16)
+              .padStart(2, '0'),
+          )
+          .join('')}" strokeWidth={2}`
+      : '';
+    // a closed pill (no width) hides its dots whole, as overflow: hidden does; a clip with no width still leaves the
+    // edge's anti-aliasing, a hairline
+    const shut = attr('opacity', (n) => (full * open(n) >= 0.5 && s(n) > 0 ? 1 : 0), n0, n1, fps, t0, 1);
+    // the engine centres a stroke on the outline: the ringed dot is a stroke's width smaller, so its outer edge is the
+    // dot's edge
+    const d = ring ? dot - 2 : dot;
+    w.line(
+      depth + 2,
+      `<Rect id=${attr_(`d${j}`)} w={${num(d)}} h={${num(d)}} radius={${num(d / 2)}} fill=${attr_(col)}${ring} ${[sc, shut].filter(Boolean).join(' ')} />`,
+    );
+  });
   w.line(depth + 1, '</Row>');
   w.line(depth + 1, `<Rect id="m1" ${margin} h={0} />`);
   for (const word of words(a(n0, 'after'))) text(word);

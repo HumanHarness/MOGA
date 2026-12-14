@@ -54,8 +54,8 @@ node engine/compare.ts engine/fixture film --frames 0,12,36,60,119 --out engine/
 node engine/compare.ts engine/fixture zh --frames 0,30,89 --out engine/out/zh
 node engine/coverage.ts examples/*
 
-# the browser build
-rustup target add wasm32-unknown-unknown
+# the browser build (rust-toolchain.toml at the repository's root pins Rust and adds wasm32; CI's `engine` job runs
+# all of this on every PR that touches the engine)
 cargo install wasm-bindgen-cli --version 0.2.130   # the version in Cargo.lock
 cargo build --release --lib --target wasm32-unknown-unknown --manifest-path engine/Cargo.toml
 wasm-bindgen --target web --out-dir engine/pkg engine/target/wasm32-unknown-unknown/release/moga_gpu.wasm

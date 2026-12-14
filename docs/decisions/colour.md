@@ -102,6 +102,16 @@ VideoToolbox writes the levels and the mastering display only in the sample entr
 SEI in the HEVC stream, so a player or remux that reads only the stream (to .ts, say) does not see them; x265's files
 carry both. Not yet run on Windows.
 
+**`render` takes it** as `encode.colour`: `sdr` (the default), `p3`, `pq` or `hlg`. Only the engine writes anything
+but `sdr`, so such a render takes the engine route without `MOGA_ENGINE_RENDER` and never falls back to Chromium: a
+composition the engine cannot draw exactly fails with the reason, and so do a transparent, scaled, `alone` or
+translated render. HDR needs `h265` or `prores` (H.264 is 8-bit on every hardware encoder; `p3` may be H.264), never
+`vp9`. ProRes goes through the engine route too (422 HQ; a clear ground is black there, as in an MP4) when it takes
+it. The web version refuses anything but `sdr`. Checked: `el-ch1` and `moga-promo` (`examples/sample`) as `pq` H.265,
+`p3` H.264 and `hlg` ProRes come out tagged as the table says, HDR10's mastering display in the HEVC stream, and keep
+the tags and SEI through the sound mixed in afterwards; an `sdr` render through the engine is byte-identical to
+before.
+
 **The preview window.** `moga-play --hdr` asks for an RGBA16F surface and presents the working space as it is
 (`extended-linear`); on macOS the layer is told it holds extended linear sRGB with EDR on, so wide-gamut colours and
 HDR highlights show where the display can. Without `--hdr`, or with no such surface, the window is 8-bit sRGB.
@@ -158,8 +168,21 @@ What changes against the stage (A/B before text compensation, `ab-field-stars.pn
 **Translucent dark layers come out lighter (confirmed 2026-12-13).** Porting the motion components showed a case the
 A/B missed. A translucent dark layer over a light ground is lighter in linear light: the subtitle plate (74% black) is
 130 instead of the stage's 62, and moga-promo's 22% scrim dims the page to 224 instead of 195. Blending stays linear
-all the same, as in After Effects' linear mode and other desktop compositors. An author raises such an opacity, and
-an imported project shows these layers lighter than it did.
+all the same, as in After Effects' linear mode and other desktop compositors. An author raises such an opacity; an
+imported project has it raised for it as it is converted (below).
+
+<a id="stage-look"></a>
+**A project made for the stage keeps its look (2026-12-13).** Blending stays linear, but `engine/convert.ts` raises
+the opacity of a dark translucent shape or text, and the alpha of a dark translucent fill, as it converts a stage
+project (`engine/stage-look.ts`), so that blended in linear light it lands where the stage's sRGB blend put it. The
+opacity is worked out over white (for black, `1 − lin(1 − a)`: a 22 % scrim becomes 43 %), by the colour's luminance,
+and mixed with the written one by how dark the colour is (the same lightness range as text below), so light layers
+keep theirs. Over other grounds a black layer lands within 2 levels of 255 of the stage over an 80 % grey and 4 over a
+60 % one, where it was off by tens. A group's opacity mixes what it holds and is left as written; an opacity that is a
+function of time is too. Projects written for the engine never pass through the converter, so they blend as written.
+Measured against the stage's own stills (`moga-promo`, every 600th frame, lavapipe): frame 1500, the dialog's scrim,
+20.9 dB → 35.0 dB (pixels more than 8 levels apart 62 % → 2.5 %); frame 4500, the translucent pill, 36.1 → 36.7 dB; the
+eight other frames unchanged. A card's two soft shadows: 39.5 → 49.3 dB.
 
 **Text keeps its weight.** Anti-aliased glyph edges blended in linear light make dark text on light thinner and light
 text on dark bolder: in the A/B, 14 px dark text kept 82 % of its ink and light text grew to 118 %. So a glyph's edge
@@ -180,10 +203,25 @@ apply for the same reason. Ink measured against browser blending (`ab-text-*.png
 
 Only glyphs are compensated: a shape's edge, a blur and a glow blend as light.
 
+## 4. Grades in the working space
+
+<a id="grades"></a>
+_Accepted; built (2026-12-13, #1282)._
+
+A `<Grade>` (an adjustment element) works on the working space as it is, unbounded: white balance, exposure,
+contrast (a power about 18 % grey, mirrored about 0 for a negative channel) and saturation take a highlight past
+reference white and a colour outside sRGB through unchanged in kind, where they used to be clipped to [0, 1] first, so
+a grade in an HDR film keeps its highlights (a PQ film of HDR footage under a mild grade: capped at 203 cd/m² before,
+up to 9 600 after) and an exposure push can make light past white that a blur after it spreads as light. A LUT stays
+display-referred: it takes and gives display values in [0, 1], so where it applies a highlight is brought within
+white. The grade's opacity still mixes display values (the extended sRGB curve past 1), so within [0, 1] every step is
+core/grade.ts's and an SDR film's grades are unchanged: `engine/fixture/source/layers.tsx` byte-identical frame by
+frame. The one SDR change is light pushed past white by an exposure grade: `examples/transitions`' light sweep
+(+1.1 to +1.8 stops, blurred) is a whiter band in 8 of its 196 sampled frames (at most 19 levels of 255).
+
 ## Backlog (in order)
 
-1. **`render` takes the colour**: `encode.colour` (`sdr`, `p3`, `pq`, `hlg`) on the engine route, which a Chromium
-   render refuses; ProRes through the engine route.
+1. ~~**`render` takes the colour**~~: built (section 2, `ops/engine-render.ts`, #1280).
 2. **Decoders read the tags on Apple and Windows**: ~~Apple~~ (#1284): AVFoundation applies no colour conversion or tone
    mapping at all. It hands over the decoder's own planes (10-bit `x420`/`x422`, 8-bit `420v`: media.md backlog 9), and
    a clip tagged as anything but sRGB / BT.709 SDR is turned into 16-bit RGBA on the GPU with its own matrix (BT.2020
@@ -202,7 +240,6 @@ Only glyphs are compensated: a shape's edge, a blur and a glow blend as light.
    Foundation) is left.
 3. ~~**Run the Apple encoder paths** (HEVC Main 10, ProRes, PQ metadata) on the Mac mini.~~ (section 2, measured.)
 4. ~~**Tone mapping**~~: built, BT.2390's EETF (section 2, #1281).
-5. **Grades in the working space**: `<Grade>` works on sRGB display values clipped to [0, 1], so HDR highlights under
-   a grade are clipped; a LUT stays display-referred.
+5. ~~**Grades in the working space**~~: built (section 4, #1282).
 6. **Pictures' own profiles**: a PNG's cICP or iCCP and a JPEG's or HEIC's ICC profile read on decode.
 7. ~~**Content light levels** for HDR10 (MaxCLL, MaxFALL) measured over the film as it is drawn.~~ (section 2, #1283.)

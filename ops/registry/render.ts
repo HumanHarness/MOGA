@@ -7,7 +7,7 @@ import { rpcOperation, type Operation } from '../operation.ts';
 import type { Context } from '../context.ts';
 import { MG, Project, type Target } from '../project.ts';
 import { layerBox } from '../../core/design-features.ts';
-import { ALPHA_CODECS, videoExt, type Codec, type Crop } from '../encode.ts';
+import { ALPHA_CODECS, colourRefusal, videoExt, type Codec, type Crop } from '../encode.ts';
 import { groundOf, isClear } from '../../core/ground.ts';
 import type { Job, Progress, VideoResult } from '../render.ts';
 import type { FileCheck, NotedJob, RenderedVideo } from '../../core/render-rpc.ts';
@@ -41,6 +41,12 @@ export const RENDER_OPERATIONS: Operation[] = [
       const codec: Codec = i.encode?.codec ?? (i.transparent ? 'vp9' : 'h264');
       if (i.transparent && !ALPHA_CODECS.includes(codec))
         throw new Error(`${codec === 'h265' ? 'H.265' : 'H.264'} keeps no transparency: use codec vp9 (WebM) or prores (ProRes 4444 .mov)`);
+      const colour = colourRefusal(i.encode?.colour, codec, !!i.transparent);
+      if (colour) throw new Error(colour);
+      if (i.encode?.colour && i.encode.colour !== 'sdr' && (i.alone || (i.scale ?? 1) !== 1))
+        throw new Error(`${i.encode.colour} is drawn by MOGA's engine, which renders the whole frame at scale 1: leave out alone and scale`);
+      if (i.encode?.colour && i.encode.colour !== 'sdr' && i.lang && i.lang !== ctx.project.sourceLang)
+        throw new Error(`${i.encode.colour} is drawn by MOGA's engine, which draws a composition in its own language (${ctx.project.sourceLang}) only so far`);
       const ext = videoExt(codec);
       if (i.out && path.extname(i.out).toLowerCase() !== '.' + ext) throw new Error(`a ${codec} video is a .${ext} file: name out <name>.${ext}`);
       const encode = i.encode || i.transparent ? { ...i.encode, codec } : undefined;
@@ -48,9 +54,12 @@ export const RENDER_OPERATIONS: Operation[] = [
       const tsx = !!tsxTarget(ctx.project.dir, { composition: i.composition });
       if (tsx && (i.alone || i.transparent || i.lang))
         throw new Error('a TSX composition renders whole, opaque and as written: leave out alone, transparent and lang');
-      // a composition with no ground keeps its transparency in a video that can hold it; an MP4 shows black there
+      // a composition with no ground keeps its transparency in a video that can hold it; an MP4 shows black there, and
+      // so does a film in a colour only the engine writes (its ProRes is 422 HQ, without alpha)
+      const wide = !!i.encode?.colour && i.encode.colour !== 'sdr';
       const alpha =
-        !!i.transparent || (!tsx && ALPHA_CODECS.includes(codec) && isClear(groundOf(ctx.project.compiled({ composition: i.composition }).meta.background)));
+        !!i.transparent ||
+        (!tsx && ALPHA_CODECS.includes(codec) && !wide && isClear(groundOf(ctx.project.compiled({ composition: i.composition }).meta.background)));
       const all = i.lang === 'all';
       if (all && i.out) throw new Error(`out names one file; with lang "all" the videos go to out/<name>-<lang>.${ext}`);
       const pinned = ctx.project.isPinned(i.composition);

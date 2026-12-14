@@ -298,6 +298,11 @@ pub trait Frames: Send + Sync {
 /// A platform's decoders. Shared with the threads that decode ahead ([`Pace`]), each of which opens its own clip.
 pub trait Backend: Send + Sync {
     fn name(&self) -> &'static str;
+    /// Whether the host decodes for it (the web): a clip or picture not handed in is asked for ([`Media::wants`],
+    /// `open`) rather than opened here.
+    fn fed(&self) -> bool {
+        false
+    }
     fn open_clip(&self, path: &Path) -> Result<Box<dyn Decoder>, Error>;
     fn open_picture(&self, path: &Path) -> Result<Picture, Error> {
         decode_picture(&std::fs::read(path).map_err(|e| err(format!("{}: {e}", path.display())))?)
@@ -425,7 +430,62 @@ enum Source {
     Asked(Box<dyn Decoder>),
     #[cfg(not(target_arch = "wasm32"))]
     Ahead(Box<ahead::Reader>),
+    /// decoded by the host, which hands frames in as they come (the web's WebCodecs driver): ask and take
+    Fed(Fed),
 }
+
+/// A clip the host decodes (docs/decisions/web.md, section 4): the engine asks for frames ([`Media::wants`]) and takes
+/// those handed in ([`Media::put_frame`]); one not here yet is held by the frame shown last.
+struct Fed {
+    timing: Timing,
+    frames: std::collections::BTreeMap<usize, Arc<Picture>>,
+    /// the frames asked for since the host last read them, in the order wanted
+    wanted: Vec<usize>,
+    /// a frame drawn since the host last read them was not here: it showed an earlier one, or nothing
+    waited: bool,
+}
+
+/// How many decoded frames a fed clip keeps: those ahead of the one shown, and a few behind for a short step back.
+const FED_KEEP: usize = 3 * AHEAD;
+
+impl Fed {
+    fn ask(&mut self, frames: impl IntoIterator<Item = usize>) {
+        for i in frames {
+            if !self.frames.contains_key(&i) && !self.wanted.contains(&i) {
+                self.wanted.push(i);
+            }
+        }
+    }
+
+    /// Lets go of frames far behind `index`, and of the farthest ahead when more than [`FED_KEEP`] are kept.
+    fn trim(&mut self, index: usize) {
+        let behind = index.saturating_sub(AHEAD);
+        self.frames.retain(|&i, _| i >= behind);
+        while self.frames.len() > FED_KEEP {
+            let far = *self.frames.keys().next_back().unwrap();
+            if far <= index {
+                break;
+            }
+            self.frames.remove(&far);
+        }
+    }
+}
+
+/// A fed clip's frames asked for ([`Media::wants`]).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct Wanted {
+    pub src: String,
+    pub frames: Vec<usize>,
+    /// a frame drawn was not there
+    pub waited: bool,
+    /// the host has not handed it in at all: a clip to open ([`Media::feed`]) or a picture to decode
+    /// ([`Media::insert`]); `frames` is then empty
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub open: bool,
+}
+
+/// What [`Media::still`] answers for a fed clip whose frame has not been handed in, with nothing shown before it.
+pub const PENDING: &str = "not decoded yet";
 
 impl Source {
     fn timing(&self) -> &Timing {
@@ -433,6 +493,7 @@ impl Source {
             Source::Asked(d) => d.timing(),
             #[cfg(not(target_arch = "wasm32"))]
             Source::Ahead(r) => r.timing(),
+            Source::Fed(f) => &f.timing,
         }
     }
     fn backend(&self) -> Option<&'static str> {
@@ -440,6 +501,7 @@ impl Source {
             Source::Asked(d) => d.backend(),
             #[cfg(not(target_arch = "wasm32"))]
             Source::Ahead(r) => r.backend(),
+            Source::Fed(_) => Some("host"),
         }
     }
 }
@@ -474,6 +536,8 @@ pub struct Media {
     /// colour look-up tables (.cube), read once; a host may hand one in ([`Media::insert_lut`])
     luts: HashMap<String, Result<Arc<Cube>, Error>>,
     svgs: HashMap<String, Result<Arc<crate::svg::Svg>, Error>>,
+    /// clips and pictures a fed backend was asked for that the host has not handed in
+    unopened: std::collections::BTreeSet<String>,
 }
 
 /// Clips still opening are waited for, so their decode threads are joined (their readers dropped) before the media
@@ -502,6 +566,7 @@ impl Media {
             given: HashMap::new(),
             luts: HashMap::new(),
             svgs: HashMap::new(),
+            unopened: Default::default(),
         }
     }
 
@@ -528,6 +593,7 @@ impl Media {
 
     /// A picture the host decoded itself, for `src` (a picture: `still` -1; a clip: the still it shows).
     pub fn insert(&mut self, src: &str, still: i64, picture: Picture) {
+        self.unopened.remove(src);
         self.given
             .insert((src.to_owned(), still), Arc::new(picture));
     }
@@ -537,6 +603,76 @@ impl Media {
     pub fn insert_frames(&mut self, src: &str, frames: Arc<dyn Frames>) {
         self.clips.remove(src);
         self.frames.insert(src.to_owned(), frames);
+    }
+
+    /// A clip the host decodes itself, with its frames' times: its frames are asked for with [`Media::wants`] and
+    /// handed in with [`Media::put_frame`]. Replaces a clip of that name.
+    pub fn feed(&mut self, src: &str, timing: Timing) {
+        self.unopened.remove(src);
+        self.frames.remove(src);
+        self.clips.insert(
+            src.to_owned(),
+            Ok(Clip {
+                drawn: 0,
+                decoder: Source::Fed(Fed {
+                    timing,
+                    frames: Default::default(),
+                    wanted: vec![],
+                    waited: false,
+                }),
+                plans: HashMap::new(),
+                last: None,
+            }),
+        );
+    }
+
+    /// Frame `index` (in presentation order) of a clip the host decodes ([`Media::feed`]).
+    pub fn put_frame(&mut self, src: &str, index: usize, picture: Picture) -> Result<(), Error> {
+        match self.clips.get_mut(src) {
+            Some(Ok(Clip {
+                decoder: Source::Fed(f),
+                ..
+            })) => {
+                f.wanted.retain(|&i| i != index);
+                f.frames.insert(index, Arc::new(picture));
+                Ok(())
+            }
+            _ => Err(err(format!("{src} is not a clip the host decodes"))),
+        }
+    }
+
+    /// The frames of each fed clip asked for since this was last called, each clip's in the order wanted (the frame
+    /// a drawing waits on first, then those it will show next), and whether a frame drawn meanwhile was not there (an
+    /// export draws that frame again once they come). Empty: nothing more is wanted.
+    pub fn wants(&mut self) -> Vec<Wanted> {
+        let mut out: Vec<Wanted> = self
+            .clips
+            .iter_mut()
+            .filter_map(|(src, c)| match c {
+                Ok(Clip {
+                    decoder: Source::Fed(f),
+                    ..
+                }) if !f.wanted.is_empty() || f.waited => Some(Wanted {
+                    src: src.clone(),
+                    frames: std::mem::take(&mut f.wanted),
+                    waited: std::mem::take(&mut f.waited),
+                    open: false,
+                }),
+                _ => None,
+            })
+            .collect();
+        out.extend(
+            std::mem::take(&mut self.unopened)
+                .into_iter()
+                .map(|src| Wanted {
+                    src,
+                    frames: vec![],
+                    waited: true,
+                    open: true,
+                }),
+        );
+        out.sort_by(|a, b| a.src.cmp(&b.src));
+        out
     }
 
     /// A new frame is being drawn: a clip not asked for in the one before comes back into view (after a cut) rather
@@ -600,6 +736,21 @@ impl Media {
             .as_ref()
             .is_some_and(|l| l.0 == index || (in_view && l.0 < index))
         {
+            return;
+        }
+        // a fed clip: the host is asked for the cut's first frames now, so they are here when it comes
+        if let Source::Fed(f) = &mut clip.decoder {
+            // out of view, the frames it was playing on to are no longer wanted: the cut's come first
+            if !in_view {
+                f.wanted.clear();
+            }
+            let mut seen = index;
+            let after = plan.iter().skip(k + 1).copied().filter(|&i| {
+                let new = i > seen;
+                seen = seen.max(i);
+                new
+            });
+            f.ask(std::iter::once(index).chain(after.take(3)));
             return;
         }
         #[cfg(not(target_arch = "wasm32"))]
@@ -688,6 +839,10 @@ impl Media {
         if let Some(p) = self.given.get(&(src.to_owned(), -1)) {
             return Ok(p.clone());
         }
+        if self.backend.fed() {
+            self.unopened.insert(src.to_owned());
+            return Err(err(PENDING));
+        }
         if !self.pictures.contains_key(src) {
             let got = self.backend.open_picture(&self.path(src)).map(Arc::new);
             self.pictures.insert(src.to_owned(), got);
@@ -707,6 +862,10 @@ impl Media {
     }
 
     fn clip(&mut self, src: &str) -> Result<&mut Clip, Error> {
+        if !self.clips.contains_key(src) && !self.frames.contains_key(src) && self.backend.fed() {
+            self.unopened.insert(src.to_owned());
+            return Err(err(PENDING));
+        }
         if !self.clips.contains_key(src) {
             let path = self.path(src);
             let got = match (self.pace, self.frames.get(src)) {
@@ -781,6 +940,27 @@ impl Media {
         };
         let (shown, p) = match &mut clip.decoder {
             Source::Asked(d) => (index, Arc::new(d.frame(index)?)),
+            Source::Fed(f) => {
+                // this frame first, then the next ones the film shows
+                f.ask(std::iter::once(index).chain(next(k + 1).take(AHEAD)));
+                f.wanted.retain(|&i| !f.frames.contains_key(&i));
+                match (f.frames.get(&index).cloned(), &clip.last) {
+                    (Some(p), _) => {
+                        f.trim(index);
+                        (index, p)
+                    }
+                    // not handed in yet: the frame shown stays (a preview never waits; an export draws again once the
+                    // host has handed in what it wanted)
+                    (None, Some((i, held))) if in_view => {
+                        f.waited = true;
+                        (*i, held.clone())
+                    }
+                    (None, _) => {
+                        f.waited = true;
+                        return Err(err(PENDING));
+                    }
+                }
+            }
             #[cfg(not(target_arch = "wasm32"))]
             Source::Ahead(r) => {
                 // as many ahead as decode at once, and never fewer than the stage reads ahead
@@ -1159,6 +1339,146 @@ mod tests {
         p.preroll_from(0.8, 1.3, &soon, |_, t| film(t));
         std::thread::sleep(std::time::Duration::from_millis(300));
         assert_eq!(decoded.lock().unwrap()[..4], [299, 300, 301, 302]);
+    }
+
+    fn fed(n: usize) -> Media {
+        let mut m = Media::new(native(), "/nowhere");
+        m.feed(
+            "clip.mp4",
+            Timing {
+                times: (0..n).map(|i| i as f64 / 30.0).collect(),
+                end: n as f64 / 30.0,
+            },
+        );
+        m
+    }
+
+    fn px(i: usize) -> Picture {
+        Picture::new(1, 1, Layout::Rgba8, vec![i as u8, 0, 0, 255], 0)
+    }
+
+    #[test]
+    fn a_fed_clip_asks_for_its_frames_and_holds_the_last_one_until_the_next_comes() {
+        let mut m = fed(60);
+        m.next_frame();
+        assert_eq!(m.still("clip.mp4", 0, 30.0).unwrap_err().0, PENDING);
+        assert_eq!(
+            m.wants(),
+            vec![Wanted {
+                src: "clip.mp4".into(),
+                frames: (0..=AHEAD).collect(),
+                waited: true,
+                open: false
+            }]
+        );
+        assert!(m.wants().is_empty(), "asked once");
+        for i in 0..=2 {
+            m.put_frame("clip.mp4", i, px(i)).unwrap();
+        }
+        m.next_frame();
+        assert_eq!(m.still("clip.mp4", 0, 30.0).unwrap().pixels[0], 0);
+        m.next_frame();
+        assert_eq!(m.still("clip.mp4", 2, 30.0).unwrap().pixels[0], 2);
+        // playing on past what came: frame 2 stays on screen, and 3 is asked for first
+        m.next_frame();
+        assert_eq!(m.still("clip.mp4", 3, 30.0).unwrap().pixels[0], 2);
+        let wants = m.wants();
+        assert_eq!(wants[0].frames.first(), Some(&3), "{wants:?}");
+        assert!(wants[0].waited);
+        assert_eq!(m.shown("clip.mp4"), Some(2));
+    }
+
+    #[test]
+    fn a_fed_clip_coming_back_after_a_cut_waits_rather_than_flash_an_old_frame() {
+        let mut m = fed(600);
+        m.put_frame("clip.mp4", 10, px(10)).unwrap();
+        m.next_frame();
+        assert_eq!(m.still("clip.mp4", 10, 30.0).unwrap().pixels[0], 10);
+        // out of view for a while, then back at frame 400
+        for _ in 0..5 {
+            m.next_frame();
+        }
+        // the cut prerolled: its frames are asked for before it is drawn
+        m.preroll("clip.mp4", 400, 30.0);
+        assert_eq!(
+            m.wants(),
+            vec![Wanted {
+                src: "clip.mp4".into(),
+                frames: vec![400, 401, 402, 403],
+                waited: false,
+                open: false
+            }]
+        );
+        // drawn before they came: nothing, never frame 10
+        m.next_frame();
+        assert_eq!(m.still("clip.mp4", 400, 30.0).unwrap_err().0, PENDING);
+    }
+
+    #[test]
+    fn a_backend_the_host_decodes_for_asks_to_have_clips_and_pictures_handed_in() {
+        struct Host;
+        impl Backend for Host {
+            fn name(&self) -> &'static str {
+                "host"
+            }
+            fn fed(&self) -> bool {
+                true
+            }
+            fn open_clip(&self, _: &Path) -> Result<Box<dyn Decoder>, Error> {
+                panic!("never opened here")
+            }
+            fn open_picture(&self, _: &Path) -> Result<Picture, Error> {
+                panic!("never opened here")
+            }
+        }
+        let mut m = Media::new(Box::new(Host), "/");
+        m.next_frame();
+        assert_eq!(m.still("a.mp4", 0, 30.0).unwrap_err().0, PENDING);
+        assert_eq!(m.picture("p.png").unwrap_err().0, PENDING);
+        let open = |src: &str| Wanted {
+            src: src.into(),
+            frames: vec![],
+            waited: true,
+            open: true,
+        };
+        assert_eq!(m.wants(), vec![open("a.mp4"), open("p.png")]);
+        m.insert("p.png", -1, px(7));
+        assert_eq!(m.picture("p.png").unwrap().pixels[0], 7);
+        m.feed(
+            "a.mp4",
+            Timing {
+                times: vec![0.0],
+                end: 1.0 / 30.0,
+            },
+        );
+        m.put_frame("a.mp4", 0, px(1)).unwrap();
+        m.next_frame();
+        assert_eq!(m.still("a.mp4", 0, 30.0).unwrap().pixels[0], 1);
+        assert!(m.wants().iter().all(|w| !w.open && !w.waited));
+    }
+
+    #[test]
+    fn a_fed_clip_keeps_a_bounded_number_of_frames() {
+        let mut m = fed(600);
+        for i in 0..200 {
+            m.put_frame("clip.mp4", i, px(i)).unwrap();
+        }
+        m.next_frame();
+        m.still("clip.mp4", 100, 30.0).unwrap();
+        let Some(Ok(Clip {
+            decoder: Source::Fed(f),
+            ..
+        })) = m.clips.get("clip.mp4")
+        else {
+            panic!("fed")
+        };
+        assert!(f.frames.len() <= FED_KEEP, "{}", f.frames.len());
+        assert!(f.frames.contains_key(&100) && !f.frames.contains_key(&10));
+        assert!(
+            Media::new(native(), "/")
+                .put_frame("x.mp4", 0, px(0))
+                .is_err()
+        );
     }
 
     #[test]

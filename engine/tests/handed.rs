@@ -42,7 +42,7 @@ impl Engine {
                 let target = self.gpu.target(prims.width, prims.height);
                 self.gpu
                     .draw_target(&prims, &target.create_view(&Default::default()));
-                self.session.shown(tally)
+                self.session.drawn(tally)
             }
             Step::Read(_) => unreachable!(),
         }

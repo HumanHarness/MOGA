@@ -25,6 +25,7 @@ test/call-touches.test.ts
 test/callouts.test.ts
 test/camera-view.test.ts
 test/carry-over.test.ts
+test/cef-download.test.ts
 test/change-lock.test.ts
 test/changelog.test.ts
 test/chat-store-rpc.test.ts
@@ -44,6 +45,7 @@ test/component-upgrades.test.ts
 test/components.test.ts
 test/composition-rpc.test.ts
 test/context-usage.test.ts
+test/convert-project.test.ts
 test/cost-lint.test.ts
 test/cover-still.test.ts
 test/crop-fit.test.ts
@@ -104,6 +106,9 @@ test/frame-keys.test.ts
 test/frame-rpc.test.ts
 test/geometry-queries.test.ts
 test/grade.test.ts
+test/graph-gesture.test.ts
+test/graph-layout.test.ts
+test/graph-model.test.ts
 test/held-value.test.ts
 test/held-writes-lint.test.ts
 test/held.test.ts
@@ -208,6 +213,7 @@ test/params-sync.test.ts
 test/params.test.ts
 test/path.test.ts
 test/perf-lint.test.ts
+test/performance-keys.test.ts
 test/place-link.test.ts
 test/plays.test.ts
 test/pr-evidence.test.ts
@@ -269,6 +275,7 @@ test/source-packages.test.ts
 test/space-audit.test.ts
 test/space-personal.test.ts
 test/space-projects.test.ts
+test/stage-look.test.ts
 test/state-tables.test.ts
 test/studio-base64.test.ts
 test/studio-log.test.ts
@@ -300,6 +307,7 @@ test/transitions.test.ts
 test/tsx-add-more.test.ts
 test/tsx-add.test.ts
 test/tsx-attr.test.ts
+test/tsx-code.test.ts
 test/tsx-compositions.test.ts
 test/tsx-edit-elements.test.ts
 test/tsx-edits.test.ts
@@ -307,6 +315,8 @@ test/tsx-elements.test.ts
 test/tsx-exchange.test.ts
 test/tsx-history.test.ts
 test/tsx-keys.test.ts
+test/tsx-layers-shared.test.ts
+test/tsx-layers.test.ts
 test/tsx-nest.test.ts
 test/tsx-new.test.ts
 test/tsx-nodes.test.ts
@@ -325,6 +335,7 @@ test/tune-values.test.ts
 test/turn-lock.test.ts
 test/turn-stretches.test.ts
 test/uat-deploy.test.ts
+test/ui-nodes-model.test.ts
 test/ui-perf-machine.test.ts
 test/undo.test.ts
 test/usage.test.ts

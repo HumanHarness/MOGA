@@ -5,28 +5,37 @@
 // renames nodes is followed by `keepPlaces`, which drops or moves their places in the same step. Pure: every write
 // answers a new file.
 
-import { graphOf, type Graph } from './node-edits.ts';
+import { graphOf, isNote, type Graph } from './node-edits.ts';
 import type { TsxEl } from './tsx-tree.ts';
 
 /** A frame a person drew: where, how big, and its title. Kept by id, so frames merge one by one. */
 export type Frame = { id: string; x: number; y: number; w: number; h: number; title: string };
 /** One layer's graph view: each node's place (its box's top left), and the frames. Draw and Output have places too. */
 export type LayerPlaces = { nodes: Record<string, { x: number; y: number }>; frames: Frame[] };
-/** The whole file: per layer, by the layer's id. */
-export type GraphFile = { layers: Record<string, LayerPlaces> };
+/** The whole file: per layer, by the layer's id, and the composition's own graph (what is written straight in the
+ * `<Composition>`: its layers as boxes, its notes, sections and markers), under `composition`, apart from the layers so
+ * that no layer id can stand for it. A file with no `composition` has no places there yet. */
+export type GraphFile = { layers: Record<string, LayerPlaces>; composition?: LayerPlaces };
+/** Whose places: a layer's, by its id, or the composition's own (null). */
+export type PlacesOf = string | null;
 
 export const emptyFile = (): GraphFile => ({ layers: {} });
-const placesOf = (f: GraphFile, layer: string): LayerPlaces => f.layers[layer] ?? { nodes: {}, frames: [] };
-const withPlaces = (f: GraphFile, layer: string, p: LayerPlaces): GraphFile => ({ layers: { ...f.layers, [layer]: p } });
+const EMPTY: LayerPlaces = { nodes: {}, frames: [] };
+export const placesOf = (f: GraphFile, who: PlacesOf): LayerPlaces => (who === null ? f.composition : f.layers[who]) ?? EMPTY;
+const withPlaces = (f: GraphFile, who: PlacesOf, p: LayerPlaces): GraphFile =>
+  who === null ? { ...f, composition: p } : { ...f, layers: { ...f.layers, [who]: p } };
+/** Whose places an element's children have: the composition's own, or its layer's. */
+const whoOf = (el: TsxEl): PlacesOf => (el.tag === 'Composition' ? null : el.id);
 
-/** place_nodes: boxes put where they were let go. Only the layer's own nodes (its Draw and Output too) have places: a
- * box another copy deleted while it was held is not put back. */
+/** place_nodes: boxes put where they were let go. Only the layer's own nodes (its Draw and Output too), or the
+ * composition's own children, have places: a box another copy deleted while it was held is not put back. */
 export function placeNodes(f: GraphFile, layer: TsxEl, at: Record<string, { x: number; y: number }>): GraphFile {
-  const p = placesOf(f, layer.id);
+  const who = whoOf(layer);
+  const p = placesOf(f, who);
   const ids = new Set(layer.children.map((c) => c.id));
   const nodes = { ...p.nodes };
   for (const [id, xy] of Object.entries(at)) if (ids.has(id)) nodes[id] = { x: Math.round(xy.x), y: Math.round(xy.y) };
-  return withPlaces(f, layer.id, { ...p, nodes });
+  return withPlaces(f, who, { ...p, nodes });
 }
 
 /** The boxes whose top left is inside a frame: what moves with it. */
@@ -40,10 +49,11 @@ export function inside(p: LayerPlaces, fr: Frame): string[] {
 export type FrameEdit =
   | { add: Frame }
   | { move: string; dx: number; dy: number }
-  | { resize: string; w: number; h: number }
+  /** sized from any corner: `x`, `y` move its top left too (the boxes in it stay where they are) */
+  | { resize: string; w: number; h: number; x?: number; y?: number }
   | { rename: string; title: string }
   | { remove: string };
-export function editFrame(f: GraphFile, layer: string, e: FrameEdit): GraphFile {
+export function editFrame(f: GraphFile, layer: PlacesOf, e: FrameEdit): GraphFile {
   const p = placesOf(f, layer);
   if ('add' in e) {
     if (p.frames.some((x) => x.id === e.add.id)) return f;
@@ -59,20 +69,35 @@ export function editFrame(f: GraphFile, layer: string, e: FrameEdit): GraphFile 
     const moved = { ...fr, x: fr.x + Math.round(e.dx), y: fr.y + Math.round(e.dy) };
     return withPlaces(f, layer, { nodes, frames: p.frames.map((x) => (x.id === id ? moved : x)) });
   }
-  const changed = 'resize' in e ? { ...fr, w: Math.max(80, Math.round(e.w)), h: Math.max(60, Math.round(e.h)) } : { ...fr, title: e.title };
+  const changed =
+    'resize' in e
+      ? { ...fr, x: Math.round(e.x ?? fr.x), y: Math.round(e.y ?? fr.y), w: Math.max(80, Math.round(e.w)), h: Math.max(60, Math.round(e.h)) }
+      : { ...fr, title: e.title };
   return withPlaces(f, layer, { ...p, frames: p.frames.map((x) => (x.id === id ? changed : x)) });
 }
 
 /** The file after a write to the layer's nodes: places of nodes that are gone are dropped, a renamed node keeps its
  * place under its new id (`renamed`), and a node with no place gets one from `autoPlace` (by `heightOf` when given). Layers that are gone lose
- * their places. */
+ * their places. The composition's own places (`composition`: the `<Composition>` after the write, and its children
+ * renamed) are kept the same way, but none is made up: the graph view lays out what has none. */
 export function keepPlaces(
   f: GraphFile,
   layers: TsxEl[],
   renamed: Record<string, Record<string, string>> = {},
   heightOf?: (layer: string, id: string) => number,
+  composition?: { el: TsxEl; renamed?: Record<string, string> },
 ): GraphFile {
   const out: GraphFile = { layers: {} };
+  if (f.composition) {
+    const re = composition?.renamed ?? {};
+    const ids = new Set(composition?.el.children.map((c) => c.id));
+    const nodes: LayerPlaces['nodes'] = {};
+    for (const [id, xy] of Object.entries(f.composition.nodes)) {
+      const now = re[id] ?? id;
+      if (ids.has(now)) nodes[now] = xy;
+    }
+    out.composition = { nodes, frames: f.composition.frames };
+  }
   for (const layer of layers) {
     const p = placesOf(f, layer.id);
     const re = renamed[layer.id] ?? {};
@@ -112,7 +137,8 @@ export function autoPlace(g: Graph, layer: TsxEl, have: LayerPlaces['nodes'], he
   for (const [id, xy] of Object.entries(have)) used.set(col(id), Math.max(used.get(col(id)) ?? 0, xy.y + step(id)));
   const out: LayerPlaces['nodes'] = {};
   for (const c of layer.children) {
-    if (have[c.id]) continue;
+    // a note, frame or marker is not a box: the graph view places it by what it is about (or its frame entry)
+    if (have[c.id] || isNote(c)) continue;
     const k = col(c.id);
     const y = used.get(k) ?? 40;
     out[c.id] = { x: 40 + k * COL, y };
@@ -121,9 +147,12 @@ export function autoPlace(g: Graph, layer: TsxEl, have: LayerPlaces['nodes'], he
   return out;
 }
 
-/** What breaks N7: a place or a frame entry for a layer or node that is not there. */
-export function strayPlaces(f: GraphFile, layers: TsxEl[]): string[] {
+/** What breaks N7: a place or a frame entry for a layer or node that is not there (in the composition's own graph:
+ * a place for a child it does not have). */
+export function strayPlaces(f: GraphFile, layers: TsxEl[], composition?: TsxEl): string[] {
   const out: string[] = [];
+  const top = new Set(composition?.children.map((c) => c.id));
+  for (const id of Object.keys(f.composition?.nodes ?? {})) if (!top.has(id)) out.push(`composition/${id}`);
   for (const [l, p] of Object.entries(f.layers)) {
     const layer = layers.find((x) => x.id === l);
     if (!layer) {

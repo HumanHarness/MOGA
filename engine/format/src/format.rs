@@ -382,7 +382,7 @@ pub enum Kind {
     /// it) in a direction `spread` degrees about `angle`, living `life` seconds; `seed` picks the same ones every time
     Emitter,
     /// particles moved by `gravity` (px/s², down) and slowed by `drag` (1/s), worked out exactly for any time, so a
-    /// frame still depends only on `t`
+    /// frame still depends only on `t`. Optional `wind` adds fixed-step horizontal acceleration.
     Solver,
     /// a node (`of`) drawn at each living particle (`in`), each copy reading its particle's index as `i`; with
     /// `shrink`, smaller as it ages
@@ -3402,6 +3402,7 @@ const EMITTER: &[Spec] = &[
 /// particles moved
 const SOLVER: &[Spec] = &[
     p("gravity", Type::Number, true, None),
+    p("wind", Type::Number, true, None),
     p("drag", Type::Number, true, Some((0.0, 100.0))),
 ];
 /// a node drawn at each particle
@@ -3626,6 +3627,16 @@ pub fn compile(source: &str) -> Output {
     compile_files("main.tsx", &|p| {
         (p == "main.tsx").then(|| source.to_owned())
     })
+}
+
+/// A file named on the command line, as `compile_files` takes it: imports are resolved by `/`, so Windows' backslash becomes
+/// `/` (which Windows reads as well).
+pub fn entry_path(path: &str) -> String {
+    if cfg!(windows) {
+        path.replace('\\', "/")
+    } else {
+        path.to_string()
+    }
 }
 
 /// Compiles the file at `entry` and every component it imports, reading each through `read` (a path in, its text out,
@@ -4469,8 +4480,11 @@ impl Compiler<'_, '_> {
                 continue;
             };
             let name = name.display().to_string();
+            // a layer switch is not taken: its instance then has the parameter, not the switch
             if matches!(name.as_str(), "t" | "i" | "PI")
-                || specs(Some(Kind::Group)).iter().any(|s| s.name == name)
+                || specs(Some(Kind::Group))
+                    .iter()
+                    .any(|s| s.name == name && !SWITCHES.contains(&s.name))
             {
                 self.error(
                     "bad-params",
@@ -5387,8 +5401,10 @@ impl Compiler<'_, '_> {
         kind: Option<Kind>,
         extra: &[Spec],
     ) -> (Option<String>, Props) {
-        let mut specs: Vec<&Spec> = specs(kind);
-        specs.extend(extra.iter());
+        // a component's own parameters first: one named as a layer switch (`label`) is the parameter on its instance
+        let own = specs(kind);
+        let mut specs: Vec<&Spec> = extra.iter().collect();
+        specs.extend(own);
         let mut id = None;
         let mut props = Props::default();
         // the element's id first, so every other finding can name it
@@ -5599,7 +5615,9 @@ impl Compiler<'_, '_> {
                 continue;
             };
             // the layer switches are a layer's, or any element's drawn on the clock: never a layer's node's
+            let param = extra.iter().any(|s| s.name == name);
             if SWITCHES.contains(&name.as_str())
+                && !param
                 && let Some(layer) = self.layer.clone()
             {
                 self.error(
@@ -5615,6 +5633,7 @@ impl Compiler<'_, '_> {
                 continue;
             }
             if name == "label"
+                && !param
                 && let Some(JSXAttributeValue::StringLiteral(v)) = &a.value
                 && !LABELS.contains(&v.value.as_str().unwrap_or(""))
             {
@@ -10266,7 +10285,181 @@ pub fn particles(points: &Node, t: At) -> Vec<Particle> {
             life,
         });
     }
+    if points.kind == Kind::Solver && points.prop("wind").is_some() {
+        wind::apply(points, t, rate, drag, &mut out);
+    }
     out
+}
+
+mod wind {
+    //! A horizontal force shared by the living particles. Integrate one trajectory over their lifetimes, then
+    //! subtract the part each one missed. Work is linear in steps plus particles, even for a dense emitter.
+
+    use super::{At, Node, Particle};
+    use crate::time::{TICKS, ticks};
+    use std::cell::Cell;
+
+    const HZ: i64 = 120;
+    const STEP: i64 = TICKS / HZ;
+    // Keep eight seconds per drawing thread. Longer flights stream through the same integrator.
+    const KEEP: usize = 8 * HZ as usize;
+
+    #[derive(Clone, Copy, Default)]
+    struct State {
+        x: f64,
+        v: f64,
+        last_gust: Option<i64>,
+    }
+
+    /// Exact travel under constant drag and acceleration over one step.
+    struct Motion {
+        decay: f64,
+        carry: f64,
+        fall: f64,
+    }
+
+    fn carry(drag: f64, dt: f64) -> f64 {
+        if drag < 1e-9 {
+            dt
+        } else {
+            -(-drag * dt).exp_m1() / drag
+        }
+    }
+
+    impl Motion {
+        fn new(drag: f64) -> Self {
+            let dt = 1.0 / HZ as f64;
+            let carry = carry(drag, dt);
+            let fall = if drag < 1e-9 {
+                dt * dt / 2.0
+            } else {
+                (dt - carry) / drag
+            };
+            Self {
+                decay: if drag < 1e-9 { 1.0 } else { (-drag * dt).exp() },
+                carry,
+                fall,
+            }
+        }
+
+        fn advance(&self, mut s: State, step: i64, a: f64) -> State {
+            s.x += s.v * self.carry + a * self.fall;
+            s.v = s.v * self.decay + a * self.carry;
+            if a != 0.0 {
+                s.last_gust = Some(step);
+            }
+            s
+        }
+    }
+
+    #[derive(Default)]
+    struct Track {
+        origin: i64,
+        drag: f64,
+        // Input on step n and the checkpoint just after it. Recheck samples because a curve edit can change
+        // values before the edited key, and different instances may give the same expression different inputs.
+        steps: Vec<(f64, State)>,
+    }
+
+    impl Track {
+        fn start(&mut self, origin: i64, drag: f64) {
+            if self.origin != origin || self.drag != drag {
+                self.steps.clear();
+                self.origin = origin;
+                self.drag = drag;
+            }
+        }
+
+        fn next(&mut self, motion: &Motion, step: i64, prev: State, a: f64) -> State {
+            let index = (step - self.origin) as usize;
+            if let Some(&(old, state)) = self.steps.get(index) {
+                if a == old {
+                    return state;
+                }
+                self.steps.truncate(index);
+            }
+            let state = motion.advance(prev, step, a);
+            if index < KEEP {
+                self.steps.push((a, state));
+            }
+            state
+        }
+    }
+
+    thread_local! {
+        static TRACK: Cell<Track> = Cell::default();
+    }
+
+    /// A particle first feels the wind on the first whole step after (or at) its birth.
+    fn born(index: usize, rate: f64) -> i64 {
+        let birth = ticks(index as f64 / rate);
+        birth / STEP + i64::from(birth % STEP != 0)
+    }
+
+    pub(super) fn apply(solver: &Node, at: At, rate: f64, drag: f64, particles: &mut [Particle]) {
+        let Some(first) = particles.first() else {
+            return;
+        };
+        let end = ticks(at.t) / STEP;
+        let first_step = born(first.index, rate);
+        if end <= first_step {
+            return;
+        }
+        // Align to whole seconds so the same checkpoints survive while older particles expire.
+        let origin = first_step / HZ * HZ;
+        let motion = Motion::new(drag);
+        // Take the track out while evaluating expressions. A nested evaluation can use a fresh one.
+        let mut track = TRACK.take();
+        track.start(origin, drag);
+        let mut step = origin;
+        let mut state = State::default();
+        let mut births = Vec::with_capacity(particles.len());
+        let mut advance = |until: i64| {
+            while step < until {
+                let a = solver.num(
+                    "wind",
+                    At {
+                        t: step as f64 / HZ as f64,
+                        ..at
+                    },
+                    0.0,
+                );
+                state = track.next(&motion, step, state, if a.is_finite() { a } else { 0.0 });
+                step += 1;
+            }
+            state
+        };
+        for p in particles.iter() {
+            let start = born(p.index, rate).min(end);
+            births.push((start, advance(start)));
+        }
+        let now = advance(end);
+        TRACK.set(track);
+        for (p, (start, birth)) in particles.iter_mut().zip(births) {
+            if now.last_gust.is_some_and(|last| last >= start) {
+                // The trajectory before birth contributes its existing displacement plus the distance its
+                // velocity would have covered under drag, without any further wind. Remove both.
+                let age = (end - start) as f64 / HZ as f64;
+                p.x += now.x - birth.x - birth.v * carry(drag, age);
+            }
+        }
+    }
+
+    #[test]
+    fn wind_checkpoints_stop_at_the_first_changed_step_and_stay_bounded() {
+        let mut track = Track::default();
+        let motion = Motion::new(0.);
+        let mut state = State::default();
+        for step in 0..(KEEP + 100) {
+            state = track.next(&motion, step as i64, state, 1.);
+        }
+        assert_eq!(track.steps.len(), KEEP);
+        let checkpoint = track.steps[119].1;
+        let edited = track.next(&motion, 120, checkpoint, -1.);
+        assert_eq!(track.steps.len(), 121);
+        assert_eq!(track.steps[119].1.v, checkpoint.v);
+        assert!(edited.v < checkpoint.v);
+    }
 }
 
 /// A container's elements at its own time: seen through its last camera, ordered by depth, the first one the mask
@@ -14413,6 +14606,41 @@ export default (
                 .iter()
                 .any(|d| d.suggestion.as_deref() == Some("did you mean \"cover\"?"))
         );
+    }
+
+    #[test]
+    fn a_component_parameter_named_as_a_layer_switch_is_its_parameter() {
+        // the library's components that name a parameter `label`: each compiles, and its instance's label is that
+        // parameter's text, not a label colour
+        for (file, tag) in [
+            ("components/stat-tile.tsx", "StatTile"),
+            ("data-motion/count-up.tsx", "CountUp"),
+            ("data-motion/ring-stat.tsx", "RingStat"),
+            ("data-motion/unit-grid.tsx", "UnitGrid"),
+            ("industrial-ui/record-list.tsx", "RecordList"),
+            ("industrial-ui/screen-card.tsx", "ScreenCard"),
+            ("industrial-ui/shutter-wipe.tsx", "ShutterWipe"),
+            ("industrial-ui/terminal-card.tsx", "TerminalCard"),
+        ] {
+            let src = std::fs::read_to_string(format!(
+                "{}/../library/{file}",
+                env!("CARGO_MANIFEST_DIR")
+            ))
+            .unwrap();
+            let main = format!(
+                "import {tag} from \"./c.tsx\";\nexport default (\n  <Composition id=\"m\" width={{640}} height={{360}} fps={{30}} duration={{2}}>\n    <{tag} id=\"a\" label=\"Revenue\" />\n  </Composition>\n);\n"
+            );
+            let files: HashMap<&str, &str> =
+                HashMap::from([("c.tsx", src.as_str()), ("main.tsx", main.as_str())]);
+            let out = compile_files("main.tsx", &|p: &str| files.get(p).map(|s| s.to_string()));
+            let errors: Vec<_> = out
+                .diagnostics
+                .iter()
+                .filter(|d| d.severity == Severity::Error)
+                .map(|d| format!("{}: {}", d.code, d.message))
+                .collect();
+            assert!(errors.is_empty(), "{file}: {errors:?}");
+        }
     }
 
     #[test]
