@@ -466,6 +466,17 @@ without it; where the browser has no HTML-in-Canvas the export says the sentence
 a page with its own stylesheet and a CSS animation, at frames 0 and 30 where the clock puts it, its film's frame 30
 42.3 dB from its still; with `drawElementImage` taken away, the refusal.
 
+Row 14, its emoji face: MOGA ships Noto Color Emoji (OFL; fontsource's COLRv1 build, 5.8 MB of WOFF2), linked by
+`runtime/stage.html` through `runtime/emoji.css` with the emoji's unicode-range (less `#`, `*`, digits, ©, ® and ™,
+so a text with a digit does not load it) and named in every font stack after Noto Sans SC, so the stage's Chromium
+draws it on every machine instead of the system's emoji. The engine draws its glyphs as what they are
+(`engine/src/colr.rs`): each layer a glyph outline filled with a palette colour, a linear gradient or a radial one,
+through the path pipeline, so an emoji is sharp at any size. A colour face is the engine's emoji fallback too
+(fontique's generic emoji family), as a browser falls back to its emoji font for a text in a font without it. Left
+out, and named in the frame's `missing`: composited layers (source-in shading and soft light, in 294 of its 4012
+colour glyphs, such as the heart's highlight) and sweep gradients (none in this face). Loading it once costs 180 ms
+and 25 MB (Linux, native). Against the stage's Chromium the same line draws the same shapes and colours.
+
 The web's own part (rows 1–3, 5–11, 13–16, 19, 20, without the shared 1.0 items) is about 15.5 weeks of one person's work.
 Rows 5, 8, 9 and 16 can run beside each other; rows 2 and 3 come first, since every other row speaks the protocol
 through the worker.

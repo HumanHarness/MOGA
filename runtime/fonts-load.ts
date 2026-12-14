@@ -24,6 +24,8 @@ export async function loadFonts(docs: Compiled[], own: Record<string, string>) {
   await Promise.all(
     ['400', '500'].flatMap((w) => [document.fonts.load(`${w} 40px "Noto Serif"`, text), document.fonts.load(`${w} 40px "JetBrains Mono"`, text)]),
   );
+  // the emoji face (runtime/emoji.css): only when the text has an emoji in its range
+  await document.fonts.load('400 40px "Noto Color Emoji"', text);
   await Promise.all([...families].flatMap((f) => ['400', '700'].map((w) => document.fonts.load(`${w} 40px "${f}"`, text).catch(() => []))));
   await document.fonts.ready;
 }

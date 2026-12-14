@@ -740,7 +740,7 @@ ${faces.map((f) => `    <link rel="stylesheet" href="${rel(`node_modules/@fontso
     <style>
       * { box-sizing: border-box; margin: 0; padding: 0; }
       html, body { width: 100%; height: 100%; overflow: hidden; background: transparent; }
-      #stage { position: absolute; left: 0; top: 0; width: var(--moga-width, 100%); height: var(--moga-height, 100%); color: #000; font-family: Roboto, 'Noto Sans SC', sans-serif; }
+      #stage { position: absolute; left: 0; top: 0; width: var(--moga-width, 100%); height: var(--moga-height, 100%); color: #000; font-family: Roboto, 'Noto Sans SC', 'Noto Color Emoji', sans-serif; }
     </style>
     <script type="application/moga+json">${JSON.stringify({ params: declared }).replace(/</g, '\\u003c')}</script>
     <script type="application/json" id="moga-host">${JSON.stringify(config).replace(/</g, '\\u003c')}</script>
