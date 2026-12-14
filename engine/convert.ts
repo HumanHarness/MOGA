@@ -1059,7 +1059,16 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
         const ends = [A('drawStart', 'trimStart', 0), A('draw', 'trimEnd', 1, (n) => Math.min(1, N('drawStart')(n) + N('draw', 1)(n)))];
         w.line(depth, `<Path id=${id} ${place.join(' ')} points={[${pts}]}${stroke}${stroke ? ` ${sw ?? ''}` : ''} ${ends.filter(Boolean).join(' ')} />`);
       } else if (drawsPath(p0)) {
-        if (varies('w') || varies('h') || varies('d')) why('path data changes over time (kept at its first)');
+        // the path is drawn from its kind, sides, inner, radius, d and box (core/shapes.ts pathOf): any of them moving
+        // moves the path, which is kept at its first
+        const drawn = (q: Record<string, any>) => pathOf(q, Number(q.w) || 0, Number(q.h) || 0);
+        const first = drawn(p0);
+        for (const k of ['kind', 'sides', 'inner', 'radius', 'd', 'w', 'h'])
+          for (let n = n0 + 1; n <= n1; n++)
+            if (drawn({ ...p0, [k]: P(n)[k] }) !== first) {
+              why(`its ${k} changes its path over time (kept at its first)`);
+              break;
+            }
         const wd = Number(p0.w) || 0,
           ht = Number(p0.h) || 0;
         // a path is drawn in its w × h box, placed by its centre
