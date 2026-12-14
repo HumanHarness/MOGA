@@ -191,8 +191,12 @@ export async function launch(engine: Engine): Promise<Launched> {
       },
     };
   }
-  // CHROMIUM=<path> picks a browser Playwright did not install (as test/web-boot.test.ts)
-  const b: Browser = await chromium.launch(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : {});
+  // CHROMIUM=<path> picks a browser Playwright did not install; WebGPU may draw in software, as the page starts the
+  // Studio only where it has an adapter (web/src/boot.ts), which a machine with no GPU has only so (test/web-chromium.ts)
+  const b: Browser = await chromium.launch({
+    ...(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : {}),
+    args: ['--enable-unsafe-webgpu', '--enable-unsafe-swiftshader'],
+  });
   return { newContext: (o) => b.newContext(o), close: () => b.close() };
 }
 

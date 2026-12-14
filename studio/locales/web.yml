@@ -251,6 +251,26 @@ web.boot.retrying:
   de: '%{file} konnte nicht geladen werden, neuer Versuch …'
   fr: 'Impossible de télécharger %{file}, nouvel essai…'
   pt: 'Não foi possível baixar %{file}, tentando de novo…'
+web.boot.no_webgpu:
+  en: 'MOGA draws with WebGPU, which this browser does not offer here.'
+  zh: 'MOGA 用 WebGPU 绘制，这个浏览器在这里没有提供 WebGPU。'
+  zh-Hant: 'MOGA 以 WebGPU 繪製，這個瀏覽器在這裡沒有提供 WebGPU。'
+  ja: 'MOGA は WebGPU で描画しますが、このブラウザーではここで WebGPU を使えません。'
+  ko: 'MOGA는 WebGPU로 그리지만, 이 브라우저는 여기에서 WebGPU를 제공하지 않습니다.'
+  es: 'MOGA dibuja con WebGPU, que este navegador no ofrece aquí.'
+  de: 'MOGA zeichnet mit WebGPU, das dieser Browser hier nicht anbietet.'
+  fr: 'MOGA dessine avec WebGPU, que ce navigateur ne propose pas ici.'
+  pt: 'O MOGA desenha com WebGPU, que este navegador não oferece aqui.'
+web.boot.browsers:
+  en: 'Open MOGA in Chrome or Edge, in Safari 26 or later, or in Firefox 141 or later on Windows. If your browser is one of these, turn on hardware acceleration in its settings.'
+  zh: '请用 Chrome 或 Edge、Safari 26 及以上，或 Windows 上的 Firefox 141 及以上打开 MOGA。如果已经在用这些浏览器，请在设置里打开硬件加速。'
+  zh-Hant: '請用 Chrome 或 Edge、Safari 26 以上，或 Windows 上的 Firefox 141 以上開啟 MOGA。如果已經在使用這些瀏覽器，請在設定裡開啟硬體加速。'
+  ja: 'Chrome か Edge、Safari 26 以降、または Windows の Firefox 141 以降で MOGA を開いてください。これらのブラウザーをお使いの場合は、設定でハードウェアアクセラレーションをオンにしてください。'
+  ko: 'Chrome 또는 Edge, Safari 26 이상, Windows의 Firefox 141 이상에서 MOGA를 여세요. 이미 이 브라우저를 쓰고 있다면 설정에서 하드웨어 가속을 켜세요.'
+  es: 'Abre MOGA en Chrome o Edge, en Safari 26 o posterior, o en Firefox 141 o posterior en Windows. Si ya usas uno de ellos, activa la aceleración por hardware en su configuración.'
+  de: 'Öffne MOGA in Chrome oder Edge, in Safari 26 oder neuer oder in Firefox 141 oder neuer unter Windows. Nutzt du bereits einen davon, schalte in den Einstellungen die Hardwarebeschleunigung ein.'
+  fr: "Ouvrez MOGA dans Chrome ou Edge, dans Safari 26 ou plus récent, ou dans Firefox 141 ou plus récent sous Windows. Si vous utilisez déjà l'un d'eux, activez l'accélération matérielle dans ses réglages."
+  pt: 'Abra o MOGA no Chrome ou no Edge, no Safari 26 ou mais recente, ou no Firefox 141 ou mais recente no Windows. Se já usa um deles, ative a aceleração de hardware nas configurações.'
 web.desktop_only:
   en: 'Needs the desktop app'
   zh: '需要桌面版'

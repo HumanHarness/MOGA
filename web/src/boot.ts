@@ -11,13 +11,33 @@ import theme from '../../studio/theme.json';
 import themes from '../../studio/themes.json';
 
 /** The loading tile's progress line (src/boot-tile.ts, run before this script). */
-const progress = (globalThis as { mogaBoot?: { step(s: BootStep): void; fail(error: string): void } }).mogaBoot;
+const progress = (globalThis as { mogaBoot?: { step(s: BootStep): void; fail(error: string): void; noWebGpu(): void } }).mogaBoot;
 
 /** Where MOGA's engine runs: a worker of this tab, or (?engine=page, a browser without module workers) the page. */
 const inWorker = engineInWorker();
 
+/** Whether this browser can draw MOGA: the engine draws with WebGPU (runtime/engine-serve.ts), so the page needs the
+ * API and an adapter it hands out. A browser that has the API but no adapter (a blocked GPU, acceleration turned off)
+ * cannot draw either. docs/decisions/web.md, row 19. */
+async function webGpu(): Promise<boolean> {
+  const gpu = (navigator as { gpu?: { requestAdapter(): Promise<unknown> } }).gpu;
+  if (!gpu) return false;
+  try {
+    return (await gpu.requestAdapter()) != null;
+  } catch {
+    return false;
+  }
+}
+
 async function run() {
   setSource('web');
+  // before anything else starts: without WebGPU the Studio would open and draw nothing
+  if (!(await webGpu())) {
+    log('warn', 'web.no-webgpu', { msg: 'no WebGPU adapter: the Studio is not started' });
+    if (progress) progress.noWebGpu();
+    else throw new Error('this browser has no WebGPU');
+    return;
+  }
   // the projects live in this site's storage: asked to be kept, the browser does not clear it when the disk runs short
   // (only the person can); what is kept within its share is budget.ts's part
   void navigator.storage?.persist?.().catch(() => false);

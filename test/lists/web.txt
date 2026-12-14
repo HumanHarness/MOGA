@@ -3,6 +3,7 @@ test/web-bake-cold.test.ts
 test/web-bake.test.ts
 test/web-boot.test.ts
 test/web-convert-open.test.ts
+test/web-no-webgpu.test.ts
 test/web-opfs-media.test.ts
 test/web-preview-sound.test.ts
 test/web-stage-isolation.test.ts
