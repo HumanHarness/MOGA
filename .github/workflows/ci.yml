@@ -124,6 +124,11 @@ jobs:
           engine/target/release/moga-gpu --source engine/fixture/source/webcodecs.tsx --media engine/fixture/source --no-device-fonts --from 0 --to 45 --step 45 --out engine/out/clip/gpu
           mkdir -p engine/out/clip/fonts && echo '[]' > engine/out/clip/fonts/faces.json
           node engine/web/check.ts --source webcodecs.tsx --out engine/out/clip --frames 0,45 --min-psnr 55
+      # moga-media's check in the browser: each still is the right frame, played forward and sought in a scramble
+      - name: the engine worker's driver shows the right frame of a clip, forward and sought
+        run: |
+          node engine/web/media-check.ts engine/fixture/source/media/testsrc.webm --stills 20
+          node engine/web/media-check.ts engine/fixture/source/media/phone.mp4 --stills 20 --shuffle
   # The TSX format in Rust (engine/format): the crate's fmt, clippy and tests, and its Wasm built again to the bytes
   # committed in engine/format/dist (what ops/tsx-parse.ts runs). Rust comes from engine/format/rust-toolchain.toml
   # (rustup is on the runner); wasm-bindgen-cli is a prebuilt binary at the crate's wasm-bindgen version.

@@ -3,7 +3,8 @@
 // at the film rates MOGA uses, forward and shuffled (seeking), and prints one line per run.
 //
 //   cargo build --release --manifest-path engine/Cargo.toml
-//   node engine/media-check.ts [--backend native|ffmpeg|avfoundation|mediafoundation] [--out engine/out/media]
+//   node engine/media-check.ts [--backend native|ffmpeg|avfoundation|mediafoundation|web] [--out engine/out/media]
+//   (web: the engine worker's driver in Chromium, engine/web/media-check.ts, with engine/pkg built)
 
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -66,7 +67,11 @@ for (const c of clips) {
   }
   for (const fps of c.rates)
     for (const order of ['forward', 'shuffled']) {
-      const r = spawnSync(bin, [file, '--fps', String(fps), '--backend', backend, ...(order === 'shuffled' ? ['--shuffle'] : [])], { encoding: 'utf8' });
+      const shuffle = order === 'shuffled' ? ['--shuffle'] : [];
+      const r =
+        backend === 'web'
+          ? spawnSync(process.execPath, [path.resolve('engine/web/media-check.ts'), file, '--fps', String(fps), ...shuffle], { encoding: 'utf8' })
+          : spawnSync(bin, [file, '--fps', String(fps), '--backend', backend, ...shuffle], { encoding: 'utf8' });
       let j: any = null;
       try {
         j = JSON.parse(r.stdout);
@@ -81,7 +86,10 @@ for (const c of clips) {
       console.log(
         `${c.name} @${fps} ${order}: ${j.backend}, ${j.stills} stills ${j.size.join('x')}, ` +
           `${j.wrong.length ? `${j.wrong.length} WRONG (first: still ${j.wrong[0].still} looks like ${j.wrong[0].looksLike})` : 'every frame right'}, ` +
-          `worst ${psnr}, open ${j.openMs.toFixed(1)} ms, decode median ${j.decodeMs.median.toFixed(2)} ms p90 ${j.decodeMs.p90.toFixed(2)} ms`,
+          `worst ${psnr}` +
+          (j.openMs === undefined
+            ? ''
+            : `, open ${j.openMs.toFixed(1)} ms, decode median ${j.decodeMs.median.toFixed(2)} ms p90 ${j.decodeMs.p90.toFixed(2)} ms`),
       );
     }
 }

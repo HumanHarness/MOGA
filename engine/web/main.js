@@ -7,6 +7,7 @@
 //   ?source=field.tsx&bench=300      draws 300 frames back to back with no clock (then reads one back, so the GPU has
 //                                    finished them) and reports how many a second it could draw
 //   ?source=field.tsx&frame=45       reads that frame's pixels back (add &show to draw it on the canvas instead)
+//   ?source=clip.tsx&hold            loads it and stays open: window.mogaRead(frame) reads any frame back, in any order
 //   ?frame=60       reads that frame of the display lists back from the GPU (what engine/web/check.ts compares)
 //   ?frame=60&show  draws it on the canvas
 //   ?play      plays every frame in a loop and reports frames per second
@@ -60,6 +61,17 @@ try {
       const seconds = (performance.now() - t0) / 1000;
       say(`${(n / seconds).toFixed(1)} frames/s at most`);
       window.moga = { bench: { frames: n, seconds, fps: n / seconds }, where: engine.where, size: [meta.width, meta.height] };
+      throw null;
+    }
+    if (params.has('hold')) {
+      // stays open for its caller to read frames in any order, one engine throughout (engine/web/media-check.ts)
+      window.mogaRead = async (frame) => {
+        const { bytes } = await engine.ask({ op: 'pixels', at: { frame, rate: meta.rate } });
+        let bin = '';
+        for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+        return btoa(bin);
+      };
+      window.moga = { ready: true, where: engine.where, size: [meta.width, meta.height], frames: meta.frames };
       throw null;
     }
     if (params.has('play')) {
