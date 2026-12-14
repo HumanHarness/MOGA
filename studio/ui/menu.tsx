@@ -192,6 +192,8 @@ export function RightMenu(props: {
     );
   }
   const control = WEB && props.onControlClick ? signal(false) : undefined;
+  // its rows are made when it opens: read at once, every box on the node graph would work out its wire menu on each draw
+  const open = signal(false);
   return (
     <ContextMenu
       disabled={control?.()}
@@ -204,12 +206,13 @@ export function RightMenu(props: {
       open={props.opener ? props.opener.open() : undefined}
       onOpenChange={(e) => {
         props.opener?.open.set(e.open);
+        open.set(e.open);
         menuShowing.set(e.open);
         props.onOpenChange?.(e.open);
       }}
       testID={props.testID}
     >
-      <Rows items={props.items()} />
+      {open() || props.opener?.open() ? <Rows items={props.items()} /> : null}
     </ContextMenu>
   );
 }
