@@ -148,11 +148,15 @@ const workDir = (work: string) =>
     () => Effect.sync(() => fs.rmSync(work, { recursive: true, force: true })),
   );
 
+/** Windows' own tar (bsdtar, in System32), which reads .bz2 and drive letters: Git's GNU tar, often first on PATH,
+ * takes D:\… for a remote host. */
+const tarCommand = () => (process.platform === 'win32' ? path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe') : 'tar');
+
 /** tar unpacks the archive (it reads .bz2 on macOS, Linux and Windows 10 on): within cefTuning.unpackMs, and the
  * process is ended if the try is stopped or runs out of time. */
 const untar = (archive: string, into: string) =>
   Effect.acquireRelease(
-    Effect.sync(() => spawn('tar', ['-xjf', archive, '-C', into], { stdio: 'ignore' })),
+    Effect.sync(() => spawn(tarCommand(), ['-xjf', archive, '-C', into], { stdio: 'ignore' })),
     (t) => Effect.sync(() => void (t.exitCode === null && t.signalCode === null && t.kill())),
   ).pipe(
     Effect.flatMap((t) =>
