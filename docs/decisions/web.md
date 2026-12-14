@@ -408,6 +408,16 @@ drawn as sRGB, as before, on both. `engine/fixture/source/colour.tsx` (a Display
 conversion to sRGB (`engine/fixture/colour/p3-lcms.png`): native 22.7 dB before, 63.7 dB now (the PNG alone 65.6, at
 most 1 off); the web 67.5 dB; web against native 63.7 dB (JPEG decoders differ by up to 11 in a few pixels).
 
+Row 14, first part: a text draws only with the shipped faces and the project's own fonts. `moga-gpu` takes the
+device's fonts only with `--device-fonts` (the preview's `--serve` too); a project's fonts are files in its `fonts/`
+named by `fonts/fonts.css` (`ops/project-fonts.ts`), which the stage loads as a kept site's sheet (meta.fonts, at
+`/fonts/`), the engine page hands the engine worker, and `moga-gpu` reads from the project folder. `add_font` copies a
+family installed on this computer into it, each face of a collection as a file of its own, and refuses one whose OS/2
+fsType forbids embedding; the Studio's font picker calls it when a system font is picked. `engine/fixture/source/
+project-fonts.tsx`: a face the project carries draws byte for byte as the same font taken from the system did, the web
+draws it 79.2 dB from native (at most 1 off), and a family the project lacks falls back to sans on both. Still to do:
+a shipped colour emoji face.
+
 The web's own part (rows 1–3, 5–11, 13–16, 19, 20, without the shared 1.0 items) is about 15.5 weeks of one person's work.
 Rows 5, 8, 9 and 16 can run beside each other; rows 2 and 3 come first, since every other row speaks the protocol
 through the worker.

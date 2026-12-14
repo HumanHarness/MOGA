@@ -200,7 +200,7 @@ export function serveStage(project: Project, req: IncomingMessage, res: Res, u: 
     });
     return true;
   }
-  const folder = ['media', 'sites', 'baked'].find((d) => u.pathname.startsWith(`/${d}/`));
+  const folder = ['media', 'sites', 'baked', 'fonts'].find((d) => u.pathname.startsWith(`/${d}/`));
   if (folder) {
     // baked seconds are this computer's cache (out/baked, ops/registry/bake.ts), not the project's files
     const root = folder === 'baked' ? path.join(project.dir, 'out', 'baked') : path.join(project.dir, folder);

@@ -50,8 +50,11 @@ if (sources) values.source = path.basename(values.source!);
 // the faces every character of the source and the files it imports needs (a face's slices are kept only when its text
 // uses them, so the entry alone would leave out what its components write)
 if (values.source) {
-  const { files } = sourceFiles(path.join(sources ?? path.join(import.meta.dirname, '..', 'fixture', 'source'), values.source));
-  writeFaces(path.join(out, 'fonts'), Object.values(files).join(''));
+  const root = sources ?? path.join(import.meta.dirname, '..', 'fixture', 'source');
+  const { files } = sourceFiles(path.join(root, values.source));
+  // the project's own fonts (fonts/fonts.css beside the source), as the Studio hands them to the engine worker
+  const own = path.join(root, 'fonts', 'fonts.css');
+  writeFaces(path.join(out, 'fonts'), Object.values(files).join(''), fs.existsSync(own) ? [own] : []);
 }
 const server = await serve(Number(values.port), out, { sources });
 const browser = await chromium.launch({

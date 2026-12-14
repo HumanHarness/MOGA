@@ -59,6 +59,15 @@ pub fn library_faces(runtime: &Path) -> Vec<Face> {
         .collect()
 }
 
+/// A project's own faces (`fonts/fonts.css` in its folder, each `@font-face` a file of its `fonts/`: ops/project-fonts.ts
+/// writes them), which a text names by family. None when it has no such sheet.
+pub fn project_faces(project: &Path) -> Vec<Face> {
+    let dir = project.join("fonts");
+    crate::files::read_to_string(&dir.join("fonts.css"))
+        .map(|css| parse(&css, &dir))
+        .unwrap_or_default()
+}
+
 /// Registers with `painter` the faces that cover any of `chars` (a face with no unicode-range always). Answers how many.
 pub fn add_used(painter: &mut Painter, faces: &[Face], chars: &str) -> Result<usize, String> {
     let used: Vec<u32> = {
@@ -143,7 +152,9 @@ fn parse(css: &str, dir: &Path) -> Vec<Face> {
             let url = &block[i + 4..];
             let url =
                 url[..url.find(')').unwrap_or(url.len())].trim_matches(|c| c == '\'' || c == '"');
-            if !url.ends_with(".woff2") {
+            // the stage's sheets also list WOFF (and older) files beside each WOFF2: the faces the engine reads
+            let ext = url.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+            if !matches!(ext.as_str(), "woff2" | "ttf" | "otf") {
                 continue;
             }
             Source::File(dir.join(url))

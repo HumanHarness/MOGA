@@ -144,6 +144,12 @@ jobs:
           engine/target/release/moga-gpu --source engine/fixture/source/colour.tsx --media engine/fixture/source --no-device-fonts --from 0 --to 0 --step 1 --out engine/out/colour/gpu
           mkdir -p engine/out/colour/fonts && echo '[]' > engine/out/colour/fonts/faces.json
           node engine/web/check.ts --source colour.tsx --out engine/out/colour --frames 0 --min-psnr 55 --reference engine/fixture/colour/p3-lcms.png
+      # a project's own fonts (web.md section 8, #1263): a face in the project's fonts/fonts.css, read natively from the
+      # project and handed in on the web; a family the project does not carry falls back to sans on both, not to the device's
+      - name: a project's own fonts, natively and on the web
+        run: |
+          engine/target/release/moga-gpu --source engine/fixture/source/project-fonts.tsx --media engine/fixture/source --from 0 --to 0 --step 1 --out engine/out/project-fonts/gpu
+          node engine/web/check.ts --source project-fonts.tsx --out engine/out/project-fonts --frames 0 --min-psnr 60
       # moga-media's check in the browser: each still is the right frame, played forward and sought in a scramble
       - name: the engine worker's driver shows the right frame of a clip, forward and sought
         run: |

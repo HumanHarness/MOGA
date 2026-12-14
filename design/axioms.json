@@ -165,6 +165,8 @@
         "ops/memo.ts",
         "ops/descriptions.ts",
         "ops/fonts.ts",
+        "ops/font-file.ts",
+        "ops/project-fonts.ts",
         "ops/tokens.ts",
         "ops/device.ts",
         "ops/hub-session.ts",

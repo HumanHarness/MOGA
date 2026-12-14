@@ -1,0 +1,7 @@
+/* The fixture project's own fonts (ops/project-fonts.ts writes a project's): Saira (SIL OFL 1.1, as engine/library's
+   industrial-ui pack ships it) under a family of the project's own, which no stage sheet and no device has. */
+@font-face {
+  font-family: 'Fixture Face';
+  src: url('fixture-face.woff2');
+  font-weight: 100 900;
+}
