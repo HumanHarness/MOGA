@@ -162,14 +162,14 @@ and it has the transform, effects and timing of any pixel layer. Each frame the 
 `t`, the size and scale, those parameters, the colour space it wants and whether it is a preview or an export
 ([gpu-engine.md](gpu-engine.md), "Web content: the Chromium plugin"). A parameter is an attribute `param:<name>`, and
 the page declares the ones it reads in its `application/moga+json` block ([html-pages.md](html-pages.md)). Checking
-reads the page without running it (`engine/src/html_page.rs`) where the checker reads files (`moga check`,
+reads the page without running it (`engine/format/src/html_page.rs`) where the checker reads files (`moga check`,
 `check_source`, an operation writing a file; a source compiled on its own has no page to read): a name the page does
 not declare is `html/param-unknown`, a literal not of its type or outside its range `html/param-type`, each with the
 nearest name; an expression or keyframes are checked by what they give. What is wrong in the page itself (its block,
 a network load, a real-time clock) is said against the page's file, once per page (`html/block`, `html/network`,
 `html/clock`). Until the plugin draws live, the engine
 shows the frames the outside renderer baked for it: `frames` names them with `{n}` for the frame number (five digits),
-and at the element's own time it shows frame n as a picture (`engine/src/format.rs` `Kind::Html`).
+and at the element's own time it shows frame n as a picture (`engine/format/src/format.rs` `Kind::Html`).
 
 <a id="notes"></a>
 
@@ -203,6 +203,17 @@ None of them is ever drawn, and none is a node: no wire, no place in Draw's list
   there), and, with `layer` null, the ones straight in the composition (`editTop`).
 - Later, by the same rule: other things said about the composition that are not drawn (a region, a comment thread's
   anchor) are elements of this kind, never side files.
+
+<a id="switches"></a>
+
+**The layer switches are attributes (2026-12-14).** The timeline's layer switches are attributes of the element they switch, written only when on, under the same names
+as a JSON layer's (`set_layers` writes them): `off={true}`, `solo={true}`, `muted={true}`, `locked={true}`, and
+`label="<colour>"`, one of the Studio's label colours (amber, blue, clay, green, pink, purple, red, teal; else
+`switch-value`). They go on any element drawn on the clock (a child of the composition or of a group, a layer itself),
+never on a layer's node, which is its layer's to switch (`switch-on-node`). The compiler reads them once the
+composition is read: an element `off` is not drawn nor heard, with all it holds; while any element is `solo`, an element
+is drawn and heard only when it is solo, is in a solo one, or holds one (so the solo one's containers still draw it);
+`muted` silences it and all it holds. `locked` (the operations refuse to change it) and `label` change nothing drawn.
 
 <a id="presets"></a>
 
@@ -256,7 +267,7 @@ needs. It holds a graph and none of a placement: its nodes, effects, notes and s
   not imported by name), and the project is the nearest folder up from the file with a `moga.json`. A name that
   `moga.json` does not name and whose copy is not there is `unknown-package`, with the command that adds it
   (`moga add @moga/motion`); a named one whose copy is missing is `missing-file`. Files inside a package import each
-  other relatively (`engine/src/format.rs` `imports`). A package is still a copy, pinned by its hash
+  other relatively (`engine/format/src/format.rs` `imports`). A package is still a copy, pinned by its hash
   ([package](../../GLOSSARY.md)): renders never fetch it.
 - **Media** is a project path in a string (`src="media/clip.mp4"`), checked to exist (`missing-file`, built); its
   hash and its record stay in `library/media.json` as today.
@@ -287,7 +298,7 @@ needs. It holds a graph and none of a placement: its nodes, effects, notes and s
 
 One checker, the engine's (Rust, the same natively, in Wasm and behind MCP): `moga check [files] [--json]`, the MCP
 operation `check_source`, and every operation that writes a TSX file. Each finding is the diagnostic the engine already
-writes (`engine/src/format.rs` `Diagnostic`):
+writes (`engine/format/src/format.rs` `Diagnostic`):
 
 ```json
 {
@@ -461,7 +472,7 @@ _Decided 2026-12-13 by VeReach._ A project's source has three forms, and each bo
    order) is the contract. It is lossless (printed, it is the same file), versioned with the file's `"format"`, and the
    one form that is stable outside the engine: sync, the room, MCP, `@moga/format`'s types, lint and every outside tool
    read and write it. A change to its shape is a change of format version.
-3. **The engine's `Comp`** (`engine/src/format.rs`) is what the tree compiles to: expressions as stack programs,
+3. **The engine's `Comp`** (`engine/format/src/format.rs`) is what the tree compiles to: expressions as stack programs,
    components placed, defaults filled, runtime caches. It is private to the engine and changes whenever the engine
    needs it to; nothing outside the engine keeps it, syncs it or depends on its shape. It loses what a person wrote
    (comments, an expression as written), so nothing is ever printed back from it. A read-only dump of it for debugging

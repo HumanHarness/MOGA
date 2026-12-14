@@ -4,10 +4,12 @@
 // OPERATIONS at their place.
 import type { Operation } from '../operation.ts';
 import type { NodeEdit } from '../../core/node-edits.ts';
+import type { TsxEdit } from '../../core/tsx-edits.ts';
 import type { LibraryRow } from '../../core/library.ts';
 import type { FrameEdit } from '../../core/node-places.ts';
+import { CONVERT_PROJECT } from './convert-project.ts';
 import { applyPresetTo, listPresets, savePreset } from '../tsx-presets.ts';
-import { placeTsxNodes, readTsx, tsxCompositions, writeTsxAttr, writeTsxNodes } from '../tsx-nodes.ts';
+import { editTsx, placeTsxNodes, readTsx, tsxCompositions, writeTsxAttr, writeTsxAttrs, writeTsxNodes } from '../tsx-nodes.ts';
 
 const VALUE = {
   type: ['string', 'null'],
@@ -16,6 +18,7 @@ const VALUE = {
 };
 
 export const TSX_OPERATIONS: Operation[] = [
+  CONVERT_PROJECT,
   {
     name: 'read_tsx',
     fr: 'FR4',
@@ -80,6 +83,66 @@ export const TSX_OPERATIONS: Operation[] = [
     },
     positional: ['path', 'element', 'attr'],
     run: (ctx, i) => writeTsxAttr(ctx.project.dir, i.path, i.element, i.attr, i.value as string | null),
+  },
+  {
+    name: 'set_tsx_attrs',
+    fr: 'FR4',
+    description:
+      "Several attributes of a composition written in TSX, of one element or several, set or taken away in one write: what the parameter panel writes when several layers are picked and one shared value is moved. Each item is as set_tsx_attr takes it, applied in order; one refused refuses them all with its why, and the file is left as it was. Answers the file's new tree and text, like read_tsx.",
+    mutates: true,
+    input: {
+      type: 'object',
+      required: ['path', 'sets'],
+      properties: {
+        path: { type: 'string', description: 'compositions/<name>.tsx' },
+        sets: {
+          type: 'array',
+          minItems: 1,
+          description: 'The attributes, in order',
+          items: {
+            type: 'object',
+            required: ['element', 'attr', 'value'],
+            properties: {
+              element: { type: 'string', description: 'The element: its id, or its path of ids from the root joined with /' },
+              attr: { type: 'string', description: 'The attribute' },
+              value: VALUE,
+            },
+          },
+        },
+      },
+    },
+    positional: ['path'],
+    run: (ctx, i) => writeTsxAttrs(ctx.project.dir, i.path, i.sets as { element: string; attr: string; value: string | null }[]),
+  },
+  {
+    name: 'edit_tsx',
+    fr: 'FR4',
+    description:
+      "Change the elements of a composition written in TSX, one edit a call, printed back to the file: attr (one attribute set, or taken away with null), add (an element under a parent, at a place among its children; its id made free from its tag when not given), delete (elements and all they hold), move (an element to another parent or place), rename (an element's id). Elements are named by id, or where ids repeat by the ids from the root joined with / (layers/badge/bar). A layer's nodes are edited with write_tsx_nodes, which keeps their wires. Refused with why, and the file left as it was. Answers the file's new tree and text, like read_tsx.",
+    mutates: true,
+    input: {
+      type: 'object',
+      required: ['path', 'edit'],
+      properties: {
+        path: { type: 'string', description: 'compositions/<name>.tsx' },
+        edit: {
+          type: 'object',
+          required: ['edit'],
+          properties: {
+            edit: { type: 'string', enum: ['attr', 'add', 'delete', 'move', 'rename'] },
+            element: { description: 'attr, move, rename: the element; add: {tag, id?, attrs?} (attrs as source text by name)' },
+            attr: { type: 'string', description: 'attr: the attribute' },
+            value: VALUE,
+            parent: { type: 'string', description: 'add: the element it goes under' },
+            elements: { type: 'array', items: { type: 'string' }, description: 'delete: the elements' },
+            to: { type: 'string', description: 'move: the new parent; rename: the new id' },
+            at: { type: 'integer', minimum: 0, description: 'add, move: its place among the children (default: last)' },
+          },
+        },
+      },
+    },
+    positional: ['path'],
+    run: (ctx, i) => editTsx(ctx.project.dir, i.path, i.edit as TsxEdit),
   },
   {
     name: 'list_presets',
@@ -154,9 +217,9 @@ export const TSX_OPERATIONS: Operation[] = [
           description: 'Boxes by node id, each at its top left',
         },
         frame: {
-          type: 'object',
+          type: ['object', 'array'],
           description:
-            'One frame edit: {add: {id, x, y, w, h, title}}, {move: id, dx, dy} (the boxes in it move too), {resize: id, w, h}, {rename: id, title} or {remove: id}',
+            'One frame edit, or a list of them applied in turn after at: {add: {id, x, y, w, h, title}}, {move: id, dx, dy} (the boxes in it move too), {resize: id, w, h, x?, y?} (x, y: its new top left, when sized from the top or the left), {rename: id, title} or {remove: id}',
         },
       },
     },

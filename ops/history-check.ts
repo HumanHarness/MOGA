@@ -16,7 +16,8 @@ export function compiles(p: Project, next: Map<string, unknown>) {
     }
   }
   for (const [f, v] of next) {
-    if (!f.startsWith('compositions/') || v === undefined) continue;
+    // a composition written in TSX is checked by the engine where it is read (ops/tsx-parse.ts), not as a JSON document
+    if (!/^compositions\/.+\.json$/.test(f) || v === undefined) continue;
     const ids = MG.elementIds(v as Doc);
     const twice = ids.find((x, k) => ids.indexOf(x) !== k);
     if (twice !== undefined) throw new Error(`two elements have the id "${twice}" in ${f}: element ids are unique in a composition`);

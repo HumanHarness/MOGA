@@ -443,7 +443,7 @@ pub fn page_issues(html: &str) -> Vec<PageIssue> {
 mod tests {
     use super::*;
 
-    const TEMPLATE: &str = include_str!("../../skills/html-page/template.html");
+    const TEMPLATE: &str = include_str!("../../../skills/html-page/template.html");
 
     fn codes(html: &str) -> Vec<&'static str> {
         page_issues(html).iter().map(|i| i.code).collect()

@@ -4,35 +4,36 @@ MOGA's frames drawn with wgpu by MOGA's own shaders (Parley lays out text), nati
 from display lists that `display-list.ts` samples with MOGA's own core. Why, and what it shows: [the
 decision](../docs/decisions/gpu-engine.md).
 
-| File                  | What it is                                                                                |
-| --------------------- | ----------------------------------------------------------------------------------------- |
-| `src/format.rs`       | MOGA's TSX source compiled in Rust (oxc): errors, lint, write-back, keyframes, springs    |
-| `src/eval/`           | Time in Rust: springs, beziers, curves, keys, motion paths; colour tokens, light and dark |
-| `eval-golden.ts`      | The TypeScript core's numbers the Rust evaluation must give back (`fixture/eval/`)        |
-| `eval-tokens.ts`      | M3 Expressive's colour tokens in every scheme, as the Rust table (`eval/m3e_colors.rs`)   |
-| `src/fonts.rs`        | The stage's `@font-face` faces, found and loaded by the engine itself                     |
-| `src/shapes.rs`       | The M3 Expressive shapes, morphed and placed natively (`m3e_shapes.rs` generated)         |
-| `src/morph.rs`        | Any outlines turned into one another: matched once, blended each frame                    |
-| `library/m3e/`        | The M3 Expressive shapes as components of plain paths (`library/m3e.ts` writes them)      |
-| `src/scene.rs`        | A frame as the engine draws it: boxes, paths, texts, pushes                               |
-| `src/lib.rs`          | `Painter`: fonts, text layout and glyph outlines; a frame as GPU primitives               |
-| `src/gpu.rs`          | `Renderer`: the pipelines, layers, the RGBA16F working texture and the present            |
-| `src/colour.rs`       | The working colour space; pictures in from their tags, frames out to sRGB, P3, PQ, HLG    |
-| `src/shaders.wgsl`    | Rounded boxes (signed distance), paths and glyphs (exact area coverage), layers           |
-| `src/pictures.wgsl`   | Pictures and video frames: a box with a picture fitted and clipped inside its border      |
-| `src/media/`          | The media seam: pictures, and video by each platform's decoder (AVFoundation, MF, ffmpeg) |
-| `src/bin/moga-media`  | A media backend against the stills renders paint: the right frame for every still         |
-| `media-check.ts`      | Makes test clips (H.264, HEVC, ProRes, a turned phone video) and runs `moga-media`        |
-| `colour-check.ts`     | Frames, videos and footage in P3, PQ and HLG against the sRGB frame and their own tags    |
-| `src/bin/moga-gpu.rs` | Native, no window: display lists to PNG, with timings                                     |
-| `src/web.rs`          | The Wasm build's API: `createEngine(canvas)`, `addFont`, `draw`, `pixels`                 |
-| `display-list.ts`     | A composition at a frame as a display list (and what it leaves out, and why)              |
-| `frames.ts`           | Writes a composition's display lists and the stage's faces                                |
-| `fonts.ts`            | The faces the stage loads, with family, weight and unicode-range, as faces.json           |
-| `compare.ts`          | The same frames from the stage (`moga still`) and the engine: PSNR and diff images        |
-| `coverage.ts`         | How much of a set of projects the engine draws                                            |
-| `web/`                | The page, its server, and `check.ts` (Wasm against native, pixel for pixel)               |
-| `fixture/`            | Shapes and text with springs (`film`), Chinese and a device font (`zh`)                   |
+| File                   | What it is                                                                                 |
+| ---------------------- | ------------------------------------------------------------------------------------------ |
+| `format/`              | The `moga-format` crate: TSX read, printed and checked, and compiled, with no GPU (lib.rs) |
+| `format/src/format.rs` | MOGA's TSX source compiled in Rust (oxc): errors, lint, write-back, keyframes, springs     |
+| `format/src/eval/`     | Time in Rust: springs, beziers, curves, keys, motion paths; colour tokens, light and dark  |
+| `eval-golden.ts`       | The TypeScript core's numbers the Rust evaluation must give back (`fixture/eval/`)         |
+| `eval-tokens.ts`       | M3 Expressive's colour tokens in every scheme, as the Rust table (`eval/m3e_colors.rs`)    |
+| `src/fonts.rs`         | The stage's `@font-face` faces, found and loaded by the engine itself                      |
+| `src/shapes.rs`        | The M3 Expressive shapes, morphed and placed natively (`m3e_shapes.rs` generated)          |
+| `format/src/morph.rs`  | Any outlines turned into one another: matched once, blended each frame                     |
+| `library/m3e/`         | The M3 Expressive shapes as components of plain paths (`library/m3e.ts` writes them)       |
+| `format/src/scene.rs`  | A frame as the engine draws it: boxes, paths, texts, pushes                                |
+| `src/lib.rs`           | `Painter`: fonts, text layout and glyph outlines; a frame as GPU primitives                |
+| `src/gpu.rs`           | `Renderer`: the pipelines, layers, the RGBA16F working texture and the present             |
+| `src/colour.rs`        | The working colour space; pictures in from their tags, frames out to sRGB, P3, PQ, HLG     |
+| `src/shaders.wgsl`     | Rounded boxes (signed distance), paths and glyphs (exact area coverage), layers            |
+| `src/pictures.wgsl`    | Pictures and video frames: a box with a picture fitted and clipped inside its border       |
+| `src/media/`           | The media seam: pictures, and video by each platform's decoder (AVFoundation, MF, ffmpeg)  |
+| `src/bin/moga-media`   | A media backend against the stills renders paint: the right frame for every still          |
+| `media-check.ts`       | Makes test clips (H.264, HEVC, ProRes, a turned phone video) and runs `moga-media`         |
+| `colour-check.ts`      | Frames, videos and footage in P3, PQ and HLG against the sRGB frame and their own tags     |
+| `src/bin/moga-gpu.rs`  | Native, no window: display lists to PNG, with timings                                      |
+| `src/web.rs`           | The Wasm build's API: `createEngine(canvas)`, `addFont`, `draw`, `pixels`                  |
+| `display-list.ts`      | A composition at a frame as a display list (and what it leaves out, and why)               |
+| `frames.ts`            | Writes a composition's display lists and the stage's faces                                 |
+| `fonts.ts`             | The faces the stage loads, with family, weight and unicode-range, as faces.json            |
+| `compare.ts`           | The same frames from the stage (`moga still`) and the engine: PSNR and diff images         |
+| `coverage.ts`          | How much of a set of projects the engine draws                                             |
+| `web/`                 | The page, its server, and `check.ts` (Wasm against native, pixel for pixel)                |
+| `fixture/`             | Shapes and text with springs (`film`), Chinese and a device font (`zh`)                    |
 
 ## Run it
 
@@ -53,8 +54,8 @@ node engine/compare.ts engine/fixture film --frames 0,12,36,60,119 --out engine/
 node engine/compare.ts engine/fixture zh --frames 0,30,89 --out engine/out/zh
 node engine/coverage.ts examples/*
 
-# the browser build
-rustup target add wasm32-unknown-unknown
+# the browser build (rust-toolchain.toml at the repository's root pins Rust and adds wasm32; CI's `engine` job runs
+# all of this on every PR that touches the engine)
 cargo install wasm-bindgen-cli --version 0.2.130   # the version in Cargo.lock
 cargo build --release --lib --target wasm32-unknown-unknown --manifest-path engine/Cargo.toml
 wasm-bindgen --target web --out-dir engine/pkg engine/target/wasm32-unknown-unknown/release/moga_gpu.wasm
@@ -65,10 +66,10 @@ node engine/web/check.ts --source stdlib.tsx --out engine/out --frames 0,45 --pl
 #   then http://localhost:5190/?source=field.tsx&play
 ```
 
-Pages (`<Html src="page.html">` or an http(s) URL, no baked `frames`): drawn by an offscreen Chromium on macOS, the
-outside renderer (`src/outside/cef.rs`, [decision](../docs/decisions/gpu-engine.md#browser-content)). It needs CEF on
-disk in the layout the `cef` crate wants (`~/code/.cache/cef/<version>/cef_macos_aarch64` on the team Mac, with its
-README), and cmake and ninja to build its wrapper:
+Pages (`<Html src="page.html">` or an http(s) URL, no baked `frames`): drawn by an offscreen Chromium on macOS and
+Linux, the outside renderer (`src/outside/cef.rs`, [decision](../docs/decisions/gpu-engine.md#browser-content)). It
+needs CEF on disk in the layout the `cef` crate wants. On macOS that is `~/code/.cache/cef/<version>/cef_macos_aarch64`
+on the team Mac, with its README, and cmake and ninja build its wrapper:
 
 ```sh
 export CEF_PATH=$HOME/code/.cache/cef/158.0.7+g8900448+chromium-158.0.8127.108/cef_macos_aarch64
@@ -78,6 +79,22 @@ cargo test --release --features cef --manifest-path engine/Cargo.toml --test out
 # live, in a window: late pages keep their last frame, the player never waits (counts in its summary)
 engine/target/release/moga-play --source engine/fixture/outside/live.tsx --outside cef --vsync --window-scale 1
 ```
+
+On Linux a `CEF_PATH` that does not exist yet is downloaded there on the first build, and CEF's runtime files are
+copied next to the binaries (`engine/target/release`), which find them there. CEF paints headless and in software, with
+no display or GPU, so exports are the same bytes every run. CI's `cef` job builds and tests it this way:
+
+```sh
+export CEF_PATH=$HOME/.cache/cef/158-linux64
+cargo build --release --features cef --bins --manifest-path engine/Cargo.toml
+cargo test --release --features cef --manifest-path engine/Cargo.toml --test outside_cef -- --ignored
+```
+
+Windows works the same way as Linux: a `CEF_PATH` that does not exist yet is downloaded, and `libcef.dll` and its
+files are copied next to the binaries. Building CEF's wrapper there needs cmake, ninja and the MSVC tools (a Developer
+PowerShell). CEF paints in software there for now. With a cargo target folder shared between projects, `libcef.dll` lands
+outside the binaries' folder and they fail to start (0xC0000135): set `MOGA_CEF_PATH` to the CEF folder and add it to
+`PATH`.
 
 Without `--outside cef` (or the feature) such pages draw nothing, with a note.
 

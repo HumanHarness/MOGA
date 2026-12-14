@@ -1,7 +1,7 @@
 // Frame rates as fractions (docs/decisions/media.md#ticks). A composition's fps is any number from 1 to 120, but a
 // decimal near a standard rate means that rate: 29.97 is 30000/1001, 23.976 is 24000/1001, 59.94 is 60000/1001, as
 // broadcast and cameras define them. compile() turns meta.fps into the exact value, so frame / fps is the frame's true
-// time everywhere; ffmpeg is handed the fraction (rateArg), never the decimal. The engine's twin is engine/src/time.rs.
+// time everywhere; ffmpeg is handed the fraction (rateArg), never the decimal. The engine's twin is engine/format/src/time.rs.
 
 export type Rate = { num: number; den: number };
 

@@ -6,13 +6,16 @@ publish = false
 description = "Prototype: MOGA's frames drawn by its own wgpu pipelines, natively and in the browser over WebGPU."
 
 [workspace]
+# the TSX format, compiled and checked with no GPU (engine/format): this crate paints what it compiles
+members = ["format"]
 
 [lib]
 crate-type = ["rlib", "cdylib"]
 
 [features]
-# the outside renderer (src/outside/cef.rs): an offscreen Chromium (CEF) draws <Html> pages, macOS only for now.
-# Needs CEF on disk: CEF_PATH names a cef-rs layout (see engine/README.md), and cmake + ninja to build its wrapper.
+# the outside renderer (src/outside/cef.rs): an offscreen Chromium (CEF) draws <Html> pages, on macOS and Linux.
+# Needs CEF on disk: CEF_PATH names a cef-rs layout (see engine/README.md); on macOS cmake + ninja build its wrapper.
+# On Linux a CEF_PATH that does not exist yet is downloaded there, and CEF's runtime files are copied next to the binaries.
 cef = ["dep:cef"]
 # video decoded in process by the system's FFmpeg libraries (src/media/libav.rs): one decoder a clip kept open, hardware
 # decoding through VA-API or CUDA. Needs libavcodec, libavformat, libavutil and libswscale with their headers (Debian
@@ -20,6 +23,7 @@ cef = ["dep:cef"]
 libav = ["dep:ffmpeg-sys-next"]
 
 [dependencies]
+moga-format = { path = "format" }
 # wgpu 29: the version nsh-gpu 0.9 draws its GPU views with, so the engine can share the Studio's device
 wgpu = "29"
 bytemuck = { version = "1", features = ["derive"] }
@@ -135,20 +139,24 @@ objc2-quartz-core = { version = "0.3", default-features = false, features = [
   "objc2-core-graphics",
 ] }
 objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGColorSpace"] }
-# the outside renderer's browser (feature `cef`): its version names the CEF build it binds (+158.0.7)
-cef = { version = "=158.1.1", optional = true }
 
 # video decoding through Media Foundation (Windows): the system's decoders, hardware ones included
 [target.'cfg(not(any(target_arch = "wasm32", target_os = "android", target_os = "ios")))'.dependencies]
 ffmpeg-sys-next = { version = "9", optional = true, default-features = false, features = ["avcodec", "avformat", "swscale"] }
 
+# the outside renderer's browser (feature `cef`): its version names the CEF build it binds (+158.0.7)
+[target.'cfg(any(target_os = "macos", target_os = "linux", windows))'.dependencies]
+cef = { version = "=158.1.1", optional = true }
+
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", features = [
   "Win32_Foundation",
+  "Win32_Graphics_Gdi",
   "Win32_Media_MediaFoundation",
   "Win32_System_Com",
   "Win32_System_Com_StructuredStorage",
   "Win32_System_Variant",
+  "Win32_UI_Shell",
 ] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
@@ -171,8 +179,16 @@ sha2 = { version = "0.10", features = ["asm"] }
 wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"
 js-sys = "0.3"
-web-sys = { version = "0.3", features = ["HtmlCanvasElement", "OffscreenCanvas"] }
+web-sys = { version = "0.3", features = ["HtmlCanvasElement", "OffscreenCanvas", "ImageBitmap"] }
 console_error_panic_hook = "0.1"
+
+# the TSX format's Wasm for TypeScript (scripts/format-wasm.ts): small over fast, as it only reads and prints files
+[profile.format-wasm]
+inherits = "release"
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
 
 [profile.release]
 debug = false

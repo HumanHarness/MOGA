@@ -12,12 +12,13 @@ import { signal, Text, untracked, View, type GestureResponderEvent } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import type { ElementParams } from '../../core/params.ts';
 import type { TimelineRow } from '../../core/timeline-edit-rpc.ts';
-import { rpc } from '../api';
+import { op, rpc } from '../api';
 import { here, scoped } from '../scope';
 import { keyParams, loadKeys, opened, rows, type Opened } from './timeline-rows';
+import { TREE_STEP, tsxKeyToggle } from './timeline-tree';
 import { panelMoments, snapLine } from './timeline-snapping';
 import { SNAP_PX, snapBy } from './timeline-snap';
-import { composition, playhead, refresh, tell } from '../store';
+import { playhead, refresh, tell, timelineComposition } from '../store';
 import { Button as Press } from 'nsh/base';
 import { Hint, IconButton } from '../ui/button';
 import { Icon } from '../ui/icon';
@@ -78,7 +79,7 @@ export function toggleOpen(id: string, how: Opened, w = here()) {
   if (now[id] === how) delete now[id];
   else now[id] = how;
   opened.set(now);
-  if (now[id]) void loadKeys(composition() ?? '', [id], w);
+  if (now[id]) void loadKeys(timelineComposition() ?? '', [id], w);
 }
 
 /** The values a layer shows rows for, opened as it is: those it can animate, or those with keyframes. */
@@ -95,7 +96,7 @@ export const chipLabel = (k: { values: number; frames: number }) => tr('timeline
 /** The frame a time is on. */
 const frameOf = (t: number, fps: number) => Math.round(t * fps);
 
-export function KeyHeader(props: { row: TimelineRow; param: KeyParam }) {
+export function KeyHeader(props: { row: TimelineRow & { depth?: number }; param: KeyParam }) {
   const w = here();
   const p = () => keyParams()[props.row.id]!;
   const stops = () => props.param.stops ?? [];
@@ -106,18 +107,26 @@ export function KeyHeader(props: { row: TimelineRow; param: KeyParam }) {
   const toggle = () => {
     const at = here_();
     const t = at ? at.t : frameOf(local(), p().fps) / p().fps;
-    void rpc(
-      'set_param',
-      { composition: composition(), element: props.row.id, name: props.param.name, t, ...(at ? { remove: true } : { split: true }) },
-      w,
-    ).then(
+    const c = timelineComposition();
+    const element = props.row.id;
+    const name = props.param.name;
+    const tsx = props.row.tsx ? tsxKeyToggle(stops(), at, t, valueAt(p(), name, untracked(playhead))) : null;
+    const done =
+      tsx?.op === 'set_tsx_attr'
+        ? op('set_tsx_attr', { path: c, element, attr: name, value: tsx.value }, w)
+        : rpc('set_param', { composition: c, element, name, ...(tsx ? tsx.input : { t, ...(at ? { remove: true } : { split: true }) }) }, w);
+    void done.then(
       () => w.run(refresh),
       (e: unknown) => w.run(() => tell(String((e as Error)?.message ?? e))),
     );
   };
   const id = `${props.row.id}-${props.param.name}`;
   return (
-    <View class="flex-row items-center gap-(--space-1)" style={{ height: KEY_ROW, paddingLeft: INDENT }} testID={`timeline-key-head-${id}`}>
+    <View
+      class="flex-row items-center gap-(--space-1)"
+      style={{ height: KEY_ROW, paddingLeft: INDENT + (props.row.depth ?? 0) * TREE_STEP }}
+      testID={`timeline-key-head-${id}`}
+    >
       {/* its name pressed picks all its keyframes, as in After Effects */}
       <Press
         onPress={() =>
@@ -294,7 +303,7 @@ function Diamond(props: { id: string; left: number; locked: boolean; top: () => 
         const r = rows();
         if (!drag) {
           // with Alt they are copied there, the ones dragged from staying
-          drag = { composition: composition() ?? '', picked: keyPicked(), fps: props.fps, version: r?.version ?? null, copy: !!e.modifiers?.alt };
+          drag = { composition: timelineComposition() ?? '', picked: keyPicked(), fps: props.fps, version: r?.version ?? null, copy: !!e.modifiers?.alt };
           // the picked ones as they stand, and what they can snap to: the playhead, edges, other keyframes, seconds
           froms = pickedMoments(drag.picked, props.fps);
           moments = panelMoments({ playhead: playhead(), skipKeys: drag.picked });
@@ -356,7 +365,7 @@ export function KeyChip(props: { row: TimelineRow }) {
 function KeyValue(props: { row: TimelineRow; param: KeyParam }) {
   const name = props.param.name;
   const element = props.row.id;
-  const a = keyAdapter(composition() ?? '', element, name, () => untracked(playhead));
+  const a = keyAdapter(timelineComposition() ?? '', element, name, () => untracked(playhead));
   const v = () => {
     const d = keyDraft()[`${element}:${name}`];
     const p = keyParams()[element];
@@ -471,7 +480,7 @@ export function KeyPopover(props: { x: (t: number) => number }) {
   const a = () => {
     const k = key()!.k;
     const t = key()!.t;
-    return keyAdapter(composition() ?? '', k.element, k.name, () => t);
+    return keyAdapter(timelineComposition() ?? '', k.element, k.name, () => t);
   };
   const v = () => {
     const x = key()!;

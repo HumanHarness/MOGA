@@ -436,6 +436,9 @@ export type TimelineRow = {
   sync?: boolean;
   /** A layer composition's row: its element's kind, switches and colour. */
   layer?: { type: string } & LayerSwitches;
+  /** A TSX composition's row: its path of ids from the composition (what element_params takes), its tag, its
+   * children's ids in the order written, and whether any of its attributes has keyframes. */
+  tsx?: { path: string; tag: string; children: string[]; keyed: boolean };
   clips: RowClip[];
 };
 /** The timeline panel's view of a composition: the version it was read at (base for the operations it sends), how it
@@ -448,6 +451,8 @@ export type TimelineRows = {
   rows: TimelineRow[];
   /** A layer composition's group layers; their members' rows name them (layer.group) and are side by side. */
   groups?: { id: string; name: string; label?: string }[];
+  /** A TSX composition's markers (<Marker>, at in seconds), for the ruler. */
+  markers?: { id: string; at: number; text: string }[];
 };
 
 export type TimelineEditResults = {

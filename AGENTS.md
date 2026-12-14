@@ -76,6 +76,10 @@ Agent skills live in `.agents/skills/` (linked into `.claude/skills/`): Matt Poc
 
 GitHub Issues on `humanharness/moga`, through `gh`. See [issue tracker](docs/agents/issue-tracker.md).
 
+### Issue workflow (AX)
+
+Every piece of work is an issue, claimed by one thread, closed by one PR: search open and closed issues first and open one only when none covers it; claim it with `node scripts/ax-issue.ts claim <n> --thread "<thread title>"` (a `Claimed by thread: <title>` comment and `status:claimed`) and never take one another thread holds; open the PR with `Closes #N`. Blocked, released, handed off, stale, duplicate, won't do and reopened each have their comment, label and close reason: follow [the issue workflow](docs/ax/issue-workflow.md).
+
 ### Triage labels
 
 The five default roles: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See [triage labels](docs/agents/triage-labels.md).

@@ -324,6 +324,85 @@ test('a pill headline’s words keep the component’s own font stack and its li
   assert.ok(tsx.includes('text="\u00a0MOGA"'), tsx);
 });
 
+test("a pill headline's dots take the schema's defaults and show in a transparent pill, a white one ringed (#1323)", async () => {
+  const { spawnSync } = await import('node:child_process');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-pill-dot-'));
+  fs.mkdirSync(path.join(dir, 'compositions'));
+  fs.mkdirSync(path.join(dir, 'components', 'pill-headline'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'moga.json'), '{ "name": "t" }');
+  // the project's own schema says dots and open are 1, as the stage fills them in
+  fs.writeFileSync(
+    path.join(dir, 'components', 'pill-headline', 'schema.json'),
+    JSON.stringify({ properties: { open: { type: 'number', default: 1 }, dots: { type: 'number', default: 1 } } }),
+  );
+  // a slot for a character: a transparent pill with no colours of its own keeps one white dot
+  const slot = {
+    tag: 'pill-headline',
+    x: 400,
+    y: 100,
+    w: 800,
+    h: 200,
+    attrs: { before: '给你的', after: '一段', gap: 370, accent: 'transparent', colors: [], fontSize: 96 },
+  };
+  const closed = { ...slot, attrs: { ...slot.attrs, open: 0 } };
+  fs.writeFileSync(
+    path.join(dir, 'compositions', 'f.json'),
+    JSON.stringify({
+      version: 2,
+      meta: { width: 800, height: 200, fps: 30 },
+      elements: [
+        { id: 'a', type: 'composition', start: 0, end: 1, elements: [{ id: 'slot', type: 'component', props: slot }] },
+        { id: 'b', type: 'composition', start: 0, end: 1, elements: [{ id: 'shut', type: 'component', props: closed }] },
+      ],
+    }),
+  );
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-pill-dot-out-'));
+  const r = spawnSync(process.execPath, ['engine/convert.ts', dir, 'f', '--out', out], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  const dots = fs
+    .readFileSync(path.join(out, 'f.tsx'), 'utf8')
+    .split('\n')
+    .filter((l) => l.includes('<Rect id="d0"'));
+  assert.equal(dots.length, 2, dots.join('\n'));
+  // 0.3 × the font size across, its ring (12% black over white, as CSS paints it) a stroke inside that
+  assert.match(dots[0]!, /w=\{26\.8\} h=\{26\.8\} radius=\{13\.4\} fill="#ffffff" stroke="#e0e0e0" strokeWidth=\{2\}/);
+  assert.doesNotMatch(dots[0]!, /opacity/);
+  // a closed pill hides its dot whole, as overflow: hidden does
+  assert.match(dots[1]!, /opacity=\{0\}/);
+});
+
+test("with --live-components a page whose box grows is laid out at each frame's size, its w and h keyed (#1322)", async () => {
+  const { spawnSync } = await import('node:child_process');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-live-size-'));
+  fs.cpSync(path.join(import.meta.dirname, '../examples/callouts'), dir, { recursive: true, filter: (s) => !s.includes(`${path.sep}out`) });
+  fs.appendFileSync(path.join(dir, 'components/arrow-note/component.ts'), '\n// mine\n');
+  // the box grows to twice its size over its first second, as a shape that carries a cut grows into what it becomes
+  const file = path.join(dir, 'compositions/showcase.json');
+  const film = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const grow = (els: Record<string, any>[]) => {
+    for (const e of els) {
+      if (e.id === 'arrow-el') {
+        e.props = { ...e.props, w: 960, h: 540 };
+        e.anim = [...(e.anim ?? []), { prop: 'w', to: 1920, dur: 1, ease: 'linear', at: '0f' }, { prop: 'h', to: 1080, dur: 1, ease: 'linear', at: '0f' }];
+      }
+      grow(e.elements ?? []);
+    }
+  };
+  grow(film.elements);
+  fs.writeFileSync(file, JSON.stringify(film));
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-live-size-out-'));
+  const r = spawnSync(process.execPath, ['engine/convert.ts', dir, 'showcase', '--out', out, '--live-components'], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  const page = fs
+    .readFileSync(path.join(out, 'showcase.tsx'), 'utf8')
+    .split('\n')
+    .find((l) => l.includes('src="components/arrow-note/index.html"'));
+  assert.ok(page, 'an <Html> of the component page');
+  // keyed from the size it starts at to the size it grows to, not held at the first
+  assert.match(page, /\bw=\{\[\{ at: 0, value: 960 \}.*value: 1920 \}/);
+  assert.match(page, /\bh=\{\[\{ at: 0, value: 540 \}.*value: 1080 \}/);
+});
+
 test("with --live-components a project's own component is a page the engine draws live, its props as param: attributes", async () => {
   const { spawnSync } = await import('node:child_process');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-live-'));
@@ -344,5 +423,11 @@ test("with --live-components a project's own component is a page the engine draw
   for (const f of ['index.html', 'component.js', 'host.js']) assert.ok(fs.existsSync(path.join(host, f)), f);
   const config = JSON.parse(/<script type="application\/json" id="moga-host">(.*)<\/script>/.exec(fs.readFileSync(path.join(host, 'index.html'), 'utf8'))![1]!);
   assert.equal(config.tag, 'arrow-note');
+  // the page declares every parameter an element passes it (html/param-unknown otherwise), and sizes itself by the
+  // element (--moga-height), not by the viewport
+  const html = fs.readFileSync(path.join(host, 'index.html'), 'utf8');
+  const declared = JSON.parse(/<script type="application\/moga\+json">(.*?)<\/script>/.exec(html)![1]!).params;
+  for (const [, name] of page.matchAll(/param:([A-Za-z_$][\w$]*)=/g)) assert.ok(declared[name!], `param:${name} is declared`);
+  assert.match(html, /height: var\(--moga-height/);
   assert.match(fs.readFileSync(path.join(host, 'host.js'), 'utf8'), /renderAt/);
 });

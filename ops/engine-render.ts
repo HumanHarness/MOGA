@@ -34,7 +34,7 @@ export type EngineAsk = {
 /** The video written (`encoder` names the one used), or why the engine route was not taken. */
 export type EngineRender = { frames: number; encoder: string } | { skipped: string };
 
-const binary = () => process.env.MOGA_GPU ?? path.join(ENGINE, 'target/release', process.platform === 'win32' ? 'moga-gpu.exe' : 'moga-gpu');
+export const engineBinary = () => process.env.MOGA_GPU ?? path.join(ENGINE, 'target/release', process.platform === 'win32' ? 'moga-gpu.exe' : 'moga-gpu');
 
 /** The colour a render asks for, when it is one only the engine writes (anything but sdr). */
 const engineOnly = (a: Pick<EngineAsk, 'encode'>) => (a.encode?.colour && a.encode.colour !== 'sdr' ? a.encode.colour : undefined);
@@ -43,7 +43,7 @@ const engineOnly = (a: Pick<EngineAsk, 'encode'>) => (a.encode?.colour && a.enco
  * only the engine writes takes the engine route without MOGA_ENGINE_RENDER, since Chromium cannot write it. */
 export function engineRefusal(a: EngineAsk): string | undefined {
   if (process.env.MOGA_ENGINE_RENDER !== '1' && !engineOnly(a)) return 'MOGA_ENGINE_RENDER is not 1';
-  if (!fs.existsSync(binary())) return `no moga-gpu at ${binary()}`;
+  if (!fs.existsSync(engineBinary())) return `no moga-gpu at ${engineBinary()}`;
   if (!a.target.composition || a.target.lang) return 'only a composition in its own language';
   if (a.alpha || a.crop || (a.scale ?? 1) !== 1) return 'transparency, crops and scales draw through Chromium';
   const codec = a.encode?.codec ?? ENCODE_DEFAULTS[a.fast ? 'draft' : 'final'].codec;
@@ -96,8 +96,8 @@ export function engineSource(a: Pick<EngineAsk, 'dir' | 'target' | 'compiled' | 
   const file = path.join(out, `${name}.tsx`);
   // without the native engine (the preview reads its own diagnostics in Wasm) there is nothing more to check here;
   // a tuned preview's source: the Wasm engine reads its diagnostics as it loads it
-  if (!fs.existsSync(binary()) || a.tune) return { file };
-  const check = spawnSync(binary(), ['--source', file, '--check'], { encoding: 'utf8', maxBuffer: 1 << 28 });
+  if (!fs.existsSync(engineBinary()) || a.tune) return { file };
+  const check = spawnSync(engineBinary(), ['--source', file, '--check'], { encoding: 'utf8', maxBuffer: 1 << 28 });
   if (check.status) return { skipped: `moga-gpu --check failed (${check.status})` };
   const said = (JSON.parse(check.stdout) as { diagnostics: { message?: string }[] }).diagnostics;
   if (said.length) return { skipped: `moga-gpu --check: ${said[0]?.message ?? 'a diagnostic'}` };
@@ -137,7 +137,7 @@ export function engineVideo(a: EngineAsk, onFrame?: (done: number, total: number
   ];
   const total = a.range.toFrame - a.range.fromFrame;
   return new Promise((resolve) => {
-    const p = spawn(binary(), args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    const p = spawn(engineBinary(), args, { stdio: ['ignore', 'pipe', 'pipe'] });
     let said = '',
       err = '';
     p.stdout.on('data', (b: Buffer) => (said += b));

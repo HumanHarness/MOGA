@@ -10,6 +10,22 @@ import { feedbackShape, ownClockStart, type Look } from '../core/feedback-target
 export { keysTags, type Keys } from '../core/feedback-targets.ts';
 import { placeFeedback, type ElementNow, type World } from '../core/feedback-place.ts';
 import { elementParams } from '../core/params.ts';
+import fs from 'node:fs';
+import path from 'node:path';
+import { parseFile } from '../core/sync-patch.ts';
+import { isTree, type TsxTree } from '../core/tsx-tree.ts';
+import { tsxWorld } from '../core/tsx-world.ts';
+
+/** A TSX composition as feedback finds its elements in it, or undefined when `composition` is not one. */
+function tsxIn(p: Project, composition: string) {
+  const read = (rel: string): TsxTree | undefined => {
+    const f = path.join(p.dir, rel);
+    if (!fs.existsSync(f)) return undefined;
+    const t = parseFile(rel, fs.readFileSync(f, 'utf8'));
+    return isTree(t) ? t : undefined;
+  };
+  return tsxWorld(read, `compositions/${composition}.tsx`);
+}
 
 /** Open: something to do about it. A mark said nothing of it: a bad one is open until a rule guards it. */
 export const statusOf = (e: Example): 'open' | 'resolved' => e.status ?? (e.verdict === 'bad' && !e.guard ? 'open' : 'resolved');
@@ -71,6 +87,8 @@ export function placed<N extends Note>(n: N, w: World): N {
 
 /** What a record from before needs from its composition to be read as targets: a track's elements, each one's clock. */
 export function lookIn(p: Project, composition: string): Look {
+  const tsx = tsxIn(p, composition);
+  if (tsx) return { track: () => [], clockStart: (id) => tsx.element(id)?.clockStart, kind: (id) => tsx.element(id)?.kind };
   let c: ReturnType<Project['compiled']> | undefined;
   const compiled = () => (c ??= p.compiled({ composition }));
   return {
@@ -93,6 +111,8 @@ export function lookIn(p: Project, composition: string): Look {
 /** The composition as it is now, for placing its feedback (core/feedback-place.ts): gone when it is not there. An
  * element inside a composition element (`intro/hero`) is placed on the home's clock through it. */
 export function worldIn(p: Project, composition: string): World {
+  const tsx = tsxIn(p, composition);
+  if (tsx) return { home: true, ...tsx };
   const top = elementsIn(p, composition);
   if (!top) return { home: false, duration: 0, near: 0, element: () => undefined };
   const memo = new Map<string, ReturnType<typeof elementsIn>>([[composition, top]]);

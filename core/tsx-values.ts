@@ -1,5 +1,5 @@
-// A node's value in a composition written in TSX, as the tab column shows it (docs/decisions/nodes.md TB7, the value
-// kinds of §2): read from its source text (core/tsx-tree.ts keeps every attribute as `"text"` or `{expression}`) into
+// A value in a composition written in TSX, as the tab column shows it and the timeline operations change it
+// (docs/decisions/nodes.md TB7, the value kinds of §2; core/tsx-time.ts): read from its source text (core/tsx-tree.ts keeps every attribute as `"text"` or `{expression}`) into
 // the kind its field edits, and written back as source. What is not one of the kinds below is shown as its source and
 // edited as source. Keyframes are worked out here at the playhead (straight between them) until the engine answers a
 // value at a time itself (engine.valueAt). Pure.

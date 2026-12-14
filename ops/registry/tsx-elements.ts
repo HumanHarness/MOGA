@@ -1,0 +1,112 @@
+// Element edits of a TSX composition (compositions/<name>.tsx), step 4 batch 2: set_param and set_props as tree edits of
+// the file. A value is an attribute: set where it rests (its source written), or at a moment, where its keyframe list
+// takes it (core/tsx-values.ts) and the list's keyframes move, ease or go (core/tsx-time.ts). Same inputs as on a JSON
+// composition; what a JSON element alone has (fit, a camera, an asset's props) is refused or left out. Part of the
+// operation registry (DP6).
+import { setAttr, findElement } from '../../core/tsx-attr.ts';
+import { timeEdit } from '../../core/tsx-time.ts';
+import type { TsxTree } from '../../core/tsx-tree.ts';
+import { keyAt, sourceOf, valueOf, type Stop } from '../../core/tsx-values.ts';
+import type { Context } from '../context.ts';
+import { readTsx, writeTsxTree } from '../tsx-nodes.ts';
+import { nodeAttr } from './tsx-timeline.ts';
+
+/** A value as the operations take it (JSON) written as an attribute's source: a text as "text", anything else as an
+ * expression; a keyframe list as the file writes one. */
+export function attrSource(v: unknown): string {
+  if (typeof v === 'string') return JSON.stringify(v);
+  if (typeof v === 'number' || typeof v === 'boolean') return `{${v}}`;
+  if (Array.isArray(v) && v.length && v.every((s) => s && typeof s === 'object' && 'at' in s && 'value' in s)) {
+    const stops = v as Stop[];
+    return sourceOf({ kind: 'keys', stops, numeric: stops.every((s) => typeof s.value === 'number') });
+  }
+  return `{${JSON.stringify(v)}}`;
+}
+
+export const ok = (w: ReturnType<typeof setAttr>): TsxTree => {
+  if (!w.ok) throw new Error(w.why);
+  return w.tree;
+};
+
+export type SetParamInput = {
+  element: string;
+  name?: string;
+  names?: string[];
+  value?: unknown;
+  t?: number;
+  ts?: number[];
+  to?: number;
+  ease?: unknown;
+  remove?: boolean;
+  split?: boolean;
+  fit?: unknown;
+};
+
+/** set_param on a TSX composition: `name` is the attribute (element_params' name). Without t, where it rests; with t
+ * (seconds from the element's start), its keyframe there: set, made (the first starts the list), moved (to), eased
+ * (ease, or ts and ease) or taken away (remove). */
+export function tsxSetParam(ctx: Context, rel: string, i: SetParamInput) {
+  if (i.fit) throw new Error('fit is not yet for a TSX composition');
+  if (i.split) throw new Error('split is not yet for a TSX composition: set the value at t instead');
+  const names = i.names ?? (i.name !== undefined ? [i.name] : []);
+  if (!names.length) throw new Error('set_param takes name (or names, to move several keyframes)');
+  let tree = readTsx(ctx.project.dir, rel).tree;
+  const f = findElement(tree, i.element);
+  if ('why' in f) throw new Error(f.why);
+  // each name an attribute of the element, or `node/attr` of a node inside it
+  const where = (name: string) => nodeAttr(tree, f.path.join('/'), name);
+  if (i.remove || i.to !== undefined || (i.ease !== undefined && i.value === undefined)) {
+    const at = i.ts ?? (typeof i.t === 'number' ? [i.t] : []);
+    if (!at.length) throw new Error('remove, to and ease take t: the moment of the keyframe');
+    if (i.ease !== undefined && typeof i.ease !== 'string' && !Array.isArray(i.ease))
+      throw new Error('on a TSX composition an ease is a name or [x1, y1, x2, y2]');
+    for (const name of names) {
+      const { element, attr } = where(name);
+      const w = timeEdit(tree, {
+        edit: 'keys',
+        element,
+        attr,
+        at,
+        ...(i.remove ? { remove: true } : i.to !== undefined ? { move: i.to - at[0]! } : { ease: i.ease as string | number[] }),
+      });
+      tree = ok(w);
+    }
+  } else {
+    if (names.length > 1) throw new Error('names is for moving several keyframes: give t and to');
+    if (i.value === undefined) throw new Error('set_param takes a value (or t with remove, to or ease)');
+    const { element, attr, el } = where(names[0]!);
+    const src = el.attrs[attr];
+    const now = src === undefined ? null : valueOf(src);
+    if (i.t === undefined) {
+      if (now?.kind === 'keys') throw new Error(`${attr} has keyframes: give t, the moment to set`);
+      tree = ok(setAttr(tree, element, attr, attrSource(i.value)));
+    } else {
+      if (typeof i.value !== 'number' && typeof i.value !== 'string') throw new Error('a keyframe holds a number, a colour or a text');
+      const t = +i.t.toFixed(4);
+      const stops: Stop[] = now?.kind === 'keys' ? keyAt(now.stops, t, i.value as number) : [{ at: t, value: i.value }];
+      tree = ok(setAttr(tree, element, attr, attrSource(stops)));
+    }
+  }
+  const w = writeTsxTree(ctx.project.dir, rel, tree);
+  return { path: w.path, element: f.el.id, names };
+}
+
+/** set_props on a TSX composition: each prop an attribute written (null takes it away), in one change. */
+export function tsxSetProps(
+  ctx: Context,
+  rel: string,
+  i: { element?: string; props?: Record<string, unknown>; elements?: { element: string; props: Record<string, unknown> }[] },
+) {
+  const each = i.elements ?? (i.element && i.props ? [{ element: i.element, props: i.props }] : []);
+  if (!each.length) throw new Error('set_props takes element and props, or elements: [{ element, props }]');
+  let tree = readTsx(ctx.project.dir, rel).tree;
+  for (const x of each)
+    for (const [attr, v] of Object.entries(x.props)) {
+      const f = findElement(tree, x.element);
+      if ('why' in f) throw new Error(f.why);
+      if (v === null && !(attr in f.el.attrs)) continue;
+      tree = ok(setAttr(tree, f.path.join('/'), attr, v === null ? null : attrSource(v)));
+    }
+  const w = writeTsxTree(ctx.project.dir, rel, tree);
+  return { path: w.path, elements: each.map((x) => x.element) };
+}
