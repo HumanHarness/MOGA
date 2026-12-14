@@ -18,10 +18,13 @@ process.env.MOGA_HOME = home;
 const ctx = createContext(dir);
 const original = fs.readFileSync(path.join(REPO, 'engine/fixture/source/layers.tsx'), 'utf8');
 const read = () => fs.readFileSync(path.join(dir, file), 'utf8');
+const shot = 'compositions/shot.tsx';
+const camera = fs.readFileSync(path.join(REPO, 'examples/camera-pad/shot.tsx'), 'utf8');
 const handler = createHandler(ctx.project, { registry, ctx });
 let writes = 0;
 try {
   fs.writeFileSync(path.join(dir, file), original);
+  fs.writeFileSync(path.join(dir, shot), camera);
   fs.mkdirSync(path.join(REPO, 'out/studio-nsh'), { recursive: true });
   await registry.run('put_tool_panel', { toolSource: 'function panel(){return <GesturePad version={1} title="Orbit" mapping="position" />}' }, ctx);
   const server = await listen((req, res) => {
@@ -36,8 +39,13 @@ try {
     });
     const [code] = await once(app, 'exit');
     assert.equal(code, 0);
-    assert.equal(writes, 2);
-    assert.equal(((await registry.run('tool_panel', {}, ctx)) as { mapping: string }).mapping, 'turn');
+    assert.equal(writes, 3);
+    assert.equal(((await registry.run('tool_panel', {}, ctx)) as { mapping: string }).mapping, 'orbit');
+    const dolly = await compileTsx(dir, shot);
+    assert.ok(dolly.composition, JSON.stringify(dolly.diagnostics));
+    assert.notEqual(fs.readFileSync(path.join(dir, shot), 'utf8'), camera);
+    await registry.run('undo', {}, ctx);
+    assert.equal(fs.readFileSync(path.join(dir, shot), 'utf8'), camera);
     const check = await compileTsx(dir, file);
     assert.ok(check.composition, JSON.stringify(check.diagnostics));
     const after = read();
@@ -46,7 +54,7 @@ try {
     assert.notEqual(read(), original);
     await registry.run('undo', {}, ctx);
     assert.equal(read(), original);
-    console.log('Two applied gestures, one live replacement, two undos. Original TSX restored.');
+    console.log('Three applied gestures, two live replacements, three undos. Original TSX restored.');
   } finally {
     server.closeAllConnections();
     server.close();

@@ -29,7 +29,7 @@ receives no bridge to files, processes, network, project data, NSH or operations
 during evaluation. These limits cover the guest. The compiler and the WebAssembly runtime
 run in the host process. The descriptor is untrusted even after evaluation.
 
-For now one project has one panel. The host accepts only a version, title and known mapping,
+For now one project has one panel. The host accepts only a version, title and validated mapping,
 checks them again on read and renders its own NSH control. The project stores only this data
 and an installation id in `tool-panel.json`. Opening a project never evaluates tool source.
 A failed put leaves the previous panel in place. A fresh revision invalidates pending input.
@@ -48,8 +48,44 @@ this boundary and needs a separate decision.
 3. Call `remove_tool_panel` with its current `revision` to remove the tool. Playback and
    export read ordinary TSX keyframes. They need neither the panel nor QuickJS.
 
-Run `node --test test/tool-panel.test.ts` with the engine built for WebAssembly.
-It checks isolation, invalid replacements, stale takes, both mappings, compilation after removal
+Run `node --test test/tool-panel.test.ts test/camera-pad.test.ts` with the engine built for WebAssembly.
+It checks isolation, invalid replacements, stale takes, layer and camera mappings, compilation after removal
 and byte-for-byte undo. Run `node scripts/test-tool-panel.ts` for the native macOS test.
-It starts a disposable project on 127.0.0.1:8790, exercises both themes and a live replacement,
-then checks two undos. Screenshots go to `out/studio-nsh`.
+It starts a disposable project on 127.0.0.1:8790, exercises both themes and two live replacements,
+then checks three undos. Screenshots go to `out/studio-nsh`.
+
+## 2. Finding a camera angle
+
+<a id="camera"></a>
+_Prototype for #1408._
+
+Copy [shot.tsx](../../examples/camera-pad/shot.tsx) to a project's compositions folder.
+Pass the text of [orbit.tsx](../../examples/camera-pad/orbit.tsx) to `put_tool_panel`.
+Open the shot and the Orbit panel. The playhead picks the active top-level camera.
+The shot supplies a fixed point in world space, `target={[530, 360, 0]}`.
+Orbit needs a constant positive lens and a literal target, with no parent or rotateX/rotateY offsets.
+Use a fixed camera height for this move.
+
+Scroll with two fingers over the pad or drag it. Horizontal travel orbits up to half a turn
+either way. Vertical travel halves or doubles the starting radius. A diagonal does both.
+A and D turn by 15 degrees. W moves in and S moves out. Use the buttons or focus the pad
+to use the keyboard. The camera keeps looking at the target. Focus distance follows the
+distance to it, including the height difference. The lens stays fixed.
+
+Take time to find the end pose. Cancel drops it. Apply eases from the starting pose to
+that pose in 1, 2 or 3 seconds, shortened to fit the shot. An orbit replaces x, z and
+focusDistance together, including a constant value when needed to keep the target in focus.
+Camera keys use composition time from the camera's start. Layer keys use local time.
+Undo restores the previous curves together. The move survives removal of the tool.
+
+For the same edit from an agent, call `tool_gesture_target` with
+`{"path":"compositions/shot.tsx","element":"rig"}`. Copy the four fields above and
+set `points` to `"pullBack"` for a straight retreat, or supply a timed path starting at
+`{"ms":0,"x":0.5,"y":0.5}` and ending by `maxMs`. The host samples the arc between sparse
+points so that a half turn follows the subject around instead of crossing through it.
+
+The `dolly` preset maps horizontal travel to camera x and vertical travel to z.
+For other controls, [panel.tsx](../../examples/camera-pad/panel.tsx) links z and focusDistance
+to one input. A mapping names a Camera or Layer and up to six distinct numeric attributes.
+Each channel names the input axis and its signed change from centre to edge in `by`.
+The host validates channels and preserves untouched axes. Tool code receives no input events.

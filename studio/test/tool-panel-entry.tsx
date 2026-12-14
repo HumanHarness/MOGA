@@ -8,6 +8,8 @@ import '../App';
 
 keymap.bind(
   {
+    f9: () => openTab({ kind: 'tsx', name: 'compositions/shot.tsx' }),
+    f10: () => void op('put_tool_panel', { toolSource: 'function panel(){return <GesturePad version={1} title="Orbit" mapping="orbit" />}' }),
     f8: () => void op('put_tool_panel', { toolSource: 'function panel(){return <GesturePad version={1} title="Twist" mapping="turn" />}' }),
     f6: () => openTab({ kind: 'tsx', name: 'compositions/layers.tsx' }),
     f7: () => {

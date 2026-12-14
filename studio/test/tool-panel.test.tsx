@@ -44,6 +44,28 @@ for (const colorScheme of ['dark', 'light'] as const)
           await app.keyboard.press('f8');
           await app.waitFor('text:badge · rotate + scale', { timeout: 20000 });
           await screenshot('reloaded');
+          await app.keyboard.press('f9');
+          await app.waitFor('id:tsx-phase-ready', { timeout: 18000 });
+          await app.keyboard.press('f10');
+          await app.waitFor('id:camera-pad', { timeout: 20000 });
+          await app.waitFor('id:stage-ready', { timeout: 22000 });
+          await app.wait(450);
+          await screenshot('rig');
+          await app.drag('id:camera-pad', { x: 17, y: 85 });
+          await app.waitFor('id:camera-draft');
+          await app.wait(600);
+          await screenshot('diagonal');
+          await app.press('id:camera-cancel');
+          await app.press('id:camera-a');
+          await app.waitFor('id:camera-draft');
+          await app.keyboard.press('d');
+          await app.waitFor('id:camera-status', { timeout: 3000 });
+          await app.press('id:camera-pull');
+          await app.waitFor('id:camera-draft');
+          await app.wait(600);
+          await screenshot('pull');
+          await app.press('id:camera-apply');
+          await app.waitFor('id:camera-saved', { timeout: 30000 });
         }
       } catch (error) {
         await screenshot('failure');

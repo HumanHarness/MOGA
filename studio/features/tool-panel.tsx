@@ -1,6 +1,9 @@
 import { cleanup, computed, signal, Text, View, type GestureResponderEvent } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { preview, projectPoint, target, type Gesture, type Sample, type ToolPanel } from '../../core/tool-panel.ts';
+import { cameraAt, usesCamera } from '../../core/tool-mapping.ts';
+import { CameraPad } from './camera-pad';
+import { playhead } from '../store';
 import { base, op } from '../api';
 import { hide, registerPanel, unregisterPanel } from '../panels';
 import { here, perScope, scoped } from '../scope';
@@ -45,10 +48,15 @@ export async function loadToolPanel() {
 function GesturePanel() {
   const w = here();
   const id = () => pickedLayer(tsxPick());
+  const camera = () => usesCamera(active()?.mapping ?? 'position');
+  const filming = computed(() => {
+    const file = tsxOpen();
+    return camera() && file ? cameraAt(file.tree, playhead()) : null;
+  });
   const selection = computed(() => {
     const panel = active(),
       file = tsxOpen(),
-      element = id();
+      element = camera() ? filming() : id();
     if (!panel || !file || !element || viewOnlyNow()) return null;
     const at = target(file.path, file.tree, element, panel.mapping);
     return at ? { at, element, file, panel } : null;
@@ -58,11 +66,15 @@ function GesturePanel() {
       <Text class="text-(length:--type-title-small) leading-(--type-title-small-line) text-foreground">{active()?.title}</Text>
       <If
         when={selection()}
-        else={<Text class="text-muted-foreground text-(length:--type-body-medium) leading-(--type-body-medium-line)">{tr('toolpad.pick')}</Text>}
+        else={
+          <Text class="text-muted-foreground text-(length:--type-body-medium) leading-(--type-body-medium-line)">
+            {camera() ? tr('toolpad.cameraPick') : tr('toolpad.pick')}
+          </Text>
+        }
       >
         {(current) => (
           <Each of={[current()]} key={(item) => JSON.stringify([item.panel.revision, item.file.path, item.element])}>
-            {() => <Pad />}
+            {() => (camera() ? <CameraPad read={selection} /> : <Pad />)}
           </Each>
         )}
       </If>
@@ -112,7 +124,7 @@ function GesturePanel() {
       const pin = selection();
       if (!pin || !width() || !height() || writing() || tsxState().flight) return;
       const p = inContent(e);
-      const origin = projectPoint({ x: e.locationX / width(), y: e.locationY / height(), ms: 0 });
+      const origin = pin.at.relative ? { x: 0.5, y: 0.5, ms: 0 } : projectPoint({ x: e.locationX / width(), y: e.locationY / height(), ms: 0 });
       const gesture: Gesture = { revision: pin.panel.revision, element: pin.element, before: pin.at.before, points: [origin] };
       const adapter = toolHeld(
         'tool:' + pin.panel.revision,
@@ -140,7 +152,7 @@ function GesturePanel() {
       if (!valid() || hand.holding() !== r.adapter.key) return cancel();
       const p = inContent(e);
       const last = r.gesture.points.at(-1)!;
-      const ms = Math.min(3000, Math.round(e.timestamp - r.start));
+      const ms = Math.min(r.pin.at.maxMs, Math.round(e.timestamp - r.start));
       if (ms > last.ms && (end || ms - last.ms >= 8)) {
         if (shift && !r.lock) r.lock = last;
         if (!shift) r.lock = undefined;
@@ -148,7 +160,7 @@ function GesturePanel() {
         r.gesture.points.push(point);
         hand.hold(r.adapter, point);
       }
-      if (end || ms >= 3000) {
+      if (end || ms >= r.pin.at.maxMs) {
         if (r.gesture.points.length < 2) return cancel();
         ready.set(true);
       }

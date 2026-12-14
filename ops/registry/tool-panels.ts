@@ -1,9 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
-import { control, gestureSets, PANEL_FILE, target, type Gesture, type ToolPanel } from '../../core/tool-panel.ts';
+import { control, gestureSets, PANEL_FILE, pullBack, target, type Gesture, type ToolPanel } from '../../core/tool-panel.ts';
 import { exclusive } from '../history.ts';
-import { mayWrite } from '../live-sync.ts';
+import { heard, mayWrite } from '../live-sync.ts';
 import { readTsx, writeTsxAttrs } from '../tsx-nodes.ts';
 import { writeFileAtomic } from '../write-atomic.ts';
 import type { Operation } from '../operation.ts';
@@ -70,7 +70,7 @@ export const TOOL_PANELS: Operation[] = [
     fr: 'FR6.2',
     writes: true,
     description:
-      'Replace the project tool panel with one native gesture pad. Tool TSX runs once in isolated QuickJS with no imports or host calls. Example: function panel() { return <GesturePad version={1} title="Orbit" mapping="position" /> }. Use turn for rotation and scale. Keep source separately. Only validated data persists. A failed replacement keeps the last working panel.',
+      'Replace the project tool panel with one native gesture pad. Tool TSX runs once in isolated QuickJS with no imports or host calls. Example: function panel() { return <GesturePad version={1} title="Orbit" mapping="position" /> }. Use turn for rotation and scale or dolly for a perspective Camera. Use orbit for a Camera aimed at a constant target={[x,y,z]} at a fixed height without a parent or pan/tilt offsets. X orbits up to 180 degrees each way and Y changes radius between half and double, tracking focus. A relative mapping can link up to six channels, for example mapping={{target:"Camera", channels:[{attr:"z",input:"y",by:1200},{attr:"focusDistance",input:"y",by:1200}]}}. X and Y inputs are x or y. Camera supports x, y, z, focusDistance, roll, zoom, rotateX, rotateY. Layer supports x, y, z, rotate, scale, opacity. Each by is signed travel from centre to edge. Keep source separately. Only validated data persists. A failed replacement keeps the last working panel.',
     input: { type: 'object', required: ['toolSource'], properties: { toolSource: { type: 'string', maxLength: 65536 } } },
     async run({ project }, i) {
       mayWrite(project);
@@ -78,6 +78,7 @@ export const TOOL_PANELS: Operation[] = [
       return exclusive(project, () => {
         mayWrite(project);
         writeFileAtomic(path.join(project.dir, PANEL_FILE), JSON.stringify({ id: randomUUID(), control: spec }));
+        heard.forEach((notify) => notify(path.resolve(project.dir), PANEL_FILE));
         return current(project.dir);
       });
     },
@@ -101,6 +102,7 @@ export const TOOL_PANELS: Operation[] = [
         mayWrite(project);
         if (current(project.dir)?.revision !== i.revision) throw Error('Tool panel changed');
         fs.unlinkSync(path.join(project.dir, PANEL_FILE));
+        heard.forEach((notify) => notify(path.resolve(project.dir), PANEL_FILE));
         return { removed: true };
       }),
   },
@@ -109,7 +111,7 @@ export const TOOL_PANELS: Operation[] = [
     fr: 'FR6.2',
     mutates: true,
     description:
-      'Replace both position or rotation and scale curves on one top-level Layer from its start in one undoable edit. Pass tool_panel revision and the target snapshot from tool_gesture_target. Points are normalized, ordered and start at 0 ms.',
+      'Replace the mapped curves on a top-level Layer or Camera from its start in one undoable edit. Copy path, element, revision and before from tool_gesture_target. Points are normalized, ordered and start at 0 ms. For orbit, dolly and custom mappings start at x=0.5, y=0.5. Use points="pullBack" for an eased camera move away from the scene. Orbit writes x, z and focusDistance together. Other relative mappings preserve unmoved channels.',
     input: {
       type: 'object',
       required: ['path', 'element', 'revision', 'before', 'points'],
@@ -119,15 +121,20 @@ export const TOOL_PANELS: Operation[] = [
         revision,
         before: { type: 'string' },
         points: {
-          type: 'array',
-          minItems: 2,
-          maxItems: 1024,
-          items: {
-            type: 'object',
-            required: ['ms', 'x', 'y'],
-            additionalProperties: false,
-            properties: { ms: { type: 'integer', minimum: 0, maximum: 3000 }, x: unit, y: unit },
-          },
+          anyOf: [
+            { const: 'pullBack', type: 'string' },
+            {
+              type: 'array',
+              minItems: 2,
+              maxItems: 1024,
+              items: {
+                type: 'object',
+                required: ['ms', 'x', 'y'],
+                additionalProperties: false,
+                properties: { ms: { type: 'integer', minimum: 0, maximum: 3000 }, x: unit, y: unit },
+              },
+            },
+          ],
         },
       },
     },
@@ -136,20 +143,29 @@ export const TOOL_PANELS: Operation[] = [
       if (!panel || panel.revision !== i.revision) throw Error('Tool panel changed');
       const at = target(i.path, readTsx(project.dir, i.path).tree, i.element, panel.mapping);
       if (!at || at.before !== i.before) throw Error('Gesture target changed');
-      return writeTsxAttrs(project.dir, i.path, gestureSets(at, i as Gesture));
+      return writeTsxAttrs(project.dir, i.path, gestureSets(at, { ...i, points: i.points === 'pullBack' ? pullBack(at) : i.points } as Gesture));
     },
   },
   {
     name: 'tool_gesture_target',
     fr: 'FR6.2',
-    description: 'Read the selected Layer and mapping snapshot for apply_tool_gesture without changing the composition.',
+    description:
+      'Read a top-level Layer or Camera and its axes for apply_tool_gesture. For a camera, use a positive constant lens. Relative bindings accept literal numbers or numeric keys.',
     input: { type: 'object', required: ['path', 'element'], properties: { path: pathInput, element: { type: 'string', minLength: 1 } } },
     run: ({ project }, i) => {
       const panel = current(project.dir);
       if (!panel) throw Error('No tool panel');
       const at = target(i.path, readTsx(project.dir, i.path).tree, i.element, panel.mapping);
-      if (!at) throw Error('Pick a top-level Layer');
-      return { revision: panel.revision, element: i.element, path: i.path, ...at };
+      if (!at) throw Error('Pick a compatible top-level Layer or perspective Camera with numeric channels');
+      return {
+        revision: panel.revision,
+        element: i.element,
+        path: i.path,
+        axes: at.axes,
+        ...(at.orbit ? { orbit: at.orbit } : {}),
+        before: at.before,
+        ...(at.relative ? { relative: true, maxMs: at.maxMs, start: at.start } : {}),
+      };
     },
   },
 ];

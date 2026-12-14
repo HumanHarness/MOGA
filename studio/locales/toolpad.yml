@@ -59,3 +59,53 @@ toolpad.stale:
   de: Erneut aufnehmen und anwenden.
   fr: Échec de l’application. Recommencez.
   pt: Falha ao aplicar. Grave novamente.
+toolpad.cameraPick:
+  en: Open a shot with a perspective camera. Orbit needs a fixed 3D target.
+  zh: 请打开有透视摄像机的镜头。环绕模式需要固定的三维目标点。
+  zh-Hant: 請開啟有透視攝影機的鏡頭。環繞模式需要固定的三維目標點。
+  ja: 透視カメラのあるショットを開きます。周回には固定の3D目標点が必要です。
+  ko: 원근 카메라가 있는 샷을 여세요. 회전하려면 고정된 3D 목표가 필요합니다.
+  es: Abre una toma con cámara en perspectiva. La órbita requiere un punto 3D fijo.
+  de: Perspektivkamera wählen. Für den Orbit ist ein fester 3D-Zielpunkt nötig.
+  fr: Ouvrez un plan en perspective. L’orbite nécessite une cible 3D fixe.
+  pt: Abra uma cena em perspectiva. A órbita precisa de um ponto 3D fixo.
+toolpad.orbit:
+  en: Swipe sideways to orbit, vertically to move closer or farther. Click here to use WASD.
+  zh: 双指横滑环绕，纵滑推拉，斜滑同时调整。点按控制区后可用 WASD。
+  zh-Hant: 雙指橫滑環繞，縱滑推拉，斜滑同時調整。點按控制區後可用 WASD。
+  ja: 2本指で左右に周回、上下に前後移動。クリックで WASD 操作。
+  ko: 두 손가락으로 좌우 회전, 상하 이동. 클릭하면 WASD로 조작합니다.
+  es: Desliza para orbitar y acercarte o alejarte. Haz clic para usar WASD.
+  de: Seitlich kreisen, vertikal vor und zurück. Für WASD hier klicken.
+  fr: Balayez pour tourner ou avancer et reculer. Cliquez pour utiliser WASD.
+  pt: Deslize para orbitar ou aproximar e afastar. Clique para usar WASD.
+toolpad.camera:
+  en: Drag or swipe with two fingers. Click here for WASD.
+  zh: 拖动或双指滑动调整机位。点按控制区后可用 WASD。
+  zh-Hant: 拖曳或雙指滑動調整機位。點按控制區後可用 WASD。
+  ja: ドラッグか2本指で移動。クリックで WASD 操作。
+  ko: 드래그하거나 두 손가락으로 이동합니다. 클릭하면 WASD로 조작합니다.
+  es: Arrastra o desliza dos dedos. Haz clic para usar WASD.
+  de: Ziehen oder mit zwei Fingern wischen. Für WASD hier klicken.
+  fr: Glissez avec deux doigts ou cliquez pour utiliser WASD.
+  pt: Arraste ou deslize dois dedos. Clique para usar WASD.
+toolpad.pull:
+  en: Pull back
+  zh: 拉远
+  zh-Hant: 拉遠
+  ja: 引く
+  ko: 뒤로
+  es: Alejar
+  de: Zurück
+  fr: Reculer
+  pt: Afastar
+toolpad.replace:
+  en: Apply replaces camera curves from the shot start.
+  zh: 应用后从镜头起点替换机位曲线。
+  zh-Hant: 套用後從鏡頭起點取代機位曲線。
+  ja: 適用するとショットの先頭からカメラの曲線を置換します。
+  ko: 적용하면 샷 시작부터 카메라 곡선을 대체합니다.
+  es: Al aplicar se sustituyen las curvas desde el inicio de la toma.
+  de: Ersetzt die Kamerakurven ab Beginn der Aufnahme.
+  fr: Remplace les courbes de caméra depuis le début du plan.
+  pt: Substitui as curvas da câmera desde o início da cena.

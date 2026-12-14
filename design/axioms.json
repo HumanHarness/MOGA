@@ -456,6 +456,7 @@
         "core/chat-turn-rpc.ts",
         "core/model-rpc.ts",
         "core/tool-panel.ts",
+        "core/tool-mapping.ts",
         "core/settings-rpc.ts",
         "core/bake-rpc.ts",
         "core/note-rpc.ts",

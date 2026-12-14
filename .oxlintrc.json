@@ -35,6 +35,15 @@
   },
   "overrides": [
     {
+      "files": ["examples/camera-pad/shot.tsx"],
+      "globals": { "Composition": "readonly", "Camera": "readonly", "Rect": "readonly", "Ellipse": "readonly" }
+    },
+    {
+      "files": ["examples/camera-pad/panel.tsx", "examples/camera-pad/orbit.tsx"],
+      "globals": { "GesturePad": "readonly" },
+      "rules": { "no-unused-vars": ["error", { "varsIgnorePattern": "^panel$" }] }
+    },
+    {
       "files": ["**/components/*/*.tsx", "**/components/*/*.jsx"],
       "rules": {
         "react/jsx-key": "off"
