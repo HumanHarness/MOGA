@@ -81,6 +81,16 @@ their content light levels as unknown (0) rather than guessed. ffmpeg: libx265 M
 (the ProRes engine where the chip has one, else Apple's software encoder), the tags and
 `MasteringDisplayColorVolume` set on the session and the pixel buffers.
 
+**`render` takes it** as `encode.colour`: `sdr` (the default), `p3`, `pq` or `hlg`. Only the engine writes anything
+but `sdr`, so such a render takes the engine route without `MOGA_ENGINE_RENDER` and never falls back to Chromium: a
+composition the engine cannot draw exactly fails with the reason, and so do a transparent, scaled, `alone` or
+translated render. HDR needs `h265` or `prores` (H.264 is 8-bit on every hardware encoder; `p3` may be H.264), never
+`vp9`. ProRes goes through the engine route too (422 HQ; a clear ground is black there, as in an MP4) when it takes
+it. The web version refuses anything but `sdr`. Checked: `el-ch1` and `moga-promo` (`examples/sample`) as `pq` H.265,
+`p3` H.264 and `hlg` ProRes come out tagged as the table says, HDR10's mastering display in the HEVC stream, and keep
+the tags and SEI through the sound mixed in afterwards; an `sdr` render through the engine is byte-identical to
+before.
+
 **The preview window.** `moga-play --hdr` asks for an RGBA16F surface and presents the working space as it is
 (`extended-linear`); on macOS the layer is told it holds extended linear sRGB with EDR on, so wide-gamut colours and
 HDR highlights show where the display can. Without `--hdr`, or with no such surface, the window is 8-bit sRGB.
@@ -156,8 +166,7 @@ Only glyphs are compensated: a shape's edge, a blur and a glow blend as light.
 
 ## Backlog (in order)
 
-1. **`render` takes the colour**: `encode.colour` (`sdr`, `p3`, `pq`, `hlg`) on the engine route, which a Chromium
-   render refuses; ProRes through the engine route.
+1. ~~**`render` takes the colour**~~: built (section 2, `ops/engine-render.ts`, #1280).
 2. **Decoders read the tags on Apple and Windows**: AVFoundation into 16-bit half float (`kCVPixelFormatType_64RGBAHalf`)
    with its tags passed through, Media Foundation the same; checked on the Mac mini against the ffmpeg backend.
 3. **Run the Apple encoder paths** (HEVC Main 10, ProRes, PQ metadata) on the Mac mini.

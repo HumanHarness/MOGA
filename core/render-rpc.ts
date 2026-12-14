@@ -1,7 +1,7 @@
 // Rendering a composition to a video and following its job, as the Studio's export queue does: the inputs the operation
 // registry and the Studio's Hono client share for pin, render, jobs and cancel, and what each answers.
 import { timeFields } from './timeline-rpc.ts';
-import { CODECS, PRESETS } from '../ops/encode.ts';
+import { CODECS, COLOURS, PRESETS } from '../ops/encode.ts';
 
 /** Input properties every render-like operation shares (ops/registry/inputs.ts S spreads them). */
 export const renderFields = {
@@ -45,7 +45,7 @@ export const renderInputs = {
       encode: {
         type: 'object',
         description:
-          'Advanced encoding, over quality: codec (h264; h265 for smaller files; vp9 writes a WebM and prores a ProRes .mov, the two that keep transparency), crf (0-51, lower is better; h264 18 looks lossless, 23 is the usual default; ProRes has none) or bitrate (kbps, a target instead of a constant quality), preset (encoder speed: slower makes smaller files of the same quality), keyframe (seconds between keyframes), audio (the sound in kbps). The web version encodes by bitrate: a crf there becomes a bitrate and preset does not apply; it has no ProRes.',
+          'Advanced encoding, over quality: codec (h264; h265 for smaller files; vp9 writes a WebM and prores a ProRes .mov, the two that keep transparency), crf (0-51, lower is better; h264 18 looks lossless, 23 is the usual default; ProRes has none) or bitrate (kbps, a target instead of a constant quality), preset (encoder speed: slower makes smaller files of the same quality), keyframe (seconds between keyframes), audio (the sound in kbps), colour (the colour the film leaves in: sdr, BT.709, the default; p3, Display P3; pq or hlg, HDR in BT.2020, 10-bit, codec h265 or prores; anything but sdr is drawn by the MOGA engine, which must draw the composition exactly, and is refused for a transparent, scaled or cut render). The web version encodes by bitrate: a crf there becomes a bitrate and preset does not apply; it has no ProRes and writes only sdr.',
         additionalProperties: false,
         properties: {
           codec: { enum: [...CODECS] },
@@ -54,6 +54,7 @@ export const renderInputs = {
           preset: { enum: [...PRESETS] },
           keyframe: { type: 'number', minimum: 0.1, maximum: 60 },
           audio: { type: 'number', minimum: 32, maximum: 512 },
+          colour: { enum: [...COLOURS] },
         },
       },
       alone: {
