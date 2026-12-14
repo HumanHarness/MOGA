@@ -57,7 +57,7 @@ export async function openVersion(app: App, title: string) {
   await app.keyboard.press('Escape');
   await app.waitUntil(() => !app.shows('id:history-popup'), { timeout: 5000 });
 }
-/** Presses a compare setting (look, outline, labels, frame range, timing): a chip in the compare bar over the play bar
+/** Presses a compare setting (outline, labels, frame range, timing): a chip in the compare bar over the play bar
  * (the preview's, or History's own frames on a phone). */
 export async function compareSetting(app: App, id: string) {
   await app.waitFor('id:compare-bar', { timeout: 5000 });
