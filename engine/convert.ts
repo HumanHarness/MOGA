@@ -407,6 +407,14 @@ function liveHtml(w: Writer, l: CompiledLayer, depth: number, place: string[], n
   for (let n = n0; n <= n1; n++) for (const k of Object.keys(P(n))) keys.add(k);
   const params: string[] = [];
   const t0 = n0 / fps;
+  // the box's size, keyed where it moves (a shape that carries a cut grows into what it becomes): the page is laid
+  // out at each frame's size, as the stage lays the component out in its box
+  const L = new Map<number, Record<string, unknown>>();
+  const size = (k: 'w' | 'h', fallback: number) => (n: number) => {
+    if (!L.has(n)) L.set(n, layerProps(l, n / fps - l.start, c, theme) as Record<string, unknown>);
+    return Math.max(1, Number(L.get(n)![k]) || fallback);
+  };
+  const box = [attr('w', size('w', W), n0, n1, fps, t0) ?? `w={${W}}`, attr('h', size('h', H), n0, n1, fps, t0) ?? `h={${H}}`];
   for (const k of [...keys].sort()) {
     if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(k)) return false;
     const vs: unknown[] = [];
@@ -436,7 +444,7 @@ function liveHtml(w: Writer, l: CompiledLayer, depth: number, place: string[], n
     c,
     params.map((a) => a.slice('param:'.length, a.indexOf('='))),
   );
-  w.line(depth, `<Html id=${attr_(l.id)} ${place.join(' ')} w={${W}} h={${H}} src=${attr_(`components/${tag}/index.html`)} ${params.join(' ')} />`);
+  w.line(depth, `<Html id=${attr_(l.id)} ${place.join(' ')} ${box.join(' ')} src=${attr_(`components/${tag}/index.html`)} ${params.join(' ')} />`);
   return true;
 }
 
