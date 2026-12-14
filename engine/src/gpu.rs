@@ -9,7 +9,7 @@ use kurbo::Affine;
 
 use crate::colour::Output;
 use crate::scene::MaskMode;
-use crate::{Op, Prims, Rgba};
+use crate::{Op, PicturePrim, Prims, Rgba};
 
 /// The format every target and layer is drawn in: 8-bit, sRGB-encoded values blended as they are (not linearised),
 /// as a browser composites CSS.
@@ -191,6 +191,8 @@ struct Texture {
     /// decoder while the GPU may read it (none: a `<Shader>`'s, drawn on the GPU)
     _source: Option<std::sync::Arc<crate::media::Picture>>,
     group: wgpu::BindGroup,
+    /// its mip chain, for a picture drawn at under half its size ([`Renderer::mipped`]), bound in `group`'s place
+    mips: Option<(wgpu::Texture, wgpu::BindGroup)>,
     /// the last frame that drew it
     used: u64,
 }
@@ -231,6 +233,8 @@ pub struct Renderer {
     /// textures pictures were copied into and no longer drawn, to copy the next ones of their size into: a video's
     /// frames come one a frame, and making a texture for each cost about a millisecond at 1080p
     spare: Vec<wgpu::Texture>,
+    /// the pass that draws a picture's mip chain, by the chain's format
+    mip_pipes: HashMap<wgpu::TextureFormat, wgpu::RenderPipeline>,
     /// the pass that turns NV12 frames into RGB, made when the first comes
     yuv: Option<crate::yuv::Yuv>,
     frame: u64,
@@ -349,6 +353,8 @@ impl Renderer {
             address_mode_v: wgpu::AddressMode::ClampToEdge,
             mag_filter: wgpu::FilterMode::Linear,
             min_filter: wgpu::FilterMode::Linear,
+            // between two levels of a picture's mip chain (pictures.wgsl picks the level)
+            mipmap_filter: wgpu::MipmapFilterMode::Linear,
             ..Default::default()
         });
         let group1 = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -489,6 +495,7 @@ impl Renderer {
             sampler,
             textures: HashMap::new(),
             spare: Vec::new(),
+            mip_pipes: HashMap::new(),
             yuv: None,
             frame: 0,
             presents,
@@ -1189,7 +1196,8 @@ impl Renderer {
                     }
                     Kind::Picture(id) => {
                         rp.set_pipeline(&self.pictures);
-                        rp.set_bind_group(1, &self.textures[id].group, &[]);
+                        let t = &self.textures[id];
+                        rp.set_bind_group(1, t.mips.as_ref().map_or(&t.group, |m| &m.1), &[]);
                     }
                     Kind::Blur(d) => {
                         rp.set_pipeline(&self.blur);
@@ -1270,9 +1278,16 @@ impl Renderer {
                     copied,
                     _source: Some(pic.clone()),
                     group,
+                    mips: None,
                     used: frame,
                 },
             );
+        }
+        for id in small_pictures(prims) {
+            if self.textures.get(&id).is_some_and(|t| t.mips.is_none()) {
+                let mips = self.mipped(id);
+                self.textures.get_mut(&id).unwrap().mips = Some(mips);
+            }
         }
         self.draw_shaders(prims);
         self.outside_got.clear();
@@ -1296,6 +1311,9 @@ impl Renderer {
         let spare = &mut self.spare;
         self.textures.retain(|_, t| {
             let keep = t.used + 2 > frame;
+            if !keep && let Some((m, _)) = &t.mips {
+                spare.push(m.clone());
+            }
             if !keep && t.copied {
                 spare.push(t.texture.clone());
             }
@@ -1358,6 +1376,7 @@ impl Renderer {
                         copied: false,
                         _source: None,
                         group,
+                        mips: None,
                         used: frame,
                     },
                 );
@@ -1454,6 +1473,7 @@ impl Renderer {
                         copied: false,
                         _source: None,
                         group,
+                        mips: None,
                         used: frame,
                     },
                 );
@@ -1590,6 +1610,146 @@ impl Renderer {
             .get_or_insert_with(|| crate::yuv::Yuv::new(&self.device));
         yuv.convert_planes(&self.device, &self.queue, &y, &uv, planes, &target);
         Some((target, true))
+    }
+
+    /// Picture `id`'s mip chain, drawn from its texture: a spare one of its size, or a new one.
+    fn mipped(&mut self, id: u64) -> (wgpu::Texture, wgpu::BindGroup) {
+        let base = self.textures[&id].texture.clone();
+        // 8-bit pictures stay 8-bit; deeper ones keep their bits in half floats, which filter everywhere
+        let format = match base.format() {
+            wgpu::TextureFormat::Rgba8Unorm | wgpu::TextureFormat::Bgra8Unorm => {
+                wgpu::TextureFormat::Rgba8Unorm
+            }
+            _ => wgpu::TextureFormat::Rgba16Float,
+        };
+        let size = base.size();
+        let levels = size.max_mips(wgpu::TextureDimension::D2);
+        let usage = wgpu::TextureUsages::TEXTURE_BINDING
+            | wgpu::TextureUsages::RENDER_ATTACHMENT
+            | wgpu::TextureUsages::COPY_SRC;
+        let spare = self.spare.iter().rposition(|t| {
+            t.format() == format
+                && t.size() == size
+                && t.usage() == usage
+                && t.mip_level_count() == levels
+        });
+        let mips = match spare {
+            Some(i) => self.spare.swap_remove(i),
+            None => self.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("moga-gpu picture mips"),
+                size,
+                mip_level_count: levels,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format,
+                usage,
+                view_formats: &[],
+            }),
+        };
+        let device = &self.device;
+        let pipeline = self.mip_pipes.entry(format).or_insert_with(|| {
+            let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some("moga-gpu mips"),
+                source: wgpu::ShaderSource::Wgsl(include_str!("mips.wgsl").into()),
+            });
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("moga-gpu mips"),
+                layout: None,
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some("full_vs"),
+                    buffers: &[],
+                    compilation_options: Default::default(),
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some("mip_fs"),
+                    targets: &[Some(format.into())],
+                    compilation_options: Default::default(),
+                }),
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: None,
+                multisample: wgpu::MultisampleState::default(),
+                multiview_mask: None,
+                cache: None,
+            })
+        });
+        let level = |t: &wgpu::Texture, l: u32| {
+            t.create_view(&wgpu::TextureViewDescriptor {
+                base_mip_level: l,
+                mip_level_count: Some(1),
+                ..Default::default()
+            })
+        };
+        let mut enc = device.create_command_encoder(&Default::default());
+        for l in 0..levels {
+            let from = if l == 0 {
+                level(&base, 0)
+            } else {
+                level(&mips, l - 1)
+            };
+            let to = mips.size().mip_level_size(l, wgpu::TextureDimension::D2);
+            let size = wgpu::util::DeviceExt::create_buffer_init(
+                device,
+                &wgpu::util::BufferInitDescriptor {
+                    label: None,
+                    contents: bytemuck::cast_slice(&[to.width as f32, to.height as f32]),
+                    usage: wgpu::BufferUsages::UNIFORM,
+                },
+            );
+            let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: None,
+                layout: &pipeline.get_bind_group_layout(0),
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::TextureView(&from),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: size.as_entire_binding(),
+                    },
+                ],
+            });
+            let to = level(&mips, l);
+            let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("moga-gpu mips"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &to,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_pipeline(pipeline);
+            pass.set_bind_group(0, &group, &[]);
+            pass.draw(0..3, 0..1);
+        }
+        self.queue.submit([enc.finish()]);
+        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: None,
+            layout: &self.group2,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(
+                        &mips.create_view(&Default::default()),
+                    ),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&self.sampler),
+                },
+            ],
+        });
+        (mips, group)
     }
 
     #[cfg(not(target_vendor = "apple"))]
@@ -1762,6 +1922,32 @@ impl Renderer {
     }
 }
 
+/// How many of a picture's texels a frame pixel spans at most, where `b` draws it (`width` × `height` texels): the
+/// box's space to its texture coordinates (`uv`), over the box's scale on the frame.
+fn texels_per_pixel(b: &PicturePrim, width: u32, height: u32) -> f64 {
+    let k = b.transform.as_coeffs();
+    let scale = (k[0] * k[3] - k[1] * k[2]).abs().sqrt().max(1e-6);
+    let (w, h) = (width as f64, height as f64);
+    let [a, bb, c, d, ..] = b.uv.map(|v| v as f64);
+    (a * w).hypot(bb * h).max((c * w).hypot(d * h)) / scale
+}
+
+/// Pictures (not shaders' or pages') the frame draws at under half their size somewhere: they are sampled from a mip
+/// chain, as a browser samples a picture it shrinks, rather than shimmering as every other texel is skipped.
+fn small_pictures(prims: &Prims) -> std::collections::BTreeSet<u64> {
+    prims
+        .ops
+        .iter()
+        .filter_map(|op| match op {
+            Op::Picture(b) if b.picture & (crate::SHADER_PICTURE | crate::OUTSIDE_PICTURE) == 0 => {
+                let pic = &prims.pictures[b.picture as usize];
+                (texels_per_pixel(b, pic.width, pic.height) > 2.0).then_some(pic.id)
+            }
+            _ => None,
+        })
+        .collect()
+}
+
 /// `v` (0 to 1) as an IEEE half, rounded to nearest; small values as subnormals.
 fn half(v: f32) -> u16 {
     let v = v.clamp(0.0, 1.0);
@@ -1781,6 +1967,112 @@ fn half(v: f32) -> u16 {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    /// `pic` drawn into a `size` × `size` frame, scaled by `scale`, read back as 8-bit RGBA.
+    fn drawn(pic: crate::media::Picture, scale: f64, size: u32) -> Vec<u8> {
+        let instance = wgpu::Instance::default();
+        let (_, device, queue) = pollster::block_on(device(&instance, None)).unwrap();
+        let mut r = Renderer::new(device, queue);
+        let (w, h) = (pic.width as f32, pic.height as f32);
+        let prims = Prims {
+            width: size,
+            height: size,
+            ground: [0.0, 0.0, 0.0, 1.0],
+            ops: vec![Op::Picture(PicturePrim {
+                transform: Affine::scale(scale),
+                size: [w, h],
+                radius: 0.0,
+                border: 0.0,
+                fill: [0.0; 4],
+                stroke: [0.0; 4],
+                opacity: 1.0,
+                picture: 0,
+                uv: [1.0 / w, 0.0, 0.0, 1.0 / h, 0.0, 0.0],
+                dest: [0.0, 0.0, w, h],
+            })],
+            pictures: vec![std::sync::Arc::new(pic)],
+            ..Default::default()
+        };
+        let target = r.target(size, size);
+        r.draw_target(&prims, &target.create_view(&Default::default()));
+        let row = size * 4;
+        let padded = row.div_ceil(256) * 256;
+        let buffer = r.device.create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size: (padded * size) as u64,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut enc = r.device.create_command_encoder(&Default::default());
+        enc.copy_texture_to_buffer(
+            target.as_image_copy(),
+            wgpu::TexelCopyBufferInfo {
+                buffer: &buffer,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(padded),
+                    rows_per_image: None,
+                },
+            },
+            target.size(),
+        );
+        r.queue.submit([enc.finish()]);
+        buffer.slice(..).map_async(wgpu::MapMode::Read, |_| {});
+        r.device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        let data = buffer.slice(..).get_mapped_range();
+        (0..size as usize)
+            .flat_map(|y| data[y * padded as usize..][..row as usize].to_vec())
+            .collect()
+    }
+
+    /// Black and white columns a texel wide: what shimmers most when shrunk.
+    fn stripes(n: u32) -> crate::media::Picture {
+        let pixels = (0..n * n)
+            .flat_map(|i| {
+                let v = if (i % n).is_multiple_of(2) { 0 } else { 255 };
+                [v, v, v, 255]
+            })
+            .collect();
+        crate::media::Picture::new(n, n, crate::media::Layout::Rgba8, pixels, 0)
+    }
+
+    #[test]
+    fn a_picture_shrunk_to_a_fifth_is_its_mean_not_every_fifth_column() {
+        // each pixel's centre falls on one texel's centre: without a mip chain, black or white
+        let got = drawn(stripes(255), 0.2, 51);
+        let reds: Vec<u8> = got.chunks(4).map(|p| p[0]).collect();
+        let (lo, hi) = (*reds.iter().min().unwrap(), *reds.iter().max().unwrap());
+        assert!(
+            lo >= 118 && hi <= 138,
+            "shrunk stripes range {lo}..{hi}, not an even grey: {:?}",
+            reds.iter()
+                .enumerate()
+                .filter(|(_, v)| **v > 138)
+                .map(|(i, _)| (i % 51, i / 51))
+                .take(12)
+                .collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn a_picture_at_its_own_size_or_half_is_drawn_as_before() {
+        // at its own size every column comes through
+        let got = drawn(stripes(64), 1.0, 64);
+        assert!(
+            got.chunks(4)
+                .take(64)
+                .enumerate()
+                .all(|(x, p)| p[0] == if x % 2 == 0 { 0 } else { 255 })
+        );
+        // at half its size, no chain: each pixel the mean of the two columns its centre falls between, as before
+        let got = drawn(stripes(64), 0.5, 32);
+        assert!(
+            got.chunks(4).all(|p| p[0].abs_diff(128) <= 2),
+            "half-size stripes are not the bilinear mean"
+        );
+    }
+
     #[test]
     fn half_floats_round_to_nearest() {
         for (v, bits) in [
