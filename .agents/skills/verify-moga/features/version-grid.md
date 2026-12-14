@@ -8,7 +8,7 @@ An agent can open the same grid with `show_in_studio`. Pass `compare` with two t
 
 ## Driving it with verify-moga
 
-Run `nsh test --target web test/version-grid.test.tsx` from `studio/` against a disposable seeded project served on port 8790. The test writes four versions of a composition through `put_composition`, with different durations and frame rates. Check both light and dark pictures in `out/studio-nsh/`.
+Run `nsh test --target web test/version-grid.test.tsx` from `studio/` against a disposable project created with `node scripts/studio-seed.ts --plain --version-grid`. Check the server address and project before starting. The seed writes four versions of a composition through `put_composition`, with different durations and frame rates. Check both light and dark pictures in `out/studio-nsh/`.
 
 - Play, pause and seek to two seconds. All four clocks agree. Each row shows its own length on the same scale.
 - Choose Independent. Drag different rows to different moments. Moving one leaves the others still.

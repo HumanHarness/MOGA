@@ -273,7 +273,17 @@ function Stage(props: { composition?: string; version: string; side: 'before' | 
   });
   const message = (data: string) => {
     if (disposed) return;
-    let m: SoundMsg & { type: string; version?: string; request?: number; hasSound?: boolean; seq?: number; fps?: number; duration?: number; message?: string; boxes?: Mark[] };
+    let m: SoundMsg & {
+      type: string;
+      version?: string;
+      request?: number;
+      hasSound?: boolean;
+      seq?: number;
+      fps?: number;
+      duration?: number;
+      message?: string;
+      boxes?: Mark[];
+    };
     try {
       m = JSON.parse(data);
     } catch {

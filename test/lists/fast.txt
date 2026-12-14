@@ -74,6 +74,7 @@ test/element-search.test.ts
 test/encode.test.ts
 test/engine-build.test.ts
 test/engine-draw.test.ts
+test/engine-history.test.ts
 test/engine-preview.test.ts
 test/engine-render.test.ts
 test/engine-tune.test.ts
@@ -345,6 +346,7 @@ test/undo.test.ts
 test/usage.test.ts
 test/used-in.test.ts
 test/value-tune.test.ts
+test/version-grid-sound.test.ts
 test/version-grid-time.test.ts
 test/video-sound.test.ts
 test/wait-feedback.test.ts

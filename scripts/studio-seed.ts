@@ -336,6 +336,28 @@ if (process.argv.includes('--review-changes')) {
   ] as const)
     await registry.run('set_props', { composition: 'endcard', element: 'logo', props: { fontSize }, message }, outsider);
 }
+// Always create the test content here in the disposable project, never through a running Studio.
+if (process.argv.includes('--version-grid')) {
+  const name = 'version-grid-demo';
+  for (const k of [0, 1, 2, 3]) {
+    const duration = 4 + k;
+    const meta = { title: '节奏练习', width: 1920, height: 1080, fps: k % 2 === 0 ? 24 : 60, duration, background: '{md.sys.color.surface}' };
+    const elements = Array.from({ length: 17 }, (_, i) => {
+      const phase = (i - 8) * 0.51 + k * 1.2;
+      const fill = ['primary', 'secondary', 'tertiary', 'primary'][k];
+      return {
+        id: `ribbon-${i}`,
+        type: 'shape',
+        start: 0,
+        end: duration,
+        props: { x: 320 + i * 80, y: 540, w: 64, h: 235 + 155 * Math.cos(phase * 2), radius: 32, fill: `{md.sys.color.${fill}}`, rotate: k * 10 },
+        anim: [{ prop: 'y', from: 540 + 250 * Math.sin(phase), to: 540 + 250 * Math.cos(phase), at: 0, dur: duration, ease: 'linear' }],
+      };
+    });
+    const music = { id: 'music', type: 'audio', start: 0, end: duration, props: { src: '/media/music.mp3', in: k, volume: 0.2 } };
+    await run('put_composition', { name, composition: { version: 2, meta, elements: [...elements, music] } });
+  }
+}
 await clipsSettled();
 await ctx.renderer.close();
 console.log(dir);
