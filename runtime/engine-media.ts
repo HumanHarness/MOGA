@@ -307,7 +307,15 @@ export function mediaDriver(
       const a = await ask(req);
       const wants = (a.answer as { wants?: Wanted[] } | null)?.wants;
       want(wants);
-      if (!wants?.some((w) => w.waited && !broken.has(w.src) && !broken.has(keyOf(w))) || i >= tries) return a;
+      const missing = wants?.filter((w) => w.waited);
+      if (!missing?.length) return a;
+      for (const w of missing) {
+        const error = broken.get(keyOf(w)) ?? broken.get(w.src);
+        if (error !== undefined || i >= tries) {
+          const frame = (req.at as { frame?: number } | undefined)?.frame;
+          throw new Error(`Cannot read frame ${frame ?? '?'} from ${w.src}: ${error ?? 'media still pending after ' + tries + ' retries'}`);
+        }
+      }
       // wait for what it asked for to come in
       await Promise.all(clips.values());
       await new Promise((r) => setTimeout(r, 15));
