@@ -168,6 +168,12 @@ CI's `engine` job decodes the same clip both ways (`--min-psnr 55`). Still to do
 clips (Playwright's Chromium has no H.264), `copyExternalImageToTexture` instead of copying planes through Wasm memory,
 the turn of a phone video, and a web runner for `moga-media`'s forward and shuffled check.
 
+Elements at different offsets can share a source during export. The engine waits until it has visited the whole
+drawing before evicting pictures. It keeps the distinct frames the drawing needs, spending any spare cache slots
+on nearby frames. While a shared source is missing frames, it requests only the missing offsets in timestamp order.
+Once the drawing is complete the host can read ahead. A failed source or exhausted retry budget fails the readback
+before the encoder receives an incomplete frame. Preview can still hold a previous frame.
+
 Codecs: H.264 everywhere; HEVC where the system has a decoder (probed with `VideoDecoder.isConfigSupported` when the
 video is added); ProRes in no browser. A video a browser cannot decode is shown through its proxy (the 720p H.264 copy
 sync.md already keeps for other devices), and the media list says so; export on that device names it.
