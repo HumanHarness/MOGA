@@ -408,6 +408,42 @@ drawn as sRGB, as before, on both. `engine/fixture/source/colour.tsx` (a Display
 conversion to sRGB (`engine/fixture/colour/p3-lcms.png`): native 22.7 dB before, 63.7 dB now (the PNG alone 65.6, at
 most 1 off); the web 67.5 dB; web against native 63.7 dB (JPEG decoders differ by up to 11 in a few pixels).
 
+Row 14, first part: a text draws only with the shipped faces and the project's own fonts. `moga-gpu` takes the
+device's fonts only with `--device-fonts` (the preview's `--serve` too); a project's fonts are files in its `fonts/`
+named by `fonts/fonts.css` (`ops/project-fonts.ts`), which the stage loads as a kept site's sheet (meta.fonts, at
+`/fonts/`), the engine page hands the engine worker, and `moga-gpu` reads from the project folder. `add_font` copies a
+family installed on this computer into it, each face of a collection as a file of its own, and refuses one whose OS/2
+fsType forbids embedding; the Studio's font picker calls it when a system font is picked. `engine/fixture/source/
+project-fonts.tsx`: a face the project carries draws byte for byte as the same font taken from the system did, the web
+draws it 79.2 dB from native (at most 1 off), and a family the project lacks falls back to sans on both. Still to do:
+a shipped colour emoji face.
+
+Row 15: what a file is and what it looks like are read by one module, `ops/media-read.ts`: its facts (`probeMedia`), a
+still (`stillOf`), a video's strip (`stripOf`), its sound as samples (`samplesOf`) and a stretch to hear (`soundClip`).
+The desktop's runs ffprobe and ffmpeg; the tab's (`web/src/media-read.ts`, swapped in by the web build) reads with
+mediabunny over WebCodecs and createImageBitmap, and answers facts from what it read ahead of each request, since
+listing references asks synchronously. Measuring media for the Marketplace (its waveform, cover, strip and sound
+preview), placeholders, thumbnails, look at a picture, a project cover from a file, a sound's length and the
+library's sort use it, so none runs a program on the web. Both give the frame shown at t, as a render shows it: ffmpeg
+seeks a frame's length before t (it gives the first frame at or after where it seeks), and the tab tags an untagged
+frame BT.601 before drawing it (a browser draws it BT.709), as the engine does; the web's footage stills do too.
+`test/web-media-read.test.ts`: the same facts; stills 39–45 dB from the desktop's (a frame off is 21 dB); the strip
+34.7 dB; the waveform's peaks within 0.3 %. Proxies are not made on the web: the tab plays a clip's own bytes through
+WebCodecs, and the web preview moves to the engine (rows 17 and 18), which decodes them itself.
+
+Row 8, in the web version: a TSX composition's stills and videos are the engine's in the tab, as the desktop's are
+moga-gpu's (`ops/engine-draw.ts`). `web/src/engine-draw.ts` (swapped in by the web build) runs the engine's Wasm build
+headless in the kernel worker, where the project's files are: it reads them there (a long video a range at a time),
+hands in the faces moga-gpu would use (the stage's sheets as the site serves them, the packs', the project's
+`fonts/fonts.css`), and answers `still` with the engine's pixels and `render` with `exportFilm`, its planes encoded by
+WebCodecs; a smaller export resizes the planes (a triangle filter as wide as the step), so the colours stay the
+engine's BT.709. The site carries the engine under its bytes' name (`engine/<hash>/`, cached for good); UAT's build
+makes it (`scripts/engine-wasm.ts`). As on the desktop, no theme and no sound yet; H.264 only, and a film with an
+`<Html>` layer is refused (the worker has no page to draw it; the preview does). `test/web-engine-draw.test.ts`, over
+SwiftShader against moga-gpu over lavapipe, a picture, a VP9 clip, Latin and Chinese text and a moving bar: stills
+64.0 dB (at most 3 levels off), the film at CRF 18 45.5 dB at worst (a frame off is 33.3), half size 35.4 dB against
+ffmpeg's bicubic of the desktop's.
+
 The web's own part (rows 1–3, 5–11, 13–16, 19, 20, without the shared 1.0 items) is about 15.5 weeks of one person's work.
 Rows 5, 8, 9 and 16 can run beside each other; rows 2 and 3 come first, since every other row speaks the protocol
 through the worker.

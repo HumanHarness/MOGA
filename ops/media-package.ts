@@ -33,7 +33,11 @@ export function mediaIn(p: Project, folder: string): string[] {
 }
 
 /** Packs media files into one media package (its bytes and manifest), checked as an import checks it. */
-export function packMedia(p: Project, names: string[], o: MediaPackOptions & { folder: string }): { bytes: Uint8Array; manifest: MediaManifest } {
+export async function packMedia(
+  p: Project,
+  names: string[],
+  o: MediaPackOptions & { folder: string },
+): Promise<{ bytes: Uint8Array; manifest: MediaManifest }> {
   const name = o.name ?? o.folder.split('/').at(-1)!.toLowerCase();
   if (!NAME.test(name))
     throw new Error(`invalid package name "${name}": give name (lowercase letters, digits and -, with an optional @scope/), e.g. ui-sounds`);
@@ -42,7 +46,7 @@ export function packMedia(p: Project, names: string[], o: MediaPackOptions & { f
   if (!unique.length) throw new Error('no media to pack: file pictures, video or sound in the folder, or name them in files');
   const license = o.license ?? 'CC0-1.0';
   if (!(MEDIA_LICENSES as readonly string[]).includes(license)) throw new Error(`media are published under ${MEDIA_LICENSES.join(', ')} only`);
-  const items = unique.map((n) => mediaItem(p, n));
+  const items = await Promise.all(unique.map((n) => mediaItem(p, n)));
   const files: Files = {};
   for (const i of items) Object.assign(files, itemFiles(p.dir, i));
   for (const [rel, b] of Object.entries(files))

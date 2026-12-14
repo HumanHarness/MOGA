@@ -31,8 +31,8 @@ export async function sendPackedThumbs(hash: string, bytes: Uint8Array): Promise
   for (const [file, b] of Object.entries(readAny(bytes).previews)) await sendThumb(`/v1/previews/${hash}/${thumbFile(file.replace(/\.png$/, ''))}`, 'PUT', b);
 }
 
-const placeholderHeader = (image: Uint8Array): Record<string, string> => {
-  const p = placeholderOf(image);
+const placeholderHeader = async (image: Uint8Array): Promise<Record<string, string>> => {
+  const p = await placeholderOf(image);
   return p ? { 'x-moga-placeholder': p } : {};
 };
 
@@ -44,7 +44,7 @@ export async function setCover(name: string, image: Uint8Array | null): Promise<
   const r = await call<{ name: string; cover: string | null }>(`/v1/packages/${enc(name)}/cover`, {
     method: 'POST',
     body: image as unknown as BodyInit,
-    headers: { ...headers, 'content-type': 'application/octet-stream', ...placeholderHeader(image) },
+    headers: { ...headers, 'content-type': 'application/octet-stream', ...(await placeholderHeader(image)) },
   });
   // its thumbnail is named after it: <cover without its type>.640.webp
   const key = r.cover && /\/v1\/(covers\/.+)\.[a-z]+$/.exec(r.cover)?.[1];
@@ -59,7 +59,7 @@ export async function setItemCover(hash: string, kind: string, name: string, the
   const r = await call<{ package: string; version: string; previews?: Record<string, string> }>(`${at}/${theme}.png`, {
     method: 'POST',
     body: png as unknown as BodyInit,
-    headers: { ...owner("setting an item's cover"), 'content-type': 'image/png', ...placeholderHeader(png) },
+    headers: { ...owner("setting an item's cover"), 'content-type': 'image/png', ...(await placeholderHeader(png)) },
   });
   // then its thumbnail, which a card shows instead
   await sendThumb(`${at}/${thumbFile(theme)}`, 'POST', png);

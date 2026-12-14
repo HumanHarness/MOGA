@@ -28,6 +28,7 @@ import { NOTE_OPERATIONS, NOTE_THREAD_OPERATIONS } from './registry/notes.ts';
 import { LINT_AFTER, mediaRef, mutateComposition } from './registry/editing.ts';
 import { ENGINE_OPERATIONS } from './registry/engines.ts';
 import { CHAT_OPERATIONS } from './registry/chats.ts';
+import { FONT_OPERATIONS } from './registry/fonts.ts';
 import { SETUP_OPERATIONS } from './registry/setup.ts';
 import { FILE_OPERATIONS, takeUpload, tsxRows } from './registry/files.ts';
 import { MISSING_OPERATIONS } from './registry/missing.ts';
@@ -99,7 +100,6 @@ import { mediaLater } from './media-later.ts';
 import { mediaRows } from './browse-media.ts';
 import * as exchange from './exchange.ts';
 import * as packages from './packages.ts';
-import { systemFonts } from './fonts.ts';
 import * as tokens from './tokens.ts';
 import { checkClaims } from '../agent/chat.ts';
 import { mayWrite, readOnlyWhy } from './live-sync.ts';
@@ -469,12 +469,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
       return i.element ? readElement(ctx, i.name, i.element) : ctx.project.get('compositions', i.name);
     },
   }),
-  rpcOperation('list_fonts', {
-    fr: 'FR1',
-    description:
-      "List the font families installed on this machine, for a text layer's font (props.font takes a family name as well as sans, serif, mono or flex). A system font draws here, in the Studio and in renders made on this machine; another machine without it falls back to sans.",
-    run: async () => ({ bundled: ['sans', 'serif', 'mono', 'flex'], system: await systemFonts() }),
-  }),
+  ...FONT_OPERATIONS,
   rpcOperation('list_tokens', {
     fr: 'FR1',
     description:
@@ -1992,7 +1987,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
         folders: searching
           ? []
           : sub.map((f) => ({ path: f, name: f.split('/').pop()!, items: rows.filter((r) => r.folder === f || r.folder.startsWith(f + '/')).length })),
-        items: sortRows(withPlaceholders(items, ctx.project.dir, ctx.outDir), ctx.project.dir, i.sort, i.order),
+        items: sortRows(await withPlaceholders(items, ctx.project.dir, ctx.outDir), ctx.project.dir, i.sort, i.order),
         counts: Object.fromEntries(KINDS.map((k) => [k, rows.filter((r) => r.kind === k && under(r.folder)).length])) as Record<Kind, number>,
         // the tags of what this view holds, below it too, before a tag narrows it: most used first
         tags: tagCounts(rows, at, i.kind),

@@ -145,7 +145,7 @@ if (import.meta.main) {
       fs.writeFileSync(webpFile, webp);
       r2Put(m.key, file, 'image/png');
       r2Put(m.key.replace(/[^/]+\.png$/, thumbFile(m.theme)), webpFile, 'image/webp');
-      const ph = placeholderOf(m.png);
+      const ph = await placeholderOf(m.png);
       const v = await thumbVersion(webp);
       if (m.item) {
         m.item.thumbs = { ...m.item.thumbs, [m.theme]: v };

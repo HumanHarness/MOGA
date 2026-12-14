@@ -37,6 +37,17 @@ export function sampleKeys(keys: Key[], t: number): number {
 const num = (v: number) => String(+v.toFixed(Math.abs(v) < 10 ? 4 : 2));
 const sec = (v: number) => String(+v.toFixed(6));
 
+/**
+ * What the source format accepts for a spring (engine/format/src/format.rs, the spring check): core reads any, so a
+ * 0.x spring outside these (a damping ratio of 18, a negative bounce) has no source form and is sampled instead.
+ */
+const SPRING_RANGE = {
+  bounce: (n: number) => n >= 0 && n < 1,
+  duration: (n: number) => n > 0 && n <= 60,
+  stiffness: (n: number) => n > 0 && n <= 100_000,
+  damping: (n: number) => n > 0 && n <= 10,
+};
+
 /** How a 0.x ease is written in the source format, or null when the source format has no way to say it. */
 function written(ease: Segment['ease'] | undefined, spec: EaseSpec): string | null {
   const e = ease || DEFAULT_EASE;
@@ -44,8 +55,14 @@ function written(ease: Segment['ease'] | undefined, spec: EaseSpec): string | nu
   // M3's motion tokens are the engine's own (Ease::token); any other token is written as what it resolves to
   if (typeof e === 'string' && isRef(e) && /^\{md\.sys\.motion\.(spring|easing)\./.test(e))
     return spec.kind === 'spring' ? `spring: ${JSON.stringify(e)}` : spec.kind === 'bezier' ? `ease: ${JSON.stringify(e)}` : null;
-  if (typeof e === 'object' && 'bounce' in e) return `spring: { bounce: ${num(Number(e.bounce))}, duration: ${num(Number(e.dur))} }`;
-  if (spec.kind === 'spring') return `spring: { stiffness: ${num(spec.k)}, damping: ${num(spec.z)} }`;
+  if (typeof e === 'object' && 'bounce' in e) {
+    const [bounce, duration] = [Number(num(Number(e.bounce))), Number(num(Number(e.dur)))];
+    if (SPRING_RANGE.bounce(bounce) && SPRING_RANGE.duration(duration)) return `spring: { bounce: ${bounce}, duration: ${duration} }`;
+  }
+  if (spec.kind === 'spring') {
+    const [stiffness, damping] = [Number(num(spec.k)), Number(num(spec.z))];
+    return SPRING_RANGE.stiffness(stiffness) && SPRING_RANGE.damping(damping) ? `spring: { stiffness: ${stiffness}, damping: ${damping} }` : null;
+  }
   if (spec.kind === 'bezier') return `ease: [${spec.p.map(num).join(', ')}]`;
   if (spec.kind === 'curve') return `ease: ${JSON.stringify(spec.name)}`;
   return null;

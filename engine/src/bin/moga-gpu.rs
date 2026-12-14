@@ -9,8 +9,10 @@
 //! the composition's elements (kind, start, length) with the diagnostics, as JSON, and draws nothing; `--items` prints
 //! each frame's display list, one line a frame, and draws nothing (to compare two sources that should draw the same).
 //!
-//! The faces listed are drawn first; a family they do not have is looked up among the device's own fonts unless
-//! `--no-device-fonts`.
+//! A text draws only with the faces it is given: the ones listed, or for a source the stage's and the project's own
+//! (`<media>/fonts/fonts.css`, ops/project-fonts.ts), so it draws the same on every computer and on the web
+//! (docs/decisions/web.md section 8). `--device-fonts` also looks a family up among the device's own fonts, as
+//! before; `--no-device-fonts` is the default and still accepted.
 //!
 //! `--repeat N` draws the whole list N more times without reading pixels back, for a throughput figure.
 //!
@@ -32,7 +34,7 @@
 //! run. Without it such pages draw nothing. `--unexact` then draws every frame again in reverse order and fails on any
 //! that differs (html/unexact, docs/decisions/html-pages.md), naming its pages.
 //!
-//!   moga-gpu --serve [--no-device-fonts]
+//!   moga-gpu --serve [--device-fonts]
 //!
 //!   moga-gpu --mix <spec.json> <out.f32>
 //!
@@ -135,7 +137,7 @@ fn main() {
 
 fn run() -> Result<(), String> {
     if std::env::args().nth(1).as_deref() == Some("--serve") {
-        return serve(!std::env::args().any(|a| a == "--no-device-fonts"));
+        return serve(std::env::args().any(|a| a == "--device-fonts"));
     }
     if std::env::args().nth(1).as_deref() == Some("--pages") {
         let project = std::env::args()
@@ -152,6 +154,7 @@ fn run() -> Result<(), String> {
     }
     let mut args = std::env::args().skip(1);
     let mut no_device_fonts = false;
+    let mut device_fonts = false;
     let mut colour = moga_gpu::colour::Output::Srgb;
     let (mut frames, mut faces, mut out, mut repeat, mut json) =
         (None, None::<String>, None, 0usize, false);
@@ -182,7 +185,9 @@ fn run() -> Result<(), String> {
             "--out" => out = args.next(),
             "--repeat" => repeat = args.next().and_then(|v| v.parse().ok()).unwrap_or(0),
             "--json" => json = true,
+            // the default: a text draws only with the faces it is given (the stage's and the project's), never the device's
             "--no-device-fonts" => no_device_fonts = true,
+            "--device-fonts" => device_fonts = true,
             "--colour" | "--color" => {
                 colour = moga_gpu::colour::Output::parse(&args.next().unwrap_or_default())?
             }
@@ -250,19 +255,12 @@ fn run() -> Result<(), String> {
             .collect::<Result<_, _>>()
             .map_err(|e| format!("{frames}: {e}"))?
     };
-    let mut painter = Painter::new(!no_device_fonts);
+    let mut painter = Painter::new(device_fonts && !no_device_fonts);
     let backend = match &media_backend {
         Some(name) => moga_gpu::media::backend(name).map_err(|e| e.to_string())?,
         None => moga_gpu::media::native(),
     };
     // a source's pictures, clips and pages are found beside it unless --media says otherwise
-    #[cfg_attr(
-        not(all(
-            feature = "cef",
-            any(target_os = "macos", target_os = "linux", windows)
-        )),
-        allow(unused_variables)
-    )]
     let project = media_root
         .clone()
         .or_else(|| {
@@ -316,6 +314,9 @@ fn run() -> Result<(), String> {
             all.extend(moga_gpu::fonts::library_faces(&runtime));
             moga_gpu::fonts::add_used(&mut painter, &all, chars)?;
         }
+        // the project's own fonts (its fonts/), the only ones besides the stage's a text draws with
+        let faces = moga_gpu::fonts::project_faces(std::path::Path::new(&project));
+        moga_gpu::fonts::add_used(&mut painter, &faces, chars)?;
     }
     if let Some(list) = &faces {
         let text = std::fs::read_to_string(list).map_err(|e| format!("{list}: {e}"))?;
@@ -379,14 +380,12 @@ fn run() -> Result<(), String> {
         list[0].frame.width.round() as u32,
         list[0].frame.height.round() as u32,
     );
-    let target = gpu.target(w, h);
-    let view = target.create_view(&wgpu::TextureViewDescriptor::default());
     if let Some(path) = &export.path {
         let done = export.run(
             path,
             &mut painter,
             &mut gpu,
-            &target,
+            &adapter,
             list.iter().map(|l| (l.n, &l.frame)),
             w,
             h,
@@ -394,6 +393,8 @@ fn run() -> Result<(), String> {
         );
         return done.and_then(|()| outside_done(&mut gpu));
     }
+    let target = gpu.target(w, h);
+    let view = target.create_view(&wgpu::TextureViewDescriptor::default());
     if let Some(dir) = &out {
         std::fs::create_dir_all(dir).map_err(|e| format!("{dir}: {e}"))?;
     }
@@ -637,7 +638,7 @@ impl Export {
         path: &str,
         painter: &mut Painter,
         gpu: &mut Renderer,
-        target: &wgpu::Texture,
+        adapter: &wgpu::Adapter,
         frames: impl ExactSizeIterator<Item = (u64, &'a Frame)>,
         w: u32,
         h: u32,
@@ -657,9 +658,8 @@ impl Export {
         s.ten_bit = self.ten_bit;
         s.sound = self.sound.as_ref().map(Into::into);
         let prefer = encode::Prefer::parse(self.prefer.as_deref().unwrap_or("auto"))?;
-        let view = target.create_view(&wgpu::TextureViewDescriptor::default());
         let t0 = Instant::now();
-        let backend = encode::open(&gpu.device, &gpu.queue, &s, prefer)?;
+        let backend = encode::open(adapter, &gpu.device, &gpu.queue, &s, prefer)?;
         let mut encoder = encode::Encoder::new(&gpu.device, backend, &s);
         let open_ms = t0.elapsed().as_secs_f64() * 1e3;
         let frames: Vec<_> = frames.collect();
@@ -679,9 +679,9 @@ impl Export {
                 painter.preroll(soon);
             }
             let b = Instant::now();
-            gpu.draw(&prims, &view);
+            let working = gpu.draw_working(&prims);
             times.push(((b - a).as_secs_f64() * 1e3, b.elapsed().as_secs_f64() * 1e3));
-            encoder.frame(&gpu.device, &gpu.queue, target, n - base)?;
+            encoder.frame(&gpu.device, &gpu.queue, &working, n - base)?;
         }
         // where an export's time goes, per stage: total, median and 95th percentile milliseconds a frame
         let stage = |v: Vec<f64>| {

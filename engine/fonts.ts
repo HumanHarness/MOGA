@@ -32,13 +32,14 @@ function stylesheets(): string[] {
 
 /**
  * Writes the faces into `dir` with a faces.json the engine reads (moga-gpu --faces); answers that file. With `text`,
- * a face split by unicode-range is kept only when the text uses a character in its range.
+ * a face split by unicode-range is kept only when the text uses a character in its range. `sheets` are more
+ * stylesheets after the stage's (a project's fonts/fonts.css).
  */
-export function writeFaces(dir: string, text?: string): string {
+export function writeFaces(dir: string, text?: string, sheets: string[] = []): string {
   fs.mkdirSync(dir, { recursive: true });
   const used = text === undefined ? undefined : [...new Set([...text].map((c) => c.codePointAt(0)!))];
   const faces: Face[] = [];
-  for (const sheet of stylesheets()) {
+  for (const sheet of [...stylesheets(), ...sheets]) {
     const css = fs.readFileSync(sheet, 'utf8');
     for (const m of css.matchAll(/@font-face\s*\{([\s\S]*?)\}/g)) {
       const block = m[1]!;
@@ -48,10 +49,10 @@ export function writeFaces(dir: string, text?: string): string {
       const ranges = range ? unicodeRanges(range) : [];
       if (used && ranges.length && !used.some((c) => ranges.some(([a, b]) => c >= a && c <= b))) continue;
       const data = /base64,([^)]+)\)/.exec(block)?.[1];
-      const url = /url\(['"]?([^)'"]+\.woff2)['"]?\)/.exec(block)?.[1];
+      const url = /url\(['"]?([^)'"]+\.(?:woff2|ttf|otf))['"]?\)/.exec(block)?.[1];
       if (!data && !url) continue;
       const weights = (/font-weight:\s*([^;]+);/.exec(block)?.[1] ?? '400').trim().split(/\s+/);
-      const file = path.join(dir, `${family.replace(/\W+/g, '-').toLowerCase()}-${faces.length}.woff2`);
+      const file = path.join(dir, `${family.replace(/\W+/g, '-').toLowerCase()}-${faces.length}${data ? '.woff2' : path.extname(url!)}`);
       fs.writeFileSync(file, data ? Buffer.from(data, 'base64') : fs.readFileSync(path.resolve(path.dirname(sheet), url!)));
       faces.push({
         file,
