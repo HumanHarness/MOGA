@@ -15,6 +15,7 @@
 //                                                            ← { type: "pace", second, frames, skipped, p95Ms, fps } as
 //                                                            each second of film played live is left (frame-pace.ts)
 //   → { type: "theme", theme }                               light or dark
+//   → { type: "compare-sound", t?, at?, request?, hand? }   follow the grid clock with this mix, or stop it if t is absent
 //   → { type: "volume", volume }                             how loud its sounds are heard, 0–1 (0: muted), at once;
 //                                                            the app's listening volume, never in a render
 //   → { type: "hit", seq, t, region: { x, y, w, h }, to?, path? } ← { type: "hit", seq, scene (the group on screen, "" for none), layers, boxes } (composition pixels):
@@ -55,6 +56,7 @@
 import { prepareReference } from './reference.ts';
 import './protocol.ts';
 import * as diag from './diag.ts';
+import { comparisonSound } from './compare-sound.ts';
 import { handSoundTo, hear, setVolume } from './sound.ts';
 import { everyEl, onMounted } from './window-dom.ts';
 import { onFrame, picks, touches, type Box, type Outline } from './region.ts';
@@ -464,7 +466,10 @@ function playVideo(from: number) {
     v.play().then(tick, failed);
   });
 }
+const comparison = comparisonSound(reply);
 async function handle(m: Msg) {
+  if (m.type === 'compare-sound') return comparison.sync(m);
+  if (m.type === 'load') comparison.load();
   if (m.type === 'volume' && typeof m.volume === 'number') return setVolume(m.volume);
   if (m.type === 'frame-parts' && m.parts !== undefined) return window.MOGA.frameParts(m.parts, m.replace);
   if (m.type === 'baked') {
@@ -572,7 +577,16 @@ async function handle(m: Msg) {
     for (const composition of [window.MOGA.compiled, ...Object.values(nested ?? {})])
       for (const group of composition.groups)
         for (const layer of group.layers) if (layer.type === 'component' && typeof layer.props.tag === 'string') componentTags.add(layer.props.tag);
-    reply({ type: 'loaded', duration: window.TOTAL, fps: meta.fps, width: meta.width, height: meta.height, componentTags: [...componentTags], seq: m.seq });
+    reply({
+      type: 'loaded',
+      hasSound: comparison.load(meta.sounds, !!m.version),
+      duration: window.TOTAL,
+      fps: meta.fps,
+      width: meta.width,
+      height: meta.height,
+      componentTags: [...componentTags],
+      seq: m.seq,
+    });
     reply({ type: 'colors', colors: colorsNow() });
   } else if (m.type === 'frame' && typeof m.t === 'number') {
     frameRequest = m.request;

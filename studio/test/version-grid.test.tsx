@@ -13,7 +13,7 @@ for (const colorScheme of ['light', 'dark'] as const)
       storage: { 'moga.ask-analytics': 'off', 'moga.settings': JSON.stringify({ ui: 'zh-CN' }), 'moga.launcher': 'off' },
     });
     const picture = (step: string) => app.screenshot(`../out/studio-nsh/grid-${colorScheme}-${step}.png`);
-    await app.waitFor('id:stage-ready', { timeout: 30000 });
+    await app.waitFor('id:panel-preview', { timeout: 30000 });
     await app.drag('id:rail-chat', { x: 0, y: 0 });
     await app.keyboard.press('f6');
     try {
@@ -33,9 +33,21 @@ for (const colorScheme of ['light', 'dark'] as const)
       await app.waitFor('id:grid-progress', { timeout: 15000 });
       await app.wait(1400);
       const clocks = () => app.texts().filter((s) => /^0:\d{2}\.\d$/.test(s));
+      await app.waitFor('id:grid-sound-0', { timeout: 10000 });
+      await app.press('id:volume');
+      await app.waitFor('id:grid-silent-0');
+      await app.press('id:volume');
+      await app.waitFor('id:grid-sound-0');
       const initial = app.value('id:clock');
       await app.press('id:play');
-      await app.wait(1500);
+      await app.wait(350);
+      await app.press('id:grid-focus-2');
+      await app.waitFor('id:grid-sound-2');
+      expect(app.shows('id:grid-sound-0')).toBe(false);
+      await app.wait(350);
+      await picture('playing');
+      await app.press('id:grid-all');
+      await app.wait(350);
       await app.press('id:play');
       await app.wait(500);
       expect(app.value('id:clock') !== initial).toBe(true);
@@ -48,6 +60,8 @@ for (const colorScheme of ['light', 'dark'] as const)
       await app.press('id:grid-progress');
       await app.wait(500);
       expect(new Set(clocks()).size >= 4).toBe(true);
+      expect(app.shows('id:grid-sound-0')).toBe(false);
+      expect(app.shows('id:grid-sound-2')).toBe(false);
       const paused = app.value('id:clock');
       const width = () => app.layout('id:grid-cell-2')!.width;
       const tiled = width();
@@ -82,4 +96,4 @@ for (const colorScheme of ['light', 'dark'] as const)
       await app.keyboard.press('f7');
       await app.wait(500);
     }
-  }, 120000);
+  }, 240000);

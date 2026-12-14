@@ -15,6 +15,7 @@ Run `nsh test --target web test/version-grid.test.tsx` from `studio/` against a 
 
 ## Gotchas
 
-- This compares pictures. Like the original before and after, the stages follow the playhead silently.
+- At original speed only the version marked with the speaker plays its mix. Compare two versions with distinct audio elements. Switch focus while playing, mute and unmute, scrub, pause and exit. Check the previous mix stops and each new one starts at that version’s clock. Match progress and time outside the selected version are silent. The original before and after stays silent.
+- A crossed speaker marks a muted or unavailable mix. TSX comparison plays literal project media at normal speed, including timed groups. Dynamic placements or levels and imported components are omitted.
 - Only versions that changed the open composition and its starting version appear. A version without that composition reports it missing.
 - The group has no single change to accept, restore or undo. Its frames and element list have no before-and-after marks.

@@ -6,6 +6,9 @@
 // the DOM stage for it. Picking and following answer from the engine's own boxes (`boxes`, `hit`): `follow`, `pick`,
 // `hit` (a marquee or lasso), `drawn` and `near`, each in the DOM stage's words (runtime/host.ts); `solo` draws only
 // the elements named, or leaves those hidden out.
+import type { Sound } from '../core/types.ts';
+import { setVolume } from './sound.ts';
+import { comparisonSound } from './compare-sound.ts';
 import { onFrame, picks, type Box, type Outline } from './region.ts';
 import { groundsLast, nearestOver } from '../core/near.ts';
 import { tunedSource, type Editable } from './engine-tune.ts';
@@ -14,6 +17,7 @@ import { frameOf, openEngine, secondsOf, type At, type EngineClient, type Meta, 
 type Pick = { scene: string; layer: string };
 type Msg = {
   type: string;
+  volume?: number;
   t?: number;
   to?: number;
   seq?: number;
@@ -200,7 +204,7 @@ let untuned: {
 } | null = null;
 
 /** The engine's source for what `shown` names, loaded into the engine; false when a newer load or tune replaced it. */
-async function source(e: EngineClient, gen: () => boolean): Promise<{ pickable?: Record<string, string> } | false> {
+async function source(e: EngineClient, gen: () => boolean): Promise<{ pickable?: Record<string, string>; sounds?: Sound[] } | false> {
   const s = shown!;
   const q = new URLSearchParams({
     ...(s.tsx ? { tsx: s.tsx } : { composition: s.composition, ...(s.theme ? { theme: s.theme } : {}) }),
@@ -213,6 +217,7 @@ async function source(e: EngineClient, gen: () => boolean): Promise<{ pickable?:
     skipped?: string;
     error?: string;
     pickable?: Record<string, string>;
+    sounds?: Sound[];
   };
   if (!gen()) return false;
   if (!got.entry || !got.files) throw new Error(got.skipped ?? got.error ?? 'no engine source');
@@ -246,7 +251,9 @@ async function stop(e: EngineClient | null) {
   if (e) t = secondsOf(await e.pause(), rate);
 }
 
+const comparison = comparisonSound(reply);
 async function load(m: Msg) {
+  comparison.load();
   const gen = ++loadGen;
   const e = await boot();
   await stop(e);
@@ -265,10 +272,12 @@ async function load(m: Msg) {
   owners = got.pickable ?? {};
   duration = meta.duration;
   await draw(e);
+  if (gen !== loadGen) return;
   const fps = rate.num / rate.den;
   reply({
     type: 'loaded',
     engine: true,
+    hasSound: comparison.load(got.sounds),
     duration,
     fps,
     width,
@@ -310,6 +319,8 @@ async function tune(over: Tune | null) {
 }
 
 async function handle(m: Msg) {
+  if (m.type === 'compare-sound') return comparison.sync(m);
+  if (m.type === 'volume' && typeof m.volume === 'number') return setVolume(m.volume);
   if (m.type === 'load') return load(m);
   if (m.type === 'frame' && typeof m.t === 'number') {
     await stop(ready);

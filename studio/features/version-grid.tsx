@@ -4,6 +4,8 @@ import { computed, Text, View, type JSX } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { scoped, bind } from '../scope';
 import { duration, playhead, timeline } from '../store';
+import { Icon } from '../ui/icon';
+import { heardVolume } from './volume';
 import { Chip } from '../ui/chip';
 import { target } from './diff-status';
 import { clock } from './compare-words';
@@ -14,7 +16,11 @@ const letter = (i: number) => 'ABCD'[i]!;
 export const gridLengths = [scoped(Infinity), scoped(Infinity), scoped(Infinity), scoped(Infinity)];
 const focus = scoped<number | null>(null);
 const progress = scoped(false);
+export const gridAudible = (i: number) => !progress() && (focus() ?? 0) === i;
+export const gridHasSound = [scoped(false), scoped(false), scoped(false), scoped(false)];
+const canHear = (i: number) => gridHasSound[i]!() && gridTime(i) >= 0 && gridTime(i) < gridLengths[i]!() && heardVolume() > 0;
 export function resetGrid() {
+  for (const hasSound of gridHasSound) hasSound.set(false);
   focus.set(null);
   progress.set(false);
   for (const length of gridLengths) length.set(Infinity);
@@ -85,6 +91,11 @@ export function VersionGrid(props: {
           <View class="flex-1 overflow-hidden rounded-(--radius-sm)">{props.stage(v.id, i)}</View>
           <View class="h-6 flex-row items-center gap-(--space-2)">
             <Text class="text-(length:--type-label-medium) font-medium text-primary">{letter(i)}</Text>
+            <If when={gridAudible(i)}>
+              <View testID={canHear(i) ? `grid-sound-${i}` : `grid-silent-${i}`}>
+                <Icon name={canHear(i) ? 'volume-2' : 'volume-x'} size={14} tone={canHear(i) ? 'primary' : 'muted-foreground'} />
+              </View>
+            </If>
             <Text class="min-w-0 flex-1 truncate text-(length:--type-label-small) text-foreground">{v.title}</Text>
             <Text class="text-(length:--type-label-small) tabular-nums text-muted-foreground" testID={`grid-clock-${i}`}>
               {gridTime(i) >= gridLengths[i]!() ? tr('compare.ended') : clock(gridTime(i))}

@@ -22,7 +22,8 @@ async function seed() {
         anim: [{ prop: 'y', from: 540 + 250 * Math.sin(phase), to: 540 + 250 * Math.cos(phase), at: 0, dur: duration, ease: 'linear' }],
       };
     });
-    await rpc('put_composition', { name, composition: { version: 2, meta, elements } });
+    const music = { id: 'music', type: 'audio', start: 0, end: duration, props: { src: '/media/music.mp3', in: k, volume: 0.2 } };
+    await rpc('put_composition', { name, composition: { version: 2, meta, elements: [...elements, music] } });
   }
   await loadProject();
   await loadVersions();
