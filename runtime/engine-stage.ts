@@ -140,12 +140,22 @@ async function boot(): Promise<EngineClient> {
 
 const draw = (e: EngineClient) => e.ask({ op: 'draw', at: at(t) });
 
+/** Each sheet's text as last added: a sheet that changes (the project's, when a font is added to it) is added again. */
+const sheetsAdded = new Map<string, string>();
+const facesAdded = new Set<string>();
+
 /** Every face of a stylesheet, its files fetched relative to the sheet. */
 async function addSheet(e: EngineClient, href: string) {
-  const css = await (await fetch(href)).text();
+  const css = await (await fetch(href, { cache: 'no-store' })).text();
+  if (sheetsAdded.get(href) === css) return;
+  sheetsAdded.set(href, css);
   const faces = (await e.ask<Face[]>({ op: 'faces', css })).answer;
   await Promise.all(
     faces.map(async (f) => {
+      // a sheet added again (it changed) hands in only its new faces
+      const key = `${href}|${f.family}|${f.url ?? f.base64?.length}|${f.weight}|${f.italic}`;
+      if (facesAdded.has(key)) return;
+      facesAdded.add(key);
       const bytes = f.base64
         ? Uint8Array.from(atob(f.base64), (c) => c.charCodeAt(0))
         : new Uint8Array(await (await fetch(new URL(f.url!, new URL(href, location.href)))).arrayBuffer());
@@ -165,11 +175,14 @@ async function addSheet(e: EngineClient, href: string) {
 
 /** The stage's faces (the stylesheets runtime/stage.html links) and the packs'. */
 async function addFonts(e: EngineClient, sheets: string[]) {
-  if (fontsAdded) return;
-  const html = await (await fetch(new URL('./stage.html', location.href))).text();
-  const links = [...html.matchAll(/<link rel="stylesheet" href="([^"]+)"/g)].map((m) => new URL(m[1]!, new URL('./stage.html', location.href)).href);
-  for (const href of [...links, ...sheets]) await addSheet(e, href).catch(() => {});
-  fontsAdded = true;
+  if (!fontsAdded) {
+    const html = await (await fetch(new URL('./stage.html', location.href))).text();
+    const links = [...html.matchAll(/<link rel="stylesheet" href="([^"]+)"/g)].map((m) => new URL(m[1]!, new URL('./stage.html', location.href)).href);
+    for (const href of links) await addSheet(e, href).catch(() => {});
+    fontsAdded = true;
+  }
+  // the packs' and the project's, each time: the project's changes as fonts are added to it
+  for (const href of sheets) await addSheet(e, href).catch(() => {});
 }
 
 /** What is loaded: the composition and theme, and the values tuned and not yet written (the load's, then each `tune`). */
