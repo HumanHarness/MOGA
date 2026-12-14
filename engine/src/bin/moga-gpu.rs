@@ -400,35 +400,36 @@ fn run() -> Result<(), String> {
     let mut gpu = Renderer::new(device, queue);
     gpu.output = colour;
     // how many <Html> frames were read from disk, drawn and kept, said when the run ends
-    let page_counts = match outside.as_deref() {
-        None => None,
-        #[cfg(all(
-            feature = "cef",
-            any(target_os = "macos", target_os = "linux", windows)
-        ))]
-        Some("cef") => {
-            let cef = Box::new(moga_gpu::outside::cef::Cef::new(project.clone())?);
-            // html/unexact draws each frame twice to compare them: a frame kept from the first would pass unseen
-            match page_cache.as_deref().filter(|_| !unexact) {
-                Some(dir) => {
-                    let cached =
-                        moga_gpu::outside::cache::Cached::new(cef, &project, dir, page_budget)?;
-                    let counts = cached.counts();
-                    gpu.outside = Some(Box::new(cached));
-                    Some(counts)
-                }
-                None => {
-                    gpu.outside = Some(cef);
-                    None
+    let page_counts: Option<std::rc::Rc<std::cell::Cell<moga_gpu::outside::cache::Counts>>> =
+        match outside.as_deref() {
+            None => None,
+            #[cfg(all(
+                feature = "cef",
+                any(target_os = "macos", target_os = "linux", windows)
+            ))]
+            Some("cef") => {
+                let cef = Box::new(moga_gpu::outside::cef::Cef::new(project.clone())?);
+                // html/unexact draws each frame twice to compare them: a frame kept from the first would pass unseen
+                match page_cache.as_deref().filter(|_| !unexact) {
+                    Some(dir) => {
+                        let cached =
+                            moga_gpu::outside::cache::Cached::new(cef, &project, dir, page_budget)?;
+                        let counts = cached.counts();
+                        gpu.outside = Some(Box::new(cached));
+                        Some(counts)
+                    }
+                    None => {
+                        gpu.outside = Some(cef);
+                        None
+                    }
                 }
             }
-        }
-        Some(other) => {
-            return Err(format!(
-                "--outside {other}: this moga-gpu has no such renderer (cef needs a build with --features cef, on macOS, Linux or Windows)"
-            ));
-        }
-    };
+            Some(other) => {
+                return Err(format!(
+                    "--outside {other}: this moga-gpu has no such renderer (cef needs a build with --features cef, on macOS, Linux or Windows)"
+                ));
+            }
+        };
     let say_pages = || {
         if let Some(c) = &page_counts {
             let c = c.get();
