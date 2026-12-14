@@ -113,6 +113,7 @@ test/frame-rpc.test.ts
 test/geometry-queries.test.ts
 test/gpu-ax-cases.test.ts
 test/gpu-ax.test.ts
+test/gpu-search.test.ts
 test/grade.test.ts
 test/graph-find.test.ts
 test/graph-gesture.test.ts

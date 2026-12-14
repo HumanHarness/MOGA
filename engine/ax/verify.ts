@@ -111,7 +111,7 @@ function draw(dir: string, side: string, plan: ReturnType<typeof materialize>['a
   return { png, frame, adapter: report.adapter };
 }
 
-function check(c: GpuCase, dir: string) {
+export function check(c: GpuCase, dir: string) {
   const plan = materialize(c);
   fs.mkdirSync(dir, { recursive: true });
   save(path.join(dir, 'case.json'), c);
@@ -126,6 +126,7 @@ function check(c: GpuCase, dir: string) {
     frame: a.frame.n,
     pixels,
     clearPixels: clears,
+    textureCount: [a.frame.work.textureCount, b.frame.work.textureCount] as const,
     mipBindings: [a.frame.work.mipBindings, b.frame.work.mipBindings],
     adapter: a.adapter,
     dir,
@@ -158,7 +159,7 @@ async function verify(c: GpuCase, dir: string, budget: number) {
   return { original, attempts: reduced.attempts, smaller };
 }
 
-function integer(value: string | undefined, fallback: number, max: number, min = 0) {
+export function integer(value: string | undefined, fallback: number, max: number, min = 0) {
   if (value === undefined) return fallback;
   if (!/^\d+$/.test(value) || Number(value) > max || Number(value) < min) throw new Error('Expected an integer between ' + min + ' and ' + max);
   return Number(value);

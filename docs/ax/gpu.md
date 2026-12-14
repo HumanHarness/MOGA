@@ -54,6 +54,8 @@ siblings, shorter histories, less nesting and fewer effects. It preserves the st
 one level. A final independent rerun must confirm the smaller case before it appears as `smaller` in the report.
 A failed draw stops verification. A reduced example need not be the global minimum.
 
+To find other cases like the covered bar, [search for jumps in GPU work](gpu-search.md) with a budget of render pairs.
+
 ## Observe one composition
 
 ```sh
