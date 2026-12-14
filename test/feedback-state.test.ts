@@ -133,6 +133,9 @@ test('a suggestion from an agent stays attributed to the agent and outside the p
   assert.equal(n.by.kind, 'agent');
   assert.equal(n.author, 'agent');
   for (const input of [at, { on: 'asset:title', text: 'Cover' }]) {
+    for (const fields of [{ author: 'human' }, { verdict: 'good' }, { tags: ['👍'] }]) {
+      await assert.rejects(registry.run('add_note', { ...input, ...fields }, { ...ctx, surface: 'cli' }), /only a person/);
+    }
     await assert.rejects(run('add_note', { ...input, author: 'human' }, true), /only a person/);
     await assert.rejects(run('note', { ...input, verdict: 'good' }, true), /only a person/);
     await assert.rejects(run('add_note', { ...input, tags: ['faster'] }, true), /only a person/);

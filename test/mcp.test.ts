@@ -261,6 +261,7 @@ test('the CLI and MCP read the same project vocabulary and an agent can only sug
   const cli = (...args: string[]) =>
     JSON.parse(execFileSync(process.execPath, [path.join(REPO, 'cli/moga.ts'), ...args, '--json', '--project', dir], { encoding: 'utf8' }));
   const n = cli('add_note', '--composition', 'teaser', '--t', '1', '--text', 'Earlier');
+  assert.equal(n.author, 'agent');
   cli('tag_note', '--composition', 'teaser', '--id', n.id, '--tag', 'Keep  Space');
   assert.deepEqual(cli('list_feedback_tags'), ['Keep  Space']);
   const client = new Client({ name: 'moga-test', version: '0' });

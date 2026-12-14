@@ -2,7 +2,7 @@
 export const defaults = ['👍', '👎'];
 export type Favorites = { added: string[]; hidden: string[] };
 
-export function words(value: unknown): string[] {
+export function parseStoredTags(value: unknown): string[] {
   if (!Array.isArray(value) || !value.every((t) => typeof t === 'string')) throw new Error('Invalid feedback tags');
   return [...new Set(value.map((t) => t.trim()).filter(Boolean))];
 }
@@ -10,7 +10,7 @@ export function words(value: unknown): string[] {
 export function readFavorites(raw: string | null): Favorites {
   if (raw == null) return { added: [], hidden: [] };
   const value = JSON.parse(raw);
-  return { added: words(value.added), hidden: words(value.hidden) };
+  return { added: parseStoredTags(value.added), hidden: parseStoredTags(value.hidden) };
 }
 
 // A default hidden in one old project stays hidden there until explicitly restored. Only explicit choices travel.

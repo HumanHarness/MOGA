@@ -29,7 +29,7 @@ function onNote(ctx: Context, at: { composition?: string; on?: string }, id: str
   return n;
 }
 function personOnly(ctx: Context) {
-  if (ctx.surface === 'mcp' || ctx.by) throw new Error('only a person can settle, judge or tag feedback or name a human author');
+  if (ctx.surface === 'mcp' || ctx.by) throw new Error('only a person can settle or tag feedback');
 }
 
 function tagText(value: string) {
@@ -223,7 +223,10 @@ export const NOTE_OPERATIONS: Operation[] = [
     mutates: true,
     run: (ctx, i) => {
       oneSubject(i);
-      if (i.tags?.length || i.verdict || (i.author && i.author !== 'agent')) personOnly(ctx);
+      // New feedback from the CLI is attributed to an agent, like MCP. A person at the terminal
+      // can still use the explicit tag_note operation on existing feedback.
+      if ((i.tags?.length || i.verdict || (i.author && i.author !== 'agent')) && (ctx.by || whoOf(ctx).kind === 'agent'))
+        throw new Error('only a person can tag, judge or name a human author when leaving feedback');
       if (i.on) return noteOnItem(ctx, i.on, i);
       if (!i.composition || i.t === undefined) throw new Error('a note on a composition takes t: the moment it is about');
       const elements: string[] = [...new Set(i.elements ?? [])];
@@ -344,7 +347,7 @@ export const NOTE_THREAD_OPERATIONS: Operation[] = [
     name: 'note',
     fr: 'FR7',
     description:
-      "Write on a review note. Without id: leave a new note at a moment t of a composition, or on a stretch t to `to`, optionally about an element, several elements or a track, with optional tags and verdict for a person only. Agents suggest tags in their own words. With id: add text to that note's thread (a follow-up, a question, why something was done); with resolve, mark it fixed, text saying what was changed (it joins the thread with the change that made the fix, commit; default the latest), and the note waits for the person's review. search kind note lists notes; trail reads their threads.",
+      "Leave feedback at a moment t or over a stretch ending at `to`, optionally about elements or a track. Only a person adds tags or a verdict. Agents can suggest tags in their own message. Give id to reply in the discussion. With resolve, describe the fix and optionally name its commit (default latest) for the person's review. Use search kind note to find feedback and trail to read discussions.",
     mutates: true,
     input: {
       type: 'object',

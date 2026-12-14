@@ -372,3 +372,13 @@ feedback.tag_favorites:
   de: 'Markierte Tags sind auf diesem Gerät in allen Projekten verfügbar.'
   fr: 'Les tags favoris sont disponibles dans tous les projets sur cet appareil.'
   pt: 'Use as tags favoritas em todos os projetos neste dispositivo.'
+feedback.tag_failed:
+  en: 'Favorite tags unavailable'
+  zh: '常用标签暂不可用'
+  zh-Hant: '常用標籤暫時無法使用'
+  ja: 'お気に入りのタグを利用できません'
+  ko: '즐겨찾는 태그를 사용할 수 없습니다'
+  es: 'Etiquetas favoritas no disponibles'
+  de: 'Favoriten sind nicht verfügbar'
+  fr: 'Tags favoris indisponibles'
+  pt: 'Tags favoritas indisponíveis'
