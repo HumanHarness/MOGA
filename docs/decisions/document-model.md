@@ -124,7 +124,13 @@ objects fail the read. Imports outside the tracked compositions and components a
 
 A checkout would expose unfinished changes to the open project, undo and other agents. Reusing the base's
 history objects avoids copying unchanged files or media. The branch record moves with the local project folder.
-Cloud saves and live sync leave the branch directory out. A branch has no automatic path back to the open project.
+Cloud saves and live sync leave the branch directory out. Only a person can bring a reviewed version back into the open project.
+
+### Comparing and using local project branches
+
+A comparison references two to four sources. Each branch source names the composition, branch and exact version on that branch. Two branches can have the same version after identical edits, so a version alone cannot identify a branch. A missing version is resolved at display time. A saved reply can replay only explicitly pinned inputs because it retains the call, not its result. Loading a pinned source never falls back to working files.
+
+`list_branches` can filter by a composition, including edits to its tracked imports. The preview shows sources in pick order. Choosing a picture asks for confirmation with the branch name. Studio sends `adopt_branch` with the reviewed head. Under the project lock it validates the sources and their base, compiles the result and replaces one changed TSX file atomically. A later edit on the branch, changes to the relevant working files or edits across multiple files stop adoption. One undo restores the prior file. Neither choice nor undo deletes alternatives, changes ratings or adds a library item.
 
 Enforced by [the branch tests](../../test/branches.test.ts).
 

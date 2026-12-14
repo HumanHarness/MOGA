@@ -26,6 +26,7 @@ type Msg = {
   /** a TSX composition of the project, by path (compositions/<name>.tsx), loaded as written */
   tsx?: string;
   version?: string;
+  branch?: string;
   theme?: string;
   picks?: Pick[];
   x?: number;
@@ -196,6 +197,7 @@ let shown: {
   composition: string;
   tsx?: string;
   version?: string;
+  branch?: string;
   theme?: string;
   tune: Tune | null;
 } | null = null;
@@ -209,13 +211,16 @@ let untuned: {
 /** The engine's source for what `shown` names, loaded into the engine; false when a newer load or tune replaced it. */
 async function source(e: EngineClient, gen: () => boolean): Promise<{ pickable?: Record<string, string>; sounds?: Sound[] } | false> {
   const s = shown!;
+  if (s.branch !== undefined && (!s.branch || !s.tsx || !s.version || s.version === 'now')) throw new Error('branch version required');
   const q = new URLSearchParams({
     ...(s.tsx ? { tsx: s.tsx } : { composition: s.composition, ...(s.theme ? { theme: s.theme } : {}) }),
     ...(s.version !== undefined ? { version: s.version } : {}),
+    ...(s.branch !== undefined ? { branch: s.branch } : {}),
     ...(s.tune ? { tune: JSON.stringify(s.tune) } : {}),
   });
   const got = (await (await fetch(`../api/engine-source?${q}`)).json()) as {
     version?: string;
+    branch?: string;
     entry?: string;
     files?: Record<string, string>;
     sheets?: string[];
@@ -227,7 +232,7 @@ async function source(e: EngineClient, gen: () => boolean): Promise<{ pickable?:
   if (!gen()) return false;
   if (!got.entry || !got.files) throw new Error(got.skipped ?? got.error ?? 'no engine source');
   // An older server can ignore the requested version and hand back the working file.
-  if (s.version !== undefined && got.version !== s.version) throw new Error('version not found: ' + s.version);
+  if (s.version !== undefined && (got.version !== s.version || got.branch !== s.branch)) throw new Error('version not found: ' + s.version);
   await addFonts(e, got.sheets ?? []);
   // A later version can finish loading while this one still waits for its fonts.
   if (!gen()) return false;
@@ -272,6 +277,7 @@ async function load(m: Msg) {
     composition: m.composition ?? '',
     tsx: m.tsx,
     version: m.version,
+    branch: m.branch,
     theme: m.theme,
     tune: m.tune ?? null,
   };
@@ -292,6 +298,7 @@ async function load(m: Msg) {
     engine: true,
     hasSound: comparison.load(got.sounds),
     version: m.version,
+    branch: m.branch,
     duration,
     fps,
     width,

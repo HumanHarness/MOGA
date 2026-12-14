@@ -39,7 +39,9 @@ async function fixture(missing = false) {
   const read = (branch: string, version?: string) => run('read_branch', { branch, path: entry, ...(version && { version }) });
   const edit = (branch: string, expected: string, radius: number) =>
     run('set_branch_attr', { branch, expected, path: child, element: 'bar', attr: 'radius', value: '{' + radius + '}' });
-  return { dir, file, run, base, fork, read, edit, project: ctx.project };
+  const adopt = (branch: string, expected: string, composition = 'main') =>
+    registry.run('adopt_branch', { branch, expected, composition, message: 'Use ' + branch }, { ...ctx, surface: 'http' });
+  return { dir, file, run, base, fork, read, edit, adopt, ctx, project: ctx.project };
 }
 
 test('two branches keep separate versions of a nested composition and share unchanged objects', async () => {
@@ -128,4 +130,93 @@ test('only full project commits and tracked TSX paths are accepted, with no syml
     await assert.rejects(edit('a', base, 14), /symbolic link/);
   }
   assert.equal((await read('a')).head, base);
+});
+
+test('Studio adopts a nested change once, retaining every branch and undoing the choice as one edit', async () => {
+  const { file, run, base, fork, read, edit, project, adopt } = await fixture();
+  assert.deepEqual(await run('list_branches', {}), { branches: [] });
+  for (const name of ['b', 'a', 'empty']) await fork(name);
+  const a = await edit('a', base, 15);
+  const b = await edit('b', base, 19);
+  const b2 = await edit('b', b.head, 21);
+  const list = () => run('list_branches', { composition: 'main' });
+  const branches = {
+    branches: [
+      { ...a, paths: [child] },
+      { ...b2, paths: [child] },
+    ],
+  };
+  assert.deepEqual(await list(), branches);
+  assert.equal((await run('list_branches', {})).branches.length, 3);
+  assert.deepEqual(await run('list_branches', { composition: 'missing' }), { branches: [] });
+  const unrelated = file('compositions/other.tsx');
+  fs.writeFileSync(unrelated, nested);
+  const snapshot = await run('snapshot', { name: 'unrelated' });
+  assert.deepEqual(await adopt('b', b2.head), { branch: 'b', head: b2.head, paths: [child] });
+  const chosen = history.head(project)!;
+  assert.equal(chosen.author.kind, 'person');
+  assert.equal(chosen.message, 'Use b');
+  assert.equal(chosen.parent, snapshot.id);
+  assert.deepEqual(
+    chosen.changes.map((c) => c.path),
+    [child],
+  );
+  assert.equal(fs.readFileSync(file(child), 'utf8'), (await read('b')).files[child]);
+  assert.equal(fs.readFileSync(file(entry), 'utf8'), main);
+  assert.equal(fs.readFileSync(unrelated, 'utf8'), nested);
+  assert.deepEqual(await list(), branches);
+  await assert.rejects(adopt('a', a.head), /changed since/);
+  await run('undo', {});
+  assert.equal(fs.readFileSync(file(child), 'utf8'), nested);
+  assert.equal((await read('b')).head, b2.head);
+  await adopt('a', a.head);
+  assert.equal(fs.readFileSync(file(child), 'utf8'), (await read('a')).files[child]);
+});
+
+test('only Studio can adopt a current branch, with no other changes in the branch', async () => {
+  const { run, base, fork, edit, file, ctx, adopt, project } = await fixture();
+  await fork('a');
+  await assert.rejects(adopt('a', base), /exactly one/);
+  const a = await edit('a', base, 15);
+  for (const origin of [
+    { surface: 'mcp' },
+    { surface: 'cli' },
+    { surface: 'http', by: { chat: 'c', message: 'm' } },
+    { surface: 'http', client: 'test' },
+  ] as const) {
+    await assert.rejects(registry.run('adopt_branch', { branch: 'a', expected: a.head, composition: 'main' }, { ...ctx, ...origin }), /person in Studio/);
+  }
+  await assert.rejects(adopt('a', base), /moved/);
+  await assert.rejects(adopt('a', a.head.slice(0, -1)), /moved/);
+  await assert.rejects(adopt('a', a.head, '../main'), /tracked compositions/);
+  const more = await run('set_branch_attr', { branch: 'a', expected: a.head, path: entry, element: 'main', attr: 'fps', value: '{24}' });
+  await assert.rejects(adopt('a', more.head), /exactly one/);
+  assert.equal(history.head(project)!.id, base);
+  assert.equal(fs.readFileSync(file(entry), 'utf8'), main);
+  assert.equal(fs.readFileSync(file(child), 'utf8'), nested);
+});
+
+test('a modified dependency, unreviewed file, invalid TSX or symbolic link blocks the choice', async () => {
+  const { run, base, fork, edit, file, adopt } = await fixture();
+  await fork('a');
+  const a = await edit('a', base, 15);
+  await fork('parent');
+  const parent = await run('set_branch_attr', { branch: 'parent', expected: base, path: entry, element: 'main', attr: 'fps', value: '{24}' });
+  await assert.rejects(adopt('parent', parent.head, 'nested/layers'), /outside/);
+  await fork('broken');
+  const bad = await run('set_branch_attr', { branch: 'broken', expected: base, path: entry, element: 'main', attr: 'fps', value: '{0}' });
+  await assert.rejects(adopt('broken', bad.head), /Cannot compile/);
+  const dirty = nested.replace('radius={30}', 'radius={33}');
+  fs.writeFileSync(file(child), dirty);
+  await assert.rejects(adopt('parent', parent.head), /changed since/);
+  await assert.rejects(adopt('a', a.head), /changed since/);
+  assert.equal(fs.readFileSync(file(child), 'utf8'), dirty);
+  assert.equal(fs.readFileSync(file(entry), 'utf8'), main);
+  if (process.platform !== 'win32') {
+    const other = await fixture();
+    fs.unlinkSync(file(child));
+    fs.symlinkSync(other.file(child), file(child));
+    await assert.rejects(adopt('a', a.head), /symbolic link/);
+    assert.equal(fs.readFileSync(other.file(child), 'utf8'), nested);
+  }
 });

@@ -23,4 +23,11 @@ Use the CLI with `--project "$RUN/project" --json` and HTTP at `POST /api/ops/<n
 
 ## Gotchas
 
-The head after an edit is local to branch history. Use it with `read_branch`. Untracked imports cannot be filled in from the open project. The Studio, cloud saves and live sync do not switch branches.
+The head after an edit is local to branch history. Use it with `read_branch`. Untracked imports cannot be filled in from the open project. The open project keeps its own history. Cloud saves and live sync omit local branches.
+
+
+## Compare and use a version in Studio
+
+In a disposable project with a single TSX composition and the engine Wasm build available, fork four branches named A, B, C and D from the same base and give each a different attribute edit. Return to the same composition. History offers **Compare branches**. Select the branches in the order C, A, B, D. The second picture (slot B) shows branch A. Focus that picture, choose it and cancel the dialog. The comparison stays open. From `studio/` run `nsh test --target web test/branch-comparison.test.tsx` for this read-only journey.
+
+Only on a disposable instance whose server URL and project directory you verified, confirm the choice. Check that the open composition now has the reviewed values, that `list_branches` still names all four branches, and that one undo restores the original bytes. A changed branch head, a modified dependency, or more than one changed source file must stop the edit. Use [the harness check](branch-review.md) to exercise pinned comparisons through both agent paths.

@@ -7,6 +7,7 @@
 // of their own, so they can be undone too. A version made for a comment shows that comment's words; a snapshot names
 // the version. A version that only changed the project's code is left out unless asked (history-list.ts), and a row
 // names the compositions its version changed as chips under its title.
+import { endDiff } from './diff-status';
 import { effect, Scroll, signal, Text, View } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { Button, Hint, IconButton } from '../ui/button';
@@ -15,22 +16,7 @@ import { Empty } from '../ui/surface';
 import { Icon, type IconName } from '../ui/icon';
 import { cornersOf, ListCard } from '../ui/list';
 import { rpc, type Commit, type Unit } from '../api';
-import {
-  active,
-  activeTab,
-  composition,
-  docItem,
-  info,
-  loadVersions,
-  mediaFile,
-  refresh,
-  restoreTo,
-  reviseProject,
-  tabs,
-  tell,
-  timeline,
-  versions,
-} from '../store';
+import { activeTab, composition, docItem, info, loadVersions, mediaFile, refresh, restoreTo, reviseProject, tell, timeline, versions } from '../store';
 import { layerFocus } from './layer-focus';
 import { Chip } from '../ui/chip';
 import { compositionIcon, compositionLabel } from './labels';
@@ -201,11 +187,6 @@ export function diffAgainst(c: Commit, s: Scope) {
     element: s?.element,
     against: true,
   });
-}
-/** The tab in front back to itself, out of compare mode. */
-export function endDiff() {
-  const i = active();
-  tabs.set(tabs().map((t, k) => (k === i ? { ...t, compare: undefined } : t)));
 }
 /** Takes back one version: in a scope, only what it did there (each element back to how it was just before it, as the
  * files are now, so later changes elsewhere stay); for the whole project, field by field as `revert` does. A version

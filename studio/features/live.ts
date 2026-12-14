@@ -148,7 +148,7 @@ async function show(s: Show) {
   // The request may reach the window before the files that tell it which compositions are in TSX.
   const names = s.compare?.map((x) => x.composition) ?? (s.composition ? [s.composition] : []);
   const missing = names.some((name) => !info()?.compositions.some((x) => x.name === name));
-  const unseen = s.compare?.some(({ version }) => version !== 'now' && !versions().some((c) => c.id === version));
+  const unseen = s.compare?.some(({ version, branch }) => branch === undefined && version !== 'now' && !versions().some((c) => c.id === version));
   if (missing || unseen) {
     const current = stillInProject(w);
     const [fresh] = await Promise.all([rpc('info', {}, w).catch(() => null), s.compare && loadVersions()]);

@@ -305,7 +305,7 @@ export function Reply(props: { m: Message }) {
               label={[
                 tr('review.compare'),
                 item()
-                  .compare.map((s) => s.title ?? `${s.composition} (${s.version.slice(-6)})`)
+                  .compare.map((s) => s.title ?? s.branch ?? `${s.composition} (${s.version.slice(-6)})`)
                   .join(tr('common.list_sep')),
                 clock(item().t ?? 0),
               ].join(' · ')}

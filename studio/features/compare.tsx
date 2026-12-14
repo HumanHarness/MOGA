@@ -165,10 +165,12 @@ const soloLayers = () => {
 const soundRoute = perScope(() => gridSoundRoute(typeof document !== 'undefined' && typeof AudioContext !== 'undefined', stopStageSound));
 
 /** One version on its own stage page. */
-function Stage(props: { composition?: string; version: string; side: 'before' | 'after' | number; testID: string; delta?: number }) {
+function Stage(props: { composition?: string; branch?: string; version: string; side: 'before' | 'after' | number; testID: string; delta?: number }) {
   const t = () => (typeof props.side === 'number' ? gridTime(props.side) : Math.max(0, playhead() + (props.delta ?? 0)));
   const name = () => props.composition ?? target()?.composition;
   const tsx = computed(() => {
+    // Local branches retain TSX sources outside the project's linear history.
+    if (props.branch !== undefined) return true;
     const c = name();
     if (!c || (scope() === 'alone' && target()?.asset)) return false;
     const item = info()?.compositions.find((x) => x.name === c);
@@ -195,13 +197,19 @@ function Stage(props: { composition?: string; version: string; side: 'before' | 
     web = null;
   });
   const post = (m: object) => web?.postMessage(JSON.stringify(m));
-  const load = () => {
+  const invalidate = () => {
+    ready.set(false);
+    length.set(Infinity);
     sound.release(post);
     if (typeof props.side === 'number') gridHasSound[props.side]!.set(false);
+  };
+  const load = () => {
+    invalidate();
     const n = ++tries;
     clearTimeout(timeout);
     const t = target();
     if (!t || disposed) return;
+    if (props.branch !== undefined && (!props.composition || !props.branch || !props.version || props.version === 'now')) return why.set('failed');
     if (tsx() && handsDoc()) return why.set('failed');
     const alone = (scope() === 'alone' && t.asset) || !name();
     const what: Record<string, string> = alone ? { asset: t.asset! } : tsx() ? { tsx: `compositions/${name()}.tsx` } : { composition: name()! };
@@ -215,6 +223,7 @@ function Stage(props: { composition?: string; version: string; side: 'before' | 
       seq: n,
       ...what,
       ...(props.version !== 'now' ? { version: props.version } : {}),
+      ...(props.branch !== undefined ? { branch: props.branch } : {}),
       ...only,
       theme: mode(),
       ...(lang() ? { lang: lang() } : {}),
@@ -246,8 +255,6 @@ function Stage(props: { composition?: string; version: string; side: 'before' | 
     scope();
     lang();
     revision();
-    ready.set(false);
-    length.set(Infinity);
     load();
   });
   effect(() => {
@@ -274,6 +281,7 @@ function Stage(props: { composition?: string; version: string; side: 'before' | 
     let m: SoundMsg & {
       type: string;
       version?: string;
+      branch?: string;
       request?: number;
       hasSound?: boolean;
       seq?: number;
@@ -293,7 +301,7 @@ function Stage(props: { composition?: string; version: string; side: 'before' | 
     else if (m.type === 'loaded') {
       clearTimeout(timeout);
       // An older engine page might have loaded the working file instead of this version.
-      if (tsx() && props.version !== 'now' && m.version !== props.version) return why.set('failed');
+      if (tsx() && props.version !== 'now' && (m.version !== props.version || m.branch !== props.branch)) return why.set('failed');
       fps = m.fps && m.fps > 0 ? m.fps : 30;
       length.set(m.duration && m.duration > 0 ? m.duration : Infinity);
       if (typeof props.side === 'number') gridHasSound[props.side]!.set(!!m.hasSound);
@@ -301,7 +309,10 @@ function Stage(props: { composition?: string; version: string; side: 'before' | 
       post({ type: 'frame', t: at() });
       post({ type: 'solo', layers: soloLayers(), hidden: [] });
     } else if ((m.type === 'boxes' || m.type === 'time') && m.boxes && typeof props.side !== 'number') markBoxes[props.side].set(m.boxes);
-    else if (m.type === 'error') why.set((m.message ?? '').includes('not found:') ? 'missing' : 'failed');
+    else if (m.type === 'error') {
+      invalidate();
+      why.set((m.message ?? '').includes('not found:') ? 'missing' : 'failed');
+    }
   };
   return (
     <View class="absolute inset-0 overflow-hidden bg-surface-container-lowest">
@@ -589,7 +600,7 @@ export function CompareStage(props: { room: { width: number; height: number } })
           <VersionGrid
             room={props.room}
             scrub={scrub}
-            stage={(id, i) => <Stage composition={grid()?.[i]?.composition} version={id} side={i} testID={`stage-grid-${i}`} />}
+            stage={(id, i) => <Stage composition={grid()?.[i]?.composition} branch={grid()?.[i]?.branch} version={id} side={i} testID={`stage-grid-${i}`} />}
           />
         </If>
       </View>

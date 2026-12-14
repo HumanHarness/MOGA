@@ -1,7 +1,7 @@
 // The full HTTP surface (DP6): the stage server, the operation API and the Studio app.
 //   GET  /api/stage, /runtime, /core, fonts       → ops/stage-server.ts
 //   GET  /api/engine-source?composition=x       → ops/engine-preview.ts (the preview through the engine; &tune=<JSON>)
-//   GET  /api/engine-source?tsx=compositions/x.tsx → the same for a TSX composition, as written (&tune=<JSON> or &version=<commit>)
+//   GET  /api/engine-source?tsx=compositions/x.tsx → the same for a TSX composition, as written (&tune=<JSON> or &version=<id> with optional &branch=<name>)
 //   POST /api/pages  { pages, budget }            → server/pages.ts (the <Html> pages an engine preview wants, drawn by CEF)
 //   GET  /api/events                              → server-sent events: project files changed, render job and download progress
 //   GET  /api/ops                                 → every operation with its JSON schema
@@ -20,6 +20,7 @@ import { UIStream, type registry as Registry } from '../ops/registry.ts';
 import { pipeUIMessageStreamToResponse } from 'ai';
 import { serveStage, sendFile, json, listen } from '../ops/stage-server.ts';
 import { enginePreview, packSheets, pickable, tsxPreview } from '../ops/engine-preview.ts';
+import { branchSource } from '../ops/registry/branch-store.ts';
 import { versionSource } from '../ops/engine-history.ts';
 import { parseTsx } from '../ops/tsx-parse.ts';
 import { logError } from '../core/log.ts';
@@ -131,13 +132,16 @@ export function createHandler(
       // the composition as the engine's source, for the preview through the engine (runtime/engine-stage.html)
       if (u.pathname === '/api/engine-source') {
         const tsx = u.searchParams.get('tsx');
+        const branch = u.searchParams.get('branch');
+        const version = u.searchParams.get('version');
+        if (branch !== null && (!tsx || !version)) return json(res, 404, { error: 'A branch requires a TSX composition and a pinned version' });
         if (tsx) {
           try {
-            const version = u.searchParams.get('version');
-            const read = version === null ? undefined : versionSource(project, version);
+            const read = version === null ? undefined : branch === null ? versionSource(project, version) : branchSource(project, branch, version, tsx);
             return json(res, 200, {
               ...tsxPreview(project.dir, tsx, parseTsx, read ? null : JSON.parse(u.searchParams.get('tune') || 'null'), read),
               ...(read ? { version } : {}),
+              ...(branch !== null ? { branch } : {}),
               sheets: packSheets(project.dir),
             });
           } catch (e) {
