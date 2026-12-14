@@ -332,8 +332,10 @@ for (const c of CLIPS) {
   }
   // 4
   if (platform) {
-    const db = psnr(draw(c, own, platform), engine);
+    const theirs = draw(c, own, platform);
+    const db = psnr(theirs, engine);
     check(`${c.file} decoded by ${platform}`, db >= 40, `${Number.isFinite(db) ? `${db.toFixed(2)} dB` : 'identical'} against ffmpeg's`);
+    console.log(`info ${c.file} by ${platform}, against ffmpeg's own decode: ${psnr(theirs, want).toFixed(2)} dB`);
   }
 }
 
