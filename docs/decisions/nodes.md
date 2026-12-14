@@ -424,7 +424,7 @@ edits ship as functions over the TSX tree with their monkey, and the panels foll
   project changed) owed until it is answered, edits made meanwhile sent in order, each written or refused with why
   (shown until the next edit). `tsxOpen` (`studio/store.ts`) gives the preview the file, its tree and its revision,
   which goes up only when the text changed, after it was written. The column lists the layers, a layer's nodes with
-  what each is (drawn, used, unused) and a node's values by kind (`studio/features/tsx-values.ts`): a number with its
+  what each is (drawn, used, unused) and a node's values by kind (`core/tsx-values.ts`): a number with its
   ◇ (keyframes started at the playhead) or, keyed, its ◆ (a keyframe set there) and its value at the playhead (the engine's, `valuesAt`, asked for the playhead, the file's revision and the open nodes;
   straight between keyframes only where the engine has none), a
   colour, a switch, a text, a wire's nodes, and anything else as its source. A number or a colour is held under the

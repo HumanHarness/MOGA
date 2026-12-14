@@ -390,7 +390,8 @@ export type RpcResults = CurvePresetResults &
     used_in: CompositionUse[];
     elements_at: VisibleFrame | VisibleFrame[] | VisibleStretch;
     element_params: ElementParams;
-    set_param: Doc & { fitted?: number; missed_by?: number };
+    /** a TSX composition: the file written, the element and the values set */
+    set_param: (Doc & { fitted?: number; missed_by?: number }) | { path: string; element: string; names: string[] };
     fetch_media: FetchedMedia[] | PendingMedia[];
     downloads: Download[] | Download;
     media_state: MediaState[];

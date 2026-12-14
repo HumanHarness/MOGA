@@ -23,7 +23,7 @@ import { editTsx, tsxState } from './tsx-open';
 import { layersOf } from './tsx-keys';
 import { shownPhase } from './tsx-phase';
 import { valuesAt } from './stage-values';
-import { keyAt, keyedAt, sourceOf, valueAt, valueOf, type Value } from './tsx-values';
+import { keyAt, keyedAt, sourceOf, valueAt, valueOf, type Value } from '../../core/tsx-values.ts';
 
 /** Open rows, by key: a layer's id, or layer/node. Kept while the app is open. */
 const opened = scoped<ReadonlySet<string>>(new Set());
