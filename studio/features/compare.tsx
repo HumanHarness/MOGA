@@ -27,7 +27,10 @@ import { isOpen, PREVIEW } from '../panels';
 import { picksOf } from './feedback';
 import { changeRanges } from './change-ranges';
 import { comparing, DIFF_LOOK, diffStatus, diffUnits, stepUnits, target, units } from './diff-status';
-import { grid, gridTime, gridLengths, gridDuration, gridLayout, VersionGrid, GridBar } from './version-grid';
+import { gridSoundRoute } from './version-grid-sound';
+import { onStageSound, stopStageSound, type SoundMsg } from './stage-sound';
+import { heardVolume } from './volume';
+import { grid, gridAudible, gridHasSound, gridTime, gridLengths, gridDuration, gridLayout, VersionGrid, GridBar } from './version-grid';
 import { diffHovered } from './element-hover';
 
 export { comparing, target, units };
@@ -192,6 +195,8 @@ const soloLayers = () => {
   return [];
 };
 
+const soundRoute = perScope(() => gridSoundRoute(typeof document !== 'undefined' && typeof AudioContext !== 'undefined', stopStageSound));
+
 /** One version on its own stage page. */
 function Stage(props: { composition?: string; version: string; side: 'before' | 'after' | number; testID: string; delta?: number }) {
   const t = () => (typeof props.side === 'number' ? gridTime(props.side) : Math.max(0, playhead() + (props.delta ?? 0)));
@@ -203,10 +208,12 @@ function Stage(props: { composition?: string; version: string; side: 'before' | 
   const length = typeof props.side === 'number' ? gridLengths[props.side]! : lengths[props.side];
   let fps = 30;
   const at = () => Math.max(0, Math.min(t(), length() - 1 / fps));
+  const sound = soundRoute();
   let tries = 0;
   let disposed = false;
   let timeout: ReturnType<typeof setTimeout>;
   cleanup(() => {
+    sound.release(post);
     disposed = true;
     tries++;
     clearTimeout(timeout);
@@ -214,6 +221,8 @@ function Stage(props: { composition?: string; version: string; side: 'before' | 
   });
   const post = (m: object) => web?.postMessage(JSON.stringify(m));
   const load = () => {
+    sound.release(post);
+    if (typeof props.side === 'number') gridHasSound[props.side]!.set(false);
     const n = ++tries;
     clearTimeout(timeout);
     const t = target();
@@ -266,9 +275,16 @@ function Stage(props: { composition?: string; version: string; side: 'before' | 
     length.set(Infinity);
     load();
   });
-  effect(() => post({ type: 'theme', theme: mode() }));
+  effect(() => {
+    post({ type: 'theme', theme: mode() });
+    if (typeof props.side === 'number' && ready()) post({ type: 'volume', volume: heardVolume() });
+  });
   effect(() => {
     if (ready()) post({ type: 'frame', t: at() });
+    if (typeof props.side === 'number') {
+      const selected = ready() && playing() && gridAudible(props.side) && gridHasSound[props.side]!() && heardVolume() > 0;
+      sound.sync(post, selected, t(), length());
+    }
   });
   effect(() => {
     if (ready()) post({ type: 'solo', layers: soloLayers(), hidden: [] });
@@ -282,18 +298,20 @@ function Stage(props: { composition?: string; version: string; side: 'before' | 
   });
   const message = (data: string) => {
     if (disposed) return;
-    let m: { type: string; seq?: number; fps?: number; duration?: number; message?: string; boxes?: Mark[] };
+    let m: SoundMsg & { type: string; request?: number; hasSound?: boolean; seq?: number; fps?: number; duration?: number; message?: string; boxes?: Mark[] };
     try {
       m = JSON.parse(data);
     } catch {
       return;
     }
     if ((m.type === 'loaded' || m.type === 'error') && m.seq !== tries) return;
-    if (m.type === 'hello') load();
+    if (m.type === 'compare-sound' && sound.accepts(post, m.request)) onStageSound(m);
+    else if (m.type === 'hello') load();
     else if (m.type === 'loaded') {
       clearTimeout(timeout);
       fps = m.fps && m.fps > 0 ? m.fps : 30;
       length.set(m.duration && m.duration > 0 ? m.duration : Infinity);
+      if (typeof props.side === 'number') gridHasSound[props.side]!.set(!!m.hasSound);
       ready.set(true);
       post({ type: 'frame', t: at() });
       post({ type: 'solo', layers: soloLayers(), hidden: [] });

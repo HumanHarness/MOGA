@@ -5,7 +5,8 @@ import { projectSheet } from './project-fonts.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { isTsxPath, printTree, type TsxEl, type TsxTree } from '../core/tsx-tree.ts';
-import type { Compiled } from '../core/types.ts';
+import { tsxSounds } from '../core/tsx-sounds.ts';
+import type { Compiled, Sound } from '../core/types.ts';
 import { engineSource, type Tune } from './engine-render.ts';
 import type { Target } from './project.ts';
 
@@ -53,7 +54,7 @@ export function tsxPreview(
   rel: string,
   parse: (text: string) => TsxTree,
   tune?: Tune | null,
-): EngineFiles & { pickable?: Record<string, string> } {
+): EngineFiles & { pickable?: Record<string, string>; sounds?: Sound[] } {
   const file = path.resolve(dir, rel);
   if (!isTsxPath(rel) || path.relative(dir, file).startsWith('..') || !fs.existsSync(file)) throw new Error(`no TSX composition ${rel}`);
   const got = sourceFiles(file);
@@ -75,7 +76,7 @@ export function tsxPreview(
     }
   };
   if (root) walk([root]);
-  return { ...got, pickable };
+  return { ...got, pickable, sounds: tsxSounds(tree) };
 }
 
 const findEl = (els: TsxEl[], id: string): TsxEl | undefined => {
