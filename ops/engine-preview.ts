@@ -13,16 +13,23 @@ export type EngineFiles = { entry: string; files: Record<string, string> } | { s
 const IMPORT = /^\s*import\s+[\w$]+\s+from\s+["']([^"']+)["']/gm;
 
 /** The source at `file` and each file it imports in turn, keyed by absolute path with forward slashes (the engine
- * resolves an import against the importing file's path). */
+ * resolves an import against the importing file's path), with the project's moga.json (the nearest up from it) and
+ * the files of its packages a file imports by name (`@moga/motion/title-card.tsx`, from packages/@moga/motion/). */
 export function sourceFiles(file: string): { entry: string; files: Record<string, string> } {
   const key = (f: string) => path.resolve(f).split(path.sep).join('/');
   const files: Record<string, string> = {};
+  let root = path.dirname(path.resolve(file));
+  while (!fs.existsSync(path.join(root, 'moga.json')) && path.dirname(root) !== root) root = path.dirname(root);
+  const config = path.join(root, 'moga.json');
+  if (fs.existsSync(config)) files[key(config)] = fs.readFileSync(config, 'utf8');
   const walk = (f: string) => {
     const k = key(f);
     if (k in files || !fs.existsSync(f)) return;
     const text = fs.readFileSync(f, 'utf8');
     files[k] = text;
-    for (const m of text.matchAll(IMPORT)) if (m[1]!.startsWith('.')) walk(path.resolve(path.dirname(f), m[1]!));
+    for (const m of text.matchAll(IMPORT))
+      if (m[1]!.startsWith('.')) walk(path.resolve(path.dirname(f), m[1]!));
+      else if (m[1]!.startsWith('@')) walk(path.join(root, 'packages', ...m[1]!.split('/')));
   };
   walk(file);
   return { entry: key(file), files };
