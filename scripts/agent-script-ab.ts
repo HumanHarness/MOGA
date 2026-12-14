@@ -46,7 +46,7 @@ const scriptOnly = {
       ' Many elements by one rule (a grid, a stagger, a wave, the same change to a set): script, a JavaScript body that computes and assigns them, instead of listing each one:',
       '',
     ).replace(' It runs first, and align and distribute measure where it put things; elements apply last.', '') +
-    ' Props of any kind: e.set({ text, fill, fontSize… }), tokens like "{md.sys.color.primary}". For anything else (adding, removing, transitions) use patch_composition.',
+    ' Props of any kind: e.set({ text, fill, fontSize… }), tokens like "{md.sys.color.primary}". For anything else (adding, removing, transitions) write it whole with put_composition.',
 };
 const ONE_EDIT = /2\. Change it\. One edit_elements call[^\n]*?Anything else/;
 {

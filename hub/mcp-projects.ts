@@ -138,7 +138,6 @@ const chatgptTitles: Record<string, string> = {
   timeline: 'Inspect a composition at a time',
   trail: 'Read review threads and changes',
   edit_elements: 'Edit composition elements',
-  patch_composition: 'Patch a composition',
   new_composition: 'Create an empty composition',
   put_composition: 'Create or replace a composition',
   note: 'Add or resolve a review note',
@@ -161,7 +160,7 @@ async function coreTools(chatgpt: boolean) {
       title,
       description: o.description,
       inputSchema: { ...input, type: 'object', properties: { project: PROJECT_ARG, ...input.properties }, required: ['project', ...(input.required ?? [])] },
-      annotations: o.mutates ? edit(label, chatgpt && ['edit_elements', 'patch_composition', 'put_composition', 'add_code'].includes(n)) : read(label),
+      annotations: o.mutates ? edit(label, chatgpt && ['edit_elements', 'put_composition', 'add_code'].includes(n)) : read(label),
     };
   });
 }

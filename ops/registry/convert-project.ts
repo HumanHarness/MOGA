@@ -105,6 +105,8 @@ function placed(text: string, from: string, dir: string, packs: Set<string>, pag
 /** Draws a part the engine does not draw yet as frames (engine/convert-core.ts Bake): its composition, in a project
  * of its own beside this one, through the stage, into the folder it names, with `done` written last. */
 async function bakeFrames(dir: string, b: Bake) {
+  // the web version's files have no links, and its stage draws no stills
+  if (os.platform() === ('browser' as string)) throw new Error('a part of it is drawn as frames, which only the desktop app or moga can convert');
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-bake-'));
   const c = createContext(tmp, {});
   try {
@@ -283,6 +285,7 @@ export function convertOnOpen(ctx: Context, run: (name: string, input: unknown, 
     p = (async () => {
       if (!ctx.project.list('compositions').some((n) => !fs.existsSync(path.join(dir, 'compositions', `${n}.tsx`)))) return;
       try {
+        await ctx.convertReady?.();
         // MOGA's own change, not the agent's or the person's: no one is asked to review it
         const r = (await run(
           'convert_project',

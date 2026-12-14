@@ -136,7 +136,7 @@ test('an operation names its elements: element, elements, layer, and the ids in 
 test("an orchestrator's toolset is its assignment tools and asking, with reads only in the reads arm: nothing that edits", () => {
   const all = [
     ...orchestratorTools(true),
-    ...['get_composition', 'look', 'edit_elements', 'patch_composition', 'ask_person', 'search'].map((name) => ({ name, inputSchema: {} })),
+    ...['get_composition', 'look', 'edit_elements', 'put_composition', 'ask_person', 'search'].map((name) => ({ name, inputSchema: {} })),
   ];
   const names = () =>
     toolset(all as never, '', undefined, 'orchestrate')
