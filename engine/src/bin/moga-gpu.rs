@@ -34,6 +34,13 @@
 //!
 //!   moga-gpu --serve [--no-device-fonts]
 //!
+//!   moga-gpu --mix <spec.json> <out.f32>
+//!
+//! `--mix` mixes a film's sound with the engine's mixer (engine/src/mix.rs), the one the web export mixes with:
+//! `spec.json` is `{"sounds": [...], "from": seconds, "len": seconds}`, each sound as core/types.ts `Sound` says it but
+//! with `src` the path of its samples (48 kHz stereo 32-bit floats, interleaved: ops/sound-conform.ts). It writes the
+//! mix's samples the same way to `out.f32` and prints `{"frames": n}`; 0 and no file when no sound plays then.
+//!
 //! `--serve` keeps the engine running and answers the engine protocol (engine/src/protocol.rs) on its standard input
 //! and output, as the engine worker answers it in the browser: each message is a 4-byte little-endian length and that
 //! many bytes of JSON, then a 4-byte length and that many bytes beside it (0 for none: a face's file in, a frame's
@@ -67,6 +74,50 @@ struct Line {
     frame: Frame,
 }
 
+/// What `--mix` is asked to mix.
+#[derive(serde::Deserialize)]
+struct MixSpec {
+    sounds: Vec<moga_gpu::mix::Sound>,
+    from: f64,
+    len: f64,
+}
+
+/// `--mix`: the film's sound over [from, from + len), from each sound's samples on disk.
+fn mix(spec: &str, out: &str) -> Result<(), String> {
+    let spec: MixSpec =
+        serde_json::from_slice(&std::fs::read(spec).map_err(|e| format!("{spec}: {e}"))?)
+            .map_err(|e| format!("{spec}: {e}"))?;
+    let mut samples = std::collections::HashMap::new();
+    for s in &spec.sounds {
+        if samples.contains_key(&s.src) {
+            continue;
+        }
+        let bytes = std::fs::read(&s.src).map_err(|e| format!("{}: {e}", s.src))?;
+        let pcm: Vec<f32> = bytes
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|b| f32::from_le_bytes(*b))
+            .collect();
+        samples.insert(s.src.clone(), pcm);
+    }
+    let mixed = moga_gpu::mix::mix(
+        &spec.sounds,
+        |src| samples.get(src).map(|p| &p[..]),
+        spec.from,
+        spec.len,
+    )?;
+    let frames = mixed
+        .as_ref()
+        .map_or(0, |m| m.len() / moga_gpu::mix::CHANNELS);
+    if let Some(m) = mixed {
+        let bytes: Vec<u8> = m.iter().flat_map(|v| v.to_le_bytes()).collect();
+        std::fs::write(out, bytes).map_err(|e| format!("{out}: {e}"))?;
+    }
+    println!("{{\"frames\":{frames}}}");
+    Ok(())
+}
+
 fn main() {
     // CEF starts its own processes as this executable again
     #[cfg(all(
@@ -91,6 +142,13 @@ fn run() -> Result<(), String> {
             .nth(2)
             .ok_or("--pages <the project's folder>")?;
         return pages(&project);
+    }
+    if std::env::args().nth(1).as_deref() == Some("--mix") {
+        let (spec, out) = (std::env::args().nth(2), std::env::args().nth(3));
+        return mix(
+            &spec.ok_or("--mix <spec.json> <out.f32>")?,
+            &out.ok_or("--mix <spec.json> <out.f32>")?,
+        );
     }
     let mut args = std::env::args().skip(1);
     let mut no_device_fonts = false;
@@ -799,6 +857,7 @@ fn serve(device_fonts: bool) -> Result<(), String> {
             .and_then(|req| session.answer(req, (!bytes.is_empty()).then_some(&bytes[..])))
             .and_then(|step| match step {
                 Step::Done(v) => Ok((v, vec![])),
+                Step::Data(v, bytes) => Ok((v, bytes)),
                 Step::Show(frame) => {
                     let (prims, tally) = session.painter.paint(&frame);
                     let target = gpu.target(prims.width.max(1), prims.height.max(1));

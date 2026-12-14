@@ -22,7 +22,18 @@
 //!   { op: "frame", src, index, width, height, nv12? } + bytes → {}: frame `index` of such a clip, decoded: RGBA, or
 //!                                              with `nv12: "bt709" | "bt601"` the decoder's own Y′CbCr planes in that
 //!                                              matrix (limited range), turned into RGB by the engine as natively
-//!   { op: "picture", src, width, height } + RGBA bytes → {}: a picture file the host decoded
+//!   { op: "picture", src, width, height, colour? } + RGBA bytes → {}: a picture file the host decoded, its values as
+//!                                              stored (no colour conversion), in `colour` (sRGB when none)
+//!   { op: "colour" } + a picture file's bytes → { primaries, transfer }: the colour its ICC profile says
+//!                                              (media::picture_colour), which `picture` then takes
+//!   { op: "sound", src } + samples → {}: a sound file the host decoded, stereo 32-bit floats at 48 kHz, interleaved,
+//!                                              little-endian (none for a video with no sound of its own)
+//!   { op: "mix", sounds: [Sound, …], from, len } → { frames } + the mix of those sounds over the film's seconds
+//!                                              [from, from + len), as `sound` takes them (crate::mix); frames 0 and no
+//!                                              bytes when nothing plays there
+//!   { op: "baked", name, size } + a baked frame's file → {} + its `size` bytes of RGBA (crate::baked: MOG2 or the
+//!                                              layouts before it), or { miss: "corrupt" | "unreadable" }: the host drops
+//!                                              that file and bakes it again
 //!
 //! `draw` and `pixels` also answer `wants: [{ src, frames: [index, …], waited }]` when a fed clip asked for frames (the
 //! one a drawing waits on first, then those it shows next): a host decodes them and hands them in with `frame`.
@@ -147,7 +158,10 @@ pub enum Request {
         src: String,
         width: u32,
         height: u32,
+        #[serde(default)]
+        colour: crate::colour::Source,
     },
+    Colour,
     /// A file the engine reads as it is, not decoded by the host, in the bytes: an SVG picture (drawn as shapes) or a
     /// grade's `.cube` table. The web's way in for what the files seam reads natively (crate::files).
     File {
@@ -155,6 +169,19 @@ pub enum Request {
     },
     /// A page's frame drawn by the host for an `<Html>` element the engine wanted (a drawn frame's `pages`): RGBA,
     /// `width × height`, sRGB-encoded, straight alpha, in the bytes. The engine shows it until the next is handed in.
+    Sound {
+        src: String,
+    },
+    Baked {
+        name: String,
+        size: usize,
+    },
+    Mix {
+        sounds: Vec<crate::mix::Sound>,
+        #[serde(default)]
+        from: f64,
+        len: f64,
+    },
     Outside {
         key: String,
         frame: i64,
@@ -167,6 +194,8 @@ pub enum Request {
 /// as an export's planes ([`planes`]).
 pub enum Step {
     Done(Value),
+    /// answered, with bytes beside the answer (a mix's samples)
+    Data(Value, Vec<u8>),
     Show(Frame),
     Read(Frame),
     Planes(Frame),
@@ -180,6 +209,8 @@ pub struct Session {
     comp: Option<Comp>,
     solo: Vec<String>,
     hidden: Vec<String>,
+    /// sounds the host decoded (`sound`), by src: interleaved stereo at crate::mix::RATE
+    sounds: HashMap<String, Vec<f32>>,
 }
 
 /// Pixels handed in, rows packed, as a picture.
@@ -218,6 +249,7 @@ impl Session {
             comp: None,
             solo: vec![],
             hidden: vec![],
+            sounds: HashMap::new(),
         }
     }
 
@@ -321,10 +353,61 @@ impl Session {
                     .map_err(|e| e.0)?;
                 json!({})
             }
-            Request::Picture { src, width, height } => {
-                let picture = pixels(bytes, width, height, crate::media::Layout::Rgba8, 0)?;
+            Request::Colour => {
+                let bytes = bytes.ok_or("a picture's colour comes from its file's bytes")?;
+                serde_json::to_value(crate::media::picture_colour(bytes))
+                    .map_err(|e| e.to_string())?
+            }
+            Request::Picture {
+                src,
+                width,
+                height,
+                colour,
+            } => {
+                let mut picture = pixels(bytes, width, height, crate::media::Layout::Rgba8, 0)?;
+                picture.colour = colour;
                 self.media().insert(&src, -1, picture);
                 json!({})
+            }
+            Request::Sound { src } => {
+                let bytes = bytes.unwrap_or_default();
+                if !bytes.len().is_multiple_of(4 * crate::mix::CHANNELS) {
+                    return Err(format!("{src}: samples come as stereo 32-bit floats"));
+                }
+                let samples = bytes
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .map(|b| f32::from_le_bytes(*b))
+                    .collect();
+                self.sounds.insert(src, samples);
+                json!({})
+            }
+            Request::Mix { sounds, from, len } => {
+                let mixed = crate::mix::mix(
+                    &sounds,
+                    |src| self.sounds.get(src).map(Vec::as_slice),
+                    from,
+                    len,
+                )?;
+                let Some(m) = mixed else {
+                    return Ok(Step::Done(json!({ "frames": 0 })));
+                };
+                let frames = m.len() / crate::mix::CHANNELS;
+                return Ok(Step::Data(
+                    json!({ "frames": frames }),
+                    m.iter().flat_map(|v| v.to_le_bytes()).collect(),
+                ));
+            }
+            Request::Baked { name, size } => {
+                let bytes = bytes.ok_or("a baked frame comes with its file's bytes")?;
+                return Ok(match crate::baked::decode(&name, bytes, size) {
+                    Ok(px) => Step::Data(json!({}), px),
+                    Err(miss) => Step::Done(json!({ "miss": match miss {
+                        crate::baked::Miss::Corrupt => "corrupt",
+                        crate::baked::Miss::Unreadable => "unreadable",
+                    } })),
+                });
             }
             Request::File { src } => {
                 let bytes = bytes.ok_or("a file comes with its bytes")?;
@@ -699,6 +782,49 @@ mod tests {
         assert_eq!(again["wants"][0]["waited"], json!(false), "{again}");
         assert_eq!(again["wants"][0]["frames"][0], json!(1));
         assert!(again["items"].as_u64().unwrap() >= 1);
+    }
+
+    #[test]
+    fn sounds_handed_in_are_mixed_as_asked() {
+        let mut s = Session::new(false);
+        let tone: Vec<u8> = std::iter::repeat_n(0.5f32, 2 * 48_000)
+            .flat_map(f32::to_le_bytes)
+            .collect();
+        let req: Request =
+            serde_json::from_value(json!({ "op": "sound", "src": "a.wav" })).unwrap();
+        assert!(matches!(s.answer(req, Some(&tone)), Ok(Step::Done(_))));
+        let req: Request = serde_json::from_value(
+            json!({ "op": "mix", "sounds": [{ "src": "a.wav", "at": 0.5, "volume": 2 }], "from": 0, "len": 1 }),
+        )
+        .unwrap();
+        let Ok(Step::Data(v, bytes)) = s.answer(req, None) else {
+            panic!("a mix")
+        };
+        assert_eq!(v["frames"], 48_000);
+        let at = |i: usize| f32::from_le_bytes(bytes[i * 8..i * 8 + 4].try_into().unwrap());
+        assert_eq!((at(0), at(36_000)), (0.0, 1.0));
+    }
+
+    /// A frame ops/preview-rgba.ts baked (engine/fixture/baked) comes back as its pixels; a damaged one as a miss.
+    #[test]
+    fn a_baked_frame_handed_in_comes_back_as_its_pixels() {
+        let mut s = Session::new(false);
+        let name = format!("{}.rgba.z", "a".repeat(64));
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("fixture/baked");
+        let mut file = std::fs::read(dir.join(&name)).unwrap();
+        let px: Vec<u8> = (0..64 * 40 * 4).map(|i| (i * 31 % 251) as u8).collect();
+        let req = json!({ "op": "baked", "name": name, "size": px.len() });
+        let Ok(Step::Data(_, bytes)) =
+            s.answer(serde_json::from_value(req.clone()).unwrap(), Some(&file))
+        else {
+            panic!("its pixels")
+        };
+        assert_eq!(bytes, px);
+        *file.last_mut().unwrap() ^= 1;
+        let Ok(Step::Done(v)) = s.answer(serde_json::from_value(req).unwrap(), Some(&file)) else {
+            panic!("a miss")
+        };
+        assert_eq!(v["miss"], "corrupt");
     }
 
     #[test]

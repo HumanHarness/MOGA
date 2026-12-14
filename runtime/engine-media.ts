@@ -157,9 +157,15 @@ export function mediaDriver(
   const picture = async (src: string) => {
     pictures.add(src);
     try {
-      const bitmap = await createImageBitmap(await blob(src));
+      // its values as stored, not converted by the browser: the engine converts them from the colour its ICC profile
+      // says (a phone's Display P3), as natively (media::decode_picture), into its working space with nothing clipped
+      const file = await blob(src);
+      const [bitmap, colour] = await Promise.all([
+        createImageBitmap(file, { colorSpaceConversion: 'none' }),
+        file.arrayBuffer().then((b) => ask({ op: 'colour' }, new Uint8Array(b)).then((a) => a.answer)),
+      ]);
       const px = rgba((ctx) => ctx.drawImage(bitmap, 0, 0), bitmap.width, bitmap.height);
-      await ask({ op: 'picture', src, width: bitmap.width, height: bitmap.height }, px);
+      await ask({ op: 'picture', src, width: bitmap.width, height: bitmap.height, colour }, px);
       bitmap.close();
       changed();
     } catch (e) {

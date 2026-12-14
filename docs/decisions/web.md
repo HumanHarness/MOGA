@@ -379,6 +379,35 @@ differ. Chromium on Linux encodes with OpenH264, which has no quantizer mode and
 a GPU's encoder (Chrome on Windows and macOS) is still to be measured. Not yet: the film's sound (row 9), HEVC,
 ProRes and 10-bit, and an asynchronous `Backend::submit` natively.
 
+Row 9, first part: `engine/src/mix.rs` is the one mixer (trim, fades, volume or keyframed gain, placement, summed
+without normalising, 48 kHz stereo floats, evaluated at every sample); the host decodes each sound and hands its
+samples in (`sound`), and `mix` answers a stretch. The browser's export mixes through it and writes AAC (Opus where
+Chromium has no AAC encoder). `engine/web/sound-check.ts`: 75.7 dB SNR against the desktop's ffmpeg graph with its
+keyframed gain followed at every sample; ffmpeg's own `volume=…:eval=frame` steps the gain every 1,024 samples (32.6
+dB on a ramp). The desktop's render mixes through it too (`moga-gpu --mix`, from each sound's conformed samples,
+`ops/sound-conform.ts`; ffmpeg only writes the AAC), so the same samples give the same mix on both. The ffmpeg graph
+stays only for a checkout without the engine built: with ffmpeg 6.1 its `amix` stamped the first frame with a broken
+time when a delayed sound started the mix, and the muxer cut the sound to a fraction of a second; it now stamps the
+mix's frames again from their count (`asetpts=N/SR/TB`). On a trimmed, delayed, faded sound plus a keyframed one, both
+give 3.000 s of AAC, 35.6 dB apart (the graph's gain stepping per 1,024 samples).
+
+Row 11: the baked reader (`engine/src/baked.rs`, Zstandard's C library built for wasm32 by clang, XXH3 in Rust) is in
+the Wasm engine, and the protocol's `baked` hands it a frame's file and answers its pixels, or a miss for a file that
+fails its checksum. `engine/web/baked-check.ts`: frames baked by `ops/preview-rgba.ts` (1920 × 1080 testsrc2 and flat,
+and the engine's 64 × 40 fixture) come back byte for byte in headless Chromium, 21–23 ms a 1080p frame through the
+worker on one thread (SwiftShader container); one flipped byte comes back as `corrupt`.
+
+Row 13: a picture's embedded ICC profile is read on decode (`colour::Source::from_icc`): a matrix-and-curves RGB
+profile whose colorants are BT.709's, Display P3's or BT.2020's (adapted to D50, within 0.004) and whose curves are
+sRGB's or linear tags the picture, and the renderer converts it into the working space as it converts a tagged clip,
+nothing clipped until the output. Natively `media::decode_picture` does it; on the web the browser decodes the picture
+with `colorSpaceConversion: 'none'` and the protocol's `colour` reads the profile from the file, so both convert the
+same values the same way. No `qcms`: the conversion is the renderer's own matrices, already on the GPU, and decoding
+needs no transform pass. Any other profile (a table-based one, Adobe RGB's gamma 2.2, BT.2020 with BT.709's curve) is
+drawn as sRGB, as before, on both. `engine/fixture/source/colour.tsx` (a Display P3 PNG and JPEG) against Little CMS's
+conversion to sRGB (`engine/fixture/colour/p3-lcms.png`): native 22.7 dB before, 63.7 dB now (the PNG alone 65.6, at
+most 1 off); the web 67.5 dB; web against native 63.7 dB (JPEG decoders differ by up to 11 in a few pixels).
+
 The web's own part (rows 1–3, 5–11, 13–16, 19, 20, without the shared 1.0 items) is about 15.5 weeks of one person's work.
 Rows 5, 8, 9 and 16 can run beside each other; rows 2 and 3 come first, since every other row speaks the protocol
 through the worker.

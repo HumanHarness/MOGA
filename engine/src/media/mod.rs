@@ -307,12 +307,42 @@ pub trait Backend: Send + Sync {
     }
 }
 
-/// A picture file's bytes decoded in Rust.
+/// A picture file's bytes decoded in Rust, its colour read from its embedded ICC profile ([`picture_colour`]).
 pub fn decode_picture(bytes: &[u8]) -> Result<Picture, Error> {
-    let img = image::load_from_memory(bytes).map_err(|e| err(format!("picture: {e}")))?;
-    let rgba = img.into_rgba8();
+    use image::ImageDecoder;
+    let fail = |e: image::ImageError| err(format!("picture: {e}"));
+    let mut decoder = image::ImageReader::new(std::io::Cursor::new(bytes))
+        .with_guessed_format()
+        .map_err(|e| err(format!("picture: {e}")))?
+        .into_decoder()
+        .map_err(fail)?;
+    let colour = decoder
+        .icc_profile()
+        .ok()
+        .flatten()
+        .and_then(|icc| crate::colour::Source::from_icc(&icc))
+        .unwrap_or_default();
+    let rgba = image::DynamicImage::from_decoder(decoder)
+        .map_err(fail)?
+        .into_rgba8();
     let (w, h) = rgba.dimensions();
-    Ok(Picture::new(w, h, Layout::Rgba8, rgba.into_raw(), 0))
+    let mut p = Picture::new(w, h, Layout::Rgba8, rgba.into_raw(), 0);
+    p.colour = colour;
+    Ok(p)
+}
+
+/// A picture file's colour, from the ICC profile it carries (a phone's photo is often Display P3), without decoding its
+/// pixels: what the web's page tells the engine of a picture the browser decoded with no colour conversion. sRGB when
+/// it carries none, or one the renderer does not convert from ([`crate::colour::Source::from_icc`]).
+pub fn picture_colour(bytes: &[u8]) -> crate::colour::Source {
+    use image::ImageDecoder;
+    image::ImageReader::new(std::io::Cursor::new(bytes))
+        .with_guessed_format()
+        .ok()
+        .and_then(|r| r.into_decoder().ok())
+        .and_then(|mut d| d.icc_profile().ok().flatten())
+        .and_then(|icc| crate::colour::Source::from_icc(&icc))
+        .unwrap_or_default()
 }
 
 /// This platform's own decoders: AVFoundation on macOS and iOS, Media Foundation on Windows; on Linux the FFmpeg libraries

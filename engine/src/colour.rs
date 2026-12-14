@@ -12,7 +12,7 @@
 //! ([`wgsl`] writes the constants from these functions, so the two never drift).
 
 /// A set of RGB primaries; all three use D65 white, so no chromatic adaptation is ever needed between them.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, serde::Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Primaries {
     /// BT.709, the same as sRGB's: the working space's
@@ -25,7 +25,7 @@ pub enum Primaries {
 }
 
 /// How encoded values map to light.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, serde::Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Transfer {
     /// sRGB's curve. SDR video tagged BT.709, BT.1886 or nothing is read with it too, as browsers and the stage do,
@@ -40,12 +40,13 @@ pub enum Transfer {
 }
 
 /// A picture's or clip's own colour, from its tags.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, serde::Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub struct Source {
     pub primaries: Primaries,
     pub transfer: Transfer,
     /// The brightest a PQ clip says it gets, cd/m² (its MaxCLL, else its mastering display's peak); 0 when it does not
     /// say. What its tone mapping into SDR starts from ([`Source::peak`]).
+    #[serde(default)]
     pub peak: u16,
 }
 
@@ -125,6 +126,177 @@ impl Source {
     }
 }
 
+impl Source {
+    /// From a picture's embedded ICC profile, when it is a matrix-and-curves RGB profile whose primaries are one of
+    /// [`Primaries`] and whose curves are sRGB's or linear (Display P3 as phones and Apple write it, sRGB, BT.2020 or
+    /// P3 with sRGB's curve, their linear forms). The renderer then converts the picture from it into the working space
+    /// as it converts a tagged clip, with nothing clipped on the way. None for any other profile (a table-based one,
+    /// Adobe RGB's gamma 2.2, a printer's): the picture is drawn as sRGB, as it was before colour management.
+    pub fn from_icc(icc: &[u8]) -> Option<Self> {
+        let be32 = |o: usize| {
+            icc.get(o..o + 4)
+                .map(|b| u32::from_be_bytes(b.try_into().unwrap()))
+        };
+        // an RGB display or colour space profile, to the D50 XYZ connection space
+        if icc.get(16..20)? != b"RGB " || icc.get(20..24)? != b"XYZ " {
+            return None;
+        }
+        let tag = |sig: &[u8; 4]| -> Option<&[u8]> {
+            let n = be32(128)? as usize;
+            (0..n.min(256)).find_map(|k| {
+                let e = 132 + 12 * k;
+                (icc.get(e..e + 4)? == sig).then(|| {
+                    let (o, len) = (be32(e + 4)? as usize, be32(e + 8)? as usize);
+                    icc.get(o..o.checked_add(len)?)
+                })?
+            })
+        };
+        // a table (A2B0) takes precedence over the matrix where both are present: not read here
+        if tag(b"A2B0").is_some() {
+            return None;
+        }
+        let xyz = |sig: &[u8; 4]| -> Option<[f64; 3]> {
+            let t = tag(sig)?;
+            if t.get(..4)? != b"XYZ " {
+                return None;
+            }
+            let at = |o: usize| {
+                t.get(o..o + 4)
+                    .map(|b| i32::from_be_bytes(b.try_into().unwrap()) as f64 / 65536.0)
+            };
+            Some([at(8)?, at(12)?, at(16)?])
+        };
+        let [r, g, b] = [xyz(b"rXYZ")?, xyz(b"gXYZ")?, xyz(b"bXYZ")?];
+        // the profile's colorants are adapted to D50 (Bradford, as ICC.1 says); the primaries' are too, for comparing
+        let primaries = [Primaries::Bt709, Primaries::DisplayP3, Primaries::Bt2020]
+            .into_iter()
+            .find(|p| {
+                let m = mul(BRADFORD_D65_TO_D50, p.to_xyz());
+                (0..3).all(|row| {
+                    (0..3).all(|col| ((m[row][col] - [r, g, b][col][row]).abs()) < 0.004)
+                })
+            })?;
+        let curves = [
+            curve(tag(b"rTRC")?)?,
+            curve(tag(b"gTRC")?)?,
+            curve(tag(b"bTRC")?)?,
+        ];
+        if curves[1] != curves[0] || curves[2] != curves[0] {
+            return None;
+        }
+        Some(Self {
+            primaries,
+            transfer: curves[0],
+            peak: 0,
+        })
+    }
+}
+
+/// Bradford's adaptation from D65 to D50 (ICC.1:2022 Annex E), as profiles adapt their colorants.
+const BRADFORD_D65_TO_D50: Mat3 = [
+    [1.0478112, 0.0228866, -0.0501270],
+    [0.0295424, 0.9904844, -0.0170491],
+    [-0.0092345, 0.0150436, 0.7521316],
+];
+
+/// An ICC tone curve (`curv` or `para`) as one of the transfers the renderer has, when it is one.
+fn curve(t: &[u8]) -> Option<Transfer> {
+    let u16_at = |o: usize| t.get(o..o + 2).map(|b| u16::from_be_bytes([b[0], b[1]]));
+    let fixed = |o: usize| {
+        t.get(o..o + 4)
+            .map(|b| i32::from_be_bytes(b.try_into().unwrap()) as f64 / 65536.0)
+    };
+    // the curve's value at each of a few inputs, against sRGB's and a straight line
+    let agrees = |f: &dyn Fn(f64) -> f64, want: fn(f64) -> f64| {
+        (0..=32).all(|k| {
+            let x = k as f64 / 32.0;
+            (f(x) - want(x)).abs() < 0.5 / 255.0
+        })
+    };
+    let f: Box<dyn Fn(f64) -> f64> = match t.get(..4)? {
+        b"curv" => {
+            let n = t
+                .get(8..12)
+                .map(|b| u32::from_be_bytes(b.try_into().unwrap()))? as usize;
+            match n {
+                0 => Box::new(|x| x),
+                1 => {
+                    let g = u16_at(12)? as f64 / 256.0;
+                    Box::new(move |x| x.powf(g))
+                }
+                _ => {
+                    let table: Vec<f64> = (0..n)
+                        .map(|k| u16_at(12 + 2 * k).map(|v| v as f64 / 65535.0))
+                        .collect::<Option<_>>()?;
+                    Box::new(move |x| {
+                        let p = x * (table.len() - 1) as f64;
+                        let (i, frac) = (p.floor() as usize, p.fract());
+                        let j = (i + 1).min(table.len() - 1);
+                        table[i] + (table[j] - table[i]) * frac
+                    })
+                }
+            }
+        }
+        b"para" => {
+            let kind = u16_at(8)?;
+            let count = [1, 3, 4, 5, 7].get(kind as usize)?;
+            let p: Vec<f64> = (0..*count)
+                .map(|k| fixed(12 + 4 * k))
+                .collect::<Option<_>>()?;
+            Box::new(move |x| {
+                let (g, a, b, c, d, e, f) = (
+                    p[0],
+                    *p.get(1).unwrap_or(&1.0),
+                    *p.get(2).unwrap_or(&0.0),
+                    *p.get(3).unwrap_or(&0.0),
+                    *p.get(4).unwrap_or(&0.0),
+                    *p.get(5).unwrap_or(&0.0),
+                    *p.get(6).unwrap_or(&0.0),
+                );
+                match kind {
+                    0 => x.powf(g),
+                    1 => {
+                        if x >= -b / a {
+                            (a * x + b).powf(g)
+                        } else {
+                            0.0
+                        }
+                    }
+                    2 => {
+                        if x >= -b / a {
+                            (a * x + b).powf(g) + c
+                        } else {
+                            c
+                        }
+                    }
+                    3 => {
+                        if x >= d {
+                            (a * x + b).powf(g)
+                        } else {
+                            c * x
+                        }
+                    }
+                    _ => {
+                        if x >= d {
+                            (a * x + b).powf(g) + e
+                        } else {
+                            c * x + f
+                        }
+                    }
+                }
+            })
+        }
+        _ => return None,
+    };
+    if agrees(&*f, srgb_decode) {
+        Some(Transfer::Srgb)
+    } else if agrees(&*f, |x| x) {
+        Some(Transfer::Linear)
+    } else {
+        None
+    }
+}
+
 impl Transfer {
     fn id(self) -> f32 {
         match self {
@@ -189,7 +361,7 @@ impl Primaries {
 }
 
 /// A space a frame leaves the engine in.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, serde::Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Output {
     /// sRGB, 8 bits: PNGs, the stage's pixels, and BT.709 SDR video (tagged BT.709, its values sRGB-encoded as a
@@ -729,5 +901,30 @@ mod tests {
         let [t, _] = bright.ids();
         assert!(t > 1.5 && t < 2.5 && close(((t - 2.0) * 25_000.0) as f64, 4000.0, 0.5));
         assert_eq!(pq.ids()[0], 2.0);
+    }
+}
+
+#[cfg(test)]
+mod icc_tests {
+    use super::*;
+
+    /// Compact ICC profiles (saucecontrol/Compact-ICC-Profiles, CC0): the ones a phone or an editor embeds.
+    #[test]
+    fn embedded_profiles_are_read_as_the_colours_they_are() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("fixture/icc");
+        let read = |f: &str| Source::from_icc(&std::fs::read(dir.join(f)).unwrap());
+        let p3 = Source {
+            primaries: Primaries::DisplayP3,
+            transfer: Transfer::Srgb,
+            peak: 0,
+        };
+        assert_eq!(read("DisplayP3.icc"), Some(p3));
+        assert_eq!(read("DisplayP3-v2.icc"), Some(p3));
+        assert_eq!(read("sRGB.icc"), Some(Source::SRGB));
+        // Adobe RGB's gamma 2.2: a curve the renderer has not
+        assert_eq!(read("AdobeCompat.icc"), None);
+        // BT.2020 with BT.709's camera curve, not sRGB's
+        assert_eq!(read("Rec2020.icc"), None);
+        assert_eq!(Source::from_icc(b"not a profile"), None);
     }
 }
