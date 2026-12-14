@@ -13,6 +13,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import type { Compiled, Range } from '../core/types.ts';
 import { ENCODE_DEFAULTS, type Encode } from './encode.ts';
 import type { Target } from './project.ts';
+import { cefEnv, cefFound } from './cef.ts';
 
 const ENGINE = path.resolve(import.meta.dirname, '../engine');
 
@@ -35,6 +36,35 @@ export type EngineAsk = {
 export type EngineRender = { frames: number; encoder: string } | { skipped: string };
 
 export const engineBinary = () => process.env.MOGA_GPU ?? path.join(ENGINE, 'target/release', process.platform === 'win32' ? 'moga-gpu.exe' : 'moga-gpu');
+
+/** moga-gpu built with `--features cef`: MOGA_GPU_PAGES (the desktop app's, on Linux and Windows, where a build with CEF
+ * cannot start without it), MOGA_GPU, or engine/target/release. CEF is found at run time (ops/cef.ts). */
+export const pagesBinary = () =>
+  process.env.MOGA_GPU_PAGES ?? process.env.MOGA_GPU ?? path.join(ENGINE, 'target/release', process.platform === 'win32' ? 'moga-gpu.exe' : 'moga-gpu');
+
+type SummaryElement = { kind?: string; children?: SummaryElement[] };
+/** Whether a composition, as `moga-gpu --summary` tells it, has `<Html>` layers. */
+export const hasPages = (elements: SummaryElement[] | undefined): boolean => (elements ?? []).some((e) => e.kind === 'Html' || hasPages(e.children));
+
+/** Whether the source at `file` has `<Html>` layers (it is compiled to tell). */
+export function sourceHasPages(file: string): boolean {
+  const r = spawnSync(engineBinary(), ['--source', file, '--summary'], { encoding: 'utf8', maxBuffer: 1 << 28 });
+  try {
+    return hasPages((JSON.parse(r.stdout) as { composition?: { elements?: SummaryElement[] } | null }).composition?.elements);
+  } catch {
+    return false;
+  }
+}
+
+/** How moga-gpu is started to draw a source: with `<Html>` layers, the build with CEF drawing them (`--outside cef`,
+ * docs/decisions/gpu-engine.md: pages are drawn by CEF, never translated); without, the plain build, so a composition
+ * with no page never starts CEF. The desktop app's build finds the CEF the app carries on its library path, as the page
+ * server's does (server/pages.ts); a build from source finds the CEF it was built with. */
+export function engineCommand(pages: boolean): { bin: string; outside: string[]; env: NodeJS.ProcessEnv } {
+  if (!pages || !fs.existsSync(pagesBinary())) return { bin: engineBinary(), outside: [], env: process.env };
+  const cef = process.env.MOGA_DESKTOP === '1' ? cefFound() : undefined;
+  return { bin: pagesBinary(), outside: ['--outside', 'cef'], env: cef ? { ...process.env, ...cefEnv(cef) } : process.env };
+}
 
 /** The colour a render asks for, when it is one only the engine writes (anything but sdr). */
 const engineOnly = (a: Pick<EngineAsk, 'encode'>) => (a.encode?.colour && a.encode.colour !== 'sdr' ? a.encode.colour : undefined);
@@ -137,7 +167,8 @@ export function engineVideo(a: EngineAsk, onFrame?: (done: number, total: number
   ];
   const total = a.range.toFrame - a.range.fromFrame;
   return new Promise((resolve) => {
-    const p = spawn(engineBinary(), args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    const run = engineCommand(sourceHasPages(src.file));
+    const p = spawn(run.bin, [...args, ...run.outside], { stdio: ['ignore', 'pipe', 'pipe'], env: run.env });
     let said = '',
       err = '';
     p.stdout.on('data', (b: Buffer) => (said += b));
