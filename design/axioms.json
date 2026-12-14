@@ -580,6 +580,7 @@
         "ops/tsx-exchange.ts",
         "ops/tsx-meta.ts",
         "ops/tsx-list.ts",
+        "ops/tsx-components.ts",
         "ops/tsx-nodes.ts",
         "ops/tsx-presets.ts",
         "ops/live-link.ts",

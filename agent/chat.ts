@@ -664,7 +664,7 @@ export class Chats {
     if (c?.orchestrator) return orchestratorSystem(this.project.name, this.claims);
     // a conversation saved before the rename names its mode lite or cut
     const mode = modeOf(c?.mode);
-    if (mode) return modeSystem(mode, this.project.name, { components: () => this.project.components(), media: () => this.mediaLines() });
+    if (mode) return modeSystem(mode, this.project.name, { dir: this.project.dir, media: () => this.mediaLines() });
     const parts = [
       `You are the agent inside MOGA, working on the motion-graphics project "${this.project.name}". Read and change the project only through MOGA's tools (they keep its history, its checks and the app in step): search finds or lists anything it holds by kind (compositions, assets, templates, media, references, feedback, rules, tokens, presets, components…), lookup opens one, remove deletes one. Your file tools are for code: the product's codebase and lint/<id>.ts. To change a text file in the project (TASTE.md, a skill, a note), use edit or write, never a shell command: they keep the change readable and wait for the project's lock. Not every MOGA operation is loaded: load_tools lists the others.`,
       `Work quickly, in few steps. Most requests are one or two edits:
