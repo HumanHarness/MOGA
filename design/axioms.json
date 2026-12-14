@@ -570,6 +570,8 @@
         "ops/live-tsx.ts",
         "ops/tsx-parse.ts",
         "ops/format-load.ts",
+        "ops/tsx-exchange.ts",
+        "ops/tsx-meta.ts",
         "ops/tsx-nodes.ts",
         "ops/tsx-presets.ts",
         "ops/live-link.ts",

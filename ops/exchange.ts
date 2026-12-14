@@ -48,6 +48,22 @@ export type ImportResult = {
   warnings: string[];
 };
 
+/** How a TSX composition is copied (ops/tsx-exchange.ts, which reads TSX with live sync's reader): given here by the
+ * operation registry (ops/registry/tsx-ops.ts), so this file reads no TSX itself. */
+export type TsxExchange = {
+  is: (dir: string, name: string) => boolean;
+  copyInto: (src: Project, dst: Project, name: string, o: { as?: string; from?: Origin }) => ImportResult;
+  exportBundle: (p: Project, name: string, out: string, copy: boolean) => ReturnType<typeof exportBundle>;
+  origin: (p: Project, name: string) => Origin | undefined;
+  follow: (p: Project, name: string, v: string | undefined) => void;
+  pushBack: (here: Project, origin: Project, name: string) => { project: string; name: string };
+};
+let tsx: TsxExchange | null = null;
+export const useTsxExchange = (x: TsxExchange) => {
+  tsx = x;
+};
+const tsxIn = (kind: Kind, dir: string, name: string) => (kind === 'compositions' && tsx?.is(dir, name) ? tsx : null);
+
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 const strip = <T extends { from?: Origin }>(x: T) => {
   const { from: _f, ...rest } = x;
@@ -208,6 +224,8 @@ function addTokens(p: Project, add: TokenTree): void {
 
 /** Copies one composition or asset from `src` (a project, or an unpacked bundle laid out like one) into `dst`. */
 export function copyInto(src: Project, dst: Project, kind: Kind, name: string, o: { as?: string; from?: Origin } = {}): ImportResult {
+  const t = tsxIn(kind, src.dir, name);
+  if (t) return t.copyInto(src, dst, name, o);
   const names = new Map<string, string>();
   const dependencies = kind === 'compositions' ? compositionDependencies(src, name) : [];
   const copies = dependencies.map((child) => {
@@ -360,10 +378,14 @@ export function exportBundle(
   languages: string[];
   presets: string[];
   tokens: string[];
+  /** a TSX composition's imports of files outside its project, which the bundle does not carry */
+  outside?: string[];
   missing?: string[];
 } {
   const out = path.resolve(dir, `${name}.moga`);
   if (fs.existsSync(out)) throw new Error(`${out} exists already`);
+  const t = tsxIn(kind, p.dir, name);
+  if (t) return t.exportBundle(p, name, out, copy);
   const doc = p.get(kind as 'compositions', name) as Doc | Asset;
   const from: Origin = { project: idOf(p.dir), projectName: p.name, name, version: head(p)?.id };
   const files: [string, string][] = [];
@@ -605,7 +627,27 @@ function originalElements(here: Project, elements: Layer[], original: Layer[]): 
   });
 }
 
+/** Where a copy (import_item) came from, or undefined for one made here. */
+export function originOf(p: Project, kind: Kind, name: string): Origin | undefined {
+  const t = tsxIn(kind, p.dir, name);
+  if (t) return t.origin(p, name);
+  const x = p.get(kind as 'compositions', name) as Doc & Asset;
+  return kind === 'compositions' ? x.meta?.from : x.from;
+}
+
+/** The copy now follows version `v` of its original, the one update_original wrote. */
+export function followVersion(p: Project, kind: Kind, name: string, v: string | undefined) {
+  const t = tsxIn(kind, p.dir, name);
+  if (t) return t.follow(p, name, v);
+  const now = p.get(kind as 'compositions', name) as Doc & Asset;
+  if (kind === 'compositions') now.meta = { ...now.meta, from: { ...now.meta!.from!, version: v } };
+  else now.from = { ...now.from!, version: v };
+  p.put(kind, name, now);
+}
+
 export function pushBack(here: Project, origin: Project, kind: Kind, name: string): { project: string; name: string } {
+  const t = tsxIn(kind, here.dir, name);
+  if (t) return t.pushBack(here, origin, name);
   const mine = here.get(kind as 'compositions', name) as Doc & Asset;
   const from = kind === 'compositions' ? mine.meta?.from : mine.from;
   if (!from) throw new Error(`"${name}" was not copied from another project: there is no original to change`);

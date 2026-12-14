@@ -2646,8 +2646,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
     mutates: true,
     run: async (ctx, i) => {
       const kind = i.kind === 'composition' ? 'compositions' : 'assets';
-      const x = ctx.project.get(kind as 'compositions', i.name) as { meta?: { from?: { project: string } }; from?: { project: string } };
-      const from = kind === 'compositions' ? x.meta?.from : x.from;
+      const from = exchange.originOf(ctx.project, kind, i.name);
       if (!from) throw new Error(`"${i.name}" was not copied from another project: there is no original to change`);
       const origin = new ProjectDir(projects.projectById(from.project).dir);
       const who = commitOf(ctx, 'update_original', i);
@@ -2656,10 +2655,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
       );
       // the copy now follows the version it wrote
       const v = history.head(origin)?.id;
-      const now = ctx.project.get(kind as 'compositions', i.name) as any;
-      if (kind === 'compositions') now.meta.from = { ...now.meta.from, version: v };
-      else now.from = { ...now.from, version: v };
-      ctx.project.put(kind, i.name, now);
+      exchange.followVersion(ctx.project, kind, i.name, v);
       return { ...r, version: v };
     },
   }),
