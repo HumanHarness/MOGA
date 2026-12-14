@@ -63,7 +63,7 @@ function load(w: ReturnType<typeof here>, key: () => string) {
   void Promise.all([rpc('timeline', { composition: name, element: p.element, t: +t.toFixed(3) }, w), rpc('timeline', { composition: p.nested }, w)])
     .then(([el, n]) =>
       w.run(() => {
-        if (untracked(composition) !== name || !('at' in el)) return;
+        if (untracked(composition) !== name || !('at' in el) || !('element' in el.element)) return;
         nestedPick.set({
           composition: name,
           element: p.element,

@@ -4,7 +4,7 @@
 // number to add to). A drag adds the same amount to each layer; a number typed sets each to it. Either is one
 // set_tsx_attrs, so the layers move together in one write. Pure.
 import type { TsxEl } from '../../core/tsx-tree.ts';
-import { sourceOf, valueOf } from './tsx-values.ts';
+import { sourceOf, valueOf } from '../../core/tsx-values.ts';
 
 /** A layer's own transform, in the order the header lists it. */
 export const TRANSFORM = ['x', 'y', 'rotate', 'scale', 'opacity'] as const;

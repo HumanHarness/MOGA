@@ -16,6 +16,7 @@ jobs:
       ci: ${{ steps.paths.outputs.ci }}
       ui: ${{ steps.paths.outputs.ui }}
       formal: ${{ steps.paths.outputs.formal }}
+      cef: ${{ steps.paths.outputs.cef }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -93,8 +94,8 @@ jobs:
         with:
           path: |
             ~/.cargo/registry
-            engine/format/target
-          key: format-${{ runner.os }}-${{ hashFiles('engine/format/Cargo.lock', 'engine/format/rust-toolchain.toml') }}
+            engine/target
+          key: format-${{ runner.os }}-${{ hashFiles('engine/Cargo.lock', 'engine/format/rust-toolchain.toml') }}
       - run: pnpm test:format
   # The formal models a change reaches (scripts/changes.ts formalModels: its folder, the code it names or that names it),
   # each in every order: every config gives the result its formal/<name>/check.mjs expects. The runner image has java;
@@ -133,6 +134,33 @@ jobs:
       - if: ${{ matrix.model == 'bake-cache' }}
         run: pnpm exec playwright install --only-shell chromium
       - run: node formal/${{ matrix.model }}/check.mjs
+  # The engine's outside renderer on Linux (engine/src/outside/cef.rs, issue #1234): moga-gpu built with --features cef,
+  # which also builds the code macOS shares, and the CEF tests (engine/tests/outside_cef.rs): each outside fixture
+  # exported twice is the same bytes, and the page contract holds. CEF paints in software, headless; the engine draws
+  # on lavapipe. CEF (the minimal Linux build cef-rs downloads into CEF_PATH) is cached by its version in Cargo.lock.
+  cef:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.cef == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      CEF_PATH: ${{ github.workspace }}/.cache/cef
+    steps:
+      - uses: actions/checkout@v7
+      - run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends mesa-vulkan-drivers libfontconfig1-dev
+      - uses: actions/cache@v6
+        with:
+          path: .cache/cef
+          key: cef-${{ runner.os }}-${{ hashFiles('engine/Cargo.lock') }}
+          restore-keys: cef-${{ runner.os }}-
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            engine/target
+          key: cef-target-${{ runner.os }}-${{ hashFiles('engine/Cargo.lock') }}
+      - run: cargo build --release --features cef --bins --manifest-path engine/Cargo.toml
+      - run: cargo test --release --features cef --manifest-path engine/Cargo.toml --test outside_cef -- --ignored
   # Chromium interaction and playback budgets on the built Studio. Keep the ui-perf check and artifact names.
   ui-perf:
     needs: changes

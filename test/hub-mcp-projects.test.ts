@@ -33,8 +33,8 @@ after(() => server.close());
 const b64u = (b: Buffer) => b.toString('base64url');
 const REDIRECT = 'https://claude.ai/api/mcp/auth_callback';
 
-async function rpc(token: string | null, method: string, params: Record<string, unknown> = {}) {
-  const r = await fetch(`${base}/mcp/projects`, {
+async function rpc(token: string | null, method: string, params: Record<string, unknown> = {}, endpoint = '/mcp/projects') {
+  const r = await fetch(`${base}${endpoint}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) },
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
@@ -44,12 +44,12 @@ async function rpc(token: string | null, method: string, params: Record<string, 
 const tool = async (token: string, name: string, args: Record<string, unknown> = {}) => (await rpc(token, 'tools/call', { name, arguments: args })).body.result;
 
 /** The whole sign-in as a client does it, from the 401 on: the token it ends with. */
-async function signIn(clientId?: string): Promise<string> {
-  const first = await rpc(null, 'tools/call', { name: 'list_projects', arguments: {} });
+async function signIn(clientId?: string, endpoint = '/mcp/projects'): Promise<string> {
+  const first = await rpc(null, 'tools/call', { name: 'list_projects', arguments: {} }, endpoint);
   assert.equal(first.status, 401);
   const meta = /resource_metadata="([^"]+)"/.exec(first.headers.get('www-authenticate')!)![1]!;
   const resource = (await (await fetch(meta)).json()) as { resource: string; authorization_servers: string[] };
-  assert.equal(resource.resource, `${base}/mcp/projects`);
+  assert.equal(resource.resource, base + endpoint);
   const as = (await (await fetch(`${resource.authorization_servers[0]}/.well-known/oauth-authorization-server`)).json()) as Record<string, string>;
   const id =
     clientId ??
@@ -276,4 +276,47 @@ test("an agent makes a cloud project and edits it with MOGA's own operations; ev
   assert.match((await tool(token, 'run', { project: made.project, op: 'render', input: {} })).content[0].text, /open_in_moga/);
   // someone else's project is none of theirs to change
   assert.equal((await tool(token, 'new_composition', { project: 'pjsomeoneelse00000000001', name: 'x' })).isError, true);
+});
+
+test('ChatGPT signs in for its own URL and only calls individually listed tools', async () => {
+  const endpoint = '/mcp/chatgpt';
+  const token = await signIn(undefined, endpoint);
+  const init = await rpc(null, 'initialize', {}, endpoint);
+  assert.doesNotMatch(init.body.result.instructions, /load_tools/);
+  const listed = (await rpc(null, 'tools/list', {}, endpoint)).body.result.tools as {
+    name: string;
+    annotations: { title: string; destructiveHint: boolean; readOnlyHint: boolean; openWorldHint: boolean };
+  }[];
+  assert.equal(listed.length, 23);
+  for (const { name, annotations } of listed) {
+    assert.doesNotMatch(annotations.title, /_/);
+    assert.equal(annotations.destructiveHint, ['edit_elements', 'patch_composition', 'put_composition', 'add_code'].includes(name), name);
+    assert.equal(annotations.openWorldHint, false, name);
+    assert.equal(
+      annotations.readOnlyHint,
+      !['create_project', 'edit_elements', 'patch_composition', 'put_composition', 'new_composition', 'note', 'add_code'].includes(name),
+      name,
+    );
+  }
+  for (const name of ['load_tools', 'run']) {
+    assert.ok(!listed.some((t) => t.name === name));
+    assert.equal((await rpc(token, 'tools/call', { name }, endpoint)).body.error.code, -32602);
+  }
+  assert.ok((await rpc(null, 'tools/call', { name: 'read_spec' }, endpoint)).body.result.content[0].text);
+  assert.ok((await rpc(token, 'tools/call', { name: 'list_projects' }, endpoint)).body.result.structuredContent);
+
+  const invoke = async (name: string, args: Record<string, unknown>) => {
+    const result = (await rpc(token, 'tools/call', { name, arguments: args }, endpoint)).body.result;
+    assert.ok(!result.isError, result.content[0].text);
+    return result.structuredContent;
+  };
+  const { project } = await invoke('create_project', { name: 'Review demo' });
+  await invoke('patch_composition', {
+    project,
+    name: 'main',
+    patch: [{ op: 'add', path: '/elements/-', value: { id: 'hello', type: 'text', start: 0, end: 1, props: { text: 'Hello' } } }],
+  });
+  const doc = await invoke('get_composition', { project, name: 'main' });
+  assert.equal(doc.elements[0].props.text, 'Hello');
+  assert.equal((await invoke('open_in_moga', { project })).web, `https://app.trymoga.app/?project=${project}`);
 });

@@ -1290,6 +1290,9 @@ impl Renderer {
             }
             mode => self.draw_outside(prims, mode, true),
         }
+        if let Some(o) = self.outside.as_mut() {
+            o.end_frame();
+        }
         let spare = &mut self.spare;
         self.textures.retain(|_, t| {
             let keep = t.used + 2 > frame;
@@ -1328,7 +1331,8 @@ impl Renderer {
                     format: wgpu::TextureFormat::Rgba8Unorm,
                     usage: wgpu::TextureUsages::TEXTURE_BINDING
                         | wgpu::TextureUsages::RENDER_ATTACHMENT
-                        | wgpu::TextureUsages::COPY_SRC,
+                        | wgpu::TextureUsages::COPY_SRC
+                        | wgpu::TextureUsages::COPY_DST,
                     view_formats: &[],
                 });
                 let group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {

@@ -7,7 +7,7 @@ import { untracked } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { rpc } from '../api';
 import { here, scoped } from '../scope';
-import { composition, playhead, refresh, selection, tell } from '../store';
+import { playhead, refresh, selection, tell, timelineComposition } from '../store';
 import { deletable } from './delete-elements';
 import { changedSince } from './held-timing';
 import { copyPickedKeys, keyClip } from './held-picked';
@@ -19,7 +19,7 @@ export const elementClip = scoped<{ from: string; elements: string[] } | null>(n
 const said = (e: unknown) => (changedSince(e) ? tr('timeline.changed_since') : String((e as Error)?.message ?? e));
 
 function paste(input: { from: string; elements: string[]; at?: number }, w = here()) {
-  const name = untracked(composition);
+  const name = untracked(timelineComposition);
   if (!name) return;
   const r = untracked(rows);
   const tracks = r?.layout === 'tracks';
@@ -39,7 +39,7 @@ function paste(input: { from: string; elements: string[]; at?: number }, w = her
 
 /** ⌘D: what is picked, copied right after itself. False when nothing is. */
 export function duplicatePicked(w = here()): boolean {
-  const name = untracked(composition);
+  const name = untracked(timelineComposition);
   const ids = deletable(untracked(selection));
   if (!name || !ids.length) return false;
   paste({ from: name, elements: ids }, w);
@@ -52,7 +52,7 @@ export function copyPicked(): boolean {
     elementClip.set(null);
     return true;
   }
-  const name = untracked(composition);
+  const name = untracked(timelineComposition);
   const ids = deletable(untracked(selection));
   if (!name || !ids.length) return false;
   elementClip.set({ from: name, elements: ids });

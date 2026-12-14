@@ -1,7 +1,7 @@
 # The engine's component library
 
 Each official component the engine draws itself is a TSX component here, `<pack>/<tag>.tsx`, written in the format
-`engine/src/format.rs` compiles ([tsx-expressions](../../docs/decisions/tsx-expressions.md)). `m3e/` holds M3
+`engine/format/src/format.rs` compiles ([tsx-expressions](../../docs/decisions/tsx-expressions.md)). `m3e/` holds M3
 Expressive's shapes; `motion/` is the reference port of `@moga/motion` (`examples/motion/components`); `callouts/`,
 `data-motion/`, `product-ui/` and `footage/` port `@moga/callouts`, `@moga/data-motion`, `@moga/product-ui` and
 `@moga/footage` as far as the format allows (what each holds is listed under Ported packs).
