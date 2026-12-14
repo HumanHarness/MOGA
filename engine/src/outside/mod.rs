@@ -8,8 +8,12 @@
 //! A preview may take an older frame when the page is late ([`Mode::Preview`]); an export waits for the exact one,
 //! and a page that skips or repeats a frame is an error there ([`Mode::Export`]).
 
-#[cfg(all(feature = "cef", target_os = "macos"))]
+#[cfg(all(
+    feature = "cef",
+    any(target_os = "macos", target_os = "linux", windows)
+))]
 pub mod cef;
+pub mod handed;
 
 use std::time::Duration;
 

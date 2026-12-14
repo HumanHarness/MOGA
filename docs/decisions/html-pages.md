@@ -32,7 +32,9 @@ instead of being stepped (the clock shim stays, so `requestAnimationFrame` and `
 jumping to any frame cheap; that is an optimisation, never required.
 
 The viewport is the element's `w × h` in CSS px, `devicePixelRatio` is its scale, and the background is transparent
-unless the page paints one. The frame is read as sRGB footage (P3 if the page draws P3) and blended in linear light
+unless the page paints one. (In CEF the viewport is 4 px taller, for the frame marker: `--moga-width` and
+`--moga-height` on the root hold the element's own size, for a page that must fill it exactly; see
+[gpu-engine](gpu-engine.md#browser-content).) The frame is read as sRGB footage (P3 if the page draws P3) and blended in linear light
 like every layer ([colour](colour.md#blending)); what the page blends inside itself keeps the browser's look.
 
 ## 2. Parameters: one declaration in the page, keys on the element

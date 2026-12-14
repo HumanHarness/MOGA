@@ -69,6 +69,7 @@ moga.onFrame(async (t, params) => {
   for (const [k, p] of Object.entries(host.props)) props[k] = p.default;
   for (const [k, v] of Object.entries(params)) if (!k.startsWith('__')) props[k] = typed(host.props[k]?.type, v);
   const seed = Number(params.__seed) || 1;
+  const stage = document.getElementById('stage')!;
   const waits: Promise<void>[] = [];
   const ctx = {
     theme: host.theme,
@@ -76,8 +77,9 @@ moga.onFrame(async (t, params) => {
     ...motion,
     fps: moga.fps,
     frame: Math.round(t * moga.fps),
-    width: innerWidth,
-    height: innerHeight,
+    // the element's size (the viewport is taller, by the frame marker)
+    width: stage.clientWidth,
+    height: stage.clientHeight,
     duration: moga.duration,
     seed,
     random: seeded(seed),

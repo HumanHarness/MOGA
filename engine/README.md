@@ -54,8 +54,8 @@ node engine/compare.ts engine/fixture film --frames 0,12,36,60,119 --out engine/
 node engine/compare.ts engine/fixture zh --frames 0,30,89 --out engine/out/zh
 node engine/coverage.ts examples/*
 
-# the browser build
-rustup target add wasm32-unknown-unknown
+# the browser build (rust-toolchain.toml at the repository's root pins Rust and adds wasm32; CI's `engine` job runs
+# all of this on every PR that touches the engine)
 cargo install wasm-bindgen-cli --version 0.2.130   # the version in Cargo.lock
 cargo build --release --lib --target wasm32-unknown-unknown --manifest-path engine/Cargo.toml
 wasm-bindgen --target web --out-dir engine/pkg engine/target/wasm32-unknown-unknown/release/moga_gpu.wasm
@@ -66,10 +66,10 @@ node engine/web/check.ts --source stdlib.tsx --out engine/out --frames 0,45 --pl
 #   then http://localhost:5190/?source=field.tsx&play
 ```
 
-Pages (`<Html src="page.html">` or an http(s) URL, no baked `frames`): drawn by an offscreen Chromium on macOS, the
-outside renderer (`src/outside/cef.rs`, [decision](../docs/decisions/gpu-engine.md#browser-content)). It needs CEF on
-disk in the layout the `cef` crate wants (`~/code/.cache/cef/<version>/cef_macos_aarch64` on the team Mac, with its
-README), and cmake and ninja to build its wrapper:
+Pages (`<Html src="page.html">` or an http(s) URL, no baked `frames`): drawn by an offscreen Chromium on macOS and
+Linux, the outside renderer (`src/outside/cef.rs`, [decision](../docs/decisions/gpu-engine.md#browser-content)). It
+needs CEF on disk in the layout the `cef` crate wants. On macOS that is `~/code/.cache/cef/<version>/cef_macos_aarch64`
+on the team Mac, with its README, and cmake and ninja build its wrapper:
 
 ```sh
 export CEF_PATH=$HOME/code/.cache/cef/158.0.7+g8900448+chromium-158.0.8127.108/cef_macos_aarch64
@@ -79,6 +79,22 @@ cargo test --release --features cef --manifest-path engine/Cargo.toml --test out
 # live, in a window: late pages keep their last frame, the player never waits (counts in its summary)
 engine/target/release/moga-play --source engine/fixture/outside/live.tsx --outside cef --vsync --window-scale 1
 ```
+
+On Linux a `CEF_PATH` that does not exist yet is downloaded there on the first build, and CEF's runtime files are
+copied next to the binaries (`engine/target/release`), which find them there. CEF paints headless and in software, with
+no display or GPU, so exports are the same bytes every run. CI's `cef` job builds and tests it this way:
+
+```sh
+export CEF_PATH=$HOME/.cache/cef/158-linux64
+cargo build --release --features cef --bins --manifest-path engine/Cargo.toml
+cargo test --release --features cef --manifest-path engine/Cargo.toml --test outside_cef -- --ignored
+```
+
+Windows works the same way as Linux: a `CEF_PATH` that does not exist yet is downloaded, and `libcef.dll` and its
+files are copied next to the binaries. Building CEF's wrapper there needs cmake, ninja and the MSVC tools (a Developer
+PowerShell). CEF paints in software there for now. With a cargo target folder shared between projects, `libcef.dll` lands
+outside the binaries' folder and they fail to start (0xC0000135): set `MOGA_CEF_PATH` to the CEF folder and add it to
+`PATH`.
 
 Without `--outside cef` (or the feature) such pages draw nothing, with a note.
 

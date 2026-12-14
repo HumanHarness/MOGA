@@ -2,6 +2,8 @@
 // changed (the commit); the person says fixed or not yet, and can go on. When a fix is accepted, the values it set are
 // kept: each with the value the person rejected and the one they accepted. An agent's change that sets a kept value
 // back to the rejected one is refused (guard), so iterating only moves forward unless the person asks to go back.
+import fs from 'node:fs';
+import path from 'node:path';
 import { whereOfNote } from './where.ts';
 import type { Doc, Note, NoteReply } from '../core/types.ts';
 import { whoWords } from './inbox.ts';
@@ -9,6 +11,8 @@ import * as history from './history.ts';
 import { fieldDiff } from './history.ts';
 import type { Project } from './project.ts';
 import { notesOf, type NoteReader } from './feedback.ts';
+import { parseFile } from '../core/sync-patch.ts';
+import { isTree, isTsxPath } from '../core/tsx-tree.ts';
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -23,17 +27,23 @@ export function valueAt(doc: unknown, path: string): unknown {
   return at;
 }
 
+/** The file a composition is in: its TSX when it has one. */
+const fileOfComposition = (p: Project, composition: string) =>
+  fs.existsSync(path.join(p.dir, 'compositions', `${composition}.tsx`)) ? `compositions/${composition}.tsx` : `compositions/${composition}.json`;
+/** A TSX file's text as its tree (kept values are fields of it, as history diffs it); anything else as it is. */
+const asTree = (file: string, v: unknown) => (isTsxPath(file) && typeof v === 'string' ? ((t) => (isTree(t) ? t : v))(parseFile(file, v)) : v);
+
 /** What the fixes in a note's thread changed in its composition: each field from its first value to its last. */
 export function keepOf(p: Project, composition: string, thread: NoteReply[]): Note['keep'] {
-  const file = `compositions/${composition}.json`;
+  const file = fileOfComposition(p, composition);
   const first = new Map<string, unknown>();
   const last = new Map<string, unknown>();
   for (const r of thread) {
     if (!r.commit) continue;
     const c = history.get(p, r.commit);
     if (!c.parent || !c.changes.some((x) => x.path === file)) continue;
-    const before = history.show(p, c.parent, file);
-    const after = history.show(p, c.id, file);
+    const before = asTree(file, history.show(p, c.parent, file));
+    const after = asTree(file, history.show(p, c.id, file));
     for (const f of fieldDiff(before, after)) {
       if (f.path.startsWith('/notes')) continue;
       if (!first.has(f.path)) first.set(f.path, f.before);
@@ -44,7 +54,7 @@ export function keepOf(p: Project, composition: string, thread: NoteReply[]): No
 }
 
 /** Kept values a document sets back to what the person rejected. */
-export function regressions(doc: Doc, notes: Note[]): { note: Note; path: string; value: unknown }[] {
+export function regressions(doc: unknown, notes: Note[]): { note: Note; path: string; value: unknown }[] {
   return notes.flatMap((n) =>
     n.review === 'accepted'
       ? (n.keep || [])
@@ -67,9 +77,10 @@ export function reminder(before: Doc | null, after: Doc, notes: Note[]): string 
 
 /** The story of a composition for an agent: each note's thread with what each change did, its review and what is kept. */
 export function trail(p: Project, composition: string, reader: NoteReader = 'person') {
-  const doc = p.get('compositions', composition);
+  // a TSX composition is its tree, as history diffs it and kept values name its fields
+  const file = fileOfComposition(p, composition);
+  const doc = isTsxPath(file) ? asTree(file, fs.readFileSync(path.join(p.dir, file), 'utf8')) : p.get('compositions', composition);
   const notes = notesOf(p, composition, reader);
-  const file = `compositions/${composition}.json`;
   const change = (id: string) => {
     const c = history.get(p, id);
     return {

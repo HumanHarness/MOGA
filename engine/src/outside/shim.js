@@ -1,0 +1,307 @@
+// MOGA's clock for a page drawn as an <Html> element (docs/decisions/html-pages.md): requestAnimationFrame, timers,
+// performance.now, Date and Math.random made virtual, animations and media set to the page's time, window.moga (params,
+// onFrame), and a frame marker under the page saying which frame it shows. Injected before the page's own scripts:
+// by the CEF outside renderer (engine/src/outside/cef.rs) and by a browser page that draws pages itself (HTML-in-Canvas).
+(() => {
+  if (window.__moga) return;
+  const EPOCH = Date.UTC(2026, 0, 1);
+  const FAILED = 0xffff,
+    LATE = 0xfffe;
+  let now = 0,
+    frame = -1,
+    target = -1,
+    step = 1000 / 30,
+    seed = 1,
+    ready = false;
+  let shown = 0,
+    waiting = 0,
+    state = null,
+    dirty = false;
+  Math.random = () => {
+    seed = (seed * 16807) % 2147483647;
+    return (seed - 1) / 2147483646;
+  };
+  const realRAF = window.requestAnimationFrame.bind(window);
+  const realTimeout = window.setTimeout.bind(window);
+  performance.now = () => now;
+  const RealDate = Date;
+  window.Date = class extends RealDate {
+    constructor(...a) {
+      if (a.length) super(...a);
+      else super(EPOCH + now);
+    }
+    static now() {
+      return EPOCH + now;
+    }
+  };
+  let queue = [],
+    timers = [],
+    nextId = 1;
+  window.requestAnimationFrame = (cb) => {
+    queue.push(cb);
+    return queue.length;
+  };
+  window.cancelAnimationFrame = () => {};
+  const timer =
+    (repeat) =>
+    (fn, ms, ...args) => {
+      const id = nextId++;
+      timers.push({ id, due: now + Math.max(0, +ms || 0), every: repeat ? Math.max(1, +ms || 0) : 0, fn, args });
+      return id;
+    };
+  const clear = (id) => {
+    timers = timers.filter((t) => t.id !== id);
+  };
+  window.setTimeout = timer(false);
+  window.setInterval = timer(true);
+  window.clearTimeout = clear;
+  window.clearInterval = clear;
+  const runTimers = () => {
+    for (;;) {
+      const due = timers.filter((t) => t.due <= now).sort((a, b) => a.due - b.due || a.id - b.id)[0];
+      if (!due) return;
+      if (due.every) due.due += due.every;
+      else clear(due.id);
+      if (typeof due.fn === 'function') due.fn(...due.args);
+    }
+  };
+  // media follow the page's time only: nothing plays on its own (the renderer seeks each element every frame)
+  HTMLMediaElement.prototype.play = function () {
+    return Promise.resolve();
+  };
+  const still = (m) => {
+    if (m instanceof HTMLMediaElement) {
+      m.autoplay = false;
+      if (!m.paused) m.pause();
+    }
+  };
+  document.addEventListener('play', (e) => still(e.target), true);
+  new MutationObserver((rs) => {
+    for (const r of rs)
+      for (const n of r.addedNodes) {
+        if (n.nodeType !== 1) continue;
+        still(n);
+        if (n.querySelectorAll) for (const m of n.querySelectorAll('video, audio')) still(m);
+      }
+  }).observe(document, { childList: true, subtree: true });
+  const settle = () => {
+    for (const a of document.getAnimations()) {
+      a.pause();
+      a.currentTime = now;
+    }
+  };
+  const advance = () => {
+    frame++;
+    if (frame > 0) {
+      now = frame * step;
+      runTimers();
+      const cbs = queue;
+      queue = [];
+      for (const cb of cbs) cb(now);
+    }
+    settle();
+  };
+  // what the page reads: its parameters, its time and a hook called once the frame is set
+  const handlers = [];
+  const moga = {
+    params: {},
+    t: 0,
+    frame: 0,
+    fps: 30,
+    duration: 0,
+    mode: 'export',
+    onFrame(cb) {
+      if (typeof cb === 'function') handlers.push(cb);
+    },
+  };
+  Object.defineProperty(window, 'moga', { value: moga, writable: false, configurable: false, enumerable: true });
+  const fail = (what, e) => {
+    console.error('moga: ' + what + ' failed: ' + ((e && e.stack) || e));
+    shown = FAILED;
+  };
+  const apply = (s) => {
+    const root = document.documentElement;
+    for (const [k, v] of Object.entries(s.css || {})) root.style.setProperty('--' + k, v);
+    moga.params = s.params || {};
+    moga.fps = 1000 / step;
+    moga.duration = +s.duration || 0;
+    moga.mode = s.mode === 'preview' ? 'preview' : 'export';
+  };
+  // videos that have seeked once (see `fin` below)
+  const warm = new WeakSet();
+  // each media element at the page's time: paused there, and loaded
+  const media = () => {
+    const t = now / 1000,
+      out = [];
+    for (const m of document.querySelectorAll('video, audio')) {
+      if (!m.paused) m.pause();
+      if (m.readyState >= 1 && Math.abs(m.currentTime - t) < 0.0005 && !m.seeking && (m.tagName !== 'VIDEO' || warm.has(m))) {
+        if (m.readyState < 2) out.push(new Promise((r) => m.addEventListener('loadeddata', r, { once: true })));
+        continue;
+      }
+      out.push(
+        new Promise((r, no) => {
+          const go = () => {
+            // a video's new picture reaches the page a little after `seeked`: wait for it to be presented (or, when the
+            // seek stays on the picture already shown and none comes, a moment)
+            let seeked = false,
+              shown = m.tagName !== 'VIDEO' || !m.requestVideoFrameCallback;
+            let done = false;
+            const fin = () => {
+              if (done || !seeked || !shown) return;
+              done = true;
+              // a video's first seek is presented but can miss the page's paint (a page just loaded, or loaded again to go
+              // back in time: under load the frame showing the marker showed no video); from its second on, the
+              // picture comes with the paint. So a video seeks twice the first time.
+              if (m.tagName === 'VIDEO' && !warm.has(m)) {
+                warm.add(m);
+                go();
+              } else r();
+            };
+            // a picture presented before the seek is done (one the page played to as it loaded) is not the one asked for
+            const presented = (_, md) => {
+              if (seeked && md.mediaTime <= t + 0.001) {
+                shown = true;
+                fin();
+              } else if (!shown) m.requestVideoFrameCallback(presented);
+            };
+            if (!shown) m.requestVideoFrameCallback(presented);
+            m.addEventListener(
+              'seeked',
+              () => {
+                seeked = true;
+                if (!shown)
+                  realTimeout(() => {
+                    shown = true;
+                    fin();
+                  }, 300);
+                fin();
+              },
+              { once: true },
+            );
+            m.addEventListener('error', () => no(new Error((m.currentSrc || 'a media element') + ' did not load')), { once: true });
+            m.currentTime = Math.min(t, Number.isFinite(m.duration) ? m.duration : t);
+          };
+          if (m.readyState >= 1) go();
+          else m.addEventListener('loadedmetadata', go, { once: true });
+        }),
+      );
+    }
+    return out;
+  };
+  // the frame asked for: the clock to it (stepped, or `seek` when the page has one), then its parameters and media,
+  // then onFrame; the marker shows it only once everything it waits for has settled
+  const reach = () => {
+    if (state) {
+      apply(state);
+    }
+    if (frame !== target) {
+      if (typeof window.seek === 'function') {
+        frame = target;
+        now = frame * step;
+        settle();
+        try {
+          window.seek(now / 1000);
+        } catch (e) {
+          fail('seek', e);
+          return;
+        }
+      } else {
+        while (frame < target) advance();
+      }
+    }
+    moga.t = now / 1000;
+    moga.frame = frame;
+    const waits = media();
+    for (const cb of handlers) {
+      try {
+        const r = cb(moga.t, moga.params);
+        if (r && typeof r.then === 'function') waits.push(r);
+      } catch (e) {
+        fail('moga.onFrame', e);
+        return;
+      }
+    }
+    if (!waits.length) {
+      shown = frame + 1;
+      return;
+    }
+    const mine = ++waiting,
+      at = frame;
+    shown = 0;
+    if (state && state.limit > 0)
+      realTimeout(() => {
+        if (waiting === mine) {
+          waiting = 0;
+          console.error('moga: frame ' + at + ': moga.onFrame or a video did not settle in ' + state.limit + ' ms');
+          shown = LATE;
+        }
+      }, state.limit);
+    Promise.all(waits).then(
+      () => {
+        if (waiting === mine) {
+          waiting = 0;
+          shown = at + 1;
+          unseen = true;
+        }
+      },
+      (e) => {
+        if (waiting === mine) {
+          waiting = 0;
+          fail('moga.onFrame', e);
+        }
+      },
+    );
+  };
+  // the marker lives in a closed shadow root under an element of its own, so the page's CSS cannot reach its cells
+  let cells = null;
+  const mark = (v) => {
+    if (!cells) {
+      if (!document.body) return;
+      const host = document.createElement('moga-frame');
+      host.style.cssText =
+        'all:initial!important;position:fixed!important;left:0!important;bottom:0!important;width:64px!important;height:4px!important;z-index:2147483647!important;display:block!important;pointer-events:none!important;margin:0!important;padding:0!important;transform:none!important;opacity:1!important;filter:none!important';
+      const root = host.attachShadow({ mode: 'closed' });
+      const row = document.createElement('div');
+      row.style.cssText = 'display:flex;width:64px;height:4px';
+      cells = [];
+      for (let i = 0; i < 16; i++) {
+        const c = document.createElement('div');
+        c.style.cssText = 'width:4px;height:4px;flex:none';
+        row.appendChild(c);
+        cells.push(c);
+      }
+      root.appendChild(row);
+      document.documentElement.appendChild(host);
+    }
+    for (let i = 0; i < 16; i++) cells[i].style.background = (v >> (15 - i)) & 1 ? '#fff' : '#000';
+  };
+  window.__moga = {
+    goto(n, fps, s) {
+      if (fps > 0) step = 1000 / fps;
+      target = n;
+      state = s || null;
+      dirty = true;
+      if (shown === FAILED || shown === LATE) shown = 0;
+    },
+    frame: () => frame,
+  };
+  // a frame a promise finished is shown for one tick before a newer one starts, so a page slower than the frames asked
+  // of it still shows each it finishes
+  let unseen = false;
+  const tick = () => {
+    if (unseen) unseen = false;
+    else if (ready && dirty && !waiting) {
+      dirty = false;
+      reach();
+    }
+    mark(ready ? shown : 0);
+    realRAF(tick);
+  };
+  realRAF(tick);
+  document.fonts.ready.then(() => {
+    ready = true;
+    // the renderer goes back in time by seeking such a page, not reloading it
+    if (typeof window.seek === 'function') console.debug('moga:seeks');
+  });
+})();

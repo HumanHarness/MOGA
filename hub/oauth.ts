@@ -18,6 +18,8 @@ import type { WorkosUser } from './workos.ts';
 
 /** The signed-in MCP server's path; its protected resource metadata is at /.well-known/oauth-protected-resource<path>. */
 export const MCP_PROJECTS = '/mcp/projects';
+export const MCP_CHATGPT = '/mcp/chatgpt';
+const resources = [MCP_PROJECTS, MCP_CHATGPT];
 /** How long a sign-in may take in WorkOS's page, and how long the client's code is good (ms). */
 const STATE_MS = 15 * 60_000;
 const CODE_MS = 5 * 60_000;
@@ -145,8 +147,8 @@ type Granted = { client: string; redirect: string; challenge: string; token: str
 export const issuerOf = (u: URL) => u.origin;
 
 /** The protected resource's metadata (RFC 9728). */
-export const resourceMetadata = (origin: string) => ({
-  resource: `${origin}${MCP_PROJECTS}`,
+export const resourceMetadata = (origin: string, path = MCP_PROJECTS) => ({
+  resource: `${origin}${path}`,
   authorization_servers: [origin],
   bearer_methods_supported: ['header'],
   scopes_supported: ['projects'],
@@ -169,12 +171,12 @@ export const serverMetadata = (origin: string) => ({
 });
 
 /** The 401 an MCP request without a valid token answers: it names where the client learns how to sign in. */
-export const challenge = (origin: string, why = 'sign in to MOGA') =>
+export const challenge = (origin: string, why = 'sign in to MOGA', path = MCP_PROJECTS) =>
   new Response(JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32001, message: why } }), {
     status: 401,
     headers: {
       'content-type': 'application/json',
-      'www-authenticate': `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource${MCP_PROJECTS}", scope="projects"`,
+      'www-authenticate': `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource${path}", scope="projects"`,
       ...cors,
     },
   });
@@ -185,8 +187,12 @@ export type Mint = (env: Env, user: WorkosUser) => Promise<string | null>;
 /** The OAuth routes; null for any other path. */
 export async function oauthRoute(req: Request, u: URL, env: Env, mint: Mint): Promise<Response | null> {
   const p = u.pathname;
-  if (req.method === 'GET' && (p === '/.well-known/oauth-protected-resource' || p === `/.well-known/oauth-protected-resource${MCP_PROJECTS}`))
-    return out(resourceMetadata(u.origin));
+  if (req.method === 'GET') {
+    const prefix = '/.well-known/oauth-protected-resource';
+    if (p === prefix) return out(resourceMetadata(u.origin));
+    const path = resources.find((r) => p === prefix + r);
+    if (path) return out(resourceMetadata(u.origin, path));
+  }
   if (req.method === 'GET' && (p === '/.well-known/oauth-authorization-server' || p === '/.well-known/openid-configuration'))
     return out(serverMetadata(u.origin));
   // ChatGPT's directory proves the domain by a token served here as plain text (docs/decisions/sync.md#remote-mcp)
@@ -248,8 +254,7 @@ async function authorize(u: URL, env: Env, secret: string): Promise<Response> {
   if (!/^[\w-]{43,128}$/.test(challenge) || (q.get('code_challenge_method') ?? 'S256') !== 'S256')
     return back('invalid_request', 'a PKCE code_challenge with method S256 is required');
   const resource = q.get('resource') ?? undefined;
-  if (resource && resource.replace(/\/$/, '') !== `${u.origin}${MCP_PROJECTS}`)
-    return back('invalid_target', `this server signs in for ${u.origin}${MCP_PROJECTS}`);
+  if (resource && !resources.some((path) => resource.replace(/\/$/, '') === u.origin + path)) return back('invalid_target', 'unknown MOGA resource');
   // the Hub's own PKCE pair for WorkOS's leg, its verifier sealed in the state WorkOS sends back
   const verifier = b64u(crypto.getRandomValues(new Uint8Array(32)));
   const pending: Pending = {

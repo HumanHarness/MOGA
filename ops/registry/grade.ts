@@ -10,6 +10,24 @@ import { relPath } from '../rel.ts';
 import { S } from './inputs.ts';
 import { listOf, mutateComposition } from './editing.ts';
 
+/** A .cube LUT kept in the project: one outside it is copied to media/luts/. Its project path and what it is. */
+export function keepLut(dir: string, file: string): { path: string; lut: { title?: string; size: number } } {
+  const from = path.resolve(dir, file);
+  if (!from.toLowerCase().endsWith('.cube')) throw new Error('lut must be a .cube file');
+  const text = fs.readFileSync(from, 'utf8');
+  const cube = parseCube(text);
+  const lut = { size: cube.size, ...(cube.title ? { title: cube.title } : {}) };
+  const inProject = !path.relative(path.join(dir, 'media'), from).startsWith('..');
+  const dest = inProject ? from : path.join(dir, 'media', 'luts', path.basename(from));
+  if (!inProject) {
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    if (fs.existsSync(dest) && fs.readFileSync(dest, 'utf8') !== text)
+      throw new Error(`${relPath(dir, dest)} exists already with another LUT: rename the file`);
+    fs.writeFileSync(dest, text);
+  }
+  return { path: relPath(dir, dest), lut };
+}
+
 export const GRADE_OPERATIONS: Operation[] = [
   {
     name: 'add_adjustment',
@@ -48,20 +66,9 @@ export const GRADE_OPERATIONS: Operation[] = [
       for (const k of [...ADJUSTMENT_PROPS, 'opacity']) if (i[k] !== undefined && k !== 'lut') props[k] = i[k];
       let lut: { title?: string; size: number } | undefined;
       if (i.lut !== undefined) {
-        const from = path.resolve(ctx.project.dir, String(i.lut));
-        if (!from.toLowerCase().endsWith('.cube')) throw new Error('lut must be a .cube file');
-        const text = fs.readFileSync(from, 'utf8');
-        const cube = parseCube(text);
-        lut = { size: cube.size, ...(cube.title ? { title: cube.title } : {}) };
-        const inProject = !path.relative(path.join(ctx.project.dir, 'media'), from).startsWith('..');
-        const dest = inProject ? from : path.join(ctx.project.dir, 'media', 'luts', path.basename(from));
-        if (!inProject) {
-          fs.mkdirSync(path.dirname(dest), { recursive: true });
-          if (fs.existsSync(dest) && fs.readFileSync(dest, 'utf8') !== text)
-            throw new Error(`${relPath(ctx.project.dir, dest)} exists already with another LUT: rename the file`);
-          fs.writeFileSync(dest, text);
-        }
-        props.lut = '/' + relPath(ctx.project.dir, dest);
+        const kept = keepLut(ctx.project.dir, String(i.lut));
+        lut = kept.lut;
+        props.lut = '/' + kept.path;
       }
       mutateComposition(ctx, i.composition, (d) => {
         if (findElement(d, id)) throw new Error(`${i.composition} has an element "${id}" already: pass another id`);

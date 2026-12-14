@@ -42,6 +42,7 @@ import { coverStill, stillsDir } from './registry/cover-still.ts';
 import { typeHint, unquoteJson, type Schema } from './registry/coerce.ts';
 export { unquoteJson };
 import { S, background, langSuffix, needTarget, range, rel, stretch, target, toFrame } from './registry/inputs.ts';
+import { dropMade, dropMarks } from './registry/made.ts';
 import { MG, Project as ProjectDir, type Target } from './project.ts';
 import { timelineTracks } from './registry/timeline-tracks.ts';
 import { searchElements } from './element-search.ts';
@@ -116,6 +117,7 @@ import { ffmpeg } from './ffmpeg.ts';
 import { describedLine, describedWords, descriptionOf, readDescriptions } from './descriptions.ts';
 import { elementsAt } from './registry/elements-at.ts';
 import { placeFrame } from './registry/place.ts';
+import { tsxRouted } from './registry/tsx-ops.ts';
 import { PREVIEW_COMPONENT } from './registry/preview-component.ts';
 import { PROFILE } from './registry/profile.ts';
 
@@ -228,34 +230,6 @@ const sizeOf = (f: string): number => {
   const st = fs.statSync(f);
   return st.isDirectory() ? fs.readdirSync(f).reduce((n, x) => n + sizeOf(path.join(f, x)), 0) : st.size;
 };
-/** What was made from a composition or asset under out/: renders, previews and sheets. Removed with it. */
-function dropMade(ctx: Context, name: string) {
-  const made: string[] = [];
-  const mine = (f: string) => f === name || f.startsWith(name + '-') || f.startsWith(name + '.');
-  for (const d of [ctx.outDir, path.join(ctx.outDir, 'preview')])
-    if (fs.existsSync(d))
-      for (const f of fs.readdirSync(d))
-        if (mine(f)) {
-          fs.rmSync(path.join(d, f), { recursive: true, force: true });
-          made.push(rel(ctx, path.join(d, f)));
-        }
-  return made.length ? { removed: made } : {};
-}
-/** Marks on something deleted: kept (they list as gone, with their clip and snapshot) or deleted with their files. */
-function dropMarks(ctx: Context, on: (e: Example) => boolean, what: 'keep' | 'delete' = 'keep') {
-  const lib = new Library(ctx.project);
-  const ids = lib
-    .examples()
-    .filter(on)
-    .map((e) => e.id);
-  if (what === 'delete')
-    for (const id of ids) {
-      lib.remove(id);
-      forget(ctx.project, { kind: 'example', name: id });
-    }
-  return ids.length ? { [what === 'delete' ? 'examples_deleted' : 'examples_kept']: ids } : {};
-}
-
 // ---- a mark on a stretch keeps the stretch as a clip: rendered after the mark is saved, so marking stays instant
 const clipping = new Set<Promise<void>>();
 /** Resolves when every clip being kept has been written (tests, and a CLI run that should not exit early). */
@@ -414,7 +388,7 @@ function measuredOf(c: Compiled, element?: string): { in: string; element: strin
     .flatMap((x) => x.layers.filter((l) => g || !element || l.id === element).map((l) => ({ in: x.id, element: l.id, features: features(c, x, l) })));
 }
 
-export const OPERATIONS: Operation[] = [
+export const OPERATIONS: Operation[] = tsxRouted([
   // ------------------------------------------------------------------ read
   rpcOperation('info', {
     fr: 'FR1',
@@ -2672,8 +2646,7 @@ export const OPERATIONS: Operation[] = [
     mutates: true,
     run: async (ctx, i) => {
       const kind = i.kind === 'composition' ? 'compositions' : 'assets';
-      const x = ctx.project.get(kind as 'compositions', i.name) as { meta?: { from?: { project: string } }; from?: { project: string } };
-      const from = kind === 'compositions' ? x.meta?.from : x.from;
+      const from = exchange.originOf(ctx.project, kind, i.name);
       if (!from) throw new Error(`"${i.name}" was not copied from another project: there is no original to change`);
       const origin = new ProjectDir(projects.projectById(from.project).dir);
       const who = commitOf(ctx, 'update_original', i);
@@ -2682,10 +2655,7 @@ export const OPERATIONS: Operation[] = [
       );
       // the copy now follows the version it wrote
       const v = history.head(origin)?.id;
-      const now = ctx.project.get(kind as 'compositions', i.name) as any;
-      if (kind === 'compositions') now.meta.from = { ...now.meta.from, version: v };
-      else now.from = { ...now.from, version: v };
-      ctx.project.put(kind, i.name, now);
+      exchange.followVersion(ctx.project, kind, i.name, v);
       return { ...r, version: v };
     },
   }),
@@ -3006,7 +2976,7 @@ export const OPERATIONS: Operation[] = [
     // A validated name is nonempty, so record writes a commit even when the files are unchanged.
     run: (ctx, i) => history.record(ctx.project, { author: commitOf(ctx, 'snapshot', {}).author, op: 'snapshot', message: i.name, snapshot: i.name })!,
   }),
-];
+]);
 
 /** Operations about the person's projects rather than one of them: they run before any project is picked. */
 export const ANY_PROJECT = new Set([
@@ -3021,9 +2991,7 @@ export const ANY_PROJECT = new Set([
 ]);
 
 /** An issue as a caller reads it: the rules say layer, the tools say element. */
-function byElement({ layer, ...x }: MG.Issue) {
-  return layer === undefined ? x : { element: layer, ...x };
-}
+const byElement = ({ layer, ...x }: MG.Issue) => (layer === undefined ? x : { element: layer, ...x });
 
 export const OPS: Record<string, Operation> = Object.fromEntries(OPERATIONS.map((o) => [o.name, o]));
 /** Operations that were renamed when "layer" became "element" (docs/decisions/document-model.md#element-arguments):

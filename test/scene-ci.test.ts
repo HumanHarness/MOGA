@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { PROJECTS, reached } from '../scripts/scene-ci.ts';
-import { reaches, reachesCi, reachesUi, SKIP } from '../scripts/changes.ts';
+import { reaches, reachesCef, reachesCi, reachesEngine, reachesUi, SKIP } from '../scripts/changes.ts';
 
 test('scene CI renders the example projects a change can reach: its own, none, or all of them', () => {
   assert.deepEqual(reached(['examples/tobs/compositions/teaser.json', 'examples/depth/moga.json']), ['tobs', 'depth']);
@@ -48,4 +48,34 @@ test('CI and the local UI check skip only known unrelated paths', () => {
   }
   assert.equal(reachesCi(['docs/guide.md', 'README.md']), false);
   assert.equal(reachesUi(['docs/guide.md', 'README.md']), false);
+});
+
+test('the engine job runs for the crate, its browser build and the toolchain, and nothing else', () => {
+  for (const f of [
+    'engine/src/web.rs',
+    'engine/web/check.ts',
+    'runtime/engine-worker.ts',
+    'runtime/engine-media.ts',
+    'rust-toolchain.toml',
+    '.github/workflows/ci.yml',
+  ])
+    assert.equal(reachesEngine([f]), true, f);
+  for (const f of ['runtime/engine-stage.ts', 'studio/app.tsx', 'docs/decisions/web.md']) assert.equal(reachesEngine([f]), false, f);
+  assert.equal(reachesEngine(null), true, 'when git cannot say, it runs');
+});
+
+test('the CEF job runs for the engine, its outside fixtures and the job itself, and nothing else', () => {
+  for (const f of [
+    'engine/src/outside/cef.rs',
+    'engine/src/gpu.rs',
+    'engine/tests/outside_cef.rs',
+    'engine/fixture/outside/page.html',
+    'engine/Cargo.lock',
+    'engine/build.rs',
+    '.github/workflows/ci.yml',
+  ])
+    assert.equal(reachesCef([f]), true, f);
+  for (const f of ['engine/format/src/lib.rs', 'engine/fixture/source/film.tsx', 'engine/README.md', 'studio/app.tsx', 'docs/decisions/gpu-engine.md'])
+    assert.equal(reachesCef([f]), false, f);
+  assert.equal(reachesCef(null), true);
 });

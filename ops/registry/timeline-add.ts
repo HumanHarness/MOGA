@@ -17,12 +17,12 @@ import type { TimedElement } from '../../core/timeline-edit-rpc.ts';
 import type { Doc, Layer, Props, Time } from '../../core/types.ts';
 
 /** How long a new element, a picture or a component lasts unless told (docs/decisions/timeline.md §7.3: 3 s). */
-const LASTS = 3;
+export const LASTS = 3;
 
 type Item = { kind?: string; media?: string; composition?: string };
 
 /** A media file of the project: its element (fitted in the frame, centred) and how long it plays (seconds, null: 3 s). */
-function mediaElement(dir: string, id: string, w: number, h: number): { el: Omit<Layer, 'id'>; seconds: number | null } {
+export function mediaElement(dir: string, id: string, w: number, h: number): { el: Omit<Layer, 'id'>; seconds: number | null } {
   const entry = mediaTable(dir)[id];
   if (!entry) throw new Error(`no media "${id}" in the project (the library lists them)`);
   const file = path.isAbsolute(entry.path) ? entry.path : path.join(dir, entry.path);

@@ -234,7 +234,7 @@ and existing components are rewritten into it, by AI, in bulk.
   between layers, nodes in the same graph.
 - **Browser content through an outside renderer.** See [Browser content](#browser-content).
 
-## Browser content: an outside renderer (accepted 2026-12-13; baked export built, live export on macOS built)
+## Browser content: an outside renderer (accepted 2026-12-13; baked export built, live export on macOS, Linux and Windows built)
 
 <a id="web-content-the-chromium-plugin"></a>
 <a id="browser-content"></a>
@@ -264,7 +264,7 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
 - **Chromium is the first outside renderer.** One offscreen Chromium serves both preview and export, as OBS's browser
   source does, driven by the engine's time.
   - Preview: each frame comes back as a GPU texture with no CPU copy: IOSurface on macOS, a shared D3D handle on
-    Windows.
+    Windows. Linux paints in software, headless, and each frame's pixels are uploaded.
   - Export: the same page at the same `t`, waited for. It may be kept as lossless baked frames (MOG2) by content hash.
 - **Preview and export show the same pixels** because MOGA takes the page to `t`, using ADR 0010's seek, adapter and
   clock:
@@ -333,13 +333,25 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
   - **The fixture** (`engine/fixture/outside`, 1280×720) has a rAF particle loop, an inline tween timeline, a CSS
     animation, timers and text from `performance.now` and `Date`. Two exports of 0–2 s at 30 fps are byte-identical,
     60 of 60, and frames reached by skipping ahead (`--step 7`) are those of a full run. The check is
-    `engine/tests/outside_cef.rs`, ignored by default since CI has no CEF. moga-gpu draws and reads back about 15 ms a
+    `engine/tests/outside_cef.rs`, ignored by default and run by CI's `cef` job on Linux. moga-gpu draws and reads back about 15 ms a
     frame, the page included.
   - **Not yet:**
-    - the live preview in the Studio (moga-play has it: below);
-    - the page's colour space (sRGB assumed);
-    - pages that use `vh` see the 4 marker pixels;
-    - Windows (shared D3D textures) and Linux;
+    - CEF in the desktop app is decided and built (2026-12-14, #1338, #1341): **downloaded on first use**, not
+      carried (about 140–430 MB a platform). The app carries moga-gpu (`scripts/engine-build.ts`). macOS has one
+      build with CEF, since it loads the framework by its path. Linux and Windows link libcef, and a build with it
+      cannot start without it, so the app carries `moga-gpu` and `moga-gpu-cef`. The first time a preview asks for
+      a page, the app's MOGA downloads CEF's minimal build for the engine's CEF version (`ops/cef.ts`). It checks
+      the build against a pinned SHA-1, unpacks it into `<MOGA home>/cef/<version>`, and starts the page server with
+      that folder in `MOGA_CEF_PATH` and on the library path. Until it is there, the preview draws without pages
+      and asks again each second. `MOGA_CEF_MIRROR` names a copy of CEF's builds;
+    - the page server on Windows (`moga-gpu --pages` is built for macOS and Linux only);
+    - the page's colour space: CEF's offscreen picture is sRGB, so a Display P3 colour is clipped to sRGB. Chromium's
+      `--force-color-profile` and `--force-raster-color-profile` change nothing there, and CEF has no colour space
+      for it (#1236);
+    - pages that use `vh` see the 4 marker pixels. The engine sets `--moga-width` and `--moga-height` to the element's
+      size, so a page that must fill it exactly sizes itself by them (`fixture/outside/size.tsx`). Making the
+      viewport itself the element's size with DevTools' `Emulation.setDeviceMetricsOverride` stops CEF painting
+      the marker below it (#1236);
     - old projects' components hosted live instead of baked.
 - **Built third: the live preview in moga-play** (`moga-play --outside cef`). Each frame the player asks every page
   for its frame with no wait (`Mode::Preview`), lets them draw together for half the frame interval
@@ -367,6 +379,59 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
     A plain page keeps up at 30 fps and nearly at 60. A page that waits (an `onFrame` promise that draws an
     `ImageBitmap`, or a video seeked and waited for at each frame) takes 2 to 3 begin-frames a frame, about 50 ms. So
     it shows every second or third frame at 30 fps, and falls behind at 60.
+- **Built: live pages in the Studio's engine preview** (#1235). The engine's Wasm build cannot run a browser, so its
+  host draws the pages and hands them in. Nothing on the engine's side knows how (`engine/src/outside/handed.rs`):
+  - **The engine's side.** A drawn frame answers `pages`: each `<Html>` it drew, with its key (`src#n`), time and frame,
+    CSS size, scale, texture size, parameters, and `owed` (no frame for this time handed in yet). The host hands a
+    frame back with the protocol's `outside` op: RGBA bytes, sRGB, straight alpha. In a browser, `handPage` takes an
+    `ImageBitmap` and copies it on the GPU (`copyExternalImageToTexture`), so HTML-in-Canvas (web.md, 7a) feeds the
+    same entry without reading anything back. The engine never waits: a page not handed in yet keeps its last frame,
+    and one never handed in is drawn as nothing. An export or a read back can wait on `owed` as it waits on a clip's
+    frames. The clock shim is `engine/src/outside/shim.js`, so a browser page can inject the same file CEF does.
+  - **The page server** is `moga-gpu --pages <project>`: the CEF outside renderer in `Mode::Preview`, as moga-play
+    uses it, in a process of its own, never in the Studio server's. Each request names the wanted pages and a budget.
+    All the pages are asked, pumped together for the budget, then read back. Only frames that changed come back, with
+    the frame number, or -1 for an older frame from a late page.
+  - **The relay** (`server/pages.ts`, `POST /api/pages`) starts one page server per project the first time a preview
+    asks, and stops it when the project closes. The engine worker (`runtime/engine-serve.ts`) asks after each draw,
+    one request at a time, and hands back what came. Playing never waits: it asks for the page's next frame, so the
+    answer lands while the current frame shows. A still frame is drawn again when its pages land, and asks again
+    while a page is loading.
+  - **Measured** (2026-12-14, M2 Pro, `fixture/outside/page.html`, 30 fps, budget 12 ms):
+
+    | where                                                   | frames on time      | copy cost (per frame)                       |
+    | ------------------------------------------------------- | ------------------- | ------------------------------------------- |
+    | `--pages` alone, 640×360, two asks a frame              | 149/150             | read back 1.9 ms (p95 2.2)                  |
+    | `--pages` alone, 1280×720                               | 144/150             | read back 2.3 ms (p95 2.5)                  |
+    | `--pages` alone, 1920×1080                              | 144/150             | read back 2.5 ms (p95 2.7)                  |
+    | the engine preview in Chromium, 1280×720, 5 s, two runs | 143/151 and 130/150 | relay round trip 28–33 ms, `outside` 0.6 ms |
+
+    The relay's round trip includes the page's own drawing (the budget) and 3.7 MB over HTTP. It holds 30 fps at
+    720p; at 1080p one round trip takes about 38 ms, so 30 fps shows some pages a frame late.
+
+  - **Not yet:** the copy goes CPU → HTTP → `write_texture`. The zero-copy path is the desktop's native surface (1.0,
+    item 6), where moga-play's IOSurface import applies. CEF is not packaged with the app yet: the Studio needs
+    `CEF_PATH` and a moga-gpu built `--features cef` (`MOGA_GPU`, or `engine/target/release`). Without one, a page is
+    drawn as nothing and the console says why once.
+- **Built: Linux** (#1234). CEF paints in software (`on_paint`) on Chromium's headless platform, with no display or
+  GPU, and each frame's pixels are uploaded into a texture, then go through the same pass as an IOSurface. The fixtures
+  export the same bytes twice. CI's `cef` job builds `--features cef` (the code macOS shares) and runs `outside_cef`.
+  Windows takes the same software path (#1232): `on_paint`, with no shared D3D texture. Measured on BEAR-PC (RTX 3090,
+  120 Hz, Vulkan) with moga-play `--outside cef --vsync`, a 1920×1080 film with one full-frame page, 10 s a run:
+  - at 30 fps, 97–98% of page frames fresh (293/7, 294/6), median 8.3 ms, p95 16–19 ms;
+  - at 60 fps, 87–97% fresh (580/17, 521/76, 581/16), median 8.4 ms, p95 16 ms;
+  - no frame went unpresented, and no page errors.
+
+  Software is enough for 1.0. The shared D3D11 texture (opened on wgpu's DX12 device) would save the CPU upload, and
+  is left until a measurement needs it. The fixtures export the same bytes twice there as well, pixel for pixel equal
+  to Chromium 158 with the font pinned. Windows' generic `sans-serif` is Arial in CEF but Segoe UI in Chrome, so a page
+  names its font.
+  Two fixes came from it, and both platforms take them:
+  - a paint that comes after a reload (going back in time) and before the new document loads is of the old document,
+    and is not taken;
+  - CSS animations run on the page's thread (`--disable-threaded-animation`). On the compositor's, one could still move
+    between the shim's pause and the paint: under load, frame 0 of the fixture drew its spinner turned 3°.
+
 - **Tried: old projects' own components drawn live instead of baked** (`engine/convert.ts --live-components`; the
   default stays baked). The converter writes `components/<tag>/index.html` beside the film. The page holds the
   component's module and `runtime/component-host.ts`, which calls `renderAt(t, props, ctx)` as the stage does. Each
@@ -380,14 +445,27 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
 
   | 云窗 kumomado-launch (104 elements, 2760 frames at 1080p60) | baked (stage stills)  | live (CEF)            |
   | ----------------------------------------------------------- | --------------------- | --------------------- |
-  | PSNR at frames 518 / 1208 / 1898                            | 37.6 / 33.1 / 32.4 dB | 28.6 / 32.1 / 32.1 dB |
+  | PSNR at frames 518 / 1208 / 1898                            | 37.6 / 33.1 / 32.4 dB | 37.5 / 33.1 / 31.0 dB |
   | convert                                                     | 21.7 min (the bake)   | 3.4 s                 |
   | export (H.264, hardware)                                    | 38 s                  | 24.8 min              |
   | first export in all                                         | 22.4 min              | 24.8 min              |
   | disk                                                        | 615 MB of frames      | 1.2 MB of pages       |
 
-  Live is less close to the stage. At 518 most of the gap is on horizontal edges, which suggests a sub-pixel vertical
-  offset of the page's picture; this is not checked yet. It costs as much for the first export, and every export
+  At first live gave 28.6 / 32.1 / 32.1 dB. The gap at 518 was a vertical offset: the component filled the page's
+  viewport, 4 px taller than its element (the frame marker), so a centred component sat 2 px low. The host page now
+  sizes itself by `--moga-height` (#1237), and 518 and 1208 are within 0.2 dB of baked, 0 px off. At 1898 the gap is
+  the typed title (`km-type`) alone: the same page's pixels drawn as frames give 32.4 dB. Two causes are fixed:
+  - the page was drawn at 1.0086 device px per CSS px, the scale the camera gives it. Text is laid out on the device
+    pixel grid, so its lines sat up to a pixel off from the stage, which lays out at 1 and scales the picture. A page
+    is now drawn at a whole scale, the nearest (1 to 4);
+  - its texture was 91 rows for 90.78 of page, and the quad stretched all 91 over the element; it now takes the
+    page's own extent.
+
+  1898 went from 30.4 to 31.0 dB, still 1.4 dB behind baked. The rest is in the words still rising into place:
+  measured word by word, the settled words of the live page sit 0.4–0.7 px above both the stage and the same page
+  stepped from its first frame, as if a little further on, and the stage's title has 7% more ink than either. A
+  full export (every frame) gives the same 30.7 dB as drawing 1898 alone, so it is not how the page is reached in the
+  export. Not found yet. Live costs as much for the first export, and every export
   after that pays it again, where a bake is reused. So baked stays the default. kiko-promo-film draws no component as
   a page in either mode: the converter translates all of its components, so both conversions are the same file.
 
@@ -686,6 +764,44 @@ faded and blended as any picture is. The same path serves the web, as naga is pu
 A filter is written once as a shader file, a component whose one element is a `<Shader>` reading `uIn`, and imported
 where it is used; its instance is that `<Shader>` as an effect of its layer, its `params` the node's values
 ([nodes](nodes.md#node-catalogue)). MOGA's presets are files of that kind in `engine/library/shaders/`.
+
+## Before and after: the comparison video (#1238)
+
+[The comparison video](https://media.botharness.ai/pr/3da0cee65f09/fc74d7927e91f2860c3ab9ea37c2652eb345540fd0ee69aeb525df0016371e41.mp4)
+(39 s, 1920×1080, H.264) shows the same frames of the bench projects drawn two ways, side by side:
+
+- **Before** is the old stage's export (`moga render`, Chromium);
+- **After** is the wgpu engine: the project converted by `engine/convert.ts` (Kumomado with `--live-components`), then
+  `moga-gpu --source … --encode`, with `--outside cef` for live Html pages.
+
+Each shot notes its PSNR on screen: After against Before over all the shot's frames, measured on the two exports
+(both H.264 at CRF 18, so a little of each number is the encoder's). Made on 2026-12-14 from `feature/wgpu` at
+3da0cee6, on the M2 Pro. The projects are the bench copies of the Hub projects named below.
+
+| project         | composition | frames (fps)   | what it shows                                              | PSNR     |
+| --------------- | ----------- | -------------- | ---------------------------------------------------------- | -------- |
+| kumomado-launch | launch      | 420–659 (60)   | camera dolly through clouds; live Html pages               | 23.81 dB |
+| kumomado-launch | launch      | 1140–1379 (60) | live Html pages (a phone UI) under the scene camera; fades | 27.06 dB |
+| kumomado-launch | launch      | 1800–2039 (60) | cards and type as live Html pages; camera move             | 27.48 dB |
+| kiko-promo-film | promo       | 30–149 (30)    | Chinese type and the mascot                                | 29.63 dB |
+| kiko-promo-film | promo       | 465–584 (30)   | a recorded UI clip, then radial glows on a dark ground     | 20.86 dB |
+| moga-sample     | moga-promo  | 0–239 (60)     | morph shapes bursting, the logo charging; motion blur      | 32.52 dB |
+| moga-sample     | moga-promo  | 1680–1919 (60) | type and an icon fading in                                 | 27.21 dB |
+| moga-sample     | moga-promo  | 3000–3239 (60) | a before/after slider over a card; a timeline              | 32.64 dB |
+| motion-poster   | poster      | 90–209 (30)    | a portrait poster over footage, sparkles                   | 41.75 dB |
+
+What the numbers hold:
+
+- **Fades and gradients blend in linear light** in the engine, so text mid-fade and glows fading to transparent
+  differ from the stage by design. These differences carry most of the lower numbers on the light grounds
+  (moga-promo 1680–1919, kiko 30–149), and the glows on the dark ground of kiko 465–584, where a small difference
+  counts for more.
+- **Two gaps the video shows:**
+  - in kumomado 420–659, the window page (a live component) is drawn small from 7.5 s to 8.3 s (frames 450–498),
+    then matches (about 39 dB);
+  - in kiko, the small dot between 给你的 and the next words is not drawn.
+- Where neither applies (kumomado after 8.3 s, the poster), frames measure 33–41 dB, close to what the encoder
+  itself leaves.
 
 ## MOGA 1.0.0: what it takes (desktop and web; phones later)
 

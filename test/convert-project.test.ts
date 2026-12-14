@@ -1,0 +1,82 @@
+// convert_project (ops/registry/convert-project.ts, issue #1327): a JSON project written as TSX once, the library's
+// components as packages, the JSON kept aside, undone as one change; one that would not compile changes nothing.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { tmpProject } from './helpers.ts';
+import { registry } from '../ops/registry.ts';
+import { createContext } from '../ops/context.ts';
+import { compileTsx } from '../ops/tsx-compile.ts';
+import type { Converted } from '../ops/registry/convert-project.ts';
+
+const ls = (dir: string, sub: string) => (fs.existsSync(path.join(dir, sub)) ? fs.readdirSync(path.join(dir, sub)).sort() : []);
+
+test('a JSON project becomes TSX: the library as packages, the JSON kept aside, and undo puts it back', async () => {
+  const dir = tmpProject('launch');
+  const ctx = createContext(dir);
+  const json = ls(dir, 'compositions');
+  // a note on an element, said while the composition is in JSON
+  await registry.run('add_note', { composition: 'showcase', element: 'logo-el', t: 6, text: 'the logo draws too fast' }, ctx);
+  const r = (await registry.run('convert_project', {}, ctx)) as Converted;
+  assert.deepEqual(
+    r.converted.map((c) => c.composition),
+    json.map((f) => f.replace(/\.json$/, '')),
+  );
+  assert.deepEqual(r.packages, ['@moga/launch']);
+  assert.deepEqual(
+    ls(dir, 'compositions'),
+    json.map((f) => f.replace(/\.json$/, '.tsx')),
+  );
+  assert.deepEqual(ls(dir, 'archive/json/compositions'), json);
+  const text = fs.readFileSync(path.join(dir, 'compositions/showcase.tsx'), 'utf8');
+  assert.match(text, /from "@moga\/launch\/[\w-]+\.tsx"/);
+  assert.doesNotMatch(text, /Do not edit/);
+  assert.ok(JSON.parse(fs.readFileSync(path.join(dir, 'moga.json'), 'utf8')).packages['@moga/launch']);
+  const s = await compileTsx(dir, 'compositions/showcase.tsx');
+  assert.deepEqual(
+    s.diagnostics.filter((d) => d.severity === 'error'),
+    [],
+  );
+  assert.ok(s.composition);
+  // the note names the element by its path in the TSX, and is still on it, at the same time
+  const [note] = (await registry.run('list_notes', { composition: 'showcase' }, ctx)) as {
+    targets: { element?: string }[];
+    t: number;
+    placed: { lapsed?: boolean; targets: { gone?: boolean }[] };
+  }[];
+  assert.equal(note!.targets[0]!.element, 'showcase/logo/logo-look/logo-frame/logo-world/logo-el');
+  assert.equal(note!.t, 6);
+  assert.equal(note!.placed.targets[0]!.gone, undefined);
+  assert.equal(note!.placed.lapsed, false);
+  // once: nothing is left in JSON
+  assert.deepEqual(((await registry.run('convert_project', {}, ctx)) as Converted).converted, []);
+  await registry.run('undo', {}, ctx);
+  assert.deepEqual(ls(dir, 'compositions'), json);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'moga.json'), 'utf8')).packages?.['@moga/launch'], undefined);
+  // the package's copy is outside the history: converting again finds it the same and records it
+  assert.deepEqual(((await registry.run('convert_project', {}, ctx)) as Converted).packages, ['@moga/launch']);
+});
+
+test('a composition with a TSX file of its name stays in JSON; one that would not compile changes nothing', async () => {
+  const dir = tmpProject('launch');
+  const ctx = createContext(dir);
+  fs.writeFileSync(
+    path.join(dir, 'compositions/showcase.tsx'),
+    'export default (\n  <Composition id="showcase" width={320} height={180} fps={30} duration={1} />\n);\n',
+  );
+  const r = (await registry.run('convert_project', {}, ctx)) as Converted;
+  assert.deepEqual(r.skipped, [{ composition: 'showcase', why: 'compositions/showcase.tsx is already there' }]);
+  assert.ok(fs.existsSync(path.join(dir, 'compositions/showcase.json')));
+
+  // a number parameter given words: its TSX would not compile
+  const bad = tmpProject('components');
+  const showcase = path.join(bad, 'compositions/showcase.json');
+  fs.writeFileSync(showcase, fs.readFileSync(showcase, 'utf8').replace('"target": 12480', '"target": "many"'));
+  const before = ls(bad, 'compositions');
+  const config = fs.readFileSync(path.join(bad, 'moga.json'), 'utf8');
+  await assert.rejects(registry.run('convert_project', {}, createContext(bad)), /would not compile, so nothing was changed/);
+  assert.deepEqual(ls(bad, 'compositions'), before);
+  assert.equal(fs.readFileSync(path.join(bad, 'moga.json'), 'utf8'), config);
+  assert.deepEqual(ls(bad, 'archive/json/compositions'), []);
+});

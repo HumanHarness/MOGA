@@ -17,15 +17,20 @@ import { checkOn, oneSubject } from '../note-on.ts';
 import { MG } from '../project.ts';
 import { keepOf, trail } from '../trail.ts';
 import { S } from './inputs.ts';
+import { tsxOf } from './tsx-read.ts';
 
 /** One piece of feedback on a composition (or, with on, on another library item), changed by fn and saved; writing on
  * it reads it, so what one wrote never comes back to them as news. */
 function onNote(ctx: Context, at: { composition?: string; on?: string }, id: string, fn: (n: Example) => void): Note {
   oneSubject(at);
-  if (at.composition) ctx.project.get('compositions', at.composition); // a composition that is not there says so
+  if (at.composition) there(ctx, at.composition);
   const n = onFeedback(ctx.project, at.on ? { on: at.on } : { composition: at.composition }, id, fn);
   markRead(ctx.project, whoOf(ctx), [id]);
   return n;
+}
+/** A composition that is not there, in JSON or in TSX, says so. */
+function there(ctx: Context, composition: string) {
+  if (!tsxOf(ctx, { composition })) ctx.project.get('compositions', composition);
 }
 /** Only the subject a note operation was given. */
 const subjectOf = (i: { composition?: string; on?: string }) => (i.on ? { on: i.on as string } : { composition: i.composition as string });
@@ -63,6 +68,31 @@ function noteOnItem(ctx: Context, item: string, i: RpcInput<'add_note'>): Note {
   return asNote(e);
 }
 
+/** Where a note on a composition is anchored: the clock of the element it is about, else of the nested composition on
+ * screen at t (in a TSX composition, its own); each element and the track it names must be there. Elements of a TSX
+ * composition are named by their path after its id (`card/plate`). */
+function clockOf(
+  ctx: Context,
+  composition: string,
+  element: string | undefined,
+  elements: string[],
+  track: string | undefined,
+  t: number,
+): { start: number; id?: string } {
+  if (tsxOf(ctx, { composition })) {
+    const world = worldIn(ctx.project, composition);
+    for (const l of [...(element ? [element] : []), ...elements]) if (!world.element(l)) throw new Error(`element "${l}" is not in ${composition}`);
+    if (track) throw new Error(`${composition} is in TSX and has no tracks: name its elements`);
+    return element ? { start: world.element(element)!.start } : { start: 0 };
+  }
+  const c = ctx.project.compiled({ composition });
+  const on = element ? MG.timedOf(c, element) : MG.groupAtTime(c, t);
+  if (!on) throw new Error(`element "${element}" is not in ${composition}`);
+  for (const l of elements) if (!MG.timedOf(c, l)) throw new Error(`element "${l}" is not in ${composition}`);
+  if (track && !trackElements(ctx.project, composition, track).length) throw new Error(`no element in ${composition} is on track "${track}"`);
+  return { start: on.start, id: (on as { id?: string }).id };
+}
+
 /** Reading feedback and leaving it. */
 export const NOTE_OPERATIONS: Operation[] = [
   rpcOperation('list_notes', {
@@ -72,7 +102,7 @@ export const NOTE_OPERATIONS: Operation[] = [
     positional: ['composition'],
     run: (ctx, i) => {
       oneSubject(i, false);
-      if (i.composition) ctx.project.get('compositions', i.composition);
+      if (i.composition) there(ctx, i.composition);
       return listNotes(ctx, i);
     },
   }),
@@ -94,7 +124,7 @@ export const NOTE_OPERATIONS: Operation[] = [
       },
     },
     run: (ctx, i) => {
-      if (i.composition) ctx.project.get('compositions', i.composition);
+      if (i.composition) there(ctx, i.composition);
       return history.exclusive(ctx.project, () => inbox(ctx, i));
     },
   },
@@ -114,7 +144,7 @@ export const NOTE_OPERATIONS: Operation[] = [
       },
     },
     run: (ctx, i) => {
-      if (i.composition) ctx.project.get('compositions', i.composition);
+      if (i.composition) there(ctx, i.composition);
       oneSubject(i, false);
       const scope = { ...(i.composition ? { composition: i.composition } : {}), ...(i.on ? { on: i.on } : {}), ...(i.limit ? { limit: i.limit } : {}) };
       return waitFeedback(ctx, i, () => history.exclusive(ctx.project, () => inbox(ctx, scope)));
@@ -126,7 +156,7 @@ export const NOTE_OPERATIONS: Operation[] = [
     description:
       'A person hands the notes they kept for a batch (add_note held) over: every held note (on one composition, or ids) shows at once, as new, so wait_feedback returns the whole batch. to chat hands them to the built-in agent alone, into its chat; no agent outside MOGA sees those.',
     run: (ctx, i) => {
-      if (i.composition) ctx.project.get('compositions', i.composition);
+      if (i.composition) there(ctx, i.composition);
       return history.exclusive(ctx.project, async () => {
         const lib = new Library(ctx.project);
         const held = lib
@@ -149,7 +179,7 @@ export const NOTE_OPERATIONS: Operation[] = [
       "What the Studio's 交给 Agent shows: the agents waiting in wait_feedback now (their program), and which of the person's handed notes on a composition an agent has read.",
     run: (ctx, i) => {
       oneSubject(i);
-      if (i.composition) ctx.project.get('compositions', i.composition);
+      if (i.composition) there(ctx, i.composition);
       return feedbackState(ctx.project, i);
     },
   }),
@@ -179,13 +209,8 @@ export const NOTE_OPERATIONS: Operation[] = [
       oneSubject(i);
       if (i.on) return noteOnItem(ctx, i.on, i);
       if (!i.composition || i.t === undefined) throw new Error('a note on a composition takes t: the moment it is about');
-      const c = ctx.project.compiled({ composition: i.composition });
-      // its clock: the element's it is about, else the nested composition on screen at t
-      const on = i.element ? MG.timedOf(c, i.element) : MG.groupAtTime(c, i.t);
-      if (!on) throw new Error(`element "${i.element}" is not in ${i.composition}`);
       const elements: string[] = [...new Set(i.elements ?? [])];
-      for (const l of elements) if (!MG.timedOf(c, l)) throw new Error(`element "${l}" is not in ${i.composition}`);
-      if (i.track && !trackElements(ctx.project, i.composition, i.track).length) throw new Error(`no element in ${i.composition} is on track "${i.track}"`);
+      const on = clockOf(ctx, i.composition, i.element, elements, i.track, i.t);
       const t = +i.t.toFixed(3);
       const to = i.to !== undefined && i.to > i.t ? +i.to.toFixed(3) : undefined;
       const me = whoOf(ctx);
@@ -212,7 +237,7 @@ export const NOTE_OPERATIONS: Operation[] = [
         ...(i.about ? { about: history.get(ctx.project, i.about).id } : {}),
         createdAt: new Date().toISOString(),
         snapshot: undefined,
-        anchor: { offset: +(i.t - on.start).toFixed(3), version: history.checkpoint(ctx.project), ...(i.element ? {} : { in: (on as { id: string }).id }) },
+        anchor: { offset: +(i.t - on.start).toFixed(3), version: history.checkpoint(ctx.project), ...(i.element || on.id === undefined ? {} : { in: on.id }) },
       };
       delete e.snapshot;
       if (i.targets) {

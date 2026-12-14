@@ -9,7 +9,7 @@ import { Button as Press } from 'nsh/base';
 import { Hint } from '../ui/button';
 import { t as tr } from 'nsh/i18n';
 import { perScope } from '../scope';
-import { composition, playhead } from '../store';
+import { playhead, timelineComposition } from '../store';
 import { inContent } from '../ui/zoom';
 import { bakeView } from './bake-status';
 import { lit } from './feedback-lit';
@@ -104,7 +104,7 @@ export function TimeRuler(props: { length: () => number; fps: () => number; widt
     held.set(false);
     snapLine.set(null);
   };
-  const stretches = () => cacheBar(bakeView(), composition() ?? '', memory);
+  const stretches = () => cacheBar(bakeView(), timelineComposition() ?? '', memory);
   return (
     <View class="flex-1 justify-end" testID="timeline-ruler-area">
       <View
