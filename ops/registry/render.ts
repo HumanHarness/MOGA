@@ -53,6 +53,10 @@ export const RENDER_OPERATIONS: Operation[] = [
       const encode = i.encode || i.transparent ? { ...i.encode, codec } : undefined;
       // a TSX composition is drawn by the engine (ops/engine-draw.ts) as its file is now: no pin, one language, all of it
       const tsx = !!tsxTarget(ctx.project.dir, { composition: i.composition });
+      if (!tsx && i.encode?.colour && i.encode.colour !== 'sdr')
+        throw new Error(
+          `${i.encode.colour} is drawn by MOGA's engine, which draws TSX: this composition is still JSON, convert the project first (convert_project)`,
+        );
       if (tsx && (i.alone || i.transparent || i.lang))
         throw new Error('a TSX composition renders whole, opaque and as written: leave out alone, transparent and lang');
       // a composition with no ground keeps its transparency in a video that can hold it; an MP4 shows black there, and

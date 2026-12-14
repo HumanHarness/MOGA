@@ -846,8 +846,9 @@ Required for 1.0, roughly in order (estimates are rough):
    gaps still to close: gradient fills, the dot grid, per-unit font weight, blend modes, `front` and lines in depth
    sorted piece by piece (2–3 weeks).
 5. Export and video decoding through the engine (the media thread), 2–3 weeks. MOGA leaves the Chromium stage at 1.0
-   (decided by the owner): the opt-in engine route in `ops/engine-render.ts` becomes the only one, and each of its
-   fallbacks to Chromium (assets, language variants, alpha, crop, scale, ProRes) goes as the engine covers it.
+   (decided by the owner): the engine's route for TSX (`ops/engine-draw.ts`) becomes the only one (the
+   export-time JSON route is gone, #1497: JSON reaches the engine only through migration), and each render Chromium still
+   takes (assets, language variants, alpha, crop, scale, ProRes) goes as the engine covers it.
 6. Cloud sync of TSX projects by element id: built in TypeScript ([tsx-format](tsx-format.md#built), PR 1085), with
    the web version; the engine's own parser replaces the stand-in when item 1 exposes it.
 7. Speed on real GPUs: Metal, Windows, Safari and Chrome; the Morph cache (1 week).
