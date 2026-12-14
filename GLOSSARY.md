@@ -10,6 +10,9 @@ MOGA makes motion videos that people and agents edit as data, check against a pe
 A folder that holds compositions, assets, media, a taste and a library.
 _Avoid_: workspace, repo
 
+**Project branch** (工程分支):
+An independent line of work that begins at a recorded project version (its base). Its latest version is its head. Changes on a branch leave the open project and other branches alone.
+
 **About** (简介):
 A project's own few lines on what it is for and who it is for, set in its settings (工程设置, `project_settings`) and kept in `moga.json`. Publishing the project as a project package starts its description from them.
 _Avoid_: description (that is what someone wrote after looking at an item), summary, metadata
@@ -466,6 +469,12 @@ _Avoid_: constraint, policy
 **Feedback**:
 What a person or a model says about a moment, a stretch, an element or a whole composition, or about any other library item: a video, a picture, a sound, an asset, a rule, a skill or a code file.
 _Avoid_: note, comment, review note
+
+**Close reason** (关闭原因):
+Why a discussion ended, either resolved (已解决) or not planned (暂不处理). Reopening resumes the discussion and leaves its earlier decisions in the thread.
+
+**Feedback tag** (批注标签):
+A person's own words or symbols attached to feedback. A tag can be used to find the feedback again and carries no verdict or choice.
 
 **Target** (指向):
 One thing a piece of feedback is about: an element, a node, some keyframes of one value, or a region of the frame. A piece of feedback has none or several, and its time follows the one it was said about.

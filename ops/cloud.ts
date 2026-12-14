@@ -149,7 +149,7 @@ export function leftOut(rel: string): boolean {
     name.startsWith('.env.') ||
     name.endsWith('.part') ||
     name.endsWith('.lock') ||
-    (s[0] === 'history' && s[1] === 'lock')
+    (s[0] === 'history' && (s[1] === 'lock' || s[1] === 'branches'))
   );
 }
 

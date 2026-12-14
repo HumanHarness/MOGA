@@ -150,7 +150,7 @@ export function clipFolder(dir: string, src: string): string {
 function stillsDir(dir: string, src: string, fps: number) {
   return { f: referenceFile(dir, src), out: `${clipFolder(dir, src)}@${fpsLabel(fps)}` };
 }
-// stills no wider than 3840 px, so a layer that zooms into part of a screen recording stays sharp; the layer scales them to its box
+// stills no wider than 4096 px (DCI 4K), so a layer that zooms into part of a screen recording stays sharp; the layer scales them to its box
 const stillsArgs = (f: string, out: string, fps: number) => [
   '-v',
   'error',
@@ -158,7 +158,7 @@ const stillsArgs = (f: string, out: string, fps: number) => [
   '-i',
   f,
   '-vf',
-  `fps=${rateArg(fps)},scale='min(3840,iw)':-2`,
+  `fps=${rateArg(fps)},scale='min(4096,iw)':-2`,
   '-q:v',
   '3',
   path.join(out, '%06d.jpg'),
@@ -409,6 +409,12 @@ export async function clipIndexAsync(
   if (!s || !packets.length) return { index: null, frames: [], samples: 0, height: 0 };
   const index = decodable(s) ? indexOf(s, packets, fps) : null;
   return { index, frames: index?.frames ?? framesOf(s, packets, fps), samples: packets.length, height: Number(s.height) || 0 };
+}
+/** Source timestamps for engines playing a proxy. Its own packet order and time base may differ. */
+export async function sourceTiming(f: string, cache: string) {
+  const { s, packets } = await probedAsync(f, cache);
+  const { units, endUnits, tb } = timesOf(s, packets);
+  return { times: units.map((u) => (u * tb.num) / tb.den), end: (endUnits * tb.num) / tb.den };
 }
 /** The probe cache of a clip at `src` (its packets, kept beside its stills). */
 export const clipProbe = (dir: string, src: string) => `${clipFolder(dir, src)}.probe.json`;

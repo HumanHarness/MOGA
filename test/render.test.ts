@@ -11,6 +11,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { REPO, tmpProject } from './helpers.ts';
+import { patchJson } from './patch-json.ts';
 
 const ctx = createContext(tmpProject());
 // results are checked by value here, so they are typed loosely
@@ -222,7 +223,7 @@ test('the frame cache: a second preview renders nothing; editing one nested comp
 
 test('a nested composition renders inside its layer, and an edit to it renders the outer frames again', async () => {
   await run('new_composition', { name: 'nest-card', format: 'vertical', duration: 1 });
-  await run('patch_composition', {
+  await patchJson(run, {
     name: 'nest-card',
     patch: [
       { op: 'add', path: '/meta/background', value: '{md.sys.color.primary}' },

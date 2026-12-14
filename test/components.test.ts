@@ -9,6 +9,7 @@ import { createContext } from '../ops/context.ts';
 import { tmpProject } from './helpers.ts';
 import { tracked } from '../ops/history.ts';
 import { frameKeys } from '../ops/frame-keys.ts';
+import { patchJson } from './patch-json.ts';
 
 const ctx = createContext(tmpProject());
 const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
@@ -89,7 +90,7 @@ test('a project component layer is linted against its schema and keyframes its a
   assert.deepEqual(put.usedBy, []);
   const scene = (await run('get_composition', { name: 'teaser' })).elements.findIndex((s: any) => s.id === 'action');
   const layer = { id: 'ring', type: 'component', props: { tag: 'progress-ring', x: 1500, y: 200, w: 200, h: 200, attrs: { tone: 'loud', size: 3 } } };
-  const add = () => run('patch_composition', { name: 'teaser', patch: [{ op: 'add', path: `/elements/${scene}/elements/-`, value: layer }] });
+  const add = () => patchJson(run, { name: 'teaser', patch: [{ op: 'add', path: `/elements/${scene}/elements/-`, value: layer }] });
   // an attr the schema lacks is refused when it is set, naming the ones it has
   await assert.rejects(add(), /ring: component progress-ring has no attr "size": its attrs are value, label, tone, color/);
   delete (layer.props.attrs as Record<string, unknown>).size;

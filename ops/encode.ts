@@ -17,6 +17,8 @@ export type Encode = {
   /** A target bitrate in kbps instead of a constant quality. */
   bitrate?: number;
   preset?: (typeof PRESETS)[number];
+  /** Ask Apple’s HEVC encoder to favour speed over quality. */
+  prioritizeSpeed?: boolean;
   /** Seconds between keyframes. */
   keyframe?: number;
   /** The sound's bitrate in kbps. */

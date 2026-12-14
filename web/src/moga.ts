@@ -5,14 +5,13 @@ import fs from './node/fs.ts';
 import { Project, REPO } from '../../ops/project.ts';
 // web/src/engine-draw.ts in the bundle (vite.config.ts tabModules)
 import { EngineRenderer } from '../../ops/engine-draw.ts';
-import { tsxTarget } from '../../ops/tsx-target.ts';
 import { Chats } from '../../agent/chat.ts';
 import { registry } from '../../ops/registry.ts';
 import { idOf, listProjects, onClosed, openProject } from '../../ops/projects.ts';
 import type { Context } from '../../ops/context.ts';
 // the tab's engine module (agent/engines.ts is swapped for it in the bundle, so this is the same instance)
 import { bindEngine } from './engines.ts';
-import { boot, ensureProject, flush, HOME, keepThrough, PROJECT, unloadedProjects } from './store.ts';
+import { boot, ensureProject, flush, HOME, keepThrough, loadLibrary, PROJECT, unloadedProjects } from './store.ts';
 import { HOME_OPS } from './home-ops.ts';
 import { ready } from './media.ts';
 import { runFlightInWorker } from './flight.ts';
@@ -87,6 +86,9 @@ export function contextOf(dir: string): Context {
       chats: new Chats(project, REPO),
       outDir: path.join(dir, 'out'),
       surface: 'http',
+      // a project still in JSON is converted to TSX before its first operation, as moga serve converts it
+      opened: true,
+      convertReady: loadLibrary,
       htmlDeckStage: () => import('virtual:moga-deck-stage').then((m) => m.default),
       onChange: () => changed(),
     };
@@ -134,11 +136,6 @@ export async function projectsFor(name: string, input: unknown, c?: Context): Pr
   // read, then its media's facts read ahead, as a request to it does (serve.ts)
   await Promise.all([...dirs].map((d) => ensureProject(d).then(() => ready(d))));
 }
-/** Whether the input names a composition written in TSX. */
-const namesTsx = (c: Context, input: unknown) => {
-  const composition = (input as { composition?: unknown } | null)?.composition;
-  return typeof composition === 'string' && !!tsxTarget(c.project.dir, { composition });
-};
 const runOp = registry.runOp.bind(registry);
 registry.runOp = async (name: string, input: unknown, c: Context) => {
   await projectsFor(name, input, c);
@@ -146,8 +143,8 @@ registry.runOp = async (name: string, input: unknown, c: Context) => {
   // write its folder again without moga.json, and the tab would fail to start (formal/opfs/OpfsMirror.tla, GuardGone)
   if (!HOME_OPS.has(name) && !fs.existsSync(path.join(c.project.dir, 'moga.json')))
     throw new Error(`the project at ${c.project.dir} was deleted: open another project (list_projects) to work in`);
-  // the TSX reader's bytes load on its first use (node/format-load.ts): a TSX file opened in a project that syncs
-  // nothing, or a composition named that is one (still and render of compositions/<name>.tsx)
-  if (!formatReady() && (name.includes('tsx') || /\.tsx"/.test(JSON.stringify(input ?? {})) || namesTsx(c, input))) await loadFormat();
+  // the TSX reader's bytes load before a project's first operation (node/format-load.ts): its compositions are in TSX
+  // (each project in JSON is converted when it opens), and every operation on one reads or writes it
+  if (!formatReady() && !HOME_OPS.has(name)) await loadFormat();
   return runOp(name, input, c);
 };

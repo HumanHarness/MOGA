@@ -625,22 +625,34 @@ Export leaves ffmpeg on every platform that has a hardware encoder, which is eve
 only one a phone has (iOS cannot start ffmpeg). It is one seam, `engine/src/encode`, beside the decoding seam
 (`engine/src/media`):
 
-- The engine draws a frame into its Rgba8Unorm output, as for the screen and PNGs. A WGSL pass (`encode/nv12.wgsl`)
-  turns it into NV12, BT.709 limited range (chroma the mean of each 2×2 block), written straight into two planes the
-  backend lends (`Backend::planes`); the backend encodes them (`submit`) and muxes them (`finish`). NV12 is what
-  VideoToolbox, NVENC, Media Foundation and MediaCodec all take, so the colour conversion is ours, the same on every
-  platform, and the files are tagged BT.709.
-- **Apple** (`encode/apple.rs`, macOS and iOS): the planes are IOSurface-backed `CVPixelBuffer`s wrapped as wgpu textures
-  on the engine's Metal device (`apple_surface.rs`, shared with decoding); VideoToolbox (hardware only, H.264 High or
-  HEVC Main) encodes them and AVAssetWriter writes the MP4. Nothing is read back to the CPU. A ring of 8 buffers; one is
-  busy from its submit until VideoToolbox's callback for that frame, since the encoder's hold on a buffer shows in no
-  retain count (drawing into a buffer it was still reading stalled the GPU).
+- The engine converts the working texture directly to the [encoder's planes](colour.md#in-and-out)
+  (`encode/nv12.wgsl`, `encode/planes.wgsl`). The backend lends them (`Backend::planes`), encodes them
+  (`submit`) and muxes the film (`finish`).
+- **Apple** (`encode/apple.rs`, macOS and iOS) uses IOSurface-backed `CVPixelBuffer`s wrapped as wgpu textures
+  on the engine's Metal device. VideoToolbox reads them in place for H.264, HEVC or ProRes and AVAssetWriter
+  writes the film. For ProRes the engine queues the next draw behind the current conversion before it waits
+  for that conversion (#1441). Metal keeps drawing while the CPU waits and submits the previous frame.
+  H.264 and HEVC still submit each frame before starting the next draw. They saw no consistent gain and
+  H.264 sometimes produced different pictures when fed on the new schedule.
+  On Metal, wgpu 29 sleeps a millisecond between checks. A ProRes frame can finish in less time.
+  A completion handler on a final, empty Metal command buffer wakes the export thread (#1481).
+  This marker shares the conversion's submission but needs a separate encoder because wgpu forbids
+  mixing raw and ordinary commands on one encoder. The wait still checks that submission through wgpu
+  within the original five seconds. Only after it completes can VideoToolbox read that buffer.
+  The engine hands back the previous pair of planes before borrowing another pair and drains the last frame
+  at the end. Each of the eight buffers stays busy until VideoToolbox's callback because the encoder's hold
+  on it shows in no retain count.
 - **ffmpeg** (`encode/ffmpeg.rs`): reads the same planes back and pipes them to libx264/libx265. The fallback where no
   hardware backend exists yet, and the baseline: both get the same YUV, so a comparison measures only the encoders.
 - Next ([media.md](media.md#backlog-in-order)): sound, `render` through this route, NVENC or Media Foundation on
   Windows (D3D12/Vulkan shared textures), MediaCodec on Android (an `AHardwareBuffer` imported into Vulkan), WebCodecs
   in the browser.
 - Rate: `render`'s CRF maps to VideoToolbox's `Quality` (`apple::quality_for_crf`: Q = 1.077 − 0.021·CRF, equal VMAF with libx264; 18 → 0.70, 26 → 0.53; fitted in [media.md](media.md#backlog-in-order), item 3).
+
+- On Apple hardware, `render` with `encode: { codec: "h265", prioritizeSpeed: true }` asks VideoToolbox to favour
+  speed over picture quality (`moga-gpu --prioritize-speed`). This can lose fine detail and change file size even
+  at the same CRF or target bitrate. It stays off for every preset, including draft, unless explicitly requested.
+  An unsupported hint leaves the encoder at its default. Other codecs and backends ignore it.
 
 Measured (`node engine/encode-compare.ts`, PSNR and SSIM over RGB against the engine's own PNGs, each video decoded
 with the matrix it is tagged with), Mac mini M2 Pro, macOS 27.2, ffmpeg 9.1, 120 frames of 1080p30:

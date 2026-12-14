@@ -253,7 +253,7 @@ export type Turn = { from: string; to: string; title: string };
  * turn it is a step of. `against`: the tab's own element or composition as it is now against version `from` (the
  * history popover's diff), not a change. */
 export type CompareView = {
-  grid?: { id: string; title: string }[];
+  grid?: { id: string; title: string; composition?: string; branch?: string }[];
   from: string;
   to: string;
   title: string;

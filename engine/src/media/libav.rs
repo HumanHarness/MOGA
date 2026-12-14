@@ -26,9 +26,37 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 /// Frames this far ahead of the next one are reached by decoding forward; farther, by seeking.
 const AHEAD: usize = 48;
 /// Frames no wider than this, as the stage's stills (ops/references.ts stillsArgs).
-const WIDEST: u32 = 3840;
+const WIDEST: u32 = 4096;
 /// libswscale's bicubic scaler: a `#define` before FFmpeg 8, an `enum SwsFlags` member since, the same value in both.
 const SWS_BICUBIC: c_int = 4;
+/// Accurate rounding and chroma read at full resolution, as the ffmpeg process's scale filter asks (ffmpeg.rs).
+const SWS_ACCURATE_RND: c_int = 0x40000;
+const SWS_FULL_CHR_H_INT: c_int = 0x2000;
+/// swscale's `SWS_CS_DEFAULT` (BT.601), for the RGB side of a conversion, where it is not used.
+const SWS_CS_DEFAULT: c_int = 5;
+/// libavutil's `AVContentLightMetadata` (content_light_level.h) and `AVMasteringDisplayMetadata`
+/// (mastering_display_metadata.h), the side data's layout: written out here because ffmpeg-sys-next's bindings do not
+/// include those headers.
+#[repr(C)]
+struct ContentLight {
+    #[allow(non_snake_case)]
+    MaxCLL: u32,
+    #[allow(non_snake_case, dead_code)]
+    MaxFALL: u32,
+}
+#[repr(C)]
+struct MasteringDisplay {
+    #[allow(dead_code)]
+    display_primaries: [[ff::AVRational; 2]; 3],
+    #[allow(dead_code)]
+    white_point: [ff::AVRational; 2],
+    #[allow(dead_code)]
+    min_luminance: ff::AVRational,
+    max_luminance: ff::AVRational,
+    #[allow(dead_code)]
+    has_primaries: c_int,
+    has_luminance: c_int,
+}
 /// Clips decoding on the hardware device at once; past it, in software. A film rarely shows more clips than this at
 /// once.
 const HW_SESSIONS: usize = 6;
@@ -123,10 +151,10 @@ static HW_IN_USE: AtomicUsize = AtomicUsize::new(0);
 struct Session;
 
 impl Session {
-    fn take() -> Option<Self> {
+    fn take(overlap: bool) -> Option<Self> {
         HW_IN_USE
             .try_update(Ordering::AcqRel, Ordering::Acquire, |n| {
-                (n < HW_SESSIONS).then_some(n + 1)
+                (n < HW_SESSIONS + usize::from(overlap) * super::PREROLL_STEPS).then_some(n + 1)
             })
             .ok()
             .map(|_| Session)
@@ -181,7 +209,15 @@ impl Backend for Libav {
     }
 
     fn open_clip(&self, path: &Path) -> Result<Box<dyn Decoder>, Error> {
-        Clip::open(path, self.hardware).map(|c| Box::new(c) as Box<dyn Decoder>)
+        Clip::open(path, self.hardware, false).map(|c| Box::new(c) as Box<dyn Decoder>)
+    }
+
+    fn can_preroll(&self) -> bool {
+        HW_IN_USE.load(Ordering::Acquire) < HW_SESSIONS + super::PREROLL_STEPS
+    }
+
+    fn open_preroll(&self, path: &Path) -> Result<Box<dyn Decoder>, Error> {
+        Clip::open(path, self.hardware, true).map(|c| Box::new(c) as Box<dyn Decoder>)
     }
 }
 
@@ -233,7 +269,7 @@ impl Drop for Clip {
 }
 
 impl Clip {
-    fn open(path: &Path, hardware: Hardware) -> Result<Self, Error> {
+    fn open(path: &Path, hardware: Hardware, overlap: bool) -> Result<Self, Error> {
         static QUIET: OnceLock<()> = OnceLock::new();
         QUIET.get_or_init(|| unsafe { ff::av_log_set_level(ff::AV_LOG_ERROR) });
         let shown = path.display().to_string();
@@ -367,7 +403,7 @@ impl Clip {
                     && ch % 2 == 0
             });
             clip.timing = clip.scan()?;
-            clip.open_decoder(hardware == Hardware::Auto && clip.nv12.is_some())?;
+            clip.open_decoder(hardware == Hardware::Auto && clip.nv12.is_some(), overlap)?;
         }
         Ok(clip)
     }
@@ -397,7 +433,7 @@ impl Clip {
     }
 
     /// A decoder for the stream: on the first hardware device that takes its codec when `hw`, else in software.
-    unsafe fn open_decoder(&mut self, hw: bool) -> Result<(), Error> {
+    unsafe fn open_decoder(&mut self, hw: bool, overlap: bool) -> Result<(), Error> {
         unsafe {
             ff::avcodec_free_context(&mut self.ctx);
             self.hw = None;
@@ -408,7 +444,7 @@ impl Clip {
                 return Err(err(format!("{}: {}", self.path, averr(r))));
             }
             (*self.ctx).pkt_timebase = (*st).time_base;
-            let device = if hw { self.device() } else { None };
+            let device = if hw { self.device(overlap) } else { None };
             match device {
                 Some((device, format, session)) => {
                     (*self.ctx).hw_device_ctx = ff::av_buffer_ref(device);
@@ -426,7 +462,7 @@ impl Clip {
             let r = ff::avcodec_open2(self.ctx, self.codec, ptr::null_mut());
             if r < 0 {
                 if self.hw.is_some() {
-                    return self.open_decoder(false);
+                    return self.open_decoder(false, false);
                 }
                 return Err(err(format!("{}: {}", self.path, averr(r))));
             }
@@ -437,7 +473,10 @@ impl Clip {
     }
 
     /// The first device that decodes this codec, its pixel format there, and a place among the sessions.
-    unsafe fn device(&self) -> Option<(*mut ff::AVBufferRef, ff::AVPixelFormat, Session)> {
+    unsafe fn device(
+        &self,
+        overlap: bool,
+    ) -> Option<(*mut ff::AVBufferRef, ff::AVPixelFormat, Session)> {
         for d in devices() {
             let mut i = 0;
             loop {
@@ -449,7 +488,7 @@ impl Clip {
                 if c.device_type == d.kind
                     && c.methods & ff::AV_CODEC_HW_CONFIG_METHOD_HW_DEVICE_CTX as c_int != 0
                 {
-                    return Session::take().map(|s| (d.ctx, c.pix_fmt, s));
+                    return Session::take(overlap).map(|s| (d.ctx, c.pix_fmt, s));
                 }
                 i += 1;
             }
@@ -698,7 +737,7 @@ impl Clip {
                 w as c_int,
                 h as c_int,
                 out,
-                SWS_BICUBIC,
+                SWS_BICUBIC | SWS_ACCURATE_RND | SWS_FULL_CHR_H_INT,
                 ptr::null_mut(),
                 ptr::null_mut(),
                 ptr::null(),
@@ -708,6 +747,21 @@ impl Clip {
                     "{}: no conversion from its pixel format",
                     self.path
                 )));
+            }
+            if planes == 1 {
+                // by the frame's own matrix and range, as the ffmpeg process's scale filter reads them (swscale's
+                // own default is limited-range BT.601, which shifts BT.709 and BT.2020 colours); untagged stays BT.601
+                let full = f.color_range == ff::AVColorRange::AVCOL_RANGE_JPEG;
+                ff::sws_setColorspaceDetails(
+                    self.sws,
+                    ff::sws_getCoefficients(f.colorspace as c_int),
+                    full as c_int,
+                    ff::sws_getCoefficients(SWS_CS_DEFAULT),
+                    1,
+                    0,
+                    1 << 16,
+                    1 << 16,
+                );
             }
             let bpp = layout.bytes_per_pixel() as usize;
             let luma = (w * h) as usize;
@@ -903,7 +957,7 @@ impl Decoder for Clip {
             Ok(p) => Ok(p),
             // a hardware decoder that failed mid-stream: this clip decodes in software from here on
             Err(_) if self.hw.is_some() => {
-                unsafe { self.open_decoder(false)? };
+                unsafe { self.open_decoder(false, false)? };
                 unsafe { self.decode(index)? };
                 unsafe { self.picture() }
             }

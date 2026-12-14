@@ -277,6 +277,8 @@ export type Scene = {
   camera?: Camera;
   layers?: Layer[];
 };
+export type CloseReason = 'resolved' | 'not_planned';
+
 /**
  * A review comment on a moment, or on a stretch from t to `to`, optionally on one layer. verdict marks it as a case of
  * the person's taste: "good" (keep doing this) or "bad" (never again). Cases are what distill reads to propose taste
@@ -292,6 +294,7 @@ export type Note = {
   /** Who wrote it: a person or an agent, whose account, on which device, in which program (ops/inbox.ts). */
   by?: Who;
   status: 'open' | 'resolved';
+  closeReason?: CloseReason;
   resolution?: string;
   /** What it is on when that is not a composition: a library item as kind:name (ops/note-on.ts), e.g.
    * reference:media/clip.mp4, media:media/logo.png, asset:card, skill:storyboard. t..to are then the item's own seconds
@@ -412,6 +415,7 @@ export type Tuned = {
   person: unknown;
 };
 export type NoteReply = {
+  closeReason?: CloseReason;
   /** Its own id, so two copies answering the same note at once both land (live sync merges the thread by id). */
   id?: string;
   author: 'person' | 'agent';

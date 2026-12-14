@@ -116,6 +116,11 @@ export class Footage {
     this.shownOf = new Map(this.byShown.map((d, p) => [Math.round(ix.samples[d].t * 1e6), p]));
   }
 
+  /** Split the page's cache between active video elements. A decoder still needs one frame to advance. */
+  limitBytes(bytes: number) {
+    this.ahead = Math.max(1, Math.min(AHEAD, Math.floor(Math.min(BUDGET, bytes) / (this.ix.width * this.ix.height * 1.5))));
+  }
+
   /**
    * The frame for still n (n clamped to the clip) when it is decoded, else the latest decoded before it; with the
    * still that frame is (n itself when it is on time). Asks for it and the next few either way.

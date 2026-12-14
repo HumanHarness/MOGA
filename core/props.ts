@@ -97,7 +97,7 @@ const HINTS: Record<string, string> = {
 };
 /** Element fields a model puts among the props, and where each goes. */
 const FIELDS: Record<string, string> = {
-  allow: 'patch_composition /elements/<id>/allow, e.g. { "overlap": "why" }',
+  allow: 'the element\'s allow in the document put_composition writes, e.g. { "overlap": "why" }',
   motion: 'edit_elements motion',
   keyframes: 'edit_elements keyframes',
   name: 'edit_elements name',

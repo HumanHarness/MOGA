@@ -4,7 +4,7 @@
 // their place, so the order every surface shows stays the same.
 import crypto from 'node:crypto';
 import type { RpcInput } from '../../core/operation-rpc.ts';
-import { noteOnField as ON } from '../../core/note-rpc.ts';
+import { feedbackTags, noteOnField as ON } from '../../core/note-rpc.ts';
 import type { Note } from '../../core/types.ts';
 import { checkShape, feedbackShape, pathOf, type FeedbackShape, type FeedbackTime, type Target } from '../../core/feedback-targets.ts';
 import type { Context } from '../context.ts';
@@ -28,6 +28,15 @@ function onNote(ctx: Context, at: { composition?: string; on?: string }, id: str
   markRead(ctx.project, whoOf(ctx), [id]);
   return n;
 }
+function personOnly(ctx: Context) {
+  if (ctx.surface === 'mcp' || ctx.by) throw new Error('only a person can settle or tag feedback');
+}
+
+function tagText(value: string) {
+  if (!value.trim()) throw new Error('a feedback tag needs text');
+  return value.trim();
+}
+
 /** A composition that is not there, in JSON or in TSX, says so. */
 function there(ctx: Context, composition: string) {
   if (!tsxOf(ctx, { composition })) ctx.project.get('compositions', composition);
@@ -58,6 +67,7 @@ function noteOnItem(ctx: Context, item: string, i: RpcInput<'add_note'>): Note {
     status: 'open',
     ...(i.held && me.kind === 'person' ? { held: true } : {}),
     ...(i.verdict ? { verdict: i.verdict } : {}),
+    ...(i.tags?.length ? { tags: [...new Set(i.tags.map(tagText))] } : {}),
     ...(i.mentions?.length ? { mentions: [...new Set(i.mentions)] } : {}),
     ...(i.refines ? { refines: i.refines } : {}),
     ...(i.about ? { about: history.get(ctx.project, i.about).id } : {}),
@@ -232,6 +242,7 @@ export const NOTE_OPERATIONS: Operation[] = [
         status: 'open',
         ...(i.held && me.kind === 'person' ? { held: true } : {}),
         ...(i.verdict ? { verdict: i.verdict } : {}),
+        ...(i.tags?.length ? { tags: [...new Set(i.tags.map(tagText))] } : {}),
         ...(i.mentions?.length ? { mentions: [...new Set(i.mentions)] } : {}),
         ...(i.refines ? { refines: i.refines } : {}),
         ...(i.about ? { about: history.get(ctx.project, i.about).id } : {}),
@@ -263,30 +274,64 @@ export const NOTE_THREAD_OPERATIONS: Operation[] = [
     mutates: true,
     run: (ctx, i) =>
       onNote(ctx, i, i.id, (note) => {
+        if (note.closeReason === 'not_planned') throw new Error('reopen this discussion before reporting a fix');
         const commit = i.commit ?? history.head(ctx.project)?.id;
         const me = whoOf(ctx);
         note.thread = [...withIds(note.thread), reply(me, i.resolution || '改好了', { ...(commit ? { commit } : {}), status: 'resolved' })];
         // an agent closing what an agent opened (a question, a finding) is done; a fix for a person waits for their review
         const own = me.kind === 'agent' && (note.by?.kind ?? (note.author === 'agent' ? 'agent' : 'person')) === 'agent';
-        Object.assign(note, { status: 'resolved', ...(own ? {} : { review: 'waiting' }), ...(i.resolution ? { resolution: i.resolution } : {}) });
+        delete note.closeReason;
+        Object.assign(note, {
+          status: 'resolved',
+          ...(own ? { closeReason: 'resolved' } : { review: 'waiting' }),
+          ...(i.resolution ? { resolution: i.resolution } : {}),
+        });
       }),
   }),
   rpcOperation('set_note_status', {
     fr: 'FR7',
-    description:
-      "A person marks a piece of feedback on a composition (a note or a good / bad mark) handled, or open again: handled ones leave the preview and the timeline unless shown. Handling a note whose fix waits for the person's look accepts that fix, as review_note accepted does.",
+    description: 'A person closes feedback as resolved (default) or not_planned, or reopens it with open. Only resolving accepts a fix awaiting review.',
     mutates: true,
-    run: (ctx, i) =>
-      onNote(ctx, i, i.id, (note) => {
-        if (statusOf(note) !== i.status) note.thread = [...withIds(note.thread), reply(whoOf(ctx), '', { status: i.status })];
-        // handled while its fix waits for a look: the fix is accepted, so its verdict is asked no more
-        const accepts = i.status === 'resolved' && note.review === 'waiting';
-        Object.assign(note, {
-          status: i.status,
-          ...(i.status === 'resolved' ? fixOf(note) : {}),
-          ...(accepts ? { review: 'accepted', ...(i.composition ? { keep: keepOf(ctx.project, i.composition, note.thread || []) } : {}) } : {}),
-        });
-      }),
+    run: (ctx, i) => {
+      personOnly(ctx);
+      if (i.status === 'open' && i.reason) throw new Error('reopening takes no close reason');
+      return onNote(ctx, i, i.id, (note) => {
+        const closeReason = i.status === 'resolved' ? (i.reason ?? 'resolved') : undefined;
+        const waiting = note.review === 'waiting';
+        if (statusOf(note) === i.status && !waiting) {
+          if (i.reason && i.reason !== (note.closeReason ?? 'resolved')) throw new Error('reopen before changing the close reason');
+          return;
+        }
+        note.status = i.status;
+        note.thread = [...withIds(note.thread), { ...reply(whoOf(ctx), '', { status: i.status }), ...(closeReason ? { closeReason } : {}) }];
+        if (closeReason) note.closeReason = closeReason;
+        else delete note.closeReason;
+        if (closeReason === 'resolved') {
+          Object.assign(note, fixOf(note));
+          if (waiting) {
+            note.review = 'accepted';
+            if (i.composition) note.keep = keepOf(ctx.project, i.composition, note.thread);
+          }
+        } else if (waiting) delete note.review;
+      });
+    },
+  }),
+  rpcOperation('tag_note', {
+    fr: 'FR7',
+    description: 'Add or remove one feedback tag without changing the discussion, its verdict, selection or Taste.',
+    mutates: true,
+    idempotent: true,
+    run: (ctx, i) => {
+      personOnly(ctx);
+      const tag = tagText(i.tag);
+      return onNote(ctx, i, i.id, (note) => {
+        const tags = new Set(note.tags);
+        if (i.remove) tags.delete(tag);
+        else tags.add(tag);
+        if (tags.size) note.tags = [...tags];
+        else delete note.tags;
+      });
+    },
   }),
   {
     name: 'note',
@@ -315,7 +360,7 @@ export const NOTE_THREAD_OPERATIONS: Operation[] = [
           description: "A region of the frame a new note is about (composition pixels; with on, the picture's or video's own)",
         },
         verdict: { enum: ['good', 'bad'] },
-        tags: { type: 'array', items: { type: 'string' } },
+        tags: feedbackTags,
         refines: { type: 'string', description: 'The id of a vaguer note or example this one makes precise' },
       },
     },
@@ -368,10 +413,20 @@ export const NOTE_THREAD_OPERATIONS: Operation[] = [
     mutates: true,
     run: (ctx, i) =>
       onNote(ctx, i, i.id, (note) => {
-        note.thread = [...withIds(note.thread), reply(whoOf(ctx), i.text ?? '', { status: i.verdict === 'accepted' ? 'accepted' : 'open' })];
+        personOnly(ctx);
+        if (note.closeReason === 'not_planned') throw new Error('reopen this discussion before reviewing a fix');
+        note.thread = [
+          ...withIds(note.thread),
+          {
+            ...reply(whoOf(ctx), i.text ?? '', { status: i.verdict === 'accepted' ? 'accepted' : 'open' }),
+            ...(i.verdict === 'accepted' ? { closeReason: 'resolved' as const } : {}),
+          },
+        ];
+        delete note.closeReason;
         if (i.verdict === 'accepted')
           Object.assign(note, {
             status: 'resolved',
+            closeReason: 'resolved',
             review: 'accepted',
             ...(i.composition ? { keep: keepOf(ctx.project, i.composition, note.thread || []) } : {}),
             ...fixOf(note),

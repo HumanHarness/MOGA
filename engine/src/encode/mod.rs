@@ -19,6 +19,7 @@
 //! - next: MediaCodec on Android.
 
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use crate::colour::Output;
 
@@ -164,6 +165,8 @@ pub struct Settings {
     pub colour: Output,
     /// 10 bits for an SDR HEVC film too (HDR and ProRes are always 10-bit).
     pub ten_bit: bool,
+    /// Ask VideoToolbox to favour speed over quality for HEVC when supported.
+    pub prioritize_speed: bool,
 }
 
 impl Settings {
@@ -179,6 +182,7 @@ impl Settings {
             sound: None,
             colour: Output::Srgb,
             ten_bit: false,
+            prioritize_speed: false,
         }
     }
 
@@ -224,7 +228,7 @@ impl Prefer {
 }
 
 /// The two planes of the frame being encoded, on the engine's device, in [`Settings::layout`]'s formats and sizes: `y`
-/// at the frame's size, `uv` at half its width (and half its height, but for 4:2:2). Both are render attachments.
+/// at the frame's size, `uv` at half its width (and half its height, but for 4:2:2). Both support storage writes or both are render attachments.
 pub struct Planes {
     pub y: wgpu::TextureView,
     pub uv: wgpu::TextureView,
@@ -316,6 +320,7 @@ pub fn open(
 /// Select the pipeline from the actual textures. Shared surfaces may support fewer uses than the adapter.
 pub struct Convert {
     compute: std::sync::OnceLock<wgpu::ComputePipeline>,
+    compute_pq: std::sync::OnceLock<wgpu::ComputePipeline>,
     fragments: std::sync::OnceLock<[wgpu::RenderPipeline; 2]>,
     params: wgpu::Buffer,
     pub planes: Layout,
@@ -324,7 +329,7 @@ pub struct Convert {
 impl Convert {
     pub fn new(device: &wgpu::Device, colour: Output, planes: Layout) -> Self {
         let (kr, kb) = colour.primaries().luma();
-        // nv12.wgsl Yuv. The meter reads just the OutputColour prefix.
+        // nv12.wgsl Yuv, shared with the PQ meter.
         let mut params = [0.0f32; 20];
         params[..16].copy_from_slice(&colour.uniform());
         params[16..].copy_from_slice(&[
@@ -343,6 +348,7 @@ impl Convert {
         );
         Self {
             compute: Default::default(),
+            compute_pq: Default::default(),
             fragments: Default::default(),
             params,
             planes,
@@ -353,6 +359,7 @@ impl Convert {
         let mut source = crate::colour::wgsl();
         source.push_str(include_str!("nv12.wgsl"));
         if storage {
+            source.push_str(include_str!("light.wgsl"));
             let (y, uv) = match self.planes {
                 Layout::Nv12 => ("r8unorm", "rg8unorm"),
                 Layout::P010 | Layout::P210 => ("r16unorm", "rg16unorm"),
@@ -409,6 +416,17 @@ impl Convert {
         frame: &wgpu::Texture,
         planes: &Planes,
     ) {
+        self.record_with_light(device, enc, frame, planes, None);
+    }
+
+    fn record_with_light(
+        &self,
+        device: &wgpu::Device,
+        enc: &mut wgpu::CommandEncoder,
+        frame: &wgpu::Texture,
+        planes: &Planes,
+        meter: Option<&light::Meter>,
+    ) {
         debug_assert_eq!(frame.format(), crate::gpu::WORK);
         let view = frame.create_view(&Default::default());
         let texture = |binding, view| wgpu::BindGroupEntry {
@@ -426,21 +444,34 @@ impl Convert {
                 .usage()
                 .contains(wgpu::TextureUsages::STORAGE_BINDING)
         }) {
-            let pipeline = self.compute.get_or_init(|| {
+            let (compute, entry) = if meter.is_some() {
+                (&self.compute_pq, "planes_pq")
+            } else {
+                (&self.compute, "planes")
+            };
+            let pipeline = compute.get_or_init(|| {
                 device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                     label: Some("moga-gpu planes"),
                     layout: None,
                     module: &self.shader(device, true),
-                    entry_point: Some("planes"),
-                    compilation_options: Default::default(),
+                    entry_point: Some(entry),
+                    compilation_options: light::Meter::options(device),
                     cache: None,
                 })
             });
-            let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: None,
-                layout: &pipeline.get_bind_group_layout(0),
-                entries: &[input, params, texture(2, &planes.y), texture(3, &planes.uv)],
-            });
+            let (y, uv) = (texture(2, &planes.y), texture(3, &planes.uv));
+            let bind = |entries| {
+                device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: None,
+                    layout: &pipeline.get_bind_group_layout(0),
+                    entries,
+                })
+            };
+            let group = if let Some(m) = meter {
+                bind(&[input, params, y, uv, m.binding()])
+            } else {
+                bind(&[input, params, y, uv])
+            };
             let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
                 label: Some("moga-gpu planes"),
                 timestamp_writes: None,
@@ -449,6 +480,9 @@ impl Convert {
             pass.set_bind_group(0, &group, &[]);
             let size = planes.uv.texture().size();
             pass.dispatch_workgroups(size.width.div_ceil(8), size.height.div_ceil(8), 1);
+            if let Some(m) = meter {
+                m.frame(device, &mut pass, &view, &self.params, true);
+            }
             return;
         }
 
@@ -480,7 +514,23 @@ impl Convert {
             pass.set_bind_group(0, &group, &[]);
             pass.draw(0..3, 0..1);
         }
+        if let Some(m) = meter {
+            let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                label: Some("moga-gpu light"),
+                timestamp_writes: None,
+            });
+            m.frame(device, &mut pass, &view, &self.params, false);
+        }
     }
+}
+
+/// The sole outstanding loan for an in-place encoder.
+struct Pending {
+    index: wgpu::SubmissionIndex,
+    n: u64,
+    recorded: Duration,
+    #[cfg(target_vendor = "apple")]
+    done: Option<std::sync::mpsc::Receiver<()>>,
 }
 
 /// A backend plus the pass that turns the engine's frames into its planes.
@@ -489,8 +539,11 @@ pub struct Encoder {
     convert: Convert,
     /// a PQ film's content light levels, measured as it is drawn and stamped into the file once it is finished
     light: Option<(light::Meter, PathBuf)>,
-    frames: u64,
-    /// per frame, milliseconds: waiting on the GPU's conversion, then in the backend's submit
+    /// ProRes benefits from overlapping the next draw. Keep long-GOP encoder submission
+    /// synchronous: these codecs are limited by the media engine, and timing can affect output.
+    overlap: bool,
+    pending: Option<Pending>,
+    /// per submitted frame, milliseconds spent recording and waiting for conversion, then submitting
     pub times: Vec<(f64, f64)>,
 }
 
@@ -501,7 +554,8 @@ impl Encoder {
             convert: Convert::new(device, s.colour, s.layout().unwrap_or(Layout::Nv12)),
             backend,
             light: (s.colour == Output::Pq).then(|| (light::Meter::new(device), s.path.clone())),
-            frames: 0,
+            overlap: s.codec == Codec::ProRes,
+            pending: None,
             times: Vec::new(),
         }
     }
@@ -510,7 +564,7 @@ impl Encoder {
         self.backend.name()
     }
 
-    /// Encodes the working texture returned by [`crate::gpu::Renderer::draw_working`] as frame `n`.
+    /// Queues the working texture returned by [`crate::gpu::Renderer::draw_working`] as frame `n`.
     pub fn frame(
         &mut self,
         device: &wgpu::Device,
@@ -518,51 +572,95 @@ impl Encoder {
         frame: &wgpu::Texture,
         n: u64,
     ) -> Result<(), String> {
-        let start = std::time::Instant::now();
+        // The next draw is already queued behind the previous conversion. Return the previous
+        // planes to the encoder before borrowing another pair.
+        self.drain(device)?;
+        let start = Instant::now();
         let planes = self.backend.planes()?;
         let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("moga-gpu nv12"),
         });
-        self.convert.record(device, &mut enc, frame, &planes);
-        if let Some((meter, _)) = &self.light {
-            let size = frame.size();
-            let view = frame.create_view(&wgpu::TextureViewDescriptor::default());
-            meter.frame(
-                device,
-                &mut enc,
-                &view,
-                &self.convert.params,
-                size.width,
-                size.height,
-            );
+        self.convert.record_with_light(
+            device,
+            &mut enc,
+            frame,
+            &planes,
+            self.light.as_ref().map(|(meter, _)| meter),
+        );
+        let wait = self.backend.waits_for_planes();
+        let commands = enc.finish();
+        #[cfg(target_vendor = "apple")]
+        let (index, done) = if wait
+            && self.overlap
+            && let Some((marker, done)) = apple::completion_marker(device)
+        {
+            (queue.submit([commands, marker]), Some(done))
+        } else {
+            (queue.submit([commands]), None)
+        };
+        #[cfg(not(target_vendor = "apple"))]
+        let index = queue.submit([commands]);
+        if wait {
+            self.pending = Some(Pending {
+                index,
+                n,
+                recorded: start.elapsed(),
+                #[cfg(target_vendor = "apple")]
+                done,
+            });
+            if !self.overlap {
+                self.drain(device)?;
+            }
+            Ok(())
+        } else {
+            self.submit(n, start, Duration::ZERO)
         }
-        let index = queue.submit([enc.finish()]);
-        // an encoder that reads the planes in place reads them once this returns; a GPU that never finishes fails the
-        // export instead of hanging it
-        if self.backend.waits_for_planes() {
-            device
-                .poll(wgpu::PollType::Wait {
-                    submission_index: Some(index),
-                    timeout: Some(std::time::Duration::from_secs(5)),
-                })
-                .map_err(|e| {
-                    format!("frame {n}: the GPU did not finish the NV12 conversion: {e}")
-                })?;
-        }
-        let converted = start.elapsed().as_secs_f64() * 1e3;
+    }
+
+    /// Submit any pending in-place frame before reading the complete stage timings.
+    /// Calling finish also drains the last frame, even for a single-frame export.
+    pub fn drain(&mut self, device: &wgpu::Device) -> Result<(), String> {
+        let Some(pending) = self.pending.take() else {
+            return Ok(());
+        };
+        let n = pending.n;
+        let start = Instant::now();
+        let timeout = Duration::from_secs(5);
+        // Avoid Metal's millisecond polling sleeps. The notification only wakes this thread;
+        // wgpu still checks the submission and reports any GPU error within the same budget.
+        #[cfg(target_vendor = "apple")]
+        let timeout = if let Some(done) = pending.done {
+            let _ = done.recv_timeout(timeout);
+            timeout.saturating_sub(start.elapsed())
+        } else {
+            timeout
+        };
+        device
+            .poll(wgpu::PollType::Wait {
+                submission_index: Some(pending.index),
+                timeout: Some(timeout),
+            })
+            .map_err(|e| format!("frame {n}: the GPU did not finish the plane conversion: {e}"))?;
+        self.submit(n, start, pending.recorded)
+    }
+
+    fn submit(&mut self, n: u64, start: Instant, recorded: Duration) -> Result<(), String> {
+        let waited = start.elapsed();
         self.backend.submit(n)?;
-        self.times
-            .push((converted, start.elapsed().as_secs_f64() * 1e3 - converted));
-        self.frames += 1;
+        self.times.push((
+            (recorded + waited).as_secs_f64() * 1e3,
+            (start.elapsed() - waited).as_secs_f64() * 1e3,
+        ));
         Ok(())
     }
 
     /// Flushes every frame and closes the file; a PQ film's content light levels, measured, are put in it.
     pub fn finish(
-        self,
+        mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
     ) -> Result<(Summary, Option<light::Light>), String> {
+        self.drain(device)?;
         let measured = match &self.light {
             Some((meter, path)) => Some((meter.light(device, queue)?, path.clone())),
             None => None,

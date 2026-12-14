@@ -4,14 +4,16 @@
 //
 // Now a mirror runs under a lock every tab of the origin shares (navigator.locks), so one tab's mirror of an
 // operation's files lands whole before the other's starts; before it writes a file it reads what storage has, and when
-// another tab wrote it since this tab last read it, the two are merged property by property, as two copies of a
-// live-synced project are (core/sync-patch.ts: this tab's changes since then, on top of the other's). After a mirror the
+// another tab wrote it since this tab last read it, the two are merged property by property (a composition in TSX
+// element by element and attribute by attribute), as two copies of a live-synced project are (core/sync-patch.ts: this tab's changes since then, on top of the other's). After a mirror the
 // tab says which files it wrote (BroadcastChannel), and every other tab takes them into memory, under the project's
 // lock, unless it changed the file itself meanwhile (its own next mirror merges them).
 import { applyAll, diff, formatFile, parseFile } from '../../core/sync-patch.ts';
+import { isTsxPath } from '../../core/tsx-tree.ts';
 
-/** Files merged by their content: JSON documents and text; any other file (media) is replaced whole, the later wins. */
-const MERGED = /\.(json|jsonl|md|txt)$/;
+/** Files merged by their content: JSON documents, compositions in TSX and text; any other file (media) is replaced
+ * whole, the later wins. */
+const MERGED = /\.(json|jsonl|md|txt|tsx)$/;
 const MAX = 4 * 1024 * 1024;
 export const merges = (abs: string, size: number) => MERGED.test(abs) && size <= MAX;
 
@@ -25,7 +27,8 @@ export function remember(abs: string, data: Uint8Array | null) {
 export const agreed = (abs: string) => base.get(abs);
 
 /** This tab's text and another tab's, both changed from what they agreed on: this tab's changes on top of the other's.
- * Text that is not JSON (or does not parse) is one value: this tab's, written later, wins. */
+ * A composition in TSX is merged as its tree (core/sync-patch.ts parseFile), as live sync merges it. Text that is
+ * neither (or does not parse) is one value: this tab's, written later, wins. */
 export function merge(abs: string, agreedText: string | undefined, mine: string, theirs: string): string {
   if (agreedText === undefined || theirs === agreedText) return mine;
   if (mine === agreedText) return theirs;
@@ -35,7 +38,7 @@ export function merge(abs: string, agreedText: string | undefined, mine: string,
     const more = mine.split('\n').filter((l) => l && !had.has(l));
     return more.length ? `${theirs.replace(/\n?$/, '\n')}${more.join('\n')}\n` : theirs;
   }
-  if (!abs.endsWith('.json')) return mine;
+  if (!abs.endsWith('.json') && !isTsxPath(abs)) return mine;
   const [a, m, t] = [agreedText, mine, theirs].map((s) => parseFile(abs, s));
   if ([a, m, t].some((v) => typeof v === 'string')) return mine;
   const files: Record<string, unknown> = { f: structuredClone(t) };

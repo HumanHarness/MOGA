@@ -9896,6 +9896,7 @@ impl Node {
                 let local =
                     self.num("offset", t, 0.0) + (t.t - start).max(0.0) * self.num("speed", t, 1.0);
                 items.push(Item::Video {
+                    id: self.id.clone(),
                     place,
                     w: self.num("w", t, 100.0),
                     h: self.num("h", t, 100.0),

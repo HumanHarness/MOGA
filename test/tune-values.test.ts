@@ -17,13 +17,14 @@ import path from 'node:path';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { tmpProject } from './helpers.ts';
+import { patchJson } from './patch-json.ts';
 
 test("a composition's tokens are in its scheme and theme", async () => {
   process.env.MOGA_HOME ??= fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
   const ctx = createContext(tmpProject());
   const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
   await run('new_composition', { name: 'night', theme: 'dark' });
-  await run('patch_composition', { name: 'night', patch: [{ op: 'add', path: '/meta/seed', value: 'forest-green' }] });
+  await patchJson(run, { name: 'night', patch: [{ op: 'add', path: '/meta/seed', value: 'forest-green' }] });
   const primary = async (input: Record<string, unknown>) =>
     ((await run('list_tokens', { type: 'color', ...input })) as { ref: string; value: string; dark: string }[]).find(
       (t) => t.ref === '{md.sys.color.primary}',

@@ -1,7 +1,7 @@
 // Editing a composition's elements and the library's items from the Studio: crop and trim, deleting the picked
 // elements, nesting them in a composition of their own, renaming an item, writing a copy back over its original and
 // reading a text item. The inputs the operation registry and the Studio's Hono client share for edit_elements,
-// patch_composition, nest_elements, rename, update_original and read_item, and what each answers.
+// nest_elements, rename, update_original and read_item, and what each answers.
 import { timeFields } from './timeline-rpc.ts';
 import { formatFields } from './composition-rpc.ts';
 import type { Layer, Props } from './types.ts';
@@ -87,21 +87,6 @@ export const editInputs = {
       script: { type: 'string', minLength: 1, description: 'A JavaScript body that changes many elements by a rule (see above)' },
     },
   },
-  patch_composition: {
-    type: 'object',
-    required: ['name', 'patch'],
-    properties: {
-      name: { ...formatFields.name, description: 'Composition name' },
-      patch: {
-        type: 'array',
-        items: {
-          type: 'object',
-          required: ['op', 'path'],
-          properties: { op: { enum: ['add', 'replace', 'remove', 'test'] }, path: { type: 'string' }, value: {} },
-        },
-      },
-    },
-  },
   nest_elements: {
     type: 'object',
     required: ['composition', 'elements', 'name'],
@@ -165,7 +150,6 @@ export type ItemText = {
 
 export type EditResults = {
   edit_elements: { elements: EditedElement[]; script?: ScriptRun };
-  patch_composition: import('./types.ts').Doc;
   nest_elements: { composition: string; element: string; nested: string; moved: string[]; start: number; end: number };
   rename: { kind: 'composition' | 'asset' | 'component'; from: string; to: string; updated: string[] };
   update_original: { project: string; name: string; version?: string };

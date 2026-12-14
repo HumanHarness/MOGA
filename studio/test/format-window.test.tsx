@@ -15,7 +15,7 @@ test('a format saved while the focus moves keeps to the composition and window i
       ...reads,
       ['POST ' + base + 'get_composition']: ok({ version: 3, meta, elements: [] }),
       ['POST ' + base + 'set_format']: ok({ composition: 'editor-comp', meta }, 600),
-      ['POST ' + base + 'patch_composition']: ok({ version: 3, meta, elements: [] }),
+      ['POST ' + base + 'put_composition']: ok({ version: 3, meta, elements: [] }),
     },
   });
   await app.keyboard.press('f5');
@@ -23,11 +23,15 @@ test('a format saved while the focus moves keeps to the composition and window i
   await app.press('id:ground-primary-container');
   await app.press('id:format-save');
   await app.keyboard.press('f6');
-  await app.waitUntil(() => app.requests().some((r) => r.url.endsWith('/patch_composition')), { timeout: 10000 });
+  await app.waitUntil(() => app.requests().some((r) => r.url.endsWith('/put_composition')), { timeout: 10000 });
   const calls = app.requests().filter((r) => r.url.includes('/api/ops/') && !r.url.endsWith('/get_composition'));
   expect(calls.slice(0, 2).map((r) => [r.url, JSON.parse(r.body!)])).toEqual([
     [base + 'set_format', { composition: 'editor-comp', width: 1920, height: 1080, fps: 30 }],
-    [base + 'patch_composition', { name: 'editor-comp', patch: [{ op: 'add', path: '/meta/background', value: '{md.sys.color.primary-container}' }] }],
+    // the background is written into the composition as it reads after the new size (this test answers the old one)
+    [
+      base + 'put_composition',
+      { name: 'editor-comp', composition: { version: 3, meta: { ...meta, background: '{md.sys.color.primary-container}' }, elements: [] } },
+    ],
   ]);
   // the refresh after it reads the editor's project too (the test answers only some of its reads)
   await app.waitUntil(() => app.requests().some((r) => r.url.endsWith('/timeline')), { timeout: 10000 });
@@ -47,5 +51,5 @@ test('a refused format shows its reason in the dialog that asked', async () => {
   await app.press('id:format-save');
   await app.keyboard.press('f6');
   await app.waitFor('text:invalid input for set_format: fps must be <= 120', { timeout: 10000 });
-  expect(app.requests().some((r) => r.url.endsWith('/patch_composition'))).toBe(false);
+  expect(app.requests().some((r) => r.url.endsWith('/put_composition'))).toBe(false);
 });

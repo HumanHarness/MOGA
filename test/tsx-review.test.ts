@@ -62,15 +62,18 @@ test('review_change takes back one element of an agent change in a TSX compositi
 });
 
 test('a fix kept for a note on a TSX composition keeps its values, and the trail says when one is set back', async () => {
-  const { run } = project();
-  const n = await run('add_note', { composition: 'film', t: 2, text: '往右一点', element: 'card/plate' });
+  const { ctx, run } = project();
+  const person = (op: string, input: Record<string, unknown>): Promise<any> => registry.run(op, input, { ...ctx, surface: 'http' });
+  const n = await person('add_note', { composition: 'film', t: 2, text: '往右一点', element: 'card/plate' });
   const from = (await run('history', {}))[0].id;
   await run('set_param', { composition: 'film', element: 'plate', name: 'x', value: 180, feedback: [n.id] });
-  const kept = await run('review_change', { from, decision: 'accept' });
+  const kept = await person('review_change', { from, decision: 'accept' });
   assert.deepEqual(kept.answered, [n.id]);
   const [note] = await run('list_notes', { composition: 'film' });
   assert.deepEqual(note.keep, [{ path: '/root/film/children/card/children/plate/attrs/x', rejected: '{100}', accepted: '{180}' }]);
-  await run('review_note', { composition: 'film', id: n.id, verdict: 'accepted' });
+  const verdict = { composition: 'film', id: n.id, verdict: 'accepted' };
+  await assert.rejects(run('review_note', verdict), /only a person/);
+  await person('review_note', verdict);
   assert.equal((await run('trail', { composition: 'film' })).kept, 'all kept values hold');
   await run('set_param', { composition: 'film', element: 'plate', name: 'x', value: 100 });
   assert.match((await run('trail', { composition: 'film' })).kept, /BROKEN/);
