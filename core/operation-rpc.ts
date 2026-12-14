@@ -421,6 +421,7 @@ export type RpcResults = CurvePresetResults &
     downloads: Download[] | Download;
     media_state: MediaState[];
     info: ProjectInfo;
+    list_feedback_tags: string[];
     list_notes: ListedNote[];
     add_note: Note;
     feedback_state: { waiting: { client?: string }[]; read: string[] };

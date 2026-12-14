@@ -199,6 +199,7 @@ const READS = new Set([
  * organization, a cloud save or move) makes everything read from them stale, so the lists on screen ask again now and
  * the others when they next show, instead of showing what one just changed for up to a minute. */
 export function afterOp(name: string) {
+  if (['tag_note', 'add_note', 'note', 'undo', 'redo', 'restore'].includes(name)) queries.removeQueries({ queryKey: ['feedback-tags'] });
   if (!/^(hub|cloud)_/.test(name) || READS.has(name)) return;
   void queries.invalidateQueries();
 }

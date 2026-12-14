@@ -35,11 +35,25 @@ Inbox: a person writes over HTTP while an agent works over MCP (client name `cla
 
 ## Close reasons and feedback tags
 
-On a fresh Studio demo converted to TSX, run `studio/test/feedback-tags.test.tsx` in both themes. Open the
-title feedback from the feedback panel, check the card names the selected comment, then add
-👍 and a phrase, remove both default shortcuts, then close as not planned and reopen. The tags stay on the
-feedback through each step. Remove them individually. Closing as resolved remains available on the card and
-on each panel row. Both close reasons appear under Closed, and reopening returns the feedback to Open.
+Use two disposable projects and separate homes. Build the TSX preview with `node scripts/engine-wasm.ts`.
+Launch the Studio demo from `node scripts/studio-seed.ts` and put two tags on a library item in A over HTTP.
+
+```bash
+curl -sf -X POST "http://127.0.0.1:$PORT/api/ops/add_note" -H 'content-type: application/json' \
+  -d '{"on":"asset:title","text":"封面","tags":["像在呼吸","稍慢"]}'
+node cli/moga.ts list_feedback_tags --project "$RUN/project" --json
+```
+
+Run `studio/test/feedback-tags.test.tsx` on A in both themes. Set the test's `moga.server` to the isolated
+server address if the test host does not pass through `MOGA_SERVER`. Open the title feedback from the panel,
+add 👍 and type 呼吸. Only 像在呼吸 should match. Pick it and open the star control. Star the phrase and remove
+both defaults. In B with the same Studio preferences, only the starred phrase should appear. Unstar it and
+return to A. The original tags stay on the feedback through closing as not planned and reopening. Remove them
+individually. Old project shortcuts and hidden defaults stay local (`test/feedback-favorites.test.ts`).
+
+Read `list_feedback_tags` via CLI and MCP. Include closed feedback, omit held and chat-only feedback from
+outside agents, and check that an agent can suggest a phrase in its message without applying tags, changing
+Taste or speaking for a person (`test/mcp.test.ts`, `test/feedback-state.test.ts`).
 
 Use `tag_note { composition, id, tag }` over HTTP. Read the same words with `list_notes { tag }` or
 `search { kind: "note", tag }` and check `trail`. A tag changes no verdict or selection. Test
