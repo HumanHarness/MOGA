@@ -7,7 +7,7 @@ import { mayWrite } from '../live-sync.ts';
 const path = {
   type: 'string',
   pattern: '^compositions/(?!.*\\.graph\\.json$)(?:(?!\\.{1,2}/)[^/\\\\\\x00]+/)*[^/\\\\\\x00]+\\.(json|tsx)$',
-  description: 'Tracked composition file from history, e.g. compositions/teaser.json.',
+  description: 'Tracked composition file from history, e.g. compositions/teaser.tsx.',
 };
 const direction = { type: 'string', pattern: '^\\S(?:.*\\S)?$', description: 'A direction name unique to this composition, e.g. Slow reveal.' };
 const commit = { type: 'string', minLength: 1, description: 'Full commit id from history or snapshot containing this composition.' };

@@ -179,7 +179,7 @@ cannot move back to an already retained commit. The project lock protects that c
 remain shared, so agents must sequence edits and restores on the same composition. Concurrent cloud saves of this log
 have no merge policy.
 
-An idea set aside for one cut can work for a later one. Use `choose_direction` for that decision. Reserve
-`pick_variant` for a comparison where a person explicitly means to judge each of the alternatives good or bad.
+An idea set aside for one cut can work for a later one. Use `choose_direction` for that decision. Use
+`mark_example` only when a person explicitly judges an example good or bad.
 
 Enforced by `test/directions.test.ts`.

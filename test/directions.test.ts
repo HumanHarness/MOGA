@@ -1,11 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { createContext } from '../ops/context.ts';
 import { registry } from '../ops/registry.ts';
-import { tmpProject } from './helpers.ts';
+import { REPO, tmpProject } from './helpers.ts';
 
 const file = 'compositions/teaser.json';
 const second = 'compositions/teaser-slash.json';
@@ -108,20 +107,47 @@ test('an invalid fork, stale save or unrelated choice leaves every direction int
   assert.deepEqual(await list(), before);
 });
 
-test('a nested composition from a TSX-aware history can be retained without touching working files', async () => {
+test('choosing a retained TSX edit leaves the current file and history intact until an explicit restore', async () => {
   const { snapshot, dir, run, list } = project();
-  await snapshot('starting point');
-  // Model the incoming record independently of which file extensions this build tracks.
   const nested = 'compositions/shots/two.tsx';
-  const text = '<Composition id="two"/>';
-  const hash = createHash('sha256').update(text).digest('hex');
-  fs.writeFileSync(path.join(dir, 'history/objects', hash), text);
-  const entry = { id: 'recorded-tsx', tree: { [nested]: hash }, changes: [] };
-  fs.appendFileSync(path.join(dir, 'history/commits.jsonl'), JSON.stringify(entry) + '\n');
-  const params = { path: nested, direction: 'B', commit: entry.id, intent: 'change lighting' };
+  const working = path.join(dir, nested);
+  fs.mkdirSync(path.dirname(working), { recursive: true });
+  fs.copyFileSync(path.join(REPO, 'engine/fixture/source/layers.tsx'), working);
+  const read = () => fs.readFileSync(working, 'utf8');
+  const original = read();
+  const base = await snapshot('shared TSX');
+  const target = { path: nested, direction: 'B' };
+  const params = { ...target, commit: base, intent: 'round the bar' };
   await run('fork_direction', params);
-  assert.equal((await list(nested)).directions[0].head, entry.id);
-  assert.equal(fs.existsSync(path.join(dir, nested)), false);
+  await run('set_tsx_attr', { path: nested, element: 'bar', attr: 'radius', value: '{12}' });
+  const commit = (await run('history', { path: nested }))[0].id;
+  const edited = read();
+  assert.notEqual(edited, original);
+  assert.equal(await run('history', { path: nested, commit }), edited);
+  await run('save_direction', { ...target, commit, expected: base });
+
+  await run('set_tsx_attr', { path: nested, element: 'bar', attr: 'radius', value: '{18}' });
+  const current = read();
+  assert.notEqual(current, edited);
+  const history = await run('history', {});
+  const choice = { ...target, commit };
+  await run('choose_direction', choice);
+  assert.equal(read(), current);
+  assert.deepEqual(await run('history', {}), history);
+  const result = await project(dir).list(nested);
+  assert.deepEqual(result.choice, choice);
+  assert.deepEqual(result.directions[0].versions, [{ commit: base }, { commit }]);
+  await run('restore', { commit, paths: [nested] });
+  assert.equal(read(), edited);
+  await run('undo', {});
+  assert.equal(read(), current);
+  assert.deepEqual(await list(nested), result);
+});
+
+test('only composition paths qualify, even when history tracks the graph view too', async () => {
+  const { snapshot, run, dir } = project();
+  fs.writeFileSync(path.join(dir, 'compositions/a.graph.json'), '{}');
+  const params = { direction: 'B', commit: await snapshot('graph'), intent: 'try B' };
   for (const invalid of ['../two.tsx', 'a//b.tsx', 'a/./two.tsx', 'shots/../other.tsx', 'shots\\two.tsx', 'a.graph.json']) {
     await assert.rejects(run('fork_direction', { ...params, path: 'compositions/' + invalid }), /invalid input/);
   }
