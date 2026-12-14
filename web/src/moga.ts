@@ -10,7 +10,7 @@ import { idOf, listProjects, onClosed, openProject } from '../../ops/projects.ts
 import type { Context } from '../../ops/context.ts';
 // the tab's engine module (agent/engines.ts is swapped for it in the bundle, so this is the same instance)
 import { bindEngine } from './engines.ts';
-import { boot, ensureProject, flush, HOME, keepThrough, PROJECT, unloadedProjects } from './store.ts';
+import { boot, ensureProject, flush, HOME, keepThrough, loadLibrary, PROJECT, unloadedProjects } from './store.ts';
 import { HOME_OPS } from './home-ops.ts';
 import { ready } from './media.ts';
 import { runFlightInWorker } from './flight.ts';
@@ -84,6 +84,9 @@ export function contextOf(dir: string): Context {
       chats: new Chats(project, REPO),
       outDir: path.join(dir, 'out'),
       surface: 'http',
+      // a project still in JSON is converted to TSX before its first operation, as moga serve converts it
+      opened: true,
+      convertReady: loadLibrary,
       htmlDeckStage: () => import('virtual:moga-deck-stage').then((m) => m.default),
       onChange: () => changed(),
     };
