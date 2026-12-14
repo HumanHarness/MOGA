@@ -3,6 +3,8 @@
 
 export function check(text: string): string;
 
+export function lines(text: string): string;
+
 export function print(tree: string): string;
 
 export function tree(text: string): string;
@@ -12,6 +14,7 @@ export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembl
 export interface InitOutput {
     readonly memory: WebAssembly.Memory;
     readonly check: (a: number, b: number) => [number, number];
+    readonly lines: (a: number, b: number) => [number, number];
     readonly print: (a: number, b: number) => [number, number, number, number];
     readonly tree: (a: number, b: number) => [number, number];
     readonly __wbindgen_externrefs: WebAssembly.Table;

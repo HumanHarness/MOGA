@@ -4,8 +4,9 @@
 //!   moga-gpu --frames out/frames.jsonl --faces out/fonts/faces.json [--out dir] [--repeat N] [--json] [--no-device-fonts]
 //!   moga-gpu --source film.tsx [--from 0 --to 119] [--step 2] [--check] …
 //!
-//! `--source` compiles MOGA's source format (engine/src/format.rs) and samples its frames in process, with no display
-//! list in between; `--check` only prints its diagnostics, as JSON, and exits 2 when there are errors; `--items` prints
+//! `--source` compiles MOGA's source format (engine/format/src/format.rs) and samples its frames in process, with no display
+//! list in between; `--check` only prints its diagnostics, as JSON, and exits 2 when there are errors; `--summary` prints
+//! the composition's elements (kind, start, length) with the diagnostics, as JSON, and draws nothing; `--items` prints
 //! each frame's display list, one line a frame, and draws nothing (to compare two sources that should draw the same).
 //!
 //! The faces listed are drawn first; a family they do not have is looked up among the device's own fonts unless
@@ -68,7 +69,10 @@ struct Line {
 
 fn main() {
     // CEF starts its own processes as this executable again
-    #[cfg(all(feature = "cef", target_os = "macos"))]
+    #[cfg(all(
+        feature = "cef",
+        any(target_os = "macos", target_os = "linux", windows)
+    ))]
     if let Some(code) = moga_gpu::outside::cef::subprocess() {
         std::process::exit(code);
     }
@@ -82,6 +86,12 @@ fn run() -> Result<(), String> {
     if std::env::args().nth(1).as_deref() == Some("--serve") {
         return serve(!std::env::args().any(|a| a == "--no-device-fonts"));
     }
+    if std::env::args().nth(1).as_deref() == Some("--pages") {
+        let project = std::env::args()
+            .nth(2)
+            .ok_or("--pages <the project's folder>")?;
+        return pages(&project);
+    }
     let mut args = std::env::args().skip(1);
     let mut no_device_fonts = false;
     let mut colour = moga_gpu::colour::Output::Srgb;
@@ -92,6 +102,7 @@ fn run() -> Result<(), String> {
     let mut step = 1usize;
     // print each frame's display list (its items, as Debug) instead of drawing it
     let mut items = false;
+    let mut summary = false;
     let mut export = Export::default();
     let (mut media_root, mut media_backend) = (None::<String>, None::<String>);
     let mut outside = None::<String>;
@@ -105,6 +116,7 @@ fn run() -> Result<(), String> {
             "--to" => to = args.next().and_then(|v| v.parse().ok()),
             "--step" => step = args.next().and_then(|v| v.parse().ok()).unwrap_or(1).max(1),
             "--check" => check = true,
+            "--summary" => summary = true,
             "--items" => items = true,
             // a turned camera sees elements facing it, not as planes at an angle (camera.md A/B row 1)
             "--facing" => moga_gpu::format::FACING.with(|f| f.set(true)),
@@ -131,8 +143,19 @@ fn run() -> Result<(), String> {
     let mut pending = None;
     let mut list: Vec<Line> = if let Some(src) = &source {
         let t = Instant::now();
-        let compiled = format::compile_files(src, &|p| std::fs::read_to_string(p).ok());
+        let compiled = format::compile_files(&format::entry_path(src), &|p| {
+            std::fs::read_to_string(p).ok()
+        });
         compile_ms = Some(t.elapsed().as_secs_f64() * 1e3);
+        if summary {
+            // what the read operations see of a composition, before anything is painted
+            let s = moga_format::summary::summary(&compiled);
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&s).map_err(|e| e.to_string())?
+            );
+            std::process::exit(if compiled.errors() > 0 { 2 } else { 0 });
+        }
         if check || compiled.errors() > 0 {
             // what an agent reads: every finding with its line, column, element and parameter
             println!(
@@ -176,15 +199,20 @@ fn run() -> Result<(), String> {
     };
     // a source's pictures, clips and pages are found beside it unless --media says otherwise
     #[cfg_attr(
-        not(all(feature = "cef", target_os = "macos")),
+        not(all(
+            feature = "cef",
+            any(target_os = "macos", target_os = "linux", windows)
+        )),
         allow(unused_variables)
     )]
     let project = media_root
         .clone()
         .or_else(|| {
             source.as_ref().and_then(|s| {
+                // a bare file name's folder is the working folder ("", which cannot be canonicalized, would not do)
                 std::path::Path::new(s)
                     .parent()
+                    .filter(|p| !p.as_os_str().is_empty())
                     .map(|p| p.to_string_lossy().into_owned())
             })
         })
@@ -274,13 +302,16 @@ fn run() -> Result<(), String> {
     gpu.output = colour;
     match outside.as_deref() {
         None => {}
-        #[cfg(all(feature = "cef", target_os = "macos"))]
+        #[cfg(all(
+            feature = "cef",
+            any(target_os = "macos", target_os = "linux", windows)
+        ))]
         Some("cef") => {
             gpu.outside = Some(Box::new(moga_gpu::outside::cef::Cef::new(project.clone())?));
         }
         Some(other) => {
             return Err(format!(
-                "--outside {other}: this moga-gpu has no such renderer (cef needs a macOS build with --features cef)"
+                "--outside {other}: this moga-gpu has no such renderer (cef needs a build with --features cef, on macOS, Linux or Windows)"
             ));
         }
     }
@@ -752,6 +783,8 @@ fn serve(device_fonts: bool) -> Result<(), String> {
     let (_, device, queue) = pollster::block_on(gpu::device(&instance, None))?;
     let mut gpu = Renderer::new(device, queue);
     let mut session = Session::new(device_fonts);
+    // an `<Html>` page is drawn from the frames the host hands in (`outside`)
+    session.attach(&mut gpu);
     let (mut input, mut out) = (std::io::stdin().lock(), std::io::stdout().lock());
     while let Some((json, bytes)) = take(&mut input)? {
         let answered = serde_json::from_slice::<Request>(&json)
@@ -766,12 +799,12 @@ fn serve(device_fonts: bool) -> Result<(), String> {
                         &prims,
                         &target.create_view(&wgpu::TextureViewDescriptor::default()),
                     );
-                    Ok((protocol::tally(tally), vec![]))
+                    Ok((session.drawn(tally), vec![]))
                 }
                 Step::Read(frame) => {
                     let (w, h, px) =
                         pollster::block_on(protocol::read(&mut session.painter, &mut gpu, &frame))?;
-                    Ok((serde_json::json!({ "width": w, "height": h }), px))
+                    Ok((session.read_back(w, h), px))
                 }
             });
         match answered {
@@ -780,4 +813,182 @@ fn serve(device_fonts: bool) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// `--pages <project>`: the desktop's page server. It draws the `<Html>` pages an engine that cannot run a browser
+/// wants (its `pages`, engine/src/outside/handed.rs) with the CEF outside renderer, as moga-play's preview does
+/// (`Mode::Preview`: every page asked, drawn together for the budget, then each taken as it is), and hands back the
+/// frames that changed. One message in (`--serve`'s framing): `{ "pages": [Wanted…], "budget": ms }`; one out:
+/// `{ "pages": [{ key, frame, width, height, offset, len }…], "errors": […], "copy_ms" }` with the frames' RGBA (sRGB,
+/// straight alpha) one after another in its bytes. `frame` is the page's frame when it is the one wanted, -1 for an
+/// older one a late page gave. The Studio's server runs it as a process of its own (server/pages.ts).
+#[cfg(all(feature = "cef", any(target_os = "macos", target_os = "linux")))]
+fn pages(project: &str) -> Result<(), String> {
+    use moga_gpu::outside::handed::Wanted;
+    use moga_gpu::outside::{Got, OutsideRenderer};
+    #[derive(serde::Deserialize)]
+    struct Ask {
+        pages: Vec<Wanted>,
+        #[serde(default)]
+        budget: f64,
+    }
+    struct Page {
+        texture: wgpu::Texture,
+        sent: bool,
+    }
+    let instance =
+        wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
+    let (_, device, queue) = pollster::block_on(gpu::device(&instance, None))?;
+    let mut cef = moga_gpu::outside::cef::Cef::new(project)?;
+    let mut held: std::collections::HashMap<String, Page> = Default::default();
+    let (mut input, mut out) = (std::io::stdin().lock(), std::io::stdout().lock());
+    while let Some((json, _)) = take(&mut input)? {
+        let ask: Ask = serde_json::from_slice(&json).map_err(|e| format!("pages: {e}"))?;
+        held.retain(|k, _| ask.pages.iter().any(|w| &w.key == k));
+        for w in &ask.pages {
+            let fits = held.get(&w.key).is_some_and(|p| {
+                (p.texture.width(), p.texture.height()) == (w.width.max(1), w.height.max(1))
+            });
+            if !fits {
+                let texture = device.create_texture(&wgpu::TextureDescriptor {
+                    label: Some("moga-gpu pages"),
+                    size: wgpu::Extent3d {
+                        width: w.width.max(1),
+                        height: w.height.max(1),
+                        depth_or_array_layers: 1,
+                    },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format: wgpu::TextureFormat::Rgba8Unorm,
+                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                        | wgpu::TextureUsages::COPY_SRC
+                        | wgpu::TextureUsages::TEXTURE_BINDING,
+                    view_formats: &[],
+                });
+                held.insert(
+                    w.key.clone(),
+                    Page {
+                        texture,
+                        sent: false,
+                    },
+                );
+            }
+        }
+
+        for w in &ask.pages {
+            let _ = cef.frame(&device, &queue, &page_request(w), &held[&w.key].texture);
+        }
+        cef.pump(std::time::Duration::from_secs_f64(
+            ask.budget.max(0.0) / 1000.0,
+        ));
+        let (mut metas, mut errors, mut bytes) = (vec![], vec![], vec![]);
+        let mut copy = std::time::Duration::ZERO;
+        for w in &ask.pages {
+            let page = held.get_mut(&w.key).unwrap();
+            let got = cef.frame(&device, &queue, &page_request(w), &page.texture);
+            let changed = match &got {
+                Ok(Got::Fresh | Got::Behind) => true,
+                Ok(Got::Stale) => false,
+                Err(e) => {
+                    errors.push(serde_json::json!({ "key": w.key, "error": e }));
+                    false
+                }
+            };
+            if !changed && page.sent {
+                continue;
+            }
+            if !changed && got.is_err() {
+                continue;
+            }
+            let began = std::time::Instant::now();
+            let rgba = read_rgba(&device, &queue, &page.texture)?;
+            copy += began.elapsed();
+            metas.push(serde_json::json!({
+                "key": w.key,
+                "frame": if got == Ok(Got::Fresh) { w.frame } else { -1 },
+                "width": page.texture.width(),
+                "height": page.texture.height(),
+                "offset": bytes.len(),
+                "len": rgba.len(),
+            }));
+            bytes.extend_from_slice(&rgba);
+            page.sent = true;
+        }
+        cef.end_frame();
+        put(
+            &mut out,
+            &serde_json::json!({ "pages": metas, "errors": errors, "copy_ms": copy.as_secs_f64() * 1000.0 }),
+            &bytes,
+        )?;
+    }
+    Ok(())
+}
+
+#[cfg(not(all(feature = "cef", any(target_os = "macos", target_os = "linux"))))]
+fn pages(_project: &str) -> Result<(), String> {
+    Err("--pages needs a moga-gpu built with --features cef (macOS or Linux)".into())
+}
+
+/// A texture's pixels, row by row (the copy's rows padded to 256 bytes taken out).
+#[cfg(all(feature = "cef", any(target_os = "macos", target_os = "linux")))]
+fn read_rgba(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    texture: &wgpu::Texture,
+) -> Result<Vec<u8>, String> {
+    let (w, h) = (texture.width(), texture.height());
+    let row = w * 4;
+    let padded = row.div_ceil(256) * 256;
+    let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("moga-gpu pages read back"),
+        size: (padded * h) as u64,
+        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        mapped_at_creation: false,
+    });
+    let mut enc = device.create_command_encoder(&Default::default());
+    enc.copy_texture_to_buffer(
+        texture.as_image_copy(),
+        wgpu::TexelCopyBufferInfo {
+            buffer: &buffer,
+            layout: wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(padded),
+                rows_per_image: None,
+            },
+        },
+        wgpu::Extent3d {
+            width: w,
+            height: h,
+            depth_or_array_layers: 1,
+        },
+    );
+    queue.submit([enc.finish()]);
+    buffer.slice(..).map_async(wgpu::MapMode::Read, |_| {});
+    device
+        .poll(wgpu::PollType::wait_indefinitely())
+        .map_err(|e| format!("poll: {e}"))?;
+    let data = buffer.slice(..).get_mapped_range();
+    let mut out = Vec::with_capacity((row * h) as usize);
+    for y in 0..h as usize {
+        out.extend_from_slice(&data[y * padded as usize..y * padded as usize + row as usize]);
+    }
+    Ok(out)
+}
+
+/// A page `--pages` was asked for, as the outside renderer is asked: in preview, with no wait of its own.
+#[cfg(all(feature = "cef", any(target_os = "macos", target_os = "linux")))]
+fn page_request(w: &moga_gpu::outside::handed::Wanted) -> moga_gpu::outside::Request<'_> {
+    moga_gpu::outside::Request {
+        src: &w.src,
+        t: w.t,
+        fps: w.fps,
+        css: w.css,
+        scale: w.scale,
+        params: &w.params,
+        duration: w.duration,
+        mode: moga_gpu::outside::Mode::Preview {
+            budget: std::time::Duration::ZERO,
+        },
+    }
 }

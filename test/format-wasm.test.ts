@@ -28,7 +28,10 @@ const answer = (read: (text: string) => TsxTree, text: string): Answer => {
 
 function same(text: string, where: string) {
   const want = answer(parseTsx, text);
-  assert.deepEqual(answer(treeOf, text), want, where);
+  const got = answer(treeOf, text);
+  assert.deepEqual(got, want, where);
+  // attributes in the order written: the printer and the Studio's rows follow it
+  assert.equal(JSON.stringify(got), JSON.stringify(want), `${where}: in the order written`);
   if ('tree' in want) {
     assert.equal(printOf(want.tree), printTree(want.tree), `${where}: printed`);
     assert.deepEqual(checkOf(text), [], `${where}: checked`);

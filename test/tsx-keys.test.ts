@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { parseTsx } from '../ops/tsx-parse.ts';
 import { keyEdit, tsxParams, type KeyAsk } from '../studio/features/tsx-keys.ts';
-import { sourceOf, valueAt, valueOf, type Stop } from '../studio/features/tsx-values.ts';
+import { sourceOf, valueAt, valueOf, type Stop } from '../core/tsx-values.ts';
 
 const FILE = `export default (
   <Composition id="keys" width={640} height={360} fps={30} duration={4}>

@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { parseTsx, TsxError } from '../ops/tsx-parse.ts';
+import { parseTsx, tsxLines, TsxError } from '../ops/tsx-parse.ts';
 import { canonValue, formatOf, printTree, type TsxTree } from '../core/tsx-tree.ts';
 import { diff, applyAll, parseFile, formatFile } from '../core/sync-patch.ts';
 
@@ -221,4 +221,34 @@ test("a composition's format is read from its root's attributes as written", () 
   });
   assert.equal(formatOf(root({ duration: '{len * 2}' }))?.duration, 0);
   assert.equal(formatOf({ $tsx: 1, tops: [], form: 'value', root: [] }), null);
+});
+
+test('tsxLines: every element of the tree, by its path, with the lines that write it and each attribute', () => {
+  for (const f of engineTsx()) {
+    const text = fs.readFileSync(f, 'utf8');
+    const t = parseTsx(text);
+    const paths: string[][] = [];
+    const walk = (e: TsxTree['root'][number], p: string[]) => {
+      paths.push([...p, e.id]);
+      for (const c of e.children) walk(c, [...p, e.id]);
+    };
+    for (const r of t.root) walk(r, []);
+    const ls = tsxLines(text);
+    assert.deepEqual(
+      ls.map((l) => l.path),
+      paths,
+      f,
+    );
+    const n = text.split('\n').length;
+    for (const l of ls) {
+      assert.ok(1 <= l.from && l.from <= l.to && l.to <= n, `${f} ${l.path.join('/')}`);
+      for (const [a, [x, y]] of Object.entries(l.attrs)) assert.ok(l.from <= x && x <= y && y <= l.to, `${f} ${l.path.join('/')} ${a}`);
+    }
+  }
+  const text = 'export default (\n  <Composition id="c">\n    <Layer\n      id="l"\n      opacity={0.5}\n    />\n  </Composition>\n);\n';
+  assert.deepEqual(tsxLines(text), [
+    { path: ['c'], tag: 'Composition', from: 2, to: 7, attrs: { id: [2, 2] } },
+    { path: ['c', 'l'], tag: 'Layer', from: 3, to: 6, attrs: { id: [4, 4], opacity: [5, 5] } },
+  ]);
+  assert.throws(() => tsxLines('export default 3;'), TsxError);
 });

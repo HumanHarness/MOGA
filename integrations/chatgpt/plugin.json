@@ -1,0 +1,33 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "moga",
+  "version": "1.0.0",
+  "description": "Motion videos and components",
+  "author": { "name": "HumanHarness", "url": "https://trymoga.app" },
+  "homepage": "https://trymoga.app",
+  "repository": "https://github.com/HumanHarness/MOGA",
+  "license": "MIT",
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "MOGA",
+        "shortDescription": "Motion videos and components",
+        "longDescription": "Create and edit motion videos in your MOGA cloud projects. Ask ChatGPT to add a title, adjust timing, check a composition or leave a review note. Changes sync to open copies of the project. Follow the project link to preview, render and export in MOGA.\n\nWithout signing in, search MOGA Hub for motion components, design tokens, sound effects, music, pictures and video. Inspect a component’s source and props, see how to play it in React or on the web, and check media licences before use.\n\nSign in with MOGA to work on cloud projects you can access in your personal or organization space.",
+        "developerName": "HumanHarness",
+        "category": "Creativity",
+        "capabilities": ["Read", "Write"],
+        "websiteURL": "https://trymoga.app",
+        "supportURL": "https://github.com/HumanHarness/MOGA/issues",
+        "privacyPolicyURL": "https://trymoga.app/en/docs/privacy",
+        "termsOfServiceURL": "https://trymoga.app/en/docs/terms",
+        "defaultPrompt": [
+          "Make a 10-second animated title card that says \"Launch day\" in my MOGA cloud project",
+          "Find a lower-third motion component and show me how to play it in React",
+          "List my MOGA projects and tell me what's in the newest one"
+        ],
+        "composerIcon": "./assets/icon.png",
+        "logo": "./assets/icon.png"
+      }
+    }
+  }
+}

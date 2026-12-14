@@ -1,0 +1,129 @@
+// The general edits of a composition written in TSX that change its shape, beside an attribute set (core/tsx-attr.ts):
+// an element added under a parent, deleted, moved to another parent or place, renamed (edit_tsx). Each is taken or
+// refused with why, and a refused one changes nothing. A layer's nodes are not edited here: they are wired to each other
+// (in, of, map), and core/node-edits.ts adds, deletes and renames them with their wires (write_tsx_nodes). Pure:
+// ops/tsx-nodes.ts reads the file, writes the tree this answers and prints it.
+import { canonValue, freeId, type TsxEl, type TsxTree } from './tsx-tree.ts';
+import { findElement, setAttr, swapAt, type AttrWritten } from './tsx-attr.ts';
+
+/** One edit of a TSX file's elements, as the Studio, MCP and agents send it. Elements are named by id, or by their
+ * path of ids from the root where ids repeat (core/tsx-attr.ts findElement). */
+export type TsxEdit =
+  | { edit: 'attr'; element: string; attr: string; value: string | null }
+  | { edit: 'add'; parent: string; element: { tag: string; id?: string; attrs?: Record<string, string> }; at?: number }
+  | { edit: 'delete'; elements: string[] }
+  | { edit: 'move'; element: string; to: string; at?: number }
+  | { edit: 'rename'; element: string; to: string };
+
+const refuse = (why: string): AttrWritten => ({ ok: false, why });
+const ID = /^[A-Za-z_][\w-]*$/;
+const TAG = /^[A-Za-z_][\w]*(\.[A-Za-z_][\w]*)*$/;
+const NAME = /^(?:[A-Za-z_]\w*:)?[A-Za-z_][\w-]*$/;
+
+/** The element at this path of ids. */
+const at = (tree: TsxTree, path: string[]): TsxEl => {
+  let els = tree.root;
+  let el: TsxEl | undefined;
+  for (const id of path) {
+    el = els.find((e) => e.id === id)!;
+    els = el.children;
+  }
+  return el!;
+};
+
+/** The tree with the children of the element at `path` (the root's list for []) changed. */
+const withChildren = (tree: TsxTree, path: string[], change: (c: TsxEl[]) => TsxEl[]): TsxTree =>
+  path.length ? { ...tree, root: swapAt(tree.root, path, (e) => ({ ...e, children: change(e.children) })) } : { ...tree, root: change(tree.root) };
+
+/** A layer's own nodes are edited with their wires (write_tsx_nodes), never here. */
+const inLayer = (parentTag: string | undefined) => parentTag === 'Layer';
+
+function add(tree: TsxTree, e: Extract<TsxEdit, { edit: 'add' }>): AttrWritten {
+  const p = findElement(tree, e.parent);
+  if ('why' in p) return refuse(p.why);
+  if (p.el.tag === 'Layer') return refuse(`\`${p.path.join('/')}\` is a layer: add a node to it with write_tsx_nodes, which wires it`);
+  if (p.el.tag === '{map}') return refuse(`\`${p.path.join('/')}\` is a list drawn item by item: it holds one element, its template`);
+  const { tag } = e.element;
+  if (!TAG.test(tag)) return refuse(`\`${tag}\` is not an element's tag`);
+  const taken = new Set(p.el.children.map((c) => c.id));
+  const id = e.element.id ?? freeId(tag.toLowerCase().replace(/\./g, '-'), taken);
+  if (!ID.test(id)) return refuse(`\`${id}\` is not an id: a letter first, then letters, digits, - or _`);
+  if (taken.has(id)) return refuse(`\`${id}\` is taken under \`${p.path.join('/')}\``);
+  const attrs: Record<string, string> = {};
+  for (const [k, src] of Object.entries(e.element.attrs ?? {})) {
+    if (k === 'id') return refuse('the id is given as `id`, not among the attributes');
+    if (!NAME.test(k)) return refuse(`\`${k}\` is not an attribute's name`);
+    const v = canonValue(src);
+    if (!/^(".*"|\{[\s\S]*\})$/.test(v)) return refuse(`a value is written "text" or {expression}; \`${src}\` is neither`);
+    attrs[k] = v;
+  }
+  const n = p.el.children.length;
+  const i = e.at ?? n;
+  if (!Number.isInteger(i) || i < 0 || i > n) return refuse(`at is a place among \`${p.path.join('/')}\`'s ${n} children: 0 to ${n}`);
+  const el: TsxEl = { id, tag, attrs, children: [] };
+  return { ok: true, tree: withChildren(tree, p.path, (c) => [...c.slice(0, i), el, ...c.slice(i)]) };
+}
+
+function del(tree: TsxTree, names: string[]): AttrWritten {
+  if (!names.length) return refuse('delete names the elements to delete');
+  let t = tree;
+  for (const name of names) {
+    const f = findElement(t, name);
+    if ('why' in f) return refuse(f.why);
+    if (f.path.length === 1) return refuse(`\`${name}\` is the file's root: delete the composition instead`);
+    if (inLayer(f.parent)) return refuse(`\`${f.path.join('/')}\` is a node of layer \`${f.path.at(-2)}\`: delete it with write_tsx_nodes, which unwires it`);
+    t = withChildren(t, f.path.slice(0, -1), (c) => c.filter((x) => x.id !== f.el.id));
+  }
+  return { ok: true, tree: t };
+}
+
+function move(tree: TsxTree, e: Extract<TsxEdit, { edit: 'move' }>): AttrWritten {
+  const f = findElement(tree, e.element);
+  if ('why' in f) return refuse(f.why);
+  if (f.path.length === 1) return refuse(`\`${e.element}\` is the file's root: it has nowhere to move`);
+  if (inLayer(f.parent)) return refuse(`\`${f.path.join('/')}\` is a node of layer \`${f.path.at(-2)}\`: its place is its wires (write_tsx_nodes)`);
+  const to = findElement(tree, e.to);
+  if ('why' in to) return refuse(to.why);
+  if (to.path.length >= f.path.length && f.path.every((id, k) => to.path[k] === id))
+    return refuse(`\`${e.to}\` is \`${e.element}\` or inside it: an element cannot go inside itself`);
+  if (to.el.tag === 'Layer') return refuse(`\`${to.path.join('/')}\` is a layer: its nodes are added with write_tsx_nodes`);
+  if (to.el.tag === '{map}') return refuse(`\`${to.path.join('/')}\` is a list drawn item by item: it holds one element, its template`);
+  const same = to.path.join('/') === f.path.slice(0, -1).join('/');
+  if (!same && to.el.children.some((c) => c.id === f.el.id)) return refuse(`\`${f.el.id}\` is taken under \`${to.path.join('/')}\`: rename one first`);
+  // out of where it is, then in at its place among the children left
+  const out = withChildren(tree, f.path.slice(0, -1), (c) => c.filter((x) => x.id !== f.el.id));
+  const left = at(out, to.path).children.length;
+  const i = e.at ?? left;
+  if (!Number.isInteger(i) || i < 0 || i > left) return refuse(`at is a place among \`${to.path.join('/')}\`'s ${left} other children: 0 to ${left}`);
+  return { ok: true, tree: withChildren(out, to.path, (c) => [...c.slice(0, i), f.el, ...c.slice(i)]) };
+}
+
+function rename(tree: TsxTree, e: Extract<TsxEdit, { edit: 'rename' }>): AttrWritten {
+  const f = findElement(tree, e.element);
+  if ('why' in f) return refuse(f.why);
+  if (inLayer(f.parent))
+    return refuse(`\`${f.path.join('/')}\` is a node of layer \`${f.path.at(-2)}\`: rename it with write_tsx_nodes, which renames its wires too`);
+  if (!ID.test(e.to)) return refuse(`\`${e.to}\` is not an id: a letter first, then letters, digits, - or _`);
+  if (e.to === f.el.id) return refuse(`\`${e.element}\` is already \`${e.to}\``);
+  const siblings = f.path.length === 1 ? tree.root : at(tree, f.path.slice(0, -1)).children;
+  if (siblings.some((c) => c.id === e.to)) return refuse(`\`${e.to}\` is taken beside \`${f.el.id}\``);
+  return { ok: true, tree: { ...tree, root: swapAt(tree.root, f.path, (x) => ({ ...x, id: e.to })) } };
+}
+
+/** One edit, taken (the new tree) or refused with why. */
+export function editTree(tree: TsxTree, e: TsxEdit): AttrWritten {
+  switch (e.edit) {
+    case 'attr':
+      return setAttr(tree, e.element, e.attr, e.value);
+    case 'add':
+      return add(tree, e);
+    case 'delete':
+      return del(tree, e.elements);
+    case 'move':
+      return move(tree, e);
+    case 'rename':
+      return rename(tree, e);
+    default:
+      return refuse(`\`${(e as { edit?: string }).edit}\` is not an edit: attr, add, delete, move or rename`);
+  }
+}

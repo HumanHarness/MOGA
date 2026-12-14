@@ -90,6 +90,25 @@ const otherUiExample = {
 const NO_UI = [/^docs\//, /^[^/]+\.md$/, /^test\//, /^formal\//, /^bench\/native-render\//, otherUiExample];
 export const reachesUi = (files: string[] | null) => reaches(files, NO_UI);
 export const reachesCi = (files: string[] | null) => reaches(files, [/^docs\/(?!design\.md$)/, /^[^/]+\.md$/]);
+// The engine's Rust and its browser build (the ci.yml `engine` job): the crate, its web check, the engine worker and
+// its client, the toolchain, and what runs the job.
+const ENGINE = [
+  /^engine\//,
+  /^runtime\/engine-(?:serve|worker|client|media)\.ts$/,
+  /^rust-toolchain\.toml$/,
+  /^\.github\/workflows\/ci\.yml$/,
+  /^scripts\/changes\.ts$/,
+];
+export const reachesEngine = (files: string[] | null) => files === null || files.some((f) => ENGINE.some((r) => r.test(f)));
+// The engine with its outside renderer (moga-gpu --features cef, CEF on Linux): what it compiles, its tests and fixtures,
+// and the job itself. A full release build of the engine, so it runs only when one of these changed.
+const CEF = [
+  /^engine\/(?:src|tests|fixture\/outside)\//,
+  /^engine\/(?:Cargo\.toml|Cargo\.lock|build\.rs)$/,
+  /^\.github\/workflows\/ci\.yml$/,
+  /^scripts\/changes\.ts$/,
+];
+export const reachesCef = (files: string[] | null) => files === null || files.some((f) => CEF.some((r) => r.test(f)));
 // The formal models (formal/<name>, `pnpm verify:<name>`) a change reaches: its own folder, TLC's runner, a file of the
 // code it names (formal/<name>'s files mention the code they stand for, as ops/live-copy.ts), or a changed file that
 // names the model (formal/<name>). A model tied to no code either way runs when the Studio may have changed
@@ -151,5 +170,7 @@ export const reaches = (files: string[] | null, skip: { test: (f: string) => boo
 if (import.meta.main) {
   const files = changedFiles(process.argv[2]);
   if (files === null) console.error('Cannot compare revisions; running all CI checks.');
-  console.log(`ci=${reachesCi(files)}\nui=${reachesUi(files)}\nformal=${JSON.stringify(reachesFormal(files))}`);
+  console.log(
+    `ci=${reachesCi(files)}\nengine=${reachesEngine(files)}\nui=${reachesUi(files)}\ncef=${reachesCef(files)}\nformal=${JSON.stringify(reachesFormal(files))}`,
+  );
 }

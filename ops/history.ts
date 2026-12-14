@@ -16,7 +16,8 @@ import type { Project } from './project.ts';
 import { fileMemo, kept } from './memo.ts';
 import { guarded } from './disk-guard.ts';
 import { migrate } from '../core/migrate.ts';
-import { applyAll, diff as changesBetween, formatFile } from '../core/sync-patch.ts';
+import { applyAll, diff as changesBetween, formatFile, parseFile } from '../core/sync-patch.ts';
+import { isTree, isTsxPath } from '../core/tsx-tree.ts';
 import { signalWrite } from './write-signal.ts';
 
 /** A file's JSON as it is read today: a composition written before version 2 (scenes) as elements and compositions. */
@@ -71,6 +72,8 @@ export function tracked(p: Project): string[] {
     // the project's own tokens (moga.json "tokens"), when they are a file inside the project
     ...ownTokens(p),
     ...inDir('compositions', '.json'),
+    // compositions written in TSX, in folders too, and where the graph view draws their nodes (graph.json beside each)
+    ...tsxFiles(p),
     ...inDir('assets', '.json'),
     ...inDir('library/templates', '.json'),
     ...one('library/composition-note-addresses.json'),
@@ -90,6 +93,16 @@ export function tracked(p: Project): string[] {
           .filter((f) => !/\/(node_modules|\.[^/]*)(\/|$)/.test(f) && fs.statSync(path.join(p.dir, f)).isFile())
       : []),
   ].sort();
+}
+
+/** The project's compositions written in TSX (any .tsx under compositions/, as core/tsx-tree.ts isTsxPath names them) and
+ * each one's graph.json. */
+function tsxFiles(p: Project): string[] {
+  const root = path.join(p.dir, 'compositions');
+  if (!fs.existsSync(root)) return [];
+  return (fs.readdirSync(root, { recursive: true }) as string[])
+    .map((f) => `compositions/${f.split(path.sep).join('/')}`)
+    .filter((f) => (isTsxPath(f) || (f.endsWith('.graph.json') && f.includes('/', 'compositions/'.length))) && fs.statSync(path.join(p.dir, f)).isFile());
 }
 
 /** The project's own tokens file (moga.json "tokens"), when it lies inside the project. */
@@ -431,7 +444,7 @@ export function restore(p: Project, id: string, o: { before?: boolean; paths?: s
     if (to[f]) {
       fs.mkdirSync(path.dirname(abs), { recursive: true });
       // comments outlive versions: a composition goes back, its notes (threads, reviews, what is kept) stay as they are
-      if (f.startsWith('compositions/') && now[f]) {
+      if (f.startsWith('compositions/') && f.endsWith('.json') && now[f]) {
         const doc = JSON.parse(fs.readFileSync(objFile(p, to[f]), 'utf8'));
         const { notes } = JSON.parse(fs.readFileSync(abs, 'utf8'));
         fs.writeFileSync(abs, JSON.stringify({ ...doc, ...(notes ? { notes } : {}) }, null, 2) + '\n');
@@ -477,16 +490,23 @@ function apply(p: Project, c: Commit, side: 'before' | 'after') {
     const abs = path.join(p.dir, ch.path);
     const h = ch[side];
     const other = ch[side === 'before' ? 'after' : 'before'];
-    if (h && other && ch.path.endsWith('.json') && fs.existsSync(abs)) {
+    if (h && other && (ch.path.endsWith('.json') || isTsxPath(ch.path)) && fs.existsSync(abs)) {
       const now = fs.readFileSync(abs, 'utf8');
       if (now !== fs.readFileSync(objFile(p, other), 'utf8')) {
+        // JSON property by property; a composition in TSX element by element and attribute by attribute, as live sync
+        // diffs its tree (core/sync-patch.ts), wherever the TSX reader is loaded (ops/tsx-parse.ts registers it)
+        const read = (text: string) => {
+          const v = parseFile(ch.path, text);
+          if (isTsxPath(ch.path) ? !isTree(v) : typeof v === 'string') throw new Error('not parsed');
+          return v;
+        };
         try {
-          const files = { [ch.path]: JSON.parse(now) as unknown };
-          applyAll(files, changesBetween(ch.path, JSON.parse(fs.readFileSync(objFile(p, other), 'utf8')), JSON.parse(fs.readFileSync(objFile(p, h), 'utf8'))));
+          const files = { [ch.path]: read(now) };
+          applyAll(files, changesBetween(ch.path, read(fs.readFileSync(objFile(p, other), 'utf8')), read(fs.readFileSync(objFile(p, h), 'utf8'))));
           plan.push({ abs, text: formatFile(ch.path, files[ch.path]) });
           continue;
         } catch {
-          // a side that is not JSON: the whole file, as below
+          // a side that does not parse: the whole file, as below
         }
       }
     }
@@ -548,7 +568,15 @@ export function diff(p: Project, from: string, to?: string, file?: string) {
   const read = (h: string | undefined, f: string) => {
     if (!h) return undefined;
     const text = fs.existsSync(objFile(p, h)) ? fs.readFileSync(objFile(p, h), 'utf8') : fs.readFileSync(path.join(p.dir, f), 'utf8');
-    return f.endsWith('.json') ? current(f, JSON.parse(text)) : text;
+    return f.endsWith('.json') ? current(f, JSON.parse(text)) : isTsxPath(f) ? parseFile(f, text) : text;
+  };
+  // a TSX composition that parses on both sides changes element by element (children by id, attributes by name)
+  const fields = (path: string, before?: string | null, after?: string | null) => {
+    if (path.endsWith('.json')) return fieldDiff(read(before ?? undefined, path), read(after ?? undefined, path));
+    if (!isTsxPath(path)) return [];
+    const x = read(before ?? undefined, path);
+    const y = read(after ?? undefined, path);
+    return (x === undefined || isTree(x)) && (y === undefined || isTree(y)) ? fieldDiff(x, y) : [];
   };
   return {
     from,
@@ -558,7 +586,7 @@ export function diff(p: Project, from: string, to?: string, file?: string) {
       .map((c) => ({
         path: c.path,
         status: !c.before ? 'added' : !c.after ? 'removed' : 'changed',
-        changes: c.path.endsWith('.json') ? fieldDiff(read(c.before ?? undefined, c.path), read(c.after ?? undefined, c.path)) : [],
+        changes: fields(c.path, c.before, c.after),
       })),
   };
 }

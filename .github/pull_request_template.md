@@ -1,3 +1,7 @@
+## Issue
+
+Closes #N <!-- one line per issue this PR finishes; `Part of #N` for one it only advances (docs/ax/issue-workflow.md) -->
+
 ## Why the change
 
 One sentence: the problem a person had, and what they can do once this ships.

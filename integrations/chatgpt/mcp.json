@@ -1,0 +1,22 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "mcpServers": {
+    "moga": {
+      "type": "streamable-http",
+      "url": "https://hub.trymoga.app/mcp/chatgpt",
+      "extensions": {
+        "com.openai": {
+          "auth": {
+            "type": "mixed",
+            "authorizationUrl": "https://hub.trymoga.app/oauth/authorize",
+            "tokenUrl": "https://hub.trymoga.app/oauth/token",
+            "registrationUrl": "https://hub.trymoga.app/oauth/register",
+            "resource": "https://hub.trymoga.app/mcp/chatgpt",
+            "defaultScopes": ["projects"],
+            "client": { "mode": "dcr" }
+          }
+        }
+      }
+    }
+  }
+}

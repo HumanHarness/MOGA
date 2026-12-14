@@ -1,0 +1,110 @@
+// import_item, export_item and update_original of a TSX composition (ops/tsx-exchange.ts).
+import { after, test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { registry } from '../ops/registry.ts';
+import { createContext } from '../ops/context.ts';
+import { tmpProject } from './helpers.ts';
+
+process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
+const opened: { renderer: { close(): Promise<void> | void } }[] = [];
+after(() => Promise.all(opened.map((c) => c.renderer.close())));
+
+const card = `export default (
+  <Composition id="end-card" width={1280} height={720} fps={30} duration={2}>
+    <Rect id="plate" w={400} h={200} x={640} y={360} fill="#6b4f8a" />
+  </Composition>
+);
+`;
+const film = `import EndCard from "./end-card.tsx";
+
+export default (
+  <Composition id="film" width={1280} height={720} fps={30} duration={4}>
+    <Image id="photo" src="media/photo.png" x={640} y={360} w={1280} h={720} />
+    <EndCard id="end" start={2} duration={2} />
+  </Composition>
+);
+`;
+
+function project(files: Record<string, string>) {
+  const dir = tmpProject();
+  const ctx = createContext(dir);
+  opened.push(ctx);
+  for (const [f, text] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true });
+    fs.writeFileSync(path.join(dir, f), text);
+  }
+  return ctx;
+}
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+
+test('a TSX composition copied from another project brings what it imports and names, and says where it came from', async () => {
+  const a = project({
+    'compositions/film.tsx': film,
+    'compositions/end-card.tsx': card,
+  });
+  fs.mkdirSync(path.join(a.project.dir, 'media'), { recursive: true });
+  fs.writeFileSync(path.join(a.project.dir, 'media', 'photo.png'), PNG);
+  const opened_ = (await registry.run('open_project', { dir: a.project.dir }, a)) as { id: string };
+  // an end card of the same name here that differs: the copy imports its own
+  const b = project({
+    'compositions/end-card.tsx': card.replace('#6b4f8a', '#000000'),
+  });
+  const r = (await registry.run('import_item', { project: opened_.id, kind: 'composition', name: 'film' }, b)) as any;
+  assert.equal(r.name, 'film');
+  assert.equal(r.from.project, opened_.id);
+  assert.deepEqual(r.media, ['media/photo.png']);
+  assert.ok(fs.existsSync(path.join(b.project.dir, 'media', 'photo.png')));
+  const copy = fs.readFileSync(path.join(b.project.dir, 'compositions', 'film.tsx'), 'utf8');
+  assert.match(copy, /^import EndCard from "\.\/end-card-2\.tsx";/);
+  assert.match(copy, new RegExp(`export const meta = \\{"from":\\{"project":"${opened_.id}"`));
+  assert.match(fs.readFileSync(path.join(b.project.dir, 'compositions', 'end-card-2.tsx'), 'utf8'), /id="end-card-2"/);
+  assert.match(fs.readFileSync(path.join(b.project.dir, 'compositions', 'end-card.tsx'), 'utf8'), /#000000/, 'the one here stays');
+  const lint = (await registry.run('lint', { composition: 'film' }, b)) as {
+    issues: { severity: string }[];
+  };
+  assert.deepEqual(
+    lint.issues.filter((x) => x.severity === 'error'),
+    [],
+  );
+  // again: a second copy, never over the first
+  assert.equal(((await registry.run('import_item', { project: opened_.id, kind: 'composition', name: 'film' }, b)) as any).name, 'film-2');
+
+  // the copy changed and written back over its original, which has no origin of its own and imports its own end card
+  const f = path.join(b.project.dir, 'compositions', 'film.tsx');
+  fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replace('duration={4}', 'duration={6}'));
+  const back = (await registry.run('update_original', { kind: 'composition', name: 'film' }, b)) as any;
+  assert.equal(back.project, opened_.id);
+  const orig = fs.readFileSync(path.join(a.project.dir, 'compositions', 'film.tsx'), 'utf8');
+  assert.match(orig, /duration=\{6\}/);
+  assert.match(orig, /id="film"/);
+  assert.doesNotMatch(orig, /export const meta/);
+  assert.match(fs.readFileSync(f, 'utf8'), new RegExp(`"version":"${back.version}"`));
+});
+
+test('a TSX composition exported as a bundle and imported from it', async () => {
+  const a = project({
+    'compositions/film.tsx': film,
+    'compositions/end-card.tsx': card,
+  });
+  fs.mkdirSync(path.join(a.project.dir, 'media'), { recursive: true });
+  fs.writeFileSync(path.join(a.project.dir, 'media', 'photo.png'), PNG);
+  const to = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-bundle-'));
+  const out = (await registry.run('export_item', { kind: 'composition', name: 'film', to }, a)) as any;
+  assert.equal(out.bundle, path.join(to, 'film.moga'));
+  for (const f of ['compositions/film.tsx', 'compositions/end-card.tsx', 'media/photo.png', 'moga-bundle.json'])
+    assert.ok(fs.existsSync(path.join(out.bundle, f)), f);
+  const b = project({});
+  const r = (await registry.run('import_item', { bundle: out.bundle, as: 'opening' }, b)) as any;
+  assert.equal(r.name, 'opening');
+  const copy = fs.readFileSync(path.join(b.project.dir, 'compositions', 'opening.tsx'), 'utf8');
+  assert.match(copy, /id="opening"/);
+  assert.match(copy, /^import EndCard from "\.\/end-card\.tsx";/);
+  assert.ok(fs.existsSync(path.join(b.project.dir, 'compositions', 'end-card.tsx')));
+  // the zipped bundle reads the same
+  const z = (await registry.run('export_item', { kind: 'composition', name: 'film', to, zip: true }, a)) as any;
+  const c = project({});
+  assert.equal(((await registry.run('import_item', { bundle: z.bundle }, c)) as any).name, 'film');
+});

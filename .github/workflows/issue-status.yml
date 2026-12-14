@@ -1,0 +1,73 @@
+name: issue-status
+# Keeps an issue's status:* label in step with GitHub (docs/ax/issue-workflow.md): a closed or reopened issue has
+# none; an issue a ready PR closes (`Closes #N` in its body) is status:in-review, and goes back to status:claimed when
+# that PR returns to draft or closes unmerged. Claims, blocks and releases are comments the agents write themselves.
+# Reads only event fields and the REST API: no checkout, no install. A PR from a fork gets a read-only token, so its
+# step only warns.
+on:
+  issues:
+    types: [closed, reopened]
+  pull_request:
+    types: [opened, edited, ready_for_review, converted_to_draft, closed, reopened]
+
+permissions:
+  issues: write
+  pull-requests: read
+
+concurrency:
+  group: issue-status-${{ github.event.issue.number || github.event.pull_request.number }}
+
+jobs:
+  issue:
+    if: github.event_name == 'issues'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          NUMBER: ${{ github.event.issue.number }}
+          LABELS: ${{ join(github.event.issue.labels.*.name, ',') }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tr ',' '\n' <<<"$LABELS" | grep '^status:' | while read -r l; do
+            gh api -X DELETE "repos/$REPO/issues/$NUMBER/labels/$(jq -rn --arg l "$l" '$l|@uri')" >/dev/null
+            echo "removed $l"
+          done
+
+  pr:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BODY: ${{ github.event.pull_request.body }}
+          DRAFT: ${{ github.event.pull_request.draft }}
+          STATE: ${{ github.event.pull_request.state }}
+          MERGED: ${{ github.event.pull_request.merged }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          # the issues this PR closes: GitHub's closing keywords followed by #N in this repository
+          nums=$(grep -oiE '\b(close[sd]?|fix(e[sd])?|resolve[sd]?):?[[:space:]]+#[0-9]+' <<<"${BODY:-}" | grep -oE '[0-9]+$' | sort -un || true)
+          [ -z "$nums" ] && { echo "closes no issue"; exit 0; }
+          if [ "$MERGED" = true ]; then echo "merged: GitHub closes the issues, and the issue job drops their labels"; exit 0; fi
+          if [ "$STATE" = open ] && [ "$DRAFT" != true ]; then want=status:in-review; else want=status:claimed; fi
+          for n in $nums; do
+            issue=$(gh api "repos/$REPO/issues/$n" 2>/dev/null) || { echo "#$n: not found"; continue; }
+            if [ "$(jq -r '.pull_request != null' <<<"$issue")" = true ] || [ "$(jq -r .state <<<"$issue")" != open ]; then continue; fi
+            have=$(jq -r '[.labels[].name | select(startswith("status:"))] | join(",")' <<<"$issue")
+            # a draft or a closed PR leaves a blocked issue blocked, and an issue nobody claimed unlabelled
+            if [ "$want" = status:claimed ] && [ "$have" != status:in-review ]; then continue; fi
+            [ "$have" = "$want" ] && continue
+            {
+              tr ',' '\n' <<<"$have" | grep . | while read -r l; do
+                gh api -X DELETE "repos/$REPO/issues/$n/labels/$(jq -rn --arg l "$l" '$l|@uri')" >/dev/null
+              done
+              gh api -X POST "repos/$REPO/issues/$n/labels" -f "labels[]=$want" >/dev/null
+              echo "#$n: ${have:-none} -> $want"
+            } || echo "::warning::could not relabel #$n (a fork's PR has a read-only token)"
+          done

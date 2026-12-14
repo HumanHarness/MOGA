@@ -1,0 +1,92 @@
+// A TSX composition (compositions/<name>.tsx) as the read operations see it, from the engine's own compiler
+// (engine/format, feature `compile`) run as Wasm in Node: its format, each element by id with its kind and time, the
+// compiler's findings, and at any time each element drawn and where. Nothing is painted, so no GPU or font is needed;
+// a text's size is the compiler's estimate. The module (2.6 MB) is loaded on the first call, so what only reads, prints
+// and syncs (ops/format-load.ts) never carries it: the web version fetches it as its own chunk then, and the Hub's
+// Worker leaves it out (hub/engine/build.ts swaps in hub/engine/tsx-compile.ts).
+import fs from 'node:fs';
+import path from 'node:path';
+import { isTsxPath } from '../core/tsx-tree.ts';
+import { sourceFiles } from './engine-preview.ts';
+
+type Full = typeof import('../engine/format/dist/full/moga_format.js');
+let full: Promise<Full> | undefined;
+const load = () =>
+  (full ??= Promise.all([import('../engine/format/dist/full/moga_format.js'), import('../engine/format/dist/full/moga_format_bytes.js')]).then(([m, bytes]) => {
+    m.initSync({ module: Uint8Array.from(atob(bytes.default), (ch) => ch.charCodeAt(0)) });
+    return m;
+  }));
+
+/** One element of a compiled composition. start and duration are seconds, as written (absent when an expression). */
+export type TsxElement = { id: string; kind: string; start?: number; duration?: number; children?: TsxElement[] };
+
+/** A compiler finding: where it is (1-based lines and columns) and, when it is about one, the element and param. */
+export type TsxDiagnostic = {
+  file?: string;
+  severity: 'error' | 'warning';
+  code: string;
+  message: string;
+  line: number;
+  column: number;
+  endLine: number;
+  endColumn: number;
+  element?: string;
+  param?: string;
+  expected?: string;
+  /** "did you mean", or the supported way to write it */
+  suggestion?: string;
+};
+
+export type TsxSummary = {
+  /** null when the file does not compile (diagnostics say why) */
+  composition: { id: string; width: number; height: number; fps: number; duration: number; elements: TsxElement[] } | null;
+  diagnostics: TsxDiagnostic[];
+};
+
+/** An element drawn on a frame (core/preview-boxes.ts PreviewBox): its own box, the matrix to frame pixels, and the
+ * box's corners in frame pixels (top left, top right, bottom right, bottom left). */
+export type TsxBox = {
+  id: string;
+  w: number;
+  h: number;
+  anchorX: number;
+  anchorY: number;
+  matrix: number[];
+  quad: [number, number][];
+  parent: number[];
+  flat: boolean;
+  visible: boolean;
+};
+
+function files(dir: string, rel: string) {
+  const file = path.resolve(dir, rel);
+  if (!isTsxPath(rel) || path.relative(dir, file).startsWith('..') || !fs.existsSync(file)) throw new Error(`no TSX composition ${rel}`);
+  return sourceFiles(file);
+}
+
+/** The composition at `rel` compiled with the files it imports. */
+export async function compileTsx(dir: string, rel: string): Promise<TsxSummary> {
+  const m = await load();
+  const got = files(dir, rel);
+  return JSON.parse(m.compile(got.entry, JSON.stringify(got.files))) as TsxSummary;
+}
+
+/** At each time (seconds), every element drawn then and where, in drawing order; the diagnostics instead when the
+ * composition does not compile. */
+export async function tsxBoxesAt(dir: string, rel: string, times: number[]): Promise<{ frames: TsxBox[][] } | { diagnostics: TsxDiagnostic[] }> {
+  const m = await load();
+  const got = files(dir, rel);
+  return JSON.parse(m.at(got.entry, JSON.stringify(got.files), JSON.stringify(times))) as { frames: TsxBox[][] } | { diagnostics: TsxDiagnostic[] };
+}
+
+/** An attribute as the compiler read it: its kind (number, text, switch, keys, expression, colour keys…), its value at
+ * the time asked where it is one number, string or switch, and its numeric keyframes ([time, value]). */
+export type TsxProp = { name: string; kind: string; value?: number | string | boolean; keys?: [number, number][] };
+
+/** Element `id`'s attributes as the compiler read them, with their values at composition time `t`; null when there is
+ * no such element, the diagnostics when the composition does not compile. */
+export async function tsxProps(dir: string, rel: string, id: string, t: number): Promise<TsxProp[] | null | { diagnostics: TsxDiagnostic[] }> {
+  const m = await load();
+  const got = files(dir, rel);
+  return JSON.parse(m.props(got.entry, JSON.stringify(got.files), id, t)) as TsxProp[] | null | { diagnostics: TsxDiagnostic[] };
+}

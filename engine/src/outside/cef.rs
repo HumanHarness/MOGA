@@ -1,5 +1,6 @@
-//! The outside renderer on macOS: an offscreen Chromium (CEF, the `cef` crate) per page, its frames handed to wgpu as
-//! IOSurfaces (CEF's shared textures), with no CPU copy of the picture.
+//! The outside renderer: an offscreen Chromium (CEF, the `cef` crate) per page. On macOS its frames reach wgpu as
+//! IOSurfaces (CEF's shared textures), with no CPU copy of the picture. On Linux and Windows CEF paints in software, and
+//! each frame's pixels are uploaded into a texture; on Linux headless, with no display or GPU.
 //!
 //! The page's clock is virtual: a shim, run in the page before its own scripts, makes requestAnimationFrame, timers,
 //! `performance.now`, `Date` and `Math.random` follow frames the engine sets (`window.__moga.goto(n, fps)`): the page
@@ -20,8 +21,9 @@
 //! paint came within [`RESEND`].
 //!
 //! CEF runs in this process: [`subprocess`] must be the first thing `main` does, since CEF starts its GPU and renderer
-//! processes as this executable again. The framework is found at `$MOGA_CEF_PATH`, `$CEF_PATH`, or the CEF_PATH the
-//! engine was built with.
+//! processes as this executable again. On macOS the framework is found at `$MOGA_CEF_PATH`, `$CEF_PATH`, or the
+//! CEF_PATH the engine was built with. On Linux libcef.so is linked, found next to the executable (cef-rs copies CEF's
+//! runtime files to the target folder; the engine's build.rs adds that folder to the rpath), and so are its resources.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -31,6 +33,7 @@ use std::time::{Duration, Instant};
 
 use cef::rc::Rc;
 use cef::*;
+#[cfg(target_os = "macos")]
 use objc2_metal::{
     MTLDevice, MTLPixelFormat, MTLStorageMode, MTLTextureDescriptor, MTLTextureType,
     MTLTextureUsage,
@@ -51,184 +54,14 @@ pub const EXPORT_LIMIT: Duration = Duration::from_secs(30);
 pub const FAILED: u32 = 0xffff;
 /// A marker a page shows when a frame's promises (`moga.onFrame`, a video seeking) did not settle in time.
 pub const LATE: u32 = 0xfffe;
+/// How long an export waits, once a page shows [`FAILED`] or [`LATE`], for the message that says why.
+const SAID_LIMIT: Duration = Duration::from_secs(2);
 /// How long an export waits for a frame's promises before the page shows [`LATE`].
 pub const PROMISE_LIMIT: Duration = Duration::from_secs(20);
 
 /// The virtual clock and `window.moga`, run in each page's main frame before its scripts
 /// (docs/decisions/html-pages.md, sections 1 and 3).
-pub const SHIM: &str = r#"(() => {
-  if (window.__moga) return;
-  const EPOCH = Date.UTC(2026, 0, 1);
-  const FAILED = 0xffff, LATE = 0xfffe;
-  let now = 0, frame = -1, target = -1, step = 1000 / 30, seed = 1, ready = false;
-  let shown = 0, waiting = 0, state = null, dirty = false;
-  Math.random = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
-  const realRAF = window.requestAnimationFrame.bind(window);
-  const realTimeout = window.setTimeout.bind(window);
-  performance.now = () => now;
-  const RealDate = Date;
-  window.Date = class extends RealDate {
-    constructor(...a) { a.length ? super(...a) : super(EPOCH + now); }
-    static now() { return EPOCH + now; }
-  };
-  let queue = [], timers = [], nextId = 1;
-  window.requestAnimationFrame = (cb) => { queue.push(cb); return queue.length; };
-  window.cancelAnimationFrame = () => {};
-  const timer = (repeat) => (fn, ms, ...args) => {
-    const id = nextId++;
-    timers.push({ id, due: now + Math.max(0, +ms || 0), every: repeat ? Math.max(1, +ms || 0) : 0, fn, args });
-    return id;
-  };
-  const clear = (id) => { timers = timers.filter((t) => t.id !== id); };
-  window.setTimeout = timer(false); window.setInterval = timer(true);
-  window.clearTimeout = clear; window.clearInterval = clear;
-  const runTimers = () => {
-    for (;;) {
-      const due = timers.filter((t) => t.due <= now).sort((a, b) => a.due - b.due || a.id - b.id)[0];
-      if (!due) return;
-      if (due.every) due.due += due.every; else clear(due.id);
-      if (typeof due.fn === 'function') due.fn(...due.args);
-    }
-  };
-  // media follow the page's time only: nothing plays on its own (the renderer seeks each element every frame)
-  HTMLMediaElement.prototype.play = function () { return Promise.resolve(); };
-  const still = (m) => { if (m instanceof HTMLMediaElement) { m.autoplay = false; if (!m.paused) m.pause(); } };
-  document.addEventListener('play', (e) => still(e.target), true);
-  new MutationObserver((rs) => {
-    for (const r of rs) for (const n of r.addedNodes) {
-      if (n.nodeType !== 1) continue;
-      still(n);
-      if (n.querySelectorAll) for (const m of n.querySelectorAll('video, audio')) still(m);
-    }
-  }).observe(document, { childList: true, subtree: true });
-  const settle = () => { for (const a of document.getAnimations()) { a.pause(); a.currentTime = now; } };
-  const advance = () => {
-    frame++;
-    if (frame > 0) {
-      now = frame * step;
-      runTimers();
-      const cbs = queue; queue = [];
-      for (const cb of cbs) cb(now);
-    }
-    settle();
-  };
-  // what the page reads: its parameters, its time and a hook called once the frame is set
-  const handlers = [];
-  const moga = {
-    params: {}, t: 0, frame: 0, fps: 30, duration: 0, mode: 'export',
-    onFrame(cb) { if (typeof cb === 'function') handlers.push(cb); },
-  };
-  Object.defineProperty(window, 'moga', { value: moga, writable: false, configurable: false, enumerable: true });
-  const fail = (what, e) => { console.error('moga: ' + what + ' failed: ' + (e && e.stack || e)); shown = FAILED; };
-  const apply = (s) => {
-    const root = document.documentElement;
-    for (const [k, v] of Object.entries(s.css || {})) root.style.setProperty('--' + k, v);
-    moga.params = s.params || {};
-    moga.fps = 1000 / step;
-    moga.duration = +s.duration || 0;
-    moga.mode = s.mode === 'preview' ? 'preview' : 'export';
-  };
-  // each media element at the page's time: paused there, and loaded
-  const media = () => {
-    const t = now / 1000, out = [];
-    for (const m of document.querySelectorAll('video, audio')) {
-      if (!m.paused) m.pause();
-      if (m.readyState >= 1 && Math.abs(m.currentTime - t) < 0.0005 && !m.seeking) {
-        if (m.readyState < 2) out.push(new Promise((r) => m.addEventListener('loadeddata', r, { once: true })));
-        continue;
-      }
-      out.push(new Promise((r, no) => {
-        const go = () => {
-          // a video's new picture reaches the page a little after `seeked`: wait for it to be presented (or, when the
-          // seek stays on the picture already shown and none comes, a moment)
-          let seeked = false, shown = m.tagName !== 'VIDEO' || !m.requestVideoFrameCallback;
-          const fin = () => { if (seeked && shown) r(); };
-          // a picture presented before the seek is done (one the page played to as it loaded) is not the one asked for
-          const presented = (_, md) => {
-            if (seeked && md.mediaTime <= t + 0.001) { shown = true; fin(); } else if (!shown) m.requestVideoFrameCallback(presented);
-          };
-          if (!shown) m.requestVideoFrameCallback(presented);
-          m.addEventListener('seeked', () => {
-            seeked = true;
-            if (!shown) realTimeout(() => { shown = true; fin(); }, 300);
-            fin();
-          }, { once: true });
-          m.addEventListener('error', () => no(new Error((m.currentSrc || 'a media element') + ' did not load')), { once: true });
-          m.currentTime = Math.min(t, Number.isFinite(m.duration) ? m.duration : t);
-        };
-        if (m.readyState >= 1) go(); else m.addEventListener('loadedmetadata', go, { once: true });
-      }));
-    }
-    return out;
-  };
-  // the frame asked for: the clock to it (stepped, or `seek` when the page has one), then its parameters and media,
-  // then onFrame; the marker shows it only once everything it waits for has settled
-  const reach = () => {
-    if (state) { apply(state); }
-    if (frame !== target) {
-      if (typeof window.seek === 'function') {
-        frame = target; now = frame * step; settle();
-        try { window.seek(now / 1000); } catch (e) { fail('seek', e); return; }
-      } else {
-        while (frame < target) advance();
-      }
-    }
-    moga.t = now / 1000; moga.frame = frame;
-    const waits = media();
-    for (const cb of handlers) {
-      try {
-        const r = cb(moga.t, moga.params);
-        if (r && typeof r.then === 'function') waits.push(r);
-      } catch (e) { fail('moga.onFrame', e); return; }
-    }
-    if (!waits.length) { shown = frame + 1; return; }
-    const mine = ++waiting, at = frame;
-    shown = 0;
-    if (state && state.limit > 0) realTimeout(() => { if (waiting === mine) { waiting = 0; console.error('moga: frame ' + at + ': moga.onFrame or a video did not settle in ' + state.limit + ' ms'); shown = LATE; } }, state.limit);
-    Promise.all(waits).then(() => { if (waiting === mine) { waiting = 0; shown = at + 1; unseen = true; } },
-      (e) => { if (waiting === mine) { waiting = 0; fail('moga.onFrame', e); } });
-  };
-  // the marker lives in a closed shadow root under an element of its own, so the page's CSS cannot reach its cells
-  let cells = null;
-  const mark = (v) => {
-    if (!cells) {
-      if (!document.body) return;
-      const host = document.createElement('moga-frame');
-      host.style.cssText = 'all:initial!important;position:fixed!important;left:0!important;bottom:0!important;width:64px!important;height:4px!important;z-index:2147483647!important;display:block!important;pointer-events:none!important;margin:0!important;padding:0!important;transform:none!important;opacity:1!important;filter:none!important';
-      const root = host.attachShadow({ mode: 'closed' });
-      const row = document.createElement('div');
-      row.style.cssText = 'display:flex;width:64px;height:4px';
-      cells = [];
-      for (let i = 0; i < 16; i++) {
-        const c = document.createElement('div');
-        c.style.cssText = 'width:4px;height:4px;flex:none';
-        row.appendChild(c); cells.push(c);
-      }
-      root.appendChild(row);
-      document.documentElement.appendChild(host);
-    }
-    for (let i = 0; i < 16; i++) cells[i].style.background = (v >> (15 - i)) & 1 ? '#fff' : '#000';
-  };
-  window.__moga = {
-    goto(n, fps, s) { if (fps > 0) step = 1000 / fps; target = n; state = s || null; dirty = true; if (shown === FAILED || shown === LATE) shown = 0; },
-    frame: () => frame,
-  };
-  // a frame a promise finished is shown for one tick before a newer one starts, so a page slower than the frames asked
-  // of it still shows each it finishes
-  let unseen = false;
-  const tick = () => {
-    if (unseen) unseen = false;
-    else if (ready && dirty && !waiting) { dirty = false; reach(); }
-    mark(ready ? shown : 0);
-    realRAF(tick);
-  };
-  realRAF(tick);
-  document.fonts.ready.then(() => {
-    ready = true;
-    // the renderer goes back in time by seeking such a page, not reloading it
-    if (typeof window.seek === 'function') console.debug('moga:seeks');
-  });
-})();"#;
+pub const SHIM: &str = include_str!("shim.js");
 
 /// Runs this process as one of CEF's own (GPU, renderer, utility) when it was started as one, and returns its exit
 /// code: `main` exits with it. `None` in the engine's own process.
@@ -251,6 +84,7 @@ pub fn subprocess() -> Option<i32> {
 
 /// The framework folder: `$MOGA_CEF_PATH`, `$CEF_PATH` or the engine's build-time CEF_PATH, each a cef-rs layout
 /// holding `Chromium Embedded Framework.framework`.
+#[cfg(target_os = "macos")]
 fn framework() -> Result<PathBuf, String> {
     let root = std::env::var("MOGA_CEF_PATH")
         .ok()
@@ -265,6 +99,7 @@ fn framework() -> Result<PathBuf, String> {
     }
 }
 
+#[cfg(target_os = "macos")]
 fn load() -> Result<PathBuf, String> {
     let fw = framework()?;
     let lib = std::ffi::CString::new(
@@ -279,6 +114,36 @@ fn load() -> Result<PathBuf, String> {
     }
     let _ = api_hash(sys::CEF_API_VERSION_LAST, 0);
     Ok(fw)
+}
+
+/// The folder of CEF's runtime files (libcef.so or libcef.dll, its .pak resources, icudtl.dat, locales/):
+/// `$MOGA_CEF_PATH`, `$CEF_PATH`, the executable's folder or its parent (a test's), or the engine's build-time
+/// CEF_PATH. The library itself is linked: this only names where its resources are.
+#[cfg(not(target_os = "macos"))]
+fn load() -> Result<PathBuf, String> {
+    const LIB: &str = if cfg!(windows) {
+        "libcef.dll"
+    } else {
+        "libcef.so"
+    };
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let near = exe.parent().map(Path::to_path_buf);
+    let roots = [
+        std::env::var("MOGA_CEF_PATH").ok().map(PathBuf::from),
+        std::env::var("CEF_PATH").ok().map(PathBuf::from),
+        near.clone(),
+        near.as_deref()
+            .and_then(Path::parent)
+            .map(Path::to_path_buf),
+        option_env!("CEF_PATH").map(PathBuf::from),
+    ];
+    let dir = roots
+        .into_iter()
+        .flatten()
+        .find(|d| d.join(LIB).exists() && d.join("icudtl.dat").exists())
+        .ok_or("no CEF runtime files next to the executable: build with --features cef (engine/README.md)")?;
+    let _ = api_hash(sys::CEF_API_VERSION_LAST, 0);
+    Ok(dir)
 }
 
 wrap_render_process_handler! {
@@ -300,8 +165,22 @@ wrap_app! {
     impl App {
         fn on_before_command_line_processing(&self, _process_type: Option<&CefStringUtf16>, line: Option<&mut CommandLine>) {
             let Some(line) = line else { return };
-            for s in ["no-startup-window", "noerrdialogs", "use-mock-keychain", "allow-file-access-from-files", "mute-audio", "hide-crash-restore-bubble"] {
+            // disable-threaded-animation: a CSS animation runs on the page's thread, where the clock shim pauses it at the
+            // frame's time; on the compositor's thread it could still move between the pause and the paint (Linux,
+            // under load: frame 0 of the fixture drew its spinner turned 3°)
+            for s in ["no-startup-window", "noerrdialogs", "use-mock-keychain", "allow-file-access-from-files", "mute-audio", "hide-crash-restore-bubble", "disable-threaded-animation"] {
                 line.append_switch(Some(&s.into()));
+            }
+            // Linux and Windows paint in software (on_paint), the same pixels each run; Linux with no display either,
+            // on Chromium's headless platform
+            #[cfg(not(target_os = "macos"))]
+            for s in ["disable-gpu", "disable-gpu-compositing"] {
+                line.append_switch(Some(&s.into()));
+            }
+            #[cfg(target_os = "linux")]
+            {
+                line.append_switch(Some(&"no-zygote".into()));
+                line.append_switch_with_value(Some(&"ozone-platform".into()), Some(&"headless".into()));
             }
         }
         fn render_process_handler(&self) -> Option<RenderProcessHandler> {
@@ -399,10 +278,97 @@ struct Origin { at: vec2i, pad: vec2i };
     }
 }
 
+/// Copies a page's picture (`src`, BGRA premultiplied, the page at `origin`) into the want's texture, and waits for the
+/// copy: the picture's memory is CEF's only until the paint callback returns.
+fn copy_in(want: &Want, src: &wgpu::Texture, origin: [i32; 2]) {
+    let blit = BLIT.with_borrow_mut(|b| {
+        b.get_or_insert_with(|| StdRc::new(Blit::new(&want.device)))
+            .clone()
+    });
+    let origin_buf = {
+        use wgpu::util::DeviceExt;
+        want.device
+            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: None,
+                contents: bytemuck::cast_slice(&[origin[0], origin[1], 0, 0]),
+                usage: wgpu::BufferUsages::UNIFORM,
+            })
+    };
+    let view = src.create_view(&Default::default());
+    let group = want.device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: None,
+        layout: &blit.pipeline.get_bind_group_layout(0),
+        entries: &[
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::TextureView(&view),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: origin_buf.as_entire_binding(),
+            },
+        ],
+    });
+    let target = want.target.create_view(&Default::default());
+    let mut enc = want.device.create_command_encoder(&Default::default());
+    {
+        let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("moga-gpu outside blit"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &target,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        pass.set_pipeline(&blit.pipeline);
+        pass.set_bind_group(0, &group, &[]);
+        pass.draw(0..3, 0..1);
+    }
+    let idx = want.queue.submit([enc.finish()]);
+    let _ = want.device.poll(wgpu::PollType::Wait {
+        submission_index: Some(idx),
+        timeout: None,
+    });
+}
+
+/// The frame marker under the page: frame + 1, read from the 16 cells' centres. `green(x, y)` is a pixel's green byte
+/// in a picture of `w` × `h` with the page at `origin`.
+fn marker_in(
+    w: i32,
+    h: i32,
+    origin: [i32; 2],
+    css_h: u32,
+    scale: f32,
+    green: impl Fn(usize, usize) -> u8,
+) -> Option<u32> {
+    let y = origin[1] + ((css_h as f32 + MARKER as f32 / 2.0) * scale) as i32;
+    if y < 0 || y >= h {
+        return None;
+    }
+    let mut m = 0u32;
+    for i in 0..16 {
+        let x = origin[0] + ((4 * i + 2) as f32 * scale) as i32;
+        if x < 0 || x >= w {
+            return None;
+        }
+        m = (m << 1) | (green(x as usize, y as usize) > 127) as u32;
+    }
+    Some(m)
+}
+
 /// The IOSurface as a wgpu texture on `device` (wgpu's Metal backend), as `crate::apple_surface` wraps a pixel buffer.
 ///
 /// # Safety
 /// `surface` must be a live IOSurface of `w` × `h` BGRA pixels for as long as the texture is used.
+#[cfg(target_os = "macos")]
 unsafe fn wrap(
     device: &wgpu::Device,
     surface: &objc2_io_surface::IOSurfaceRef,
@@ -455,7 +421,8 @@ unsafe fn wrap(
     }
 }
 
-/// The frame marker under the page: frame + 1, read from the 16 cells' centres.
+/// The frame marker under the page, read from the IOSurface.
+#[cfg(target_os = "macos")]
 fn read_marker(
     surface: &objc2_io_surface::IOSurfaceRef,
     origin: [i32; 2],
@@ -463,8 +430,7 @@ fn read_marker(
     scale: f32,
 ) -> Option<u32> {
     use objc2_io_surface::IOSurfaceLockOptions;
-    let y = origin[1] + ((css_h as f32 + MARKER as f32 / 2.0) * scale) as i32;
-    // SAFETY: locked for reading around the reads, which stay inside the surface's rows
+    // SAFETY: locked for reading around the reads, which marker_in keeps inside the surface's rows
     unsafe {
         if surface.lock(IOSurfaceLockOptions::ReadOnly, std::ptr::null_mut()) != 0 {
             return None;
@@ -475,23 +441,16 @@ fn read_marker(
             surface.bytes_per_row(),
         );
         let base = surface.base_address().as_ptr() as *const u8;
-        let mut m = 0u32;
-        let mut ok = y >= 0 && y < h;
-        for i in 0..16 {
-            let x = origin[0] + ((4 * i + 2) as f32 * scale) as i32;
-            ok &= x >= 0 && x < w;
-            if !ok {
-                break;
-            }
-            // BGRA: green is byte 1
-            let g = *base.add(y as usize * row + x as usize * 4 + 1);
-            m = (m << 1) | (g > 127) as u32;
-        }
+        // BGRA: green is byte 1
+        let m = marker_in(w, h, origin, css_h, scale, |x, y| {
+            *base.add(y * row + x * 4 + 1)
+        });
         surface.unlock(IOSurfaceLockOptions::ReadOnly, std::ptr::null_mut());
-        ok.then_some(m)
+        m
     }
 }
 
+#[cfg(target_os = "macos")]
 wrap_render_handler! {
     struct Paints { _x: (), }
     impl RenderHandler {
@@ -520,6 +479,11 @@ wrap_render_handler! {
                 let Some(page) = pages.get_mut(&id) else { return };
                 page.paints += 1;
                 page.last_paint = Some(Instant::now());
+                // a picture of the document a reload replaced (going back in time) can still come: its marker is not
+                // the page's
+                if !page.loaded {
+                    return;
+                }
                 let vis = &info.extra.visible_rect;
                 let origin = [vis.x, vis.y];
                 let Some(marker) = read_marker(surface, origin, page.css[1], page.scale) else { return };
@@ -531,48 +495,79 @@ wrap_render_handler! {
                 let (w, h) = (info.extra.coded_size.width as u32, info.extra.coded_size.height as u32);
                 // SAFETY: the surface is live for this callback, and the texture is dropped before it returns
                 let Some(src) = (unsafe { wrap(&want.device, surface, w, h) }) else { return };
-                let blit = BLIT.with_borrow_mut(|b| b.get_or_insert_with(|| StdRc::new(Blit::new(&want.device))).clone());
-                let origin_buf = {
-                    use wgpu::util::DeviceExt;
-                    want.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                        label: None,
-                        contents: bytemuck::cast_slice(&[origin[0], origin[1], 0, 0]),
-                        usage: wgpu::BufferUsages::UNIFORM,
-                    })
-                };
-                let view = src.create_view(&Default::default());
-                let group = want.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: None,
-                    layout: &blit.pipeline.get_bind_group_layout(0),
-                    entries: &[
-                        wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view) },
-                        wgpu::BindGroupEntry { binding: 1, resource: origin_buf.as_entire_binding() },
-                    ],
-                });
-                let target = want.target.create_view(&Default::default());
-                let mut enc = want.device.create_command_encoder(&Default::default());
-                {
-                    let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-                        label: Some("moga-gpu outside blit"),
-                        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                            view: &target,
-                            depth_slice: None,
-                            resolve_target: None,
-                            ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Store },
-                        })],
-                        depth_stencil_attachment: None,
-                        timestamp_writes: None,
-                        occlusion_query_set: None,
-                        multiview_mask: None,
-                    });
-                    pass.set_pipeline(&blit.pipeline);
-                    pass.set_bind_group(0, &group, &[]);
-                    pass.draw(0..3, 0..1);
-                }
-                let idx = want.queue.submit([enc.finish()]);
-                // CEF reuses the surface once this returns: the copy must be done by then
-                let _ = want.device.poll(wgpu::PollType::Wait { submission_index: Some(idx), timeout: None });
+                // CEF reuses the surface once this returns: copy_in waits for the copy
+                copy_in(want, &src, origin);
                 drop(src);
+                page.want = None;
+                page.got = marker;
+                page.done = true;
+            });
+        }
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+wrap_render_handler! {
+    struct Paints { _x: (), }
+    impl RenderHandler {
+        fn view_rect(&self, browser: Option<&mut Browser>, rect: Option<&mut Rect>) {
+            let (Some(b), Some(r)) = (browser, rect) else { return };
+            let css = PAGES.with_borrow(|p| p.get(&b.identifier()).map(|s| s.css)).unwrap_or([100, 100]);
+            r.x = 0;
+            r.y = 0;
+            r.width = css[0] as _;
+            r.height = (css[1] + MARKER) as _;
+        }
+        fn screen_info(&self, browser: Option<&mut Browser>, info: Option<&mut ScreenInfo>) -> ::std::os::raw::c_int {
+            let (Some(b), Some(info)) = (browser, info) else { return 0 };
+            info.device_scale_factor = PAGES.with_borrow(|p| p.get(&b.identifier()).map(|s| s.scale)).unwrap_or(1.0);
+            1
+        }
+        fn on_paint(&self, browser: Option<&mut Browser>, kind: PaintElementType, _dirty: Option<&[Rect]>, buffer: *const u8, width: ::std::os::raw::c_int, height: ::std::os::raw::c_int) {
+            let Some(b) = browser else { return };
+            if kind != PaintElementType::default() || buffer.is_null() || width <= 0 || height <= 0 {
+                return;
+            }
+            let (w, h) = (width as u32, height as u32);
+            // SAFETY: CEF hands a w × h BGRA picture, rows packed, live for the callback
+            let pixels = unsafe { std::slice::from_raw_parts(buffer, (w * h * 4) as usize) };
+            let id = b.identifier();
+            PAGES.with_borrow_mut(|pages| {
+                let Some(page) = pages.get_mut(&id) else { return };
+                page.paints += 1;
+                page.last_paint = Some(Instant::now());
+                // a picture of the document a reload replaced (going back in time) can still come: its marker is not
+                // the page's
+                if !page.loaded {
+                    return;
+                }
+                // the picture is the whole view: the page at its top left
+                let origin = [0, 0];
+                let row = w as usize * 4;
+                let Some(marker) = marker_in(w as i32, h as i32, origin, page.css[1], page.scale, |x, y| pixels[y * row + x * 4 + 1]) else { return };
+                page.marker = marker;
+                let Some(want) = page.want.as_ref() else { return };
+                if marker < want.least.max(1) || marker > want.marker {
+                    return;
+                }
+                let size = wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 };
+                let src = want.device.create_texture(&wgpu::TextureDescriptor {
+                    label: Some("moga-gpu outside picture"),
+                    size,
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format: wgpu::TextureFormat::Bgra8Unorm,
+                    usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                    view_formats: &[],
+                });
+                want.queue.write_texture(
+                    src.as_image_copy(),
+                    pixels,
+                    wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(w * 4), rows_per_image: Some(h) },
+                    size,
+                );
+                copy_in(want, &src, origin);
                 page.want = None;
                 page.got = marker;
                 page.done = true;
@@ -628,6 +623,31 @@ wrap_client! {
     }
 }
 
+/// A file's URL. On Windows a canonical path is verbatim (`\\?\D:\…`): the prefix goes, its separators become `/`,
+/// and the drive keeps its colon (`file:///D:/…`); CEF rejects the escaped form as an invalid URL.
+fn file_url(path: &str) -> String {
+    let bare = path.strip_prefix(r"\\?\").unwrap_or(path);
+    // a Unix path may hold a backslash in a name: only a drive's path changes its separators
+    let path = if bare.as_bytes().get(1) == Some(&b':') {
+        bare.replace('\\', "/")
+    } else {
+        bare.to_owned()
+    };
+    let mut url = String::from("file://");
+    if !path.starts_with('/') {
+        url.push('/');
+    }
+    for b in path.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'/' | b'-' | b'_' | b'.' | b'~' | b':' => {
+                url.push(b as char)
+            }
+            _ => url.push_str(&format!("%{b:02X}")),
+        }
+    }
+    url
+}
+
 /// A page the renderer keeps open: its browser and the frame it shows.
 struct Page {
     browser: Browser,
@@ -664,7 +684,7 @@ impl Cef {
         if STARTED.swap(true, std::sync::atomic::Ordering::SeqCst) {
             return Err("CEF runs once a process".into());
         }
-        let fw = load()?;
+        let runtime = load()?;
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
         let cache = std::env::temp_dir().join(format!("moga-cef-{}", std::process::id()));
         let path = |p: &Path| CefString::from(p.to_string_lossy().as_ref());
@@ -672,11 +692,21 @@ impl Cef {
             windowless_rendering_enabled: 1,
             external_message_pump: 1,
             no_sandbox: 1,
-            framework_dir_path: path(&fw),
             browser_subprocess_path: path(&exe),
-            main_bundle_path: path(exe.parent().unwrap_or(Path::new("."))),
             root_cache_path: path(&cache),
             ..Default::default()
+        };
+        #[cfg(target_os = "macos")]
+        let settings = Settings {
+            framework_dir_path: path(&runtime),
+            main_bundle_path: path(exe.parent().unwrap_or(Path::new("."))),
+            ..settings
+        };
+        #[cfg(not(target_os = "macos"))]
+        let settings = Settings {
+            resources_dir_path: path(&runtime),
+            locales_dir_path: path(&runtime.join("locales")),
+            ..settings
         };
         let args = cef::args::Args::new();
         let mut app = MogaApp::new(());
@@ -714,16 +744,7 @@ impl Cef {
         if !file.starts_with(&base) {
             return Err(format!("{src}: outside the project's folder"));
         }
-        let mut url = String::from("file://");
-        for b in file.to_string_lossy().bytes() {
-            match b {
-                b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'/' | b'-' | b'_' | b'.' | b'~' => {
-                    url.push(b as char)
-                }
-                _ => url.push_str(&format!("%{b:02X}")),
-            }
-        }
-        Ok(url)
+        Ok(file_url(&file.to_string_lossy()))
     }
 
     fn open(
@@ -739,7 +760,8 @@ impl Cef {
         let url = self.url(src)?;
         let info = WindowInfo {
             windowless_rendering_enabled: 1,
-            shared_texture_enabled: 1,
+            // macOS: IOSurfaces; Linux and Windows: a software picture in on_paint
+            shared_texture_enabled: cfg!(target_os = "macos") as _,
             external_begin_frame_enabled: 1,
             ..Default::default()
         };
@@ -961,7 +983,11 @@ impl OutsideRenderer for Cef {
             "duration": request.duration,
             "mode": if matches!(request.mode, Mode::Preview { .. }) { "preview" } else { "export" },
             "params": request.params.iter().map(|(k, v)| (k.clone(), v.js())).collect::<serde_json::Map<_, _>>(),
-            "css": request.params.iter().map(|(k, v)| (k.clone(), serde_json::Value::String(v.css()))).collect::<serde_json::Map<_, _>>(),
+            // the parameters as CSS variables, and the element's own size: the viewport is [`MARKER`] px taller, so a page
+            // that must fill the element exactly sizes itself by these rather than by `100vh`
+            "css": request.params.iter().map(|(k, v)| (k.clone(), serde_json::Value::String(v.css())))
+                .chain([("moga-width", request.css[0]), ("moga-height", request.css[1])].map(|(k, v)| (k.to_owned(), serde_json::Value::String(format!("{v}px")))))
+                .collect::<serde_json::Map<_, _>>(),
             "limit": if request.mode == Mode::Export { PROMISE_LIMIT.as_millis() as u64 } else { 0 },
         });
         // the same frame again changes nothing in the page: an export asks for a repaint; a preview whose page is still
@@ -1013,8 +1039,14 @@ impl OutsideRenderer for Cef {
                 });
             }
             if seen == FAILED || seen == LATE {
-                let said = PAGES.with_borrow(|p| p.get(&id).and_then(|s| s.said.clone()));
-                let why = said.unwrap_or_else(|| {
+                // the page logs why before its marker shows it, but the log comes over its own channel and can land
+                // after the paint: an export waits a moment for it
+                let said_now = || PAGES.with_borrow(|p| p.get(&id).and_then(|s| s.said.clone()));
+                let asked = Instant::now();
+                while !preview && said_now().is_none() && asked.elapsed() < SAID_LIMIT {
+                    do_message_loop_work();
+                }
+                let why = said_now().unwrap_or_else(|| {
                     if seen == LATE {
                         format!(
                             "moga.onFrame or a video did not settle in {} s",
@@ -1149,5 +1181,21 @@ impl Drop for Cef {
         BLIT.with_borrow_mut(|b| *b = None);
         shutdown();
         let _ = std::fs::remove_dir_all(&self.cache);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::file_url;
+
+    #[test]
+    fn a_file_url_is_absolute_on_unix_and_windows() {
+        assert_eq!(file_url("/p/a b/page.html"), "file:///p/a%20b/page.html");
+        assert_eq!(
+            file_url(r"\\?\D:\code\p\page.html"),
+            "file:///D:/code/p/page.html"
+        );
+        assert_eq!(file_url(r"D:\p\中.html"), "file:///D:/p/%E4%B8%AD.html");
+        assert_eq!(file_url(r"/p/a\b.html"), "file:///p/a%5Cb.html");
     }
 }

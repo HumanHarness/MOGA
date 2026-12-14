@@ -2,14 +2,14 @@
 // own, drawing into the OffscreenCanvas the page transferred to it, so a heavy frame never stalls the page. Not the
 // kernel's worker (web/src/engine-worker.ts, which runs MOGA's operations); this one only draws. It answers the
 // engine protocol (engine/src/protocol.rs) through runtime/engine-serve.ts; runtime/engine-client.ts is the page's side.
-//   page → { moga: 'open', canvas? } (the canvas transferred)   ← { moga: 'opened' } or { moga: 'failed', error }
+//   page → { moga: 'open', canvas?, opts? } (the canvas transferred)   ← { moga: 'opened' } or { moga: 'failed', error }
 //   page → { id, ask, bytes? }                                   ← { id, answer, bytes? } (bytes transferred)
 //   page → { moga: 'play', from, follow }                        ← { moga: 'time', frame, boxes? }…, { moga: 'ended', frame }
 //   page → { moga: 'pause' }                                     ← { moga: 'paused', frame }
-import { serveEngine, type Ask, type EngineServer } from './engine-serve.ts';
+import { serveEngine, type Ask, type EngineOptions, type EngineServer } from './engine-serve.ts';
 
 type In =
-  | { moga: 'open'; canvas?: OffscreenCanvas }
+  | { moga: 'open'; canvas?: OffscreenCanvas; opts?: EngineOptions }
   | { moga: 'play'; from: number; follow: string[] }
   | { moga: 'pause' }
   | { id: number; ask: Ask; bytes?: Uint8Array };
@@ -23,7 +23,7 @@ let server: Promise<EngineServer> | null = null;
 me.onmessage = async (e) => {
   const m = e.data;
   if ('moga' in m && m.moga === 'open') {
-    server = serveEngine(m.canvas, (ev) => me.postMessage(ev));
+    server = serveEngine(m.canvas, (ev) => me.postMessage(ev), m.opts);
     return server.then(
       () => me.postMessage({ moga: 'opened' }),
       (err: unknown) =>

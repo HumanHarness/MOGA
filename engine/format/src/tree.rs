@@ -2,8 +2,62 @@
 //! canonical layout it prints in. The same as core/tsx-tree.ts, byte for byte: every copy prints the same tree to the
 //! same bytes, whichever side prints it (test/format-wasm.test.ts checks the two agree on every TSX file in the repo).
 
-use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value};
+use serde::de::{MapAccess, Visitor};
+use serde::ser::SerializeMap;
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use serde_json::Value;
+
+/// An element's attributes in the order written: a JSON object of source texts, keys in that order. A value that is
+/// not a string (never one this writes) is read as its JSON text.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Attrs(pub Vec<(String, String)>);
+
+impl Attrs {
+    pub fn get(&self, k: &str) -> Option<&str> {
+        self.0.iter().find(|(n, _)| n == k).map(|(_, v)| v.as_str())
+    }
+    /// Sets `k`, in its place when it is there already (as a JavaScript object keeps a key's place).
+    pub fn insert(&mut self, k: String, v: String) {
+        match self.0.iter_mut().find(|(n, _)| *n == k) {
+            Some(slot) => slot.1 = v,
+            None => self.0.push((k, v)),
+        }
+    }
+}
+
+impl Serialize for Attrs {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let mut m = s.serialize_map(Some(self.0.len()))?;
+        for (k, v) in &self.0 {
+            m.serialize_entry(k, v)?;
+        }
+        m.end()
+    }
+}
+
+impl<'de> Deserialize<'de> for Attrs {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct V;
+        impl<'de> Visitor<'de> for V {
+            type Value = Attrs;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("an object of attribute source texts")
+            }
+            fn visit_map<A: MapAccess<'de>>(self, mut m: A) -> Result<Attrs, A::Error> {
+                let mut out = Attrs::default();
+                while let Some((k, v)) = m.next_entry::<String, Value>()? {
+                    let v = match v {
+                        Value::String(s) => s,
+                        other => other.to_string(),
+                    };
+                    out.insert(k, v);
+                }
+                Ok(out)
+            }
+        }
+        d.deserialize_map(V)
+    }
+}
 
 /// One element: its id (unique among its siblings), its tag, each attribute's value as canonical source text
 /// (`"text"` or `{expression}`) in the order written, the comment lines right above it, its children, and the comment
@@ -12,7 +66,7 @@ use serde_json::{Map, Value};
 pub struct El {
     pub id: String,
     pub tag: String,
-    pub attrs: Map<String, Value>,
+    pub attrs: Attrs,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lead: Option<Vec<String>>,
     pub children: Vec<El>,
@@ -47,7 +101,7 @@ pub struct Tree {
 }
 
 /// `Some(lines)` when there are any, as the tree leaves an empty list out.
-pub(crate) fn some(v: Vec<String>) -> Option<Vec<String>> {
+pub fn some(v: Vec<String>) -> Option<Vec<String>> {
     if v.is_empty() { None } else { Some(v) }
 }
 
@@ -152,22 +206,12 @@ fn width(s: &str) -> usize {
     s.encode_utf16().count()
 }
 
-fn attr_text(v: &Value) -> String {
-    match v {
-        Value::String(s) => s.clone(),
-        other => other.to_string(),
-    }
-}
-
 /// Attributes print in one fixed order: id first, then by name (as JavaScript sorts strings, by UTF-16 units).
 fn attr_list(e: &El) -> Vec<String> {
-    let mut keys: Vec<&String> = e.attrs.keys().collect();
-    keys.sort_by(|a, b| a.encode_utf16().cmp(b.encode_utf16()));
+    let mut pairs: Vec<&(String, String)> = e.attrs.0.iter().collect();
+    pairs.sort_by(|a, b| a.0.encode_utf16().cmp(b.0.encode_utf16()));
     std::iter::once(format!("id=\"{}\"", e.id))
-        .chain(
-            keys.into_iter()
-                .map(|k| format!("{k}={}", attr_text(&e.attrs[k]))),
-        )
+        .chain(pairs.into_iter().map(|(k, v)| format!("{k}={v}")))
         .collect()
 }
 
@@ -188,7 +232,7 @@ fn print_el(e: &El, ind: &str, out: &mut Vec<String>) {
         let get = |k: &str| {
             e.attrs
                 .get(k)
-                .map(attr_text)
+                .map(str::to_string)
                 .unwrap_or_else(|| "undefined".into())
         };
         out.push(format!(

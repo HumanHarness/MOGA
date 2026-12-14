@@ -49,6 +49,7 @@
     "verify:frame-plan": "node formal/frame-plan/check.mjs",
     "verify:keys": "node formal/keys/check.mjs",
     "verify:held": "node formal/held/check.mjs",
+    "verify:graph-held": "node formal/graph-held/check.mjs",
     "verify:export": "node formal/export/check.mjs",
     "verify:timeline-held": "node formal/timeline-held/check.mjs",
     "verify:provider-setup": "node formal/provider-setup/check.mjs",
@@ -90,7 +91,7 @@
     "test:render": "node scripts/tests.ts render",
     "test:web": "node scripts/tests.ts web",
     "build:format": "node scripts/format-wasm.ts",
-    "test:format": "cargo fmt --check --manifest-path engine/format/Cargo.toml && cargo clippy --all-targets --manifest-path engine/format/Cargo.toml -- -D warnings && cargo test --manifest-path engine/format/Cargo.toml && node scripts/format-wasm.ts --check",
+    "test:format": "cargo fmt --check --manifest-path engine/format/Cargo.toml && cargo test --manifest-path engine/format/Cargo.toml && node scripts/format-wasm.ts --check",
     "scene-ci": "node scripts/scene-ci.ts",
     "check:fast": "pnpm fmt:check && pnpm lint && pnpm typecheck && pnpm test",
     "check": "node scripts/check.ts"

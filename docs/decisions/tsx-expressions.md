@@ -3,8 +3,8 @@
 Status: **decided 2026-12-13 by VeReach; not built.** Part of MOGA 1.0
 ([what 1.0 takes](gpu-engine.md#moga-100-what-it-takes-desktop-and-web-phones-later), item 8). The syntax here is the
 one the compiler implements; nobody adds another. The compiler and the stack machine are the wgpu work's
-(`engine/src/format.rs`); keyframe-time functions (`loopOut`, a value at another time, `ease`) are the time-evaluation
-work's (`engine/src/eval`), and the compiler calls them.
+(`engine/format/src/format.rs`); keyframe-time functions (`loopOut`, a value at another time, `ease`) are the time-evaluation
+work's (`engine/format/src/eval`), and the compiler calls them.
 
 ## Why
 
@@ -335,9 +335,9 @@ the value it falls back to depends on the source alone, so every device, the pre
 
 ## Who does what
 
-- **wgpu work** (`engine/src/format.rs`): the syntax, types, graph, stack machine, `when`, per-unit `u`, `token`,
+- **wgpu work** (`engine/format/src/format.rs`): the syntax, types, graph, stack machine, `when`, per-unit `u`, `token`,
   `len`/`empty`/`cjk`, `prop`, functions, `map`.
-- **Time evaluation** (`engine/src/eval`): `loopIn`/`loopOut`, `valueAt`, `ease(name, s)` with the curve names it owns,
+- **Time evaluation** (`engine/format/src/eval`): `loopIn`/`loopOut`, `valueAt`, `ease(name, s)` with the curve names it owns,
   `value` under an expression, `duration` and `start` of a clip.
 - Each tier lands with examples in `engine/fixture/source/` and its errors in the format's error page, and passes
   `test/tsx-tree.test.ts` (the sync tree is unchanged by any of it: expressions are attribute source).

@@ -5,10 +5,16 @@ edition = "2024"
 publish = false
 description = "MOGA's TSX format without a GPU: a file read into the tree live sync carries, printed back canonically, and checked. Builds to wasm32 for the web version."
 
-[workspace]
-
 [lib]
 crate-type = ["rlib", "cdylib"]
+
+[features]
+# compile to `Comp` and sample frames (format.rs and what it needs): what moga-gpu draws. The Wasm for TypeScript
+# leaves it out for now (scripts/format-wasm.ts), as it only reads, prints and checks.
+default = ["compile"]
+compile = ["dep:kurbo", "dep:color", "dep:naga", "dep:i_overlay"]
+# the JavaScript bindings (tree, print, check) the Wasm for TypeScript exports: never in moga-gpu's own Wasm
+wasm = ["dep:wasm-bindgen"]
 
 [dependencies]
 oxc_allocator = "0.162"
@@ -17,13 +23,12 @@ oxc_ast = "0.162"
 oxc_span = "0.162"
 oxc_diagnostics = "0.162"
 serde = { version = "1", features = ["derive"] }
-serde_json = { version = "1", features = ["preserve_order"] }
+serde_json = "1"
+# compile: geometry (paths, flattening, strokes), CSS colours, a <Shader>'s GLSL checked and turned into WGSL, booleans
+kurbo = { version = "0.13", optional = true }
+color = { version = "0.3", optional = true }
+naga = { version = "29", features = ["glsl-in", "wgsl-out"], optional = true }
+i_overlay = { version = "9.3", optional = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-wasm-bindgen = "0.2"
-
-[profile.release]
-opt-level = "s"
-lto = true
-codegen-units = 1
-panic = "abort"
+wasm-bindgen = { version = "0.2", optional = true }

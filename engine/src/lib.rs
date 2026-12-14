@@ -12,24 +12,24 @@
 pub mod apple_surface;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod baked;
-pub mod boxes;
+pub use moga_format::boxes;
 pub mod colour;
 pub mod encode;
-pub mod eval;
+pub use moga_format::eval;
 pub mod fonts;
-pub mod format;
+pub use moga_format::format;
 pub mod gpu;
-pub mod html_page;
+pub use moga_format::html_page;
 pub mod media;
-pub mod morph;
+pub use moga_format::morph;
 pub mod outside;
-pub mod paint;
+pub use moga_format::paint;
 pub mod protocol;
-pub mod scene;
-pub mod shader;
+pub use moga_format::scene;
+pub use moga_format::shader;
 pub mod shapes;
 pub mod svg;
-pub mod time;
+pub use moga_format::time;
 #[cfg(target_arch = "wasm32")]
 pub mod web;
 pub mod yuv;
@@ -53,8 +53,8 @@ use skrifa::outline::{DrawSettings, OutlinePen};
 /// How far a flattened curve may stray from the true one, in frame pixels.
 const TOLERANCE: f64 = 0.1;
 
-/// A colour as the GPU blends it: sRGB-encoded channels, premultiplied by alpha (what a browser composites).
-pub type Rgba = [f32; 4];
+// what the format crate shares with the painter: a colour as the GPU blends it, how an element is placed, a CSS colour
+pub use moga_format::{Rgba, color, placed};
 
 /// What the GPU draws for one frame, in paint order.
 #[derive(Default)]
@@ -514,7 +514,17 @@ impl Painter {
         // the matrices pushed so far, innermost last, and whether each opened a layer to close with it
         let mut stack: Vec<(Affine, bool)> = vec![(Affine::IDENTITY, false)];
         let locale = frame.lang.as_deref();
+        // inside a push at no opacity: nothing up to its pop can show, so none of it is drawn (it would cost a layer)
+        let mut unseen = 0usize;
         for item in &frame.items {
+            if unseen > 0 {
+                match item {
+                    Item::Push { .. } => unseen += 1,
+                    Item::Pop => unseen -= 1,
+                    _ => {}
+                }
+                continue;
+            }
             let parent = stack.last().unwrap().0;
             match item {
                 Item::Push {
@@ -531,6 +541,10 @@ impl Painter {
                     filter,
                     displace,
                 } => {
+                    if *opacity <= 0.0 {
+                        unseen = 1;
+                        continue;
+                    }
                     let m = parent * Affine::new(*matrix);
                     // in screen pixels, turned and scaled as the layer is (its length along each axis)
                     let displace = displace.map_or([0.0; 2], |[x, y]| {
@@ -920,9 +934,13 @@ impl Painter {
                         continue;
                     }
                     let transform = parent * placed(place, *w, *h);
-                    // the page at as many device pixels per CSS pixel as the element covers in the frame (at least 1)
+                    // the page at a whole number of device pixels per CSS pixel, the nearest to what the element covers in
+                    // the frame (1 to 4): text is laid out on the device pixel grid, so a page at 1.0086 sets its lines
+                    // up to a pixel off from the stage, which lays out at 1 and scales the picture (kumomado frame 1898)
                     let k = transform.as_coeffs();
-                    let scale = ((k[0] * k[3] - k[1] * k[2]).abs().sqrt()).clamp(1.0, 4.0) as f32;
+                    let scale = ((k[0] * k[3] - k[1] * k[2]).abs().sqrt())
+                        .round()
+                        .clamp(1.0, 4.0) as f32;
                     let css = [
                         (w.round() as u32).clamp(1, 4096),
                         (h.round() as u32).clamp(1, 4096),
@@ -954,7 +972,15 @@ impl Painter {
                         stroke: [0.0; 4],
                         opacity: place.opacity.min(1.0) as f32,
                         picture: OUTSIDE_PICTURE | (out.outside.len() - 1) as u32,
-                        uv: [(1.0 / w) as f32, 0.0, 0.0, (1.0 / h) as f32, 0.0, 0.0],
+                        // the page fills css × scale device pixels of its texture, which is that rounded up or down
+                        uv: [
+                            (css[0] as f64 * scale as f64 / size[0] as f64 / w) as f32,
+                            0.0,
+                            0.0,
+                            (css[1] as f64 * scale as f64 / size[1] as f64 / h) as f32,
+                            0.0,
+                            0.0,
+                        ],
                         dest: [0.0, 0.0, *w as f32, *h as f32],
                     }));
                 }
@@ -2337,26 +2363,6 @@ pub fn fitted(
     )
 }
 
-pub fn placed(p: &Place, w: f64, h: f64) -> Affine {
-    let ax = p.anchor_x.unwrap_or(w / 2.0);
-    let ay = p.anchor_y.unwrap_or(h / 2.0);
-    Affine::translate((p.x, p.y))
-        * Affine::rotate(p.rotate.to_radians())
-        * Affine::scale_non_uniform(p.scale * p.scale_x, p.scale * p.scale_y)
-        * Affine::translate((-ax, -ay))
-}
-
-/// A CSS colour (`#rgb`, `#rrggbb`, `#rrggbbaa`, `rgb()`, `rgba()`, names), sRGB-encoded and premultiplied, as a
-/// browser composites it. None for `transparent` and anything that is not a colour.
-pub fn color(css: &str) -> Option<Rgba> {
-    let c = color::parse_color(css.trim()).ok()?;
-    let [r, g, b, a] = c.to_alpha_color::<color::Srgb>().components;
-    if a <= 0.0 {
-        return None;
-    }
-    Some([r * a, g * a, b * a, a])
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2389,6 +2395,43 @@ mod tests {
             let f = clip_band(&mut segs, f, m, 20.0, 30.0);
             assert!(area(&segs[f.0 as usize..]).abs() < 1e-3 * k);
         }
+    }
+}
+
+#[cfg(test)]
+mod unseen_tests {
+    use super::*;
+
+    #[test]
+    fn a_group_at_no_opacity_draws_nothing_and_costs_no_layer() {
+        let ops = |o: f64| {
+            let boxed = |x: f64| serde_json::json!({"kind": "box", "place": {"x": x, "y": 10.0}, "w": 10.0, "h": 10.0, "fill": "#ff0000"});
+            let push = |o: f64| serde_json::json!({"kind": "push", "matrix": [1.0, 0.0, 0.0, 1.0, 0.0, 0.0], "opacity": o});
+            let pop = serde_json::json!({"kind": "pop"});
+            // a group at `o` holding a box and a half-seen group with a box of its own, then a box beside it
+            let items = vec![
+                push(o),
+                boxed(10.0),
+                push(0.5),
+                boxed(20.0),
+                pop.clone(),
+                pop,
+                boxed(40.0),
+            ];
+            let frame: Frame = serde_json::from_value(
+                serde_json::json!({"width": 64.0, "height": 64.0, "items": items}),
+            )
+            .unwrap();
+            Painter::new(false).paint(&frame).0.ops
+        };
+        let count = |ops: &[Op]| {
+            let pushes = ops.iter().filter(|o| matches!(o, Op::Push { .. })).count();
+            let pops = ops.iter().filter(|o| matches!(o, Op::Pop)).count();
+            (pushes, pops, ops.len() - pushes - pops)
+        };
+        assert_eq!(count(&ops(0.5)), (2, 2, 3));
+        // only the box beside the group is left
+        assert_eq!(count(&ops(0.0)), (0, 0, 1));
     }
 }
 

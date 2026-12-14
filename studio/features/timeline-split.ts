@@ -6,14 +6,14 @@
 import { t as tr } from 'nsh/i18n';
 import { rpc } from '../api';
 import { here } from '../scope';
-import { composition, playhead, refresh, selection, tell } from '../store';
+import { playhead, refresh, selection, tell, timelineComposition } from '../store';
 import { changedSince } from './held-timing';
 import { rows } from './timeline-rows';
 
 /** The picked element, the playhead's frame, and the rows' version; null when no element is picked. */
 function atPlayhead() {
   const s = selection();
-  const name = composition();
+  const name = timelineComposition();
   if (s?.scope !== 'layer' || !name) return null;
   const r = rows();
   const fps = r?.fps;
