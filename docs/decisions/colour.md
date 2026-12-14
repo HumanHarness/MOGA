@@ -153,23 +153,35 @@ both © Netflix under CC BY 4.0, fetched from the published files and pinned by 
 makes an HDR10 HEVC that says its measured MaxCLL, an HLG HEVC, a Display P3 H.264, a 10-bit HEVC and a ProRes 422 HQ.
 Each is drawn into a frame of its own space against ffmpeg's decode, HDR also into an sRGB frame against the EETF of
 that decode from the peak it says, the platform's decoder against ffmpeg's, and the HDR master exported again as PQ
-HEVC with the light levels of its frames. Measured (lavapipe):
+HEVC with the light levels of its frames. Measured (lavapipe; the ffmpeg process and the in-process `libav` backend
+give the same figures):
 
 | clip                        | own space | sRGB frame, tone mapped |
 | --------------------------- | --------- | ----------------------- |
 | HDR10 master ProRes XQ (PQ) | 69.8 dB   | 48.2 dB from 1000 cd/m² |
-| HDR10 HEVC, MaxCLL 1059     | 67.7 dB   | 48.0 dB from 1059 cd/m² |
-| HLG HEVC                    | 66.4 dB   | 47.8 dB from 1000 cd/m² |
-| Display P3 H.264            | 48.2 dB   |                         |
-| SDR master ProRes 422 HQ    | 42.2 dB   |                         |
-| camera original 10-bit HEVC | 39.4 dB   |                         |
-| camera original ProRes 422  | 39.1 dB   |                         |
+| HDR10 HEVC, MaxCLL 1059     | 69.6 dB   | 48.4 dB from 1059 cd/m² |
+| HLG HEVC                    | 69.3 dB   | 48.0 dB from 1000 cd/m² |
+| Display P3 H.264            | 48.4 dB   |                         |
+| SDR master ProRes 422 HQ    | 58.7 dB   |                         |
+| camera original 10-bit HEVC | 59.1 dB   |                         |
+| camera original ProRes 422  | 59.1 dB   |                         |
 
-Exported again, the master's twelve frames say MaxCLL/MaxFALL 1056/918 cd/m², what its frames hold. The SDR and camera
-clips are lower because the camera original is full of fine colour detail, where how chroma is filled in counts:
-ffmpeg's own bilinear and accurate scalers differ by 46.6 dB on its frame, against 61.4 dB on the animation. The
-master tone mapped is 26.8 dB from Netflix's own SDR grade of the frame: a colourist's grade, not a formula, so that
-figure is only printed.
+Exported again, the master's twelve frames say MaxCLL/MaxFALL 1056/918 cd/m², what its frames hold. The master tone
+mapped is 26.8 dB from Netflix's own SDR grade of the frame: a colourist's grade, not a formula, so that figure is only
+printed. On the Mac mini, AVFoundation lands 50–57 dB from ffmpeg's decode of every clip.
+
+Running it found four faults, all fixed:
+
+- AVFoundation drew the ProRes 4444 master 13 dB off: its decoder's own format (`y416`) is not one the engine reads, so
+  it was asked for BGRA, which clips PQ into sRGB. A clip that is not sRGB now asks for 16-bit 4:4:4 planes (51 dB).
+- The ffmpeg process turned 10-bit and 4:2:2 SDR clips into RGB by swscale's fast path (no accurate rounding, chroma
+  not read at full resolution): 38–42 dB on this footage. It now asks for both (59 dB); export speed did not move
+  (sol-sdr as footage, five runs a side alternating: 3.1–3.5 frames/s before, 3.15–3.35 after, lavapipe-bound).
+- Clips wider than 3840 were decoded at 3840 by the ffmpeg process and `libav` (and the stage's stills), at full size by
+  AVFoundation: a DCI 4K camera original came out about 10 dB softer off Apple. The limit is now 4096 everywhere.
+- `libav` did not build since the light levels came in (ffmpeg-sys-next has no bindings for those structs; they are
+  written out now), and converted every non-NV12 clip by swscale's default limited-range BT.601, shifting BT.709 and
+  BT.2020 colours (40–54 dB). It now takes each frame's own matrix and range, as the ffmpeg process does.
 
 ## 3. Blending: linear light only, with text kept at its browser weight
 
