@@ -6,7 +6,6 @@ import { promisify } from 'node:util';
 import type { Context } from '../context.ts';
 import { rpcOperation, type Operation } from '../operation.ts';
 import { engineBinary } from '../engine-render.ts';
-import { ffmpeg } from '../ffmpeg.ts';
 import { MEDIA_REF, pathOf } from '../media-ids.ts';
 import { referenceFile, referenceName } from '../references.ts';
 import { adapt, preferences, resolved, savePreferences } from '../proxy-settings.ts';
@@ -34,7 +33,7 @@ const checks = new Map<string, Promise<boolean>>();
 function supported(format: 'prores' | 'dnxhr') {
   const tool = path.join(path.dirname(engineBinary()), process.platform === 'win32' ? 'moga-media.exe' : 'moga-media');
   if (!fs.existsSync(tool)) return Promise.resolve(false);
-  const key = JSON.stringify([tool, fs.statSync(tool).mtimeMs, ffmpeg(), format]);
+  const key = JSON.stringify([tool, fs.statSync(tool).mtimeMs, format]);
   const cached = checks.get(key);
   if (cached) return cached;
   const check = (async () => {
@@ -44,7 +43,7 @@ function supported(format: 'prores' | 'dnxhr') {
     try {
       const args = proxyArgs('testsrc2=size=640x360:rate=24:duration=0.25', file, '1/24', format === 'prores' ? 'prores_ks' : 'dnxhd');
       args.splice(args.indexOf('-i'), 0, '-f', 'lavfi');
-      await run(ffmpeg(), args, opts);
+      await run('ffmpeg', args, opts);
       await run(tool, [file, '--fps', '24', '--shuffle', '--stills', '6'], opts);
       return true;
     } catch {
@@ -97,7 +96,7 @@ export const PROXY_OPERATIONS: Operation[] = [
     run: (ctx, d) => {
       const dir = ctx.project.dir;
       const seen = new Set<string>();
-      const clips = d.clips.flatMap((c) => {
+      const clips = (d.busy ? [] : d.clips).flatMap((c) => {
         try {
           const src = projectClip(ctx, c.src);
           if (seen.has(src)) return [];

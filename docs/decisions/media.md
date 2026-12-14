@@ -92,7 +92,10 @@ shares a 512 MiB cache target and falls back to stills on a decoder error.
 
 Import and playback share proxy jobs across windows in a process. The renderer owns each job, including its
 probes, encoder, temporary files and memory lease. A window reports the next visible sources and whether it is
-busy. The next free slot chooses from current demand. Scrubbing does not restart a long encode. The process can
+busy. The first input in a burst puts new work on hold across windows. During input the Studio sends no
+source list. Once quiet it sends the order at the settled playhead. After probing, a job gives back its
+memory lease and competes for a slot again before encoding. Existing encoders keep their progress at low
+process priority. No new job starts during a render. The process can
 run two jobs, one of them in software. A failed or cancelled source version waits for an explicit retry.
 A process that exits leaves no committed result for an unfinished copy. A future request can start again.
 

@@ -1,7 +1,7 @@
 import type { RpcInput } from '../../core/operation-rpc.ts';
 import { base, rpc, stillInProject } from '../api';
 import { requestOperation } from '../operation-client';
-import { pressing, working } from '../background';
+import { onInputStart, pressing, working } from '../background';
 import { here, scoped, scopedComputed } from '../scope';
 import { playhead, playing, timelineComposition } from '../store';
 import { bakeDetails } from './preview-quality';
@@ -76,8 +76,8 @@ function nextClips(t: number): Demand['clips'] {
 
 export const proxySources = scopedComputed(() => nextClips(playhead()).map((c) => c.src));
 
-/** Sample interaction alongside the project stream. While held, keep the previous order. A release sends the
- * settled position, and a playing window renews its pressure once per second. No traffic for an idle window. */
+/** Report input immediately without sorting the timeline. Send the settled order once quiet.
+ * A busy or playing window renews its pressure once per second. */
 export function watchDemand(window: string, active: () => boolean, measured: (size: 540 | 720 | 1080) => void) {
   const w = here();
   const atProject = base();
@@ -85,7 +85,6 @@ export function watchDemand(window: string, active: () => boolean, measured: (si
   let sent: Demand | undefined;
   let at = 0;
   let head = -1;
-  let held = false;
   let reading = false;
   let retryAt = 0;
   let previous: ReturnType<typeof current> | undefined;
@@ -93,33 +92,32 @@ export function watchDemand(window: string, active: () => boolean, measured: (si
   const tick = () => {
     if (reading || !currentProject() || Date.now() < retryAt) return;
     const film = current();
-    if (!film.clips.length && !sent?.clips.length && !active()) return;
-    const drag = pressing();
+    if (!film.clips.length && !sent?.clips.length && !sent?.busy && !active()) return;
     const busy = working();
     const plays = playing();
     const t = playhead();
     const f = feedback();
-    if (!plays || drag) {
+    if (!plays || busy) {
       f.last = f.start = f.sample = undefined;
       f.late = false;
     }
     const now = Date.now();
-    const changed = film !== previous || drag !== held || busy !== sent?.busy || plays !== sent?.playing || f.late !== sent?.late || missing !== f.missing.size;
+    if (busy && sent?.busy && now - at < 1000) return;
+    const changed = film !== previous || busy !== sent?.busy || plays !== sent?.playing || f.late !== sent?.late || missing !== f.missing.size;
     if (!changed && (plays || busy ? now - at < 1000 : t === head)) return;
-    const size = bakeDetails();
+    const size = busy ? undefined : bakeDetails();
     const demand: Demand = {
       window,
       busy,
       playing: plays,
       late: f.late,
       fps: film.fps,
-      clips: drag ? (sent?.clips ?? []) : nextClips(t),
+      clips: busy ? [] : nextClips(t),
       width: size?.fittedWidth,
       height: size?.fittedHeight,
       ...f.sample,
     };
     previous = film;
-    held = drag;
     head = t;
     at = now;
     sent = demand;
@@ -136,10 +134,16 @@ export function watchDemand(window: string, active: () => boolean, measured: (si
           previous = undefined;
         },
       )
-      .finally(() => (reading = false));
+      .finally(() => {
+        reading = false;
+        if (!busy && working() && currentProject()) w.run(tick);
+      });
   };
-  const timer = setInterval(() => w.run(tick), 250);
+  const notify = () => w.run(tick);
+  const unsubscribe = onInputStart(notify);
+  const timer = setInterval(notify, 250);
   return () => {
+    unsubscribe();
     clearInterval(timer);
     if (sent) void requestOperation(atProject, 'proxy_demand', { window, busy: false, playing: false, late: false, clips: [] }).catch(() => {});
   };

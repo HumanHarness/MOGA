@@ -2,7 +2,7 @@
 // Job ownership and process-wide admission belong to the render pipeline.
 import path from 'node:path';
 
-import { ffmpeg, runFfmpeg } from './ffmpeg.ts';
+import { runFfmpeg } from './ffmpeg.ts';
 import { clipIndexAsync, clipProbe, proxyProbe, referenceFile, type FootageIndex } from './references.ts';
 import { resolved } from './proxy-settings.ts';
 import { proxyArgs, proxyVariant, readVariant, selectVariant, writeVariant, type ProxyVariant, type Encoder } from './proxy-variants.ts';
@@ -40,7 +40,7 @@ async function encode(v: ProxyVariant, tmp: string, control: ProxyControl, sourc
   const run = async (encoder: Encoder) => {
     signal.throwIfAborted();
     progress('encoding', 0, total);
-    await runFfmpeg(ffmpeg(), proxyArgs(v.source, tmp, source.timeBase, encoder, v.spec.size), {
+    await runFfmpeg('ffmpeg', proxyArgs(v.source, tmp, source.timeBase, encoder, v.spec.size), {
       signal,
       background: true,
       progress: (n) => progress('encoding', n, total),
@@ -53,7 +53,7 @@ async function encode(v: ProxyVariant, tmp: string, control: ProxyControl, sourc
         return await run(encoder);
       } catch (e) {
         signal.throwIfAborted();
-        if (/no progress|no space left|permission denied/i.test(String(e))) throw e;
+        if (/no progress|no space left|permission denied|not on the PATH/i.test(String(e))) throw e;
       }
   }
   return control.software(() => run(v.spec.format === 'prores' ? 'prores_ks' : v.spec.format === 'dnxhr' ? 'dnxhd' : 'libx264'));
@@ -78,6 +78,7 @@ export function proxyWork(v: ProxyVariant, manual: boolean, needed = false): Pro
           small.add(v.out);
           return { original: true };
         }
+        await control.beforeEncode();
         await writeVariant(v, signal, async (tmp) => {
           const encoder = await encode(v, tmp, control, source);
           progress('validating', source.times.length, source.times.length);

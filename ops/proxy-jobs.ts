@@ -37,6 +37,7 @@ function priorities(now: number) {
   // Busy windows report once a second. A closed window can't keep blocking work; a paused one can
   // still tell us what will play next without a heartbeat.
   let busy = rendering();
+  let late = false;
   let playing = false;
   const wanted = new Map<string, Map<string, number>>();
   for (const [window, { dir, demand, updated }] of windows) {
@@ -47,7 +48,8 @@ function priorities(now: number) {
     }
     const fresh = age < 3000;
     playing ||= fresh && demand.playing;
-    busy ||= fresh && (demand.busy || demand.late);
+    busy ||= fresh && demand.busy;
+    late ||= fresh && demand.late;
     if (fresh && demand.busy) continue;
     const clips = wanted.get(dir) ?? new Map<string, number>();
     wanted.set(dir, clips);
@@ -63,7 +65,7 @@ function priorities(now: number) {
     // After a minute even an import gets a turn alongside the current frame, oldest first.
     return now - since >= 60_000 ? Math.min(2, order) : order;
   };
-  return { busy, playing, rank };
+  return { busy, playing, late, rank };
 }
 
 let scheduled = false;
@@ -80,14 +82,14 @@ function admit() {
   const waiting = [...requests.values()].filter((r) => r.ready);
   if (!waiting.length) return;
   const running = [...requests.values()].filter((r) => r.release);
-  const { busy, playing, rank } = priorities(Date.now());
+  const { busy, playing, late, rank } = priorities(Date.now());
   const cpus = os.availableParallelism();
   const disk = new Map<string, number>();
   let memoryFull = false;
   const reason = (request: Request): QueueReason | undefined => {
     if (running.length >= 2) return 'capacity';
     if (request.software && running.some((r) => r.software)) return 'software';
-    if (busy && (rank(request) > 1 || running.length)) return 'foreground';
+    if (busy || (late && (rank(request) > 1 || running.length))) return 'foreground';
     if (playing && running.length) return 'foreground';
     // Leave CPU time for the Studio and the OS alongside two decode/filter threads per job.
     if (cpus < 4 && running.length) return 'cpu';
@@ -170,18 +172,24 @@ async function execute(request: Request, signal: AbortSignal) {
     if (request.stage === next && delay > 0) timer = setTimeout(send, delay);
     else send();
   };
+  // A probe can outlast a change of focus. Re-enter in the original queue position
+  // before taking the writer lock, keeping the probe result and the same job.
+  const reenter = async () => {
+    clearTimeout(timer);
+    request.release?.();
+    request.release = undefined;
+    await waitForSlot(request, signal);
+    signal.throwIfAborted();
+  };
   progress('probing');
   try {
     return await request.work.run({
       signal,
       progress,
+      beforeEncode: reenter,
       software: async (run) => {
-        clearTimeout(timer);
-        request.release?.();
-        request.release = undefined;
         request.software = true;
-        await waitForSlot(request, signal);
-        signal.throwIfAborted();
+        await reenter();
         return run();
       },
     });

@@ -53,7 +53,7 @@ test('proxy demand follows the settled playhead, taking only the first visible n
     { src: 'media/birds.mp4', at: 5 },
   ]);
   await app.keyboard.press('f8');
-  await app.waitUntil(() => demands().at(-1).clips[0].src === 'media/birds.mp4');
+  await app.waitUntil(() => demands().at(-1).clips[0]?.src === 'media/birds.mp4');
   expect(demands().at(-1).clips).toEqual([
     { src: 'media/birds.mp4', at: 0 },
     { src: 'media/river.mp4', at: 4 },

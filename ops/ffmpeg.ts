@@ -68,7 +68,7 @@ export function runFfmpeg(
     live.add(p);
     if (o.background && p.pid) {
       try {
-        os.setPriority(p.pid, os.constants.priority.PRIORITY_BELOW_NORMAL);
+        os.setPriority(p.pid, os.constants.priority.PRIORITY_LOW);
       } catch {
         // Priority changes may be denied, or the child has already exited.
       }
@@ -108,7 +108,8 @@ export function runFfmpeg(
     });
     // 'error' can report a failed kill while the child still owns the output. Only 'close' returns it.
     p.on('error', (e) => {
-      why ??= new FfmpegError(cmd, e.message);
+      const missing = (e as NodeJS.ErrnoException).code === 'ENOENT' && (cmd === 'ffmpeg' || cmd === 'ffprobe');
+      why ??= new FfmpegError(cmd, missing ? FFMPEG_HINT : e.message);
     });
     p.on('close', (code, sig) => {
       if (partial) line(partial);

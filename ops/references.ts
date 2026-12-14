@@ -314,7 +314,7 @@ function probedAsync(f: string, cache: string, signal?: AbortSignal) {
   if (!p) {
     p = (async () => {
       try {
-        const j = JSON.parse(fs.readFileSync(cache, 'utf8'));
+        const j = JSON.parse(await fs.promises.readFile(cache, { encoding: 'utf8', signal }));
         if (j.key !== key) throw new Error('Stale probe');
         return { s: j.s, packets: j.p.map(([pts, pos, size, flags, duration]: any[]) => ({ pts, pos, size, flags, duration })) };
       } catch {}
@@ -322,10 +322,16 @@ function probedAsync(f: string, cache: string, signal?: AbortSignal) {
       const s = (await probe(STREAM)).streams?.[0];
       const packets = (await probe(PACKETS)).packets ?? [];
       signal?.throwIfAborted();
-      fs.mkdirSync(path.dirname(cache), { recursive: true });
+      await fs.promises.mkdir(path.dirname(cache), { recursive: true });
       const tmp = `${cache}.${process.pid}.${crypto.randomUUID()}`;
-      fs.writeFileSync(tmp, JSON.stringify({ key, s, p: packets.map((x: Packet) => [x.pts, x.pos, x.size, x.flags, x.duration]) }));
-      fs.renameSync(tmp, cache);
+      try {
+        await fs.promises.writeFile(tmp, JSON.stringify({ key, s, p: packets.map((x: Packet) => [x.pts, x.pos, x.size, x.flags, x.duration]) }), { signal });
+        signal?.throwIfAborted();
+        await fs.promises.rename(tmp, cache);
+      } catch (e) {
+        await fs.promises.rm(tmp, { force: true });
+        throw e;
+      }
       return { s, packets };
     })();
     if (!signal) {

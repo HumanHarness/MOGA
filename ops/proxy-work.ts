@@ -17,6 +17,7 @@ export type ProxyDemand = {
 };
 export type ProxyControl = {
   signal: AbortSignal;
+  beforeEncode: () => Promise<void>;
   progress: (stage: 'probing' | 'encoding' | 'validating', done?: number, total?: number) => void;
   software: <A>(run: () => Promise<A>) => Promise<A>;
 };

@@ -86,6 +86,34 @@ test('a folder drop shares two slots across projects, reorders at the next openi
   demand({});
 });
 
+test('a press during a probe defers encoding across windows without restarting the probe or holding memory', async (t) => {
+  const a = new Window();
+  let probes = 0;
+  const encoded: string[] = [];
+  t.after(() => demand({}));
+  const first = queueProxy(
+    a,
+    work('probed', async ({ beforeEncode }) => {
+      probes++;
+      demand({ busy: true });
+      await beforeEncode();
+      encoded.push('probed');
+    }),
+  )!;
+  await until(() => a.describe(first.id).reason === 'foreground' || a.describe(first.id).status !== 'running');
+  assert.equal(a.describe(first.id).reason, 'foreground');
+  assert.equal(poolState().held, 0);
+  const second = queueProxy(a, { ...work('manual', async () => encoded.push('manual')), manual: true })!;
+  await until(() => a.describe(second.id).reason === 'foreground' || a.describe(second.id).status !== 'running');
+  assert.deepEqual(encoded, []);
+  assert.equal((await a.cancel(second.id)).status, 'cancelled');
+  demand({});
+  assert.equal((await a.wait(first.id)).status, 'done');
+  assert.deepEqual(encoded, ['probed']);
+  assert.equal(probes, 1);
+  assert.equal(poolState().held, 0);
+});
+
 test('software fallback yields a slot and only one software encoder runs across windows', async (t) => {
   t.mock.method(os, 'availableParallelism', () => 8);
   const a = new Window();
