@@ -46,7 +46,7 @@ fn picture_fs(in: Out) -> @location(0) vec4<f32> {
     rgb = c.rgb / c.a;
   }
   if (src.x > 0.5 || src.y > 0.5) {
-    rgb = source_to_working(rgb, src);
+    rgb = source_to_working(rgb, src, view.colour.out.x);
   } else {
     rgb = to_linear(rgb);
   }

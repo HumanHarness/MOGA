@@ -28,7 +28,14 @@ pub struct Readback {
 }
 
 impl Readback {
-    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, layout: Layout, w: u32, h: u32) -> Self {
+    pub fn new(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        layout: Layout,
+        w: u32,
+        h: u32,
+        usage: wgpu::TextureUsages,
+    ) -> Self {
         let plane = |label, width, height, format| {
             device.create_texture(&wgpu::TextureDescriptor {
                 label: Some(label),
@@ -41,7 +48,7 @@ impl Readback {
                 sample_count: 1,
                 dimension: wgpu::TextureDimension::D2,
                 format,
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+                usage: usage | wgpu::TextureUsages::COPY_SRC,
                 view_formats: &[],
             })
         };

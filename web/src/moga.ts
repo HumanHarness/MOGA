@@ -3,7 +3,9 @@
 import path from 'node:path';
 import fs from './node/fs.ts';
 import { Project, REPO } from '../../ops/project.ts';
-import { Renderer } from '../../ops/render.ts';
+// web/src/engine-draw.ts in the bundle (vite.config.ts tabModules)
+import { EngineRenderer } from '../../ops/engine-draw.ts';
+import { tsxTarget } from '../../ops/tsx-target.ts';
 import { Chats } from '../../agent/chat.ts';
 import { registry } from '../../ops/registry.ts';
 import { idOf, listProjects, onClosed, openProject } from '../../ops/projects.ts';
@@ -80,7 +82,8 @@ export function contextOf(dir: string): Context {
     const project = new Project(dir);
     c = {
       project,
-      renderer: new Renderer(project),
+      // a TSX composition's stills and videos drawn by MOGA's engine in the tab, the rest by the stage
+      renderer: new EngineRenderer(project),
       chats: new Chats(project, REPO),
       outDir: path.join(dir, 'out'),
       surface: 'http',
@@ -131,6 +134,11 @@ export async function projectsFor(name: string, input: unknown, c?: Context): Pr
   // read, then its media's facts read ahead, as a request to it does (serve.ts)
   await Promise.all([...dirs].map((d) => ensureProject(d).then(() => ready(d))));
 }
+/** Whether the input names a composition written in TSX. */
+const namesTsx = (c: Context, input: unknown) => {
+  const composition = (input as { composition?: unknown } | null)?.composition;
+  return typeof composition === 'string' && !!tsxTarget(c.project.dir, { composition });
+};
 const runOp = registry.runOp.bind(registry);
 registry.runOp = async (name: string, input: unknown, c: Context) => {
   await projectsFor(name, input, c);
@@ -138,7 +146,8 @@ registry.runOp = async (name: string, input: unknown, c: Context) => {
   // write its folder again without moga.json, and the tab would fail to start (formal/opfs/OpfsMirror.tla, GuardGone)
   if (!HOME_OPS.has(name) && !fs.existsSync(path.join(c.project.dir, 'moga.json')))
     throw new Error(`the project at ${c.project.dir} was deleted: open another project (list_projects) to work in`);
-  // the TSX reader's bytes load on its first use (node/format-load.ts): a TSX file opened in a project that syncs nothing
-  if (!formatReady() && (name.includes('tsx') || /\.tsx"/.test(JSON.stringify(input ?? {})))) await loadFormat();
+  // the TSX reader's bytes load on its first use (node/format-load.ts): a TSX file opened in a project that syncs
+  // nothing, or a composition named that is one (still and render of compositions/<name>.tsx)
+  if (!formatReady() && (name.includes('tsx') || /\.tsx"/.test(JSON.stringify(input ?? {})) || namesTsx(c, input))) await loadFormat();
   return runOp(name, input, c);
 };

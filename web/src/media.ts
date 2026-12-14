@@ -1,74 +1,20 @@
-// What ffprobe and ffmpeg do for MOGA on the desktop, done in the tab with the browser's own decoders (mediabunny):
-// reading a video's or a sound's length, size and frame rate, and a video's still for one frame (a video layer's
-// footage). Reading is asynchronous here and synchronous in ops/references.ts, so the facts are read ahead: before a
-// request is handled, every video and sound under media/ is read once (ready), and ffprobe's stand-in answers from them.
+// A video layer's stills in the tab, decoded with the browser's own decoders (mediabunny) where the desktop asks ffmpeg:
+// one frame at a time as the stage asks (footage), and look's still of a video (mediaStill). Reading a file's facts is
+// web/src/media-read.ts: before a request is handled, every picture, video and sound under media/ is read once (ready),
+// so what asks synchronously (a reference's length while listing; ffprobe's stand-in) is answered from that.
 import fs from 'node:fs';
 import path from 'node:path';
 import { Buffer } from 'buffer';
-import { ALL_FORMATS, CanvasSink, CustomSource, Input, type WrappedCanvas } from 'mediabunny';
+import { VideoSampleSink, type Input, type VideoSample } from 'mediabunny';
+import { frameShown, inputOf as open, probeMedia, readAhead, readFacts, untagged } from './media-read.ts';
 
-const MEDIA = /\.(mp4|mov|webm|m4v|mkv|mp3|wav|m4a|aac|ogg|flac)$/i;
-/** ffprobe's JSON for each file read, by its path. */
-const probed = new Map<string, { mtime: number; json: string }>();
-const inputs = new Map<string, { mtime: number; input: Input }>();
+const MEDIA = /\.(mp4|mov|webm|m4v|mkv|mp3|wav|m4a|aac|ogg|flac|png|jpe?g|webp|gif|avif|bmp)$/i;
 
-function open(f: string): Input {
-  const mtime = fs.statSync(f).mtimeMs;
-  const hit = inputs.get(f);
-  if (hit && hit.mtime === mtime) return hit.input;
-  // read in place, a range at a time (mediabunny keeps a few MB of it): never a second copy of the whole file
-  const input = new Input({ source: fileSource(f), formats: ALL_FORMATS });
-  inputs.set(f, { mtime, input });
-  return input;
-}
+/** Reads one file's facts for probeMedia and the ffprobe stand-in (a video the tab just exported, which ready() never
+ * saw). */
+export const probe = (f: string) => readFacts(f).then(() => {});
 
-/** A file in the tab's file system as mediabunny reads it: its size, then the byte ranges it asks for. */
-function fileSource(f: string) {
-  return new CustomSource({
-    getSize: () => fs.statSync(f).size,
-    read: (start, end) => {
-      const out = new Uint8Array(end - start);
-      const fd = fs.openSync(f, 'r');
-      try {
-        fs.readSync(fd, out, 0, end - start, start);
-      } finally {
-        fs.closeSync(fd);
-      }
-      return out;
-    },
-    prefetchProfile: 'fileSystem',
-  });
-}
-
-/** Reads one file's facts for the ffprobe stand-in (a video the tab just exported, which ready() never saw). */
-export async function probe(f: string) {
-  const mtime = fs.statSync(f).mtimeMs;
-  if (probed.get(f)?.mtime === mtime) return;
-  let json: string;
-  try {
-    const input = open(f);
-    const v = await input.getPrimaryVideoTrack();
-    const duration = await input.computeDuration();
-    const rate = v ? (await v.computePacketStats(120)).averagePacketRate : 0;
-    const fps = Math.round((rate || 30) * 1000);
-    const a = v ? await input.getPrimaryAudioTrack() : null;
-    json = JSON.stringify({
-      // the video first, as -select_streams v:0 answers; its sound after it, for a check of a whole file (render)
-      streams: v
-        ? [
-            { codec_type: 'video', codec_name: v.codec ?? undefined, width: v.displayWidth, height: v.displayHeight, r_frame_rate: `${fps}/1000` },
-            ...(a ? [{ codec_type: 'audio', codec_name: a.codec ?? undefined }] : []),
-          ]
-        : [],
-      format: { duration: String(duration), size: String(fs.statSync(f).size) },
-    });
-  } catch {
-    json = JSON.stringify({ streams: [], format: {} });
-  }
-  probed.set(f, { mtime, json });
-}
-
-/** Reads every video and sound under the folder not read yet. */
+/** Reads every picture, video and sound under the folder not read yet. */
 export async function ready(dir: string) {
   const files: string[] = [];
   const walk = (d: string) => {
@@ -80,16 +26,29 @@ export async function ready(dir: string) {
     }
   };
   walk(path.join(dir, 'media'));
-  await Promise.all(files.map(probe));
+  await readAhead(files);
 }
 
-/** ffprobe's answer for a file read ahead (its path is the last argument), as spawnSync gives it. */
+/** ffprobe's JSON for a file read ahead (its path is the last argument), as spawnSync gives it: its video stream first
+ * (as -select_streams v:0 answers), its sound after it. */
 export function ffprobe(args: string[]) {
   const f = args[args.length - 1];
-  const hit = f && probed.get(path.resolve(f));
-  return hit
-    ? { status: 0, stdout: Buffer.from(hit.json), stderr: Buffer.alloc(0) }
-    : { status: 1, stdout: Buffer.alloc(0), stderr: Buffer.from(`${f} has not been read in this tab`) };
+  try {
+    const p = probeMedia(f);
+    const fps = p.video?.fps ? `${Math.round(p.video.fps * 1000)}/1000` : undefined;
+    const json = JSON.stringify({
+      streams: [
+        ...(p.video
+          ? [{ codec_type: 'video', codec_name: p.video.codec, width: p.video.width, height: p.video.height, r_frame_rate: fps, avg_frame_rate: fps }]
+          : []),
+        ...(p.audio ? [{ codec_type: 'audio', codec_name: p.audio.codec }] : []),
+      ],
+      format: { ...(p.duration ? { duration: String(p.duration) } : {}), size: String(fs.statSync(f).size) },
+    });
+    return { status: 0, stdout: Buffer.from(json), stderr: Buffer.alloc(0) };
+  } catch (e) {
+    return { status: 1, stdout: Buffer.alloc(0), stderr: Buffer.from((e as Error).message) };
+  }
 }
 
 /** Where a file's frames are being read: one decoder going forward, the frame it is at, the last JPEGs it made, and
@@ -98,8 +57,8 @@ export function ffprobe(args: string[]) {
  * key frame at 0 s took 6 s a frame). */
 type Cursor = {
   input: Input;
-  it?: AsyncGenerator<WrappedCanvas, void>;
-  at?: WrappedCanvas;
+  it?: AsyncGenerator<VideoSample, void>;
+  at?: VideoSample;
   jpgs: Map<string, Uint8Array>;
   busy: Promise<unknown>;
 };
@@ -139,25 +98,31 @@ async function frameAt(f: string, c: Cursor, fps: number, n: number): Promise<Ui
   const key = `${n}/${fps}`;
   const kept = c.jpgs.get(key);
   if (kept) return kept;
-  const shows = (w?: WrappedCanvas) => !!w && w.timestamp <= t + 1e-6 && t < w.timestamp + (w.duration || 1e-3) - 1e-6;
+  const shows = (w?: VideoSample) => !!w && w.timestamp <= t + 1e-6 && t < w.timestamp + (w.duration || 1e-3) - 1e-6;
   // behind the decoder, or far ahead of it: start again from the key frame before t
   if (!c.at || t < c.at.timestamp || t > c.at.timestamp + AHEAD) {
     await c.it?.return();
-    c.it = new CanvasSink(v, { width: Math.min(1920, v.displayWidth) }).canvases(t);
+    c.at?.close();
+    c.it = new VideoSampleSink(v).samples(t);
     c.at = undefined;
   }
   while (!shows(c.at)) {
     const r = await c.it!.next();
     if (r.done) break;
+    c.at?.close();
     c.at = r.value;
   }
   if (!c.at) throw new Error(`${path.basename(f)} has no frame at ${t}s`);
-  const canvas = c.at.canvas as OffscreenCanvas | HTMLCanvasElement;
-  const blob =
-    'convertToBlob' in canvas
-      ? await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.85 })
-      : await new Promise<Blob>((r) => canvas.toBlob((b) => r(b!), 'image/jpeg', 0.85));
-  const jpg = new Uint8Array(await blob.arrayBuffer());
+  // no wider than 1920 px, in the colours a render shows (an untagged clip is BT.601)
+  const shown = await frameShown(c.at, await untagged(v));
+  const w = Math.min(1920, shown.width);
+  const h = Math.max(1, Math.round((shown.height * w) / shown.width));
+  const canvas = new OffscreenCanvas(w, h);
+  const g = canvas.getContext('2d')!;
+  g.imageSmoothingQuality = 'high';
+  shown.draw(g, 0, 0, w, h);
+  shown.close();
+  const jpg = new Uint8Array(await (await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.85 })).arrayBuffer());
   c.jpgs.set(key, jpg);
   if (c.jpgs.size > KEPT) c.jpgs.delete(c.jpgs.keys().next().value!);
   return jpg;

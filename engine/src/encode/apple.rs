@@ -287,7 +287,11 @@ fn set(session: &VTCompressionSession, key: &CFString, value: &CFType) -> Result
 }
 
 impl VideoToolbox {
-    pub fn open(device: &wgpu::Device, s: &Settings) -> Result<Self, String> {
+    pub fn open(
+        device: &wgpu::Device,
+        s: &Settings,
+        usage: wgpu::TextureUsages,
+    ) -> Result<Self, String> {
         let encoded = Box::new(Mutex::new(Encoded::default()));
         let layout = s.layout()?;
         let codec = match s.codec {
@@ -394,6 +398,7 @@ impl VideoToolbox {
                     s.width as usize,
                     s.height as usize,
                     pixel_format(layout),
+                    usage,
                 )
                 .ok_or("no IOSurface-backed pixel buffer on this device (is wgpu on Metal?)")?;
                 let [primaries, transfer, matrix] = tags(s.colour);
@@ -858,7 +863,8 @@ pub(super) mod tests {
     /// Ten frames of one colour at `fps` through VideoToolbox into `path`.
     fn export(codec: Codec, fps: f64, path: &std::path::Path) {
         let instance = wgpu::Instance::default();
-        let (_, device, queue) = pollster::block_on(crate::gpu::device(&instance, None)).unwrap();
+        let (adapter, device, queue) =
+            pollster::block_on(crate::gpu::device(&instance, None)).unwrap();
         let (w, h) = (256, 144);
         let frame = device.create_texture(&wgpu::TextureDescriptor {
             label: None,
@@ -870,19 +876,22 @@ pub(super) mod tests {
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
-            format: crate::colour::Output::Srgb.format(),
+            format: crate::gpu::WORK,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
         });
         let mut s = Settings::new(path, w, h, fps);
         s.codec = codec;
-        let backend = open(&device, &queue, &s, Prefer::Hardware).unwrap();
+        let backend = open(&adapter, &device, &queue, &s, Prefer::Hardware).unwrap();
         let mut encoder = Encoder::new(&device, backend, &s);
         for n in 0..10 {
             encoder.frame(&device, &queue, &frame, n).unwrap();
         }
-        let (summary, _) = encoder.finish(&device, &queue).unwrap();
-        assert_eq!(summary.frames, 10);
+        eprintln!(
+            "{codec:?} IOSurface compute: {}",
+            encoder.convert.compute.get().is_some()
+        );
+        assert_eq!(encoder.finish(&device, &queue).unwrap().0.frames, 10);
     }
 
     /// The file's timecode streams, as ffprobe reads them: (codec tag, timecode).

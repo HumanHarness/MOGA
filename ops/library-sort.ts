@@ -3,9 +3,9 @@
 // library shows what the project folder shows; an item with no file of its own (a template, a token) goes last.
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
 
 import type { Sort, Order } from '../core/library.ts';
+import { probeMedia } from './media-read.ts';
 export { SORT_INPUT, SORTS, type Sort, type Order } from '../core/library.ts';
 
 type Sortable = {
@@ -66,14 +66,17 @@ function timesOf(f: string): { created: number; modified: number } {
 }
 
 const heard = new Map<string, { mtime: number; duration?: number }>();
-/** How long a sound is (s), read with ffprobe and kept until the file changes. */
+/** How long a sound is (s), read once and kept until the file changes. */
 function soundLength(f: string): number | undefined {
   const mtime = fs.statSync(f).mtimeMs;
   const hit = heard.get(f);
   if (hit?.mtime === mtime) return hit.duration;
-  const r = spawnSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', f]);
-  const d = r.status === 0 ? Number(r.stdout.toString().trim()) : NaN;
-  const duration = Number.isFinite(d) && d > 0 ? +d.toFixed(3) : undefined;
+  let duration: number | undefined;
+  try {
+    duration = probeMedia(f).duration;
+  } catch {
+    // unreadable: no length
+  }
   heard.set(f, { mtime, duration });
   return duration;
 }

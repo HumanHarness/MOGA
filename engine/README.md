@@ -32,6 +32,12 @@ decision](../docs/decisions/gpu-engine.md).
 | `fonts.ts`             | The faces the stage loads, with family, weight and unicode-range, as faces.json            |
 | `compare.ts`           | The same frames from the stage (`moga still`) and the engine: PSNR and diff images         |
 | `coverage.ts`          | How much of a set of projects the engine draws                                             |
+| `convert-core.ts`      | The JSON → TSX converter, no Node in it: files in through a host, files and bakes out      |
+| `convert.ts`           | The converter on the command line: the core over this computer's files, bakes drawn        |
+| `convert-pages.ts`     | The pages a code or html element becomes, with what the stage gives them (#1358)           |
+| `space.ts`             | The JSON format's space: every prop and way of moving, as dimensions to combine (#1345)    |
+| `space-check.ts`       | The converter over that space: silent drops (differential), the stage's word, pixels       |
+| `space-known.json`     | The drops known today; `test/convert-space.test.ts` lets the list only shrink              |
 | `web/`                 | The page, its server, and `check.ts` (Wasm against native, pixel for pixel)                |
 | `fixture/`             | Shapes and text with springs (`film`), Chinese and a device font (`zh`)                    |
 
@@ -53,10 +59,17 @@ cargo build --release --manifest-path engine/Cargo.toml
 node engine/compare.ts engine/fixture film --frames 0,12,36,60,119 --out engine/out
 node engine/compare.ts engine/fixture zh --frames 0,30,89 --out engine/out/zh
 node engine/coverage.ts examples/*
+# the converter over the JSON format's space, not over samples (docs/decisions/tsx-format.md#versions)
+node engine/space-check.ts --mode pairwise              # silent drops, every two features together, 30 s
+node engine/space-check.ts --mode all --stage --write-known   # each drop confirmed on the stage, the known list
+node engine/space-check.ts --pixels --kind rect,text    # each feature alone: the engine against the stage
 
 # the browser build (rust-toolchain.toml at the repository's root pins Rust and adds wasm32; CI's `engine` job runs
 # all of this on every PR that touches the engine)
 cargo install wasm-bindgen-cli --version 0.2.130   # the version in Cargo.lock
+# on macOS, zstd's C needs LLVM's clang and llvm-ar for wasm32 (Apple's ar leaves ZSTD_* undefined at link):
+#   brew install llvm; export AR_wasm32_unknown_unknown=$(brew --prefix llvm)/bin/llvm-ar CC_wasm32_unknown_unknown=$(brew --prefix llvm)/bin/clang
+#   (scripts/npm-package.ts does this itself)
 cargo build --release --lib --target wasm32-unknown-unknown --manifest-path engine/Cargo.toml
 wasm-bindgen --target web --out-dir engine/pkg engine/target/wasm32-unknown-unknown/release/moga_gpu.wasm
 node engine/web/check.ts --out engine/out --frames 0,60,119 --play 5

@@ -96,9 +96,8 @@ import { addressReady, followLinks, incoming, offerDesktop, showPlace } from './
 import { opensProject } from '../core/place-link.ts';
 import { launcherReady, launchWindow, reloaded } from './launch';
 import { Splash, splashReady } from './features/splash';
-import { GraphPane } from './features/graph-view';
 import { PropsPane } from './features/tsx-props';
-import { PROPERTIES } from './features/tsx-props-switch';
+import { PROPERTIES, PropsViewSwitch } from './features/tsx-props-switch';
 import { ensureEngine } from './features/engine';
 import { PhoneApp } from './features/phone';
 import { InAppMoga } from './features/in-app-view';
@@ -166,19 +165,8 @@ onScope(() => {
     chrome: false,
     render: () => <PreviewPane />,
   });
-  // how a composition in TSX is built: the picked layer's nodes and wires, or its layers (features/graph-view.tsx)
-  registerPanel({
-    id: 'graph',
-    get title() {
-      return tr('panel.graph');
-    },
-    icon: 'workflow',
-    place: 'sub',
-    order: 10,
-    render: () => <GraphPane />,
-  });
-  // layout B of the parameter panel: a TSX composition's layers, nodes and values in a column of their own
-  // (features/tsx-props.tsx; in layout A they are under the preview's tabs)
+  // the properties panel: a TSX composition's layers, nodes and values (layout B of the parameter panel; in layout A
+  // they are under the preview's tabs), and its other state, the picked layer's node graph (features/tsx-props.tsx)
   registerPanel({
     id: PROPERTIES,
     get title() {
@@ -188,6 +176,8 @@ onScope(() => {
     place: 'sub',
     order: 15,
     render: () => <PropsPane />,
+    // its two states: the rows and the node graph (issue 1394)
+    actions: () => <PropsViewSwitch />,
   });
 });
 

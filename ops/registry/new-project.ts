@@ -4,14 +4,13 @@
 // close), project_cover, the picture its card shows, and project_settings, the open project's name and about. Part of the
 // operation registry (DP6): ops/registry.ts lists them in OPERATIONS at their place, so the order every surface shows
 // stays the same.
-import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Context } from '../context.ts';
 import type { ProjectCover } from '../../core/project-cover-rpc.ts';
 import { rpcOperation, runOperation, runRpcOperation, type Operation } from '../operation.ts';
 import { Project as ProjectDir, type CoverChoice } from '../project.ts';
-import { ffmpeg } from '../ffmpeg.ts';
+import { stillOf } from '../media-read.ts';
 import * as projects from '../projects.ts';
 import { toTrash } from '../trash.ts';
 import { writeFileAtomic } from '../write-atomic.ts';
@@ -47,14 +46,15 @@ const compositionsOf = (dir: string) =>
     : [];
 
 /** A picture, or a video's frame at t seconds, as a cover: 1280 wide at most, its own shape (the card crops it). */
-function fileCover(file: string, t: number, to: string) {
+async function fileCover(file: string, t: number, to: string) {
+  let png: Uint8Array;
+  try {
+    png = await stillOf({ file }, { at: t, width: 1280, format: 'png' });
+  } catch (e) {
+    throw new Error(`could not take a picture of ${path.basename(file)}: ${(e as Error).message}`);
+  }
   fs.mkdirSync(path.dirname(to), { recursive: true });
-  const r = spawnSync(
-    ffmpeg(),
-    ['-v', 'error', '-y', ...(t > 0 ? ['-ss', String(t)] : []), '-i', file, '-frames:v', '1', '-vf', "scale='min(1280,iw)':-2", to],
-    { stdio: ['ignore', 'ignore', 'pipe'] },
-  );
-  if (r.status !== 0 || !fs.existsSync(to)) throw new Error(`could not take a picture of ${path.basename(file)}: ${String(r.stderr ?? '').trim()}`);
+  fs.writeFileSync(to, png);
 }
 
 /** The picture a project's card on the Home shows: a still of one composition, in each theme; or the file picked. */
@@ -75,7 +75,7 @@ export const project_cover = rpcOperation('project_cover', {
     if (picked && 'media' in picked && fs.existsSync(path.resolve(dir, picked.media))) {
       // a picture has no theme: the same in both
       const light = path.join(dir, projects.COVER_FILE('light'));
-      fileCover(path.resolve(dir, picked.media), picked.t ?? 0, light);
+      await fileCover(path.resolve(dir, picked.media), picked.t ?? 0, light);
       for (const theme of themes) {
         if (theme !== 'light') fs.copyFileSync(light, path.join(dir, projects.COVER_FILE(theme)));
         cover[theme] = projects.COVER_FILE(theme);
