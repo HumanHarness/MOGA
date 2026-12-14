@@ -97,6 +97,13 @@ Decided 2026-12-14 by VeReach from the [prototype](https://claude.ai/artifact/7e
   picked boxes; N adds a note. Built (issue 1246): a box drawn on empty space picks what it touches, Shift adds and
   ⌘/Ctrl toggles a box pressed, Space held or the hand button pans, the picked boxes move together in one place_nodes,
   and an output's right-click menu lists each box and input that takes it.
+- Several layers (issue 1243, nodes.md TB13). In the composition's graph a box drawn on empty space picks the layers it
+  touches, and Shift or ⌘/Ctrl on a layer adds it or takes it out (the same keys on a layer's row in the layer list);
+  a press alone still opens a layer's graph. The composition's graph stays open on them, the picked boxes marked. The
+  layer list's header then reads “n 个图层” with a chip per layer (pressed, that layer alone; its × takes it out) and
+  only the transform they all write as a plain number (x, y, rotate, scale, opacity), 混合 where they differ. A drag
+  adds the same amount to each and a number typed sets each to it; either is one `set_tsx_attrs`, so the layers move
+  in one write and one undo.
 
 - Laying out (L) never moves a box into or out of a group. With nothing picked, each group's boxes are laid out
   inside it first, then each group is one block laid out with the boxes outside groups. With a group picked, only its

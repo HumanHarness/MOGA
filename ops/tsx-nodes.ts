@@ -183,6 +183,27 @@ export function writeTsxAttr(
   return { path: p, tree: w.tree, text, places, ...(placesWhy ? { placesWhy } : {}) };
 }
 
+/** set_tsx_attrs: several attributes, of one element or several (the same move of several picked layers), each as
+ * set_tsx_attr takes it and applied in turn, written to the file once; one refused refuses them all, with its why, and
+ * the file is left as it was. */
+export function writeTsxAttrs(
+  dir: string,
+  rel: string,
+  sets: { element: string; attr: string; value: string | null }[],
+): { path: string; tree: TsxTree; text: string; places: GraphFile | null; placesWhy?: string } {
+  if (!sets.length) throw new Error('set_tsx_attrs needs at least one attribute in sets');
+  const { path: p, tree, places, placesWhy } = readTsx(dir, rel);
+  let now = tree;
+  for (const x of sets) {
+    const w = setAttr(now, x.element, x.attr, x.value);
+    if (!w.ok) throw new Error(`${x.element}.${x.attr}: ${w.why}`);
+    now = w.tree;
+  }
+  const text = printTree(now);
+  writeFileAtomic(path.join(dir, p), text);
+  return { path: p, tree: now, text, places, ...(placesWhy ? { placesWhy } : {}) };
+}
+
 /** place_nodes: boxes put where they were let go (`at`, by node id) and a frame drawn, moved with the boxes in it,
  * resized, renamed or deleted (`frame`, one edit or a list applied in turn after `at`), in one write of the composition's graph.json only: no frame of the picture
  * changes. A layer the file does not have, or a graph.json that cannot be read, is refused with why. */

@@ -5,7 +5,6 @@
 // (tsx-phase.ts). A number or a colour is held under the hand (held-tsx.ts): tuned on the stage as it moves, written
 // once as it is let go, and kept on the stage until the stage has loaded what was written.
 import { Scroll, signal, Text, untracked, View } from 'nsh';
-import { Button as Press } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
 import { graphOf, stateOf } from '../../core/node-edits.ts';
 import type { TsxEl } from '../../core/tsx-tree.ts';
@@ -22,7 +21,9 @@ import { iconsOnly } from './tab-layout';
 import { editTsx, tsxState } from './tsx-open';
 import { layersOf } from './tsx-keys';
 import { shownPhase } from './tsx-phase';
-import { pickedLayer, pickedNode } from './tsx-pick';
+import { layersPick, pickedLayer, pickedLayers, pickedNode } from './tsx-pick';
+import { howOf, nextSel } from './graph-gesture';
+import { LayersHeader } from './tsx-layers-header';
 import { pickTsx, tsxPick } from './tsx-picked';
 import { valuesAt } from './stage-values';
 import { keyAt, keyedAt, sourceOf, valueAt, valueOf, type Value } from './tsx-values';
@@ -113,6 +114,9 @@ export function TsxNodes() {
             {tr('preview.tsx_no_layers')}
           </Text>
         </If>
+        <If when={tsxPick().kind === 'layers'}>
+          <LayersHeader reveal={reveal} />
+        </If>
         <Scroll class="min-h-0 flex-1" contentClass="gap-(--space-1) pb-(--space-2)" testID="tsx-rows">
           <Each of={layersOf(s().tree?.root ?? [])} key={(l: TsxEl) => l.id}>
             {(l: () => TsxEl) => <LayerRow layer={l()} />}
@@ -123,9 +127,18 @@ export function TsxNodes() {
   );
 }
 
-function Row(props: { open: boolean; picked: boolean; title: string; detail: string; depth: number; onPress: () => void; testID: string }) {
+function Row(props: {
+  open: boolean;
+  picked: boolean;
+  title: string;
+  detail: string;
+  depth: number;
+  onPress: (e?: { modifiers?: { shift?: boolean; platform?: boolean; control?: boolean } }) => void;
+  testID: string;
+}) {
   return (
-    <Press
+    <View
+      role="button"
       onPress={props.onPress}
       accessibilityLabel={`${props.title} ${props.detail}`}
       accessibilityState={{ selected: props.picked }}
@@ -135,7 +148,7 @@ function Row(props: { open: boolean; picked: boolean; title: string; detail: str
       <Icon name={props.open ? 'chevron-down' : 'chevron-right'} size={16} tone="muted-foreground" />
       <Text class={`flex-1 truncate ${LABEL} text-foreground`}>{props.title}</Text>
       <Text class={`${SMALL} text-muted-foreground`}>{props.detail}</Text>
-    </Press>
+    </View>
   );
 }
 
@@ -150,11 +163,18 @@ function LayerRow(props: { layer: TsxEl }) {
     <View class="gap-(--space-1)">
       <Row
         open={open()}
-        picked={tsxPick().kind === 'layer' && pickedLayer(tsxPick()) === props.layer.id}
+        picked={(tsxPick().kind === 'layer' && pickedLayer(tsxPick()) === props.layer.id) || pickedLayers(tsxPick()).includes(props.layer.id)}
         title={props.layer.id}
         detail={tr('preview.tsx_nodes', { n: props.layer.children.length })}
         depth={0}
-        onPress={() => {
+        onPress={(e) => {
+          // Shift adds the layer to those picked, ⌘/Ctrl takes it in or out: several layers, their shared values above
+          const how = howOf(e?.modifiers);
+          if (how !== 'only') {
+            const p = tsxPick();
+            const was = p.kind === 'layers' ? p.layers : pickedLayer(p) ? [pickedLayer(p)!] : [];
+            return pickTsx(layersPick(nextSel(was, props.layer.id, how)));
+          }
           toggle(props.layer.id);
           pickTsx({ kind: 'layer', layer: props.layer.id });
         }}

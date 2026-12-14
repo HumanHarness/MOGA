@@ -52,7 +52,7 @@ import { CompTools } from './graph-comp-extras';
 import { PresetsButton, PresetsRow, presetsOpen } from './graph-presets';
 import { reveal } from './tsx-nodes';
 import { editTsx, placeTsx, tsxOpen, tsxState } from './tsx-open';
-import { findLayer, pickedNode, type TsxPick } from './tsx-pick';
+import { findLayer, pickedLayer, pickedNode, type TsxPick } from './tsx-pick';
 import { pickTsx, tsxPick } from './tsx-picked';
 import { graphHand, howOf, spaceUpGraph, marquee, marqueeFor, nextSel, pickMany, selected, wireMenu } from './graph-select';
 
@@ -80,8 +80,8 @@ export function GraphPane() {
   const open = () => tsxOpen();
   const pick = () => tsxPick();
   const layer = (): TsxEl | null => {
-    const p = pick();
-    return p.kind === 'none' ? null : findLayer(open()?.tree, p.layer);
+    const id = pickedLayer(pick());
+    return id ? findLayer(open()?.tree, id) : null;
   };
   const ctl = viewCtl(() => layer()?.id ?? COMP);
   return (
@@ -241,8 +241,8 @@ function Crumbs(props: { layer: TsxEl | null; ctl: ViewCtl }) {
 }
 
 const hintOf = (p: TsxPick) =>
-  p.kind === 'none'
-    ? tr('graph.hint_comp')
+  p.kind === 'none' || p.kind === 'layers'
+    ? tr(p.kind === 'none' ? 'graph.hint_comp' : 'graph.hint_layers')
     : p.kind === 'layer'
       ? tr('graph.hint_layer')
       : p.kind === 'node'

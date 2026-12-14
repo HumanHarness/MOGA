@@ -146,6 +146,10 @@ export function nextSel(was: string[], id: string, how: How): string[] {
 /** The rectangle between two corners, either way round. */
 export const rectOf = (a: XY, b: XY): Rect => ({ x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(b.x - a.x), h: Math.abs(b.y - a.y) });
 
+/** The layers of the composition's graph a drawn rectangle touches (each box `w` by `h`). */
+export const compBoxesIn = (r: Rect, boxes: { id: string; x: number; y: number }[], w: number, h: number): string[] =>
+  boxes.filter((b) => b.x < r.x + r.w && b.x + w > r.x && b.y < r.y + r.h && b.y + h > r.y).map((b) => b.id);
+
 /** The boxes a drawn rectangle touches. */
 export function boxesIn(r: Rect, boxes: Box[]): string[] {
   return boxes.filter((b) => b.x < r.x + r.w && b.x + BOX_W > r.x && b.y < r.y + r.h && b.y + boxHeight(b) > r.y).map((b) => b.id);

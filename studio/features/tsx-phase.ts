@@ -15,8 +15,10 @@ export type LayerEdit = { layer: string | null; edit: NodeEdit };
 /** One attribute of any element (a `<Layer>`'s parent or matte), as set_tsx_attr takes it: its source, or null to take
  * it away. */
 export type AttrEdit = { set: { element: string; attr: string; value: string | null } };
-/** What the queue sends, in order: a node edit or an attribute. */
-export type TsxEdit = LayerEdit | AttrEdit;
+/** Several attributes in one write, as set_tsx_attrs takes them: the same move of several picked layers. */
+export type AttrsEdit = { sets: AttrEdit['set'][] };
+/** What the queue sends, in order: a node edit, an attribute, or several attributes. */
+export type TsxEdit = LayerEdit | AttrEdit | AttrsEdit;
 
 export type TsxState = {
   /** The file, compositions/….tsx, or null with no TSX tab in front. */

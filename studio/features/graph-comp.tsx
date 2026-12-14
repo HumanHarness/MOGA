@@ -8,14 +8,16 @@ import { Canvas, Text, token, View } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
 import { scoped } from '../scope';
-import { COMP_ATTRS, compLinkAsk, compUnlinkAsk, type CompAttr } from './graph-gesture';
+import { COMP_ATTRS, compBoxesIn, compLinkAsk, compUnlinkAsk, howOf, nextSel, rectOf, type CompAttr, type Rect } from './graph-gesture';
+import { graphHand } from './graph-select';
+import { layersPick, pickedLayers } from './tsx-pick';
 import { COMP_H, COMP_ROW, COMP_W, compExtras, compGraph, compLayers, extent, NOTE_H, NOTE_W, type CompGraph, type CompWire } from './graph-model';
 import { compAboutLines, compBoxAt, CompSection, compSectionPicked } from './graph-comp-extras';
 import { noteLink, NoteView, notePicked } from './graph-note';
 import { controls, drag, graphSaid, Surface, type ViewCtl, type XY } from './graph-surface';
 import { reveal } from './tsx-nodes';
 import { editTsx, tsxOpen } from './tsx-open';
-import { pickTsx } from './tsx-picked';
+import { pickTsx, tsxPick } from './tsx-picked';
 
 const LABEL = 'text-(length:--type-label-medium) leading-(--type-label-medium-line)';
 const SMALL = 'text-(length:--type-body-small) leading-(--type-body-small-line)';
@@ -25,6 +27,8 @@ const WIRE_HIT = 7;
 
 /** A wire of the composition's graph picked: its own, since the shared pick (tsx-pick.ts) is of one layer's things. */
 export const compWire = scoped<CompWire | null>(null);
+/** The box drawn by a drag on the composition's background while it is held: the layers it touches are picked. */
+const compMarquee = scoped<Rect | null>(null);
 /** A wire held from a layer's dot: where the hand is, and the layer it is over. */
 const held = scoped<{ from: string; at: XY; over: string | null } | null>(null);
 /** A wire let go on a layer: what it writes is chosen there. */
@@ -55,6 +59,24 @@ export function CompView(props: { ctl: ViewCtl }) {
       [...extras().frames, ...extras().notes.map((n) => ({ x: n.x, y: n.y, w: NOTE_W, h: NOTE_H }))],
     );
   const over = (p: XY) => compBoxAt(graph().boxes, p);
+  // a drag on the background picks the layers its box touches (added to those picked with Shift or ⌘/Ctrl held);
+  // the composition's graph stays open on them, and their shared values show in the layer list
+  let base: string[] = [];
+  let a: XY = { x: 0, y: 0 };
+  const select = {
+    hand: () => graphHand(),
+    from: (at: XY, keys: Parameters<typeof howOf>[0]) => {
+      base = howOf(keys) === 'only' ? [] : pickedLayers(tsxPick());
+      a = at;
+      compMarquee.set(rectOf(a, a));
+    },
+    to: (at: XY) => {
+      const r = rectOf(a, at);
+      compMarquee.set(r);
+      pickTsx(layersPick([...base, ...compBoxesIn(r, graph().boxes, COMP_W, COMP_H).filter((id) => !base.includes(id))]));
+    },
+    done: () => compMarquee.set(null),
+  };
   const curves = () =>
     graph().wires.flatMap((w) => {
       const a = at().get(w.from);
@@ -97,12 +119,14 @@ export function CompView(props: { ctl: ViewCtl }) {
       ctl={props.ctl}
       width={size().width}
       height={size().height + 120}
+      select={select}
       onPress={(p) => {
         choosing.set(null);
         graphSaid.set(null);
         notePicked.set(null);
         compSectionPicked.set(null);
         compWire.set(near(p));
+        if (tsxPick().kind === 'layers') pickTsx({ kind: 'none' });
       }}
     >
       <Canvas
@@ -157,12 +181,20 @@ export function CompView(props: { ctl: ViewCtl }) {
           />
         )}
       </Each>
+      <If when={compMarquee()}>
+        <View
+          class="absolute rounded-(--radius-xs) bg-primary/10"
+          style={{ left: compMarquee()!.x, top: compMarquee()!.y, width: compMarquee()!.w, height: compMarquee()!.h, pointerEvents: 'none' }}
+          testID="graph-comp-marquee"
+        />
+      </If>
       <Each of={extras().frames} key={(f) => f.id}>
         {(f) => <CompSection frame={f()} part="under" ctl={props.ctl} over={over} />}
       </Each>
       <Each of={graph().boxes} key={(b) => b.id}>
         {(b) => {
           const mark = () => marks()?.get(b().id) ?? null;
+          const picked = () => pickedLayers(tsxPick()).includes(b().id);
           let from: XY = { x: 0, y: 0 };
           const wire = drag(props.ctl, 'linking', {
             start: () => {
@@ -186,21 +218,25 @@ export function CompView(props: { ctl: ViewCtl }) {
           });
           return (
             <View style={{ position: 'absolute', left: b().x, top: b().y, width: COMP_W, height: COMP_H, opacity: mark() === 'refuses' ? 0.4 : 1 }}>
-              <Press
-                onPress={() => {
+              <View
+                role="button"
+                onPress={(e) => {
+                  // Shift adds the layer to those picked, ⌘/Ctrl takes it in or out; a press alone opens its graph
+                  const how = howOf(e?.modifiers);
+                  if (how !== 'only') return pickTsx(layersPick(nextSel(pickedLayers(tsxPick()), b().id, how)));
                   pickTsx({ kind: 'layer', layer: b().id });
                   reveal(b().id);
                 }}
                 accessibilityLabel={`${b().tag} ${b().id}`}
-                class={`h-full justify-center gap-(--space-1) rounded-(--radius-lg) px-(--space-3) hover:bg-accent ${mark() === 'takes' ? 'bg-tertiary-container' : mark() === 'from' ? 'bg-primary-container' : 'bg-surface-container-high'}`}
-                testID={`graph-layer-${b().id}${mark() ? `-${mark()}` : ''}`}
+                class={`h-full justify-center gap-(--space-1) rounded-(--radius-lg) px-(--space-3) ${picked() || mark() ? '' : 'hover:bg-accent'} ${mark() === 'takes' ? 'bg-tertiary-container' : mark() === 'from' || picked() ? 'bg-primary-container' : 'bg-surface-container-high'}`}
+                testID={`graph-layer-${b().id}${mark() ? `-${mark()}` : picked() ? '-picked' : ''}`}
               >
                 <View class="flex-row items-center gap-(--space-2)">
                   <Text class={`flex-1 truncate ${LABEL} font-medium text-foreground`}>{b().id}</Text>
                   <Text class={`${SMALL} text-muted-foreground`}>{b().tag}</Text>
                 </View>
                 <Text class={`${SMALL} text-muted-foreground`}>{b().nodes ? tr('preview.tsx_nodes', { n: b().nodes }) : tr('graph.own_picture')}</Text>
-              </Press>
+              </View>
               <View
                 class="absolute rounded-(--radius-full) bg-label-pink"
                 style={{ left: COMP_W - DOT / 2, top: COMP_H / 2 - DOT / 2, width: DOT, height: DOT, pointerEvents: 'none' }}

@@ -298,6 +298,7 @@ test/trail.test.ts
 test/transitions.test.ts
 test/tsx-attr.test.ts
 test/tsx-keys.test.ts
+test/tsx-layers.test.ts
 test/tsx-nodes.test.ts
 test/tsx-open.test.ts
 test/tsx-sync-monkey.test.ts
