@@ -3,10 +3,10 @@
 // something with the show_in_studio operation; the Studio redraws, or goes there. It also tells how a download for the
 // project is going (a package imported from the online library), which the card being imported shows.
 import { effect } from 'nsh';
-import { base, rpc, working } from '../api';
+import { base, rpc, stillInProject, working } from '../api';
 import { here, perScope } from '../scope';
 import { paramWrites } from '../timeline-read';
-import { asset, chat, composition, follow, info, openTab, refresh, reviseProject, tabs, tell, timeline } from '../store';
+import { asset, chat, composition, follow, info, loadVersions, openTab, refresh, reviseProject, tabs, tell, timeline, versions } from '../store';
 import { t as tr } from 'nsh/i18n';
 import { resume as resumeBake } from './bake-buffer';
 import { post, usesStageComponent } from './preview-stage';
@@ -144,8 +144,27 @@ async function show(s: Show) {
   if (s.at === kept().seen) return;
   kept().seen = s.at;
   const w = here();
-  if (s.compare) return openComparison(s.compare, s.t);
   if (s.guide) return startGuide(s.guide, { auto: s.auto, at: s.task });
+  // The request may reach the window before the files that tell it which compositions are in TSX.
+  const names = s.compare?.map((x) => x.composition) ?? (s.composition ? [s.composition] : []);
+  const missing = names.some((name) => !info()?.compositions.some((x) => x.name === name));
+  const unseen = s.compare?.some(({ version }) => version !== 'now' && !versions().some((c) => c.id === version));
+  if (missing || unseen) {
+    const current = stillInProject(w);
+    const [fresh] = await Promise.all([rpc('info', {}, w).catch(() => null), s.compare && loadVersions()]);
+    if (!current()) return;
+    return w.run(() => {
+      if (kept().seen !== s.at) return;
+      if (fresh) info.set(fresh);
+      return showTarget(s);
+    });
+  }
+  return showTarget(s);
+}
+
+async function showTarget(s: Show) {
+  const w = here();
+  if (s.compare) return openComparison(s.compare, s.t);
   const item = s.composition && info()?.compositions.find((c) => c.name === s.composition);
   if (item && 'format' in item && item.format === 'tsx') openTab({ kind: 'tsx', name: `compositions/${item.name}.tsx` });
   else openTab(s.composition ? { kind: 'composition', name: s.composition } : { kind: 'asset', name: s.asset! });
