@@ -26,7 +26,7 @@ import { tsxAddElements } from './tsx-add.ts';
 import { tsxNestElements } from './tsx-nest.ts';
 import { tsxTransformElements } from './tsx-transform.ts';
 import { byName, tsxDeleteComposition, tsxGetComposition, tsxRenameComposition, tsxSetFormat } from './tsx-compositions.ts';
-import { tsxAddAdjustment, tsxAddSound } from './tsx-add-more.ts';
+import { tsxAddAdjustment, tsxAddCode, tsxAddSound } from './tsx-add-more.ts';
 import { newTsxOf, putTsxOf, tsxNewComposition, tsxPutComposition } from './tsx-new.ts';
 import { tsxPasteElements, tsxPasteKeyframes, tsxSlipElements } from './tsx-paste.ts';
 import { tsxGroupElements, tsxMoveElement, tsxSetKeyframe, tsxUngroupElements } from './tsx-arrange.ts';
@@ -86,6 +86,7 @@ const PLAIN: Record<string, PlainRoute> = {
   set_keyframe: { run: tsxSetKeyframe },
   add_sound: { run: tsxAddSound },
   add_adjustment: { run: tsxAddAdjustment },
+  add_code: { run: tsxAddCode },
   use_template: {
     run: (_ctx, rel) => {
       throw new Error(`${rel} is in TSX and the library's templates are in JSON: nest a TSX composition with add_elements { composition } instead`);

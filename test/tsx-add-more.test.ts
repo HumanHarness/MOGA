@@ -80,3 +80,25 @@ test('add_adjustment puts a <Grade> with no children where it grades what is dra
   );
   await assert.rejects(run('add_adjustment', { composition: 'film', id: 'g3', exposure: 99 }));
 });
+
+test('add_code puts an <Html> page into a TSX composition, its parameters declared in the page', async () => {
+  const dir = tmpProject();
+  fs.mkdirSync(path.join(dir, 'compositions'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'compositions', 'film.tsx'), film);
+  const ctx = createContext(dir);
+  const run = (op: string, i: Record<string, unknown>): Promise<any> => registry.run(op, i, ctx);
+  const html = '<html><head><title>knot</title></head><body><canvas></canvas></body></html>';
+  const r = await run('add_code', { composition: 'film', id: 'knot', html, w: 400, h: 400, params: { speed: { type: 'number', default: 1, min: 0, max: 4 } } });
+  assert.deepEqual([r.element, r.src], ['knot', 'pages/knot.html']);
+  const page = fs.readFileSync(path.join(dir, 'pages', 'knot.html'), 'utf8');
+  assert.match(page, /<head>\n<script type="application\/moga\+json">\n\{\n  "params": \{\n    "speed": \{\n      "type": "number",\n      "default": 1,/);
+  const text = fs.readFileSync(path.join(dir, 'compositions', 'film.tsx'), 'utf8');
+  assert.match(text, /<Html id="knot" h=\{400\} param:speed=\{1\} src="pages\/knot.html" w=\{400\} x=\{640\} y=\{360\} \/>/);
+  // the same id again: its page replaced, its box kept
+  const again = await run('add_code', { composition: 'film', id: 'knot', html: '<p>v2</p>' });
+  assert.equal(again.updated, true);
+  assert.equal(fs.readFileSync(path.join(dir, 'pages', 'knot.html'), 'utf8'), '<p>v2</p>');
+  assert.match(fs.readFileSync(path.join(dir, 'compositions', 'film.tsx'), 'utf8'), /<Html id="knot" h=\{400\}/);
+  await assert.rejects(run('add_code', { composition: 'film', id: 'x', html, seed: 3 }), /takes no seed/);
+  await assert.rejects(run('add_code', { composition: 'film', id: 'ground', html }), /has a <Rect> "ground" already/);
+});
