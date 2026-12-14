@@ -66,9 +66,9 @@ if (import.meta.main) {
     }
     fs.writeFileSync(file, new Uint8Array(await res.arrayBuffer()));
     try {
-      const measured = measureMedia(file);
+      const measured = await measureMedia(file);
       await hub.setItemInfo(i.package.hash, i.name, measured);
-      const p = mediaPreviews(file, { ...measured, ...i.media });
+      const p = await mediaPreviews(file, { ...measured, ...i.media });
       if (p.cover && !i.previews) for (const theme of ['light', 'dark'] as const) await hub.setItemCover(i.package.hash, 'media', i.name, theme, p.cover);
       if (p.sprite && !i.sprite) await hub.setItemMedia(i.package.hash, i.name, 'sprite', p.sprite);
       if (p.audio && !i.audio) await hub.setItemMedia(i.package.hash, i.name, 'audio', p.audio);

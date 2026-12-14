@@ -5,6 +5,7 @@ import { MG } from '../ops/project.ts';
 import { geometry, OPERATIONS, registry, validator } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { tmpProject } from './helpers.ts';
+import { patchJson } from './patch-json.ts';
 
 const ctx = createContext(tmpProject());
 // results are checked by value here, so they are typed loosely
@@ -98,27 +99,16 @@ test('a composition shows in another language from locales/<lang>.json, and gaps
   await assert.rejects(run('still', { composition: 'teaser', t: [1], lang: 'fr' }), /no translations for "fr"/);
 });
 
-test('patch_composition applies JSON Patch and refuses a broken result', async () => {
-  await run('patch_composition', { name: 'teaser', patch: [{ op: 'replace', path: '/elements/2/transition/type', value: 'push' }] });
-  assert.equal((await run('get_composition', { name: 'teaser' })).elements[2].transition.type, 'push');
-  await assert.rejects(run('patch_composition', { name: 'teaser', patch: [{ op: 'replace', path: '/nope/x', value: 1 }] }), /does not exist/);
-  // an element's id finds it inside the composition nested around it, as every other tool finds it
-  await run('patch_composition', { name: 'teaser', patch: [{ op: 'replace', path: '/elements/headline/props/y', value: 470 }] });
-  const intro = (await run('get_composition', { name: 'teaser' })).elements.find((e: any) => e.elements?.some((x: any) => x.id === 'headline'));
-  assert.equal(intro.elements.find((x: any) => x.id === 'headline').props.y, 470);
-  await assert.rejects(run('patch_composition', { name: 'teaser', patch: [{ op: 'replace', path: '/elements/nobody/props/y', value: 1 }] }), /does not exist/);
+test('put_composition refuses a broken document and says what to fix', async () => {
   // a single object where a list goes says which list, not "e.some is not a function" from deep in compile
   await assert.rejects(
-    run('patch_composition', { name: 'teaser', patch: [{ op: 'add', path: '/elements/-', value: { id: 'x1', type: 'text', motion: { use: 'pop' } } }] }),
+    patchJson(run, { name: 'teaser', patch: [{ op: 'add', path: '/elements/-', value: { id: 'x1', type: 'text', motion: { use: 'pop' } } }] }),
     /^Error: \/elements\/4\/motion \(x1\) is a list, not object: e\.g\. "motion": \[\{ "use": "pop", "at": 0\.5 \}\]/,
   );
-  await assert.rejects(
-    run('patch_composition', { name: 'teaser', patch: [{ op: 'replace', path: '/elements', value: { a: {} } }] }),
-    /\/elements is a list of elements/,
-  );
+  await assert.rejects(patchJson(run, { name: 'teaser', patch: [{ op: 'replace', path: '/elements', value: { a: {} } }] }), /\/elements is a list of elements/);
   // what is drawn written beside id and start (it would draw nothing) says to put it under props
   await assert.rejects(
-    run('patch_composition', {
+    patchJson(run, {
       name: 'teaser',
       patch: [{ op: 'add', path: '/elements/0', value: { id: 'tag', type: 'text', start: 3, text: '上海', x: 175 } }],
     }),
@@ -247,7 +237,7 @@ test('pin freezes a composition: edits after it do not reach the pin, and releas
   const text = (d: any) => d.elements[0].elements.find((l: any) => l.props?.text !== undefined)?.props.text;
   const before = text(ctx.project.stageDoc(pin));
   const path = `/elements/0/elements/${(ctx.project.stageDoc('teaser') as any).elements[0].elements.findIndex((l: any) => l.props?.text !== undefined)}/props/text`;
-  await run('patch_composition', { name: 'teaser', patch: [{ op: 'replace', path, value: 'edited after the pin' }] });
+  await patchJson(run, { name: 'teaser', patch: [{ op: 'replace', path, value: 'edited after the pin' }] });
   assert.equal(text(ctx.project.stageDoc('teaser')), 'edited after the pin');
   assert.equal(text(ctx.project.stageDoc(pin)), before);
   assert.deepEqual(await run('pin', { composition: pin, release: true }), { released: true });
@@ -270,11 +260,6 @@ test('set_props sets several elements in one change, finding an element by its i
   // the names it took before still work
   await assert.rejects(run('set_props', { composition: 'teaser', layers: [{ layer: 'nope', props: {} }] }), /element "nope" not found/);
   await assert.rejects(run('set_props', { composition: 'teaser' }), /takes element and props, or elements/);
-  // a JSON Patch replace stays RFC 6902: the value must be there
-  await assert.rejects(
-    run('patch_composition', { name: 'teaser', patch: [{ op: 'replace', path: '/elements/0/elements/1/props/fontSize', value: 150 }] }),
-    /"replace" needs a value already there; "add" sets one/,
-  );
 });
 
 test('get_composition reads one element or nested composition with its patch path', async () => {
@@ -488,13 +473,9 @@ test('edit_elements scripts place local anchors in the parent and read the resti
   await assert.rejects(script("el('space').anchorX = 10"), /shared/i);
 });
 
-test('patching a name that is no composition fails instead of making an empty one', async () => {
+test('an edit to a name that is no composition fails instead of making an empty one', async () => {
   const before = (await run('info', {})).compositions.map((c: any) => c.name);
-  await assert.rejects(
-    run('patch_composition', { name: 'headline', patch: [{ op: 'replace', path: '/meta/title', value: 'x' }] }),
-    /element of composition "teaser"/,
-  );
-  await assert.rejects(run('patch_composition', { name: 'nope', patch: [] }), /no composition "nope"/);
+  await assert.rejects(run('edit_elements', { composition: 'nope', elements: [{ element: 'headline', props: { y: 1 } }] }), /no composition "nope"/);
   assert.deepEqual(
     (await run('info', {})).compositions.map((c: any) => c.name),
     before,
@@ -536,10 +517,9 @@ test('an edit that sets a prop the element type lacks fails and names the one it
 test('an element has a name, unique in its composition, that stands for its id', async () => {
   const keep = await run('get_composition', { name: 'teaser' });
   try {
-    await run('patch_composition', { name: 'teaser', patch: [{ op: 'add', path: '/elements/headline/name', value: '标题' }] });
-    // the name goes where the id goes: edit_elements, a patch path, timeline
-    await run('edit_elements', { composition: 'teaser', elements: [{ element: '标题', props: { fontSize: 120 } }] });
-    await run('patch_composition', { name: 'teaser', patch: [{ op: 'replace', path: '/elements/标题/props/fontSize', value: 130 }] });
+    await run('edit_elements', { composition: 'teaser', elements: [{ element: 'headline', name: '标题' }] });
+    // the name goes where the id goes: edit_elements, get_composition, timeline
+    await run('edit_elements', { composition: 'teaser', elements: [{ element: '标题', props: { fontSize: 130 } }] });
     assert.ok(JSON.stringify(await run('get_composition', { name: 'teaser', element: '标题' })).includes('"fontSize":130'));
     const tl = await run('timeline', { composition: 'teaser' });
     assert.equal(tl.tracks.flatMap((t: any) => t.parts).find((p: any) => p.element === 'headline').name, '标题');
@@ -562,7 +542,7 @@ test('an element has a name, unique in its composition, that stands for its id',
 test("a sound's volume is keyframed into a curve, its other props are not; allow is a field of the element, not a prop", async () => {
   const keep = await run('get_composition', { name: 'teaser' });
   try {
-    await run('patch_composition', {
+    await patchJson(run, {
       name: 'teaser',
       patch: [{ op: 'add', path: '/elements/-', value: { id: 'bed', type: 'audio', props: { src: 'media/x.mp3', volume: 1 } } }],
     });
@@ -612,7 +592,7 @@ test("a sound's volume is keyframed into a curve, its other props are not; allow
     await run('edit_elements', { composition: 'teaser', elements: [{ element: 'bed', props: { fadeOut: 2 } }] });
     await assert.rejects(
       run('edit_elements', { composition: 'teaser', elements: [{ element: 'headline', props: { allow: { overlap: 'on purpose' } } }] }),
-      /allow is not a prop but the element's own field: patch_composition/,
+      /allow is not a prop but the element's own field: the element's allow in the document put_composition writes/,
     );
   } finally {
     await run('put_composition', { name: 'teaser', composition: keep });

@@ -9,6 +9,7 @@ import { execFileSync } from 'node:child_process';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { tmpProject } from './helpers.ts';
+import { patchJson } from './patch-json.ts';
 
 const ctx = createContext(tmpProject());
 // results are checked by value here, so they are typed loosely
@@ -37,7 +38,7 @@ test('a bad example is a regression case: its guard rule must catch it, and keep
   const slash = '/elements/1';
   const original = structuredClone(await run('get_composition', { name: 'teaser-slash' }));
   // the field at native size: 12 px text, unreadable at 1080p
-  await run('patch_composition', { name: 'teaser-slash', patch: [{ op: 'replace', path: `${slash}/elements/1/props/scale`, value: 1 }] });
+  await patchJson(run, { name: 'teaser-slash', patch: [{ op: 'replace', path: `${slash}/elements/1/props/scale`, value: 1 }] });
   const e = await run('mark_example', {
     composition: 'teaser-slash',
     scope: 'frame',
@@ -266,9 +267,9 @@ test('a stage page kept between calls paints, after an edit, what a fresh page p
   await fresh.renderer.close();
   const title = ctx.project.get('compositions', 'teaser').meta?.title;
   await run('still', { composition: 'teaser', t: [6], theme: 'dark' });
-  await run('patch_composition', { name: 'teaser', patch: [{ op: 'replace', path: '/meta/title', value: 'changed' }] });
+  await patchJson(run, { name: 'teaser', patch: [{ op: 'replace', path: '/meta/title', value: 'changed' }] });
   await run('layers_at', { composition: 'teaser', t: 1 });
-  await run('patch_composition', { name: 'teaser', patch: [{ op: 'replace', path: '/meta/title', value: title }] });
+  await patchJson(run, { name: 'teaser', patch: [{ op: 'replace', path: '/meta/title', value: title }] });
   const [b] = await run('still', { composition: 'teaser', t: [3.2], theme: 'dark' });
   assert.ok(ctx.renderer.keptPages > 0, 'a page is kept for the next call');
   assert.ok(want.equals(fs.readFileSync(path.join(ctx.project.dir, b.file))), 'the same pixels as a fresh page');

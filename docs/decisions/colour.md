@@ -75,9 +75,18 @@ that peaks past 9000 cd/m² into an sRGB frame and compares it with its PQ frame
 that peak (46 dB), and MOGA's PQ film of the sRGB fixture back into an sRGB frame (39 dB, as before tone mapping); the
 formula's own tests are in `colour.rs`; the A/B is `tone-map/` in the project files.
 
-**Video.** The encode pass (`encode/nv12.wgsl`) applies only the matrix (BT.709's; BT.2020 non-constant luminance for
-HDR) and limited range, into NV12 (8-bit 4:2:0), P010 (10-bit 4:2:0) or P210 (10-bit 4:2:2), the planes every hardware
-encoder takes (`encode::Layout`). HDR and ProRes are always 10-bit; `--10bit` makes an SDR HEVC 10-bit; H.264 refuses
+**Video (#1402).** The engine stops drawing at the working texture. A video uses the screen's output transform
+(`colour.wgsl`, `output_colour`) directly, keeping the premultiplied result over black. Skipping the intermediate
+RGB target saves a full-frame write and two reads and preserves fractional RGB values for 10-bit SDR. The shader
+averages encoded R′G′B′ for centred chroma, applies the BT.709 matrix (BT.2020 non-constant luminance for HDR) and
+limited range, then dithers at the plane's own depth with a fixed pattern (`encode/nv12.wgsl`).
+
+Where both planes support storage writes, one invocation writes a 2×2 block for NV12 (8-bit 4:2:0) or P010
+(10-bit 4:2:0), or a horizontal pair for P210 (10-bit 4:2:2), and one CbCr pair (`encode/planes.wgsl`). An
+IOSurface that declines writes, or a device without those formats for storage, uses one draw per plane from the
+same working texture. WebCodecs gets NV12 through these draws. PNGs and the preview still use the present target.
+
+HDR and ProRes are always 10-bit; `--10bit` makes an SDR HEVC 10-bit; H.264 refuses
 HDR. ProRes is 422 HQ in a .mov. PQ files carry HDR10's mastering display (P3-D65, 1000 cd/m², 0.0001 black) and
 their content light levels as measured. ffmpeg: libx265 Main 10 with `hdr10=1` and `master-display`, `prores_ks`
 profile 3. Apple: VideoToolbox HEVC Main 10 on `x420` buffers, ProRes 422 HQ on `x422`
@@ -87,7 +96,10 @@ buffers; PQ adds `MasteringDisplayColorVolume` and `ContentLightLevelInfo` (the 
 
 <a id="content-light"></a>
 **Content light levels (MaxCLL, MaxFALL) are measured as the film is drawn (#1283).** A PQ export runs a compute pass
-over each frame as it goes to the encoder (`encode/light.wgsl`): each pixel's brightest component in cd/m², the
+over each working frame (`encode/light.wgsl`). It reproduces the previous PQ target's half-float rounding in
+registers for measurement alone. On Apple silicon the Metal target truncated positive values to ten fraction
+bits, while a half conversion in a register rounds to nearest. Keeping those ten bits preserves the original
+measurement. The meter finds each pixel's brightest component in cd/m², the
 brightest of them (MaxCLL) and the brightest frame's mean of them (MaxFALL), kept on the GPU and read once at the end.
 An encoder writes these at the start (HEVC's content light level SEI before each keyframe and beside the parameter
 sets in `hvcC`, and the sample entry's `clli` box), before they are known, so every backend writes a placeholder
@@ -145,6 +157,47 @@ ProRes engine), HEVC Main 10 at about 160. Two things were found by running it: 
 out a frame early (35–37 dB), as VideoToolbox times them in whole frames (a time scale of the frame rate) and the ffmpeg
 decoder sought to exactly halfway between two frames, which ffmpeg rounds to the earlier one; it now seeks three
 quarters of the way. And HLG HEVC carried Dolby Vision 8.4 that nothing asked for (above).
+
+**Real footage.** `engine/footage-check.ts` checks the same on footage that was not made for it: a second of Netflix's
+_Sol Levante_ cut from its HDR10 master (ProRes 4444 XQ 12-bit, PQ BT.2020, 1000 cd/m², no light levels) and from its
+SDR master (ProRes 422 HQ), and twelve frames of Netflix's _El Fuente_ camera original (4096×2160 10-bit 4:2:0),
+both © Netflix under CC BY 4.0, fetched from the published files and pinned by SHA-256, never committed. From them it
+makes an HDR10 HEVC that says its measured MaxCLL, an HLG HEVC, a Display P3 H.264, a 10-bit HEVC and a ProRes 422 HQ.
+Each is drawn into a frame of its own space against ffmpeg's decode, HDR also into an sRGB frame against the EETF of
+that decode from the peak it says, the platform's decoder against ffmpeg's, and the HDR master exported again as PQ
+HEVC with the light levels of its frames. Measured (lavapipe; the ffmpeg process and the in-process `libav` backend
+give the same figures):
+
+| clip                        | own space | sRGB frame, tone mapped |
+| --------------------------- | --------- | ----------------------- |
+| HDR10 master ProRes XQ (PQ) | 69.8 dB   | 48.2 dB from 1000 cd/m² |
+| HDR10 HEVC, MaxCLL 1059     | 69.6 dB   | 48.4 dB from 1059 cd/m² |
+| HLG HEVC                    | 69.3 dB   | 48.0 dB from 1000 cd/m² |
+| Display P3 H.264            | 48.4 dB   |                         |
+| SDR master ProRes 422 HQ    | 58.7 dB   |                         |
+| camera original 10-bit HEVC | 59.1 dB   |                         |
+| camera original ProRes 422  | 59.1 dB   |                         |
+
+Exported again, the master's twelve frames say MaxCLL/MaxFALL 1056/918 cd/m², what its frames hold. The master tone
+mapped is 26.8 dB from Netflix's own SDR grade of the frame: a colourist's grade, not a formula, so that figure is only
+printed. On the Mac mini, AVFoundation lands 50–57 dB from ffmpeg's decode of every clip. On Windows (BEAR-PC, an
+RTX 3090) every check passes with the Linux figures (69.8, 69.8, 69.3, 48.2, 58.7, 59.1, 59.1 dB; tone mapped 48.2,
+48.3 and 48.0). Media Foundation (with the HEVC Video Extension) lands 50.9 dB from ffmpeg's decode of the HDR10 HEVC, 50.0 of
+the HLG, 53.4 of the 10-bit camera HEVC and 48.3 of the P3 H.264. Windows has no ProRes decoder, so ProRes clips go to
+ffmpeg there.
+
+Running it found four faults, all fixed:
+
+- AVFoundation drew the ProRes 4444 master 13 dB off: its decoder's own format (`y416`) is not one the engine reads, so
+  it was asked for BGRA, which clips PQ into sRGB. A clip that is not sRGB now asks for 16-bit 4:4:4 planes (51 dB).
+- The ffmpeg process turned 10-bit and 4:2:2 SDR clips into RGB by swscale's fast path (no accurate rounding, chroma
+  not read at full resolution): 38–42 dB on this footage. It now asks for both (59 dB); export speed did not move
+  (sol-sdr as footage, five runs a side alternating: 3.1–3.5 frames/s before, 3.15–3.35 after, lavapipe-bound).
+- Clips wider than 3840 were decoded at 3840 by the ffmpeg process and `libav` (and the stage's stills), at full size by
+  AVFoundation: a DCI 4K camera original came out about 10 dB softer off Apple. The limit is now 4096 everywhere.
+- `libav` did not build since the light levels came in (ffmpeg-sys-next has no bindings for those structs; they are
+  written out now), and converted every non-NV12 clip by swscale's default limited-range BT.601, shifting BT.709 and
+  BT.2020 colours (40–54 dB). It now takes each frame's own matrix and range, as the ffmpeg process does.
 
 ## 3. Blending: linear light only, with text kept at its browser weight
 

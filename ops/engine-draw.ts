@@ -7,20 +7,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { Effect } from 'effect';
-import { isTsxPath } from '../core/tsx-tree.ts';
 import { ENCODE_DEFAULTS } from './encode.ts';
-import { engineCommand, hasPages } from './engine-render.ts';
+import { engineCommand, engineEncodeArgs, hasPages } from './engine-render.ts';
 import { ffmpeg } from './ffmpeg.ts';
 import type { Target } from './project.ts';
 import { RenderError, Renderer, type Still, type Theme, type VideoOptions, type VideoResult } from './render.ts';
 import type { Progress } from './render-jobs.ts';
-
-/** The TSX file a target names (a project path), or null: an asset, a language, or a composition in JSON. */
-export function tsxTarget(dir: string, t: Target): string | null {
-  if (!t.composition || t.asset || t.lang) return null;
-  const rel = isTsxPath(t.composition) ? t.composition : `compositions/${t.composition}.tsx`;
-  return fs.existsSync(path.join(dir, rel)) ? rel : null;
-}
+import { tsxTarget } from './tsx-target.ts';
 
 type Ran = { code: number | null; out: string; err: string };
 /** moga-gpu with these arguments; with `pages`, the build that draws the composition's `<Html>` layers with CEF. */
@@ -107,7 +100,6 @@ export async function engineVideoOf(dir: string, rel: string, o: VideoOptions): 
   const total = range.toFrame - range.fromFrame;
   fs.mkdirSync(path.dirname(o.out), { recursive: true });
   try {
-    const rate = e.bitrate ? ['--bitrate', String(Math.round(e.bitrate))] : ['--crf', String(e.crf ?? d.crf)];
     const r = await gpu(
       [
         '--source',
@@ -122,11 +114,7 @@ export async function engineVideoOf(dir: string, rel: string, o: VideoOptions): 
         partial,
         '--encoder',
         'auto',
-        '--codec',
-        codec,
-        '--keyframe',
-        String(e.keyframe ?? d.keyframe),
-        ...rate,
+        ...engineEncodeArgs(e, o.fast),
       ],
       f.pages,
     );

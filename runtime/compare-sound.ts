@@ -1,0 +1,40 @@
+// The grid advances each picture by "frame", which pauses normal playback. Its sound follows the Studio's
+// wall clock separately, always from the exact document that finished loading in this stage.
+import type { Sound } from '../core/types.ts';
+import { Sounds, voices } from './sound.ts';
+
+type Sync = { t?: number; at?: number; request?: number; hand?: boolean };
+const path = (src: string) => src.replace(/^\/?media\//, '../media/');
+const stream = (src: string) => (/^\/?media\//.test(src) ? '../sound?src=' + encodeURIComponent(src) : null);
+const absolute = (url: string) => (url.startsWith('data:') ? url : new URL(url, document.baseURI).href);
+
+export function comparisonSound(reply: (m: object) => void) {
+  const player = new Sounds(path, stream);
+  let mix: Sound[] = [];
+  return {
+    load(sounds: Sound[] = [], pinned = false) {
+      player.stop();
+      player.clear();
+      // JSON's nested files are resolved in the open project even for history. Their contributions
+      // (instanceSounds) lack a local element id, so never use them for a pinned version.
+      mix = sounds.filter((s) => (!pinned || !!s.id) && (/^\/?media\//.test(s.src) || s.src.startsWith('data:')));
+      return mix.length > 0;
+    },
+    async sync({ t, at, request, hand }: Sync) {
+      player.stop();
+      if (!mix.length || t === undefined || at === undefined) return;
+      if (hand) {
+        const plan = voices(
+          mix,
+          t,
+          (src) => absolute(path(src)),
+          (src) => {
+            const url = stream(src);
+            return url && absolute(url);
+          },
+        );
+        reply({ type: 'compare-sound', request, voices: plan, at });
+      } else await player.start(mix, t, at);
+    },
+  };
+}

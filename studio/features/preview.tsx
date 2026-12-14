@@ -65,6 +65,7 @@ import { bind, here, scoped, scopedComputed, scopeEffect } from '../scope';
 import { LinearProgress } from '../ui/progress';
 import { layoutDragging } from '../ui/collapse';
 import { StageFrame } from './stage-frame';
+import { pointerTake, TakeBar, TakeButton, TakePad } from './take-pad';
 import { tsxShown } from './stage-page';
 import { canvasHover, hovered } from './element-hover';
 import {
@@ -619,6 +620,8 @@ const COUNT_ROOM = 88;
 const withKeys = (label: string, id: string) => (keyLabel(id) ? tr('preview.with_keys', { label, keys: keyLabel(id) }) : label);
 
 export function PreviewPane() {
+  const take = pointerTake();
+  const recording = () => take.active() && !comparing() && !layerSource() && !!tsxShown();
   const jump = signal('');
   const rowWidth = signal(0);
   /** The right group's free room at its left (its controls sit at its right end). */
@@ -628,7 +631,10 @@ export function PreviewPane() {
   // zoomed in, the frame grows past its box up to the whole room and is cut to it (preview-zoom.tsx)
   const zoom = previewZoom(room, () => comparing() || !showing());
   const shown = zoom.shown;
-  const bodyWheel = aroundWheel(() => frameWidth(), showing);
+  const bodyWheel = aroundWheel(
+    () => frameWidth(),
+    () => showing() && !recording(),
+  );
   const d = computed(() => duration() || 1);
   // the preview's own stop for the keyboard focus: a press on the frame, around it or on the play bar takes the focus
   // off the button or field that had it (a header's menu button, the composer), so the keys are the preview's: Space
@@ -636,7 +642,7 @@ export function PreviewPane() {
   let keys: ViewRef | undefined;
   const takeKeys = () => keys?.focus();
   const frameWidth = () => (comparing() ? compareFrame(room()).width : shown().mask.width);
-  const around = dragTime(frameWidth, () => showing(), takeKeys);
+  const around = dragTime(frameWidth, () => showing() && !recording(), takeKeys);
   return (
     <Panel id={PREVIEW} testID="panel-preview">
       <Toolbar compactQuality={rowWidth() < ROW_WORDS} />
@@ -680,6 +686,9 @@ export function PreviewPane() {
                         <If when={!ready()}>
                           <StageSkeleton />
                         </If>
+                        <If when={recording()}>
+                          <TakePad tool={take} width={shown().image.width} height={shown().image.height} />
+                        </If>
                       </ZoomedFrame>
                     </If>
                   </If>
@@ -687,7 +696,10 @@ export function PreviewPane() {
                 {/* what was said, opened from its icon on the play bar (or its row in 历史): its thread, over the frame's foot */}
                 <SaidCard />
               </View>
-              <If when={showing()}>
+              <If when={recording()}>
+                <TakeBar tool={take} />
+              </If>
+              <If when={showing() && !recording()}>
                 <View
                   class="gap-(--space-1) pl-(--space-7) pr-(--space-5) pb-(--space-3) pt-(--space-3)"
                   style={{ visibility: layerSource() ? 'hidden' : 'visible' }}
@@ -711,6 +723,9 @@ export function PreviewPane() {
                         onPress={() => playing.set(!playing())}
                         testID="play"
                       />
+                      <If when={tsxShown() && !comparing() && ready()}>
+                        <TakeButton tool={take} />
+                      </If>
                       {/* bake the seconds from here on, then play them at the film's rate (bake-play.tsx) */}
                       <If when={!soundTab()}>
                         <BakePlayButton />

@@ -1,10 +1,10 @@
 // Compare mode (a change before and after, opened from History in the preview header) takes the same gestures around its frames as the
 // preview's own tab (preview-tap-play.test.tsx): a tap on the empty space around the frames plays or pauses, a sideways
-// drag there moves time; a tap on a frame does not play, and the wipe's line is dragged without moving time.
+// drag there moves time; presses on the frames themselves do neither.
 // Desktop and iPad sizes, light and dark. Headless (touches at a point): nsh test test/compare-tap-play.test.tsx,
 // against a freshly seeded demo (node scripts/studio-seed.ts).
 import { expect, open, test } from 'nsh/test';
-import { compareSetting, openVersion } from './place';
+import { openVersion } from './place';
 
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 // a step of the demo's history: it opens in compare mode on the composition's own tab
@@ -79,31 +79,14 @@ for (const size of SIZES)
       expect(playingNow()).toBe(false);
 
       // a tap on a frame does not play
-      await app.touch([{ id: 4, actions: [{ type: 'down', target: 'id:compare-drag >> nth=0' }, { type: 'up' }] }]);
+      await app.touch([{ id: 4, actions: [{ type: 'down', target: 'id:compare-frame-input >> nth=0' }, { type: 'up' }] }]);
       await app.wait(500);
       expect(playingNow()).toBe(false);
 
-      // the wipe: its line follows a drag on the frame, and time stays where it was
-      await compareSetting(app, 'look-wipe');
-      await app.waitFor('id:wipe', { timeout: 5000 });
+      // Dragging on the other frame leaves the playhead alone too.
       const t = clock();
-      const wipe = app.layout('id:wipe')!;
-      await app.touch([
-        {
-          id: 5,
-          actions: [
-            { type: 'down', target: 'id:wipe', position: { x: wipe.width / 2, y: wipe.height / 2 } },
-            { type: 'move', position: { x: wipe.width / 2 + 20, y: wipe.height / 2 } },
-            { type: 'move', position: { x: wipe.width / 4, y: wipe.height / 2 } },
-            { type: 'up' },
-          ],
-        },
-      ]);
+      await app.drag('id:compare-frame-input >> nth=1', { x: -60, y: 0 });
       await app.wait(300);
       expect(clock()).toBe(t);
-      expect(playingNow()).toBe(false);
-      // a tap on the wiped frame does not play either
-      await app.touch([{ id: 6, actions: [{ type: 'down', target: 'id:wipe' }, { type: 'up' }] }]);
-      await app.wait(500);
       expect(playingNow()).toBe(false);
     }, 60000);

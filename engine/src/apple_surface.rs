@@ -106,6 +106,20 @@ pub fn texture_from_pixel_buffer(
     pb: &CVPixelBuffer,
     plane: usize,
 ) -> Option<wgpu::Texture> {
+    plane_texture(
+        device,
+        pb,
+        plane,
+        wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+    )
+}
+
+fn plane_texture(
+    device: &wgpu::Device,
+    pb: &CVPixelBuffer,
+    plane: usize,
+    usage: wgpu::TextureUsages,
+) -> Option<wgpu::Texture> {
     let format = plane_format(pb, plane)?;
     let (w, h) = if CVPixelBufferIsPlanar(pb) {
         (
@@ -131,7 +145,17 @@ pub fn texture_from_pixel_buffer(
         let desc = MTLTextureDescriptor::texture2DDescriptorWithPixelFormat_width_height_mipmapped(
             mtl_format, w, h, false,
         );
-        desc.setUsage(MTLTextureUsage::ShaderRead | MTLTextureUsage::RenderTarget);
+        let mut metal = MTLTextureUsage::empty();
+        if usage.contains(wgpu::TextureUsages::STORAGE_BINDING) {
+            metal |= MTLTextureUsage::ShaderWrite;
+        }
+        if usage.contains(wgpu::TextureUsages::TEXTURE_BINDING) {
+            metal |= MTLTextureUsage::ShaderRead;
+        }
+        if usage.contains(wgpu::TextureUsages::RENDER_ATTACHMENT) {
+            metal |= MTLTextureUsage::RenderTarget;
+        }
+        desc.setUsage(metal);
         desc.setStorageMode(MTLStorageMode::Shared);
         let mtl = raw.newTextureWithDescriptor_iosurface_plane(&desc, &surface, plane)?;
         let hal_texture = wgpu::hal::metal::Device::texture_from_raw(
@@ -160,8 +184,7 @@ pub fn texture_from_pixel_buffer(
                 sample_count: 1,
                 dimension: wgpu::TextureDimension::D2,
                 format,
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                    | wgpu::TextureUsages::TEXTURE_BINDING,
+                usage,
                 view_formats: &[],
             },
         ))
@@ -212,6 +235,7 @@ pub fn pixel_buffer_for(
     width: usize,
     height: usize,
     format: u32,
+    usage: wgpu::TextureUsages,
 ) -> Option<(CFRetained<CVPixelBuffer>, Vec<wgpu::Texture>)> {
     let attrs = shareable_attributes(format, width, height);
     let mut out: *mut CVPixelBuffer = std::ptr::null_mut();
@@ -231,8 +255,19 @@ pub fn pixel_buffer_for(
         CFRetained::from_raw(NonNull::new(out)?)
     };
     let planes = if CVPixelBufferIsPlanar(&pb) { 2 } else { 1 };
-    let textures = (0..planes)
-        .map(|p| texture_from_pixel_buffer(device, &pb, p))
-        .collect::<Option<Vec<_>>>()?;
+    // An IOSurface may reject shader writes even when Metal supports them for ordinary textures.
+    // Retry the pair together so both planes always use the same conversion.
+    let make = |usage| {
+        (0..planes)
+            .map(|p| plane_texture(device, &pb, p, usage))
+            .collect::<Option<Vec<_>>>()
+    };
+    let textures = make(usage).or_else(|| {
+        if usage.contains(wgpu::TextureUsages::STORAGE_BINDING) {
+            make(wgpu::TextureUsages::RENDER_ATTACHMENT)
+        } else {
+            None
+        }
+    })?;
     Some((pb, textures))
 }

@@ -8,6 +8,7 @@ import { createContext } from '../ops/context.ts';
 import { tmpProject } from './helpers.ts';
 import { MG } from '../ops/project.ts';
 import { inlineCompositions } from '../core/labels.ts';
+import { patchJson } from './patch-json.ts';
 
 const ctx = createContext(tmpProject());
 const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
@@ -74,7 +75,7 @@ test('a layer reads as it is written: an inline one as JSON, a code layer as its
 test('a track of a nested composition names it, so the Studio can open it', async () => {
   const t = await run('timeline', { composition: 'teaser' });
   assert.ok(t.tracks.every((x: any) => x.composition === null));
-  await run('patch_composition', {
+  await patchJson(run, {
     name: 'teaser',
     patch: [
       {
@@ -414,6 +415,51 @@ test('show_in_studio points the Studio at a moment without changing the project'
   const g = await run('show_in_studio', { guide: 'studio', auto: true });
   assert.equal(JSON.parse(fs.readFileSync(path.join(ctx.project.dir, 'out', 'show.json'), 'utf8')).guide, g.guide);
   await assert.rejects(run('show_in_studio', { guide: 'nope' }));
+});
+
+test('show_in_studio pins an ordered comparison without writing history, even with TSX alongside JSON', async () => {
+  const local = createContext(tmpProject());
+  const show = (compare: unknown, other = {}) => registry.run('show_in_studio', { compare, ...other }, local);
+  const history = () => registry.run('history', {}, local) as Promise<{ id: string }[]>;
+  const notice = () => JSON.parse(fs.readFileSync(path.join(local.project.dir, 'out/show.json'), 'utf8'));
+  const a = { composition: 'teaser' };
+  const b = { composition: 'teaser-slash' };
+  const c = { composition: 'fresh', title: 'A different opening' };
+  await show([a, b]);
+  assert.deepEqual(notice().compare, [
+    { ...a, version: 'now' },
+    { ...b, version: 'now' },
+  ]);
+  assert.deepEqual(await history(), []);
+
+  await registry.run('new_composition', { name: c.composition, tsx: true }, local);
+  const before = await history();
+  const latest = before[0]!.id;
+  const first = before.at(-1)!.id;
+  const old = { ...a, version: first };
+  const result = await show([c, old, b, a], { t: 2 });
+  assert.deepEqual(notice(), result);
+  assert.equal(notice().t, 2);
+  assert.deepEqual(notice().compare, [{ ...c, version: latest }, old, { ...b, version: latest }, { ...a, version: latest }]);
+  assert.deepEqual(await history(), before);
+  for (const bad of [[a], [a, b, c, a, b], [a, {}], [a, { ...b, extra: 1 }], [a, { ...b, version: '' }]]) {
+    await assert.rejects(show(bad), /invalid input/);
+  }
+  await assert.rejects(show([a, { composition: 'not-here' }]), /no composition/);
+  await assert.rejects(show([a, { ...b, version: 'bad-version' }]), /not found/);
+  await assert.rejects(show([a, { ...b, version: first.slice(0, -1) }]), /full commit/);
+  await assert.rejects(show([a, { ...c, version: first }]), /not in version/);
+  await assert.rejects(show([a, { ...a, version: latest }]), /duplicate/);
+  await assert.rejects(show([a, b], { guide: 'studio' }), /give compare/);
+  await assert.rejects(show([a, b], a), /give compare/);
+  assert.deepEqual(notice(), result);
+  fs.appendFileSync(path.join(local.project.dir, 'compositions/fresh.tsx'), '\n');
+  await show([c, { ...c, version: latest }]);
+  assert.deepEqual(notice().compare, [
+    { ...c, version: 'now' },
+    { ...c, version: latest },
+  ]);
+  assert.deepEqual(await history(), before);
 });
 
 test('search finds Chinese names by pinyin, media files, and keeps a list of kinds (the Studio palette)', async () => {

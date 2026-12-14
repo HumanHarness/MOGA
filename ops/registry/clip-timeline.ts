@@ -1,15 +1,15 @@
 // The timeline of a file played on its own in the preview, not a composition: a reference video, or a sound under
 // media/. Either is one track, the whole file on its own clock, with the comments made on it (ops/note-on.ts) and, for
 // a video, the marks; so the Studio's play bar, its comment row, volume and loop work on a sound as on a video.
-import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Context } from '../context.ts';
 import { notesOnFor } from '../inbox.ts';
 import { Library } from '../library.ts';
+import { probeMedia } from '../media-read.ts';
 import { AUDIO, probeReference } from '../references.ts';
 
-/** A sound's length in seconds, read with ffprobe (cached until the file changes). */
+/** A sound's length in seconds (cached until the file changes). */
 const lengths = new Map<string, { mtime: number; d: number }>();
 export function soundLength(dir: string, rel: string): number {
   const f = path.resolve(dir, rel);
@@ -18,9 +18,7 @@ export function soundLength(dir: string, rel: string): number {
   const st = fs.statSync(f);
   const hit = lengths.get(f);
   if (hit && hit.mtime === st.mtimeMs) return hit.d;
-  const r = spawnSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'json', f]);
-  if (r.status) throw new Error('ffprobe: ' + r.stderr.toString().trim());
-  const d = +Number((JSON.parse(r.stdout.toString()) as { format?: { duration?: string } }).format?.duration ?? 0).toFixed(3);
+  const d = probeMedia(f).duration ?? 0;
   lengths.set(f, { mtime: st.mtimeMs, d });
   return d;
 }

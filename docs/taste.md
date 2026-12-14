@@ -131,7 +131,7 @@ code in the project; only the project's own `lint/` folder is loaded, and `impor
 ## Every edit is checked
 
 Every operation that edits an asset or a composition (`put_asset`, `put_composition`, `set_props`, `edit_elements`,
-`patch_composition`, …) answers with `lint`: the counts and the worst issues of the data rules, taste rules and code
+`set_format`, …) answers with `lint`: the counts and the worst issues of the data rules, taste rules and code
 rules that need no painting, measured on the target right after the change. Whoever made the change sees what it broke
 in the same answer; a full `lint` adds the render rules.
 

@@ -16,6 +16,9 @@ export const paramsOpen = signal(true);
 /** Where a composition in TSX's layers, nodes and values are tuned (docs/decisions/nodes.md TB14): under the column's
  * tabs (layout A, the default), or in the properties panel, a column of its own (B; features/tsx-props.tsx). */
 export const propsLayout = signal<'A' | 'B'>('A');
+/** Which of its two states the properties panel shows (issue 1394): the rows (属性), or the node graph (节点图). */
+export type PropsView = 'props' | 'graph';
+export const propsView = signal<PropsView>('props');
 /** The person picked the column's side themselves (its side button, a tab's menu, Settings), so it is kept. */
 let chosen = false;
 
@@ -50,6 +53,7 @@ const save = () =>
       elements: elementsOpen(),
       params: paramsOpen(),
       props: propsLayout(),
+      view: propsView(),
     }),
   ).catch(() => {});
 
@@ -65,6 +69,7 @@ void Storage.getItem('moga.tabs')
       elements?: boolean;
       params?: boolean;
       props?: string;
+      view?: string;
     };
     chosen = s.chosen === true && (s.place === 'left' || s.place === 'right');
     tabsPlace.set(chosen ? (s.place as TabsPlace) : DEFAULT_PLACE);
@@ -74,12 +79,14 @@ void Storage.getItem('moga.tabs')
     elementsOpen.set(s.elements !== false);
     paramsOpen.set(s.params !== false);
     propsLayout.set(s.props === 'B' ? 'B' : 'A');
+    // a layout from before had no state: it keeps the one its saved panels gave it (panels.tsx fold)
+    if (s.view !== undefined) propsView.set(s.view === 'graph' ? 'graph' : 'props');
     // a strip along the header (`top`), or a side saved before it was chosen, is the default side from now on
     if (s.place !== undefined && s.place !== tabsPlace()) save();
   })
   .catch(() => {});
 
-export function setTabs(s: { place?: TabsPlace; width?: number; share?: number; elements?: boolean; params?: boolean; props?: 'A' | 'B' }) {
+export function setTabs(s: { place?: TabsPlace; width?: number; share?: number; elements?: boolean; params?: boolean; props?: 'A' | 'B'; view?: PropsView }) {
   if (s.place !== undefined) {
     tabsPlace.set(s.place);
     chosen = true;
@@ -89,6 +96,7 @@ export function setTabs(s: { place?: TabsPlace; width?: number; share?: number; 
   if (s.elements !== undefined) elementsOpen.set(s.elements);
   if (s.params !== undefined) paramsOpen.set(s.params);
   if (s.props !== undefined) propsLayout.set(s.props);
+  if (s.view !== undefined) propsView.set(s.view);
   save();
 }
 /** A click on the column's handle: folds the column to its narrowest, or opens a folded one back to the width it was

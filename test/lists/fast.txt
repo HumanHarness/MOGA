@@ -14,10 +14,12 @@ test/bake-key.test.ts
 test/bake-prune.test.ts
 test/bake-rpc.test.ts
 test/bake-store.test.ts
+test/bench-gpu.test.ts
 test/beta-rpc.test.ts
 test/beta.test.ts
 test/billing-rpc.test.ts
 test/blur-steps.test.ts
+test/branches.test.ts
 test/bundles.test.ts
 test/cache-bar.test.ts
 test/cache-store.test.ts
@@ -45,8 +47,12 @@ test/component-upgrades.test.ts
 test/components.test.ts
 test/composition-rpc.test.ts
 test/context-usage.test.ts
+test/convert-core.test.ts
+test/convert-ids.test.ts
+test/convert-monkey.test.ts
 test/convert-packaged.test.ts
 test/convert-project.test.ts
+test/convert-space.test.ts
 test/cost-lint.test.ts
 test/cover-still.test.ts
 test/crop-fit.test.ts
@@ -74,6 +80,7 @@ test/element-search.test.ts
 test/encode.test.ts
 test/engine-build.test.ts
 test/engine-draw.test.ts
+test/engine-history.test.ts
 test/engine-preview.test.ts
 test/engine-render.test.ts
 test/engine-tune.test.ts
@@ -107,6 +114,9 @@ test/frame-key-reuse.test.ts
 test/frame-keys.test.ts
 test/frame-rpc.test.ts
 test/geometry-queries.test.ts
+test/gpu-ax-cases.test.ts
+test/gpu-ax.test.ts
+test/gpu-search.test.ts
 test/grade.test.ts
 test/graph-find.test.ts
 test/graph-gesture.test.ts
@@ -289,6 +299,7 @@ test/sync-kinds.test.ts
 test/sync-patch.test.ts
 test/tabs-gone.test.ts
 test/tags.test.ts
+test/take-recording.test.ts
 test/test-lists.test.ts
 test/time-view.test.ts
 test/timeline-add.test.ts
@@ -346,6 +357,8 @@ test/undo.test.ts
 test/usage.test.ts
 test/used-in.test.ts
 test/value-tune.test.ts
+test/version-grid-sound.test.ts
+test/version-grid-time.test.ts
 test/video-sound.test.ts
 test/wait-feedback.test.ts
 test/web-alive.test.ts

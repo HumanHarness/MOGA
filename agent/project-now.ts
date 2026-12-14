@@ -57,13 +57,13 @@ Answer a greeting or a question in words. To make something, ask what is open (a
   const main = alone && tsx === null ? emptyMain(project) : null;
   if (main)
     return `${head}
-This project is new: its one composition is its main composition, named ${MAIN_COMPOSITION.name}${main.meta?.title ? ` (the person sees its title "${main.meta.title}"; tools take the name ${MAIN_COMPOSITION.name})` : ''}. It is empty and this is all of it: ${JSON.stringify(main)}. Its background "transparent" paints nothing behind its elements (an MP4 shows black there): when it will be exported as an MP4, consider a ground (replace /meta/background with a colour token). There is no asset, media file or frame either, so there is nothing to look at, list, search or read, ${MAIN_COMPOSITION.name} included: do not call get_composition, search or look before you build.
-Answer a greeting or a question in words. To make something, ask what is open (ask_person) or build it in ${MAIN_COMPOSITION.name}: add its elements with patch_composition name ${MAIN_COMPOSITION.name} (path /elements/-; replace /meta/duration for another length, set_format for another size), or write it whole with put_composition name ${MAIN_COMPOSITION.name}. Do not call new_composition.
+This project is new: its one composition is its main composition, named ${MAIN_COMPOSITION.name}${main.meta?.title ? ` (the person sees its title "${main.meta.title}"; tools take the name ${MAIN_COMPOSITION.name})` : ''}. It is empty and this is all of it: ${JSON.stringify(main)}. Its background "transparent" paints nothing behind its elements (an MP4 shows black there): when it will be exported as an MP4, consider a ground (a colour token as its background). There is no asset, media file or frame either, so there is nothing to look at, list, search or read, ${MAIN_COMPOSITION.name} included: do not call get_composition, search or look before you build.
+Answer a greeting or a question in words. To make something, ask what is open (ask_person) or build it in ${MAIN_COMPOSITION.name}: write it whole with put_composition { name: "${MAIN_COMPOSITION.name}", tsx } (skill:elements has the shape), with the length and size it needs. Do not call new_composition.
 </project-now>`;
   if (!comps.length && !assets && !media)
     return `${head}
 This project is new and empty: no composition, asset, media file or frame yet, so there is nothing to look at, list, search or read. Do not explore it.
-Answer a greeting or a question in words. To make something, ask what is open (ask_person) or start it: new_composition, then add its elements with patch_composition.
+Answer a greeting or a question in words. To make something, ask what is open (ask_person) or start it: put_composition { name, tsx } writes a composition whole (skill:elements has the shape).
 </project-now>`;
   const lines = comps.slice(0, NAMED).map((name) => {
     if (tsxSource(project, name) !== null) {

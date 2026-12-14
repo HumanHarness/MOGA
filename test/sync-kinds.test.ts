@@ -9,6 +9,7 @@ import { REPO, tmpProject } from './helpers.ts';
 import { syncKind, syncedBytes, syncedNow } from '../ops/sync-kinds.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
+import { patchJson } from './patch-json.ts';
 
 function files(dir: string, rel = ''): string[] {
   return fs.readdirSync(path.join(dir, rel), { withFileTypes: true }).flatMap((e) => {
@@ -31,7 +32,7 @@ test('every file operations write is named by a row', async () => {
   const ctx = createContext(dir);
   const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
   await registry.run('import_file', { name: 'dot.png', data: png }, ctx);
-  await registry.run('patch_composition', { name: 'teaser', patch: [{ op: 'replace', path: '/meta/title', value: 'Synced' }] }, ctx);
+  await patchJson((o, i, c) => registry.run(o, i, c), { name: 'teaser', patch: [{ op: 'replace', path: '/meta/title', value: 'Synced' }] }, ctx);
   assert.deepEqual(unnamed(dir), []);
 });
 

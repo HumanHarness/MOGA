@@ -11,7 +11,7 @@ import { base, rpc } from '../api';
 import type { RpcInput, RpcName, RpcResults } from '../../core/operation-rpc.ts';
 import type { CloudSyncStatus, LiveState } from '../../core/cloud-rpc.ts';
 import { info, launching, tell, tellError } from '../store';
-import { here, onScope, scoped, scopedComputed, type Win } from '../scope';
+import { here, onScope, scopedComputed, type Win } from '../scope';
 import { account } from './account';
 import { when } from './history';
 import { cancelHeld } from './held-value';
@@ -19,14 +19,8 @@ import { cancelHeld } from './held-value';
 type Status = CloudSyncStatus;
 type Live = LiveState;
 
-const status = scoped<Status | null>(null);
-/** This window's project's sync, as cloud_sync_status last said (null before it has). */
-export const syncStatus = () => status();
-/** This copy is a reader now (past the plan's devices, or its organization unpaid): it only views, notes included. */
-export const readerNow = () => {
-  const l = status()?.liveSync;
-  return !!(l && l.state !== 'off' && l.read);
-};
+import { status } from './project-access';
+export { syncStatus } from './project-access';
 export type { Status as SyncStatus, Live as LiveStatus };
 /** The cloud project this window's project is saved to (pj…), once the sync status says (null before, or none). */
 export const cloudProject = () => status()?.project ?? null;
