@@ -27,7 +27,8 @@
   const RealDate = Date;
   window.Date = class extends RealDate {
     constructor(...a) {
-      a.length ? super(...a) : super(EPOCH + now);
+      if (a.length) super(...a);
+      else super(EPOCH + now);
     }
     static now() {
       return EPOCH + now;
