@@ -248,17 +248,21 @@ mod tests {
 @font-face { font-family: Mono; src: url(mono.ttf); }
 @font-face { font-family: "Inline"; font-style: italic; font-weight: 700; src: url(data:font/woff2;base64,AAAA); }"#;
         let faces = super::faces_in(css);
-        assert_eq!(faces.len(), 2, "{faces:?}");
+        assert_eq!(faces.len(), 3, "{faces:?}");
         assert_eq!(faces[0].url.as_deref(), Some("files/gsf.woff2"));
         assert_eq!(
             (faces[0].weight, faces[0].ranges.clone()),
             (None, vec![(0, 0xff)])
         );
         assert_eq!(
-            (faces[1].family.as_str(), faces[1].base64.as_deref()),
+            (faces[1].family.as_str(), faces[1].url.as_deref()),
+            ("Mono", Some("mono.ttf"))
+        );
+        assert_eq!(
+            (faces[2].family.as_str(), faces[2].base64.as_deref()),
             ("Inline", Some("AAAA"))
         );
-        assert_eq!((faces[1].weight, faces[1].italic), (Some(700.0), true));
+        assert_eq!((faces[2].weight, faces[2].italic), (Some(700.0), true));
     }
 
     #[test]
