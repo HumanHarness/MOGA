@@ -1817,7 +1817,8 @@ impl Painter {
                     // an emoji: its layers, each a glyph outline in its own colour or gradient (colr.rs)
                     if let Some(c) = &colour {
                         // its layers overlap: faded, they fade as one picture
-                        let layer = opacity < 1.0 && c.layers.len() > 1;
+                        let fills = c.layers().count();
+                        let layer = opacity < 1.0 && (fills > 1 || fills < c.steps.len());
                         if layer {
                             out.ops.push(Op::Push {
                                 opacity: opacity as f32,
@@ -1839,7 +1840,33 @@ impl Painter {
                                 out.missing.push(a);
                             }
                         }
-                        for l in &c.layers {
+                        for step in &c.steps {
+                            let l = match step {
+                                colr::Step::Fill(l) => l,
+                                colr::Step::Push { blend, mask } => {
+                                    out.ops.push(Op::Push {
+                                        opacity: 1.0,
+                                        clip: None,
+                                        grade: None,
+                                        blend: *blend,
+                                        mask: *mask,
+                                        streak: None,
+                                        blur: 0.0,
+                                        warp: None,
+                                        filter: None,
+                                        displace: [0.0; 2],
+                                    });
+                                    continue;
+                                }
+                                colr::Step::MaskEnd => {
+                                    out.ops.push(Op::MaskEnd);
+                                    continue;
+                                }
+                                colr::Step::Pop => {
+                                    out.ops.push(Op::Pop);
+                                    continue;
+                                }
+                            };
                             let (fill_color, paint) = match &l.fill {
                                 colr::Fill::Colour(c) => (*c, None),
                                 colr::Fill::Text(a) => (brush.map(|v| v * a), None),
