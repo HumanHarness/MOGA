@@ -8,7 +8,7 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { cefEnv, cefFound, cefProgress, ensureCef } from '../ops/cef.ts';
+import { cefArchive, cefEnv, cefFound, cefState, ensureCef, type CefState } from '../ops/cef.ts';
 
 const ENGINE = path.resolve(import.meta.dirname, '../engine');
 /** moga-gpu built with `--features cef`: MOGA_GPU_PAGES (the desktop app's, on Linux and Windows, where a build with CEF
@@ -111,20 +111,24 @@ export function pagesFor(dir: string): PageServer | undefined {
   return servers.get(key);
 }
 
-/** While the desktop app's CEF is still coming, what the preview is told instead of pages (and the download started);
- * undefined once it is there. A failed download is told once, and tried again at the next ask. */
-let cefFailed = '';
+/** While the desktop app's CEF is still coming, what the preview is told instead of pages (and getting it started);
+ * undefined once it is there. A try that failed or was cancelled is told once, and the next ask starts another. */
+let told: CefState | undefined;
 export function pagesWaiting(): Buffer | undefined {
-  if (!downloadsCef() || cefFound()) return undefined;
-  if (cefFailed) {
-    const why = cefFailed;
-    cefFailed = '';
-    return frame({ error: why });
+  if (!downloadsCef()) return undefined;
+  const s = cefState();
+  if (s.state === 'ready') return undefined;
+  if ((s.state === 'failed' || s.state === 'cancelled') && told !== s) {
+    told = s;
+    return frame({ error: s.state === 'failed' ? s.error : 'getting Chromium for <Html> pages was cancelled' });
   }
-  ensureCef().catch((e: Error) => (cefFailed = e.message));
-  const p = cefProgress();
-  const pct = p && p.total ? Math.floor((p.done / p.total) * 100) : 0;
-  return frame({ waiting: `Chromium for <Html> pages is downloading (${pct}%)`, progress: p });
+  ensureCef().catch(() => {}); // its end is told through cefState
+  const now = cefState();
+  if (now.state === 'unpacking') return frame({ waiting: 'Chromium for <Html> pages is unpacking' });
+  const d = now.state === 'downloading' ? now.download : undefined;
+  const progress = { done: d?.received ?? 0, total: d?.total ?? cefArchive()?.size ?? 0 };
+  const pct = progress.total ? Math.floor((progress.done / progress.total) * 100) : 0;
+  return frame({ waiting: `Chromium for <Html> pages is downloading (${pct}%)`, progress });
 }
 
 /** Stops the page server of a project no longer served. */

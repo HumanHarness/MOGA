@@ -6,10 +6,18 @@
 // The layout is what engine/src/outside/cef.rs looks for: on macOS `Chromium Embedded Framework.framework` in the
 // folder; elsewhere libcef.so or libcef.dll beside its resources (icudtl.dat, the .pak files, locales/). Linux and
 // Windows link libcef, so a moga-gpu built with CEF is started with the folder on its library path (`cefEnv`).
+//
+// Getting it is one Effect program (decision 0011) whose state is told as it changes (`cefState`, `cefEvents`):
+//   missing → downloading (ops/download.ts: progress, retries, resume, SHA-1) → unpacking → ready
+// and from any of those to failed or cancelled. ready, failed and cancelled end a try; the next ask after failed or
+// cancelled starts another, which continues the download where it stopped. Unpacking (tar) has a time limit, and the
+// tar process and the half-made folder are removed however the try ends.
 import { spawn } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import path from 'node:path';
+import { Cause, Data, Duration, Effect, Exit } from 'effect';
+import { download, type Download } from './download.ts';
 import { home } from './projects.ts';
 
 /** The CEF the engine is built against: keep it the version of `cef-dll-sys` in engine/Cargo.lock (158.1.1+158.0.7). */
@@ -58,63 +66,137 @@ export function cefEnv(dir: string, platform: string = process.platform): Record
   return env;
 }
 
-/** How far a download is: bytes so far of the whole. */
-export type CefProgress = { done: number; total: number };
-let fetching: Promise<string> | null = null;
-let progress: CefProgress | null = null;
+/** Where getting CEF is. `ready`, `failed` and `cancelled` end a try. */
+export type CefState =
+  | { state: 'missing' }
+  | { state: 'downloading'; download: Download }
+  | { state: 'unpacking' }
+  | { state: 'ready'; dir: string }
+  | { state: 'failed'; error: string }
+  | { state: 'cancelled' };
 
-/** The download under way, if one is. */
-export const cefProgress = (): CefProgress | null => progress;
+/** Every change of `cefState()`, as `cef` events. */
+export const cefEvents = new EventEmitter();
+cefEvents.setMaxListeners(0);
+
+let state: CefState = { state: 'missing' };
+const set = (s: CefState) => {
+  state = s;
+  cefEvents.emit('cef', s);
+};
+
+/** Where getting CEF is now: ready when one is on disk. */
+export function cefState(): CefState {
+  const found = cefFound();
+  if (found && state.state !== 'ready') return { state: 'ready', dir: found };
+  return state;
+}
+
+/** How long unpacking may take (tests make it short). */
+export const cefTuning = { unpackMs: 10 * 60_000 };
+
+class CefError extends Data.TaggedError('CefError')<{ message: string }> {}
+
+let running: { done: Promise<string>; abort: AbortController } | null = null;
 
 /** CEF's folder: the one on disk, or downloaded, checked and unpacked now (once, however many ask at a time). */
 export function ensureCef(): Promise<string> {
   const found = cefFound();
   if (found) return Promise.resolve(found);
-  return (fetching ??= download().finally(() => {
-    fetching = null;
-    progress = null;
-  }));
+  if (running) return running.done;
+  const abort = new AbortController();
+  const done = Effect.runPromise(
+    getCef.pipe(
+      Effect.onExit((exit) =>
+        Effect.sync(() => {
+          if (Exit.isSuccess(exit)) set({ state: 'ready', dir: exit.value });
+          else if (Cause.hasInterruptsOnly(exit.cause) || abort.signal.aborted) set({ state: 'cancelled' });
+          else set({ state: 'failed', error: errorOf(exit.cause) });
+        }),
+      ),
+    ),
+    { signal: abort.signal },
+  ).finally(() => {
+    running = null;
+  });
+  running = { done, abort };
+  return done;
 }
 
-async function download(): Promise<string> {
+/** Stops getting CEF: the try ends cancelled, and what it had made is removed (the download's part stays, to resume). */
+export function cancelCef() {
+  running?.abort.abort();
+}
+
+const errorOf = (cause: Cause.Cause<unknown>): string => {
+  const e = Cause.squash(cause);
+  return e instanceof Error || (e && typeof e === 'object' && 'message' in e) ? String((e as Error).message) : String(e);
+};
+
+const lib = () =>
+  process.platform === 'darwin'
+    ? path.join('Chromium Embedded Framework.framework', 'Chromium Embedded Framework')
+    : process.platform === 'win32'
+      ? 'libcef.dll'
+      : 'libcef.so';
+
+/** A folder for the try, removed however it ends. */
+const workDir = (work: string) =>
+  Effect.acquireRelease(
+    Effect.sync(() => {
+      fs.rmSync(work, { recursive: true, force: true });
+      fs.mkdirSync(work, { recursive: true });
+      return work;
+    }),
+    () => Effect.sync(() => fs.rmSync(work, { recursive: true, force: true })),
+  );
+
+/** tar unpacks the archive (it reads .bz2 on macOS, Linux and Windows 10 on): within cefTuning.unpackMs, and the
+ * process is ended if the try is stopped or runs out of time. */
+const untar = (archive: string, into: string) =>
+  Effect.acquireRelease(
+    Effect.sync(() => spawn('tar', ['-xjf', archive, '-C', into], { stdio: 'ignore' })),
+    (t) => Effect.sync(() => void (t.exitCode === null && t.signalCode === null && t.kill())),
+  ).pipe(
+    Effect.flatMap((t) =>
+      Effect.callback<void, CefError>((resume) => {
+        t.once('error', (e) => resume(Effect.fail(new CefError({ message: `CEF unpack: ${e.message}` }))));
+        t.once('exit', (code) => resume(code ? Effect.fail(new CefError({ message: `CEF unpack: tar ended with ${code}` })) : Effect.void));
+      }),
+    ),
+    Effect.timeoutOrElse({
+      duration: Duration.millis(cefTuning.unpackMs),
+      orElse: () => Effect.fail(new CefError({ message: `CEF unpack: tar took more than ${Math.round(cefTuning.unpackMs / 1000)} s` })),
+    }),
+    Effect.scoped,
+  );
+
+const getCef = Effect.gen(function* () {
   const a = cefArchive();
-  if (!a) throw new Error(`no CEF build for ${process.platform}-${process.arch}: <Html> pages are drawn as nothing`);
+  if (!a) return yield* new CefError({ message: `no CEF build for ${process.platform}-${process.arch}: <Html> pages are drawn as nothing` });
   const dir = cefDir();
-  const work = `${dir}.part`;
-  fs.rmSync(work, { recursive: true, force: true });
-  fs.mkdirSync(work, { recursive: true });
+  const work = yield* workDir(`${dir}.part`);
   const archive = path.join(work, a.file);
-  progress = { done: 0, total: a.size };
-  const r = await fetch(a.url);
-  if (!r.ok || !r.body) throw new Error(`CEF download: ${r.status} from ${a.url}`);
-  const sha1 = createHash('sha1');
-  // read piece by piece (the web version bundles this module, and has no node:stream)
-  const reader = r.body.getReader();
-  const fd = fs.openSync(archive, 'w');
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      sha1.update(value);
-      fs.writeSync(fd, value);
-      if (progress) progress.done += value.length;
-    }
-  } finally {
-    fs.closeSync(fd);
-  }
-  const got = sha1.digest('hex');
-  if (got !== a.sha1) {
-    fs.rmSync(work, { recursive: true, force: true });
-    throw new Error(`CEF download: SHA-1 ${got}, not ${a.sha1}`);
-  }
-  // tar reads .bz2 on macOS, Linux and Windows 10 on (bsdtar)
+  yield* Effect.tryPromise({
+    try: (signal) =>
+      download(a.url, {
+        label: 'Chromium',
+        // the part is kept between tries by the build's SHA-1: a newer CEF never continues an older one's
+        key: `cef-${a.sha1}`,
+        size: a.size,
+        sha1: a.sha1,
+        to: archive,
+        signal,
+        onProgress: (d) => {
+          if (d.status === 'downloading' || d.status === 'retrying' || d.status === 'checking') set({ state: 'downloading', download: d });
+        },
+      }),
+    catch: (e) => new CefError({ message: `CEF download: ${(e as Error).message}` }),
+  });
+  set({ state: 'unpacking' });
   const unpacked = path.join(work, 'x');
   fs.mkdirSync(unpacked);
-  await new Promise<void>((resolve, reject) => {
-    const t = spawn('tar', ['-xjf', archive, '-C', unpacked], { stdio: 'ignore' });
-    t.on('error', reject);
-    t.on('exit', (code) => (code ? reject(new Error(`CEF download: tar ended with ${code}`)) : resolve()));
-  });
+  yield* untar(archive, unpacked);
   fs.rmSync(archive);
   const top = path.join(unpacked, fs.readdirSync(unpacked).find((n) => n.startsWith('cef_binary_')) ?? '');
   const out = path.join(work, 'cef');
@@ -125,16 +207,9 @@ async function download(): Promise<string> {
     if (!fs.existsSync(from)) continue;
     for (const n of fs.readdirSync(from)) fs.renameSync(path.join(from, n), path.join(out, n));
   }
-  const lib =
-    process.platform === 'darwin'
-      ? path.join('Chromium Embedded Framework.framework', 'Chromium Embedded Framework')
-      : process.platform === 'win32'
-        ? 'libcef.dll'
-        : 'libcef.so';
-  if (!fs.existsSync(path.join(out, lib))) throw new Error(`CEF download: no ${lib} in ${a.file}`);
+  if (!fs.existsSync(path.join(out, lib()))) return yield* new CefError({ message: `CEF download: no ${lib()} in ${a.file}` });
   fs.writeFileSync(path.join(out, DONE), `${CEF_VERSION}\n`);
   fs.rmSync(dir, { recursive: true, force: true });
   fs.renameSync(out, dir);
-  fs.rmSync(work, { recursive: true, force: true });
   return dir;
-}
+}).pipe(Effect.scoped);
