@@ -12,8 +12,9 @@ use std::process::{Child, ChildStdout, Command, Stdio};
 
 /// Frames this far ahead of the last one are reached by decoding forward; farther, by seeking.
 const AHEAD: usize = 48;
-/// Frames no wider than this, as the stage's stills (ops/references.ts stillsArgs).
-const WIDEST: u32 = 3840;
+/// Frames no wider than this, as the stage's stills (ops/references.ts stillsArgs): DCI 4K, so a 4096-wide camera
+/// original keeps every pixel, as AVFoundation's decode does.
+const WIDEST: u32 = 4096;
 
 #[derive(Default)]
 pub struct Ffmpeg {
@@ -96,7 +97,7 @@ impl Backend for Ffmpeg {
             (w, h)
         };
         let (w, h) = if w > WIDEST {
-            // scale='min(3840,iw)':-2 keeps the height even
+            // scale='min(4096,iw)':-2 keeps the height even
             let h2 = ((h as f64 * WIDEST as f64 / w as f64 / 2.0).round() as u32) * 2;
             (WIDEST, h2)
         } else {
@@ -273,7 +274,12 @@ impl Clip {
             .arg("-i")
             .arg(&self.path)
             .args(["-map", "0:v:0", "-fps_mode", "passthrough"])
-            .args(["-vf", &format!("{trim}scale={w}:{h}:flags=bicubic")])
+            // accurate rounding and chroma read at full resolution: without them swscale takes 10-bit and 4:2:2 clips
+            // through its fast path, 10 to 20 dB from their decode on detailed footage (engine/footage-check.ts)
+            .args([
+                "-vf",
+                &format!("{trim}scale={w}:{h}:flags=bicubic+accurate_rnd+full_chroma_int"),
+            ])
             .args(["-f", "rawvideo", "-pix_fmt"])
             .arg(match self.layout() {
                 Layout::Rgba16 => "rgba64le",

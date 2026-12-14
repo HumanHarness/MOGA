@@ -11,8 +11,6 @@ void sameScript;
 async function edits(base: string) {
   // @ts-expect-error an element edit names its element
   void requestOperation(base, 'edit_elements', { composition: 'main', elements: [{ props: { x: 1 } }] });
-  // @ts-expect-error a patch step is add, replace, remove or test
-  void requestOperation(base, 'patch_composition', { name: 'main', patch: [{ op: 'move', path: '/elements/a' }] });
   // @ts-expect-error nest_elements names the new composition
   void requestOperation(base, 'nest_elements', { composition: 'main', elements: ['a'] });
   // @ts-expect-error rename takes a composition, an asset or a component

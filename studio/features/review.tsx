@@ -3,6 +3,7 @@
 // reply's edits one by one (compare-edits.tsx) and the elements they touched; a person keeps one (接受), takes it back
 // alone (回滚: everything else the reply did stays), or takes it back and says why (退回并说明): the reason becomes a bad
 // note on the element and goes to the agent, which tries again. Nothing here edits: the agent edits, a person judges.
+import { tabComposition } from './history-list';
 import { DEFAULT_ICON } from '../ui/labels';
 import { compositionIcon, elementLook } from './labels';
 import { computed, effect, Storage, Text, untracked, View } from 'nsh';
@@ -15,6 +16,7 @@ import {
   active,
   activeTab,
   composition as current,
+  info,
   launching,
   loadVersions,
   openTab,
@@ -187,17 +189,19 @@ function land(u: Unit) {
 export function openCompare(c: CompareTarget) {
   const u = c.unit;
   // an asset, the taste or a translation is seen in the composition open now (alone too, for an asset)
-  const composition = c.composition ?? u?.composition ?? (current() || undefined);
+  const composition = c.composition ?? u?.composition ?? tabComposition(activeTab()) ?? (current() || undefined);
   const asset = c.asset ?? u?.asset;
   const on = composition ?? asset ?? '';
   const view = { grid: c.grid, from: c.from, to: c.to, title: c.title, composition, asset, chat: c.chat, turn: c.turn, against: c.against };
   // compare is a mode of the tab that shows what changed: the tab in front when it shows it (or for `against`, whatever
   // it is: a layer's tab too), else that composition's or asset's own tab, opened or brought to the front
   const t = activeTab();
-  const fits = c.against || (t && (composition ? t.kind === 'composition' && t.name === composition : t.kind === 'asset' && t.name === asset));
+  const fits = c.against || (t && (composition ? tabComposition(t) === composition : t.kind === 'asset' && t.name === asset));
   if (!fits) {
     if (!on) return;
-    openTab(composition ? { kind: 'composition', name: composition } : { kind: 'asset', name: asset! });
+    const item = info()?.compositions.find((x) => x.name === composition);
+    if (item && 'format' in item && item.format === 'tsx') openTab({ kind: 'tsx', name: `compositions/${composition}.tsx` });
+    else openTab(composition ? { kind: 'composition', name: composition } : { kind: 'asset', name: asset! });
   }
   // one compare at a time: any other tab in compare mode goes back to itself
   const i = active();

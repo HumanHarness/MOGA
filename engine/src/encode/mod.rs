@@ -19,6 +19,7 @@
 //! - next: MediaCodec on Android.
 
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use crate::colour::Output;
 
@@ -164,6 +165,8 @@ pub struct Settings {
     pub colour: Output,
     /// 10 bits for an SDR HEVC film too (HDR and ProRes are always 10-bit).
     pub ten_bit: bool,
+    /// Ask VideoToolbox to favour speed over quality for HEVC when supported.
+    pub prioritize_speed: bool,
 }
 
 impl Settings {
@@ -179,6 +182,7 @@ impl Settings {
             sound: None,
             colour: Output::Srgb,
             ten_bit: false,
+            prioritize_speed: false,
         }
     }
 
@@ -224,7 +228,7 @@ impl Prefer {
 }
 
 /// The two planes of the frame being encoded, on the engine's device, in [`Settings::layout`]'s formats and sizes: `y`
-/// at the frame's size, `uv` at half its width (and half its height, but for 4:2:2). Both are render attachments.
+/// at the frame's size, `uv` at half its width (and half its height, but for 4:2:2). Both support storage writes or both are render attachments.
 pub struct Planes {
     pub y: wgpu::TextureView,
     pub uv: wgpu::TextureView,
@@ -489,8 +493,12 @@ pub struct Encoder {
     convert: Convert,
     /// a PQ film's content light levels, measured as it is drawn and stamped into the file once it is finished
     light: Option<(light::Meter, PathBuf)>,
-    frames: u64,
-    /// per frame, milliseconds: waiting on the GPU's conversion, then in the backend's submit
+    /// ProRes benefits from overlapping the next draw. Keep long-GOP encoder submission
+    /// synchronous: these codecs are limited by the media engine, and timing can affect output.
+    overlap: bool,
+    /// The sole outstanding loan for an in-place encoder, with the time spent recording it.
+    pending: Option<(wgpu::SubmissionIndex, u64, Duration)>,
+    /// per submitted frame, milliseconds spent recording and waiting for conversion, then submitting
     pub times: Vec<(f64, f64)>,
 }
 
@@ -501,7 +509,8 @@ impl Encoder {
             convert: Convert::new(device, s.colour, s.layout().unwrap_or(Layout::Nv12)),
             backend,
             light: (s.colour == Output::Pq).then(|| (light::Meter::new(device), s.path.clone())),
-            frames: 0,
+            overlap: s.codec == Codec::ProRes,
+            pending: None,
             times: Vec::new(),
         }
     }
@@ -510,7 +519,7 @@ impl Encoder {
         self.backend.name()
     }
 
-    /// Encodes the working texture returned by [`crate::gpu::Renderer::draw_working`] as frame `n`.
+    /// Queues the working texture returned by [`crate::gpu::Renderer::draw_working`] as frame `n`.
     pub fn frame(
         &mut self,
         device: &wgpu::Device,
@@ -518,7 +527,10 @@ impl Encoder {
         frame: &wgpu::Texture,
         n: u64,
     ) -> Result<(), String> {
-        let start = std::time::Instant::now();
+        // The next draw is already queued behind the previous conversion. Return the previous
+        // planes to the encoder before borrowing another pair.
+        self.drain(device)?;
+        let start = Instant::now();
         let planes = self.backend.planes()?;
         let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("moga-gpu nv12"),
@@ -537,32 +549,50 @@ impl Encoder {
             );
         }
         let index = queue.submit([enc.finish()]);
-        // an encoder that reads the planes in place reads them once this returns; a GPU that never finishes fails the
-        // export instead of hanging it
         if self.backend.waits_for_planes() {
-            device
-                .poll(wgpu::PollType::Wait {
-                    submission_index: Some(index),
-                    timeout: Some(std::time::Duration::from_secs(5)),
-                })
-                .map_err(|e| {
-                    format!("frame {n}: the GPU did not finish the NV12 conversion: {e}")
-                })?;
+            self.pending = Some((index, n, start.elapsed()));
+            if !self.overlap {
+                self.drain(device)?;
+            }
+            Ok(())
+        } else {
+            self.submit(n, start, Duration::ZERO)
         }
-        let converted = start.elapsed().as_secs_f64() * 1e3;
+    }
+
+    /// Submit any pending in-place frame before reading the complete stage timings.
+    /// Calling finish also drains the last frame, even for a single-frame export.
+    pub fn drain(&mut self, device: &wgpu::Device) -> Result<(), String> {
+        let Some((index, n, recorded)) = self.pending.take() else {
+            return Ok(());
+        };
+        let start = Instant::now();
+        device
+            .poll(wgpu::PollType::Wait {
+                submission_index: Some(index),
+                timeout: Some(Duration::from_secs(5)),
+            })
+            .map_err(|e| format!("frame {n}: the GPU did not finish the plane conversion: {e}"))?;
+        self.submit(n, start, recorded)
+    }
+
+    fn submit(&mut self, n: u64, start: Instant, recorded: Duration) -> Result<(), String> {
+        let waited = start.elapsed();
         self.backend.submit(n)?;
-        self.times
-            .push((converted, start.elapsed().as_secs_f64() * 1e3 - converted));
-        self.frames += 1;
+        self.times.push((
+            (recorded + waited).as_secs_f64() * 1e3,
+            (start.elapsed() - waited).as_secs_f64() * 1e3,
+        ));
         Ok(())
     }
 
     /// Flushes every frame and closes the file; a PQ film's content light levels, measured, are put in it.
     pub fn finish(
-        self,
+        mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
     ) -> Result<(Summary, Option<light::Light>), String> {
+        self.drain(device)?;
         let measured = match &self.light {
             Some((meter, path)) => Some((meter.light(device, queue)?, path.clone())),
             None => None,

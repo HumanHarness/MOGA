@@ -5,7 +5,7 @@
 // (it goes up only after the file was written).
 import type { FrameEdit, GraphFile } from '../../core/node-places.ts';
 import { formatOf, type TsxLines, type TsxTree } from '../../core/tsx-tree.ts';
-import { op } from '../api';
+import { op, rpc } from '../api';
 import { here, perScope, scoped, scopedComputed, type Win } from '../scope';
 import { flashFor } from './tsx-code';
 import { CLOSED, step, type TsxEdit, type TsxEvent, type TsxSend, type TsxState } from './tsx-phase';
@@ -75,22 +75,27 @@ function send(o: TsxSend, s: Win) {
       ),
       (err) => tsxEvent({ type: 'unread', n: o.n, why: why(err) }, s),
     );
-  else
-    void op<{ tree: TsxTree; text: string; lines: TsxLines[]; places?: GraphFile | null }>(
-      'sets' in o.edit ? 'set_tsx_attrs' : 'set' in o.edit ? 'set_tsx_attr' : 'write_tsx_nodes',
-      'sets' in o.edit
-        ? { path: o.path, sets: o.edit.sets }
-        : 'set' in o.edit
-          ? { path: o.path, ...o.edit.set }
-          : { path: o.path, layer: o.edit.layer, edit: o.edit.edit },
-      s,
-    ).then(
+  else {
+    const written =
+      'take' in o.edit
+        ? rpc('apply_take', { path: o.path, ...o.edit }, s)
+        : op<{ tree: TsxTree; text: string; lines: TsxLines[]; places?: GraphFile | null }>(
+            'sets' in o.edit ? 'set_tsx_attrs' : 'set' in o.edit ? 'set_tsx_attr' : 'write_tsx_nodes',
+            'sets' in o.edit
+              ? { path: o.path, sets: o.edit.sets }
+              : 'set' in o.edit
+                ? { path: o.path, ...o.edit.set }
+                : { path: o.path, layer: o.edit.layer, edit: o.edit.edit },
+            s,
+          );
+    void written.then(
       (r) => (
         s.run(() => tsxLines.set({ text: r.text, lines: r.lines })),
         tsxEvent({ type: 'written', n: o.n, tree: r.tree, text: r.text, places: r.places }, s)
       ),
       (err) => tsxEvent({ type: 'refused', n: o.n, why: why(err) }, s),
     );
+  }
 }
 
 /** An edit of a layer's nodes, or an attribute of an element (set_tsx_attr: a layer's parent or matte), in the file open

@@ -2,25 +2,23 @@
 // changed the film carries its own frames, so the chat is the one panel needed to see what an agent did. One pair of
 // frames for the whole turn however many elements it touched (an orchestrator's run of forty changes reads the same as
 // one change): playing, they go through only the stretches the turn changed, one after another (turn-stretches.ts), and
-// the parts of the film it changed are chips that jump there. The look is picked under the frames: the side before
-// alone, a wipe, the old one over the new, side by side, or the side after alone; 全片 plays the whole film from the
-// start, so the preview is not needed to watch it either. The wheel over the frames scrubs as it does on the preview.
+// the parts of the film it changed can be expanded to jump there. 全片 plays the whole film from the start.
+// The wheel over the frames scrubs as it does on the preview.
 // One reply's frames at a time: they are the tab in front's compare mode, opened from the reply (its 对比, or by themselves
 // when a reply that changed the film has just finished).
 import { computed, effect, signal, Text, View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { type Message, type Unit } from '../api';
-import { chat, chats, duration, playhead, playing, stamp, timeline, versions } from '../store';
+import { chat, chats, duration, playhead, playing, stamp, versions } from '../store';
 import { isOpen, PREVIEW } from '../panels';
 import { Button, IconButton } from '../ui/button';
 import { Chip } from '../ui/chip';
 import { Icon } from '../ui/icon';
 import { Slider } from '../ui/scrub';
-import { Segmented } from '../ui/tabs';
 import { bind, perScope, scoped } from '../scope';
-import { CompareStage, inChat, look, pickLook, target, type Look } from './compare';
+import { CompareMarks, CompareStage, inChat, pairHeight, target } from './compare';
 import { changes, keyOf, lastOf, loadChanges, openCompare, unitIcon, unitName } from './review';
-import { endDiff } from './history';
+import { endDiff } from './diff-status';
 import { local, nextInReel, partsOf, reelOf, type Part } from './turn-stretches';
 
 /** Playing the whole film from its start, rather than only what the turn changed. */
@@ -160,15 +158,6 @@ function PartChip(props: { p: Part<Unit> }) {
   );
 }
 
-const LOOKS: Look[] = ['before', 'wipe', 'onion', 'side', 'after'];
-const LOOK_WORDS = {
-  before: 'compare.before',
-  wipe: 'compare.wipe',
-  onion: 'compare.onion',
-  side: 'compare.side',
-  after: 'compare.after',
-} as const satisfies Record<Look, string>;
-
 /** Under a reply that changed the film, with no preview on screen: its frames, once opened. */
 export function TurnFrames(props: { m: Message }) {
   const m = props.m;
@@ -201,13 +190,8 @@ export function TurnFrames(props: { m: Message }) {
     queueMicrotask(bind(() => playing.set(true)));
   });
   const width = signal(0);
-  const room = computed(() => {
-    const aw = timeline()?.width ?? 16,
-      ah = timeline()?.height ?? 9;
-    // side by side: two frames across the width, a gap between; else one at the full width
-    const h = look() === 'side' ? (((width() - 16) / 2) * ah) / aw : (width() * ah) / aw;
-    return { width: width(), height: Math.round(h) + 24 };
-  });
+  const room = computed(() => ({ width: width(), height: pairHeight(width()) + 24 }));
+  const expanded = signal(false);
   return (
     <If
       when={showing(m)}
@@ -245,7 +229,16 @@ export function TurnFrames(props: { m: Message }) {
         </View>
         <Bar reel={film() ? [] : reel()} />
         <View class="flex-row flex-wrap items-center gap-(--space-2)">
-          <Segmented value={look()} items={LOOKS.map((l) => ({ value: l, label: tr(LOOK_WORDS[l]) }))} onChange={pickLook} testID="turn-look" />
+          <CompareMarks />
+          <If when={parts().length > 1}>
+            <Chip
+              label={expanded() ? tr('review.collapse') : tr('review.expand')}
+              icon={expanded() ? 'chevron-up' : 'chevron-down'}
+              selected={expanded()}
+              onPress={() => expanded.set(!expanded())}
+              testID="turn-parts"
+            />
+          </If>
           <View class="flex-1" />
           <Chip
             label={tr('compare.film')}
@@ -259,7 +252,7 @@ export function TurnFrames(props: { m: Message }) {
             testID="turn-frames-film"
           />
         </View>
-        <If when={parts().length > 1}>
+        <If when={expanded() && parts().length > 1}>
           <View class="flex-row flex-wrap gap-(--space-2)">
             {parts().map((p) => (
               <PartChip p={p} />
