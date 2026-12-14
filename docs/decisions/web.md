@@ -438,8 +438,8 @@ hands in the faces moga-gpu would use (the stage's sheets as the site serves the
 `fonts/fonts.css`), and answers `still` with the engine's pixels and `render` with `exportFilm`, its planes encoded by
 WebCodecs; a smaller export resizes the planes (a triangle filter as wide as the step), so the colours stay the
 engine's BT.709. The site carries the engine under its bytes' name (`engine/<hash>/`, cached for good); UAT's build
-makes it (`scripts/engine-wasm.ts`). As on the desktop, no theme yet; H.264 only, and a film with an
-`<Html>` layer is refused (the worker has no page to draw it; the preview does). `test/web-engine-draw.test.ts`, over
+makes it (`scripts/engine-wasm.ts`). As on the desktop, no theme yet; H.264 only. An `<Html>` layer is
+drawn by the page around the kernel (row 20, below). `test/web-engine-draw.test.ts`, over
 SwiftShader against moga-gpu over lavapipe, a picture, a VP9 clip, Latin and Chinese text and a moving bar: stills
 64.0 dB (at most 3 levels off), the film at CRF 18 45.5 dB at worst (a frame off is 33.3), half size 35.4 dB against
 ffmpeg's bicubic of the desktop's.
@@ -455,6 +455,16 @@ fade out ends where the sound stops, then mixes them as any render: `ops/engine-
 48 kHz, the engine's `mix`, AAC or Opus). `test/engine-draw.test.ts` and `test/web-engine-draw.test.ts`: a tone half as
 loud from 0.5 s fading over its file's last half second, heard at the asked level within 0.3 % every 50 ms in the tab
 (a 44.1 kHz file resampled), and the same on the desktop.
+
+Row 20, in an export from the web version: the kernel worker has no document, so it asks the page around it to draw
+each `<Html>` page a frame wants (`web/src/pages-host.ts`, `pages.draw`, the preview's `runtime/engine-pages.ts`
+drawer) and the page hands the pictures back, moved, for the engine's read back to wait on, as `pixels` and `planes`
+wait on CEF's natively. A page's src and what it loads beside it are read from the project at `/project/<path>`
+(`web/src/serve.ts`, the project's files and only those), as CEF reads them from the project's folder. A page that
+fails, or does not show its frame within the wait, fails the export with its name rather than leaving the frame
+without it; where the browser has no HTML-in-Canvas the export says the sentence above. `test/web-engine-draw.test.ts`:
+a page with its own stylesheet and a CSS animation, at frames 0 and 30 where the clock puts it, its film's frame 30
+42.3 dB from its still; with `drawElementImage` taken away, the refusal.
 
 The web's own part (rows 1–3, 5–11, 13–16, 19, 20, without the shared 1.0 items) is about 15.5 weeks of one person's work.
 Rows 5, 8, 9 and 16 can run beside each other; rows 2 and 3 come first, since every other row speaks the protocol

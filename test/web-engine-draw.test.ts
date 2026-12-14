@@ -40,6 +40,25 @@ const film = `export default (
 );
 `;
 
+// an <Html> page with its own stylesheet beside it, a box sliding 100 px a second by a CSS animation (the clock shim sets
+// it to the frame's time), drawn by the page around the kernel with HTML-in-Canvas
+const paged = `export default (
+  <Composition id="paged" width={320} height={180} fps={30} duration={2} background="#202020">
+    <Html id="box" src="pages/box.html" x={160} y={90} w={240} h={120} />
+  </Composition>
+);
+`;
+const boxPage = `<!doctype html>
+<html>
+  <head><meta charset="utf-8" /><link rel="stylesheet" href="box.css" /></head>
+  <body><div class="box"></div></body>
+</html>
+`;
+const boxCss = `html, body { margin: 0; overflow: hidden; background: #3050c8; }
+.box { position: absolute; left: 0; top: 40px; width: 40px; height: 40px; background: #ffd400; animation: slide 2s linear both; }
+@keyframes slide { from { transform: translateX(0); } to { transform: translateX(200px); } }
+`;
+
 const ready = fs.existsSync(path.join(repo, 'engine/pkg/moga_gpu_bg.wasm')) && fs.existsSync(gpu);
 test(
   'the tab draws a TSX composition with the engine as the desktop does',
@@ -86,13 +105,24 @@ test(
       }
       // the composition, as a project read from browser storage has it
       await page.waitForTimeout(1500);
-      await page.evaluate(async (text) => {
-        let d = await navigator.storage.getDirectory();
-        for (const p of ['moga', 'project', 'compositions']) d = await d.getDirectoryHandle(p, { create: true });
-        const w = await (await d.getFileHandle('film.tsx', { create: true })).createWritable();
-        await w.write(text);
-        await w.close();
-      }, film);
+      await page.evaluate(
+        async (text) => {
+          let d = await navigator.storage.getDirectory();
+          for (const p of ['moga', 'project', 'compositions']) d = await d.getDirectoryHandle(p, { create: true });
+          const put = async (dir: FileSystemDirectoryHandle, name: string, body: string) => {
+            const w = await (await dir.getFileHandle(name, { create: true })).createWritable();
+            await w.write(body);
+            await w.close();
+          };
+          await put(d, 'film.tsx', text.film);
+          await put(d, 'paged.tsx', text.paged);
+          const root = await (await navigator.storage.getDirectory()).getDirectoryHandle('moga').then((m) => m.getDirectoryHandle('project'));
+          const pages = await root.getDirectoryHandle('pages', { create: true });
+          await put(pages, 'box.html', text.boxPage);
+          await put(pages, 'box.css', text.boxCss);
+        },
+        { film, paged, boxPage, boxCss },
+      );
       await page.reload();
       await started(page);
 
@@ -169,6 +199,44 @@ test(
       const halves = small.map((f, i) => psnr(f, shrunk[i]!));
       seen['half worst'] = Math.min(...halves);
       assert.ok(Math.min(...halves) >= 32, `the half-size film: ${halves.join(', ')} dB`);
+
+      // an <Html> page: in the still and the film, at its frame, its stylesheet loaded from beside it
+      const pagedStills = await op(page, 'still', { composition: 'paged', t: ['0f', '30f'] });
+      assert.ok(pagedStills.ok, JSON.stringify(pagedStills).slice(0, 600));
+      const [s0, s30] = (pagedStills.result as { file: string }[]).map((s) => s.file);
+      const pngAt = async (rel: string) => {
+        const f = path.join(tmp, path.basename(rel));
+        fs.writeFileSync(f, await stored(page, rel));
+        return raw(f, 'rgb24');
+      };
+      const px = (rgb: Buffer, x: number, y: number) => [...rgb.subarray((y * 320 + x) * 3, (y * 320 + x) * 3 + 3)];
+      const near = (got: number[], want: number[]) => got.every((v, k) => Math.abs(v - want[k]!) <= 12);
+      const [YELLOW, BLUE, GROUND] = [
+        [0xff, 0xd4, 0x00],
+        [0x30, 0x50, 0xc8],
+        [0x20, 0x20, 0x20],
+      ];
+      const f0 = await pngAt(s0!),
+        f30 = await pngAt(s30!);
+      // the page spans 40–280 × 30–150; its box starts at its left (40–80) and is 100 px on at 1 s (140–180)
+      assert.ok(near(px(f0, 60, 90), YELLOW) && near(px(f0, 160, 90), BLUE), `frame 0: ${px(f0, 60, 90)} ${px(f0, 160, 90)}`);
+      assert.ok(near(px(f30, 60, 90), BLUE) && near(px(f30, 160, 90), YELLOW), `frame 30: ${px(f30, 60, 90)} ${px(f30, 160, 90)}`);
+      assert.ok(near(px(f0, 20, 20), GROUND), `outside the page: ${px(f0, 20, 20)}`);
+      const pagedFilm = await op(page, 'render', { composition: 'paged', quality: 'final', out: 'out/paged.mp4' });
+      assert.ok(pagedFilm.ok, JSON.stringify(pagedFilm).slice(0, 600));
+      const pagedMp4 = path.join(tmp, 'paged.mp4');
+      fs.writeFileSync(pagedMp4, await stored(page, 'out/paged.mp4'));
+      const pagedFrames = frameList(pagedMp4, 320, 180);
+      assert.equal(pagedFrames.length, 60);
+      seen['page in the film, frame 30'] = psnr(pagedFrames[30]!, raw420(f30));
+      assert.ok(seen['page in the film, frame 30'] >= 35, `the film's frame 30 against its still: ${seen['page in the film, frame 30']} dB`);
+      // a browser without HTML-in-Canvas (Firefox and Safari today) says so, in place of a frame without the page
+      await page.addInitScript(() => delete (CanvasRenderingContext2D.prototype as { drawElementImage?: unknown }).drawElementImage);
+      await page.reload();
+      await started(page);
+      const refused = await op(page, 'still', { composition: 'paged', t: ['0f'] });
+      assert.equal(refused.ok, false);
+      assert.match(refused.error, /当前浏览器无法渲染.*Use a recent Chrome or Edge/);
       assert.deepEqual(errors, []);
       console.log(JSON.stringify({ ...seen, ...(process.env.MOGA_KEEP ? { kept: tmp } : {}) }));
     } finally {
@@ -212,6 +280,20 @@ async function stored(page: Page, rel: string): Promise<Buffer> {
 /** A picture's pixels as ffmpeg reads them. */
 function raw(file: string, pixFmt: string): Buffer {
   const r = spawnSync(ffmpeg(), ['-v', 'error', '-i', file, '-f', 'rawvideo', '-pix_fmt', pixFmt, '-'], { maxBuffer: 1 << 28 });
+  assert.equal(r.status, 0, r.stderr?.toString());
+  return r.stdout;
+}
+
+/** RGB pixels (320 × 180) as 4:2:0 planes, as ffmpeg makes them. */
+function raw420(rgb: Buffer): Buffer {
+  const r = spawnSync(
+    ffmpeg(),
+    ['-v', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', '320x180', '-i', '-', '-f', 'rawvideo', '-pix_fmt', 'yuv420p', '-'],
+    {
+      input: rgb,
+      maxBuffer: 1 << 26,
+    },
+  );
   assert.equal(r.status, 0, r.stderr?.toString());
   return r.stdout;
 }
