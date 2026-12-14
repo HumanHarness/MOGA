@@ -3,7 +3,8 @@
 // at the film rates MOGA uses, forward and shuffled (seeking), and prints one line per run.
 //
 //   cargo build --release --manifest-path engine/Cargo.toml
-//   node engine/media-check.ts [--backend native|ffmpeg|avfoundation|mediafoundation] [--against ffmpeg] [--out engine/out/media]
+//   node engine/media-check.ts [--backend native|ffmpeg|avfoundation|mediafoundation|web] [--against ffmpeg] [--out engine/out/media]
+//   (web: the engine worker's driver in Chromium, engine/web/media-check.ts, with engine/pkg built; --against is native only)
 //
 // `--against ffmpeg` measures each frame against the ffmpeg backend's (turned into RGB as the engine turns it) rather
 // than ffmpeg's stills: what the backend decodes differently, without the ~30 dB the engine's chroma filter for NV12
@@ -104,11 +105,11 @@ for (const c of clips) {
   }
   for (const fps of c.rates)
     for (const order of ['forward', 'shuffled']) {
-      const r = spawnSync(
-        bin,
-        [file, '--fps', String(fps), '--backend', backend, ...(against ? ['--against', against] : []), ...(order === 'shuffled' ? ['--shuffle'] : [])],
-        { encoding: 'utf8' },
-      );
+      const shuffle = order === 'shuffled' ? ['--shuffle'] : [];
+      const r =
+        backend === 'web'
+          ? spawnSync(process.execPath, [path.resolve('engine/web/media-check.ts'), file, '--fps', String(fps), ...shuffle], { encoding: 'utf8' })
+          : spawnSync(bin, [file, '--fps', String(fps), '--backend', backend, ...(against ? ['--against', against] : []), ...shuffle], { encoding: 'utf8' });
       let j: any = null;
       try {
         j = JSON.parse(r.stdout);
@@ -119,11 +120,14 @@ for (const c of clips) {
         continue;
       }
       if (j.wrong.length) failed++;
-      const psnr = j.worstPsnr === null ? 'exact' : `${j.worstPsnr.toFixed(1)} dB against ${j.against}`;
+      const psnr = j.worstPsnr === null ? 'exact' : `${j.worstPsnr.toFixed(1)} dB${j.against ? ` against ${j.against}` : ''}`;
       console.log(
-        `${c.name} @${fps} ${order}: ${j.backend} (${j.layout}), ${j.stills} stills ${j.size.join('x')}, ` +
+        `${c.name} @${fps} ${order}: ${j.backend}${j.layout ? ` (${j.layout})` : ''}, ${j.stills} stills ${j.size.join('x')}, ` +
           `${j.wrong.length ? `${j.wrong.length} WRONG (first: still ${j.wrong[0].still} looks like ${j.wrong[0].looksLike})` : 'every frame right'}, ` +
-          `worst ${psnr}, open ${j.openMs.toFixed(1)} ms, decode median ${j.decodeMs.median.toFixed(2)} ms p90 ${j.decodeMs.p90.toFixed(2)} ms`,
+          `worst ${psnr}` +
+          (j.openMs === undefined
+            ? ''
+            : `, open ${j.openMs.toFixed(1)} ms, decode median ${j.decodeMs.median.toFixed(2)} ms p90 ${j.decodeMs.p90.toFixed(2)} ms`),
       );
     }
 }

@@ -101,6 +101,11 @@ jobs:
       - run: cargo build --release --bin moga-gpu --manifest-path engine/Cargo.toml
       - run: cargo build --release --lib --target wasm32-unknown-unknown --manifest-path engine/Cargo.toml
       - run: wasm-bindgen --target web --out-dir engine/pkg engine/target/wasm32-unknown-unknown/release/moga_gpu.wasm
+      # the clock and work-in-parallel seams on the web (web.md section 9): a baked frame's chunks decoded through them in
+      # Wasm, Zstandard included (zstd-sys built for wasm32 by the runner's clang), run in Node
+      - run: cargo test --target wasm32-unknown-unknown --lib --manifest-path engine/Cargo.toml parallel
+        env:
+          CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER: wasm-bindgen-test-runner
       - id: pw
         run: echo "version=$(node -p "require('playwright/package.json').version")" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@v6
@@ -114,14 +119,37 @@ jobs:
           engine/target/release/moga-gpu --source engine/fixture/source/layers.tsx --faces engine/out/fonts/faces.json --no-device-fonts --from 20 --to 60 --step 40 --out engine/out/gpu
           node engine/web/check.ts --source layers.tsx --out engine/out --frames 20,60 --min-psnr 60
           node engine/web/check.ts --source layers.tsx --out engine/out --frames 60 --page --min-psnr 60
-      # a clip and a picture: natively decoded by ffmpeg, in the browser by the engine worker's driver (mediabunny and
+      # a picture and clips (VP9, and H.264 stored on its side): natively decoded by ffmpeg, in the browser by the engine worker's driver (mediabunny and
       # WebCodecs, NV12 into the engine's shader); the clip is made here, not kept in the repository
       - name: the same clip, decoded natively and by the engine worker's WebCodecs driver
         run: |
           ffmpeg -loglevel error -y -f lavfi -i testsrc2=size=640x360:rate=30 -t 3 -c:v libvpx-vp9 -b:v 1M -pix_fmt yuv420p engine/fixture/source/media/testsrc.webm
+          ffmpeg -loglevel error -y -f lavfi -i testsrc2=size=640x360:rate=30 -t 3 -c:v libx264 -pix_fmt yuv420p -colorspace bt709 -color_primaries bt709 -color_trc bt709 /tmp/phone.mp4
+          ffmpeg -loglevel error -y -display_rotation 90 -i /tmp/phone.mp4 -c copy engine/fixture/source/media/phone.mp4
           engine/target/release/moga-gpu --source engine/fixture/source/webcodecs.tsx --media engine/fixture/source --no-device-fonts --from 0 --to 45 --step 45 --out engine/out/clip/gpu
           mkdir -p engine/out/clip/fonts && echo '[]' > engine/out/clip/fonts/faces.json
           node engine/web/check.ts --source webcodecs.tsx --out engine/out/clip --frames 0,45 --min-psnr 55
+      # the files seam (web.md section 6): an SVG and a grade's .cube table, read natively by the engine and handed in on
+      # the web, from the stage's routes and from OPFS
+      - name: the same SVG and colour table, read natively and handed in from the web's routes and OPFS
+        run: |
+          engine/target/release/moga-gpu --source engine/fixture/source/files.tsx --media engine/fixture/source --no-device-fonts --from 0 --to 0 --step 1 --out engine/out/files/gpu
+          mkdir -p engine/out/files/fonts && echo '[]' > engine/out/files/fonts/faces.json
+          node engine/web/check.ts --source files.tsx --out engine/out/files --frames 0 --min-psnr 55
+          node engine/web/check.ts --source files.tsx --out engine/out/files --frames 0 --min-psnr 55 --opfs media/picture.png,media/badge.svg,media/warm.cube
+      # moga-media's check in the browser: each still is the right frame, played forward and sought in a scramble
+      - name: the engine worker's driver shows the right frame of a clip, forward and sought
+        run: |
+          node engine/web/media-check.ts engine/fixture/source/media/testsrc.webm --stills 20
+          node engine/web/media-check.ts engine/fixture/source/media/phone.mp4 --stills 20 --shuffle
+      # <Html> on the web (web.md section 7a): a page drawn by the browser with HTML-in-Canvas and handed to the engine
+      # worker, beside the same page screenshotted on its own with the same clock, frames read going on and going back
+      - name: the browser draws an Html page as the page alone shows it
+        run: node engine/web/pages-check.ts --min-psnr 50
+      # export in the browser (web.md section 10 row 8): the engine's planes handed to WebCodecs and muxed by Mediabunny,
+      # against the desktop's export through x264; the planes before any encoder, and the two films at CRF 18
+      - name: the browser exports the frames the desktop exports
+        run: node engine/web/export-check.ts --frames 0,12 --min-psnr 60 --min-film-psnr 48
   # The TSX format in Rust (engine/format): the crate's fmt, clippy and tests, and its Wasm built again to the bytes
   # committed in engine/format/dist (what ops/tsx-parse.ts runs). Rust comes from engine/format/rust-toolchain.toml
   # (rustup is on the runner); wasm-bindgen-cli is a prebuilt binary at the crate's wasm-bindgen version.

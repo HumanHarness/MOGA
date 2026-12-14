@@ -1965,7 +1965,7 @@ fn half(v: f32) -> u16 {
     r as u16
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
     use super::*;
 

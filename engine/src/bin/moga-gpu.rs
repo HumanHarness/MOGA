@@ -791,6 +791,7 @@ fn serve(device_fonts: bool) -> Result<(), String> {
     let mut session = Session::new(device_fonts);
     // an `<Html>` page is drawn from the frames the host hands in (`outside`)
     session.attach(&mut gpu);
+    let mut convert = None;
     let (mut input, mut out) = (std::io::stdin().lock(), std::io::stdout().lock());
     while let Some((json, bytes)) = take(&mut input)? {
         let answered = serde_json::from_slice::<Request>(&json)
@@ -811,6 +812,17 @@ fn serve(device_fonts: bool) -> Result<(), String> {
                     let (w, h, px) =
                         pollster::block_on(protocol::read(&mut session.painter, &mut gpu, &frame))?;
                     Ok((session.read_back(w, h), px))
+                }
+                Step::Planes(frame) => {
+                    let (w, h, px) = pollster::block_on(protocol::planes(
+                        &mut session.painter,
+                        &mut gpu,
+                        &mut convert,
+                        &frame,
+                    ))?;
+                    let mut v = session.read_back(w, h);
+                    v["layout"] = "nv12".into();
+                    Ok((v, px))
                 }
             });
         match answered {

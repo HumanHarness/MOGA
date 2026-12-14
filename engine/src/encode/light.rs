@@ -506,7 +506,7 @@ fn sei_at(f: &mut File, offset: u64, size: u64, nal_length: usize) -> std::io::R
     Ok(out)
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
     use super::*;
 

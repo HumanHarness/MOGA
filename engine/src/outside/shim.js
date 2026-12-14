@@ -285,6 +285,9 @@
       if (shown === FAILED || shown === LATE) shown = 0;
     },
     frame: () => frame,
+    // what the marker shows: the frame shown plus one, 0 while loading or working, FAILED or LATE (a page drawn by
+    // HTML-in-Canvas reads it here rather than from its pixels)
+    shown: () => (ready ? shown : 0),
   };
   // a frame a promise finished is shown for one tick before a newer one starts, so a page slower than the frames asked
   // of it still shows each it finishes

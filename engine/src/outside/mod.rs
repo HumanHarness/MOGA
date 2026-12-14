@@ -60,6 +60,30 @@ pub struct Request<'a> {
 
 pub use moga_format::outside::ParamValue;
 
+/// The virtual clock and `window.moga`, run in each page before its scripts (docs/decisions/html-pages.md, sections 1
+/// and 3): by CEF ([`cef`]) and by a browser that draws pages itself with HTML-in-Canvas.
+pub const SHIM: &str = include_str!("shim.js");
+/// How long an export waits for a frame's promises before the page shows `LATE`.
+pub const PROMISE_LIMIT: Duration = Duration::from_secs(20);
+
+/// What a page reads at the frame asked for (html-pages.md, section 3), as the shim's `window.__moga.goto(n, fps,
+/// state)` takes it: its time, length and mode, its parameters, and those as CSS variables with the element's own size.
+/// The viewport is the shim's marker taller, so a page that must fill the element exactly sizes itself by
+/// `--moga-width`/`--moga-height` rather than by `100vh`.
+pub fn page_state(request: &Request) -> serde_json::Value {
+    let px = |v: u32| serde_json::Value::String(format!("{v}px"));
+    serde_json::json!({
+        "t": request.t,
+        "duration": request.duration,
+        "mode": if matches!(request.mode, Mode::Preview { .. }) { "preview" } else { "export" },
+        "params": request.params.iter().map(|(k, v)| (k.clone(), v.js())).collect::<serde_json::Map<_, _>>(),
+        "css": request.params.iter().map(|(k, v)| (k.clone(), serde_json::Value::String(v.css())))
+            .chain([("moga-width".to_owned(), px(request.css[0])), ("moga-height".to_owned(), px(request.css[1]))])
+            .collect::<serde_json::Map<_, _>>(),
+        "limit": if request.mode == Mode::Export { PROMISE_LIMIT.as_millis() as u64 } else { 0 },
+    })
+}
+
 /// Draws pages for the engine. Called on the thread that draws frames (the main thread where the browser needs it).
 pub trait OutsideRenderer {
     /// Draws `request`'s page at its time into `target` (Rgba8Unorm, sRGB-encoded, straight alpha, as a picture is;

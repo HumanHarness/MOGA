@@ -471,6 +471,26 @@ preview.failed_toast:
   de: 'Die Vorschau ließ sich nicht öffnen: %{why}'
   fr: "L'aperçu n'a pas pu s'ouvrir : %{why}"
   pt: 'A prévia não abriu ao %{why}'
+preview.unplayable:
+  en: "This browser can't play %{file}, so the preview leaves it out. Try Chrome or Edge, or the desktop app"
+  zh: '这个浏览器播不了 %{file}，预览里先空着。换 Chrome、Edge 或用桌面版试试'
+  zh-Hant: '這個瀏覽器播不了 %{file}，預覽裡先空著。換 Chrome、Edge 或用桌面版試試'
+  ja: 'このブラウザでは %{file} を再生できないため、プレビューでは表示されません。Chrome や Edge、デスクトップ版をお試しください'
+  ko: '이 브라우저에서는 %{file}을(를) 재생할 수 없어 미리보기에서 빠집니다. Chrome, Edge 또는 데스크톱 앱을 사용해 보세요'
+  es: 'Este navegador no puede reproducir %{file}, así que la vista previa lo omite. Prueba Chrome, Edge o la app de escritorio'
+  de: 'Dieser Browser kann %{file} nicht abspielen, die Vorschau lässt es weg. Versuch Chrome, Edge oder die Desktop-App'
+  fr: "Ce navigateur ne lit pas %{file}, l'aperçu le laisse de côté. Essayez Chrome, Edge ou l'app de bureau"
+  pt: 'Este navegador não reproduz %{file}, então a prévia o deixa de fora. Tente o Chrome, o Edge ou o app para desktop'
+preview.no_html:
+  en: 'This project uses an HTML layer, which this browser cannot draw. Use a recent Chrome or Edge, or the MOGA desktop app'
+  zh: '你的工程用到了 HTML 图层，当前浏览器无法渲染。请换用较新版本的 Chrome 或 Edge，或使用 MOGA 桌面端'
+  zh-Hant: '你的工程用到了 HTML 圖層，目前的瀏覽器無法渲染。請改用較新版本的 Chrome 或 Edge，或使用 MOGA 桌面版'
+  ja: 'このプロジェクトは HTML レイヤーを使っていますが、このブラウザでは描画できません。新しい Chrome か Edge、または MOGA デスクトップ版をお使いください'
+  ko: '이 프로젝트는 HTML 레이어를 사용하지만 이 브라우저에서는 그릴 수 없습니다. 최신 Chrome이나 Edge, 또는 MOGA 데스크톱 앱을 사용하세요'
+  es: 'Este proyecto usa una capa HTML que este navegador no puede dibujar. Usa un Chrome o Edge reciente, o la app de escritorio de MOGA'
+  de: 'Dieses Projekt nutzt eine HTML-Ebene, die dieser Browser nicht zeichnen kann. Nutze ein aktuelles Chrome oder Edge oder die MOGA-Desktop-App'
+  fr: "Ce projet utilise un calque HTML que ce navigateur ne peut pas dessiner. Utilisez un Chrome ou Edge récent, ou l'app de bureau MOGA"
+  pt: 'Este projeto usa uma camada HTML que este navegador não consegue desenhar. Use um Chrome ou Edge recente, ou o app MOGA para desktop'
 preview.layer_preview:
   en: 'Show the preview'
   zh: '查看预览'

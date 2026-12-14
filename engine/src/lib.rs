@@ -10,12 +10,13 @@
 #[cfg(not(target_arch = "wasm32"))]
 #[cfg(target_vendor = "apple")]
 pub mod apple_surface;
-#[cfg(not(target_arch = "wasm32"))]
 pub mod baked;
 pub use moga_format::boxes;
 pub mod colour;
 pub mod encode;
 pub use moga_format::eval;
+pub mod clock;
+pub mod files;
 pub mod fonts;
 pub use moga_format::format;
 pub mod gpu;
@@ -23,6 +24,7 @@ pub use moga_format::html_page;
 #[cfg(target_os = "linux")]
 pub mod linux_gpu;
 pub mod media;
+pub mod parallel;
 pub use moga_format::morph;
 pub mod outside;
 pub use moga_format::paint;
@@ -456,7 +458,7 @@ impl Painter {
         &mut self,
         t: f64,
         ahead: f64,
-        until: std::time::Instant,
+        until: crate::clock::Instant,
         mut sample: impl FnMut(&mut Painter, f64) -> Frame,
     ) -> bool {
         if self.media.is_none() {

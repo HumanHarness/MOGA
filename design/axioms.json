@@ -265,6 +265,8 @@
         "runtime/engine-client.ts",
         "runtime/engine-serve.ts",
         "runtime/engine-media.ts",
+        "runtime/engine-pages.ts",
+        "runtime/engine-export.ts",
         "runtime/engine-worker.ts",
         "runtime/engine-stage.html",
         "runtime/engine-tune.ts",

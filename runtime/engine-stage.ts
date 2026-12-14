@@ -2,14 +2,14 @@
 // to it (runtime/engine-client.ts; on this page where a web view cannot) and spoken to in the engine protocol, where
 // every time is a frame at the composition's rate (engine/src/protocol.rs): `load` fetches the composition as the engine's
 // source (/api/engine-source) and its faces, `frame` draws one time, `play` runs the clock and answers `time` each frame
-// and `ended` at the end. What the engine cannot draw exactly comes back as an `error` naming why, so the Studio keeps
+// and `ended` at the end, and `unplayable` names a clip this browser cannot decode. What the engine cannot draw exactly comes back as an `error` naming why, so the Studio keeps
 // the DOM stage for it. Picking and following answer from the engine's own boxes (`boxes`, `hit`): `follow`, `pick`,
 // `hit` (a marquee or lasso), `drawn` and `near`, each in the DOM stage's words (runtime/host.ts); `solo` draws only
 // the elements named, or leaves those hidden out.
 import { onFrame, picks, type Box, type Outline } from './region.ts';
 import { groundsLast, nearestOver } from '../core/near.ts';
 import { tunedSource, type Editable } from './engine-tune.ts';
-import { frameOf, openEngine, secondsOf, type At, type EngineClient, type Meta, type Rate } from './engine-client.ts';
+import { frameOf, openEngine, secondsOf, type At, type EngineClient, type Meta, type PlayEvent, type Rate } from './engine-client.ts';
 
 type Pick = { scene: string; layer: string };
 type Msg = {
@@ -115,8 +115,10 @@ const drawnAt = async (seconds: number) =>
 /** The message's own time (`t`, or `t` to `to`, a note's stretch), else the frame shown. */
 const timesOf = (m: Msg) => (typeof m.t !== 'number' ? [t] : typeof m.to === 'number' && m.to > m.t ? [m.t, m.to] : [m.t]);
 
-/** What playing in the engine says: each frame drawn, then the end. */
-function onPlay(e: { moga: 'time'; frame: number; boxes?: unknown } | { moga: 'ended'; frame: number }) {
+/** What the engine says unasked: each frame playing drew, then the end; and a clip or picture this browser cannot
+ * decode (`unplayable`, drawn without it), which the Studio tells the user of. */
+function onPlay(e: PlayEvent) {
+  if (e.moga === 'unplayable') return reply({ type: 'unplayable', src: e.src, message: e.error, ...(e.html ? { html: true } : {}) });
   if (!running) return;
   if (e.moga === 'ended') {
     running = false;

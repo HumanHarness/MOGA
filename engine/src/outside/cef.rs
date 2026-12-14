@@ -56,12 +56,9 @@ pub const FAILED: u32 = 0xffff;
 pub const LATE: u32 = 0xfffe;
 /// How long an export waits, once a page shows [`FAILED`] or [`LATE`], for the message that says why.
 const SAID_LIMIT: Duration = Duration::from_secs(2);
-/// How long an export waits for a frame's promises before the page shows [`LATE`].
-pub const PROMISE_LIMIT: Duration = Duration::from_secs(20);
+pub use super::PROMISE_LIMIT;
 
-/// The virtual clock and `window.moga`, run in each page's main frame before its scripts
-/// (docs/decisions/html-pages.md, sections 1 and 3).
-pub const SHIM: &str = include_str!("shim.js");
+pub use super::SHIM;
 
 /// Runs this process as one of CEF's own (GPU, renderer, utility) when it was started as one, and returns its exit
 /// code: `main` exits with it. `None` in the engine's own process.
@@ -1005,18 +1002,7 @@ impl OutsideRenderer for Cef {
         }
         let host = page.browser.host().ok_or("the page has no host")?;
         // the frame, and what the page reads at it (html-pages.md, section 3)
-        let state = serde_json::json!({
-            "t": request.t,
-            "duration": request.duration,
-            "mode": if matches!(request.mode, Mode::Preview { .. }) { "preview" } else { "export" },
-            "params": request.params.iter().map(|(k, v)| (k.clone(), v.js())).collect::<serde_json::Map<_, _>>(),
-            // the parameters as CSS variables, and the element's own size: the viewport is [`MARKER`] px taller, so a page
-            // that must fill the element exactly sizes itself by these rather than by `100vh`
-            "css": request.params.iter().map(|(k, v)| (k.clone(), serde_json::Value::String(v.css())))
-                .chain([("moga-width", request.css[0]), ("moga-height", request.css[1])].map(|(k, v)| (k.to_owned(), serde_json::Value::String(format!("{v}px")))))
-                .collect::<serde_json::Map<_, _>>(),
-            "limit": if request.mode == Mode::Export { PROMISE_LIMIT.as_millis() as u64 } else { 0 },
-        });
+        let state = super::page_state(request);
         // the same frame again changes nothing in the page: an export asks for a repaint; a preview whose page is still
         // working on it lets it finish (sending it again would start its onFrame again)
         let again = page.at == n;
