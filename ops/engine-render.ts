@@ -15,6 +15,12 @@ import { ENCODE_DEFAULTS, type Encode } from './encode.ts';
 import type { Target } from './project.ts';
 
 const ENGINE = path.resolve(import.meta.dirname, '../engine');
+/** The converter: engine/convert.ts in a checkout, dist/convert.js beside dist/moga.js in a package (the npm package
+ * and the desktop app's engine, scripts/npm-package.ts and scripts/engine-build.ts), which carry no engine/ sources. */
+export const converter = () => {
+  const source = path.join(ENGINE, 'convert.ts');
+  return fs.existsSync(source) ? source : path.resolve(import.meta.dirname, '../dist/convert.js');
+};
 
 /** What a render through the engine asks: the same as one through Chromium. */
 export type EngineAsk = {
@@ -75,7 +81,7 @@ export function engineSource(a: Pick<EngineAsk, 'dir' | 'target' | 'compiled' | 
   // is what the pin froze unless it was edited in the moment since
   const name = a.target.composition!.replace(/@.*$/, '');
   const theme = a.theme ?? a.compiled.meta.theme ?? 'light';
-  const convert = path.join(ENGINE, 'convert.ts');
+  const convert = converter();
   const key = crypto
     .createHash('sha256')
     .update(fingerprint(a.compiled))

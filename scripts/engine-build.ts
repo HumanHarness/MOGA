@@ -54,11 +54,20 @@ const run = (cmd: string, args: string[], cwd = ROOT) => execFileSync(cmd, args,
 /** What the engine's CLI keeps as installed packages; everything else is bundled into dist/moga.js. */
 const KEEP = ['playwright', '@anthropic-ai/claude-agent-sdk', 'esbuild', '@fontsource/', 'three', '@jsquash/', 'hash-wasm'];
 
-/** The CLI bundled with its packages but KEEP, for Node to load as one file. */
+/** The CLI bundled with its packages but KEEP, for Node to load as one file; the converter (engine/convert.ts) the same
+ * way beside it, as dist/convert.js. */
 async function bundleCli(outfile: string) {
+  for (const [entry, out] of [
+    ['cli/moga.ts', outfile],
+    ['engine/convert.ts', path.join(path.dirname(outfile), 'convert.js')],
+  ])
+    await bundle(path.join(ROOT, entry), out);
+}
+
+async function bundle(entry: string, outfile: string) {
   const { build } = await import('esbuild');
   await build({
-    entryPoints: [path.join(ROOT, 'cli/moga.ts')],
+    entryPoints: [entry],
     outfile,
     bundle: true,
     platform: 'node',
