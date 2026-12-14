@@ -37,10 +37,11 @@
 //!   { op: "baked", name, size } + a baked frame's file → {} + its `size` bytes of RGBA (crate::baked: MOG2 or the
 //!                                              layouts before it), or { miss: "corrupt" | "unreadable" }: the host drops
 //!                                              that file and bakes it again
-//!   { op: "key", at, stamp }                   → { key }: the name a baked copy of frame `at` is kept under, 32 hex
-//!                                              digits of an XXH3-128 over the engine's version, everything the frame
-//!                                              draws and `stamp`, the host's word for the project's files (their
-//!                                              revision); a frame whose key is kept draws as that file does
+//!   { op: "key", at, stamp }                   → { key, pages }: the name a baked copy of frame `at` is kept under, 32
+//!                                              hex digits of an XXH3-128 over the engine's version, everything the
+//!                                              frame draws and `stamp`, the host's word for the project's files (their
+//!                                              revision); a frame whose key is kept draws as that file does. `pages`:
+//!                                              how many `<Html>` pages it shows, which the host draws (and may be late)
 //!   { op: "encode", name, width } + RGBA → {} + the frame as a baked file named `name` (MOG2, crate::baked::encode)
 //!   { op: "show", name, width, height } + a baked frame's file → `draw`'s answer: those pixels drawn and shown in
 //!                                              place of a frame (a stretch played from its bake), or `{ miss }` as
@@ -480,7 +481,12 @@ impl Session {
             }
             Request::Key { at, stamp } => {
                 let frame = self.frame_at(at)?;
-                json!({ "key": frame_key(&frame, &stamp) })
+                let pages = frame
+                    .items
+                    .iter()
+                    .filter(|i| matches!(i, crate::scene::Item::Outside { .. }))
+                    .count();
+                json!({ "key": frame_key(&frame, &stamp), "pages": pages })
             }
             Request::Encode { name, width } => {
                 let px = bytes.ok_or("a frame to encode comes with its pixels")?;

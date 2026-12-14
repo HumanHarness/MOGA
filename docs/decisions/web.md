@@ -232,6 +232,9 @@ How it works (`runtime/engine-bake.ts`, `engine/src/protocol.rs`, `ops/engine-ba
 - When the playhead rests (600 ms after a pause or a still), the worker bakes the heavy seconds nearest the playhead
   first: it reads each frame's pixels from the engine, has the engine `encode` them as MOG2, and `PUT`s the file to
   `/baked/engine/<key>.rgba.z`. Playing stops the bake.
+- Frames that show `<Html>` pages are baked ahead of a resting playhead too, before they are ever played: `key` also
+  answers how many pages a frame shows, and the next 5 seconds' page frames are baked first, so a play from where the
+  preview rests starts on time however late the pages would come.
 - When it plays a baked frame, the worker fetches the file (4 frames ahead) and has the engine `show` it: the engine
   decodes it and draws it as one picture. A damaged file answers a miss; that frame is drawn live and baked again.
 - The tab keeps at most 1 GiB (`TAB_BUDGET`); past that the oldest files go. Export never reads baked frames.

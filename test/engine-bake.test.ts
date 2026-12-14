@@ -13,13 +13,16 @@ const rate = { num: 10, den: 1 };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** An engine and a server in memory: frames are keyed by their number, read back as one byte, "encoded" as is. */
-function world(files = new Map<string, Uint8Array>()) {
+function world(files = new Map<string, Uint8Array>(), pages: (frame: number) => number = () => 0) {
   const asked: string[] = [];
   const shown: number[] = [];
   const ask = async (req: Ask, bytes?: Uint8Array): Promise<Answered> => {
     asked.push(req.op as string);
     if (req.op === 'meta') return { answer: { width: 2, height: 1, rate, frames: 40, duration: 4 } };
-    if (req.op === 'key') return { answer: { key: String((req.at as { frame: number }).frame).padStart(32, '0') } };
+    if (req.op === 'key') {
+      const frame = (req.at as { frame: number }).frame;
+      return { answer: { key: String(frame).padStart(32, '0'), pages: pages(frame) } };
+    }
     if (req.op === 'encode') return { answer: {}, bytes };
     if (req.op === 'show') {
       shown.push(bytes![0]!);
@@ -60,6 +63,24 @@ test('a second whose frames the clock skipped is baked while the preview rests, 
   assert.equal(await b.show({ frame: 12, rate }), true);
   assert.deepEqual(shown, [12]);
   assert.equal(await b.show({ frame: 3, rate }), false);
+});
+
+test('frames ahead of a resting playhead that show pages are baked before they are played, and no others', async () => {
+  // a page from frame 22 to 27; the film ends at 40
+  const { files, b } = world(undefined, (f) => (f >= 22 && f < 28 ? 1 : 0));
+  b.rest(20, rate);
+  await sleep(900);
+  assert.deepEqual(
+    [...files.keys()].sort(),
+    Array.from({ length: 6 }, (_, k) => `${String(22 + k).padStart(32, '0')}.rgba.z`),
+  );
+  assert.equal(await b.show({ frame: 24, rate }), true);
+  assert.equal(await b.show({ frame: 20, rate }), false);
+  // a page behind the playhead is not where a play goes next
+  const far = world(undefined, (f) => (f === 5 ? 1 : 0));
+  far.b.rest(20, rate);
+  await sleep(900);
+  assert.equal(far.files.size, 0);
 });
 
 test('pages that came late make a second heavy too, and a play or a draw stops a bake where it is', async () => {

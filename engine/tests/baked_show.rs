@@ -107,3 +107,31 @@ fn a_frame_shown_from_its_bake_draws_as_the_frame_does() {
     };
     assert_eq!(miss["miss"], "corrupt");
 }
+
+#[test]
+fn a_key_says_how_many_pages_the_frame_shows() {
+    const PAGES: &str = r##"export default (
+  <Composition id="film" width={96} height={54} fps={30} duration={2} background="#203040">
+    <Group id="later" start={1} duration={1} offset={0}>
+      <Html id="page" x={48} y={27} w={64} h={32} src="page.html" />
+    </Group>
+  </Composition>
+);"##;
+    let mut s = Session::new(false);
+    let load = json!({ "op": "load", "entry": "main.tsx", "files": { "main.tsx": PAGES, "page.html": "<p>hi</p>" } });
+    let Step::Done(_) = answer(&mut s, load, None) else {
+        panic!("load")
+    };
+    let pages = |s: &mut Session, frame| {
+        let Step::Done(v) = answer(
+            s,
+            json!({ "op": "key", "at": at(frame), "stamp": "" }),
+            None,
+        ) else {
+            panic!("key")
+        };
+        v["pages"].as_u64().unwrap()
+    };
+    assert_eq!(pages(&mut s, 0), 0);
+    assert_eq!(pages(&mut s, 40), 1);
+}
