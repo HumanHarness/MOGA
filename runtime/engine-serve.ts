@@ -54,8 +54,10 @@ const mediaUrl = (src: string) => (/^(https?|blob|data):/.test(src) ? src : new 
 /** `browserRgb`: clips' frames in the browser's own conversion to RGB, not the engine's from their planes (the A/B of
  * web.md, section 4). `pages`: who draws `<Html>` pages: the desktop's page server (`server`, the default), this
  * browser with HTML-in-Canvas (`canvas`, web.md section 7a, through `drawPages`), or nobody (`none`: a browser without
- * it, which says so); `pageBase`, where the page's thread reads a page's src from (the stage's root by default). */
-export type EngineOptions = { browserRgb?: boolean; pages?: 'server' | 'canvas' | 'none'; pageBase?: string };
+ * it, which says so); `pageBase`, where the page's thread reads a page's src from (the stage's root by default).
+ * `opfs`: the project's folder in OPFS, which clips, pictures and files are read from (the web version) rather than
+ * the stage's routes. */
+export type EngineOptions = { browserRgb?: boolean; pages?: 'server' | 'canvas' | 'none'; pageBase?: string; opfs?: string };
 /** Draws pages on the page's thread (runtime/engine-pages.ts), given the engine's clock shim. */
 export type DrawPages = (pages: PageWanted[], budget: number, shim: string) => Promise<PagesDrawn>;
 
@@ -202,7 +204,7 @@ export async function serveEngine(
         if (lastAt) void draw(lastAt);
       });
     },
-    { planes: !opts.browserRgb, unplayable: (src, error) => emit({ moga: 'unplayable', src, error }) },
+    { planes: !opts.browserRgb, opfs: opts.opfs, unplayable: (src, error) => emit({ moga: 'unplayable', src, error }) },
   );
   /** Draws a frame and takes up what it wants: clip frames to decode, pages to draw. */
   const draw = async (at: At) => {

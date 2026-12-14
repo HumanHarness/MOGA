@@ -73,7 +73,7 @@ impl Reader {
             .files
             .get(index)
             .ok_or_else(|| err(format!("no baked frame {index}")))?;
-        let bytes = std::fs::read(path).map_err(|e| err(format!("{}: {e}", path.display())))?;
+        let bytes = crate::files::read(path).map_err(err)?;
         let name = path
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())

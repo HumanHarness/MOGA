@@ -37,6 +37,7 @@ const { values } = parseArgs({
     'min-psnr': { type: 'string' },
     'browser-rgb': { type: 'boolean' },
     bench: { type: 'string' },
+    opfs: { type: 'string' },
   },
 });
 const out = path.resolve(values.out!);
@@ -68,7 +69,10 @@ try {
   const rows = [];
   for (const n of (values.frames ?? '0').split(',').map(Number)) {
     const query =
-      (values.source ? `source=${values.source}&frame=${n}` : `frame=${n}`) + (values.page ? '&page' : '') + (values['browser-rgb'] ? '&browser-rgb' : '');
+      (values.source ? `source=${values.source}&frame=${n}` : `frame=${n}`) +
+      (values.page ? '&page' : '') +
+      (values['browser-rgb'] ? '&browser-rgb' : '') +
+      (values.opfs ? `&opfs=${values.opfs}` : '');
     await page.goto(`http://localhost:${values.port}/?${query}`);
     await page.waitForFunction(() => (window as any).moga, null, {
       timeout: 120_000,

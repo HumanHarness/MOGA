@@ -13,6 +13,7 @@
 //   ?play      plays every frame in a loop and reports frames per second
 //   &page      runs the engine on this page instead of in its worker
 //   &browser-rgb  clips' frames converted to RGB by the browser, not by the engine from their planes
+//   &opfs=media/a.png,media/b.svg  those files copied into OPFS, and clips, pictures and files read from there
 //   &pages=canvas <Html> pages drawn by this browser with HTML-in-Canvas (engine/web/pages-check.ts), their src under /source/
 import { openEngine } from '/runtime/engine-client.ts';
 
@@ -22,6 +23,19 @@ const params = new URLSearchParams(location.search);
 
 try {
   let played = null;
+  // the web version's store: the files named copied into OPFS first, and the engine reading them from there
+  const opfs = params.get('opfs');
+  if (opfs) {
+    const root = await (await navigator.storage.getDirectory()).getDirectoryHandle('moga-check', { create: true });
+    for (const src of opfs.split(',')) {
+      let d = root;
+      const parts = src.split('/');
+      for (const p of parts.slice(0, -1)) d = await d.getDirectoryHandle(p, { create: true });
+      const w = await (await d.getFileHandle(parts.at(-1), { create: true })).createWritable();
+      await w.write(await (await fetch('/' + src)).arrayBuffer());
+      await w.close();
+    }
+  }
   // clips and pictures this browser cannot decode, as the engine says them (read by checks)
   window.mogaUnplayable = [];
   const engine = await openEngine(document.getElementById('stage'), (e) => (e.moga === 'unplayable' ? window.mogaUnplayable.push(e) : played?.(e)), {
@@ -29,6 +43,7 @@ try {
     browserRgb: params.has('browser-rgb'),
     pages: params.get('pages') ?? undefined,
     pageBase: '/source/',
+    opfs: opfs ? 'moga-check' : undefined,
   });
   const faces = await (await fetch('/out/fonts/faces.json')).json();
   for (const f of faces) {

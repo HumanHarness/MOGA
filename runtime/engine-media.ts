@@ -3,7 +3,8 @@
 // picture it has not been handed (`open`), and the frames of each clip it will show. This driver opens each with
 // mediabunny (demuxing a byte range at a time), says when a clip's frames are (`clip`), decodes the frames asked for
 // with the browser's VideoDecoder (through mediabunny's VideoSampleSink) and hands each in (`frame`), and a picture
-// decoded by the browser (`picture`). A frame goes in as the decoder's own Y′CbCr planes (NV12) where the native
+// decoded by the browser (`picture`), or an SVG or a grade's .cube table as it is (`file`, the web side of the files
+// seam, crate::files). A frame goes in as the decoder's own Y′CbCr planes (NV12) where the native
 // backends would take it so (8-bit 4:2:0, limited range, BT.709 or BT.601: untagged is BT.601, as ffmpeg's), and the
 // engine turns it into RGB in its shader as natively, so every browser shows the colours a render shows; anything
 // else, or `planes: false`, as the browser's own conversion to RGBA. One clip decodes one run of frames at a time; a newer ask replaces the
@@ -24,7 +25,18 @@ const load = () => (mb ??= import(MEDIABUNNY as string) as Promise<Mb>);
 
 type Clip = { input: Input; sink: VideoSampleSink; times: number[]; tagged: VideoColorSpaceInit; turn: number; next: number[]; busy: boolean };
 
-const PICTURE = /\.(png|jpe?g|webp|gif|avif|bmp|svg)$/i;
+const PICTURE = /\.(png|jpe?g|webp|gif|avif|bmp)$/i;
+/** Files the engine reads as they are (`file`): an SVG, drawn as shapes, and a grade's .cube table. */
+const AS_IS = /\.(svg|cube)$/i;
+
+/** A file of the project in OPFS (the web version's store, web.md section 6), read-only: `dir` is the project's folder
+ * under the origin's root. The File is a snapshot the browser reads a range at a time, as mediabunny asks. */
+async function opfsFile(dir: string, src: string): Promise<File> {
+  let d = await navigator.storage.getDirectory();
+  const parts = [...dir.split('/'), ...src.replace(/^\.?\//, '').split('/')].filter(Boolean);
+  for (const p of parts.slice(0, -1)) d = await d.getDirectoryHandle(p);
+  return (await d.getFileHandle(parts.at(-1)!)).getFile();
+}
 
 /** Pixels of anything the browser draws (a decoded sample, a picture), as RGBA row by row. */
 function rgba(draw: (ctx: OffscreenCanvasRenderingContext2D) => void, w: number, h: number): Uint8Array {
@@ -74,17 +86,24 @@ async function nv12(frame: VideoFrame, tagged: VideoColorSpaceInit): Promise<{ b
 /**
  * Feeds the engine: `ask` speaks to it (engine-serve.ts), `url` says where a src is read from (the stage's media
  * route, a blob in the web version), `changed` is told when frames came that a drawing waited for, so a preview draws
- * again, and `opts.unplayable` once for each clip or picture that cannot be opened or decoded here (a codec this browser
+ * again; `opts.opfs`, the project's folder in OPFS to read from instead (the web version), and `opts.unplayable` once for each clip or picture that cannot be opened or decoded here (a codec this browser
  * has no decoder for), so the Studio can say so: it is drawn without it.
  */
 export function mediaDriver(
   ask: (req: Ask, bytes?: Uint8Array) => Promise<Answered>,
   url: (src: string) => string,
   changed: () => void,
-  opts: { planes?: boolean; unplayable?: (src: string, error: string) => void } = {},
+  opts: { planes?: boolean; opfs?: string; unplayable?: (src: string, error: string) => void } = {},
 ) {
   const planes = opts.planes ?? true;
   const clips = new Map<string, Promise<Clip | null>>();
+  /** A file's bytes, from the project's folder in OPFS or its route. */
+  const blob = async (src: string): Promise<Blob> => {
+    if (opts.opfs) return opfsFile(opts.opfs, src);
+    const res = await fetch(url(src));
+    if (!res.ok) throw new Error(`${res.status}`);
+    return res.blob();
+  };
   const pictures = new Set<string>();
   // what could not be opened or decoded, and why: never waited for again
   const broken = new Map<string, string>();
@@ -99,7 +118,8 @@ export function mediaDriver(
   const open = (src: string): Promise<Clip | null> => {
     const got = (async () => {
       const m = await load();
-      const input = new m.Input({ source: new m.UrlSource(url(src)), formats: m.ALL_FORMATS });
+      const source = opts.opfs ? new m.BlobSource(await opfsFile(opts.opfs, src)) : new m.UrlSource(url(src));
+      const input = new m.Input({ source, formats: m.ALL_FORMATS });
       const track = await input.getPrimaryVideoTrack();
       if (!track) throw new Error('it has no video track');
       if (!(await track.canDecode())) throw new Error(`this browser cannot decode ${await track.getCodecParameterString()}`);
@@ -122,11 +142,21 @@ export function mediaDriver(
     return kept;
   };
 
+  /** A file handed to the engine undecoded. */
+  const file = async (src: string) => {
+    pictures.add(src);
+    try {
+      await ask({ op: 'file', src }, new Uint8Array(await (await blob(src)).arrayBuffer()));
+      changed();
+    } catch (e) {
+      fail(src, e);
+    }
+  };
+
   const picture = async (src: string) => {
     pictures.add(src);
     try {
-      const blob = await (await fetch(url(src))).blob();
-      const bitmap = await createImageBitmap(blob);
+      const bitmap = await createImageBitmap(await blob(src));
       const px = rgba((ctx) => ctx.drawImage(bitmap, 0, 0), bitmap.width, bitmap.height);
       await ask({ op: 'picture', src, width: bitmap.width, height: bitmap.height }, px);
       bitmap.close();
@@ -181,7 +211,9 @@ export function mediaDriver(
   const want = (wants: Wanted[] | undefined) => {
     for (const w of wants ?? []) {
       if (w.open) {
-        if (PICTURE.test(w.src)) {
+        if (AS_IS.test(w.src)) {
+          if (!pictures.has(w.src)) void file(w.src);
+        } else if (PICTURE.test(w.src)) {
           if (!pictures.has(w.src)) void picture(w.src);
         } else if (!clips.has(w.src)) void open(w.src).then(() => changed());
         continue;

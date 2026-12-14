@@ -16,6 +16,7 @@ pub use moga_format::boxes;
 pub mod colour;
 pub mod encode;
 pub use moga_format::eval;
+pub mod files;
 pub mod fonts;
 pub use moga_format::format;
 pub mod gpu;

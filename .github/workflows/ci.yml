@@ -124,6 +124,14 @@ jobs:
           engine/target/release/moga-gpu --source engine/fixture/source/webcodecs.tsx --media engine/fixture/source --no-device-fonts --from 0 --to 45 --step 45 --out engine/out/clip/gpu
           mkdir -p engine/out/clip/fonts && echo '[]' > engine/out/clip/fonts/faces.json
           node engine/web/check.ts --source webcodecs.tsx --out engine/out/clip --frames 0,45 --min-psnr 55
+      # the files seam (web.md section 6): an SVG and a grade's .cube table, read natively by the engine and handed in on
+      # the web, from the stage's routes and from OPFS
+      - name: the same SVG and colour table, read natively and handed in from the web's routes and OPFS
+        run: |
+          engine/target/release/moga-gpu --source engine/fixture/source/files.tsx --media engine/fixture/source --no-device-fonts --from 0 --to 0 --step 1 --out engine/out/files/gpu
+          mkdir -p engine/out/files/fonts && echo '[]' > engine/out/files/fonts/faces.json
+          node engine/web/check.ts --source files.tsx --out engine/out/files --frames 0 --min-psnr 55
+          node engine/web/check.ts --source files.tsx --out engine/out/files --frames 0 --min-psnr 55 --opfs media/picture.png,media/badge.svg,media/warm.cube
       # moga-media's check in the browser: each still is the right frame, played forward and sought in a scramble
       - name: the engine worker's driver shows the right frame of a clip, forward and sought
         run: |

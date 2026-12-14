@@ -142,6 +142,11 @@ pub enum Request {
         width: u32,
         height: u32,
     },
+    /// A file the engine reads as it is, not decoded by the host, in the bytes: an SVG picture (drawn as shapes) or a
+    /// grade's `.cube` table. The web's way in for what the files seam reads natively (crate::files).
+    File {
+        src: String,
+    },
     /// A page's frame drawn by the host for an `<Html>` element the engine wanted (a drawn frame's `pages`): RGBA,
     /// `width × height`, sRGB-encoded, straight alpha, in the bytes. The engine shows it until the next is handed in.
     Outside {
@@ -310,6 +315,16 @@ impl Session {
             Request::Picture { src, width, height } => {
                 let picture = pixels(bytes, width, height, crate::media::Layout::Rgba8, 0)?;
                 self.media().insert(&src, -1, picture);
+                json!({})
+            }
+            Request::File { src } => {
+                let bytes = bytes.ok_or("a file comes with its bytes")?;
+                if src.to_ascii_lowercase().ends_with(".cube") {
+                    let text = std::str::from_utf8(bytes).map_err(|e| format!("{src}: {e}"))?;
+                    self.media().insert_lut(&src, text);
+                } else {
+                    self.media().insert_svg(&src, bytes);
+                }
                 json!({})
             }
             Request::Outside {

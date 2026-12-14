@@ -265,6 +265,10 @@ not run browsers to draw pages for web users, because it costs too much to run.
   > The check is a feature test, not the browser's name: `drawElementImage` on `CanvasRenderingContext2D.prototype`.
   > An `<Html>` element with baked frames (`frames`, an old project's own component baked on the desktop) is a run of
   > pictures and draws everywhere.
+- **A Chromium limit found building it (#1275).** In Chrome and Edge 159 and Chromium 160, `drawElementImage` leaves
+  out a page's `<canvas>` that sits away from the page's left edge by layout (`left`, or a canvas after another in a
+  row); one placed by `transform`, or at the left edge, draws. A full-page canvas (three.js, a particle field) draws;
+  `engine/web/pages-check.ts --contract` shows the one fixture page this hits (13 of its 15 checks pass).
 - **Exact frames.** The page steps by the same virtual clock as on the desktop, so the web shows the same frame of
   the page. The pixels can differ from the desktop's export, since the browser's Chromium and GPU are not CEF's. An
   export made on the web draws its pages the same way as its preview.

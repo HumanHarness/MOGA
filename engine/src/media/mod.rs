@@ -284,7 +284,7 @@ pub trait Backend: Send + Sync {
     }
     fn open_clip(&self, path: &Path) -> Result<Box<dyn Decoder>, Error>;
     fn open_picture(&self, path: &Path) -> Result<Picture, Error> {
-        decode_picture(&std::fs::read(path).map_err(|e| err(format!("{}: {e}", path.display())))?)
+        decode_picture(&crate::files::read(path).map_err(err)?)
     }
 }
 
@@ -983,6 +983,7 @@ impl Media {
 impl Media {
     /// A .cube file's text the host read itself (the web's page fetches it), for `src`.
     pub fn insert_lut(&mut self, src: &str, text: &str) {
+        self.unopened.remove(src);
         self.luts
             .insert(src.to_owned(), Cube::parse(text).map(Arc::new));
     }
@@ -990,8 +991,13 @@ impl Media {
     /// A colour look-up table (.cube), read once.
     pub fn lut(&mut self, src: &str) -> Result<Arc<Cube>, Error> {
         if !self.luts.contains_key(src) {
-            let got = std::fs::read_to_string(self.path(src))
-                .map_err(|e| err(format!("{src}: {e}")))
+            // the web reads nothing itself: the host is asked for it and hands its text in
+            if self.backend.fed() {
+                self.unopened.insert(src.to_owned());
+                return Err(err(PENDING));
+            }
+            let got = crate::files::read_to_string(&self.path(src))
+                .map_err(err)
                 .and_then(|t| Cube::parse(&t))
                 .map(Arc::new);
             self.luts.insert(src.to_owned(), got);
@@ -999,7 +1005,9 @@ impl Media {
         self.luts[src].clone()
     }
 
+    /// An SVG file's bytes the host read itself, for `src`.
     pub fn insert_svg(&mut self, src: &str, data: &[u8]) {
+        self.unopened.remove(src);
         self.svgs.insert(
             src.to_owned(),
             crate::svg::Svg::parse(data).map(Arc::new).map_err(err),
@@ -1009,8 +1017,12 @@ impl Media {
     /// An SVG picture, parsed once into the shapes it draws.
     pub fn svg(&mut self, src: &str) -> Result<Arc<crate::svg::Svg>, Error> {
         if !self.svgs.contains_key(src) {
-            let got = std::fs::read(self.path(src))
-                .map_err(|e| err(format!("{src}: {e}")))
+            if self.backend.fed() {
+                self.unopened.insert(src.to_owned());
+                return Err(err(PENDING));
+            }
+            let got = crate::files::read(&self.path(src))
+                .map_err(err)
                 .and_then(|d| crate::svg::Svg::parse(&d).map(Arc::new).map_err(err));
             self.svgs.insert(src.to_owned(), got);
         }
