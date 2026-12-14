@@ -1,0 +1,305 @@
+//! A push gets a logical target. Siblings at the same depth reuse storage, never a parent's live pixels.
+use super::{Kind, LayerData, Pass, Renderer, WORK, inflate, is_empty};
+use std::collections::{HashMap, HashSet};
+
+// WebGPU's portable dynamic uniform alignment. Each binding exposes just one view.
+pub(super) const VIEW_STRIDE: u32 = 256;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub(super) struct Slot {
+    depth: usize,
+    pub size: [u32; 2],
+    scratch: bool,
+}
+
+#[derive(Clone, Copy, Default)]
+pub(super) struct Target {
+    pub slot: Slot,
+    pub area: [f32; 4],
+    pub origin: [f32; 2],
+}
+
+impl Target {
+    pub fn frame(w: u32, h: u32) -> Self {
+        Self {
+            slot: Slot {
+                size: [w, h],
+                ..Slot::default()
+            },
+            ..Self::default()
+        }
+    }
+
+    pub fn pending(depth: usize) -> Self {
+        Self {
+            slot: Slot {
+                depth,
+                ..Slot::default()
+            },
+            ..Self::default()
+        }
+    }
+
+    pub fn scratch(self) -> Self {
+        Self {
+            slot: Slot {
+                scratch: true,
+                ..self.slot
+            },
+            ..self
+        }
+    }
+}
+
+// Keep one transparent texel around interior edges. A clamped blur tap or bilinear filter outside the
+// crop then sees transparent black, but a crop reaching the frame edge still extends its last real pixel.
+fn layout(targets: &mut [Target]) {
+    let frame = targets[0].slot.size;
+    // A full-frame sibling (e.g. a backdrop) must not force every small card to clear the frame.
+    let class = |slot: Slot| {
+        (
+            slot.depth,
+            slot.size[0] <= frame[0] / 2 && slot.size[1] <= frame[1] / 2,
+        )
+    };
+    let mut buckets = HashMap::<_, HashSet<[u32; 2]>>::new();
+    for t in &mut targets[1..] {
+        let b = if is_empty(t.area) {
+            [0.0; 4]
+        } else {
+            inflate(t.area, 1.0, 1.0)
+        };
+        for axis in 0..2 {
+            let start = (b[axis] as u32).min(frame[axis]);
+            let end = (b[axis + 2] as u32).min(frame[axis]);
+            t.origin[axis] = start as f32;
+            t.slot.size[axis] = end
+                .saturating_sub(start)
+                .max(1)
+                .next_multiple_of(64)
+                .min(frame[axis]);
+        }
+        buckets
+            .entry(class(t.slot))
+            .or_default()
+            .insert(t.slot.size);
+    }
+    // Limit each class to its largest possible extent (half-size or full-size). If the sum of
+    // distinct buckets exceeds it, share a single enclosing size with a separate origin per push.
+    let mut shared = HashMap::new();
+    for (key, sizes) in buckets {
+        if sizes
+            .iter()
+            .map(|[w, h]| u64::from(*w) * u64::from(*h))
+            .sum::<u64>()
+            > u64::from(frame[0]) * u64::from(frame[1]) / if key.1 { 4 } else { 1 }
+        {
+            let mut size = [0; 2];
+            for [w, h] in sizes {
+                size = [size[0].max(w), size[1].max(h)];
+            }
+            shared.insert(key, size);
+        }
+    }
+    for t in &mut targets[1..] {
+        if let Some(size) = shared.get(&class(t.slot)) {
+            t.slot.size = *size;
+        }
+        for axis in 0..2 {
+            t.origin[axis] = t.origin[axis].min((frame[axis] - t.slot.size[axis]) as f32);
+        }
+        // Only one filter or blur runs at a time, after the children have been composited.
+        if t.slot.scratch {
+            t.slot.depth = 0;
+        }
+    }
+}
+
+pub(super) struct Surface {
+    pub view: wgpu::TextureView,
+    pub read: wgpu::BindGroup,
+    pub sampled: wgpu::BindGroup,
+}
+
+impl Renderer {
+    fn surface(&self, [w, h]: [u32; 2]) -> Surface {
+        let view = self.texture(w, h, WORK).create_view(&Default::default());
+        let texture = || wgpu::BindGroupEntry {
+            binding: 0,
+            resource: wgpu::BindingResource::TextureView(&view),
+        };
+        let read = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: None,
+            layout: &self.group1,
+            entries: &[texture()],
+        });
+        let sampled = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: None,
+            layout: &self.group2,
+            entries: &[
+                texture(),
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&self.sampler),
+                },
+            ],
+        });
+        Surface {
+            view,
+            read,
+            sampled,
+        }
+    }
+
+    pub(super) fn layers_for(
+        &mut self,
+        targets: &mut [Target],
+        passes: &[Pass],
+        layers: &mut [LayerData],
+    ) -> Vec<f32> {
+        layout(targets);
+        let live: HashSet<_> = targets.iter().map(|t| t.slot).collect();
+        self.stack.retain(|slot, _| live.contains(slot));
+        for slot in live {
+            if !self.stack.contains_key(&slot) {
+                self.stack.insert(slot, self.surface(slot.size));
+            }
+        }
+        // A backdrop may read an ancestor whose bounds only became known after this draw was recorded.
+        for pass in passes {
+            for (kind, range) in &pass.draws {
+                let (source, mask) = match *kind {
+                    Kind::Layer(i, _) | Kind::Blur(i) => (i, 0),
+                    Kind::Masked(i, m, _) => (i, m),
+                    _ => continue,
+                };
+                let [x, y] = targets[source].origin;
+                let [mx, my] = targets[mask].origin;
+                for i in range.clone() {
+                    layers[i as usize].origins = [x, y, mx, my];
+                }
+            }
+        }
+        let stride = VIEW_STRIDE as usize / 4;
+        let mut views = vec![0.; stride * targets.len()];
+        for (v, t) in views.chunks_exact_mut(stride).zip(targets) {
+            v[..2].copy_from_slice(&t.slot.size.map(|n| n as f32));
+            v[2..4].copy_from_slice(&t.origin);
+            v[4..20].copy_from_slice(&self.output.uniform());
+        }
+        views
+    }
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests {
+    use super::*;
+    use crate::{Painter, gpu::device, protocol, scene::Frame};
+    use serde_json::json;
+
+    #[test]
+    fn siblings_share_storage_but_keep_their_own_coordinates() {
+        let layer = |depth, area| Target {
+            area,
+            ..Target::pending(depth)
+        };
+        let near = layer(1, [350., 250., 392., 280.]);
+        let mut ts = [
+            Target::frame(400, 300),
+            near,
+            layer(1, [20., 10., 62., 40.]),
+            layer(2, near.area),
+            near.scratch(),
+            layer(1, [395., 280., 400., 300.]),
+        ];
+        layout(&mut ts);
+        assert_eq!(ts[1].slot.size, [64, 64]);
+        assert_eq!(ts[1].origin, [336., 236.]);
+        assert_eq!(ts[2].origin, [19., 9.]);
+        assert_eq!(ts[1].slot, ts[2].slot);
+        assert_ne!(ts[1].slot, ts[3].slot);
+        assert_ne!(ts[1].slot, ts[4].slot);
+        assert_eq!(ts[1].origin, ts[4].origin);
+        assert_eq!(ts[5].origin, [336., 236.]);
+    }
+
+    #[test]
+    fn the_thirty_cards_share_small_surfaces_including_blur_scratch() {
+        let comp = crate::format::compile(include_str!("../../fixture/source/cards.tsx"))
+            .comp
+            .unwrap();
+        let (prims, tally) = Painter::new(false).paint(&comp.frame(0.0));
+        assert_eq!(tally.items, 60);
+        assert!(prims.missing.is_empty());
+        let instance = wgpu::Instance::default();
+        let (_, device, queue) = pollster::block_on(device(&instance, None)).unwrap();
+        let mut gpu = Renderer::new(device, queue);
+        let target = gpu.target(prims.width, prims.height);
+        gpu.draw_target(&prims, &target.create_view(&Default::default()));
+        let mut sizes: Vec<_> = gpu.stack.keys().map(|s| s.size).collect();
+        sizes.sort();
+        // Plain cards, the same shape inside blur, the expanded blur and its scratch, and the frame.
+        assert_eq!(
+            sizes,
+            [[256, 128], [256, 128], [256, 192], [256, 192], [3840, 2160]]
+        );
+    }
+
+    #[test]
+    fn cropped_layers_match_the_same_drawing_on_full_frame_targets() {
+        let instance = wgpu::Instance::default();
+        let (_, device, queue) = pollster::block_on(device(&instance, None)).unwrap();
+        let mut gpu = Renderer::new(device, queue);
+        let mut painter = Painter::new(false);
+        let push = json!({"kind":"push","matrix":[1,0,0,1,0,0],"opacity":0.8});
+        let end = json!({"kind":"pop"});
+        let card =
+            |x, y| json!({"kind":"box","place":{"x":x,"y":y},"w":46,"h":32,"fill":"#ff8050"});
+        let mut effects = vec![];
+        for change in [
+            json!({"blur":5,"streak":[37,-21]}),
+            json!({"warp":[1,0,-105,0,1,23,0,0,1]}),
+            // The right corners are behind the eye. The flat source is still small.
+            json!({"warp":[1,0,-204,0,1,-88,-0.01,0,2.35]}),
+        ] {
+            let mut p = push.clone();
+            p.as_object_mut()
+                .unwrap()
+                .extend(change.as_object().unwrap().clone());
+            effects.extend([p, card(220, 110), end.clone()]);
+        }
+        let items = json!([
+            push,card(315,185),end,
+            push,card(196,103),
+            {"kind":"push","matrix":[1,0,0,1,180,95],"clip":[40,30],"blur":3},
+            {"kind":"backdrop"},end,
+            {"kind":"push","matrix":[1,0,0,1,0,0],"mask":"inverse"},
+            card(201,110),{"kind":"maskEnd"},card(238,127),end,end,
+            {"kind":"push","matrix":[1,0,0,1,0,0],"blur":5,"streak":[25,0]},card(318,190),end
+        ]);
+        effects.extend(items.as_array().unwrap().iter().cloned());
+        let mut draw = |full| {
+            let mut list = vec![];
+            for item in &effects {
+                list.push(item.clone());
+                if full && (item["kind"] == "push" || item["kind"] == "maskEnd") {
+                    // A box with only a zero-width stroke grows the area without painting a pixel.
+                    list.push(json!({"kind":"box","place":{"x":0,"y":0},"w":1024,"h":1024,"stroke":"#ffffff","strokeWidth":0}));
+                }
+            }
+            let frame: Frame =
+                serde_json::from_value(json!({"width":320,"height":192,"items":list})).unwrap();
+            let (_, _, rgba) =
+                pollster::block_on(protocol::read(&mut painter, &mut gpu, &frame)).unwrap();
+            let small = gpu.stack.keys().any(|k| k.size != [320, 192]);
+            assert_eq!(small, !full);
+            assert!(rgba.chunks_exact(4).any(|p| p[3] > 0));
+            rgba
+        };
+        let cropped = draw(false);
+        let full = draw(true);
+        for (i, (a, b)) in cropped.iter().zip(full).enumerate() {
+            assert!(a.abs_diff(b) <= 1, "byte {i}: {a} vs {b}");
+        }
+    }
+}

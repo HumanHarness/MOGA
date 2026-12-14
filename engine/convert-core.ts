@@ -764,7 +764,13 @@ ${faces.map((f) => `    <link rel="stylesheet" href="${rel(`node_modules/@fontso
     if (shot) w.line(depth++, `<Group id=${attr_(`${g.id}-shot`)}>`);
     if (g.camera) {
       const cam = g.camera;
-      const p = (n: number) => cameraProps(cam, n / fps - g.start, n / fps, c, theme);
+      // every attribute below reads the same frame's props, so each frame's are worked out once
+      const props = new Map<number, Record<string, any>>();
+      const p = (n: number) => {
+        let v = props.get(n);
+        if (!v) props.set(n, (v = cameraProps(cam, n / fps - g.start, n / fps, c, theme)));
+        return v;
+      };
       // a focus that follows an element ("@hero") is that element's depth when it starts there (checked on every frame
       // below, as all authored keys are), until it is written as a live key reading depthOf("id")
       const zOf = (v: unknown, at: number) => {

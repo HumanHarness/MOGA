@@ -16,6 +16,7 @@ import { composition, loadProject, openTab, refresh, tell, timeline } from '../s
 import { t as tr } from 'nsh/i18n';
 import { here, scoped } from '../scope';
 import { GuideLayer } from './guide';
+import { editJsonComposition } from './json-composition';
 
 /** Shapes a composition can take; each offers its common sizes (short video is 9:16). */
 type Shape = 'wide' | 'tall' | 'square' | 'feed' | 'classic' | 'custom';
@@ -164,7 +165,7 @@ export function FormatDialog() {
       } else {
         const had = hadGround();
         await rpc('set_format', { composition: comp, width, height, fps: f }, w);
-        if (bg && bg !== had) await rpc('patch_composition', { name: comp, patch: [{ op: 'add', path: '/meta/background', value: bg }] }, w);
+        if (bg && bg !== had) await editJsonComposition(comp, (d) => void (d.meta = { ...d.meta, background: bg }), w);
         await w.run(refresh);
         w.run(() => tell(tr('format.changed', { name: comp, size: `${width}×${height}`, fps: String(f) })));
       }

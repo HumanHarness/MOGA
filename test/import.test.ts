@@ -11,6 +11,7 @@ import { head } from '../ops/history.ts';
 import { requestOperation } from '../studio/operation-client.ts';
 import { createHandler, listen, withProjects } from '../server/http.ts';
 import { tmpProject } from './helpers.ts';
+import { patchJson } from './patch-json.ts';
 
 process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
 const ctx = createContext(tmpProject());
@@ -142,7 +143,7 @@ test('a file is named by its id: moved or renamed, by MOGA or by hand, every ele
     found.some((r: { address: string }) => r.address === src),
     JSON.stringify(found),
   );
-  await run('patch_composition', { name: 'cup', patch: [{ op: 'replace', path: '/elements/0/props/src', value: 'media:gone' }] });
+  await patchJson(run, { name: 'cup', patch: [{ op: 'replace', path: '/elements/0/props/src', value: 'media:gone' }] });
   const l = await run('lint', { composition: 'cup', render: false });
   assert.ok(
     l.issues.some((x: { rule: string }) => x.rule === 'media/unknown'),

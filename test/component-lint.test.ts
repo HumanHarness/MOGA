@@ -12,6 +12,7 @@ import { COMPONENT_ERRORS, isPositionAttr, paramGroupFinding, ungroupedParams } 
 import { lintDoc } from '../core/lint.ts';
 import { compactEdit } from '../mcp/compact.ts';
 import type { PropSchema } from '../core/types.ts';
+import { patchJson } from './patch-json.ts';
 
 const CODE = `export default class extends HTMLElement {
   renderAt(t, props) {
@@ -80,7 +81,7 @@ test('lint names ungrouped params once per component, and a keyframed position a
     { op: 'add', path: `/elements/${scene}/elements/-`, value: layer('slides', [{ prop: 'attr:offsetX', from: 0, to: 300, at: 0, dur: 1 }]) },
     { op: 'add', path: `/elements/${scene}/elements/-`, value: layer('grows', [{ prop: 'attr:width', from: 100, to: 300, at: 0, dur: 1 }]) },
   ];
-  await run('patch_composition', { name: 'teaser', patch });
+  await patchJson(run, { name: 'teaser', patch });
   const issues = (await run('lint', { composition: 'teaser', render: false })).issues.filter((x: any) => x.rule.startsWith('component/'));
   const moving = issues.filter((x: any) => x.rule === 'component/moving-part');
   assert.deepEqual(

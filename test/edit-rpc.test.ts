@@ -1,4 +1,4 @@
-// edit_elements, patch_composition, nest_elements, rename, update_original and read_item over HTTP and the Studio's Hono
+// edit_elements, nest_elements, rename, update_original and read_item over HTTP and the Studio's Hono
 // client, the calls crop and trim, delete, precompose, rename, the copy note and document tabs make: each edits or reads
 // the project of the request URL, answers what it changed, and keeps its refusals' words.
 import { test } from 'node:test';
@@ -44,33 +44,25 @@ test('crop, delete, precompose, rename, write back and read through HTTP and Hon
       [false, 'invalid input for edit_elements: elements.0.order must be one of "front", "forward", "backward", "back"'],
     );
 
-    // picked elements leave in one patch, which answers the composition; a path to nothing is refused by name
-    const patched = await (await requestOperation(scoped, 'patch_composition', { name: 'teaser', patch: [{ op: 'remove', path: '/elements/action' }] })).json();
-    assert.ok(patched.ok);
+    // a whole composition written in its own project only, which answers it
+    const without = structuredClone(other.project.get('compositions', 'teaser')) as Doc;
+    without.elements = without.elements!.filter((x) => x.id !== 'action');
+    const put = await (await requestOperation(scoped, 'put_composition', { name: 'teaser', composition: without as never })).json();
+    assert.ok(put.ok);
     assert.deepEqual(
-      patched.result.elements?.map((x) => x.id),
+      (other.project.get('compositions', 'teaser') as Doc).elements?.map((x) => x.id),
       ['intro', 'team', 'endcard'],
     );
     assert.equal(teaser(ctx), before);
-    const nothing = await (await requestOperation(scoped, 'patch_composition', { name: 'teaser', patch: [{ op: 'remove', path: '/elements/action' }] })).json();
-    assert.deepEqual(
-      nothing.ok ? null : nothing.error,
-      'patch path /elements/action does not exist: nothing at "action" under /elements (there: intro, team, endcard)',
-    );
-    const move = await (await plain(base, 'patch_composition', { name: 'teaser', patch: [{ op: 'move', path: '/elements/team' }] })).json();
-    assert.deepEqual([move.ok, move.error], [false, 'invalid input for patch_composition: patch.0.op must be one of "add", "replace", "remove", "test"']);
 
     // precompose: a shape of a board moves into a new composition with an element showing it in its place
     const board = await (await requestOperation(scoped, 'new_composition', { name: 'board', width: 640, height: 360 })).json();
     assert.ok(board.ok);
     const shape = (id: string, start: number) => ({ id, type: 'shape', start, end: start + 2, props: { w: 100, h: 100, fill: '#ffffff' } });
     const added = await (
-      await requestOperation(scoped, 'patch_composition', {
+      await requestOperation(scoped, 'put_composition', {
         name: 'board',
-        patch: [
-          { op: 'add', path: '/elements/-', value: shape('dot', 1) },
-          { op: 'add', path: '/elements/-', value: shape('square', 0) },
-        ],
+        composition: { ...(other.project.get('compositions', 'board') as Doc), elements: [shape('dot', 1), shape('square', 0)] },
       })
     ).json();
     assert.ok(added.ok);
