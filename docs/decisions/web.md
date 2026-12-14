@@ -397,6 +397,17 @@ fails its checksum. `engine/web/baked-check.ts`: frames baked by `ops/preview-rg
 and the engine's 64 × 40 fixture) come back byte for byte in headless Chromium, 21–23 ms a 1080p frame through the
 worker on one thread (SwiftShader container); one flipped byte comes back as `corrupt`.
 
+Row 13: a picture's embedded ICC profile is read on decode (`colour::Source::from_icc`): a matrix-and-curves RGB
+profile whose colorants are BT.709's, Display P3's or BT.2020's (adapted to D50, within 0.004) and whose curves are
+sRGB's or linear tags the picture, and the renderer converts it into the working space as it converts a tagged clip,
+nothing clipped until the output. Natively `media::decode_picture` does it; on the web the browser decodes the picture
+with `colorSpaceConversion: 'none'` and the protocol's `colour` reads the profile from the file, so both convert the
+same values the same way. No `qcms`: the conversion is the renderer's own matrices, already on the GPU, and decoding
+needs no transform pass. Any other profile (a table-based one, Adobe RGB's gamma 2.2, BT.2020 with BT.709's curve) is
+drawn as sRGB, as before, on both. `engine/fixture/source/colour.tsx` (a Display P3 PNG and JPEG) against Little CMS's
+conversion to sRGB (`engine/fixture/colour/p3-lcms.png`): native 22.7 dB before, 63.7 dB now (the PNG alone 65.6, at
+most 1 off); the web 67.5 dB; web against native 63.7 dB (JPEG decoders differ by up to 11 in a few pixels).
+
 The web's own part (rows 1–3, 5–11, 13–16, 19, 20, without the shared 1.0 items) is about 15.5 weeks of one person's work.
 Rows 5, 8, 9 and 16 can run beside each other; rows 2 and 3 come first, since every other row speaks the protocol
 through the worker.

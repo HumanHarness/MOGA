@@ -241,5 +241,6 @@ frame. The one SDR change is light pushed past white by an exposure grade: `exam
 3. ~~**Run the Apple encoder paths** (HEVC Main 10, ProRes, PQ metadata) on the Mac mini.~~ (section 2, measured.)
 4. ~~**Tone mapping**~~: built, BT.2390's EETF (section 2, #1281).
 5. ~~**Grades in the working space**~~: built (section 4, #1282).
-6. **Pictures' own profiles**: a PNG's cICP or iCCP and a JPEG's or HEIC's ICC profile read on decode.
+6. ~~**Pictures' own profiles**~~: an ICC profile (PNG iCCP, JPEG, WebP) read on decode, built for BT.709, Display P3
+   and BT.2020 with sRGB's or a linear curve (web.md section 10 row 13, #1262). A PNG's cICP and HEIC are still to do.
 7. ~~**Content light levels** for HDR10 (MaxCLL, MaxFALL) measured over the film as it is drawn.~~ (section 2, #1283.)

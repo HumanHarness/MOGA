@@ -22,7 +22,10 @@
 //!   { op: "frame", src, index, width, height, nv12? } + bytes → {}: frame `index` of such a clip, decoded: RGBA, or
 //!                                              with `nv12: "bt709" | "bt601"` the decoder's own Y′CbCr planes in that
 //!                                              matrix (limited range), turned into RGB by the engine as natively
-//!   { op: "picture", src, width, height } + RGBA bytes → {}: a picture file the host decoded
+//!   { op: "picture", src, width, height, colour? } + RGBA bytes → {}: a picture file the host decoded, its values as
+//!                                              stored (no colour conversion), in `colour` (sRGB when none)
+//!   { op: "colour" } + a picture file's bytes → { primaries, transfer }: the colour its ICC profile says
+//!                                              (media::picture_colour), which `picture` then takes
 //!   { op: "sound", src } + samples → {}: a sound file the host decoded, stereo 32-bit floats at 48 kHz, interleaved,
 //!                                              little-endian (none for a video with no sound of its own)
 //!   { op: "mix", sounds: [Sound, …], from, len } → { frames } + the mix of those sounds over the film's seconds
@@ -155,7 +158,10 @@ pub enum Request {
         src: String,
         width: u32,
         height: u32,
+        #[serde(default)]
+        colour: crate::colour::Source,
     },
+    Colour,
     /// A file the engine reads as it is, not decoded by the host, in the bytes: an SVG picture (drawn as shapes) or a
     /// grade's `.cube` table. The web's way in for what the files seam reads natively (crate::files).
     File {
@@ -347,19 +353,32 @@ impl Session {
                     .map_err(|e| e.0)?;
                 json!({})
             }
-            Request::Picture { src, width, height } => {
-                let picture = pixels(bytes, width, height, crate::media::Layout::Rgba8, 0)?;
+            Request::Colour => {
+                let bytes = bytes.ok_or("a picture's colour comes from its file's bytes")?;
+                serde_json::to_value(crate::media::picture_colour(bytes))
+                    .map_err(|e| e.to_string())?
+            }
+            Request::Picture {
+                src,
+                width,
+                height,
+                colour,
+            } => {
+                let mut picture = pixels(bytes, width, height, crate::media::Layout::Rgba8, 0)?;
+                picture.colour = colour;
                 self.media().insert(&src, -1, picture);
                 json!({})
             }
             Request::Sound { src } => {
                 let bytes = bytes.unwrap_or_default();
-                if bytes.len() % (4 * crate::mix::CHANNELS) != 0 {
+                if !bytes.len().is_multiple_of(4 * crate::mix::CHANNELS) {
                     return Err(format!("{src}: samples come as stereo 32-bit floats"));
                 }
                 let samples = bytes
-                    .chunks_exact(4)
-                    .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .map(|b| f32::from_le_bytes(*b))
                     .collect();
                 self.sounds.insert(src, samples);
                 json!({})
