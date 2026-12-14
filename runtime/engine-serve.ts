@@ -236,7 +236,7 @@ export async function serveEngine(
   const draw = async (at: At) => {
     if (lastAt?.frame !== at.frame) tries = 0;
     lastAt = at;
-    const a = await ask({ op: 'draw', at });
+    const a = await ask({ op: 'draw', at, preview: playingNow && !opts.opfs });
     const answer = a.answer as { wants?: Wanted[]; pages?: PageWanted[] } | null;
     media.want(answer?.wants);
     const pages = answer?.pages;

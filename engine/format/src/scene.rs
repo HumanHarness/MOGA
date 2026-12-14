@@ -242,6 +242,8 @@ pub enum Item {
     /// `rate` as the stage does (`runtime/preview-clips.ts`): `floor((in + max(0, t − start) × rate) × fps)`.
     #[serde(rename_all = "camelCase")]
     Video {
+        #[serde(default)]
+        id: String,
         place: Place,
         w: f64,
         h: f64,

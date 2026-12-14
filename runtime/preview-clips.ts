@@ -7,34 +7,56 @@ import * as diag from './diag.ts';
 type Still = { want: string; busy: boolean; waiters: { src: string; done: () => void }[] };
 type LayerEl = HTMLDivElement & { _still?: Still };
 
-export function previewClips(o: {
-  sources(): string[];
-  playing(): boolean;
-  scrubbing(): boolean;
-  late(): void;
-  wait(p: Promise<void>): void;
-  repaint(): void;
-}) {
+export function previewClips(o: { playing(): boolean; scrubbing(): boolean; late(): void; wait(p: Promise<void>): void; repaint(): void }) {
   const paintClip = clipPainter(o.wait);
-  const stillsOnly = new Set<string>();
-  const decoded = new Map<string, Footage>();
-  const opening = new Map<string, Promise<Footage | null>>();
-  let clipsReady: Promise<void> | undefined;
-  function prepare() {
-    return (clipsReady ??= Promise.all(
-      [...new Set(o.sources())].map(async (key) => {
-        const at = key.lastIndexOf('@');
-        const open = Footage.open(key.slice(0, at), Number(key.slice(at + 1))).catch(() => null);
-        opening.set(key, open);
-        const f = await open;
-        if (opening.get(key) !== open) return f?.close();
+  // The node identifies this occurrence even when a composition is nested twice.
+  type Reader = { key: string; seen: number; footage?: Footage | null };
+  let draw = 0;
+  const limit = 16;
+  const budget = 512 * 1024 * 1024;
+  function close(e: LayerEl, r: Reader) {
+    readers.delete(e);
+    r.footage?.close();
+  }
+  function begin() {
+    draw++;
+    for (const [e, r] of readers) if (draw > r.seen + 2) close(e, r);
+  }
+  const readers = new Map<LayerEl, Reader>();
+  function reader(e: LayerEl, src: string, fps: number) {
+    const key = src + '@' + fps;
+    const old = readers.get(e);
+    if (old?.key === key) {
+      old.seen = draw;
+      return old.footage;
+    }
+    if (old) close(e, old);
+    if (readers.size >= limit) {
+      const idle = [...readers].find(([, r]) => r.seen < draw - 1);
+      if (!idle) return null;
+      close(...idle);
+    }
+    const current: Reader = { key, seen: draw };
+    readers.set(e, current);
+    void Footage.open(src, fps)
+      .catch(() => null)
+      .then((f) => {
+        if (readers.get(e) !== current) return f?.close();
+        current.footage = f;
         if (f) {
-          decoded.set(key, f);
           f.onFrame = o.repaint;
-        } else stillsOnly.add(key);
+          f.onError = () => {
+            if (readers.get(e) !== current) return;
+            f.close();
+            current.footage = null;
+            o.repaint();
+          };
+          const share = budget / readers.size;
+          for (const r of readers.values()) r.footage?.limitBytes(share);
+        }
         o.repaint();
-      }),
-    ).then(() => {}));
+      });
+    return undefined;
   }
   function paint(e: LayerEl, p: Record<string, any>, lt: number, fps: number) {
     const t = (Number(p.in) || 0) + Math.max(0, lt - (Number(p.start) || 0)) * (p.rate === undefined ? 1 : Number(p.rate));
@@ -46,10 +68,11 @@ export function previewClips(o: {
     img.style.objectFit = String(p.fit || 'cover');
     let cv = e.querySelector<HTMLCanvasElement>('canvas.footage');
     // playing: the frame decoded in the page, never a wrong one (a frame not ready yet keeps the picture as it is)
-    const key = clip + '@' + fps;
-    const dec = o.playing() || o.scrubbing() ? decoded.get(key) : undefined;
-    // scrubbing, a clip whose decoder is still opening waits for it rather than asking for a still it will not need
-    if (!dec && o.scrubbing() && opening.has(key) && !stillsOnly.has(key)) return;
+    const dec = o.playing() || o.scrubbing() ? reader(e, clip, fps) : null;
+    if (dec === undefined) {
+      o.late();
+      return;
+    }
     if (dec) {
       if (!cv) {
         cv = document.createElement('canvas');
@@ -59,7 +82,7 @@ export function previewClips(o: {
       cv.style.objectFit = img.style.objectFit;
       const got = diag.span('footage.frame', () => dec.frame(n));
       // a layer whose frame is late keeps the latest one decoded before it, and says how late it is
-      const painted = !!got && cv.dataset.n !== String(got.n);
+      const painted = !!got && (cv.dataset.n !== String(got.n) || cv.dataset.src !== clip || cv.style.display === 'none');
       if (got && painted) {
         const f = got.frame;
         // drawn no larger than the layer needs (cover fills the box, so the larger of the two ratios)
@@ -68,6 +91,7 @@ export function previewClips(o: {
           h = Math.max(1, Math.round(f.displayHeight * k));
         diag.span('footage.draw', () => drawFrame(cv!, f, w, h));
         cv.dataset.n = String(got.n);
+        cv.dataset.src = clip;
         cv.style.display = '';
         img.style.display = 'none';
       }
@@ -82,7 +106,7 @@ export function previewClips(o: {
       st.want = src;
       o.wait(new Promise((done) => st.waiters.push({ src, done })));
       if (!st.busy) showStills(e, st);
-    } else if (!st.busy && cv && cv.style.display !== 'none' && !o.playing() && img.complete) [cv.style.display, img.style.display] = ['none', ''];
+    } else if (!st.busy && cv && cv.style.display !== 'none' && img.complete) [cv.style.display, img.style.display] = ['none', ''];
   }
 
   // A still is loaded aside and put in when it has arrived, one at a time, the latest asked for next: while the
@@ -101,7 +125,7 @@ export function previewClips(o: {
         // after playing, the decoded picture stays up until the still for this frame is there
         const cv = e.querySelector<HTMLCanvasElement>('canvas.footage');
         if (cv && cv.style.display !== 'none') {
-          if (o.playing() || st.want !== want) next.style.display = 'none';
+          if ((o.playing() && readers.get(e)?.footage) || st.want !== want) next.style.display = 'none';
           else [cv.style.display, next.style.display] = ['none', ''];
         }
       }
@@ -112,16 +136,13 @@ export function previewClips(o: {
   }
 
   return {
+    begin,
     paint,
-    prepare,
-    isReady: (key: string) => decoded.has(key) || stillsOnly.has(key),
-    usesStills: (key: string) => stillsOnly.has(key),
+    isReady: () => [...readers.values()].every((r) => r.seen !== draw || r.footage !== undefined),
+    usesStills: () => [...readers.values()].some((r) => r.seen === draw && r.footage === null),
     release() {
-      for (const f of decoded.values()) f.close();
-      decoded.clear();
-      clipsReady = undefined;
-      opening.clear();
-      stillsOnly.clear();
+      for (const r of readers.values()) r.footage?.close();
+      readers.clear();
     },
   };
 }

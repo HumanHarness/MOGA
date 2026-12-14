@@ -410,6 +410,12 @@ export async function clipIndexAsync(
   const index = decodable(s) ? indexOf(s, packets, fps) : null;
   return { index, frames: index?.frames ?? framesOf(s, packets, fps), samples: packets.length, height: Number(s.height) || 0 };
 }
+/** Source timestamps for engines playing a proxy. Its own packet order and time base may differ. */
+export async function sourceTiming(f: string, cache: string) {
+  const { s, packets } = await probedAsync(f, cache);
+  const { units, endUnits, tb } = timesOf(s, packets);
+  return { times: units.map((u) => (u * tb.num) / tb.den), end: (endUnits * tb.num) / tb.den };
+}
 /** The probe cache of a clip at `src` (its packets, kept beside its stills). */
 export const clipProbe = (dir: string, src: string) => `${clipFolder(dir, src)}.probe.json`;
 const probeArgs = (f: string, args: string[]) => ['-v', 'error', '-select_streams', 'v:0', ...args, '-of', 'json', f];
