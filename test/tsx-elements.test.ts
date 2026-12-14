@@ -95,3 +95,10 @@ test('set_param and the keyframe operations reach a node inside the element name
   assert.equal(plate().x, '{[{at: 2.5, value: 1000}]}');
   await assert.rejects(registry.run('set_param', { composition: 'film', element: 'card', name: 'knob/y', value: 1 }, ctx), /no node `knob`/);
 });
+
+test('an edit that would leave the file not compiling is refused, and the file stays as it was', async () => {
+  const { file, run } = project();
+  const before = fs.readFileSync(file, 'utf8');
+  await assert.rejects(run('set_param', { name: 'opacity', value: 95 }), /would not compile after this, so nothing was changed: .*opacity/);
+  assert.equal(fs.readFileSync(file, 'utf8'), before);
+});

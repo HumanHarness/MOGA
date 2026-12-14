@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { setAttr, findElement } from '../core/tsx-attr.ts';
-import { readTsx, writeTsxAttr } from '../ops/tsx-nodes.ts';
+import { readTsx, writeTsxAttr, writeTsxAttrs } from '../ops/tsx-nodes.ts';
 import { parseTsx } from '../ops/tsx-parse.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
@@ -50,6 +50,13 @@ test('an element is named by its id, or by its path where its id repeats', () =>
   assert.equal(title.children.find((c) => c.id === 'bar')!.attrs.size, '{48}');
 });
 
+test('an element is named by its path from under the root too, as timeline_rows names its rows', () => {
+  const tree = parseTsx(SOURCE.replace('id="words"', 'id="bar"'));
+  const at = findElement(tree, 'title/bar');
+  assert.ok(!('why' in at) && at.path.join('/') === 'layers/title/bar');
+  assert.ok('why' in findElement(tree, 'title/nothing'));
+});
+
 test('refused with why, the file left as it was', () => {
   const dir = project();
   const rel = 'compositions/layers.tsx';
@@ -62,5 +69,29 @@ test('refused with why, the file left as it was', () => {
   assert.throws(() => writeTsxAttr(dir, rel, 'bar', 'radius', '12'), /neither/);
   assert.throws(() => writeTsxAttr(dir, rel, 'bar', 'stroke', null), /no `stroke` to take away/);
   assert.throws(() => writeTsxAttr(dir, '../x.tsx', 'bar', 'radius', '{1}'), /not a composition/);
+  assert.equal(fs.readFileSync(file, 'utf8'), before);
+});
+
+test('set_tsx_attrs: several layers moved in one write, or none when one is refused', () => {
+  const dir = project();
+  const rel = 'compositions/layers.tsx';
+  const file = path.join(dir, rel);
+  const w = writeTsxAttrs(dir, rel, [
+    { element: 'badge', attr: 'y', value: '{380}' },
+    { element: 'title', attr: 'y', value: '{380}' },
+  ]);
+  assert.equal(fs.readFileSync(file, 'utf8'), w.text);
+  assert.match(w.text, /<Layer id="badge"[^\n]*y=\{380\}/);
+  assert.match(w.text, /<Layer[\s\S]*id="title"[\s\S]*y=\{380\}/);
+  const before = fs.readFileSync(file, 'utf8');
+  assert.throws(
+    () =>
+      writeTsxAttrs(dir, rel, [
+        { element: 'badge', attr: 'x', value: '{1}' },
+        { element: 'nope', attr: 'x', value: '{1}' },
+      ]),
+    /nope\.x: .*no element `nope`/,
+  );
+  assert.throws(() => writeTsxAttrs(dir, rel, []), /at least one/);
   assert.equal(fs.readFileSync(file, 'utf8'), before);
 });

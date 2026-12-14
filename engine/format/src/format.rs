@@ -3022,6 +3022,49 @@ const PLACE: &[Spec] = &[
     // follows another layer of its container (by id), as After Effects' parenting: placed in its space, turned and
     // scaled with it; never its opacity, time or effects (docs/decisions/camera.md, point 6)
     p("parent", Type::String, false, None),
+    // the timeline's layer switches (docs/decisions/tsx-format.md#switches): not drawn nor heard, with what is in it;
+    // while any element is solo, only what is solo, in one, or holds one is drawn and heard; its sound silenced; kept
+    // from edits (the operations'); its label colour. Not a layer's node's: its layer's (`switch-on-node`)
+    p("off", Type::Bool, false, None),
+    p("solo", Type::Bool, false, None),
+    p("muted", Type::Bool, false, None),
+    p("locked", Type::Bool, false, None),
+    p("label", Type::String, false, None),
+];
+
+/// Whether this element or one in it is solo.
+fn holds_solo(n: &Node) -> bool {
+    n.bool("solo") || n.children.iter().any(holds_solo)
+}
+
+/// The layer switches read once the composition is: an element off, or (while any is solo, `solo`) neither solo, in a
+/// solo one, nor holding one, is not drawn (`when` 0) nor heard; one muted, or in a muted one, is not heard (an
+/// `<Audio>`'s `volume` 0). `locked` and `label` are for people and the operations, and change nothing drawn.
+fn switch(nodes: &mut [Node], solo: bool, in_solo: bool, muted: bool) {
+    for n in nodes {
+        let own = n.bool("solo");
+        let hidden =
+            n.bool("off") || (solo && !own && !in_solo && !n.children.iter().any(holds_solo));
+        if hidden {
+            n.props.insert("when", Param::Fixed(Value::Num(0.0)));
+        }
+        let quiet = muted || hidden || n.bool("muted");
+        if quiet && n.kind == Kind::Audio {
+            n.props.insert("volume", Param::Fixed(Value::Num(0.0)));
+        }
+        if hidden || quiet {
+            // what it remembers of its props (their names' sketch, whether it is still) is of the props before
+            n.memo = Memo::default();
+        }
+        switch(&mut n.children, solo, in_solo || own, quiet);
+    }
+}
+
+/// The layer switches (PLACE's last five), which a layer's node does not take.
+const SWITCHES: [&str; 5] = ["off", "solo", "muted", "locked", "label"];
+/// The label colours a `label` names (studio/ui/labels.ts LABELS).
+const LABELS: [&str; 8] = [
+    "amber", "blue", "clay", "green", "pink", "purple", "red", "teal",
 ];
 const BOOLEAN: &[Spec] = &[DRAW[0], DRAW[1], DRAW[2], DRAW[3], DRAW[4], DRAW[5]];
 const DRAW: [Spec; 6] = [
@@ -3583,6 +3626,16 @@ pub fn compile(source: &str) -> Output {
     compile_files("main.tsx", &|p| {
         (p == "main.tsx").then(|| source.to_owned())
     })
+}
+
+/// A file named on the command line, as `compile_files` takes it: imports are resolved by `/`, so Windows' backslash becomes
+/// `/` (which Windows reads as well).
+pub fn entry_path(path: &str) -> String {
+    if cfg!(windows) {
+        path.replace('\\', "/")
+    } else {
+        path.to_string()
+    }
 }
 
 /// Compiles the file at `entry` and every component it imports, reading each through `read` (a path in, its text out,
@@ -4588,6 +4641,8 @@ impl Compiler<'_, '_> {
         self.settle(&mut nodes, num("width", 1920.0));
         self.check_measures(&nodes);
         drop_broken(&mut nodes, &self.broken);
+        let solo = nodes.iter().any(holds_solo);
+        switch(&mut nodes, solo, false, false);
         Some(Comp {
             id: id.unwrap_or_default(),
             width: num("width", 1920.0),
@@ -5553,6 +5608,36 @@ impl Compiler<'_, '_> {
                 );
                 continue;
             };
+            // the layer switches are a layer's, or any element's drawn on the clock: never a layer's node's
+            if SWITCHES.contains(&name.as_str())
+                && let Some(layer) = self.layer.clone()
+            {
+                self.error(
+                    "switch-on-node",
+                    &format!(
+                        "a layer's node has no switches: `{name}` goes on its layer `{layer}`"
+                    ),
+                    a.name.span(),
+                    Some(&el),
+                    Some(&name),
+                    Some(format!("write `{name}` on <Layer> `{layer}`")),
+                );
+                continue;
+            }
+            if name == "label"
+                && let Some(JSXAttributeValue::StringLiteral(v)) = &a.value
+                && !LABELS.contains(&v.value.as_str().unwrap_or(""))
+            {
+                self.error(
+                    "switch-value",
+                    &format!("`label` is a label colour: {}", LABELS.join(", ")),
+                    a.span,
+                    Some(&el),
+                    Some(&name),
+                    None,
+                );
+                continue;
+            }
             let path = format!("{el}/{name}");
             // a shader's vector: `uOrigin={[x, y]}`, each number its own value under the name and its place
             if uniform.is_some()
@@ -14338,5 +14423,82 @@ export default (
                 .iter()
                 .any(|d| d.suggestion.as_deref() == Some("did you mean \"cover\"?"))
         );
+    }
+
+    #[test]
+    fn the_layer_switches_turn_off_solo_and_silence() {
+        let src = |extra: &str| {
+            format!(
+                r#"export default (
+  <Composition id="c" width={{100}} height={{100}} duration={{2}}>
+    <Rect id="a" w={{10}} h={{10}} {extra} />
+    <Group id="g">
+      <Rect id="in" w={{10}} h={{10}} />
+      <Audio id="song" src="song.mp3" />
+    </Group>
+    <Rect id="b" w={{10}} h={{10}} label="teal" locked={{true}} />
+  </Composition>
+);"#
+            )
+        };
+        fn find<'a>(ns: &'a [Node], id: &str) -> Option<&'a Node> {
+            ns.iter().find_map(|n| {
+                if n.id == id {
+                    Some(n)
+                } else {
+                    find(&n.children, id)
+                }
+            })
+        }
+        let shown = |extra: &str| {
+            let out = compile(&src(extra));
+            assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+            let comp = out.comp.unwrap();
+            let at = At::default();
+            ["a", "g", "in", "b"]
+                .iter()
+                .filter(|id| find(&comp.nodes, id).unwrap().drawn(at))
+                .map(|s| s.to_string())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(shown(""), ["a", "g", "in", "b"]);
+        assert_eq!(shown("off={true}"), ["g", "in", "b"]);
+        // solo: only what is solo, in it, or holds it
+        assert_eq!(shown("solo={true}"), ["a"]);
+        let out = compile(&src("").replace(r#"<Rect id="in""#, r#"<Rect id="in" solo={true}"#));
+        let comp = out.comp.unwrap();
+        let drawn = |id: &str| find(&comp.nodes, id).unwrap().drawn(At::default());
+        assert!(drawn("g") && drawn("in") && !drawn("a") && !drawn("b"));
+        // the song in a group neither solo nor holding the solo one is not heard
+        assert!(matches!(
+            find(&comp.nodes, "song").unwrap().props.get("volume"),
+            Some(Param::Fixed(Value::Num(v))) if *v == 0.0
+        ));
+        let muted =
+            compile(&src("").replace(r#"<Group id="g">"#, r#"<Group id="g" muted={true}>"#));
+        assert!(matches!(
+            find(&muted.comp.unwrap().nodes, "song").unwrap().props.get("volume"),
+            Some(Param::Fixed(Value::Num(v))) if *v == 0.0
+        ));
+    }
+
+    #[test]
+    fn a_layers_node_has_no_switches_and_a_label_is_a_label_colour() {
+        let out = compile(
+            r##"export default (
+  <Composition id="c" width={100} height={100} duration={2}>
+    <Layer id="l" off={true}>
+      <Rect id="r" w={10} h={10} fill="#000" solo={true} />
+      <Draw id="d" in={[ref("r")]} />
+      <Output id="o" in={ref("d")} />
+    </Layer>
+    <Rect id="b" w={10} h={10} fill="#000" label="mauve" />
+  </Composition>
+);"##,
+        );
+        let codes: Vec<&str> = out.diagnostics.iter().map(|d| d.code).collect();
+        assert!(codes.contains(&"switch-on-node"), "{codes:?}");
+        assert!(codes.contains(&"switch-value"), "{codes:?}");
+        assert_eq!(codes.len(), 2, "{:#?}", out.diagnostics);
     }
 }

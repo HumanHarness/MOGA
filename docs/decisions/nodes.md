@@ -455,15 +455,63 @@ edits ship as functions over the TSX tree with their monkey, and the panels foll
 
 - **Then (TB9).** The timeline opens a layer into its nodes and a node into its values (a key row each), with the
   timeline's picks, drags and popovers reaching `node`. Checks: the timeline's monkey and TLC configs run with node rows.
+  As built: a TSX tab puts its file on the timeline (`timelineComposition`, studio/store.ts); timeline_rows answers
+  each element a row with `tsx: { path, tag, children, keyed }`, and studio/features/timeline-tree.ts nests them as the
+  tree does. One chevron opens an element's values and its children: a layer's nodes in the order written, any other
+  element's children top first, each a step in. A value's diamond writes on the node by its row id (`title/plate`,
+  core/tsx-attr.ts findElement); the last keyframe taken away is written at rest (set_tsx_attr), since set_param keeps a
+  TSX value's last one. The layer switches are not shown on TSX rows until the format has them. Checks: the tree's
+  layout monkey (test/timeline-tree.test.ts); the held-timing TLA model is unchanged, as node rows write through the same
+  timeline operations.
 - **Then (TB10).** The graph view, reading: a panel beside the timeline drawing the picked layer's boxes at their
   places, a wire per reference, the Draw box with its stacking, ports coloured by type; the composition's graph when
   nothing is picked; a press picks the node everywhere (the shared pick of [§7](#states)). Checks: Studio tests for
   each selection of the table in [§7](#states).
+
+  Done: 节点图 is a panel of its own (`graph`, under the preview by default, as there is no timeline panel yet),
+  drawing what `studio/features/graph-model.ts` works out from the tree and graph.json: a box per child of the picked
+  layer with its values as source, a port per wire attribute (`in`, `of`, `map`) in its type's colour (Path teal,
+  Vector amber, Pixel green, Points pink), Draw's `in` a row per node it lists, top last, and a wire per reference, dashed
+  where it is named inside an expression (`ref`, `prop`, `size`). A box the file gives no place is laid out as
+  `autoPlace` does, stepping down its column by its own height; a placed one never moves. With nothing picked, the
+  composition's graph: a box per layer (a `<Group>` opened), top first from the left, and a dashed wire per reference
+  across layers (`prop`, `parent`, `matte`, `to`, `level`), a layer read by another a row above it. The shared pick is
+  `studio/features/tsx-pick.ts` (nothing, a layer, a node, a wire; a pick of what is gone reads as what held it) and
+  `tsx-picked.ts` (its state, per file): a press on a box, a wire or a layer's box picks there and in the tab column,
+  whose rows pick too and are lit while picked. The view moves by a drag on its background or the wheel, the
+  Studio's own state. Checks: `test/graph-model.test.ts` (every fixture: each wire on two boxes, each reference a
+  wire, Draw's rows in order, no auto-placed box over another, the composition's graph, the pick's fall-backs) and
+  `studio/test/graph-view.test.tsx` (nothing, a layer, a node and a wire picked, from the graph and the column, light
+  and dark).
+
 - **Then (TB11).** The graph view, writing: a box dragged (`place_nodes`), a wire dragged from an output with the
   inputs that take it marked and the rest dimmed (`link_nodes`, the refusal said beside the pointer), a wire deleted, a
   node added from the menu, zoom and scroll with the edge scrolling a held drag, frames drawn, moved with what they
   hold, resized, named and deleted. Checks: `formal/graph-held/` with TLC (`OneWritePerRelease`, `NoSilentOverwrite`,
   `RefusedLinkChangesNothing`, each with a config that must fail); the graph's actions in the catalogue.
+
+  Done: what a hand does is one table, `studio/features/graph-gesture.ts` (`GESTURE`: idle, panning, moving, linking,
+  framing; one at a time), with `linkAsk` and `unlinkAsk` (the edit a wire let go or cut sends, or why not: Draw's `in`
+  is its list, `setDrawn`; a path operation's or a layout's `in` is `linkNodes`; any other port is written in the file).
+  `graph-surface.tsx` scrolls (wheel, a drag on the background) and zooms (Ctrl/⌘ + the wheel, − and +, 25% to 200%,
+  the Studio's per layer), and runs every drag in the content's own points, scrolling on when a held drag nears an
+  edge. A box's header held moves it through the `graph` adapter of the held values (`held-graph.ts`): drawn under the
+  hand, written once as it is let go and only when it moved (`place_nodes`), drawn there until the answer is back; the
+  first place written carries the places of every box laid out so far, so no other box moves. An output's dot held
+  draws a wire: the boxes that take it marked, the rest dimmed, what letting go writes or why not said beside the
+  pointer, one `write_tsx_nodes` as it is let go over one that takes it. The crumb row adds a node (the kinds a layer
+  draws on its own, and, with a node picked, Union, Repeat, Row and Column taking it; named `rect1`, `rect2`…), cuts
+  the wire picked, deletes the node picked, and says why a write was refused. Frames (`graph-frame.tsx`) are drawn
+  around the box picked, moved by their grip with the boxes in them, sized by their corner, renamed in place and
+  deleted, each one `place_nodes` frame edit. Checks: `formal/graph-held/GraphHeld.tla` (`pnpm verify:graph-held`;
+  `WriteOnMove`, `WriteUnmoved`, `DropEarly` and `WriteRefused` must fail), `test/graph-gesture.test.ts` (the table
+  walked at random; every wire let go over every input of every fixture and every wire cut gives an edit the layer
+  takes or why; every kind the add row offers is added) and `studio/test/graph-edit.test.tsx` (a box moved and kept, a
+  wire refused and one written, cut, a node added and deleted, a frame drawn, moved with its box, renamed and deleted,
+  zoom, light and dark). The web target cannot hold a drag midway, so what is marked and said while a wire is held is
+  checked through `linkAsk`, not on screen. The graph's actions are the ops it sends, `place_nodes` and
+  `write_tsx_nodes`, already in the catalogue.
+
 - **Then (TB12).** The code panel: the composition's TSX read only, highlighted, its lines picking what they write and
   the pick showing its lines, the lines a write changed flashed once. Checks: a press on every line of each fixture
   picks the element or node that line writes.

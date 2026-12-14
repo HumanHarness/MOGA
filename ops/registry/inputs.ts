@@ -12,6 +12,13 @@ import type { Context } from '../context.ts';
 import * as history from '../history.ts';
 import type { UIMessageChunk } from 'ai';
 import { relPath } from '../rel.ts';
+import fs from 'node:fs';
+import path from 'node:path';
+import type { Range } from '../../core/types.ts';
+import { formatOf } from '../../core/tsx-tree.ts';
+import { tsxWorld } from '../../core/tsx-world.ts';
+import { parseTsx } from '../tsx-parse.ts';
+import { tsxTarget } from '../engine-draw.ts';
 
 /** An element id, or a list of ids that move as one (a card and its label). */
 export type Unit = string | string[];
@@ -53,8 +60,44 @@ export const stretch = (ctx: Context, i: In): { from: string; to: string } => {
   if (!i.from) throw new Error('give from (and to), or commit');
   return { from: i.from, to: i.to ?? 'now' };
 };
-export const range = (ctx: Context, i: In) => MG.frameRange(ctx.project.compiled(target(i)), { element: i.element, from: i.from, to: i.to });
+/** A TSX composition's clock (its fps and length in frames) and its file read as trees, when the input names one. */
+function tsxClock(ctx: Context, i: In) {
+  const rel = tsxTarget(ctx.project.dir, target(i));
+  if (!rel) return null;
+  const read = (r: string) => {
+    try {
+      return parseTsx(fs.readFileSync(path.join(ctx.project.dir, r), 'utf8'));
+    } catch {
+      return undefined;
+    }
+  };
+  const tree = read(rel);
+  const f = tree && formatOf(tree);
+  if (!f) throw new Error(`${rel} does not read as a composition`);
+  const fps = f.fps || 30;
+  return { rel, read, fps, frames: Math.max(1, Math.round(f.duration * fps)) };
+}
+export const range = (ctx: Context, i: In): Range => {
+  const tsx = tsxClock(ctx, i);
+  if (!tsx) return MG.frameRange(ctx.project.compiled(target(i)), { element: i.element, from: i.from, to: i.to });
+  const { fps, frames } = tsx;
+  let a = 0,
+    b = frames;
+  if (i.element) {
+    const el = tsxWorld(tsx.read, tsx.rel)?.element(i.element);
+    if (!el) throw new Error(`element "${i.element}" not found`);
+    a = Math.round(el.start * fps);
+    b = Math.round(el.end * fps);
+  }
+  if (i.from !== undefined) a = Math.round(MG.toFrames(i.from, fps));
+  if (i.to !== undefined) b = Math.round(MG.toFrames(i.to, fps));
+  a = Math.max(0, Math.min(a, frames));
+  b = Math.max(a + 1, Math.min(b, frames));
+  return { fromFrame: a, toFrame: b, from: a / fps, to: b / fps, frames: b - a };
+};
 export const toFrame = (ctx: Context, i: In, t: number | string) => {
+  const tsx = tsxClock(ctx, i);
+  if (tsx) return Math.min(tsx.frames - 1, Math.round(MG.toFrames(t, tsx.fps)));
   const c = ctx.project.compiled(target(i));
   return Math.min(c.frames - 1, Math.round(MG.toFrames(t, c.meta.fps, c.meta.bpm)));
 };
