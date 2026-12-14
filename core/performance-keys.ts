@@ -42,6 +42,8 @@ function keysOf({ from, to, points }: Take, channel: PerformanceInput['channel']
   // The last event at the initial instant wins too (the engine holds the very first key through its time).
   const first = keys.findLastIndex((k) => k.ms === from);
   const run = keys.slice(first);
+  // A move at the same instant wins the value, but must keep the press's step into the take.
+  run[0].hold = true;
   // A pointer move never changes the press state. Keep only actual switches on a discrete channel.
   return channel === 'pressed' || channel === 'cc' ? run.filter((k, i) => !i || k.value !== run[i - 1].value) : run;
 }
