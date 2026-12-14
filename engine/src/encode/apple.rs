@@ -221,6 +221,33 @@ fn timecode(
     }
 }
 
+/// A marker at the end of the conversion submission. wgpu 29 forbids mixing raw commands
+/// and ordinary passes on one encoder, so the marker has an encoder of its own.
+pub(super) fn completion_marker(
+    device: &wgpu::Device,
+) -> Option<(wgpu::CommandBuffer, std::sync::mpsc::Receiver<()>)> {
+    use objc2_metal::MTLCommandBuffer;
+    use wgpu::hal::api::Metal;
+
+    let mut marker = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+        label: Some("moga-gpu ProRes completion"),
+    });
+    let (tx, rx) = std::sync::mpsc::channel();
+    // SAFETY: Metal copies the block, which owns only this submission's sender. The borrowed
+    // buffer stays with wgpu, which finishes and commits it after this callback returns.
+    unsafe {
+        marker.as_hal_mut::<Metal, _, _>(|hal| {
+            let raw = hal?.raw_command_buffer()?;
+            let done = block2::RcBlock::new(move |_| {
+                let _ = tx.send(());
+            });
+            raw.addCompletedHandler(block2::RcBlock::as_ptr(&done));
+            Some(())
+        })?;
+    }
+    Some((marker.finish(), rx))
+}
+
 /// How many frames' pixel buffers the engine may have in flight at once (the encoder holds a few for reordering).
 const RING: usize = 8;
 
@@ -880,6 +907,21 @@ impl Drop for Sound {
 #[cfg(all(test, target_os = "macos"))]
 pub(super) mod tests {
     use super::super::{Codec, Encoder, Prefer, Settings, open};
+
+    #[test]
+    fn metal_wakes_the_export_thread_without_polling() {
+        let instance = wgpu::Instance::default();
+        let (adapter, device, queue) =
+            pollster::block_on(crate::gpu::device(&instance, None)).unwrap();
+        if adapter.get_info().backend != wgpu::Backend::Metal {
+            return;
+        }
+        let (marker, done) = super::completion_marker(&device).unwrap();
+        let commands = device.create_command_encoder(&Default::default());
+        queue.submit([commands.finish(), marker]);
+        done.recv_timeout(std::time::Duration::from_secs(5))
+            .unwrap();
+    }
 
     #[test]
     fn a_full_ring_needs_a_callback_and_a_failed_frame_reports_its_error() {

@@ -2,12 +2,10 @@
 // brightest component, and MaxFALL, the brightest frame's mean of each pixel's brightest component, both in cd/m².
 // Reproduce the previous RGBA16F PQ measurement, including its rounding, without storing the frame.
 //
-// `measure` runs a thread a pixel: each workgroup folds its pixels' cd/m² (rounded to whole ones) into a maximum and a
+// The plane kernel or the fragment fallback's `measure` folds each group's whole cd/m² into a maximum and a
 // sum, then adds the sum to the frame's (64 bits, as a low and a high word with its carry) and raises MaxCLL. `fold`,
 // one thread, then raises MaxFALL by the frame's mean and clears the sum for the next frame. Nothing is read back
 // until the film ends.
-
-@group(0) @binding(0) var frame: texture_2d<f32>;
 
 struct Light {
   max_cll: atomic<u32>,
@@ -17,8 +15,7 @@ struct Light {
   hi: atomic<u32>,
 };
 
-@group(0) @binding(1) var<storage, read_write> light: Light;
-@group(0) @binding(2) var<uniform> colour: OutputColour;
+@group(0) @binding(4) var<storage, read_write> light: Light;
 
 var<workgroup> group_max: atomic<u32>;
 var<workgroup> group_sum: atomic<u32>;
@@ -35,22 +32,15 @@ fn measured_pq(signal: f32) -> f32 {
   return quantizeToF16(signal);
 }
 
-@compute @workgroup_size(16, 16)
-fn measure(@builtin(global_invocation_id) at: vec3u, @builtin(local_invocation_index) i: u32) {
-  let size = textureDimensions(frame);
-  if (i == 0u) {
-    atomicStore(&group_max, 0u);
-    atomicStore(&group_sum, 0u);
-  }
-  workgroupBarrier();
-  if (at.x < size.x && at.y < size.y) {
-    let c = output_colour(textureLoad(frame, at.xy, 0), colour).rgb;
-    let peak = measured_pq(max(c.r, max(c.g, c.b)));
-    // 256 pixels of at most 10 000 cd/m² fit in 32 bits
-    let n = u32(round(pq_eotf(vec3f(peak)).x));
-    atomicMax(&group_max, n);
-    atomicAdd(&group_sum, n);
-  }
+fn pixel_nits(c: vec3f) -> u32 {
+  let peak = measured_pq(max(c.r, max(c.g, c.b)));
+  return u32(round(pq_eotf(vec3f(peak)).x));
+}
+
+fn reduce_light(i: u32, peak: u32, sum: u32) {
+  // Workgroup atomics start at zero. At most 256 pixels of 10 000 cd/m² fit in 32 bits.
+  atomicMax(&group_max, peak);
+  atomicAdd(&group_sum, sum);
   workgroupBarrier();
   if (i == 0u) {
     atomicMax(&light.max_cll, atomicLoad(&group_max));
@@ -60,6 +50,15 @@ fn measure(@builtin(global_invocation_id) at: vec3u, @builtin(local_invocation_i
       atomicAdd(&light.hi, 1u);
     }
   }
+}
+
+@compute @workgroup_size(16, 16)
+fn measure(@builtin(global_invocation_id) at: vec3u, @builtin(local_invocation_index) i: u32) {
+  var n = 0u;
+  if (all(at.xy < textureDimensions(frame))) {
+    n = pixel_nits(rgb(at.xy));
+  }
+  reduce_light(i, n, n);
 }
 
 @compute @workgroup_size(1)
