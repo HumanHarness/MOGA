@@ -55,7 +55,7 @@
 use std::time::Instant;
 
 use moga_gpu::gpu::{self, Renderer};
-use moga_gpu::scene::Frame;
+use moga_gpu::scene::{Frame, Item};
 use moga_gpu::{FaceInfo, Painter, encode, format};
 
 /// A face as engine/fonts.ts lists it: its file, its @font-face family and unicode-range.
@@ -350,6 +350,22 @@ fn run() -> Result<(), String> {
     }
     if list.is_empty() {
         return Err("no frames".into());
+    }
+    // Painting tolerates missing media for preview. Check the whole selected range
+    // before opening an encoder, which can replace a previous export immediately.
+    if let (Some(_), Some(media)) = (&export.path, &painter.media) {
+        let mut checked = std::collections::HashSet::new();
+        for line in &list {
+            for item in &line.frame.items {
+                if let Item::Video { src, .. } = item
+                    && checked.insert(src)
+                {
+                    media
+                        .require_original(src)
+                        .map_err(|e| format!("frame {}: {e}", line.n))?;
+                }
+            }
+        }
     }
 
     let t0 = Instant::now();
