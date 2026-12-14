@@ -299,8 +299,11 @@ export function mediaDriver(
     // a stream that has given its last frame finishes on its own; a new one takes the ask
     let s = clip.stream?.done ? null : clip.stream;
     if (s) {
-      // given to this decoder already, and neither out nor in flight: it went by (a jump back)
-      const behind = from <= s.top && !s.out.has(from) && !s.flight.includes(from);
+      // a jump back: before the frame drawn last and not in flight. The frames handed in from there on were handed on
+      // an earlier pass, and the engine keeps only a few of them (it asks again for those it let go), so `out` no
+      // longer says what it has: the frames from there are decoded again. Or given to this decoder already, and
+      // neither out nor in flight: it went by.
+      const behind = (from < s.from || (from <= s.top && !s.out.has(from))) && !s.flight.includes(from);
       const past = s.flight.length > 0 && atOrBefore(clip.keys, from) > s.top;
       if (behind || past) {
         stop(s);
