@@ -9,7 +9,7 @@ import type { TsxEl } from '../core/tsx-tree.ts';
 import { nodeIcon, nodeLabel } from '../studio/features/node-look.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
-const el = (tag: string, attrs: Record<string, string> = {}): TsxEl => ({ tag, attrs, children: [] });
+const el = (tag: string, attrs: Record<string, string> = {}): TsxEl => ({ id: tag.toLowerCase(), tag, attrs, children: [] });
 
 test('each kind has its icon and its header colour', () => {
   assert.equal(nodeIcon(el('Note')), 'sticky-note');

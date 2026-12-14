@@ -5,14 +5,15 @@
 // colour. Pure.
 import { isEffect, isPath, isPoints } from '../../core/node-edits.ts';
 import type { TsxEl } from '../../core/tsx-tree.ts';
-import type { IconName, Tone } from '../ui/icon';
-import type { Label } from '../ui/labels';
 import { outType, type PortType } from './graph-model.ts';
 
 /** The colour label of each type a node gives out: its header in the graph, its wires, its icon in a row. */
+/** The colour labels used here: a subset of ui/labels.ts's, named here so this file stays free of the UI (node tests
+ * load it). */
+type Label = 'teal' | 'amber' | 'green' | 'pink';
 export const TYPE_LABEL: Record<PortType, Label> = { Path: 'teal', Vector: 'amber', Pixel: 'green', Points: 'pink' };
 
-const ICON: Record<string, IconName> = {
+const ICON = {
   Layer: 'layers',
   Group: 'folder',
   Note: 'sticky-note',
@@ -45,11 +46,13 @@ const ICON: Record<string, IconName> = {
   Emitter: 'sparkles',
   Solver: 'sparkles',
   Instances: 'sparkles',
-};
+} as const satisfies Record<string, string>;
 
 /** A kind's icon: its own, else that of its family (an effect, a path operation), else a box. */
+/** An icon's name, as ui/icons.ts names it. */
+type IconName = (typeof ICON)[keyof typeof ICON] | 'wand-sparkles' | 'sparkles' | 'combine' | 'box';
 export function nodeIcon(e: Pick<TsxEl, 'tag' | 'attrs'>): IconName {
-  const own = ICON[e.tag];
+  const own = (ICON as Record<string, IconName>)[e.tag];
   if (own) return own;
   if (isEffect(e as TsxEl)) return 'wand-sparkles';
   if (isPoints(e.tag)) return 'sparkles';
@@ -71,4 +74,5 @@ export const boxIcon = (layer: TsxEl, b: { id: string; tag: string }): IconName 
   nodeIcon(layer.children.find((c) => c.id === b.id) ?? { tag: b.tag, attrs: {} });
 
 /** An icon in the colour of what its node gives out, or quiet (picked, marked, or no type). */
-export const iconTone = (out: PortType | null | undefined, quiet = false): Tone => (quiet || !out ? 'muted-foreground' : `label-${TYPE_LABEL[out]}`);
+export const iconTone = (out: PortType | null | undefined, quiet = false): 'muted-foreground' | `label-${Label}` =>
+  quiet || !out ? 'muted-foreground' : `label-${TYPE_LABEL[out]}`;
