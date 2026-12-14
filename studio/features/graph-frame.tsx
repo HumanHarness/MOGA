@@ -14,6 +14,7 @@ import { drag, gestureNow, type ViewCtl } from './graph-surface';
 import { unplaced } from './held-graph';
 import type { GraphFrame } from './graph-model';
 import { editTsx, placeTsx } from './tsx-open';
+import { Icon } from '../ui/icon';
 
 /** A group's title chip: its height on screen, whatever the zoom, and the gap under it. */
 export const FRAME_HEAD = 26;
@@ -137,6 +138,7 @@ export function FrameView(props: {
           style={{ left: 0, top: chipTop(), height: FRAME_HEAD, maxWidth: f().w * z(), scale: 1 / z(), transformOrigin: 'top left' }}
           testID={`graph-frame-move-${f().id}`}
         >
+          <Icon name="frame" size={14} tone={picked() ? 'muted-foreground' : 'primary-foreground'} />
           <If
             when={picked()}
             else={

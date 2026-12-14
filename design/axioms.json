@@ -34,6 +34,7 @@
         "core/placement.ts",
         "core/sound-track.ts",
         "core/pointer-path.ts",
+        "core/performance-keys.ts",
         "core/bake-key.ts",
         "core/preview-frames.ts",
         "core/bake-scale.ts",

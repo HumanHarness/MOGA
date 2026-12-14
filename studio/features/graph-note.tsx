@@ -15,6 +15,7 @@ import { BOX_W, boxHeight, NOTE_H, NOTE_W, type Box, type NoteBox } from './grap
 import { drag, gestureNow, type ViewCtl, type XY } from './graph-surface';
 import { cancelPlace, commitPlace, graphHeld, holdPlace, unplaced } from './held-graph';
 import { editTsx, placeTsx } from './tsx-open';
+import { Icon } from '../ui/icon';
 
 /** The note picked (layer/id): only it shows its text to edit, the boxes it is about, and its ×. */
 export const notePicked = scoped<string | null>(null);
@@ -103,9 +104,12 @@ export function NoteView(props: { note: NoteBox; shown: () => XY; layer: TsxEl |
       <If
         when={picked()}
         else={
-          <Text class={`${SMALL} text-foreground`} testID={`graph-note-text-${n().id}`}>
-            {n().text || tr('graph.note_empty')}
-          </Text>
+          <View class="flex-row items-start gap-(--space-1)">
+            <Icon name="sticky-note" size={14} tone="label-amber" />
+            <Text class={`min-w-0 flex-1 ${SMALL} text-foreground`} testID={`graph-note-text-${n().id}`}>
+              {n().text || tr('graph.note_empty')}
+            </Text>
+          </View>
         }
       >
         <View class="flex-row items-start gap-(--space-1)">

@@ -13,7 +13,8 @@ import { scoped } from '../scope';
 import { IconButton } from '../ui/button';
 import { ColorValue } from '../ui/color';
 import { TextField } from '../ui/field';
-import { Icon } from '../ui/icon';
+import { Icon, type IconName, type Tone } from '../ui/icon';
+import { nodeIcon, nodeLabel } from './node-look';
 import { NumberField } from '../ui/scrub';
 import { Switch } from '../ui/switch';
 import { Segmented } from '../ui/tabs';
@@ -165,6 +166,9 @@ export function TsxRows() {
 }
 
 function Row(props: {
+  /** The kind's icon and colour, as its box in the graph has them (node-look.ts). */
+  icon: IconName;
+  tone?: Tone;
   open: boolean;
   picked: boolean;
   title: string;
@@ -183,6 +187,7 @@ function Row(props: {
       testID={props.testID}
     >
       <Icon name={props.open ? 'chevron-down' : 'chevron-right'} size={16} tone="muted-foreground" />
+      <Icon name={props.icon} size={14} tone={props.tone ?? 'muted-foreground'} />
       <Text class={`flex-1 truncate ${LABEL} text-foreground`}>{props.title}</Text>
       <Text class={`${SMALL} text-muted-foreground`}>{props.detail}</Text>
     </View>
@@ -199,6 +204,7 @@ function LayerRow(props: { layer: TsxEl }) {
   return (
     <View class="gap-(--space-1)">
       <Row
+        icon="layers"
         open={open()}
         picked={(tsxPick().kind === 'layer' && pickedLayer(tsxPick()) === props.layer.id) || pickedLayers(tsxPick()).includes(props.layer.id)}
         title={props.layer.id}
@@ -225,6 +231,8 @@ function LayerRow(props: { layer: TsxEl }) {
             return (
               <View class="gap-(--space-1)">
                 <Row
+                  icon={nodeIcon(n())}
+                  tone={nodeLabel(n()) ? `label-${nodeLabel(n())!}` : undefined}
                   open={opened().has(key())}
                   picked={pickedLayer(tsxPick()) === props.layer.id && pickedNode(tsxPick()) === n().id}
                   title={`${n().tag} · ${n().id}`}

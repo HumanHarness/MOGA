@@ -236,6 +236,7 @@ export function CompView(props: { ctl: ViewCtl }) {
                 testID={`graph-layer-${b().id}${mark() ? `-${mark()}` : picked() ? '-picked' : ''}`}
               >
                 <View class="flex-row items-center gap-(--space-2)">
+                  <Icon name="layers" size={14} tone="muted-foreground" />
                   <Text class={`flex-1 truncate ${LABEL} font-medium text-foreground`}>{b().id}</Text>
                   <Text class={`${SMALL} text-muted-foreground`}>{b().nodes ? tr('preview.tsx_nodes', { n: b().nodes }) : tr('graph.own_picture')}</Text>
                 </View>

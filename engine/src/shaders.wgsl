@@ -377,15 +377,22 @@ fn graded(l: LayerPrim, s: vec4<f32>) -> vec4<f32> {
   if (l.grade2.w <= 0.0 || s.a <= 0.0) {
     return s;
   }
-  // premultiplied: grade the colour, keep the coverage; graded as display values (core/grade.ts)
-  let rgb = to_display(clamp(s.rgb / s.a, vec3(0.0), vec3(1.0)));
-  var c = to_linear(rgb) * l.grade.xyz * l.grade.w;
-  c = 0.18 * pow(max(c, vec3(0.0)) / 0.18, vec3(l.grade2.x));
+  // premultiplied: grade the colour, keep the coverage. Graded in the working space, unbounded
+  // (docs/decisions/colour.md#grades): a highlight past reference white or a colour outside sRGB goes through white
+  // balance, exposure, contrast and saturation as it is, where it used to be clipped to [0, 1] first. Within [0, 1]
+  // each step is core/grade.ts's: contrast is mirrored about 0 for a negative channel, the extended sRGB curve
+  // (to_display) takes values past 1, and the grade's opacity mixes display values as before.
+  let w = s.rgb / s.a;
+  let rgb = to_display(w);
+  var c = w * l.grade.xyz * l.grade.w;
+  c = 0.18 * pow(abs(c) / 0.18, vec3(l.grade2.x)) * sign(c);
   let y = dot(c, vec3(0.2126, 0.7152, 0.0722));
   c = y + (c - y) * l.grade2.y;
-  var d = clamp(to_display(clamp(c, vec3(0.0), vec3(1.0))), vec3(0.0), vec3(1.0));
+  var d = to_display(c);
   if (l.lut.y > 1.5) {
-    d = mix(d, clamp(lut(l, d), vec3(0.0), vec3(1.0)), l.grade2.z);
+    // a LUT is display-referred (a .cube for Rec. 709 / sRGB delivery): it takes and gives display values in [0, 1],
+    // so where it applies a highlight is brought within white
+    d = mix(d, clamp(lut(l, clamp(d, vec3(0.0), vec3(1.0))), vec3(0.0), vec3(1.0)), l.grade2.z);
   }
   return vec4(to_linear(mix(rgb, d, l.grade2.w)) * s.a, s.a);
 }

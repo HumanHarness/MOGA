@@ -106,6 +106,7 @@ test/frame-keys.test.ts
 test/frame-rpc.test.ts
 test/geometry-queries.test.ts
 test/grade.test.ts
+test/graph-find.test.ts
 test/graph-gesture.test.ts
 test/graph-layout.test.ts
 test/graph-model.test.ts
@@ -197,6 +198,7 @@ test/monkey.test.ts
 test/motion-components.test.ts
 test/near.test.ts
 test/node-edits.test.ts
+test/node-look.test.ts
 test/node-places.test.ts
 test/note-on.test.ts
 test/note-where.test.ts
@@ -213,6 +215,7 @@ test/params-sync.test.ts
 test/params.test.ts
 test/path.test.ts
 test/perf-lint.test.ts
+test/performance-keys.test.ts
 test/place-link.test.ts
 test/plays.test.ts
 test/pr-evidence.test.ts
@@ -334,6 +337,7 @@ test/tune-values.test.ts
 test/turn-lock.test.ts
 test/turn-stretches.test.ts
 test/uat-deploy.test.ts
+test/ui-nodes-model.test.ts
 test/ui-perf-machine.test.ts
 test/undo.test.ts
 test/usage.test.ts
