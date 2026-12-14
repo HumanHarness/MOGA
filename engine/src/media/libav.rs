@@ -618,6 +618,10 @@ impl Clip {
                 self.scale(src, &mut buf)?;
             }
             let mut p = Picture::new(w, h, layout, buf, self.turn);
+            // a frame decoded without an alpha plane (any but ProRes 4444, VP9 or HEVC with alpha) is opaque
+            let desc =
+                ff::av_pix_fmt_desc_get(std::mem::transmute::<c_int, ff::AVPixelFormat>(format));
+            p.opaque = !desc.is_null() && (*desc).flags & ff::AV_PIX_FMT_FLAG_ALPHA as u64 == 0;
             p.colour = self.colour;
             p.pool = Some(self.pool.clone());
             Ok(p)

@@ -137,6 +137,9 @@ pub struct Picture {
     pub surface: Option<Surface>,
     /// Where its pixels go back to when it is dropped, for the next frame to be decoded into.
     pub pool: Option<Pool>,
+    /// Every pixel's alpha is full, as its decoder knows (a frame from Y′CbCr without an alpha plane): then
+    /// [`Picture::premultiplied`] need not look. False when it may not be, and it is looked at.
+    pub opaque: bool,
 }
 
 /// Pixel buffers kept for reuse: a 4K frame is 33 MB, and fresh memory costs a page fault per page as it is first
@@ -209,6 +212,7 @@ impl Picture {
             #[cfg(target_vendor = "apple")]
             surface: None,
             pool: None,
+            opaque: false,
         }
     }
 
@@ -233,6 +237,58 @@ impl Picture {
             return Cow::Owned(apple::packed(&s.0, s.1, self.layout));
         }
         Cow::Borrowed(&self.pixels)
+    }
+
+    /// Its pixels as [`Picture::packed`], with each colour multiplied by its alpha (encoded values times alpha, as a
+    /// browser keeps a decoded image): what the GPU filters, so a transparent pixel's colour, black in most PNGs, never
+    /// bleeds into the edge it borders when the picture is scaled, turned or mipped. An opaque picture is returned as it
+    /// is, with no copy: at once when its decoder says so ([`Picture::opaque`]: video frames, which come every frame),
+    /// else once its alphas are seen to be full (most photos; a 4K picture's look is a few ms, its copy tens).
+    pub fn premultiplied(&self) -> Cow<'_, [u8]> {
+        let packed = self.packed();
+        if self.opaque {
+            return packed;
+        }
+        match self.layout {
+            Layout::Rgba8 | Layout::Bgra8 => {
+                if packed.as_chunks::<4>().0.iter().all(|p| p[3] == 255) {
+                    return packed;
+                }
+                let mut out = packed.into_owned();
+                for p in out.as_chunks_mut::<4>().0 {
+                    let a = p[3] as u32;
+                    if a < 255 {
+                        for c in &mut p[..3] {
+                            *c = ((*c as u32 * a + 127) / 255) as u8;
+                        }
+                    }
+                }
+                Cow::Owned(out)
+            }
+            Layout::Rgba16 => {
+                if packed
+                    .as_chunks::<8>()
+                    .0
+                    .iter()
+                    .all(|p| p[6] == 255 && p[7] == 255)
+                {
+                    return packed;
+                }
+                let mut out = packed.into_owned();
+                for p in out.as_chunks_mut::<8>().0 {
+                    let a = u16::from_le_bytes([p[6], p[7]]) as u64;
+                    if a < 65535 {
+                        for i in 0..3 {
+                            let c = u16::from_le_bytes([p[2 * i], p[2 * i + 1]]) as u64;
+                            let m = ((c * a + 32767) / 65535) as u16;
+                            p[2 * i..2 * i + 2].copy_from_slice(&m.to_le_bytes());
+                        }
+                    }
+                }
+                Cow::Owned(out)
+            }
+            Layout::Nv12(_) => packed,
+        }
     }
 
     /// The size it is shown at: its own, turned.

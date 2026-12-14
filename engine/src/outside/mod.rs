@@ -86,7 +86,7 @@ pub fn page_state(request: &Request) -> serde_json::Value {
 
 /// Draws pages for the engine. Called on the thread that draws frames (the main thread where the browser needs it).
 pub trait OutsideRenderer {
-    /// Draws `request`'s page at its time into `target` (Rgba8Unorm, sRGB-encoded, straight alpha, as a picture is;
+    /// Draws `request`'s page at its time into `target` (Rgba8Unorm, sRGB-encoded, premultiplied, as a picture is;
     /// usable as a render attachment), on `device`.
     fn frame(
         &mut self,

@@ -252,8 +252,8 @@ thread_local! {
     static BLIT: RefCell<Option<StdRc<Blit>>> = const { RefCell::new(None) };
 }
 
-/// The pass that copies a page's picture (BGRA, premultiplied) into the engine's texture (RGBA, straight), pixel for
-/// pixel.
+/// The pass that copies a page's picture (BGRA, premultiplied) into the engine's texture (RGBA, premultiplied, as
+/// every picture texture is), pixel for pixel.
 struct Blit {
     pipeline: wgpu::RenderPipeline,
 }
@@ -272,9 +272,7 @@ struct Origin { at: vec2i, pad: vec2i };
   return vec4f(uv * 2.0 - 1.0, 0.0, 1.0);
 }
 @fragment fn fs(@builtin(position) p: vec4f) -> @location(0) vec4f {
-  let c = textureLoad(src, vec2i(p.xy) + origin.at, 0);
-  if (c.a <= 0.0) { return vec4f(0.0); }
-  return vec4f(c.rgb / c.a, c.a);
+  return textureLoad(src, vec2i(p.xy) + origin.at, 0);
 }"#
                 .into(),
             ),

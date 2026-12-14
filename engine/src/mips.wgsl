@@ -1,7 +1,8 @@
 // A picture's mip chain (gpu.rs `Renderer::mipped`): each level's texel the mean of the level below over the area it
 // covers, each texel there weighed by how much of it is covered (an odd size leaves no corner to sample between: one
 // linear sample there takes one column and skips the next, and a picture of stripes shows bands). Level 0 is the picture itself, texel for
-// texel. The values are averaged as the picture stores them (sRGB-encoded for most), as browsers' mipmaps average them.
+// texel. The values are averaged as the picture stores them (premultiplied, sRGB-encoded for most), as browsers' mipmaps average them:
+// premultiplied, a transparent texel's RGB never darkens the edge it borders.
 
 @group(0) @binding(0) var src: texture_2d<f32>;
 
