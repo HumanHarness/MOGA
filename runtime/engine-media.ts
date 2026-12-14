@@ -211,7 +211,7 @@ export function mediaDriver(
     if (clip.busy) return;
     clip.busy = true;
     try {
-      while (clip.next.length) {
+      while (current && current === clips.get(key) && clip.next.length) {
         const run = clip.next;
         clip.next = [];
         const times = run.map((i) => clip.times[i]!).filter((t) => t !== undefined);
@@ -226,6 +226,10 @@ export function mediaDriver(
           const frame = planes ? sample.toVideoFrame() : null;
           const yuv = frame ? await nv12(frame, clip.tagged) : null;
           frame?.close();
+          if (current !== clips.get(key)) {
+            sample.close();
+            return;
+          }
           if (yuv) {
             sample.close();
             await ask({ op: 'frame', src, preview, index, width: yuv.w, height: yuv.h, nv12: yuv.matrix, turn: clip.turn }, yuv.bytes);
@@ -254,6 +258,15 @@ export function mediaDriver(
   /** Takes what a drawing answered it wants. */
   const want = (wants: Wanted[] | undefined) => {
     draw++;
+    // Expire before taking new requests, just like Media::next_frame. An element
+    // returning on the expiry draw needs its timing handed in again.
+    for (const [key, seen] of previews) {
+      if (seen + 2 >= draw) continue;
+      void clips.get(key)?.then((c) => c?.input.dispose());
+      previews.delete(key);
+      clips.delete(key);
+      broken.delete(key);
+    }
     for (const w of wants ?? []) {
       const key = keyOf(w);
       if (w.preview) previews.set(key, draw);
@@ -270,13 +283,6 @@ export function mediaDriver(
         clip.next = w.frames;
         void pump(clip, w);
       });
-    }
-    for (const [key, seen] of previews) {
-      if (seen + 2 >= draw) continue;
-      void clips.get(key)?.then((c) => c?.input.dispose());
-      previews.delete(key);
-      clips.delete(key);
-      broken.delete(key);
     }
   };
 
