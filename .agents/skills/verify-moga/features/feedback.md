@@ -35,7 +35,8 @@ Inbox: a person writes over HTTP while an agent works over MCP (client name `cla
 
 ## Close reasons and feedback tags
 
-On a fresh Studio demo, run `studio/test/feedback-tags.test.tsx` in both themes. Open the title feedback, add
+On a fresh Studio demo converted to TSX, run `studio/test/feedback-tags.test.tsx` in both themes. Open the
+title feedback from the feedback panel, check the card names the selected comment, then add
 👍 and a phrase, remove both default shortcuts, then close as not planned and reopen. The tags stay on the
 feedback through each step. Remove them individually. Closing as resolved remains available on the card and
 on each panel row. Both close reasons appear under Closed, and reopening returns the feedback to Open.

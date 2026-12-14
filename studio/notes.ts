@@ -1,7 +1,7 @@
 // Comments as the Studio writes and answers them, on whatever the tab in front shows: its composition, or the library
 // item it is on (noteOn: an asset, a reference video, a picture or sound, a rule, skill or code file). Split from store.ts.
 import { rpc, type Region } from './api';
-import { composition, extras, noteAt, noteOn, refer, refresh, type Rating } from './store';
+import { extras, noteAt, noteComposition, noteOn, refer, refresh, type Rating } from './store';
 import { here } from './scope';
 
 /** A comment on a moment, or on a stretch from t to `to`, optionally about one layer. */
@@ -21,7 +21,7 @@ export async function addNote(
   text: string,
   rating: Rating = {},
 ) {
-  const [w, on, item] = [here(), composition(), noteOn()];
+  const [w, on, item] = [here(), noteComposition(), noteOn()];
   // on anything else the tab shows, the item itself: its own seconds (none for what has no time) and pixels, no elements
   const n = await rpc(
     'add_note',

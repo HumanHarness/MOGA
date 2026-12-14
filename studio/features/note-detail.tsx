@@ -6,7 +6,7 @@ import { Icon } from '../ui/icon';
 import { TextField } from '../ui/field';
 import { type Note, type Who } from '../api';
 import { account } from './account';
-import { composition, quote, send, shownNotes, versions } from '../store';
+import { noteComposition, quote, send, shownNotes, versions } from '../store';
 import { replyNote, reviewNote, settleNote } from '../notes';
 import { openSide } from '../panels';
 import { showVersion } from './history';
@@ -195,7 +195,7 @@ async function askOptions(n: Note | null) {
   await w.run(() => {
     following.set(false);
     followUp.set('');
-    quote(n.on ? { kind: 'note', composition: '', on: n.on, id: n.id } : { kind: 'note', composition: composition(), id: n.id });
+    quote(n.on ? { kind: 'note', composition: '', on: n.on, id: n.id } : { kind: 'note', composition: noteComposition(), id: n.id });
     openSide('chat');
     return send(said ? tr('timeline.options_prompt_said', { said }) : tr('timeline.options_prompt'));
   });

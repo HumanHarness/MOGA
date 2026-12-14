@@ -1,6 +1,5 @@
 // A discussion on the seeded teaser (node scripts/studio-seed.ts). Shortcuts never change the record.
 import { expect, open, test } from 'nsh/test';
-import { said } from './said';
 
 const text = '标题出现太慢';
 for (const colorScheme of ['light', 'dark'] as const)
@@ -21,7 +20,11 @@ for (const colorScheme of ['light', 'dark'] as const)
       };
       const wait = (id: string) => app.waitFor('id:' + id, { timeout: 15000 });
       await app.waitFor('id:stage-ready', { timeout: 60000 });
-      await app.press(await said(app, text, 15000));
+      await app.press('id:rail-feedback');
+      const row = 'id:feedback-list >> label:' + text;
+      await app.waitFor(row, { timeout: 15000 });
+      await app.press(row);
+      await app.waitFor('id:said-card >> text:' + text, { timeout: 10000 });
       await wait('resolve-note');
       await shot('open');
       await app.press('id:feedback-tag-edit');
