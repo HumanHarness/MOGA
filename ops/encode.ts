@@ -21,8 +21,23 @@ export type Encode = {
   keyframe?: number;
   /** The sound's bitrate in kbps. */
   audio?: number;
+  /** The colour the film leaves in (docs/decisions/colour.md#in-and-out): sdr (BT.709, the default), p3 (Display P3),
+   * pq or hlg (HDR, BT.2020, 10-bit: h265 or prores). Only MOGA's engine writes anything but sdr. */
+  colour?: Colour;
 };
 export const CODECS = ['h264', 'h265', 'vp9', 'prores'] as const;
+export const COLOURS = ['sdr', 'p3', 'pq', 'hlg'] as const;
+export type Colour = (typeof COLOURS)[number];
+/** Why a film cannot be written in this colour with this codec, or undefined when it can: only the engine writes
+ * anything but sdr, into an MP4 (H.264 or H.265) or ProRes, and HDR is 10-bit, which H.264 never is on a hardware
+ * encoder. */
+export function colourRefusal(colour: Colour | undefined, codec: Codec, transparent: boolean): string | undefined {
+  if (!colour || colour === 'sdr') return undefined;
+  if (transparent) return `a transparent render is sdr: ${colour} is written only without alpha`;
+  if (codec === 'vp9') return `${colour} is written as h265 (MP4) or prores (.mov), not vp9`;
+  if (codec === 'h264' && colour !== 'p3') return `${colour} is HDR, which is 10-bit: use codec h265 or prores`;
+  return undefined;
+}
 export type Codec = (typeof CODECS)[number];
 /** The codecs that keep an alpha channel. */
 export const ALPHA_CODECS: readonly Codec[] = ['vp9', 'prores'];
