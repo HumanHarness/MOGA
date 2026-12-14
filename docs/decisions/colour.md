@@ -35,8 +35,8 @@ on the way in with sRGB's curve mirrored about 0, as CSS Color 4 extends sRGB, s
 ## 2. In from the source's own tags, out to the target's space at the end
 
 <a id="in-and-out"></a>
-_Accepted; built for the ffmpeg decoder, the ffmpeg encoder and Apple's encoder (run on the Mac mini, 2026-12-14); the
-Apple and Windows decoders still treat every clip as SDR._
+_Accepted; built for the ffmpeg decoder, the ffmpeg encoder, Apple's encoder (run on the Mac mini, 2026-12-14) and the
+Media Foundation decoder (BEAR-PC, 2026-12-14, #1285); the Apple decoder still treats every clip as SDR._
 
 **In.** A picture or clip carries its own colour (`media::Picture::colour`, `colour::Source`): primaries (BT.709,
 Display P3, BT.2020) and transfer (sRGB, linear, PQ, HLG), read from its tags (ffprobe's `color_primaries` and
@@ -182,7 +182,32 @@ Only glyphs are compensated: a shape's edge, a blur and a glow blend as light.
 1. **`render` takes the colour**: `encode.colour` (`sdr`, `p3`, `pq`, `hlg`) on the engine route, which a Chromium
    render refuses; ProRes through the engine route.
 2. **Decoders read the tags on Apple and Windows**: AVFoundation into 16-bit half float (`kCVPixelFormatType_64RGBAHalf`)
-   with its tags passed through, Media Foundation the same; checked on the Mac mini against the ffmpeg backend.
+   with its tags passed through, checked on the Mac mini against the ffmpeg backend. _Windows done (#1285):_ Media
+   Foundation reads the clip's primaries, transfer and, for PQ, MaxCLL or the mastering display's peak
+   (`MF_MT_MAX_LUMINANCE_LEVEL`, `MF_MT_MAX_MASTERING_LUMINANCE`; an AV1 decoder says them only on its output type,
+   after the first frame). A clip in its own colour, or HEVC Main 10, is read by a reader with no video processor as
+   the decoder's P010 (else NV12) and turned into rgba64le on the CPU (`yuv_to_rgba16`: its matrix, limited range,
+   chroma bilinear from the middle of its four pixels as `yuv.wgsl` takes NV12's). Not the video processor: it would
+   make 8-bit RGB32, and its P010 from the H.264 decoder came with its chroma all zero. Plain sRGB clips go through
+   NV12 or RGB32 exactly as before (SDR H.264, AV1 8- and 10-bit and VP9 frames byte-identical to the build before).
+   Measured on BEAR-PC (1280×720 clips drawn into an sRGB frame, frames 15 and 45, PSNR of the Media Foundation
+   frame against the ffmpeg backend's; before the change in brackets):
+
+   | clip                                           | a recording (studio-take) | testsrc2 chart |
+   | ---------------------------------------------- | ------------------------- | -------------- |
+   | PQ, AV1 10-bit, bt2020/smpte2084/bt2020nc, CLL | 51.1, 49.5 dB (22.8)      | 30.4, 29.7 dB  |
+   | HLG, AV1 10-bit, bt2020/arib-std-b67/bt2020nc  | 53.4, 52.5 dB (29.2)      | 32.8, 32.3 dB  |
+   | P3, H.264 8-bit, smpte432/bt709/bt709          | 52.0, 51.7 dB (46.5)      | 35.0, 34.8 dB  |
+   | SDR, H.264 8-bit, bt709                        | identical                 | identical      |
+
+   The recording is `examples/sample/media/studio-take.webm` re-encoded with each set of tags; turned a quarter (a
+   display matrix of 90°), its PQ clip comes out upright at 48.8 dB. The chart's hard colour edges are where the two
+   differ: ffmpeg's `-pix_fmt rgba64le` repeats each chroma sample across its two columns, and the same conversion
+   with that rule reaches 38.6 / 41.1 / 44.6 dB. BEAR-PC has no HEVC decoder (Microsoft's extension is not
+   installed), so HEVC clips there still go to ffmpeg, and PQ and HLG were checked with AV1. Still open on Windows: VP9 in MP4 (Media Foundation does not read its `vpcC` tags, so a PQ VP9
+   clip is drawn as SDR, as before), and an AV1 clip tagged SDR but stored in 10 bits stays 8-bit (its decoder offers
+   the same outputs for both; the bit depth is only in the sequence header).
+
 3. ~~**Run the Apple encoder paths** (HEVC Main 10, ProRes, PQ metadata) on the Mac mini.~~ (section 2, measured.)
 4. ~~**Tone mapping**~~: built, BT.2390's EETF (section 2, #1281).
 5. **Grades in the working space**: `<Grade>` works on sRGB display values clipped to [0, 1], so HDR highlights under
