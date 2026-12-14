@@ -1,12 +1,6 @@
-// A change before and after, as pictures: a tab in compare mode in the preview shows the composition (or an asset) as it was
-// before the change and as the change left it, playing in step on the one playhead. Side by side, a wipe dragged
-// across one frame, or the old one laid over the new (onion skin), as an image diff shows two pictures. A person
-// can look at the whole frame (an element's effect on the picture), only the element, or an asset on its own. Under
-// the frames, the change on the timeline: a bar for each element it touched (new, removed, changed), and for the one
-// looked at, what it did field by field and the buttons to keep it or take it back. With no preview on screen (the
-// chat-only layout), 反馈与历史 draws the same frames itself, with a play button and a bar of their own.
-import { ARROW, DIVIDER, VALUE_DRAG } from '../ui/cursors';
-import { inContent } from '../ui/zoom';
+// The two versions of a composition or asset share a playhead. A narrow preview can stack the frames.
+// In chat or on a phone the same pair can play inline, with a play bar of its own.
+import { ARROW } from '../ui/cursors';
 import { LOOK } from '../ui/labels';
 import { compositionIcon, compositionLabel, elementIcon, elementLabel } from './labels';
 import { cleanup, computed, effect, signal, Storage, Text, View, WebView, type JSX, type WebViewRef } from 'nsh';
@@ -16,7 +10,6 @@ import { compareLength, duration, lang, mode, playhead, playing, revision, selec
 import { Slider } from '../ui/scrub';
 import { Chip } from '../ui/chip';
 import { Segmented } from '../ui/tabs';
-import { Icon } from '../ui/icon';
 import { IconButton } from '../ui/button';
 import { changedSpan, focused, loopOf, looping, openCompare, setLooping, unitName, whole } from './review';
 import { wheelScrub, type Wheel } from './wheel-scrub';
@@ -37,19 +30,6 @@ export const spans = () => ({ before: changedSpan(stepUnits(), 'before'), after:
 /** The compositions the step changed: a step that reached several is looked at one composition at a time. */
 const touched = () => [...new Set(units().flatMap((u) => (u.composition ? [u.composition] : [])))];
 
-/** Side by side, a wipe, the old one over the new, or one side alone (the chat's frames offer all five). */
-export type Look = 'side' | 'wipe' | 'onion' | 'before' | 'after';
-export const look = scoped<Look>('side');
-/** The look the person picked themselves: kept from element to element and step to step while the app is open, where
- * it would otherwise be side by side. */
-const picked = scoped<Look | null>(null);
-export function pickLook(l: Look) {
-  look.set(l);
-  picked.set(l);
-}
-/** Where the wipe is (0–1 of the frame from the left), or how much of the new one shows through the old (0 the old
- * alone, 1 the new alone: a drag to the right, toward the after side's tag, shows more of the after side). */
-const split = scoped(0.5);
 /** The whole frame, only the element looked at, or an asset alone. */
 const scope = scoped<'frame' | 'solo' | 'alone'>('frame');
 scopeEffect(() => {
@@ -61,7 +41,6 @@ scopeEffect(() => {
 /** A change that moved in time is played from each side's own entrance (element), or at the same clock time; a whole
  * step from the start of each side's changes (span), so a stretch that moved or grew starts together on both. */
 const align = scoped<'element' | 'clock' | 'span'>('clock');
-// side by side unless the person picked another look; a move played from each side's own entrance
 const applied = perScope(() => ({ key: '' }));
 scopeEffect(() => {
   const u = unit();
@@ -71,7 +50,6 @@ scopeEffect(() => {
     const key = t ? `${t.from}..${t.to}:${t.composition ?? t.asset ?? ''}` : '';
     if (key === applied().key) return;
     applied().key = key;
-    look.set(picked() ?? 'side');
     align.set('clock');
     if (scope() === 'solo') scope.set('frame');
     return;
@@ -79,8 +57,6 @@ scopeEffect(() => {
   // once per element looked at: a reload of the changes keeps what the person chose since
   if (!u || u.id === applied().key) return;
   applied().key = u.id;
-  look.set(picked() ?? 'side');
-  if (!picked()) split.set(0.5);
   // a move in time is seen at one moment where one side has it and the other not yet (or no more)
   align.set('clock');
 });
@@ -97,31 +73,16 @@ const scrub = (e: Wheel, width: number) => {
   playing.set(false);
   playhead.set(t);
 };
-/** Over a frame: hears the wheel (a stage's page would keep it), and, laid over each other, a drag sideways that sets
- * how much of the new one shows (to the right, more of it). Side by side, a press or a drag changes nothing: the look changes only when picked. */
-function DragLayer(props: { width: number; left?: number }) {
-  const clamp = (v: number) => Math.max(0, Math.min(1, v));
-  // the drag goes on from the point pressed, by how far the pointer went
-  let from = { x: 0, split: 0.5 };
-  const grant = (e: { locationX: number; pageX: number }) => {
-    if (look() !== 'onion') return;
-    playing.set(false);
-    from = { x: e.pageX, split: clamp(((props.left ?? 0) + e.locationX) / props.width) };
-    split.set(from.split);
-  };
-  const move = (e: { pageX: number }) => look() === 'onion' && split.set(clamp(from.split + (e.pageX - from.x) / props.width));
+// Keep presses on the frame so they don't start playback or scrubbing in the space around it.
+// The stage page would otherwise take the wheel.
+function FrameInput(props: { width: number }) {
   return (
     <View
       class="absolute inset-0"
       onWheel={bind((e) => scrub(e, props.width))}
-      // every press on a frame stays on it: none falls through to the space around (where a tap plays, a drag scrubs)
       onStartShouldSetResponder={() => true}
-      // laid over each other, a sideways drag sets how much of the old one shows: a value, so the sideways arrows
-      style={{ cursor: look() === 'onion' ? VALUE_DRAG : ARROW }}
-      onResponderGrant={(e) => grant(inContent(e))}
-      onResponderMove={(e) => move(inContent(e))}
-      accessibilityLabel={tr('compare.drag')}
-      testID="compare-drag"
+      style={{ cursor: ARROW }}
+      testID="compare-frame-input"
     />
   );
 }
@@ -274,7 +235,7 @@ function Stage(props: { version: string; side: 'before' | 'after' | number; test
   // the changed elements, followed while they are outlined: the stage says where each is as the frame changes
   effect(() => {
     if (typeof props.side === 'number') return;
-    const picks = look() === 'side' ? marked(props.side) : [];
+    const picks = marked(props.side);
     if (!picks.length) markBoxes[props.side].set([]);
     if (ready()) post({ type: 'follow', picks });
   });
@@ -331,10 +292,9 @@ function toggleLabels() {
   void Storage.setItem('moga.compare-labels', labels() ? 'on' : 'off');
 }
 
-/** Whether the changed elements are outlined on both frames side by side, as a picked one is on the preview: on unless
- * the person turned it off. */
-const marks = scoped(true);
-onScope((w) => void Storage.getItem('moga.compare-outline').then((v) => v === 'off' && marks.of(w).set(false)));
+// Start with clean frames, remembering a person's choice to outline changes.
+const marks = scoped(false);
+onScope((w) => void Storage.getItem('moga.compare-outline').then((v) => v === 'on' && marks.of(w).set(true)));
 function toggleMarks() {
   marks.set(!marks());
   void Storage.setItem('moga.compare-outline', marks() ? 'on' : 'off');
@@ -410,108 +370,22 @@ function Marks(props: { side: 'before' | 'after'; width: number }) {
   );
 }
 
-/** A tag in a frame's corner: which side it is. */
-function Side(props: { label: string; right?: boolean }) {
+function Frame(props: { side: 'before' | 'after'; width: number; height: number }) {
+  const before = props.side === 'before';
   return (
-    <If when={labels()}>
-      <View
-        class={`absolute top-(--space-2) ${props.right ? 'right-(--space-2)' : 'left-(--space-2)'} rounded-(--radius-sm) bg-foreground px-(--space-2) py-(--space-1)`}
-        style={{ pointerEvents: 'none' }}
-      >
-        <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) font-medium text-background">{props.label}</Text>
-      </View>
-    </If>
-  );
-}
-
-function Frames(props: { width: number; height: number; stacked?: boolean }) {
-  const w = () => props.width,
-    h = () => props.height;
-  const drag = (x: number) => split.set(Math.max(0, Math.min(1, x / w())));
-  const alone = () => (look() === 'before' || look() === 'after' ? look() : null);
-  return (
-    <If when={alone()} else={<Both width={w()} height={h()} stacked={props.stacked} drag={drag} />}>
-      <View style={{ width: w(), height: h() }} testID={`compare-${look()}`}>
-        <If when={alone() === 'before'} else={<Stage version={target()!.to} side="after" testID="stage-after" />}>
-          <Stage version={target()!.from} side="before" testID="stage-before" delta={delta()} />
-        </If>
-        <DragLayer width={w()} />
-        <Side label={sideLabel(alone() as 'before' | 'after')} />
-      </View>
-    </If>
-  );
-}
-function Both(props: { width: number; height: number; stacked?: boolean; drag: (x: number) => void }) {
-  const w = () => props.width,
-    h = () => props.height;
-  const drag = props.drag;
-  return (
-    <If
-      when={look() !== 'side'}
-      else={
-        <View class={`${props.stacked ? 'flex-col' : 'flex-row'} gap-(--space-4)`} testID="compare-side">
-          <View style={{ width: w(), height: h() }}>
-            <Stage version={target()!.from} side="before" testID="stage-before" delta={delta()} />
-            <DragLayer width={w()} />
-            <Marks side="before" width={w()} />
-            <Side label={sideLabel('before')} />
-          </View>
-          <View style={{ width: w(), height: h() }}>
-            <Stage version={target()!.to} side="after" testID="stage-after" />
-            <DragLayer width={w()} />
-            <Marks side="after" width={w()} />
-            <Side label={sideLabel('after')} />
-          </View>
-        </View>
-      }
-    >
-      <View style={{ width: w(), height: h() }} testID={`compare-${look()}`}>
-        <Stage version={target()!.to} side="after" testID="stage-after" />
-        <If
-          when={look() === 'wipe'}
-          else={
-            <>
-              <View class="absolute inset-0" style={{ opacity: 1 - split(), pointerEvents: 'none' }} testID="onion-before">
-                <Stage version={target()!.from} side="before" testID="stage-before" delta={delta()} />
-              </View>
-              <DragLayer width={w()} />
-            </>
-          }
+    <View style={{ width: props.width, height: props.height }}>
+      <Stage version={before ? target()!.from : target()!.to} side={props.side} testID={`stage-${props.side}`} delta={before ? delta() : 0} />
+      <FrameInput width={props.width} />
+      <Marks side={props.side} width={props.width} />
+      <If when={labels()}>
+        <View
+          class="absolute top-(--space-2) left-(--space-2) rounded-(--radius-sm) bg-foreground px-(--space-2) py-(--space-1)"
+          style={{ pointerEvents: 'none' }}
         >
-          <View class="absolute left-0 top-0 overflow-hidden" style={{ width: Math.round(w() * split()), height: h(), pointerEvents: 'none' }}>
-            <View style={{ width: w(), height: h() }}>
-              <Stage version={target()!.from} side="before" testID="stage-before" delta={delta()} />
-            </View>
-          </View>
-          {/* a light core in a dark sleeve: seen on a frame of any colour */}
-          <View class="absolute top-0 w-1 bg-foreground" style={{ left: Math.round(w() * split()) - 2, height: h(), pointerEvents: 'none' }} />
-          <View class="absolute top-0 w-0.5 bg-background" style={{ left: Math.round(w() * split()) - 1, height: h(), pointerEvents: 'none' }} />
-          <View
-            class="absolute h-8 w-8 items-center justify-center rounded-(--radius-full) bg-surface-container-highest"
-            style={{ left: Math.round(w() * split()) - 16, top: h() - 40, pointerEvents: 'none' }}
-          >
-            <Icon name="git-compare" size={16} tone="foreground" />
-          </View>
-          {/* drag anywhere on the frame to move the wipe */}
-          <View
-            class="absolute inset-0"
-            // the wipe's line follows a sideways drag anywhere on the frame
-            style={{ cursor: DIVIDER }}
-            onStartShouldSetResponder={() => true}
-            onResponderGrant={(e) => {
-              playing.set(false);
-              drag(e.locationX);
-            }}
-            onResponderMove={(e) => drag(e.locationX)}
-            onWheel={bind((e) => scrub(e, w()))}
-            accessibilityLabel={tr('compare.drag')}
-            testID="wipe"
-          />
-        </If>
-        <Side label={sideLabel('before')} />
-        <Side label={sideLabel('after')} right />
-      </View>
-    </If>
+          <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) font-medium text-background">{sideLabel(props.side)}</Text>
+        </View>
+      </If>
+    </View>
   );
 }
 
@@ -537,36 +411,12 @@ export function CompareScope() {
   );
 }
 
-/** How the two versions are looked at, one row over the play bar (the preview's, or the frames' own in History when
- * no preview is on screen), where the person watches them: the look (side by side, a wipe, the old one over the new;
- * a wipe or onion skin dragged on its chip for where or how much), outlining the changes, the frames' corner tags,
- * and only when they matter how a change that moved lines up in time and which composition of a step that reached
- * several. What the frames show is in the preview's header (CompareScope), here only with no preview on screen. `start` goes first: the way out of compare mode;
- * `end` at the row's end: taking the version back. */
+export function CompareMarks() {
+  return <Chip label={tr('compare.marks')} size="md" icon="square-dashed" selected={marks()} onPress={toggleMarks} testID="compare-marks" />;
+}
+
+/** Controls over the shared play bar. With no preview header, the scope controls live here too. */
 export function CompareBar(props: { start?: JSX.Element; end?: JSX.Element }) {
-  const lookChip = (l: 'wipe' | 'onion') => (
-    <Chip
-      label={tr(`compare.${l}`)}
-      size="md"
-      icon={l === 'wipe' ? 'git-compare' : 'layers'}
-      selected={look() === l}
-      count={look() === l ? `${Math.round(split() * 100)}%` : undefined}
-      onPress={() => (look() === l ? undefined : (pickLook(l), split.set(0.5)))}
-      scrub={{
-        value: look() === l ? split() : 0.5,
-        min: 0,
-        max: 1,
-        step: 0.01,
-        onChange: (v) => {
-          if (look() !== l) pickLook(l);
-          playing.set(false);
-          split.set(v);
-        },
-      }}
-      hint={tr(l === 'wipe' ? 'compare.wipe_at' : 'compare.onion_strength')}
-      testID={`look-${l}`}
-    />
-  );
   return (
     <If when={comparing() && target()}>
       <View class="flex-row flex-wrap items-center gap-(--space-2) pb-(--space-3)" testID="compare-bar">
@@ -575,19 +425,7 @@ export function CompareBar(props: { start?: JSX.Element; end?: JSX.Element }) {
           when={grid()}
           else={
             <>
-              <Chip
-                label={tr('compare.side')}
-                size="md"
-                icon="panels-top-left"
-                selected={look() === 'side'}
-                onPress={() => pickLook('side')}
-                testID="look-side"
-              />
-              {lookChip('wipe')}
-              {lookChip('onion')}
-              <If when={look() === 'side'}>
-                <Chip label={tr('compare.marks')} size="md" icon="square-dashed" selected={marks()} onPress={toggleMarks} testID="compare-marks" />
-              </If>
+              <CompareMarks />
               <IconButton
                 icon={labels() ? 'captions' : 'captions-off'}
                 label={tr('compare.labels')}
@@ -680,10 +518,6 @@ export function compareFrame(room: { width: number; height: number }) {
   const H = Math.max(80, room.height - 24),
     W = room.width;
   const fit = (w: number, h: number) => Math.max(0, Math.min(w / aw, h / ah));
-  if (look() !== 'side') {
-    const k = fit(W, H);
-    return { width: Math.floor(aw * k), height: Math.floor(ah * k), stacked: false };
-  }
   // side by side, or one over the other: whichever gives the two frames more room
   const row = fit((W - 16) / 2, H),
     col = fit(W, (H - 16) / 2);
@@ -696,7 +530,15 @@ export function CompareStage(props: { room: { width: number; height: number } })
   return (
     <If when={target()}>
       <View class="flex-1 items-center justify-center self-stretch" style={{ width: props.room.width }} testID="compare">
-        <If when={grid()} else={<Frames width={frame().width} height={frame().height} stacked={frame().stacked} />}>
+        <If
+          when={grid()}
+          else={
+            <View class={`${frame().stacked ? 'flex-col' : 'flex-row'} gap-(--space-4)`} testID="compare-side">
+              <Frame side="before" width={frame().width} height={frame().height} />
+              <Frame side="after" width={frame().width} height={frame().height} />
+            </View>
+          }
+        >
           <VersionGrid room={props.room} scrub={scrub} stage={(id, i) => <Stage version={id} side={i} testID={`stage-grid-${i}`} />} />
         </If>
       </View>
@@ -714,19 +556,16 @@ const INLINE_MAX = 380;
 /** The room the frames get between their tags and the play row. */
 const INLINE_PAD = 40;
 
-/** A change before and after in 反馈与历史 itself, at the panel's width: the two frames (side by side, or one over the
- * other where the panel is narrow; a wipe or onion skin as chosen above), then a play button and a bar that move the
- * one playhead both sides follow, as the preview's do. */
+// Both inline players reserve room for two frames across the available width.
+export function pairHeight(width: number) {
+  const aw = timeline()?.width ?? 16;
+  const ah = timeline()?.height ?? 9;
+  return Math.round((((width - 16) / 2) * ah) / aw);
+}
+
 export function InlineCompare(props: { bar?: JSX.Element }) {
   const width = signal(0);
-  const room = computed(() => {
-    const aw = timeline()?.width ?? 16,
-      ah = timeline()?.height ?? 9;
-    const w = width();
-    // side by side: two frames across the width (a gap between); a wipe or onion skin: one frame at the full width
-    const h = look() === 'side' ? (((w - 16) / 2) * ah) / aw : (w * ah) / aw;
-    return { width: w, height: Math.min(Math.round(h) + INLINE_PAD, INLINE_MAX) };
-  });
+  const room = computed(() => ({ width: width(), height: Math.min(pairHeight(width()) + INLINE_PAD, INLINE_MAX) }));
   const end = () => Math.max(duration() - 1 / 30, 0.01);
   return (
     <View class="gap-(--space-2) self-stretch" onLayout={bind((e) => width.set(e.bounds.size.width))} testID="compare-inline">
