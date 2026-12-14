@@ -32,7 +32,9 @@ instead of being stepped (the clock shim stays, so `requestAnimationFrame` and `
 jumping to any frame cheap; that is an optimisation, never required.
 
 The viewport is the element's `w × h` in CSS px, `devicePixelRatio` is its scale, and the background is transparent
-unless the page paints one. The frame is read as sRGB footage (P3 if the page draws P3) and blended in linear light
+unless the page paints one. (In CEF the viewport is 4 px taller, for the frame marker: `--moga-width` and
+`--moga-height` on the root hold the element's own size, for a page that must fill it exactly; see
+[gpu-engine](gpu-engine.md#browser-content).) The frame is read as sRGB footage (P3 if the page draws P3) and blended in linear light
 like every layer ([colour](colour.md#blending)); what the page blends inside itself keeps the browser's look.
 
 ## 2. Parameters: one declaration in the page, keys on the element
@@ -162,7 +164,7 @@ code layers had no declared parameters, so none are added.
 - Format (the TSX format thread): `param:<name>` attributes on `Html` and their checking against the page's block in
   [tsx-format.md](tsx-format.md#web-content); the open item there on how a web-content element's parameters reach the
   panels is answered by section 2.
-- Page checks, the template and the skill (built): `engine/src/html_page.rs` reads a page's block (`page_params`,
+- Page checks, the template and the skill (built): `engine/format/src/html_page.rs` reads a page's block (`page_params`,
   `html/block`), flags `html/network` and `html/clock` (`page_issues`) and checks a literal against its parameter
   (`param_value_issue`), each issue with a byte span in the page; the format checker calls it where it reads an
   `Html` element's page. The template and the agent's skill are `skills/html-page/`.

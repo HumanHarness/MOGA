@@ -182,14 +182,16 @@ impl Clip {
 }
 
 impl Clip {
-    /// An ffmpeg sending frames from `index` on: it seeks to halfway between that frame and the one before it, so the
-    /// first frame it keeps is that one.
+    /// An ffmpeg sending frames from `index` on: it seeks to three quarters of the way from the frame before to that
+    /// one, so the first frame it keeps is that one. Not halfway: in a file timed in whole frames (VideoToolbox's, at a
+    /// time scale of the frame rate) ffmpeg rounds the seek to the nearest tick, and 0.983333 s at 30 fps is 29.49999,
+    /// frame 29.
     fn start(&mut self, index: usize) -> Result<Run, Error> {
         let t = &self.timing.times;
         let at = if index == 0 {
             0.0
         } else {
-            (t[index - 1] + t[index]) / 2.0
+            t[index - 1] + (t[index] - t[index - 1]) * 0.75
         };
         let (w, h) = self.size;
         let mut child = Command::new(&self.ffmpeg)
@@ -270,5 +272,40 @@ mod tests {
             assert_eq!((p.width, p.height), (1440, 880), "frame {i}");
             assert_eq!(p.packed().len(), p.layout.bytes(1440, 880), "frame {i}");
         }
+    }
+
+    /// A clip timed in whole frames (time scale 30 at 30 fps, as VideoToolbox's files are) seeks to the frame asked for,
+    /// not the one before: each frame's Y′ is 6 × its number.
+    #[test]
+    fn a_clip_timed_in_whole_frames_seeks_to_its_own_frame() {
+        let dir = std::env::temp_dir().join(format!("moga-whole-frames-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("frames.mp4");
+        let ok = Command::new("ffmpeg")
+            .args(["-v", "error", "-y", "-f", "lavfi", "-i"])
+            .arg("nullsrc=s=64x64:r=30:d=1.4,geq=lum=N*6:cb=128:cr=128,format=yuv420p")
+            .args(["-c:v", "libx264", "-qp", "0", "-color_primaries", "bt709"])
+            .args([
+                "-color_trc",
+                "bt709",
+                "-colorspace",
+                "bt709",
+                "-video_track_timescale",
+                "30",
+            ])
+            .arg(&path)
+            .status()
+            .unwrap()
+            .success();
+        assert!(ok, "ffmpeg could not write the clip");
+        let mut clip = Ffmpeg::default().open_clip(&path).unwrap();
+        for i in [30, 10, 31] {
+            let y = clip.frame(i).unwrap().packed()[0];
+            assert!(
+                y.abs_diff(i as u8 * 6) <= 1,
+                "frame {i} came back as Y′ {y}"
+            );
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

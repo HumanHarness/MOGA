@@ -4,8 +4,9 @@
 //!   moga-gpu --frames out/frames.jsonl --faces out/fonts/faces.json [--out dir] [--repeat N] [--json] [--no-device-fonts]
 //!   moga-gpu --source film.tsx [--from 0 --to 119] [--step 2] [--check] …
 //!
-//! `--source` compiles MOGA's source format (engine/src/format.rs) and samples its frames in process, with no display
-//! list in between; `--check` only prints its diagnostics, as JSON, and exits 2 when there are errors; `--items` prints
+//! `--source` compiles MOGA's source format (engine/format/src/format.rs) and samples its frames in process, with no display
+//! list in between; `--check` only prints its diagnostics, as JSON, and exits 2 when there are errors; `--summary` prints
+//! the composition's elements (kind, start, length) with the diagnostics, as JSON, and draws nothing; `--items` prints
 //! each frame's display list, one line a frame, and draws nothing (to compare two sources that should draw the same).
 //!
 //! The faces listed are drawn first; a family they do not have is looked up among the device's own fonts unless
@@ -68,7 +69,7 @@ struct Line {
 
 fn main() {
     // CEF starts its own processes as this executable again
-    #[cfg(all(feature = "cef", target_os = "macos"))]
+    #[cfg(all(feature = "cef", any(target_os = "macos", target_os = "linux")))]
     if let Some(code) = moga_gpu::outside::cef::subprocess() {
         std::process::exit(code);
     }
@@ -92,6 +93,7 @@ fn run() -> Result<(), String> {
     let mut step = 1usize;
     // print each frame's display list (its items, as Debug) instead of drawing it
     let mut items = false;
+    let mut summary = false;
     let mut export = Export::default();
     let (mut media_root, mut media_backend) = (None::<String>, None::<String>);
     let mut outside = None::<String>;
@@ -105,6 +107,7 @@ fn run() -> Result<(), String> {
             "--to" => to = args.next().and_then(|v| v.parse().ok()),
             "--step" => step = args.next().and_then(|v| v.parse().ok()).unwrap_or(1).max(1),
             "--check" => check = true,
+            "--summary" => summary = true,
             "--items" => items = true,
             // a turned camera sees elements facing it, not as planes at an angle (camera.md A/B row 1)
             "--facing" => moga_gpu::format::FACING.with(|f| f.set(true)),
@@ -133,6 +136,15 @@ fn run() -> Result<(), String> {
         let t = Instant::now();
         let compiled = format::compile_files(src, &|p| std::fs::read_to_string(p).ok());
         compile_ms = Some(t.elapsed().as_secs_f64() * 1e3);
+        if summary {
+            // what the read operations see of a composition, before anything is painted
+            let s = moga_format::summary::summary(&compiled);
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&s).map_err(|e| e.to_string())?
+            );
+            std::process::exit(if compiled.errors() > 0 { 2 } else { 0 });
+        }
         if check || compiled.errors() > 0 {
             // what an agent reads: every finding with its line, column, element and parameter
             println!(
@@ -176,7 +188,7 @@ fn run() -> Result<(), String> {
     };
     // a source's pictures, clips and pages are found beside it unless --media says otherwise
     #[cfg_attr(
-        not(all(feature = "cef", target_os = "macos")),
+        not(all(feature = "cef", any(target_os = "macos", target_os = "linux"))),
         allow(unused_variables)
     )]
     let project = media_root
@@ -274,7 +286,7 @@ fn run() -> Result<(), String> {
     gpu.output = colour;
     match outside.as_deref() {
         None => {}
-        #[cfg(all(feature = "cef", target_os = "macos"))]
+        #[cfg(all(feature = "cef", any(target_os = "macos", target_os = "linux")))]
         Some("cef") => {
             gpu.outside = Some(Box::new(moga_gpu::outside::cef::Cef::new(project.clone())?));
         }
