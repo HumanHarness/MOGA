@@ -97,6 +97,7 @@ export const pending = (u: Unit) => !u.decision && u.now === 'after';
 
 // ---- compare mode: a change before and after, on the composition (or asset) an element is in
 export type CompareTarget = {
+  grid?: import('../api').CompareView['grid'];
   from: string;
   to: string;
   title: string;
@@ -189,7 +190,7 @@ export function openCompare(c: CompareTarget) {
   const composition = c.composition ?? u?.composition ?? (current() || undefined);
   const asset = c.asset ?? u?.asset;
   const on = composition ?? asset ?? '';
-  const view = { from: c.from, to: c.to, title: c.title, composition, asset, chat: c.chat, turn: c.turn, against: c.against };
+  const view = { grid: c.grid, from: c.from, to: c.to, title: c.title, composition, asset, chat: c.chat, turn: c.turn, against: c.against };
   // compare is a mode of the tab that shows what changed: the tab in front when it shows it (or for `against`, whatever
   // it is: a layer's tab too), else that composition's or asset's own tab, opened or brought to the front
   const t = activeTab();
@@ -208,6 +209,7 @@ export function openCompare(c: CompareTarget) {
   // an element given: that one, before and after; a whole step (from the history, or a batch): all of it at once
   focused.set(u?.id ?? null);
   if (u?.at !== undefined) land(u);
+  if (c.grid) return playing.set(false);
   if (u) return;
   const ready = changes()[keyOf(c.from, c.to)];
   const load = ready ? Promise.resolve(ready) : loadChanges(c.from, c.to);
@@ -215,7 +217,7 @@ export function openCompare(c: CompareTarget) {
   // the whole step: stop where its first change has landed
   void load.then((all) =>
     w.run(() => {
-      if (!whole() || focused()) return;
+      if (activeTab()?.compare !== view || !whole() || focused()) return;
       const landed = (all?.units ?? []).filter(
         (x) => (!composition || x.composition === composition) && (!c.element || x.layer === c.element || x.scene === c.element),
       );
