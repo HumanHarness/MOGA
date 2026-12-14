@@ -1,7 +1,7 @@
 // The elements a reply's calls touched, for the chips under each call in the conversation.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { itemsOf, touchesOf, type ToolCall, type Unit } from '../studio/features/call-touches.ts';
+import { comparisonsOf, itemsOf, touchesOf, type ToolCall, type Unit } from '../studio/features/call-touches.ts';
 
 const unit = (layer: string, status: Unit['status'], composition = 'teaser'): Unit => ({ kind: 'layer', composition, layer, status });
 const call = (name: string, input: unknown, ok = true): ToolCall => ({ name, input, ok });
@@ -108,4 +108,46 @@ test('a call names the compositions, moments, assets, references, skills and rul
     [{ kind: 'asset', name: 'card', change: 'read' }],
     [{ kind: 'composition', name: 'old', change: 'removed' }],
   ]);
+});
+
+test('a reply reopens each confirmed comparison in order, including single and batched run calls', () => {
+  const a = { composition: 'intro', version: 'v1', title: 'First' };
+  const b = { composition: 'intro', version: 'v2' };
+  const c = { composition: 'end', version: 'v2' };
+  const d = { composition: 'end', version: 'v3' };
+  const first = { compare: [a, b], t: 2.25 };
+  const second = { compare: [c, a, b] };
+  const third = { compare: [b, a, c, d], t: 0 };
+  assert.deepEqual(
+    comparisonsOf([
+      call('mcp__moga__show_in_studio', first),
+      call('run', { name: 'show_in_studio', input: second }),
+      call('mcp__moga__run', { calls: [{ name: 'look' }, { name: 'show_in_studio', input: third }] }),
+    ]),
+    [first, second, third],
+  );
+});
+
+test('a failed, unconfirmed or unpinned call never offers an approximation', () => {
+  const a = { composition: 'intro', version: 'v1' };
+  const b = { composition: 'intro', version: 'v2' };
+  const input = { compare: [a, b] };
+  const show = { name: 'show_in_studio', input };
+  assert.deepEqual(
+    comparisonsOf([
+      show,
+      { ...show, ok: false },
+      call('mcp__other__show_in_studio', input),
+      call('run', { calls: [show] }, false),
+      call('run', { calls: [{ ...show, ok: false }] }),
+      call('show_in_studio', { composition: 'intro' }),
+      call('show_in_studio', { ...input, composition: 'other' }),
+      ...[undefined, null, [a], [a, a], [a, b, null], [a, b, a, b, a]].map((compare) => call('show_in_studio', { compare })),
+      ...[{}, { version: 'now' }, { version: '' }, { version: 2 }, { version: 'v2', title: 42 }].map((item) =>
+        call('show_in_studio', { compare: [a, { composition: 'end', ...item }] }),
+      ),
+      ...[-1, '2', NaN, Infinity].map((t) => call('show_in_studio', { ...input, t })),
+    ]),
+    [],
+  );
 });

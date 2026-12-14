@@ -242,15 +242,6 @@ Studio 是人看片和评判的地方。播放视频，在画面上点选或圈�
   <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/compare-zh-light.webp" alt="对比改动前后" width="100%">
 </picture>
 
-### 滑杆和叠影
-
-拖一条线划过两个版本，或者把旧的叠在新的上面看。
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/compare-wipe-zh-dark.webp">
-  <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/compare-wipe-zh-light.webp" alt="滑杆和叠影" width="100%">
-</picture>
-
 ### 对比一整步
 
 从历史里打开 agent 的一整步改动：前后两个版本完整播放，各按各的时长。

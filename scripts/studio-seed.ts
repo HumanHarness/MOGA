@@ -4,6 +4,7 @@
 // `--lang en` writes everything a person or the agent says in English (the Studio's English pictures), else Chinese.
 // `--nested` adds compositions nested in others (badge used once, stamp three times; studio/test/used-in.test.tsx), and
 // a reel of two shots stacked in one place that play one after the other (studio/test/nested-pick.test.tsx).
+// `--comparison` includes the two versions of the press in the saved reply (studio/test/reply-comparison.test.tsx).
 // `--tracks` adds `cut`, a track composition of two tracks (studio/test/timeline-move-track.test.tsx).
 //   node scripts/studio-seed.ts [--reference <video>] [--lang en] [--nested] [--tracks]   then   node cli/moga.ts serve --project <dir> --port 8790
 import { execFileSync } from 'node:child_process';
@@ -237,6 +238,22 @@ fs.writeFileSync(
               { name: 'patch_composition', input: { name: 'teaser', patch: [{ op: 'remove', path: '/elements/sticker' }] }, ok: true, at: found.length },
               { name: 'set_props', input: { composition: 'teaser', element: 'cta' }, ok: true, at: found.length },
               { name: 'lint', input: { composition: 'teaser' }, ok: true, at: found.length },
+              ...(process.argv.includes('--comparison')
+                ? [
+                    {
+                      name: 'show_in_studio',
+                      input: {
+                        compare: [
+                          { composition: 'teaser', version: checkpoint, title: L('原版', 'Original') },
+                          { composition: 'teaser', version: pressed, title: L('只缩放', 'Scale only') },
+                        ],
+                        t: 6.2,
+                      },
+                      ok: true,
+                      at: found.length,
+                    },
+                  ]
+                : []),
             ],
             usage: { input: 18342, output: 612, ms: 21400 },
           };
@@ -318,6 +335,28 @@ if (process.argv.includes('--review-changes')) {
     [280, L('再放大结尾标志', 'Enlarge the end logo again')],
   ] as const)
     await registry.run('set_props', { composition: 'endcard', element: 'logo', props: { fontSize }, message }, outsider);
+}
+// Always create the test content here in the disposable project, never through a running Studio.
+if (process.argv.includes('--version-grid')) {
+  const name = 'version-grid-demo';
+  for (const k of [0, 1, 2, 3]) {
+    const duration = 4 + k;
+    const meta = { title: '节奏练习', width: 1920, height: 1080, fps: k % 2 === 0 ? 24 : 60, duration, background: '{md.sys.color.surface}' };
+    const elements = Array.from({ length: 17 }, (_, i) => {
+      const phase = (i - 8) * 0.51 + k * 1.2;
+      const fill = ['primary', 'secondary', 'tertiary', 'primary'][k];
+      return {
+        id: `ribbon-${i}`,
+        type: 'shape',
+        start: 0,
+        end: duration,
+        props: { x: 320 + i * 80, y: 540, w: 64, h: 235 + 155 * Math.cos(phase * 2), radius: 32, fill: `{md.sys.color.${fill}}`, rotate: k * 10 },
+        anim: [{ prop: 'y', from: 540 + 250 * Math.sin(phase), to: 540 + 250 * Math.cos(phase), at: 0, dur: duration, ease: 'linear' }],
+      };
+    });
+    const music = { id: 'music', type: 'audio', start: 0, end: duration, props: { src: '/media/music.mp3', in: k, volume: 0.2 } };
+    await run('put_composition', { name, composition: { version: 2, meta, elements: [...elements, music] } });
+  }
 }
 await clipsSettled();
 await ctx.renderer.close();

@@ -4,7 +4,7 @@
 // changes lie.
 // nsh test --target web test/compare-step.test.tsx, against a freshly seeded demo (node scripts/studio-seed.ts).
 import { expect, open, test } from 'nsh/test';
-import { compareSetting, openVersion } from './place';
+import { openVersion } from './place';
 
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
@@ -35,11 +35,6 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.wait(800);
     await app.screenshot(out(`compare-step-no-labels-${colorScheme}`));
     await app.press('id:compare-labels');
-    await compareSetting(app, 'look-wipe');
-    await app.waitFor('id:compare-wipe', { timeout: 5000 });
-    await app.wait(2500);
-    await app.screenshot(out(`compare-step-wipe-${colorScheme}`));
-    await compareSetting(app, 'look-side');
     expect(app.shows('id:compare-side')).toBe(true);
     // ✕ on the compare bar: the tab back to itself
     await app.press('id:diff-close');
