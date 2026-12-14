@@ -539,9 +539,6 @@ pub struct Encoder {
     convert: Convert,
     /// a PQ film's content light levels, measured as it is drawn and stamped into the file once it is finished
     light: Option<(light::Meter, PathBuf)>,
-    /// ProRes benefits from overlapping the next draw. Keep long-GOP encoder submission
-    /// synchronous: these codecs are limited by the media engine, and timing can affect output.
-    overlap: bool,
     pending: Option<Pending>,
     /// per submitted frame, milliseconds spent recording and waiting for conversion, then submitting
     pub times: Vec<(f64, f64)>,
@@ -554,7 +551,6 @@ impl Encoder {
             convert: Convert::new(device, s.colour, s.layout().unwrap_or(Layout::Nv12)),
             backend,
             light: (s.colour == Output::Pq).then(|| (light::Meter::new(device), s.path.clone())),
-            overlap: s.codec == Codec::ProRes,
             pending: None,
             times: Vec::new(),
         }
@@ -565,6 +561,8 @@ impl Encoder {
     }
 
     /// Queues the working texture returned by [`crate::gpu::Renderer::draw_working`] as frame `n`.
+    /// For an in-place encoder, the next call or [`Self::finish`] submits this frame after
+    /// the GPU finishes the conversion. Call [`Self::drain`] to submit it sooner.
     pub fn frame(
         &mut self,
         device: &wgpu::Device,
@@ -590,10 +588,7 @@ impl Encoder {
         let wait = self.backend.waits_for_planes();
         let commands = enc.finish();
         #[cfg(target_vendor = "apple")]
-        let (index, done) = if wait
-            && self.overlap
-            && let Some((marker, done)) = apple::completion_marker(device)
-        {
+        let (index, done) = if wait && let Some((marker, done)) = apple::completion_marker(device) {
             (queue.submit([commands, marker]), Some(done))
         } else {
             (queue.submit([commands]), None)
@@ -608,9 +603,6 @@ impl Encoder {
                 #[cfg(target_vendor = "apple")]
                 done,
             });
-            if !self.overlap {
-                self.drain(device)?;
-            }
             Ok(())
         } else {
             self.submit(n, start, Duration::ZERO)
