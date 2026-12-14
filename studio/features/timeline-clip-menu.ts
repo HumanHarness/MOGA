@@ -5,13 +5,13 @@ import { t as tr } from 'nsh/i18n';
 import type { RowClip } from '../../core/timeline-edit-rpc.ts';
 import { rpc } from '../api';
 import { here } from '../scope';
-import { composition, refresh, tell } from '../store';
+import { refresh, tell, timelineComposition } from '../store';
 import type { MenuEntries } from '../ui/menu';
 import { changedSince } from './held-timing';
 import { rows } from './timeline-rows';
 
 function write(op: string, input: Record<string, unknown>, w = here()) {
-  const name = untracked(composition);
+  const name = untracked(timelineComposition);
   const v = untracked(rows)?.version;
   if (!name) return;
   void rpc(op, { composition: name, ...input, ...(v ? { base: v } : {}) }, w).then(
