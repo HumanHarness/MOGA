@@ -5,7 +5,7 @@ import type { RpcInput } from '../../core/operation-rpc.ts';
 import { base, inApp, rpc, stillInProject, WEB } from '../api';
 import { here, scopes, scopedComputed } from '../scope';
 import { post } from './preview-stage';
-import { watchDemand } from './proxy-demand';
+import { refreshDemand, watchDemand } from './proxy-demand';
 
 type Settings = ProxyResults['proxy_settings'];
 export type ProxyJob = Job & {
@@ -71,7 +71,10 @@ export function restoreProxies() {
   const prefs = p.changed;
   void rpc('proxy_settings', {}, w)
     .then((settings) => {
-      if (settings?.formats && current() && prefs === p.changed && request === p.snapshot) p.settings.set(settings);
+      if (settings?.formats && current() && prefs === p.changed && request === p.snapshot) {
+        p.settings.set(settings);
+        w.run(refreshDemand);
+      }
     })
     .catch(() => {});
   const before = new Set(p.jobs());
@@ -116,6 +119,7 @@ export function chooseProxy(input: RpcInput<'proxy_settings'>) {
           scope.run(() => {
             project().changed++;
             project().settings.set(saved);
+            refreshDemand();
             post({ type: 'proxy-settings' });
           });
     })

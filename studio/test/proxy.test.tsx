@@ -1,6 +1,7 @@
 import { expect, open, test } from 'nsh/test';
 
 const base = 'http://127.0.0.1:8790/api/ops/';
+const desktop = { platform: 'macos', width: 800, height: 900, locale: 'zh-CN' } as const;
 const endpoint = (name: string) => 'POST ' + base + name;
 const ok = (result: unknown, delay = 0) => ({ body: { ok: true, result }, delay });
 const prefs = { mode: 'auto', size: 'auto', effectiveSize: 720, format: 'h264', formats: { h264: true, prores: false, dnxhr: false } };
@@ -23,7 +24,7 @@ const network = {
 };
 
 test('a proxy job follows the event stream through validation, even over a late reconnect snapshot', async () => {
-  const app = await open('./proxy-entry.tsx', { width: 800, height: 900, locale: 'zh-CN', network: { ...network, [endpoint('jobs')]: ok([job], 400) } });
+  const app = await open('./proxy-entry.tsx', { ...desktop, network: { ...network, [endpoint('jobs')]: ok([job], 400) } });
   await app.waitFor('id:proxy-status');
   await app.press('id:preview-quality');
   await app.waitFor('id:proxy-job');
@@ -40,7 +41,7 @@ test('a proxy job follows the event stream through validation, even over a late 
 });
 
 test('proxy demand follows the settled playhead, taking only the first visible need of each source', async () => {
-  const app = await open('./proxy-entry.tsx', { network });
+  const app = await open('./proxy-entry.tsx', { ...desktop, network });
   const demands = () =>
     app
       .requests()
@@ -61,9 +62,7 @@ test('proxy demand follows the settled playhead, taking only the first visible n
 
 test('a queued proxy can be stopped and retried without dismissing the failure', async () => {
   const app = await open('./proxy-entry.tsx', {
-    width: 800,
-    height: 900,
-    locale: 'en',
+    ...desktop,
     network: {
       ...network,
       [endpoint('cancel')]: ok({ ...job, status: 'cancelled' }),
@@ -74,10 +73,10 @@ test('a queued proxy can be stopped and retried without dismissing the failure',
   await app.press('id:preview-quality');
   await app.waitFor('id:proxy-action');
   await app.press('id:proxy-action');
-  await app.waitFor('text:Retry');
+  await app.waitFor('text:重试');
   await app.press('id:proxy-action');
   await app.waitFor('text:encoder failed');
-  await app.waitFor('text:The original can still play.');
+  await app.waitFor('text:原片仍可播放。');
   expect(
     app
       .requests()
@@ -88,9 +87,7 @@ test('a queued proxy can be stopped and retried without dismissing the failure',
 
 test('a saved native format offers H.264 and a keyboard choice changes only its own preference', async () => {
   const app = await open('./proxy-entry.tsx', {
-    width: 800,
-    height: 900,
-    locale: 'en',
+    ...desktop,
     network: {
       ...network,
       [endpoint('proxy_settings')]: ok({ ...prefs, format: 'prores' }),
@@ -101,7 +98,7 @@ test('a saved native format offers H.264 and a keyboard choice changes only its 
   await app.waitFor('id:proxy-h264');
   await app.press('id:proxy-h264');
   await app.press('id:proxy-mode');
-  await app.waitFor('text:Prefer originals');
+  await app.waitFor('text:优先原片');
   await app.keyboard.press('ArrowDown');
   await app.keyboard.press('Enter');
   await app.press('id:proxy-size');

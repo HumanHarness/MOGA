@@ -2,7 +2,7 @@ import type { RpcInput } from '../../core/operation-rpc.ts';
 import { base, rpc, stillInProject } from '../api';
 import { requestOperation } from '../operation-client';
 import { pressing, working } from '../background';
-import { here, scopedComputed } from '../scope';
+import { here, scoped, scopedComputed } from '../scope';
 import { playhead, playing, timelineComposition } from '../store';
 import { bakeDetails } from './preview-quality';
 import { rows, rowsOf } from './timeline-rows';
@@ -11,7 +11,10 @@ type Demand = RpcInput<'proxy_demand'>;
 type Sample = { t: number; decodedSamples: number; decodeLate: number };
 type Feedback = { type: string; src?: string; html?: boolean } & Partial<Sample>;
 
+const refresh = scoped(0);
+export const refreshDemand = () => refresh.update((v) => v + 1);
 const current = scopedComputed(() => {
+  refresh();
   const film = timelineComposition();
   const table = rowsOf() === film && film ? rows() : null;
   const solo = table?.rows.some((r) => r.solo || r.layer?.solo);
@@ -84,10 +87,11 @@ export function watchDemand(window: string, active: () => boolean, measured: (si
   let head = -1;
   let held = false;
   let reading = false;
+  let retryAt = 0;
   let previous: ReturnType<typeof current> | undefined;
   let missing = 0;
   const tick = () => {
-    if (reading || !currentProject()) return;
+    if (reading || !currentProject() || Date.now() < retryAt) return;
     const film = current();
     if (!film.clips.length && !sent?.clips.length && !active()) return;
     const drag = pressing();
@@ -128,6 +132,7 @@ export function watchDemand(window: string, active: () => boolean, measured: (si
           if (currentProject()) w.run(() => measured(r.effectiveSize));
         },
         () => {
+          retryAt = Date.now() + 5000;
           previous = undefined;
         },
       )

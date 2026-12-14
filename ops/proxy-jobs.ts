@@ -7,7 +7,7 @@ import { log, logError } from '../core/log.ts';
 import { MIB } from './disk-budget.ts';
 import { holdProxyMemory } from './memory-lease.ts';
 import type { ProxyControl, ProxyDemand, ProxyWork } from './proxy-work.ts';
-import { RenderError, type JobRunner, type Job, type JobProgress, type QueueReason } from './render-jobs.ts';
+import { RenderError, type JobRunner, type Job, type JobProgress, type JobStage, type QueueReason } from './render-jobs.ts';
 import { rendering } from './render-outputs.ts';
 
 type Request = {
@@ -19,6 +19,7 @@ type Request = {
   ready?: () => void;
   release?: () => void;
   report?: JobProgress;
+  stage?: JobStage;
   reason?: QueueReason;
 };
 const requests = new Map<string, Request>();
@@ -113,7 +114,10 @@ function admit() {
     const why = reason(request);
     if (why) {
       blocked = true;
-      if (request.reason !== why) request.report?.(0, 0, 'queued', why);
+      if (request.reason !== why) {
+        request.stage = 'queued';
+        request.report?.(0, 0, 'queued', why);
+      }
       request.reason = why;
       continue;
     }
@@ -146,12 +150,12 @@ function waitForSlot(request: Request, signal: AbortSignal) {
 async function execute(request: Request, signal: AbortSignal) {
   await waitForSlot(request, signal);
   signal.throwIfAborted();
-  let stage = '';
   let last = -Infinity;
   let timer: NodeJS.Timeout | undefined;
   let frames = 0,
     count = 0;
   const progress: ProxyControl['progress'] = (next, done = frames, total = count) => {
+    if (request.stage === next && frames === done && count === total) return;
     clearTimeout(timer);
     if (signal.aborted) return;
     frames = done;
@@ -159,11 +163,11 @@ async function execute(request: Request, signal: AbortSignal) {
     const send = () => {
       if (signal.aborted) return;
       last = performance.now();
-      stage = next;
+      request.stage = next;
       request.report!(frames, count, next);
     };
     const delay = 250 - (performance.now() - last);
-    if (stage === next && delay > 0) timer = setTimeout(send, delay);
+    if (request.stage === next && delay > 0) timer = setTimeout(send, delay);
     else send();
   };
   progress('probing');
@@ -178,8 +182,6 @@ async function execute(request: Request, signal: AbortSignal) {
         request.software = true;
         await waitForSlot(request, signal);
         signal.throwIfAborted();
-        stage = '';
-        progress('encoding', 0, count);
         return run();
       },
     });

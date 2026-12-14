@@ -64,7 +64,7 @@ export function runFfmpeg(
   return new Promise<string>((ok, fail) => {
     if (o.signal?.aborted) return fail(o.signal.reason);
     const isProbe = /ffprobe(\.exe)?$/.test(cmd);
-    const p = spawn(cmd, isProbe ? args : ['-nostats', '-progress', 'pipe:2', ...args], { windowsHide: true });
+    const p = spawn(cmd, isProbe ? args : ['-nostats', '-progress', 'pipe:2', ...args], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
     live.add(p);
     if (o.background && p.pid) {
       try {

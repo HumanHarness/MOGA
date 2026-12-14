@@ -171,6 +171,8 @@ export const AREAS: [string, string[]][] = [
     'Files, references, library',
     [
       'import_file',
+      'proxy_settings',
+      'create_proxy',
       'link_reference',
       'relink_reference',
       'missing_media',

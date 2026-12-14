@@ -1,10 +1,12 @@
 import { cleanup, keymap, mount, View } from 'nsh';
+import { setLocale } from 'nsh/i18n';
 import { PreviewQuality } from '../features/preview-quality-menu';
 import { followProxies, heardProxy, restoreProxies, type ProxyJob } from '../features/proxy';
 import { rows, rowsOf } from '../features/timeline-rows';
 import { composition, playhead } from '../store';
 
 const film = 'main';
+setLocale('zh-CN');
 composition.set(film);
 rowsOf.set(film);
 rows.set({
@@ -50,7 +52,7 @@ mount(() => {
   cleanup(followProxies('test-window'));
   restoreProxies();
   return (
-    <View class="flex-1 items-end bg-surface p-(--space-5)">
+    <View class="flex-1 items-end bg-surface-container p-(--space-5)">
       <PreviewQuality />
     </View>
   );
