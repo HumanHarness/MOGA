@@ -354,16 +354,26 @@ function html(w: Writer, l: CompiledLayer, depth: number, place: string[], n0: n
     H = Math.max(1, Math.round(Number(props.h) || 100));
   const frames = n1 - n0 + 1;
   const fps = w.c.meta.fps;
+  // a box that grows (a shape that carries a cut grows into what it becomes) is baked on a canvas of its largest size,
+  // the component centred in it at each frame's size as the stage lays it out; the engine centres the canvas where the
+  // box's centre is. A box that keeps its size is baked as before, so its frames are not baked again.
+  let CW = W,
+    CH = H;
+  for (let n = n0; n <= n1; n++) {
+    const at = layerProps(l, n / fps - l.start, w.c, theme) as Record<string, unknown>;
+    CW = Math.max(CW, Math.ceil(Number(at.w) || 0));
+    CH = Math.max(CH, Math.ceil(Number(at.h) || 0));
+  }
   const own = Object.fromEntries(Object.entries(props).filter(([k]) => !PLACED.has(k)));
   const element = {
     id: 'html',
     type: 'component',
-    props: { ...own, x: W / 2, y: H / 2, w: W, h: H },
+    props: { ...own, x: CW / 2, y: CH / 2, w: W, h: H },
     anim: ((raw?.anim ?? []) as { prop: string }[]).filter((a) => !PLACED.has(a.prop)),
     start: '0f',
     end: `${frames}f`,
   };
-  const bake = { version: 2, meta: { width: W, height: H, fps, duration: frames / fps, background: 'transparent', theme }, elements: [element] };
+  const bake = { version: 2, meta: { width: CW, height: CH, fps, duration: frames / fps, background: 'transparent', theme }, elements: [element] };
   const tag = String(props.tag);
   const sources = fs
     .readdirSync(path.join(dir, 'components', tag))
@@ -377,7 +387,7 @@ function html(w: Writer, l: CompiledLayer, depth: number, place: string[], n0: n
   if (!fs.existsSync(path.join(into, 'done'))) bakeFrames(bake, into, frames);
   w.line(
     depth,
-    `<Html id=${attr_(l.id)} ${place.join(' ')} w={${W}} h={${H}} src=${attr_(`components/${tag}`)} frames=${attr_(path.relative(out, path.join(into, 'f{n}.png')))} />`,
+    `<Html id=${attr_(l.id)} ${place.join(' ')} w={${CW}} h={${CH}} src=${attr_(`components/${tag}`)} frames=${attr_(path.relative(out, path.join(into, 'f{n}.png')))} />`,
   );
 }
 
