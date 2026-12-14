@@ -14,8 +14,7 @@ const FILM: &str = r##"export default (
 
 #[test]
 fn a_frame_reads_back_as_bt709_limited_nv12() {
-    let instance =
-        wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
+    let instance = gpu::instance();
     let (_, device, queue) = pollster::block_on(gpu::device(&instance, None)).unwrap();
     let mut gpu = Renderer::new(device, queue);
     let mut session = Session::new(false);

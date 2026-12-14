@@ -51,8 +51,13 @@ back, against copying each frame out and uploading it: 1080p 575 frames/s agains
 bit for bit, and every fixture still shows the right frame forward and shuffled. A seek still costs far more than the
 next frame (83 ms a frame for a 4K list that jumps, 0.1 ms in order), which is what decoding ahead (section 3) is for.
 
-Windows is next: Media Foundation's DXGI device manager already decodes into D3D11 textures (copied back to memory
-for now, backlog 7); sharing them into wgpu's D3D12 device, which serves the encoder too (section 4), is what is left.
+On Windows Media Foundation's frame is shared with wgpu's D3D12 device and sampled where it lies
+(`windows_surface`); a Vulkan device keeps copying frames back, since its import of D3D11's shared NV12 reads it
+wrongly on NVIDIA. So the native binaries draw on D3D12 there by default (`gpu::instance`; `WGPU_BACKEND` still picks;
+a computer with only WARP for D3D12 keeps Vulkan). Measured on BEAR-PC (RTX 3090), 1, 2 and 4 full-frame 4K30 H.264
+tracks, D3D12 against Vulkan: 18.2 / 20.4 / 20.1 ms a frame against 20.4 / 25.5 / 33.1, export 46 fps against 41 at
+four tracks with 36 % less CPU and half the GPU's 3D time; D3D12 without sharing is no faster than Vulkan, so the gain
+is the shared frame. The exports are the same picture (PSNR 49.5 dB, encoder noise).
 Android needs an `AHardwareBuffer` imported into Vulkan through wgpu-hal, which wgpu 29 has no API for.
 
 ## 3. Preview: the engine decodes ahead; the stage keeps its own policy
@@ -195,8 +200,8 @@ The proposal:
    (`moga-gpu --json` stages): uploading each decoded 8 MB BGRA frame (`write_texture`, 3 ms), then the encoder's
    submit (3.5 ms). Clips now decode into buffers of frames let go (`Pool`): a new 8 MB buffer a frame, freed on the
    drawing thread, had cost it 1.7 ms, and a cut's longest wait in the preview fell from 21 to 13 ms. Zero-copy encode
-   is not built: wgpu runs on Vulkan here by default (DX12 drew the cuts 1 ms a frame slower), NV12 is a render target
-   only on DX12, and the submit it would save is under half of a cuts frame. Next, by the numbers: decode to NV12 (3 MB
+   is not built: NV12 is a render target only on DX12 (the default here since frames are shared, section 2; on
+   Vulkan, which was the default before, the cuts drew 1 ms a frame faster), and the submit it would save is under half of a cuts frame. Next, by the numbers: decode to NV12 (3 MB
    instead of 8 to upload, no CPU colour conversion in Media Foundation) and convert on the GPU.
 7. **Hardware first on Linux and Windows decode.** The rule everywhere: the platform's hardware decoder and encoder
    first, software only for what the hardware cannot do. On Linux (measured on a Dell G15: i7-11800H, RTX 3060,

@@ -353,8 +353,7 @@ fn run() -> Result<(), String> {
     }
 
     let t0 = Instant::now();
-    let instance =
-        wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
+    let instance = gpu::instance();
     let (adapter, device, queue) = pollster::block_on(gpu::device(&instance, None))?;
     let info = adapter.get_info();
     let mut gpu = Renderer::new(device, queue);
@@ -842,8 +841,7 @@ fn put(
 /// The engine protocol on standard input and output (`--serve`), headless.
 fn serve(device_fonts: bool) -> Result<(), String> {
     use moga_gpu::protocol::{self, Request, Session, Step};
-    let instance =
-        wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
+    let instance = gpu::instance();
     let (_, device, queue) = pollster::block_on(gpu::device(&instance, None))?;
     let mut gpu = Renderer::new(device, queue);
     let mut session = Session::new(device_fonts);
@@ -916,8 +914,7 @@ fn pages(project: &str) -> Result<(), String> {
         texture: wgpu::Texture,
         sent: bool,
     }
-    let instance =
-        wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
+    let instance = gpu::instance();
     let (_, device, queue) = pollster::block_on(gpu::device(&instance, None))?;
     let mut cef = moga_gpu::outside::cef::Cef::new(project)?;
     let mut held: std::collections::HashMap<String, Page> = Default::default();

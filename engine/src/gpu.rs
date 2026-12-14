@@ -2439,6 +2439,29 @@ fn clamp_bounds(b: [f32; 4], full: [f32; 4]) -> [f32; 4] {
     ]
 }
 
+/// The wgpu instance a native binary draws with: the backends `WGPU_BACKEND` names, else every one this system has,
+/// with D3D12 first on Windows. wgpu would pick Vulkan there, which copies each decoded video frame back to memory
+/// and up again (`windows_surface`): on BEAR-PC (RTX 3090) four 4K tracks drew in 33 ms a frame on Vulkan against
+/// 20 on D3D12, whose device opens Media Foundation's frames where they lie. A Windows computer with no hardware
+/// D3D12 adapter (only WARP, Microsoft's software one) keeps every backend, so Vulkan still finds its GPU.
+pub fn instance() -> wgpu::Instance {
+    #[cfg(windows)]
+    if std::env::var_os("WGPU_BACKEND").is_none() {
+        let dx12 = wgpu::Instance::new(wgpu::InstanceDescriptor {
+            backends: wgpu::Backends::DX12,
+            ..wgpu::InstanceDescriptor::new_without_display_handle_from_env()
+        });
+        let adapters = pollster::block_on(dx12.enumerate_adapters(wgpu::Backends::DX12));
+        if adapters
+            .iter()
+            .any(|a| a.get_info().device_type != wgpu::DeviceType::Cpu)
+        {
+            return dx12;
+        }
+    }
+    wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env())
+}
+
 /// The first adapter wgpu offers (the high-performance one), and a device on it.
 pub async fn device(
     instance: &wgpu::Instance,
