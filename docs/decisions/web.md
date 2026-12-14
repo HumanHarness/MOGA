@@ -265,6 +265,10 @@ not run browsers to draw pages for web users, because it costs too much to run.
   > The check is a feature test, not the browser's name: `drawElementImage` on `CanvasRenderingContext2D.prototype`.
   > An `<Html>` element with baked frames (`frames`, an old project's own component baked on the desktop) is a run of
   > pictures and draws everywhere.
+- **A Chromium limit found building it (#1275).** In Chrome and Edge 159 and Chromium 160, `drawElementImage` leaves
+  out a page's `<canvas>` that sits away from the page's left edge by layout (`left`, or a canvas after another in a
+  row); one placed by `transform`, or at the left edge, draws. A full-page canvas (three.js, a particle field) draws;
+  `engine/web/pages-check.ts --contract` shows the one fixture page this hits (13 of its 15 checks pass).
 - **Exact frames.** The page steps by the same virtual clock as on the desktop, so the web shows the same frame of
   the page. The pixels can differ from the desktop's export, since the browser's Chromium and GPU are not CEF's. An
   export made on the web draws its pages the same way as its preview.
@@ -364,6 +368,16 @@ answers the same messages natively on its standard input and output, length-pref
 to a worker), and the Studio's engine preview (`runtime/engine-stage.ts`) goes through it. `engine/web/check.ts` checks
 the worker path against native (82.8 and 83.2 dB on `stdlib.tsx` frames 0 and 45, SwiftShader); `--page` checks the
 page path. Row 4 (`EngineHost` natively) now only has to start `moga-gpu --serve` and speak the same messages.
+
+Row 8, first part: the protocol's `planes` draws a frame and reads it back as every export encodes it (BT.709 NV12,
+limited range, through the same pass as the desktop's backends, `encode::Convert`), and `runtime/engine-export.ts`
+hands those planes to WebCodecs (H.264, at `crf` as a quantizer where the browser offers one, else a bitrate) and muxes
+them with Mediabunny into an MP4 tagged as the desktop tags its films. `engine/web/export-check.ts` compares it with
+`moga-gpu --encode`: the planes match the desktop's at 74–79 dB (`layers.tsx`, SwiftShader); the two films at CRF 18
+are 50.5–54 dB apart, each about as far from the true frames (web 56.7, x264 55.0 median), since only the encoders
+differ. Chromium on Linux encodes with OpenH264, which has no quantizer mode and spends well under the bitrate asked;
+a GPU's encoder (Chrome on Windows and macOS) is still to be measured. Not yet: the film's sound (row 9), HEVC,
+ProRes and 10-bit, and an asynchronous `Backend::submit` natively.
 
 The web's own part (rows 1–3, 5–11, 13–16, 19, 20, without the shared 1.0 items) is about 15.5 weeks of one person's work.
 Rows 5, 8, 9 and 16 can run beside each other; rows 2 and 3 come first, since every other row speaks the protocol

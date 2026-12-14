@@ -30,6 +30,8 @@ pub struct WebEngine {
     shown: Option<Shown>,
     session: Session,
     gpu: Renderer,
+    /// the pass `planes` reads an export's frames through, made the first time
+    convert: Option<crate::encode::Convert>,
 }
 
 /// An answer: its JSON, and the bytes beside it (a frame's pixels) when there are any.
@@ -44,6 +46,12 @@ fn answer(json: serde_json::Value) -> Answer {
         json: json.to_string(),
         bytes: None,
     }
+}
+
+/// The clock shim a page drawn by HTML-in-Canvas runs before its own scripts, as CEF runs it (engine/src/outside/shim.js).
+#[wasm_bindgen(js_name = pageShim)]
+pub fn page_shim() -> String {
+    crate::outside::SHIM.to_owned()
 }
 
 /// Opens WebGPU and builds the renderer's pipelines, drawing to `target`: an `OffscreenCanvas` (in the engine
@@ -148,6 +156,7 @@ impl WebEngine {
             shown,
             session,
             gpu,
+            convert: None,
         }
     }
 
@@ -161,6 +170,21 @@ impl WebEngine {
                     protocol::read(&mut self.session.painter, &mut self.gpu, &frame).await?;
                 Ok(Answer {
                     json: self.session.read_back(w, h).to_string(),
+                    bytes: Some(px),
+                })
+            }
+            Step::Planes(frame) => {
+                let (w, h, px) = protocol::planes(
+                    &mut self.session.painter,
+                    &mut self.gpu,
+                    &mut self.convert,
+                    &frame,
+                )
+                .await?;
+                let mut json = self.session.read_back(w, h);
+                json["layout"] = "nv12".into();
+                Ok(Answer {
+                    json: json.to_string(),
                     bytes: Some(px),
                 })
             }

@@ -14,6 +14,7 @@
 use super::{Backend, Decoder, Error, Layout, Picture, Pool, Timing, YuvMatrix, err, timing_of};
 use ffmpeg_sys_next as ff;
 use std::ffi::{CStr, CString, c_int};
+use std::os::unix::ffi::OsStringExt;
 use std::path::Path;
 use std::ptr;
 use std::sync::OnceLock;
@@ -61,7 +62,7 @@ unsafe impl Send for Device {}
 unsafe impl Sync for Device {}
 
 /// The process's hardware devices, best first: `MOGA_HWDEC=cuda` or `vaapi` names one; otherwise CUDA where NVIDIA's
-/// driver is loaded, then VA-API on an Intel or AMD GPU ([`vaapi_node`]).
+/// driver is loaded, then VA-API on an Intel or AMD GPU ([`crate::linux_gpu::vaapi`]).
 fn devices() -> &'static [Device] {
     static DEVICES: OnceLock<Vec<Device>> = OnceLock::new();
     DEVICES.get_or_init(|| {
@@ -72,7 +73,7 @@ fn devices() -> &'static [Device] {
         let order = match named.as_str() {
             "cuda" | "nvdec" => vec![AV_HWDEVICE_TYPE_CUDA],
             "vaapi" => vec![AV_HWDEVICE_TYPE_VAAPI],
-            _ if Path::new("/dev/nvidiactl").exists() => {
+            _ if crate::linux_gpu::nvidia() => {
                 vec![AV_HWDEVICE_TYPE_CUDA, AV_HWDEVICE_TYPE_VAAPI]
             }
             _ => vec![AV_HWDEVICE_TYPE_VAAPI, AV_HWDEVICE_TYPE_CUDA],
@@ -84,13 +85,10 @@ fn devices() -> &'static [Device] {
             .into_iter()
             .filter_map(|kind| {
                 let node = match kind {
-                    // libva loads the driver this names whatever node it is given
-                    AV_HWDEVICE_TYPE_VAAPI
-                        if std::env::var("LIBVA_DRIVER_NAME").is_ok_and(|d| d == "nvidia") =>
-                    {
-                        return None;
-                    }
-                    AV_HWDEVICE_TYPE_VAAPI => Some(vaapi_node(Path::new("/sys/class/drm"))?),
+                    AV_HWDEVICE_TYPE_VAAPI => Some(
+                        CString::new(crate::linux_gpu::vaapi()?.into_os_string().into_vec())
+                            .ok()?,
+                    ),
                     _ => None,
                 };
                 let mut ctx = ptr::null_mut();
@@ -108,27 +106,6 @@ fn devices() -> &'static [Device] {
             .collect();
         unsafe { ff::av_log_set_level(level) };
         made
-    })
-}
-
-/// The render node VA-API decodes on: the first whose kernel driver is Intel's or AMD's (`drm` is /sys/class/drm).
-/// NVIDIA's VA-API driver (nvidia-vaapi-driver, a layer over NVDEC) is never used: on a Dell G15 it showed the frame
-/// before or after the one asked for after seeks, and with three clips from separate processes it hung; its GPU decodes
-/// through CUDA instead.
-fn vaapi_node(drm: &Path) -> Option<CString> {
-    let mut nodes: Vec<_> = std::fs::read_dir(drm)
-        .ok()?
-        .flatten()
-        .map(|e| e.file_name().to_string_lossy().into_owned())
-        .filter(|n| n.starts_with("renderD"))
-        .collect();
-    nodes.sort();
-    nodes.into_iter().find_map(|n| {
-        let driver = std::fs::read_link(drm.join(&n).join("device/driver")).ok()?;
-        let driver = driver.file_name()?.to_str()?;
-        matches!(driver, "i915" | "xe" | "amdgpu" | "radeon")
-            .then(|| CString::new(format!("/dev/dri/{n}")).ok())
-            .flatten()
     })
 }
 
@@ -342,6 +319,22 @@ impl Clip {
             let transfer = name(ff::av_color_transfer_name((*par).color_trc));
             clip.colour =
                 crate::colour::Source::from_ffmpeg(primaries.as_deref(), transfer.as_deref());
+            // a PQ clip's own light, where its tone mapping into SDR starts: HDR10's MaxCLL, else its mastering
+            // display's peak, as its index says them (the ffmpeg process also reads an HEVC stream's first SEI)
+            let side = |kind| {
+                ff::av_packet_side_data_get((*par).coded_side_data, (*par).nb_coded_side_data, kind)
+            };
+            let cll = side(ff::AVPacketSideDataType::AV_PKT_DATA_CONTENT_LIGHT_LEVEL);
+            let cll = (!cll.is_null()
+                && (*cll).size >= std::mem::size_of::<ff::AVContentLightMetadata>())
+            .then(|| (*((*cll).data as *const ff::AVContentLightMetadata)).MaxCLL as f64);
+            let md = side(ff::AVPacketSideDataType::AV_PKT_DATA_MASTERING_DISPLAY_METADATA);
+            let mastering = (!md.is_null()
+                && (*md).size >= std::mem::size_of::<ff::AVMasteringDisplayMetadata>())
+            .then(|| &*((*md).data as *const ff::AVMasteringDisplayMetadata))
+            .filter(|m| m.has_luminance != 0 && m.max_luminance.den != 0)
+            .map(|m| m.max_luminance.num as f64 / m.max_luminance.den as f64);
+            clip.colour = clip.colour.with_light(cll, mastering);
             // as the ffmpeg process: 8-bit 4:2:0 in limited range as NV12, its matrix as tagged, untagged BT.601
             let space = name(ff::av_color_space_name((*par).color_space));
             let matrix = match space.as_deref() {
@@ -759,33 +752,6 @@ impl Decoder for Clip {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn va_api_decodes_on_an_intel_or_amd_gpu_and_never_through_nvidia() {
-        let drm = std::env::temp_dir().join(format!("moga-drm-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&drm);
-        let gpu = |node: &str, driver: &str| {
-            let d = drm.join(node).join("device");
-            std::fs::create_dir_all(&d).unwrap();
-            std::os::unix::fs::symlink(
-                format!("../../../bus/pci/drivers/{driver}"),
-                d.join("driver"),
-            )
-            .unwrap();
-        };
-        // a laptop's NVIDIA GPU listed first, its Intel one second
-        gpu("renderD128", "nvidia");
-        std::fs::create_dir_all(drm.join("card0")).unwrap();
-        assert_eq!(vaapi_node(&drm), None);
-        gpu("renderD129", "i915");
-        assert_eq!(
-            vaapi_node(&drm).unwrap().to_str().unwrap(),
-            "/dev/dri/renderD129"
-        );
-        std::fs::remove_dir_all(&drm).unwrap();
-        // no GPU at all
-        assert_eq!(vaapi_node(&drm), None);
-    }
 
     /// The tests here one at a time: they count the hardware sessions open.
     static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());

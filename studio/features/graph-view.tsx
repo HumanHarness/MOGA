@@ -10,10 +10,10 @@
 // drawn under the hand at once and written once as it is let go (place_nodes, through held-graph.ts); an output's dot
 // held draws a wire, the inputs that take it marked and the rest dimmed, the reason said beside the pointer, written
 // once as it is let go over one that takes it (write_tsx_nodes link, or Draw's list); a wire picked is cut, a node
-// picked deleted, a node added from the add row. Frames are drawn around boxes, moved with what they hold, resized,
+// picked deleted, a node added from the node search (graph-search.tsx). Frames are drawn around boxes, moved with what they hold, resized,
 // renamed and deleted (place_nodes frame). Ctrl/⌘ + the wheel zooms, the wheel scrolls, and a held drag near an edge
 // scrolls on. Where the view was moved and zoomed to is the Studio's, never the file's.
-import { Canvas, signal, Text, token, View, type CanvasRenderingContext2D, type KeyEvent } from 'nsh';
+import { Canvas, computed, Text, token, View, type CanvasRenderingContext2D, type KeyEvent } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
 import type { Frame } from '../../core/node-places.ts';
@@ -21,14 +21,15 @@ import type { TsxEl } from '../../core/tsx-tree.ts';
 import { scoped } from '../scope';
 import { COMP, controls, cutLine, drag, gestureNow, graphSaid, Surface, viewCtl, ZOOM_MAX, ZOOM_MIN, type ViewCtl, type XY } from './graph-surface';
 import { addNote, aboutLines, boxAt, noteLink, NoteView, notePicked } from './graph-note';
-import { crossed, cutWires, fitView, graphHere, graphTool, relayout, toggleCut, type GraphHere } from './graph-tools';
+import { crossed, cutWires, fitView, graphHere, graphTool, nearView, relayout, toggleCut, viewRect, type GraphHere } from './graph-tools';
 import { FRAME_HEAD, FrameView, frameDrafts, framePicked } from './graph-frame';
 import { Button, IconButton } from '../ui/button';
 import { dragCursor } from '../ui/cursors';
 import { Icon } from '../ui/icon';
+import { boxIcon, iconTone, TYPE_LABEL } from './node-look';
 import { RightMenu } from '../ui/menu';
-import type { Label } from '../ui/labels';
-import { ADD_ALONE, ADD_TAKING, linkAsk, movedTo, newId, STARTS, unlinkAsk, type Target } from './graph-gesture';
+import { linkAsk, movedTo, newId, unlinkAsk, type Target } from './graph-gesture';
+import { NodeFind, openFind } from './graph-search';
 import {
   BOX_W,
   NOTE_H,
@@ -60,7 +61,6 @@ const LABEL = 'text-(length:--type-label-medium) leading-(--type-label-medium-li
 const SMALL = 'text-(length:--type-body-small) leading-(--type-body-small-line)';
 
 /** Each type's colour, on its ports and its wires (the mock-up's: Path teal, Vector amber, Pixel green, Points pink). */
-const TYPE_LABEL: Record<PortType, Label> = { Path: 'teal', Vector: 'amber', Pixel: 'green', Points: 'pink' };
 const DOT = 12;
 /** How big an output's dot is to a hand: bigger than drawn, so it is easy to take. */
 const DOT_HIT = 22;
@@ -109,7 +109,6 @@ export function GraphPane() {
  * what can be done to what is picked, and the zoom. A write the file refused says why here. */
 function Crumbs(props: { layer: TsxEl | null; ctl: ViewCtl }) {
   const name = () => tsxOpen()?.tree.root[0]?.id ?? '';
-  const adding = signal(false);
   const pick = () => tsxPick();
   const node = () => (props.layer ? props.layer.children.find((c) => c.id === pickedNode(pick())) : undefined);
   const said = () => graphSaid() ?? tsxState().refused;
@@ -139,7 +138,14 @@ function Crumbs(props: { layer: TsxEl | null; ctl: ViewCtl }) {
           {said() ? tr('graph.refused', { why: said()! }) : !props.layer && compWire() ? tr('graph.hint_ref', compWire()!) : hintOf(pick())}
         </Text>
         <If when={props.layer}>
-          <Button size="sm" variant="text" icon="plus" label={tr('graph.add')} onPress={() => adding.set(!adding())} testID="graph-add" />
+          <Button
+            size="sm"
+            variant="text"
+            icon="plus"
+            label={tr('graph.add')}
+            onPress={() => openFind({ layer: props.layer!.id, at: null, from: null, taking: node()?.id ?? null })}
+            testID="graph-add"
+          />
           <IconButton
             size="sm"
             icon="square-dashed"
@@ -217,25 +223,6 @@ function Crumbs(props: { layer: TsxEl | null; ctl: ViewCtl }) {
       <If when={props.layer && presetsOpen()}>
         <PresetsRow layer={props.layer!} />
       </If>
-      <If when={props.layer && adding()}>
-        <View class="flex-row flex-wrap items-center gap-(--space-1) px-(--space-3) pb-(--space-2)" testID="graph-add-row">
-          <Each of={[...ADD_ALONE, ...(node() && node()!.tag !== 'Output' ? ADD_TAKING : [])]} key={(k) => k}>
-            {(k) => (
-              <Press
-                onPress={() => {
-                  adding.set(false);
-                  add(props.layer!, k(), ADD_TAKING.includes(k() as never) ? node()?.id : undefined);
-                }}
-                accessibilityLabel={ADD_TAKING.includes(k() as never) ? tr('graph.add_taking', { kind: k(), node: node()?.id ?? '' }) : k()}
-                class="h-7 justify-center rounded-(--radius-full) bg-surface-container-high px-(--space-3) hover:bg-accent"
-                testID={`graph-add-${k()}`}
-              >
-                <Text class={`${LABEL} text-foreground`}>{k()}</Text>
-              </Press>
-            )}
-          </Each>
-        </View>
-      </If>
     </View>
   );
 }
@@ -251,15 +238,6 @@ const hintOf = (p: TsxPick) =>
 
 // ---------------------------------------------------------------- writes a press makes
 
-/** A node of `kind` added to the layer, taking the node picked when it is one that takes others, and picked. */
-async function add(layer: TsxEl, kind: string, taking?: string) {
-  const id = newId(
-    kind,
-    layer.children.map((c) => c.id),
-  );
-  const ok = await editTsx({ layer: layer.id, edit: { edit: 'add', node: { id, tag: kind, attrs: STARTS[kind] ?? {} }, inputs: taking ? [taking] : [] } });
-  if (ok) pickTsx({ kind: 'node', layer: layer.id, node: id });
-}
 /** The node deleted (and every reference to it, as delete_nodes does); the layer picked. */
 async function remove(layer: TsxEl, id: string) {
   if (await editTsx({ layer: layer.id, edit: { edit: 'delete', nodes: [id] } })) pickTsx({ kind: 'layer', layer: layer.id });
@@ -303,6 +281,7 @@ function toolsFor(layer: TsxEl, ctl: ViewCtl): GraphHere {
     fit: () => fitView(ctl, g(), pickedNode(tsxPick()) ? [pickedNode(tsxPick())!] : undefined),
     layout: () => relayout(layer, g(), frame() ? { frame: frame()! } : null),
     note: () => void addNote(layer, pickedNode(tsxPick())),
+    find: () => openFind({ layer: layer.id, at: null, from: null, taking: pickedNode(tsxPick()) ?? null }),
   };
 }
 
@@ -324,9 +303,10 @@ function targetAt(boxes: Box[], from: string, at: XY): Target {
 
 function LayerView(props: { layer: TsxEl; ctl: ViewCtl }) {
   const id = () => props.layer.id;
-  const placed = (): LayerGraph => layerGraph(props.layer, placesFor(placesNow(), id()));
+  // derived once per change, not per reader: 200 boxes each read the graph, and a layer's graph is O(nodes) to make
+  const placed = computed((): LayerGraph => layerGraph(props.layer, placesFor(placesNow(), id())));
   /** The graph as drawn: a box held where the hand has it, the boxes in a frame held moved with it. */
-  const graph = () => {
+  const graph = computed(() => {
     const g = placed();
     const fr = g.frames.map((f) => frameDrafts()[`${id()}/${f.id}`] ?? { ...f, dx: 0, dy: 0 });
     const shifted = (b: Box): XY => {
@@ -339,8 +319,8 @@ function LayerView(props: { layer: TsxEl; ctl: ViewCtl }) {
       boxes: g.boxes.map((b) => ({ ...b, ...(placeDraft(id(), b.id) ?? shifted(b)) })),
       notes: g.notes.map((n) => ({ ...n, ...placeDraft(id(), n.id) })),
     };
-  };
-  const byId = () => new Map(graph().boxes.map((b) => [b.id, b]));
+  });
+  const byId = computed(() => new Map(graph().boxes.map((b) => [b.id, b])));
   const size = () =>
     extent(
       [...graph().boxes.map((b) => ({ x: b.x, y: b.y, h: boxHeight(b) })), ...graph().notes.map((n) => ({ x: n.x + NOTE_W - BOX_W, y: n.y, h: NOTE_H }))],
@@ -352,7 +332,13 @@ function LayerView(props: { layer: TsxEl; ctl: ViewCtl }) {
     () => graph().boxes,
     () => pickedNode(pick()),
   );
-  const curves = () => graph().wires.flatMap((w) => curveOf(w, byId()));
+  const curves = computed(() => graph().wires.flatMap((w) => curveOf(w, byId())));
+  const placedById = computed(() => new Map(placed().boxes.map((b) => [b.id, b])));
+  /** What is in view: boxes and wire labels more than a view away are not made (200 boxes are thousands of views). */
+  const shownRect = computed(() => viewRect(props.ctl));
+  const inView = (x: number, y: number, w: number, h: number) => nearView(shownRect(), x, y, w, h);
+  const boxesShown = computed(() => graph().boxes.filter((b) => inView(b.x, b.y, BOX_W, boxHeight(b))));
+  const curvesShown = computed(() => curves().filter((c) => inView(mid(c).x, mid(c).y, 0, 0)));
   const link = () => (linkDraft()?.layer === id() ? linkDraft() : null);
   /** While a wire is held: what each box would do with it (taken, refused, or the box it comes from). */
   const marks = () => {
@@ -401,6 +387,7 @@ function LayerView(props: { layer: TsxEl; ctl: ViewCtl }) {
             },
           }}
           select={sel}
+          menu={(at) => boxAt(graph().boxes, at) ?? openFind({ layer: id(), at, from: null, taking: pickedNode(pick()) ?? null })}
           onPress={(at) => {
             const w = nearestWire(curves(), at.x, at.y);
             graphSaid.set(null);
@@ -415,19 +402,21 @@ function LayerView(props: { layer: TsxEl; ctl: ViewCtl }) {
               {(f) => <FrameView part="under" frame={f()} layer={props.layer} ctl={props.ctl} at={(n) => placed().boxes.find((b) => b.id === n)} />}
             </Each>
           </View>
+          {/* only as big as the view (one as big as 200 boxes' graph held hundreds of MB), drawn moved to where it is */}
           <Canvas
-            class="absolute inset-0"
-            style={{ pointerEvents: 'none' }}
-            draw={(cx) =>
+            class="absolute"
+            style={{ pointerEvents: 'none', ...shownRect() }}
+            draw={(cx) => {
+              cx.translate(-shownRect().left, -shownRect().top);
               drawWires(cx, curves(), pick(), ghostOf(link(), byId()), cutLine(), [
                 ...aboutLines(graph().notes, byId()),
                 ...(noteLink()?.layer === id() ? [[noteLink()!.a, noteLink()!.a, noteLink()!.at, noteLink()!.at] as [XY, XY, XY, XY]] : []),
-              ])
-            }
+              ]);
+            }}
             testID="graph-wires"
           />
           {/* each wire, as an empty view at its middle: its words for screen readers, its testID for tests */}
-          <Each of={curves()} key={(c) => keyOf(c.wire)}>
+          <Each of={curvesShown()} key={(c) => keyOf(c.wire)}>
             {(c) => (
               <View
                 class="absolute"
@@ -437,11 +426,11 @@ function LayerView(props: { layer: TsxEl; ctl: ViewCtl }) {
               />
             )}
           </Each>
-          <Each of={graph().boxes} key={(b) => b.id}>
+          <Each of={boxesShown()} key={(b) => b.id}>
             {(b) => (
               <NodeBox
                 box={b()}
-                shown={() => placed().boxes.find((x) => x.id === b().id) ?? b()}
+                shown={() => placedById().get(b().id) ?? b()}
                 boxes={() => graph().boxes}
                 layer={props.layer}
                 ctl={props.ctl}
@@ -483,6 +472,7 @@ function LayerView(props: { layer: TsxEl; ctl: ViewCtl }) {
             </View>
           </If>
         </Surface>
+        <NodeFind layer={props.layer} ctl={props.ctl} boxes={() => graph().boxes} />
       </View>
     </If>
   );
@@ -573,6 +563,7 @@ function NodeBox(props: {
       const l = linkDraft();
       linkDraft.set(null);
       if (l?.ask && 'edit' in l.ask) void editTsx({ layer: layer(), edit: l.ask.edit });
+      else if (l && !l.target) openFind({ layer: layer(), at: l.at, from: l.from, taking: null });
     },
     cancel: () => linkDraft.set(null),
   });
@@ -597,6 +588,7 @@ function NodeBox(props: {
         style={{ height: HEAD_H, cursor: dragCursor(gestureNow() === 'moving') }}
         testID={`graph-node-${b().id}${props.picked ? '-picked' : ''}`}
       >
+        <Icon name={boxIcon(props.layer, b())} size={14} tone={iconTone(b().out, !!(props.picked || props.mark || b().fixed))} />
         <Text class={`flex-1 truncate ${LABEL} font-medium ${ink()}`}>{b().id}</Text>
         <Text class={`${SMALL} ${props.picked ? 'text-on-primary-container' : 'text-muted-foreground'}`}>{b().tag}</Text>
         <If when={b().state}>

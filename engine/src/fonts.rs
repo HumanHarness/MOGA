@@ -27,12 +27,11 @@ enum Source {
 
 /// Every face the stage's stylesheets declare, in the order the stage links them. `runtime` is the runtime folder.
 pub fn stage_faces(runtime: &Path) -> Result<Vec<Face>, String> {
-    let html = std::fs::read_to_string(runtime.join("stage.html"))
-        .map_err(|e| format!("stage.html: {e}"))?;
+    let html = crate::files::read_to_string(&runtime.join("stage.html"))?;
     let mut faces = vec![];
     for href in links(&html) {
         let sheet = runtime.join(&href);
-        let Ok(css) = std::fs::read_to_string(&sheet) else {
+        let Ok(css) = crate::files::read_to_string(&sheet) else {
             continue;
         };
         let dir = sheet.parent().unwrap_or(runtime).to_path_buf();
@@ -45,16 +44,14 @@ pub fn stage_faces(runtime: &Path) -> Result<Vec<Face>, String> {
 /// or base64), which a component names by family (`font="IU Saira"`). `runtime` is the runtime folder.
 pub fn library_faces(runtime: &Path) -> Vec<Face> {
     let root = runtime.join("../engine/library");
-    let Ok(dirs) = std::fs::read_dir(&root) else {
+    let Ok(packs) = crate::files::list(&root) else {
         return vec![];
     };
-    let mut packs: Vec<PathBuf> = dirs.flatten().map(|d| d.path()).collect();
-    packs.sort();
     packs
         .iter()
         .filter_map(|dir| {
             Some(parse(
-                &std::fs::read_to_string(dir.join("fonts.css")).ok()?,
+                &crate::files::read_to_string(&dir.join("fonts.css")).ok()?,
                 dir,
             ))
         })
@@ -80,7 +77,7 @@ pub fn add_used(painter: &mut Painter, faces: &[Face], chars: &str) -> Result<us
             continue;
         }
         let bytes = match &f.source {
-            Source::File(p) => std::fs::read(p).map_err(|e| format!("{}: {e}", p.display()))?,
+            Source::File(p) => crate::files::read(p)?,
             Source::Data(b64) => base64::engine::general_purpose::STANDARD
                 .decode(b64)
                 .map_err(|e| format!("{}: {e}", f.family))?,

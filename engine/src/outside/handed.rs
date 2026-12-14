@@ -51,6 +51,9 @@ pub struct Wanted {
     /// them as `moga.params` and CSS variables (html-pages.md section 3; `ParamValue::js`, `ParamValue::css`)
     pub params: Vec<(String, super::ParamValue)>,
     pub duration: f64,
+    /// what the page reads at `t`, as the shim's `__moga.goto(frame, fps, state)` takes it ([`super::page_state`])
+    #[serde(default)]
+    pub state: serde_json::Value,
     /// no frame for this `t` has been handed in yet: the engine showed the page's last one (or nothing). An export
     /// or a read back waits for every page owed, as it waits for a clip's frames; a preview goes on.
     pub owed: bool,
@@ -201,6 +204,7 @@ impl OutsideRenderer for HandedRenderer {
             height,
             params: request.params.to_vec(),
             duration: request.duration,
+            state: super::page_state(request),
             owed: got != Got::Fresh,
         });
         Ok(got)

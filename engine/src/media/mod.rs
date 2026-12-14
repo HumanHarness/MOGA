@@ -25,13 +25,11 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::time::{Rate, ticks};
 
-#[cfg(not(target_arch = "wasm32"))]
 mod ahead;
 #[cfg(target_os = "android")]
 mod android;
 #[cfg(target_vendor = "apple")]
 pub mod apple;
-#[cfg(not(target_arch = "wasm32"))]
 pub mod baked;
 #[cfg(all(
     not(target_arch = "wasm32"),
@@ -85,6 +83,19 @@ pub enum YuvMatrix {
     Bt709 = 0,
     /// standard definition's
     Bt601 = 1,
+    /// BT.2020 / BT.2100, non-constant luminance
+    Bt2020 = 2,
+}
+
+impl YuvMatrix {
+    /// Its luma weights of red and blue (Kr, Kb).
+    pub fn k(self) -> (f64, f64) {
+        match self {
+            Self::Bt709 => (0.2126, 0.0722),
+            Self::Bt601 => (0.299, 0.114),
+            Self::Bt2020 => (0.2627, 0.0593),
+        }
+    }
 }
 
 impl Layout {
@@ -120,8 +131,8 @@ pub struct Picture {
     pub turn: u8,
     /// Its own colour, from its tags: what the renderer converts it from into the working space.
     pub colour: crate::colour::Source,
-    /// The decoder's own IOSurface-backed buffer (BGRA), which the renderer samples as a Metal texture with nothing
-    /// copied.
+    /// The decoder's own IOSurface-backed buffer, which the renderer samples as a Metal texture with nothing copied
+    /// (BGRA), or turns into `layout` on the GPU from its planes (Y′CbCr).
     #[cfg(target_vendor = "apple")]
     pub surface: Option<Surface>,
     /// Where its pixels go back to when it is dropped, for the next frame to be decoded into.
@@ -167,9 +178,16 @@ impl Drop for Picture {
     }
 }
 
-/// A decoded frame left where the decoder wrote it: a BGRA, IOSurface-backed, Metal-compatible pixel buffer.
+/// A decoded frame left where the decoder wrote it: an IOSurface-backed, Metal-compatible pixel buffer, BGRA or the
+/// decoder's own bi-planar Y′CbCr (8, 10 or 16 bits, 4:2:0, 4:2:2 or 4:4:4, either range:
+/// `apple_surface::yuv_format`), with how its planes are read. A Y′CbCr surface is turned into the picture's `layout`
+/// on the GPU (`crate::yuv`) or, read through [`Picture::packed`], on the CPU by the same sums.
 #[cfg(target_vendor = "apple")]
-pub struct Surface(pub objc2_core_foundation::CFRetained<objc2_core_video::CVPixelBuffer>);
+pub struct Surface(
+    pub objc2_core_foundation::CFRetained<objc2_core_video::CVPixelBuffer>,
+    /// how a Y′CbCr buffer's planes are read (its matrix, depth, range, chroma); None for BGRA
+    pub Option<crate::yuv::Planes>,
+);
 
 // A pixel buffer is reference counted by Core Foundation, which is thread safe, and is only read once decoded.
 #[cfg(target_vendor = "apple")]
@@ -194,15 +212,16 @@ impl Picture {
         }
     }
 
-    /// A frame left on the decoder's pixel buffer, with nothing copied out.
+    /// A frame left on the decoder's pixel buffer, with nothing copied out: `layout` is what it is drawn as (Bgra8 for
+    /// a BGRA buffer, Nv12 for an 8-bit 4:2:0 limited-range one, Rgba8 or Rgba16 for any other Y′CbCr one).
     #[cfg(target_vendor = "apple")]
-    pub fn on_surface(surface: Surface, turn: u8) -> Self {
+    pub fn on_surface(surface: Surface, layout: Layout, turn: u8) -> Self {
         use objc2_core_video::{CVPixelBufferGetHeight, CVPixelBufferGetWidth};
         let (w, h) = (
             CVPixelBufferGetWidth(&surface.0),
             CVPixelBufferGetHeight(&surface.0),
         );
-        let mut p = Self::new(w as u32, h as u32, Layout::Bgra8, Vec::new(), turn);
+        let mut p = Self::new(w as u32, h as u32, layout, Vec::new(), turn);
         p.surface = Some(surface);
         p
     }
@@ -211,7 +230,7 @@ impl Picture {
     pub fn packed(&self) -> Cow<'_, [u8]> {
         #[cfg(target_vendor = "apple")]
         if let Some(s) = &self.surface {
-            return Cow::Owned(apple::packed(&s.0));
+            return Cow::Owned(apple::packed(&s.0, s.1, self.layout));
         }
         Cow::Borrowed(&self.pixels)
     }
@@ -270,7 +289,7 @@ pub trait Frames: Send + Sync {
     fn decoder(&self) -> Box<dyn Decoder>;
     /// How many decode at once when read ahead.
     fn workers(&self) -> usize {
-        std::thread::available_parallelism().map_or(4, |n| n.get().saturating_sub(1).clamp(1, 8))
+        crate::parallel::available().saturating_sub(1).clamp(1, 8)
     }
 }
 
@@ -284,7 +303,7 @@ pub trait Backend: Send + Sync {
     }
     fn open_clip(&self, path: &Path) -> Result<Box<dyn Decoder>, Error>;
     fn open_picture(&self, path: &Path) -> Result<Picture, Error> {
-        decode_picture(&std::fs::read(path).map_err(|e| err(format!("{}: {e}", path.display())))?)
+        decode_picture(&crate::files::read(path).map_err(err)?)
     }
 }
 
@@ -302,6 +321,8 @@ pub fn decode_picture(bytes: &[u8]) -> Result<Picture, Error> {
 pub fn native() -> Box<dyn Backend> {
     #[cfg(target_vendor = "apple")]
     return Box::new(apple::AvFoundation);
+    #[cfg(windows)]
+    windows::warm();
     #[cfg(windows)]
     return Box::new(windows::MediaFoundation);
     #[cfg(all(
@@ -407,7 +428,6 @@ pub const AHEAD: usize = 6;
 
 enum Source {
     Asked(Box<dyn Decoder>),
-    #[cfg(not(target_arch = "wasm32"))]
     Ahead(Box<ahead::Reader>),
     /// decoded by the host, which hands frames in as they come (the web's WebCodecs driver): ask and take
     Fed(Fed),
@@ -470,7 +490,6 @@ impl Source {
     fn timing(&self) -> &Timing {
         match self {
             Source::Asked(d) => d.timing(),
-            #[cfg(not(target_arch = "wasm32"))]
             Source::Ahead(r) => r.timing(),
             Source::Fed(f) => &f.timing,
         }
@@ -478,7 +497,6 @@ impl Source {
     fn backend(&self) -> Option<&'static str> {
         match self {
             Source::Asked(d) => d.backend(),
-            #[cfg(not(target_arch = "wasm32"))]
             Source::Ahead(r) => r.backend(),
             Source::Fed(_) => Some("host"),
         }
@@ -505,7 +523,6 @@ pub struct Media {
     /// clips the host made of frames it named (baked preview frames), by src
     frames: HashMap<String, Arc<dyn Frames>>,
     /// clips being opened off the drawing thread for a coming cut ([`Media::preroll`]), by src
-    #[cfg(not(target_arch = "wasm32"))]
     opening: HashMap<String, std::sync::mpsc::Receiver<Result<ahead::Reader, Error>>>,
     pictures: HashMap<String, Result<Arc<Picture>, Error>>,
     /// frames drawn so far, counted by [`Media::next_frame`]
@@ -521,7 +538,6 @@ pub struct Media {
 
 /// Clips still opening are waited for, so their decode threads are joined (their readers dropped) before the media
 /// goes: a decoder is never freed while the process takes down what it uses.
-#[cfg(not(target_arch = "wasm32"))]
 impl Drop for Media {
     fn drop(&mut self) {
         for (_, opening) in self.opening.drain() {
@@ -538,7 +554,6 @@ impl Media {
             root: root.into(),
             clips: HashMap::new(),
             frames: HashMap::new(),
-            #[cfg(not(target_arch = "wasm32"))]
             opening: HashMap::new(),
             frame: 0,
             pictures: HashMap::new(),
@@ -555,7 +570,7 @@ impl Media {
 
     /// How clips opened from now on are decoded. On the web (no threads) always as asked.
     pub fn pace(mut self, pace: Pace) -> Self {
-        if cfg!(not(target_arch = "wasm32")) {
+        if crate::parallel::threads() {
             self.pace = pace;
         }
         self
@@ -670,7 +685,6 @@ impl Media {
         let frame = self.frame;
         // a video clip not open yet is opened on a thread of its own, so the drawing thread never waits on it; its
         // frames are pinned on a later call, once it is open
-        #[cfg(not(target_arch = "wasm32"))]
         if self.pace != Pace::Asked
             && !self.clips.contains_key(src)
             && !self.frames.contains_key(src)
@@ -680,9 +694,13 @@ impl Media {
                 None => {
                     let (done, opened) = std::sync::mpsc::channel();
                     let (backend, path) = (self.backend.clone(), self.path(src));
-                    std::thread::spawn(move || {
+                    let opening = move || {
                         let _ = done.send(ahead::Reader::open(backend, path));
-                    });
+                    };
+                    // no thread to open it on: it opens when first drawn, as asked
+                    if crate::parallel::spawn("moga-open".into(), opening).is_err() {
+                        return;
+                    }
                     self.opening.insert(src.to_owned(), opened);
                     return;
                 }
@@ -732,7 +750,6 @@ impl Media {
             f.ask(std::iter::once(index).chain(after.take(3)));
             return;
         }
-        #[cfg(not(target_arch = "wasm32"))]
         if let Source::Ahead(r) = &mut clip.decoder {
             // the frame sampled ahead may already be past the cut's first (sampled once a drawn frame, the cut can
             // fall between two samples): pins already made for this cut, from earlier in it, are kept
@@ -778,9 +795,8 @@ impl Media {
 
     /// Waits until the frames [`Media::preroll`] pinned for `src` have been decoded, or until `until`. Whether they
     /// all came; a clip not read ahead has nothing to wait for.
-    pub fn settle(&mut self, src: &str, until: std::time::Instant) -> bool {
+    pub fn settle(&mut self, src: &str, until: crate::clock::Instant) -> bool {
         match self.clips.get_mut(src) {
-            #[cfg(not(target_arch = "wasm32"))]
             Some(Ok(Clip {
                 decoder: Source::Ahead(r),
                 ..
@@ -793,7 +809,6 @@ impl Media {
     /// None when it is not read ahead.
     pub fn read_ms(&self, src: &str) -> Option<(f64, usize)> {
         match self.clips.get(src)? {
-            #[cfg(not(target_arch = "wasm32"))]
             Ok(Clip {
                 decoder: Source::Ahead(r),
                 ..
@@ -849,12 +864,10 @@ impl Media {
             let path = self.path(src);
             let got = match (self.pace, self.frames.get(src)) {
                 (Pace::Asked, Some(f)) => Ok(Source::Asked(f.decoder())),
-                #[cfg(not(target_arch = "wasm32"))]
                 (_, Some(f)) => {
                     ahead::Reader::frames(f.clone()).map(|r| Source::Ahead(Box::new(r)))
                 }
                 (Pace::Asked, None) => self.backend.open_clip(&path).map(Source::Asked),
-                #[cfg(not(target_arch = "wasm32"))]
                 _ => match self.opening.remove(src) {
                     // being opened for a coming cut: wait for it there
                     Some(opened) => opened
@@ -863,8 +876,6 @@ impl Media {
                     None => ahead::Reader::open(self.backend.clone(), path),
                 }
                 .map(|r| Source::Ahead(Box::new(r))),
-                #[cfg(target_arch = "wasm32")]
-                _ => unreachable!(),
             }
             .map(|decoder| Clip {
                 drawn: 0,
@@ -940,7 +951,6 @@ impl Media {
                     }
                 }
             }
-            #[cfg(not(target_arch = "wasm32"))]
             Source::Ahead(r) => {
                 // as many ahead as decode at once, and never fewer than the stage reads ahead
                 let depth = AHEAD.max(r.workers);
@@ -983,6 +993,7 @@ impl Media {
 impl Media {
     /// A .cube file's text the host read itself (the web's page fetches it), for `src`.
     pub fn insert_lut(&mut self, src: &str, text: &str) {
+        self.unopened.remove(src);
         self.luts
             .insert(src.to_owned(), Cube::parse(text).map(Arc::new));
     }
@@ -990,8 +1001,13 @@ impl Media {
     /// A colour look-up table (.cube), read once.
     pub fn lut(&mut self, src: &str) -> Result<Arc<Cube>, Error> {
         if !self.luts.contains_key(src) {
-            let got = std::fs::read_to_string(self.path(src))
-                .map_err(|e| err(format!("{src}: {e}")))
+            // the web reads nothing itself: the host is asked for it and hands its text in
+            if self.backend.fed() {
+                self.unopened.insert(src.to_owned());
+                return Err(err(PENDING));
+            }
+            let got = crate::files::read_to_string(&self.path(src))
+                .map_err(err)
                 .and_then(|t| Cube::parse(&t))
                 .map(Arc::new);
             self.luts.insert(src.to_owned(), got);
@@ -999,7 +1015,9 @@ impl Media {
         self.luts[src].clone()
     }
 
+    /// An SVG file's bytes the host read itself, for `src`.
     pub fn insert_svg(&mut self, src: &str, data: &[u8]) {
+        self.unopened.remove(src);
         self.svgs.insert(
             src.to_owned(),
             crate::svg::Svg::parse(data).map(Arc::new).map_err(err),
@@ -1009,8 +1027,12 @@ impl Media {
     /// An SVG picture, parsed once into the shapes it draws.
     pub fn svg(&mut self, src: &str) -> Result<Arc<crate::svg::Svg>, Error> {
         if !self.svgs.contains_key(src) {
-            let got = std::fs::read(self.path(src))
-                .map_err(|e| err(format!("{src}: {e}")))
+            if self.backend.fed() {
+                self.unopened.insert(src.to_owned());
+                return Err(err(PENDING));
+            }
+            let got = crate::files::read(&self.path(src))
+                .map_err(err)
                 .and_then(|d| crate::svg::Svg::parse(&d).map(Arc::new).map_err(err));
             self.svgs.insert(src.to_owned(), got);
         }
@@ -1237,7 +1259,7 @@ mod tests {
         }
         // a cut back to the start and one far ahead: the frame shown stays, at once
         for k in [0, 300] {
-            let t = std::time::Instant::now();
+            let t = crate::clock::Instant::now();
             shown(&mut m, k, 30.0);
             assert!(t.elapsed().as_millis() < 40, "waited {:?}", t.elapsed());
         }
@@ -1265,7 +1287,7 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(60));
         }
         m.next_frame();
-        let t = std::time::Instant::now();
+        let t = crate::clock::Instant::now();
         assert_eq!(shown(&mut m, 200, 30.0), 200);
         assert!(t.elapsed().as_millis() < 20, "waited {:?}", t.elapsed());
         // and plays on from there
@@ -1277,14 +1299,14 @@ mod tests {
     fn a_clip_read_ahead_before_it_is_ever_shown_opens_at_once() {
         let (mut m, decoded) = counted(100, 80, Pace::Live);
         // the first call opens it off this thread and returns at once; a later one pins the cut's frames
-        let t = std::time::Instant::now();
+        let t = crate::clock::Instant::now();
         m.preroll("c.mp4", 40, 30.0);
         assert!(t.elapsed().as_millis() < 20);
         std::thread::sleep(std::time::Duration::from_millis(50));
         m.preroll("c.mp4", 40, 30.0);
         std::thread::sleep(std::time::Duration::from_millis(400));
         m.next_frame();
-        let t = std::time::Instant::now();
+        let t = crate::clock::Instant::now();
         assert_eq!(shown(&mut m, 40, 30.0), 40);
         assert!(t.elapsed().as_millis() < 20, "waited {:?}", t.elapsed());
         // with the one before, in case the sample came a frame late
@@ -1466,7 +1488,7 @@ mod tests {
         let mut p = crate::Painter::new(false);
         p.media = Some(m);
         // play from 0.8 s: d.mp4 at its frame 24, and the cut to c.mp4 at 1 s within the half second cued
-        let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        let until = crate::clock::Instant::now() + std::time::Duration::from_secs(5);
         assert!(p.cue(0.8, 0.5, until, |_, t| film(t)));
         let d = decoded.lock().unwrap().clone();
         assert!(
@@ -1475,7 +1497,7 @@ mod tests {
         );
         let m = p.media.as_mut().unwrap();
         m.next_frame();
-        let t = std::time::Instant::now();
+        let t = crate::clock::Instant::now();
         assert_eq!(m.still("d.mp4", 24, 30.0).unwrap().pixels[0], 24);
         for k in 0..6 {
             m.next_frame();
@@ -1626,7 +1648,7 @@ mod tests {
         m.preroll("c.mp4", 300, 30.0);
         std::thread::sleep(std::time::Duration::from_millis(300));
         m.next_frame();
-        let t = std::time::Instant::now();
+        let t = crate::clock::Instant::now();
         assert_eq!(shown(&mut m, 300, 30.0), (300 % 256) as u8);
         assert!(t.elapsed().as_millis() < 20, "waited {:?}", t.elapsed());
     }
@@ -1646,7 +1668,7 @@ mod tests {
         }
         std::thread::sleep(std::time::Duration::from_millis(100));
         m.next_frame();
-        let t = std::time::Instant::now();
+        let t = crate::clock::Instant::now();
         assert_eq!(shown(&mut m, 237, 30.0), 237);
         assert!(t.elapsed().as_millis() < 20, "waited {:?}", t.elapsed());
         assert!(decoded.lock().unwrap().contains(&236));
@@ -1667,7 +1689,7 @@ mod tests {
         assert_eq!(shown(&mut m, 200, 30.0), 200);
         // while it stays in view, a jump holds the frame shown instead of waiting
         m.next_frame();
-        let t = std::time::Instant::now();
+        let t = crate::clock::Instant::now();
         assert_eq!(shown(&mut m, 350, 30.0), 200);
         assert!(t.elapsed().as_millis() < 20, "waited {:?}", t.elapsed());
     }
@@ -1766,7 +1788,7 @@ mod tests {
         // 12 ms a frame against 60 stills a second of a 30 fps clip... played at 4 ms a still, decoding cannot keep up
         let (mut m, decoded) = counted(120, 12, Pace::Live);
         let mut seen = vec![];
-        let start = std::time::Instant::now();
+        let start = crate::clock::Instant::now();
         for k in 0..120 {
             seen.push(shown(&mut m, k, 30.0));
             std::thread::sleep(std::time::Duration::from_millis(4));

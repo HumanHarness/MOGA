@@ -3,7 +3,20 @@
 // layer, the references that cross layers). Nothing here is drawn or written: graph-view.tsx draws it, and every write
 // goes through core/node-edits.ts and place_nodes.
 import type { GraphFile, LayerPlaces } from '../../core/node-places.ts';
-import { aboutOf, graphOf, isEffect, isNote, isPath, isPoints, refsOf, stateOf, takesAny, takesIn, type Graph, type NodeState } from '../../core/node-edits.ts';
+import {
+  aboutOf,
+  graphOf,
+  isEffect,
+  isNote,
+  isPath,
+  isPoints,
+  refsOf,
+  statesOf,
+  takesAny,
+  takesIn,
+  type Graph,
+  type NodeState,
+} from '../../core/node-edits.ts';
 import type { TsxEl, TsxTree } from '../../core/tsx-tree.ts';
 
 /** What a wire carries, and the colour of the ports that take it (nodes.md §4). */
@@ -74,6 +87,7 @@ export function namedIn(src: string): string[] {
  * one reference. A reference written inside an expression is a wire marked through it. */
 export function layerGraph(layer: TsxEl, places: LayerPlaces | null): LayerGraph {
   const g = graphOf(layer);
+  const states = statesOf(g);
   const ids = new Set(layer.children.map((c) => c.id));
   const have = places?.nodes ?? {};
   const boxes: Box[] = [];
@@ -97,14 +111,13 @@ export function layerGraph(layer: TsxEl, places: LayerPlaces | null): LayerGraph
       values.push({ name, src });
     }
     // Draw's list is its stacking: a port per node it draws, top last, as the file writes it
-    const isNode = g.nodes.some((n) => n.id === c.id);
     const xy = have[c.id] ?? { x: NaN, y: NaN };
     boxes.push({
       id: c.id,
       tag: c.tag,
       fixed: c.tag === 'Draw' || c.tag === 'Output',
       out: outType(c),
-      state: isNode ? stateOf(g, c.id) : null,
+      state: states.get(c.id) ?? null,
       ports,
       values,
       x: xy.x,
@@ -271,7 +284,7 @@ export function compLayers(tree: TsxTree): TsxEl[] {
   return open(tree.root[0]?.children ?? []);
 }
 
-export const COMP_ROW = 96;
+export const COMP_ROW = 112;
 export const COMP_COL = 240;
 
 /** The composition's graph: a box per layer, in stacking order (top first, as a layer list reads, left to right), and
@@ -313,12 +326,13 @@ export function compGraph(tree: TsxTree): CompGraph {
   return { boxes, wires };
 }
 
-/** The places of a file for one layer, or none. */
-export const placesFor = (f: GraphFile | null | undefined, layer: string): LayerPlaces | null => f?.layers[layer] ?? null;
+/** The places of a file for one layer (null: the composition's own graph), or none. */
+export const placesFor = (f: GraphFile | null | undefined, layer: string | null): LayerPlaces | null =>
+  (layer === null ? f?.composition : f?.layers[layer]) ?? null;
 
 /** A composition graph's layer box, as compGraph draws it. */
 export const COMP_W = 200;
-export const COMP_H = 56;
+export const COMP_H = 72;
 /** What is written straight in the composition for people and agents, drawn in its graph (issue 1252): each `<Note>`
  * under the first layer it is about (or in a row under the layers), each `<Section>` round the layers it holds (`of`),
  * or, holding none yet, in a row of its own under the notes. Neither has a place of its own: the composition graph's

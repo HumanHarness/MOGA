@@ -2,6 +2,7 @@
 // column, MCP and agents read one as its tree (read_tsx) and change it one edit a write (write_tsx_nodes), which
 // core/node-edits.ts takes or refuses with why. Part of the operation registry (DP6): ops/registry.ts lists these in
 // OPERATIONS at their place.
+import { PERFORMANCE_KEYS } from './performance-keys.ts';
 import type { Operation } from '../operation.ts';
 import type { NodeEdit } from '../../core/node-edits.ts';
 import type { TsxEdit } from '../../core/tsx-edits.ts';
@@ -23,7 +24,7 @@ export const TSX_OPERATIONS: Operation[] = [
     name: 'read_tsx',
     fr: 'FR4',
     description:
-      "A composition written in TSX (compositions/<name>.tsx) as its tree: each element by id with its tag, its attributes as source text and its children; a <Layer>'s children are its nodes, wired by in/of/map refs. With no path, the project's TSX compositions by path. Read-only.",
+      "A composition written in TSX (compositions/<name>.tsx) as its tree: each element by id with its tag, its attributes as source text and its children; a <Layer>'s children are its nodes, wired by in/of/map refs. With it, which lines write each element (lines) and where the graph view draws its nodes (places, from compositions/<name>.graph.json; null when it has none). With no path, the project's TSX compositions by path. Read-only.",
     input: { type: 'object', properties: { path: { type: 'string', description: 'compositions/<name>.tsx' } } },
     positional: ['path'],
     run: (ctx, i) => (i.path ? readTsx(ctx.project.dir, i.path) : { compositions: tsxCompositions(ctx.project.dir) }),
@@ -210,7 +211,10 @@ export const TSX_OPERATIONS: Operation[] = [
       required: ['path', 'layer'],
       properties: {
         path: { type: 'string', description: 'compositions/<name>.tsx' },
-        layer: { type: 'string', description: 'The id of the <Layer> whose boxes move' },
+        layer: {
+          type: ['string', 'null'],
+          description: "The id of the <Layer> whose boxes move, or null for the composition's own graph (its layers' boxes, notes, sections and markers)",
+        },
         at: {
           type: 'object',
           additionalProperties: { type: 'object', required: ['x', 'y'], properties: { x: { type: 'number' }, y: { type: 'number' } } },
@@ -225,11 +229,12 @@ export const TSX_OPERATIONS: Operation[] = [
     },
     positional: ['path', 'layer'],
     run: (ctx, i) =>
-      placeTsxNodes(ctx.project.dir, i.path, i.layer, {
+      placeTsxNodes(ctx.project.dir, i.path, i.layer as string | null, {
         at: i.at as Record<string, { x: number; y: number }> | undefined,
         frame: i.frame as FrameEdit | undefined,
       }),
   },
+  PERFORMANCE_KEYS,
 ];
 
 /** The library's rows for compositions written in TSX, by their file: opened in a TSX tab, read and edited by their

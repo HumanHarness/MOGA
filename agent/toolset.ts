@@ -17,7 +17,7 @@ const ASK_TOOL = 'ask_person';
 const REPORT_TOOL = 'report_to_orchestrator';
 
 /** What the agent reaches for on almost every turn: read, edit, check, look, find feedback. */
-export const CORE = ['get_composition', 'timeline', 'trail', 'element_params', 'edit_elements', 'patch_composition', 'look', 'search', 'describe', 'inbox'];
+export const CORE = ['get_composition', 'timeline', 'trail', 'element_params', 'edit_elements', 'edit_tsx', 'look', 'search', 'describe', 'inbox'];
 /** The app's own operations: a conversation inside MOGA has no use for them. */
 export const APP_ONLY = new Set(
   (
@@ -74,11 +74,9 @@ export const REPLACED: Record<string, string> = {
   rename_folder: 'folder',
   cancel: 'jobs',
   set_props: 'edit_elements',
-  set_motion: 'edit_elements',
   set_keyframe: 'edit_elements',
   set_param: 'edit_elements',
   move_element: 'edit_elements',
-  stagger_layers: 'edit_elements',
   still: 'look',
   preview: 'look',
   sheet: 'look',
@@ -119,6 +117,7 @@ export const AREAS: [string, string[]][] = [
     [
       'new_composition',
       'put_composition',
+      'patch_composition',
       'convert_project',
       'read_tsx',
       'write_tsx_nodes',
@@ -129,6 +128,7 @@ export const AREAS: [string, string[]][] = [
       'list_presets',
       'save_preset',
       'apply_preset',
+      'performance_keys',
       'separate_compositions',
       'put_asset',
       'set_format',
@@ -165,7 +165,7 @@ export const AREAS: [string, string[]][] = [
   ['Design tokens', ['put_token', 'delete_token', 'import_tokens', 'curve_presets']],
   ['Components', ['new_component', 'put_component', 'preview_component']],
   ['Notes and examples', ['note', 'mark_read', 'mark_example', 'promote_example', 'guard_example', 'check_examples']],
-  ['Taste and checks', ['taste', 'pick_variant', 'features', 'cases', 'distill', 'accept_rule', 'lint', 'check_lint_rule', 'motion', 'compare', 'profile']],
+  ['Taste and checks', ['taste', 'features', 'cases', 'distill', 'accept_rule', 'lint', 'check_lint_rule', 'motion', 'compare', 'profile']],
   ['Versions', ['history', 'snapshot', 'restore', 'undo', 'redo', 'revert', 'link']],
   [
     'Files, references, library',

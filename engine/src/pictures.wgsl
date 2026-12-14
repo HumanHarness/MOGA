@@ -29,7 +29,12 @@ fn picture_fs(in: Out) -> @location(0) vec4<f32> {
   // the picture's own edge, for a fit that leaves part of the box bare
   let dest = coverage(rounded(p - b.dest.xy, b.dest.zw - b.dest.xy, 0.0), aa);
   let uv = vec2(b.uv.x * p.x + b.uv.z * p.y + b.uv_t.x, b.uv.y * p.x + b.uv.w * p.y + b.uv_t.y);
-  var c = textureSampleLevel(picture_tex, picture_sampler, uv, 0.0);
+  // a picture drawn at under half its size has a mip chain (gpu.rs small_pictures): the level whose texels are about
+  // two to a pixel, so nothing drawn at half its size or more changes; a picture without one has only level 0
+  let texels = uv * vec2f(textureDimensions(picture_tex));
+  let span = max(length(dpdx(texels)), length(dpdy(texels)));
+  let level = max(log2(max(span, 1e-6)) - 1.0, 0.0);
+  var c = textureSampleLevel(picture_tex, picture_sampler, uv, level);
   // into the working space from the picture's own colour (uv_t.zw: its transfer and primaries, colour.rs
   // Source::ids); an sRGB one is linearised
   let src = b.uv_t.zw;

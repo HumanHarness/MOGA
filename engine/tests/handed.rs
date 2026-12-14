@@ -44,7 +44,7 @@ impl Engine {
                     .draw_target(&prims, &target.create_view(&Default::default()));
                 self.session.drawn(tally)
             }
-            Step::Read(_) => unreachable!(),
+            Step::Read(_) | Step::Planes(_) => unreachable!(),
         }
     }
 

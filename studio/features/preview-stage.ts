@@ -25,7 +25,7 @@ import {
 } from '../store';
 import { directElements, layerSpan, openGroup } from './layer-focus';
 import { bakeScale, previewMotion, previewScale } from './preview-quality';
-import { loadRevision, loadWhat, refusedByEngine, stagePage, tsxShown } from './stage-page';
+import { loadRevision, loadWhat, refusedByEngine, stagePage, tsxShown, unplayable } from './stage-page';
 import { drawFrame, frameReset, shown } from './frame-owed';
 import { looking, picksOf } from './feedback';
 import { othersPicks } from './presence';
@@ -472,7 +472,7 @@ export function onMessage(data: string) {
     return;
   }
   st().heardAt = now();
-  if (previewCacheMessage(m)) return;
+  if (previewCacheMessage(m) || unplayable(m)) return;
   if (m.type === 'hello') {
     st().helloAt = now();
     // a new page has none of the files the one before was handed

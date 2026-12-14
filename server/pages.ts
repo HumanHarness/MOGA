@@ -8,10 +8,13 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { cefArchive, cefEnv, cefFound, cefState, ensureCef, type CefState } from '../ops/cef.ts';
 
 const ENGINE = path.resolve(import.meta.dirname, '../engine');
-/** moga-gpu built with `--features cef` (MOGA_GPU, or engine/target/release); CEF found at run time through CEF_PATH. */
-export const pagesBinary = () => process.env.MOGA_GPU ?? path.join(ENGINE, 'target/release', process.platform === 'win32' ? 'moga-gpu.exe' : 'moga-gpu');
+/** moga-gpu built with `--features cef`: MOGA_GPU_PAGES (the desktop app's, on Linux and Windows, where a build with CEF
+ * cannot start without it), MOGA_GPU, or engine/target/release. CEF is found at run time (ops/cef.ts). */
+export const pagesBinary = () =>
+  process.env.MOGA_GPU_PAGES ?? process.env.MOGA_GPU ?? path.join(ENGINE, 'target/release', process.platform === 'win32' ? 'moga-gpu.exe' : 'moga-gpu');
 
 /** One framed message: its JSON, and the bytes beside it. */
 export function frame(json: unknown, bytes: Uint8Array = new Uint8Array()): Buffer {
@@ -27,7 +30,7 @@ export function frame(json: unknown, bytes: Uint8Array = new Uint8Array()): Buff
 export type PageServer = { ask(body: unknown): Promise<Buffer>; close(): void };
 
 /** Starts `command` as a page server (`moga-gpu --pages <dir>`, or a stand-in in tests). */
-export function pageServer(command: string, args: string[], cwd: string): PageServer {
+export function pageServer(command: string, args: string[], cwd: string, env?: () => Record<string, string>): PageServer {
   let child: ChildProcessWithoutNullStreams | null = null;
   let buf = Buffer.alloc(0);
   let waiting: { resolve(b: Buffer): void; reject(e: Error): void } | null = null;
@@ -53,7 +56,7 @@ export function pageServer(command: string, args: string[], cwd: string): PageSe
     w.resolve(Buffer.from(whole));
   };
   const start = () => {
-    const c = spawn(command, args, { cwd, stdio: ['pipe', 'pipe', 'pipe'] });
+    const c = spawn(command, args, { cwd, stdio: ['pipe', 'pipe', 'pipe'], env: env ? { ...process.env, ...env() } : process.env });
     c.stdout.on('data', (d: Buffer) => {
       buf = Buffer.concat([buf, d]);
       take();
@@ -90,14 +93,42 @@ export function pageServer(command: string, args: string[], cwd: string): PageSe
 
 const servers = new Map<string, PageServer>();
 
+/** The desktop app's MOGA carries no CEF: it downloads it the first time a page is drawn (ops/cef.ts). A build from
+ * source finds the CEF it was built with. */
+const downloadsCef = () => process.env.MOGA_DESKTOP === '1';
+
 /** The page server of the project in `dir`; undefined when no moga-gpu is built. */
 export function pagesFor(dir: string): PageServer | undefined {
   const key = path.resolve(dir);
   if (!servers.has(key)) {
     if (!fs.existsSync(pagesBinary())) return undefined;
-    servers.set(key, pageServer(pagesBinary(), ['--pages', key], key));
+    const env = () => {
+      const found = cefFound();
+      return found ? cefEnv(found) : {};
+    };
+    servers.set(key, pageServer(pagesBinary(), ['--pages', key], key, downloadsCef() ? env : undefined));
   }
   return servers.get(key);
+}
+
+/** While the desktop app's CEF is still coming, what the preview is told instead of pages (and getting it started);
+ * undefined once it is there. A try that failed or was cancelled is told once, and the next ask starts another. */
+let told: CefState | undefined;
+export function pagesWaiting(): Buffer | undefined {
+  if (!downloadsCef()) return undefined;
+  const s = cefState();
+  if (s.state === 'ready') return undefined;
+  if ((s.state === 'failed' || s.state === 'cancelled') && told !== s) {
+    told = s;
+    return frame({ error: s.state === 'failed' ? s.error : 'getting Chromium for <Html> pages was cancelled' });
+  }
+  ensureCef().catch(() => {}); // its end is told through cefState
+  const now = cefState();
+  if (now.state === 'unpacking') return frame({ waiting: 'Chromium for <Html> pages is unpacking' });
+  const d = now.state === 'downloading' ? now.download : undefined;
+  const progress = { done: d?.received ?? 0, total: d?.total ?? cefArchive()?.size ?? 0 };
+  const pct = progress.total ? Math.floor((progress.done / progress.total) * 100) : 0;
+  return frame({ waiting: `Chromium for <Html> pages is downloading (${pct}%)`, progress });
 }
 
 /** Stops the page server of a project no longer served. */

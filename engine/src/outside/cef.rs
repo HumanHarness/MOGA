@@ -56,12 +56,9 @@ pub const FAILED: u32 = 0xffff;
 pub const LATE: u32 = 0xfffe;
 /// How long an export waits, once a page shows [`FAILED`] or [`LATE`], for the message that says why.
 const SAID_LIMIT: Duration = Duration::from_secs(2);
-/// How long an export waits for a frame's promises before the page shows [`LATE`].
-pub const PROMISE_LIMIT: Duration = Duration::from_secs(20);
+pub use super::PROMISE_LIMIT;
 
-/// The virtual clock and `window.moga`, run in each page's main frame before its scripts
-/// (docs/decisions/html-pages.md, sections 1 and 3).
-pub const SHIM: &str = include_str!("shim.js");
+pub use super::SHIM;
 
 /// Runs this process as one of CEF's own (GPU, renderer, utility) when it was started as one, and returns its exit
 /// code: `main` exits with it. `None` in the engine's own process.
@@ -200,13 +197,42 @@ struct Want {
     target: wgpu::Texture,
 }
 
+/// Where a page's document is: every place that reads it matches all three, so a new one (or one forgotten, as
+/// "still loading" once was in `pump`) does not compile.
+#[derive(Default, Clone, PartialEq, Debug)]
+enum Load {
+    /// loading its document: first, or again after a reload (going back in time)
+    #[default]
+    Loading,
+    /// its document loaded: its pictures carry its frame marker
+    Ready,
+    /// its document did not load (CEF's reason); for good, as a reload of it would not either
+    Failed(String),
+}
+
+impl Load {
+    /// CEF ended the main frame's load (after a load error too, of its error page: the failure stands)
+    fn ended(self) -> Load {
+        match self {
+            Load::Loading | Load::Ready => Load::Ready,
+            Load::Failed(why) => Load::Failed(why),
+        }
+    }
+    /// the page was reloaded to go back in time
+    fn reloaded(self) -> Load {
+        match self {
+            Load::Loading | Load::Ready => Load::Loading,
+            Load::Failed(why) => Load::Failed(why),
+        }
+    }
+}
+
 /// What the browser's callbacks know of a page, by browser id.
 #[derive(Default)]
 struct PageState {
     css: [u32; 2],
     scale: f32,
-    loaded: bool,
-    failed: Option<String>,
+    load: Load,
     paints: u64,
     last_paint: Option<Instant>,
     /// the marker of the last paint (frame + 1; 0 before the clock runs)
@@ -481,8 +507,9 @@ wrap_render_handler! {
                 page.last_paint = Some(Instant::now());
                 // a picture of the document a reload replaced (going back in time) can still come: its marker is not
                 // the page's
-                if !page.loaded {
-                    return;
+                match page.load {
+                    Load::Ready => {}
+                    Load::Loading | Load::Failed(_) => return,
                 }
                 let vis = &info.extra.visible_rect;
                 let origin = [vis.x, vis.y];
@@ -538,8 +565,9 @@ wrap_render_handler! {
                 page.last_paint = Some(Instant::now());
                 // a picture of the document a reload replaced (going back in time) can still come: its marker is not
                 // the page's
-                if !page.loaded {
-                    return;
+                match page.load {
+                    Load::Ready => {}
+                    Load::Loading | Load::Failed(_) => return,
                 }
                 // the picture is the whole view: the page at its top left
                 let origin = [0, 0];
@@ -582,14 +610,17 @@ wrap_load_handler! {
         fn on_load_end(&self, browser: Option<&mut Browser>, frame: Option<&mut Frame>, _status: ::std::os::raw::c_int) {
             let (Some(b), Some(f)) = (browser, frame) else { return };
             if f.is_main() == 1 {
-                PAGES.with_borrow_mut(|p| if let Some(s) = p.get_mut(&b.identifier()) { s.loaded = true; });
+                // after a load error CEF ends the load too (of its error page): the failure stands
+                PAGES.with_borrow_mut(|p| if let Some(s) = p.get_mut(&b.identifier()) {
+                    s.load = std::mem::take(&mut s.load).ended();
+                });
             }
         }
         fn on_load_error(&self, browser: Option<&mut Browser>, frame: Option<&mut Frame>, _code: Errorcode, text: Option<&CefString>, url: Option<&CefString>) {
             let (Some(b), Some(f)) = (browser, frame) else { return };
             if f.is_main() == 1 {
                 let why = format!("{} did not load: {}", url.map(|u| u.to_string()).unwrap_or_default(), text.map(|t| t.to_string()).unwrap_or_default());
-                PAGES.with_borrow_mut(|p| if let Some(s) = p.get_mut(&b.identifier()) { s.failed = Some(why); });
+                PAGES.with_borrow_mut(|p| if let Some(s) = p.get_mut(&b.identifier()) { s.load = Load::Failed(why); });
             }
         }
     }
@@ -818,16 +849,10 @@ impl Cef {
     fn wait_loaded(id: i32, limit: Duration) -> Result<(), String> {
         let start = Instant::now();
         loop {
-            let (loaded, failed) = PAGES.with_borrow(|p| {
-                p.get(&id)
-                    .map(|s| (s.loaded, s.failed.clone()))
-                    .unwrap_or((false, None))
-            });
-            if let Some(why) = failed {
-                return Err(why);
-            }
-            if loaded {
-                return Ok(());
+            match PAGES.with_borrow(|p| p.get(&id).map(|s| s.load.clone()).unwrap_or_default()) {
+                Load::Failed(why) => return Err(why),
+                Load::Ready => return Ok(()),
+                Load::Loading => {}
             }
             if start.elapsed() > limit {
                 return Err("the page did not load".into());
@@ -954,7 +979,7 @@ impl OutsideRenderer for Cef {
                 };
                 s.marker = 0;
                 if !s.seeks {
-                    s.loaded = false;
+                    s.load = std::mem::take(&mut s.load).reloaded();
                 }
                 s.seeks
             });
@@ -967,29 +992,17 @@ impl OutsideRenderer for Cef {
         }
         if preview {
             // a page still loading keeps what its texture has: the preview goes on without it
-            let loaded = PAGES.with_borrow(|p| p.get(&id).map(|s| (s.loaded, s.failed.clone())));
-            match loaded {
-                Some((_, Some(why))) => return Err(why),
-                Some((true, None)) => {}
-                _ => return Ok(Got::Stale),
+            match PAGES.with_borrow(|p| p.get(&id).map(|s| s.load.clone()).unwrap_or_default()) {
+                Load::Failed(why) => return Err(why),
+                Load::Ready => {}
+                Load::Loading => return Ok(Got::Stale),
             }
         } else {
             Self::wait_loaded(id, Duration::from_secs(20))?;
         }
         let host = page.browser.host().ok_or("the page has no host")?;
         // the frame, and what the page reads at it (html-pages.md, section 3)
-        let state = serde_json::json!({
-            "t": request.t,
-            "duration": request.duration,
-            "mode": if matches!(request.mode, Mode::Preview { .. }) { "preview" } else { "export" },
-            "params": request.params.iter().map(|(k, v)| (k.clone(), v.js())).collect::<serde_json::Map<_, _>>(),
-            // the parameters as CSS variables, and the element's own size: the viewport is [`MARKER`] px taller, so a page
-            // that must fill the element exactly sizes itself by these rather than by `100vh`
-            "css": request.params.iter().map(|(k, v)| (k.clone(), serde_json::Value::String(v.css())))
-                .chain([("moga-width", request.css[0]), ("moga-height", request.css[1])].map(|(k, v)| (k.to_owned(), serde_json::Value::String(format!("{v}px")))))
-                .collect::<serde_json::Map<_, _>>(),
-            "limit": if request.mode == Mode::Export { PROMISE_LIMIT.as_millis() as u64 } else { 0 },
-        });
+        let state = super::page_state(request);
         // the same frame again changes nothing in the page: an export asks for a repaint; a preview whose page is still
         // working on it lets it finish (sending it again would start its onFrame again)
         let again = page.at == n;
@@ -1116,11 +1129,27 @@ impl OutsideRenderer for Cef {
             do_message_loop_work();
             let mut waiting = false;
             for page in self.pages.values_mut() {
-                let (pending, last, paints) = PAGES.with_borrow(|p| {
+                let (pending, loading, last, paints) = PAGES.with_borrow(|p| {
                     p.get(&page.id)
-                        .map(|s| (s.want.is_some() && !s.done, s.last_paint, s.paints))
-                        .unwrap_or((false, None, 0))
+                        .map(|s| {
+                            (
+                                s.want.is_some() && !s.done,
+                                match s.load {
+                                    Load::Loading => true,
+                                    Load::Ready | Load::Failed(_) => false,
+                                },
+                                s.last_paint,
+                                s.paints,
+                            )
+                        })
+                        .unwrap_or((false, false, None, 0))
                 });
+                // a page still loading has no frame asked of it yet, but loads only while CEF is pumped: it is waited
+                // on too (on Linux a page pumped once an ask never finished loading)
+                if loading {
+                    waiting = true;
+                    continue;
+                }
                 if !pending {
                     continue;
                 }
@@ -1197,5 +1226,29 @@ mod tests {
         );
         assert_eq!(file_url(r"D:\p\中.html"), "file:///D:/p/%E4%B8%AD.html");
         assert_eq!(file_url(r"/p/a\b.html"), "file:///p/a%5Cb.html");
+    }
+}
+
+#[cfg(test)]
+mod load_tests {
+    use super::Load;
+
+    #[test]
+    fn a_page_loads_goes_back_and_loads_again() {
+        let l = Load::default();
+        assert_eq!(l, Load::Loading);
+        let l = l.ended();
+        assert_eq!(l, Load::Ready);
+        let l = l.reloaded();
+        assert_eq!(l, Load::Loading);
+        assert_eq!(l.ended(), Load::Ready);
+    }
+
+    #[test]
+    fn a_failed_load_stays_failed() {
+        let failed = Load::Failed("no such page".into());
+        // CEF ends the load of its error page after the error
+        assert_eq!(failed.clone().ended(), failed);
+        assert_eq!(failed.clone().reloaded(), failed);
     }
 }

@@ -94,17 +94,7 @@ function ways(step: Step, before: Doc | undefined, after: Doc | undefined, name:
 }
 
 /** The composition one step changes, when it names one and acts on it alone. */
-const SINGLE = new Set([
-  'edit_elements',
-  'patch_composition',
-  'move_element',
-  'set_motion',
-  'stagger_layers',
-  'add_adjustment',
-  'add_code',
-  'nest_composition',
-  'use_template',
-]);
+const SINGLE = new Set(['edit_elements', 'patch_composition', 'move_element', 'add_adjustment', 'add_code', 'nest_composition', 'use_template']);
 
 for (const seed of [1, 2, 3]) {
   test(`monkey ${seed}: a change made another way leaves the same compositions and frame keys`, async () => {

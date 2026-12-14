@@ -13,8 +13,8 @@ import { unlinkAsk } from './graph-gesture';
 import { editTsx, placeTsx, tsxState } from './tsx-open';
 import { findLayer } from './tsx-pick';
 
-/** What the graph under the pointer does for F, L and N; null when the pointer is elsewhere. */
-export type GraphHere = { fit: () => void; layout: () => void; note: () => void };
+/** What the graph under the pointer does for F, L, N and Shift+A (a layer's, the node search); null when the pointer is elsewhere. */
+export type GraphHere = { fit: () => void; layout: () => void; note: () => void; find?: () => void };
 export const graphHere = signal<GraphHere | null>(null);
 /** The tool the background drag uses: select (the default) or cut. */
 export const graphTool = scoped<'select' | 'cut'>('select');
@@ -81,4 +81,15 @@ export async function cutWires(layer: string, wires: Wire[], say: (why: string) 
     if (await editTsx({ layer, edit: a.edit })) n++;
   }
   return n;
+}
+
+/** The part of the content in view, in the content's points (a style: left, top, width, height). */
+export function viewRect(ctl: ViewCtl) {
+  const z = ctl.zoom();
+  return { left: ctl.pan().x / z, top: ctl.pan().y / z, width: ctl.size().width / z, height: ctl.size().height / z };
+}
+/** Whether a rect lies within a view's width or height of the view `v`; everything does while the view has no size. */
+export function nearView(v: ReturnType<typeof viewRect>, x: number, y: number, w: number, h: number) {
+  if (!v.width || !v.height) return true;
+  return x + w >= v.left - v.width && x <= v.left + 2 * v.width && y + h >= v.top - v.height && y <= v.top + 2 * v.height;
 }

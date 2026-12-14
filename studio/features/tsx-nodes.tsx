@@ -4,20 +4,23 @@
 // file is doing is always said: reading, ready, writing, could not be read (and why), and why the last edit was refused
 // (tsx-phase.ts). A number or a colour is held under the hand (held-tsx.ts): tuned on the stage as it moves, written
 // once as it is let go, and kept on the stage until the stage has loaded what was written.
-import { Scroll, signal, Text, untracked, View } from 'nsh';
+import { computed, Scroll, signal, Text, untracked, View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
-import { graphOf, stateOf } from '../../core/node-edits.ts';
+import { graphOf, statesOf } from '../../core/node-edits.ts';
 import type { TsxEl } from '../../core/tsx-tree.ts';
 import { activeTab, playhead } from '../store';
 import { scoped } from '../scope';
 import { IconButton } from '../ui/button';
 import { ColorValue } from '../ui/color';
 import { TextField } from '../ui/field';
-import { Icon } from '../ui/icon';
+import { Icon, type IconName, type Tone } from '../ui/icon';
+import { nodeIcon, nodeLabel } from './node-look';
 import { NumberField } from '../ui/scrub';
 import { Switch } from '../ui/switch';
+import { Segmented } from '../ui/tabs';
 import { holdTsx, setTsx, tsxDraft, type TsxValueAt } from './held-tsx';
 import { iconsOnly, propsLayout } from './tab-layout';
+import { TsxCode, tsxView, type TsxView } from './tsx-code-panel';
 import { editTsx, tsxState } from './tsx-open';
 import { layersOf } from './tsx-keys';
 import { shownPhase } from './tsx-phase';
@@ -113,8 +116,17 @@ export function TsxRows() {
     >
       <View class="min-h-0 flex-1 gap-(--space-1)" testID="tsx-nodes">
         <View class="h-8 flex-row items-center gap-(--space-2) px-(--space-3)">
-          <Text class={`flex-1 ${LABEL} font-medium text-muted-foreground`}>{tr('preview.tsx_layers')}</Text>
+          <Text class={`flex-1 ${LABEL} font-medium text-muted-foreground`}>{tr(tsxView() === 'code' ? 'preview.tsx_code' : 'preview.tsx_layers')}</Text>
           <PropsSwitch />
+          <Segmented
+            value={tsxView()}
+            items={[
+              { value: 'nodes', label: tr('preview.tsx_view.nodes'), icon: 'layers' },
+              { value: 'code', label: tr('preview.tsx_view.code'), icon: 'file-code' },
+            ]}
+            onChange={(v: TsxView) => tsxView.set(v)}
+            testID="tsx-view"
+          />
           <Text class={`${SMALL} text-muted-foreground`} testID={`tsx-phase-${phase()}`}>
             {tr(`preview.tsx_phase.${phase()}`)}
           </Text>
@@ -130,25 +142,33 @@ export function TsxRows() {
           </View>
         </If>
         {/* a file read with no <Layer> (elements drawn straight in the composition) says so: its rows are not nodes */}
-        <If when={s().phase === 'ready' && !layersOf(s().tree?.root ?? []).length}>
+        <If when={tsxView() === 'nodes' && s().phase === 'ready' && !layersOf(s().tree?.root ?? []).length}>
           <Text class={`px-(--space-3) ${SMALL} text-muted-foreground`} testID="tsx-no-layers">
             {tr('preview.tsx_no_layers')}
           </Text>
         </If>
-        <If when={tsxPick().kind === 'layers'}>
-          <LayersHeader reveal={reveal} />
+        <If when={tsxView() === 'code'}>
+          <TsxCode />
         </If>
-        <Scroll class="min-h-0 flex-1" contentClass="gap-(--space-1) pb-(--space-2)" testID="tsx-rows">
-          <Each of={layersOf(s().tree?.root ?? [])} key={(l: TsxEl) => l.id}>
-            {(l: () => TsxEl) => <LayerRow layer={l()} />}
-          </Each>
-        </Scroll>
+        <If when={tsxView() === 'nodes'}>
+          <If when={tsxPick().kind === 'layers'}>
+            <LayersHeader reveal={reveal} />
+          </If>
+          <Scroll class="min-h-0 flex-1" contentClass="gap-(--space-1) pb-(--space-2)" testID="tsx-rows">
+            <Each of={layersOf(s().tree?.root ?? [])} key={(l: TsxEl) => l.id}>
+              {(l: () => TsxEl) => <LayerRow layer={l()} />}
+            </Each>
+          </Scroll>
+        </If>
       </View>
     </If>
   );
 }
 
 function Row(props: {
+  /** The kind's icon and colour, as its box in the graph has them (node-look.ts). */
+  icon: IconName;
+  tone?: Tone;
   open: boolean;
   picked: boolean;
   title: string;
@@ -167,6 +187,7 @@ function Row(props: {
       testID={props.testID}
     >
       <Icon name={props.open ? 'chevron-down' : 'chevron-right'} size={16} tone="muted-foreground" />
+      <Icon name={props.icon} size={14} tone={props.tone ?? 'muted-foreground'} />
       <Text class={`flex-1 truncate ${LABEL} text-foreground`}>{props.title}</Text>
       <Text class={`${SMALL} text-muted-foreground`}>{props.detail}</Text>
     </View>
@@ -179,10 +200,12 @@ const stateWord = (s: 'drawn' | 'taken' | 'unused' | null) => (s ? tr(`preview.t
 function LayerRow(props: { layer: TsxEl }) {
   const open = () => opened().has(props.layer.id);
   // its nodes, Draw and Output among them, in the file's order; a node's state is said beside it, never only drawn
-  const graph = () => graphOf(props.layer);
+  const graph = computed(() => graphOf(props.layer));
+  const states = computed(() => statesOf(graph()));
   return (
     <View class="gap-(--space-1)">
       <Row
+        icon="layers"
         open={open()}
         picked={(tsxPick().kind === 'layer' && pickedLayer(tsxPick()) === props.layer.id) || pickedLayers(tsxPick()).includes(props.layer.id)}
         title={props.layer.id}
@@ -205,10 +228,12 @@ function LayerRow(props: { layer: TsxEl }) {
         <Each of={props.layer.children} key={(n: TsxEl) => n.id}>
           {(n: () => TsxEl) => {
             const key = () => `${props.layer.id}/${n().id}`;
-            const state = () => (graph().nodes.some((x) => x.id === n().id) ? stateOf(graph(), n().id) : null);
+            const state = () => states().get(n().id) ?? null;
             return (
               <View class="gap-(--space-1)">
                 <Row
+                  icon={nodeIcon(n())}
+                  tone={nodeLabel(n()) ? `label-${nodeLabel(n())!}` : undefined}
                   open={opened().has(key())}
                   picked={pickedLayer(tsxPick()) === props.layer.id && pickedNode(tsxPick()) === n().id}
                   title={`${n().tag} · ${n().id}`}

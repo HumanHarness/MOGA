@@ -29,15 +29,19 @@ test('inputs are validated against the schema', async () => {
 });
 
 test('a preset late in a scene trips motion/unsettled; moving it back clears it', async () => {
-  await run('set_motion', { composition: 'teaser', layer: 'headline', motion: [{ use: 'chars-rise', at: 2.5 }] });
+  await run('edit_elements', { composition: 'teaser', elements: [{ element: 'headline', motion: [{ use: 'chars-rise', at: 2.5 }] }] });
   let r = await run('lint', { composition: 'teaser', render: false });
   assert.ok(r.issues.some((x: any) => x.rule === 'motion/unsettled' && x.element === 'headline'));
-  await run('set_motion', {
+  await run('edit_elements', {
     composition: 'teaser',
-    layer: 'headline',
-    motion: [
-      { use: 'chars-rise', at: 0.3 },
-      { use: 'breathe', at: 1.1 },
+    elements: [
+      {
+        element: 'headline',
+        motion: [
+          { use: 'chars-rise', at: 0.3 },
+          { use: 'breathe', at: 1.1 },
+        ],
+      },
     ],
   });
   r = await run('lint', { composition: 'teaser', render: false });
@@ -159,11 +163,11 @@ test('times snap to whole frames; seconds, frames and beats agree', async () => 
 });
 
 test('a keyframe between frames is reported as timeline/off-frame with the frame to use', async () => {
-  await run('set_motion', { composition: 'teaser', layer: 'kicker', motion: [{ use: 'draw', at: 0.15 }] });
+  await run('edit_elements', { composition: 'teaser', elements: [{ element: 'kicker', motion: [{ use: 'draw', at: 0.15 }] }] });
   const r = await run('lint', { composition: 'teaser', render: false });
   const x = r.issues.find((i: any) => i.rule === 'timeline/off-frame');
   assert.match(x.fix, /"5f"/);
-  await run('set_motion', { composition: 'teaser', layer: 'kicker', motion: [{ use: 'draw', at: '5f' }] });
+  await run('edit_elements', { composition: 'teaser', elements: [{ element: 'kicker', motion: [{ use: 'draw', at: '5f' }] }] });
   assert.equal((await run('lint', { composition: 'teaser', render: false })).issues.length, 0);
 });
 
@@ -279,20 +283,6 @@ test('get_composition reads one element or nested composition with its patch pat
   assert.equal(l.element.id, 'cta');
   assert.equal((await run('get_composition', { name: 'teaser', element: 'team' })).path, '/elements/1');
   await assert.rejects(run('get_composition', { name: 'teaser', element: 'nope' }), /no element "nope" in teaser \(elements: intro/);
-});
-
-test('set_motion sets several elements in one change, each by its id', async () => {
-  const r = await run('set_motion', {
-    composition: 'teaser',
-    elements: [
-      { element: 'card1', motion: [{ use: 'grow', at: 0.2 }] },
-      { element: 'card2', motion: null },
-    ],
-  });
-  const team = r.elements.find((s: any) => s.id === 'team');
-  assert.deepEqual(team.elements.find((l: any) => l.id === 'card1').motion, [{ use: 'grow', at: 0.2 }]);
-  assert.equal(team.elements.find((l: any) => l.id === 'card2').motion, undefined);
-  await assert.rejects(run('set_motion', { composition: 'teaser' }), /takes element and motion, or elements/);
 });
 
 test('remove deletes any kind through the operation that owns it', async () => {

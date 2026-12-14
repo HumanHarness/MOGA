@@ -75,6 +75,12 @@ Beside the composition, in `compositions/<name>.graph.json`:
   boxes both keep their moves.
 - Without it the graph is laid out in layers automatically; losing it loses no content. A rename moves its key, ids
   that are gone are dropped on save, and a new box without a place goes to the right of what feeds it.
+- As built (`core/node-places.ts`): `{ "layers": { "<layer id>": { "nodes": {…}, "frames": [] } }, "composition":
+  { "nodes": {…}, "frames": [] } }`. `layers` holds each layer's graph; `composition` holds the composition's own
+  graph (its layers as boxes, and the notes, sections and markers written straight in the `<Composition>`), apart
+  from the layers so that no layer id can stand for it. `place_nodes` with `layer: null` writes there. Every write of
+  the file keeps it to the composition's children (a renamed note keeps its place, a deleted one loses it), but makes
+  no place up: the graph view lays out what has none.
 
 ## How the graph looks and is handled
 
@@ -104,6 +110,25 @@ Decided 2026-12-14 by VeReach from the [prototype](https://claude.ai/artifact/7e
   only the transform they all write as a plain number (x, y, rotate, scale, opacity), 混合 where they differ. A drag
   adds the same amount to each and a number typed sets each to it; either is one `set_tsx_attrs`, so the layers move
   in one write and one undo.
+- A layer's parent and matte (VeReach, 2026-12-14) are said inside its box in the composition's graph, each a chip
+  that opens a list: 无 and every other layer, the one now checked. A layer that can't be chosen, such as a parent that
+  would make a loop, says why and is greyed out. Choosing one writes one `set_tsx_attr`. A wire drawn from a layer's dot does the
+  same. Anything set by a wire can also be set by pressing and choosing.
+- The node search (VeReach, 2026-12-14), like Ctrl/⌘+K for a layer's graph. It opens where a wire from an output is let
+  go on empty space, where empty space is right-clicked, from the + button, and with Shift+A over the graph. Opened
+  from a wire, it lists only the new kinds that take that output (the core's `addNode` decides, so nothing listed is
+  refused) and every input of a node already there that takes it. Choosing a new kind writes it taking the output and
+  puts it where the wire was let go; choosing an input writes the wire. Opened elsewhere, it lists every kind (one that
+  takes others takes the node picked, or says what it needs) and the nodes in the graph, to go to. Words narrow it by
+  kind, id, input and type; chips narrow it by the type a row gives out (Path, Vector, Pixel, Points) and by new or
+  already there. It replaces the add row. Effects are not listed yet: adding one means writing it into the chain between
+  Draw and Output, which `add` does not do.
+- A layer of 200 nodes (TB15's monkey, 2026-12-14). A layer's graph is made once per change and shared by every reader,
+  and every node's state comes from one pass (`statesOf`), not a scan per node. Boxes and wire labels more than a view
+  away are not made, like a map that loads only the tiles near the screen: 200 boxes were about 6,900 elements, now
+  about 330 at 100% and about 1,000 at the 25% floor, so no further level of detail is needed yet. The wire canvas is
+  the view's size and is drawn shifted, not one as big as the whole graph, which held hundreds of MB. A pick went from
+  about 2 s to about 0.2 s on a software GPU, and the monkey's memory stays under 0.8 GB.
 - Two layouts (issue 1244, nodes.md TB14). In layout A, the default, a composition in TSX's layers, nodes and values
   are under the preview's tabs. The switch at the head of those rows moves them to layout B: the properties panel (属性),
   a column of its own at the right with the same rows, the several-layers header included, and the tab column keeps

@@ -643,19 +643,25 @@ impl Export {
             "convert": stage(encoder.times.iter().map(|t| t.0).collect()),
             "submit": stage(encoder.times.iter().map(|t| t.1).collect()),
         });
-        let summary = encoder.finish()?;
+        let (summary, light) = encoder.finish(&gpu.device, &gpu.queue)?;
         let secs = t1.elapsed().as_secs_f64();
         let fps = count as f64 / secs;
         if json {
             println!(
                 "{}",
-                serde_json::json!({ "path": path, "size": [w, h], "fps": s.fps, "openMs": open_ms, "seconds": secs, "framesPerSecond": fps, "summary": summary, "stages": stages })
+                serde_json::json!({ "path": path, "size": [w, h], "fps": s.fps, "openMs": open_ms, "seconds": secs, "framesPerSecond": fps, "summary": summary, "light": light, "stages": stages })
             );
         } else {
             println!(
                 "{path}: {} frames of {w}×{h} with {} in {secs:.2} s ({fps:.1} frames/s, open {open_ms:.0} ms), {} bytes",
                 summary.frames, summary.encoder, summary.bytes
             );
+            if let Some(l) = light {
+                println!(
+                    "{path}: MaxCLL {} cd/m², MaxFALL {} cd/m²",
+                    l.max_cll, l.max_fall
+                );
+            }
         }
         Ok(())
     }
@@ -785,6 +791,7 @@ fn serve(device_fonts: bool) -> Result<(), String> {
     let mut session = Session::new(device_fonts);
     // an `<Html>` page is drawn from the frames the host hands in (`outside`)
     session.attach(&mut gpu);
+    let mut convert = None;
     let (mut input, mut out) = (std::io::stdin().lock(), std::io::stdout().lock());
     while let Some((json, bytes)) = take(&mut input)? {
         let answered = serde_json::from_slice::<Request>(&json)
@@ -806,6 +813,17 @@ fn serve(device_fonts: bool) -> Result<(), String> {
                         pollster::block_on(protocol::read(&mut session.painter, &mut gpu, &frame))?;
                     Ok((session.read_back(w, h), px))
                 }
+                Step::Planes(frame) => {
+                    let (w, h, px) = pollster::block_on(protocol::planes(
+                        &mut session.painter,
+                        &mut gpu,
+                        &mut convert,
+                        &frame,
+                    ))?;
+                    let mut v = session.read_back(w, h);
+                    v["layout"] = "nv12".into();
+                    Ok((v, px))
+                }
             });
         match answered {
             Ok((v, px)) => put(&mut out, &v, &px)?,
@@ -822,7 +840,10 @@ fn serve(device_fonts: bool) -> Result<(), String> {
 /// `{ "pages": [{ key, frame, width, height, offset, len }…], "errors": […], "copy_ms" }` with the frames' RGBA (sRGB,
 /// straight alpha) one after another in its bytes. `frame` is the page's frame when it is the one wanted, -1 for an
 /// older one a late page gave. The Studio's server runs it as a process of its own (server/pages.ts).
-#[cfg(all(feature = "cef", any(target_os = "macos", target_os = "linux")))]
+#[cfg(all(
+    feature = "cef",
+    any(target_os = "macos", target_os = "linux", windows)
+))]
 fn pages(project: &str) -> Result<(), String> {
     use moga_gpu::outside::handed::Wanted;
     use moga_gpu::outside::{Got, OutsideRenderer};
@@ -925,13 +946,19 @@ fn pages(project: &str) -> Result<(), String> {
     Ok(())
 }
 
-#[cfg(not(all(feature = "cef", any(target_os = "macos", target_os = "linux"))))]
+#[cfg(not(all(
+    feature = "cef",
+    any(target_os = "macos", target_os = "linux", windows)
+)))]
 fn pages(_project: &str) -> Result<(), String> {
-    Err("--pages needs a moga-gpu built with --features cef (macOS or Linux)".into())
+    Err("--pages needs a moga-gpu built with --features cef (macOS, Linux or Windows)".into())
 }
 
 /// A texture's pixels, row by row (the copy's rows padded to 256 bytes taken out).
-#[cfg(all(feature = "cef", any(target_os = "macos", target_os = "linux")))]
+#[cfg(all(
+    feature = "cef",
+    any(target_os = "macos", target_os = "linux", windows)
+))]
 fn read_rgba(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
@@ -977,7 +1004,10 @@ fn read_rgba(
 }
 
 /// A page `--pages` was asked for, as the outside renderer is asked: in preview, with no wait of its own.
-#[cfg(all(feature = "cef", any(target_os = "macos", target_os = "linux")))]
+#[cfg(all(
+    feature = "cef",
+    any(target_os = "macos", target_os = "linux", windows)
+))]
 fn page_request(w: &moga_gpu::outside::handed::Wanted) -> moga_gpu::outside::Request<'_> {
     moga_gpu::outside::Request {
         src: &w.src,

@@ -270,7 +270,5 @@ export const LINT_AFTER = new Set([
   'set_props',
   'set_keyframe',
   'set_param',
-  'set_motion',
-  'stagger_layers',
   'edit_elements',
 ]);

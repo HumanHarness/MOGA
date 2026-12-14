@@ -336,8 +336,18 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
     `engine/tests/outside_cef.rs`, ignored by default and run by CI's `cef` job on Linux. moga-gpu draws and reads back about 15 ms a
     frame, the page included.
   - **Not yet:**
-    - CEF packaged with the desktop app: the Studio's pages need a moga-gpu built `--features cef` and `CEF_PATH`
-      (below);
+    - CEF in the desktop app is decided and built (2026-12-14, #1338, #1341): **carried in the app**. A first try
+      downloaded it on first use (about 140–430 MB a platform), but a page then depended on a network, a CDN and a
+      disk the app does not control, and the CEF version is fixed by the engine anyway, which only changes with the
+      app. The person chose a larger app that always works. `scripts/engine-build.ts` puts CEF's runtime for the
+      engine's CEF version (`ops/cef.ts` `cefRuntime`: CEF's minimal build, checked against a pinned SHA-1) in the
+      engine archive's `cef/`: libcef stripped (1.4 GB to 272 MB on Linux), one locale, and on macOS the framework
+      signed with the app's identity. The app's MOGA points `MOGA_CEF_PATH` at it. Linux and Windows link libcef,
+      and a build with it cannot start without it, so the app carries `moga-gpu` and `moga-gpu-cef`, the latter
+      started with that folder on the library path; macOS has one build with CEF, since it loads the framework by
+      its path. Each app update downloads CEF again with the rest (the updater takes the whole app). If that folder
+      is missing, the app's MOGA still downloads CEF into `<MOGA home>/cef/<version>` (`ensureCef`, an Effect
+      program on `ops/download.ts`); `MOGA_CEF_MIRROR` names a copy of CEF's builds.
     - the page's colour space: CEF's offscreen picture is sRGB, so a Display P3 colour is clipped to sRGB. Chromium's
       `--force-color-profile` and `--force-raster-color-profile` change nothing there, and CEF has no colour space
       for it (#1236);

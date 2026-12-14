@@ -2,7 +2,7 @@
 // variant picked. Part of the operation registry (DP6): ops/registry.ts lists these in OPERATIONS at their place, so the
 // order every surface shows stays the same.
 import { CAMERA, cameraEdit, cardsStayBeside, elementOf, listOf, mutateComposition, paramTarget } from './editing.ts';
-import { MOTION_LIST, S, type Unit, target, toFrame } from './inputs.ts';
+import { S, type Unit, toFrame } from './inputs.ts';
 import { MG, type Project } from '../project.ts';
 import { cannotCollapse } from '../../core/collapse.ts';
 import type { Compiled, CompiledGroup, CompiledLayer, Components, Doc, Layer, Props } from '../../core/types.ts';
@@ -465,7 +465,7 @@ export const ELEMENT_OPERATIONS: Operation[] = [
     name: 'set_keyframe',
     fr: 'FR1',
     description:
-      'Add a keyframe segment to an element, or update the one with the same prop and index. "at" is the time from the element\'s start: seconds, "12f" or "1b"; it snaps to a whole frame. ease must be a {md.sys.motion.spring.*} token. Prefer set_motion with a named preset: a hand-keyed move is a review finding.',
+      'Add a keyframe segment to an element, or update the one with the same prop and index. "at" is the time from the element\'s start: seconds, "12f" or "1b"; it snaps to a whole frame. ease must be a {md.sys.motion.spring.*} token. Prefer a named motion preset (edit_elements motion): a hand-keyed move is a review finding.',
     mutates: true,
     input: {
       type: 'object',
@@ -499,159 +499,6 @@ export const ELEMENT_OPERATIONS: Operation[] = [
       }),
   },
   // ------------------------------------------------------------------ review (HITL)
-  {
-    name: 'set_motion',
-    idempotent: true,
-    fr: 'FR1',
-    description:
-      "Set an element's motion presets, or several elements' at once with elements: motion: [{ use, at, by? }] (use: a preset from search kind preset; at: from the element's start, seconds, \"12f\" or \"1b\"; by: how far, replacing the preset's relative distance). It replaces the element's list, and the asset's; [] means no preset motion, null goes back to the asset's.",
-    mutates: true,
-    input: {
-      type: 'object',
-      required: ['composition'],
-      properties: {
-        composition: S.composition,
-        element: { type: 'string', description: 'The element id' },
-        motion: MOTION_LIST,
-        elements: {
-          type: 'array',
-          description: 'Several elements in one change, instead of element and motion',
-          items: { type: 'object', required: ['element', 'motion'], properties: { element: { type: 'string' }, motion: MOTION_LIST } },
-        },
-      },
-    },
-    run: (ctx, i) => {
-      const each: { element: string; motion: Layer['motion'] | null }[] =
-        i.elements ?? (i.element && i.motion !== undefined ? [{ element: i.element, motion: i.motion }] : []);
-      if (!each.length) throw new Error('set_motion takes element and motion, or elements: [{ element, motion }]');
-      return mutateComposition(ctx, i.composition, (d) => {
-        for (const x of each) {
-          const l = elementOf(d, x.element);
-          if (x.motion === null) delete l.motion;
-          else l.motion = x.motion;
-        }
-      });
-    },
-  },
-  {
-    name: 'stagger_layers',
-    fr: 'FR1',
-    description:
-      'Start several elements one after another, the way Anime.js stagger() does: each element\'s first motion preset starts at `at` plus `each` seconds per step of distance from where the wave starts (from: first, last, center, edges, random, an index in elements, or [x, y] as fractions of the box they fill). Distance is measured on the frame, so a grid of cards waves out in rings from the centre; ease (a named curve, "in(2)", "out(3)") bends the spread, seed fixes random. Returns each element\'s new start (whole frames). Elements the wave starts together (mirrored cards) get allow.together, so motion/stagger knows it is meant.',
-    mutates: true,
-    input: {
-      type: 'object',
-      required: ['composition', 'elements', 'each'],
-      properties: {
-        composition: S.composition,
-        elements: { type: 'array', items: { type: 'string' }, minItems: 2, description: 'Element ids, in order (first and last follow it)' },
-        at: {
-          type: 'number',
-          minimum: 0,
-          description: 'Seconds from the start of the composition the first element is in that the wave starts (default: the earliest start now)',
-        },
-        each: { type: 'number', exclusiveMinimum: 0, maximum: 1, description: 'Seconds per step' },
-        from: {
-          oneOf: [
-            { enum: ['first', 'last', 'center', 'edges', 'random'] },
-            { type: 'integer', minimum: 0 },
-            { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 },
-          ],
-        },
-        ease: { type: 'string', description: 'A named curve that bends the spread' },
-        seed: { type: 'integer', minimum: 1 },
-      },
-    },
-    run: (ctx, i) => {
-      const c = ctx.project.compiled(target(i));
-      const compiled = (i.elements as string[]).map((id) => {
-        const k = MG.layerOf(c, id);
-        if (!k) throw new Error(`element "${id}" not found`);
-        return k;
-      });
-      // one clock for the wave: the composition the first element is in; each element's own times count from its start
-      const zero = MG.groupOf(c, compiled[0].group)!.start;
-      const assets = ctx.project.assets();
-      const out: { element: string; at: number; frame: number }[] = [];
-      mutateComposition(ctx, i.composition, (d) => {
-        const ls = (i.elements as string[]).map((id) => elementOf(d, id));
-        const motions = ls.map((l) => structuredClone(l.motion ?? (l.use ? assets[l.use]?.motion : undefined) ?? []));
-        const bare = ls.filter((_, j) => !motions[j].length).map((l) => l.id);
-        if (bare.length) throw new Error(`no motion preset on ${bare.join(', ')}: give each element an entrance with edit_elements (motion) first`);
-        const points = ls.map((_l, j): [number, number] => {
-          const p = compiled[j].props;
-          const n = (k: string) => Number(MG.resolve(p[k] as any, c.tokens)) || 0;
-          return [n('x') + n('w') / 2, n('y') + n('h') / 2];
-        });
-        // starts land on whole frames ("12f"), as everything that renders does
-        const fps = c.meta.fps;
-        const secs = (t: unknown) => (typeof t === 'string' && /^\d+f$/.test(t) ? parseInt(t) / fps : Number(t) || 0);
-        const off = compiled.map((k) => k.start - zero);
-        const base = i.at ?? Math.min(...motions.map((m, j) => off[j] + secs(m[0].at)));
-        const delays = MG.staggerDelays(points, { each: i.each, from: i.from, ease: i.ease, seed: i.seed });
-        ls.forEach((l, j) => {
-          const f = Math.round((base + delays[j]) * fps);
-          motions[j][0].at = `${f - Math.round(off[j] * fps)}f`;
-          l.motion = motions[j];
-          out.push({ element: l.id, at: +(f / fps).toFixed(3), frame: f });
-        });
-        // mirrored layers of one wave start together on purpose: say so where motion/stagger reads it
-        ls.forEach((l, j) => {
-          const twin = out.some((o, k) => k !== j && o.frame === out[j].frame);
-          if (twin) l.allow = { ...l.allow, together: `one stagger wave from ${JSON.stringify(i.from ?? 'first')}` };
-          else if (l.allow?.together) {
-            const { together: _, ...rest } = l.allow;
-            l.allow = Object.keys(rest).length ? rest : undefined;
-          }
-        });
-      });
-      return out;
-    },
-  },
-  {
-    name: 'pick_variant',
-    fr: 'FR1',
-    description:
-      'A person compared variants and picked one (Anime.js keeps versions to switch between; here the choice is taste): the picked composition is marked good and every other one bad, on the same element (or nested composition) when given (else the whole composition), each mark naming what it was compared with. They become cases like any mark, so after a few picks distill can say what the person keeps choosing. Make the variants first as separate compositions (copies with one thing changed: a curve, a stagger, a timing).',
-    mutates: true,
-    input: {
-      type: 'object',
-      required: ['variants', 'pick'],
-      properties: {
-        variants: { type: 'array', items: S.composition, minItems: 2, description: 'The compositions compared' },
-        pick: { ...S.composition, description: 'The one the person chose (one of variants)' },
-        element: { type: 'string', description: 'The element or nested composition compared (same id in every variant)' },
-        note: { type: 'string', minLength: 1, description: "Why, in the person's words" },
-        still: { type: 'boolean', default: false, description: 'Render the judged frame next to each mark' },
-      },
-    },
-    run: async (ctx, i) => {
-      const variants = [...new Set(i.variants as string[])];
-      if (!variants.includes(i.pick)) throw new Error(`pick "${i.pick}" is not one of the variants`);
-      for (const v of variants) ctx.project.get('compositions', v);
-      const mark = operation('mark_example');
-      const scope = i.element ? 'element' : 'composition';
-      const others = variants.filter((v) => v !== i.pick);
-      const out = [];
-      for (const v of variants) {
-        const good = v === i.pick;
-        const said = good ? `picked over ${others.join(', ')}` : `${i.pick} was picked over this`;
-        out.push(
-          await mark.run(ctx, {
-            verdict: good ? 'good' : 'bad',
-            scope,
-            composition: v,
-            ...(i.element ? { element: i.element } : {}),
-            note: i.note ? `${i.note} (${said})` : said,
-            tags: ['variant'],
-            still: i.still ?? false,
-            clip: false,
-          }),
-        );
-      }
-      return out;
-    },
-  },
   // the timeline's operations (trim_elements and the ones to come), listed with the elements' own
   ...TIMELINE_EDIT_OPERATIONS,
   ...TIMELINE_TRACK_OPERATIONS,

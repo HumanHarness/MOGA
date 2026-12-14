@@ -18,6 +18,7 @@ import { APP_ONLY, CORE, LOAD, REPLACED, RUN, STUDIO_ONLY, catalog } from '../ag
 import { MODE_TOOLS, modeFunction, modeOf } from '../agent/modes.ts';
 import type { Operation } from '../ops/registry.ts';
 import { compositionNow, pickLists } from '../agent/composition-index.ts';
+import { compositionNames } from '../ops/tsx-list.ts';
 import { compactEdit } from './compact.ts';
 import { unreadCount } from '../ops/inbox.ts';
 import { commitsAfter, exclusive, head } from '../ops/history.ts';
@@ -85,7 +86,8 @@ export function createMcpServer(start: Context | null, options: { by?: Context['
   const session = 's' + Math.random().toString(36).slice(2, 10);
   const use = async (dir: string) => {
     if (ctx && path.resolve(dir) === ctx.project.dir) return ctx;
-    const next: Context = { ...createContext(dir), ...(by ? { by } : {}), ...(lintAtEnd ? { lintAtEnd } : {}) };
+    // a project an outside agent opens is converted to TSX; a chat's own tool server leaves that to moga serve
+    const next: Context = { ...createContext(dir, { opened: !by }), ...(by ? { by } : {}), ...(lintAtEnd ? { lintAtEnd } : {}) };
     await ctx?.renderer.close();
     ctx = next;
     return ctx;
@@ -216,7 +218,7 @@ export function createMcpServer(start: Context | null, options: { by?: Context['
                 text: JSON.stringify({
                   name: ctx.project.name,
                   dir: ctx.project.dir,
-                  compositions: ctx.project.list('compositions'),
+                  compositions: compositionNames(ctx.project),
                   note: 'already the project in use',
                 }),
               },
@@ -233,7 +235,7 @@ export function createMcpServer(start: Context | null, options: { by?: Context['
         // the project as JSON, then what an agent reads before working on it (as the instructions give the first one)
         return {
           content: [
-            { type: 'text', text: JSON.stringify({ ...entry, compositions: c.project.list('compositions') }) },
+            { type: 'text', text: JSON.stringify({ ...entry, compositions: compositionNames(c.project) }) },
             { type: 'text', text: overview(c) },
           ],
         };
@@ -324,12 +326,12 @@ export function unwrap(v: unknown, op?: Operation): Record<string, unknown> | un
  * own system prompt (agent/chat.ts). */
 export const guide = (guides = guideNames()) => `How to work with MOGA, in few calls:
 - Plan the film first (shots with times, exact words, look), then build it in a few large calls, not many small ones. An empty project has nothing to search: do not list templates, tokens or examples there. Read a guide only for its details, all you need in one call: lookup { ref: ["skill:elements", "skill:explainer"] }. Guides: ${guides}.
-- Conventions every tool keeps: times are seconds (2.5), frames ("80f") or beats ("4b"), snapped to whole frames; an element's keyframes and a component's t count from the element's start. x, y are pixels of the parent composition from its top-left corner (y down), placing the element's anchor point, its centre unless anchorX/anchorY say otherwise; rotate is clockwise degrees, opacity 0 to 1. Colours are sRGB (#hex) or tokens ({md.sys.color.primary}) resolved for the theme shown, light or dark. Each edit is one version in the history: undo takes it back, and look { composition, t, against: "<its commit>^" } shows it before and after.
+- Conventions every tool keeps: times are seconds (2.5), frames ("80f") or beats ("4b"), snapped to whole frames; an element's keyframes and a component's t count from the element's start. x, y are pixels of the parent from its top-left corner (y down), placing the element's centre; rotate is clockwise degrees, opacity 0 to 1. Colours are sRGB (#hex) or tokens ({md.sys.color.primary}) resolved for the theme shown, light or dark. Each edit is one version in the history: undo takes it back, and look { composition, t, against: "<its commit>^" } shows it before and after.
 - Two ways to build; mix them as the film needs:
-  1. Elements: one put_composition with every element (text, shape, image, component, a nested composition per shot). Each stays selectable and editable in the Studio. skill:elements has the shape of a composition.
+  1. Elements: a composition is a TSX file (compositions/<name>.tsx): one put_composition { name, tsx } with every element (Text, Rect, Image, a component, a group or an imported composition per shot), motion written as keyframes on the attributes. Each stays selectable and editable in the Studio. skill:elements has the shape of a composition and what each element takes.
   2. One code element for a complex, continuous timeline: write the whole scene as one page whose window.seek = (t) => { … } draws time t (canvas, SVG, DOM or three.js), save it as an .html file and add_code { composition, file }. To change it, edit the file and add_code { composition, file, id } again. It is the quickest to write and needs no components.
   Every project you make opens in the Studio later, where a person selects and changes elements, so either way: put words people may change or translate in text elements over a code element where you can; declare the values someone may want to tune (a colour, a speed, where the key object sits) as params, which become knobs in the Studio (suggested, not required); and when a part of a code scene is worth reusing (in another shot or another film), make it its own component or asset rather than copying its code, so films are built from parts like building blocks.
-- Batch: look at everything you want to check at once, then fix everything it showed before you look again. edit_elements takes every element you change, patch_composition every change, and run { calls: [{ name, input }, …] } runs several operations in order in one call. Edits to a code element's file that do not depend on each other go out together in one step (parallel calls), then one add_code.
+- Batch: look at everything you want to check at once, then fix everything it showed before you look again. edit_elements takes every element you change (attributes, times, keyframes, order), edit_tsx adds, deletes, moves or renames one, and run { calls: [{ name, input }, …] } runs several operations in order in one call. Edits to a code element's file that do not depend on each other go out together in one step (parallel calls), then one add_code.
 - Check cheaply: lint once after building (overlap, overflow, small text, contrast); look { composition, t: [1, 3.5, 7, …] } shows the moments you choose in one contact sheet; render { composition, from, to, quality: "draft", scale: 0.5 } renders only a stretch.
 - A person may review while you work, leaving notes on the film. An edit whose answer says inbox: n has n notes with news for you: read them with inbox (it marks them read), answer each with note { id, text }, or note { id, text, resolve: true } once fixed, then go on. Before you finish, call inbox once more.
 - When the person should check something (a change you made, a composition), give them link { composition, diff: <the commit an edit answered> }: it opens that change before and after in MOGA, in the app on this computer (desktop) or in the browser (web, for a cloud project).
@@ -355,7 +357,7 @@ const OVERVIEW_MAX = 6_000;
  * (a tree as an editor's timeline shows it, with the assets and token values it uses) while they fit, the rest by
  * name, then the motion presets to pick from. A client puts it in its system prompt. */
 export function overview(ctx: Context): string {
-  const names = ctx.project.list('compositions');
+  const names = compositionNames(ctx.project);
   const parts = [
     guide(),
     `MOGA project "${ctx.project.name}" is open. Read the index below instead of get_composition; read a part in full with get_composition { name, element }, and where things are on screen with timeline { composition, t }.`,
@@ -384,7 +386,7 @@ function startDir(projectDir?: string): string | null {
 
 export async function serveStdio(projectDir?: string, by?: Context['by'], lintAtEnd = false) {
   const dir = startDir(projectDir);
-  const start: Context | null = dir ? { ...createContext(dir), ...(by ? { by } : {}), ...(lintAtEnd ? { lintAtEnd } : {}) } : null;
+  const start: Context | null = dir ? { ...createContext(dir, { opened: !by }), ...(by ? { by } : {}), ...(lintAtEnd ? { lintAtEnd } : {}) } : null;
   const { server, current } = createMcpServer(start, { by, lintAtEnd });
   await server.connect(new StdioServerTransport());
   // an outside agent's MOGA keeps its project synced (auto sync); a chat's own tool server leaves that to moga serve

@@ -43,12 +43,14 @@ test('MCP lists one tool per job: every operation but the Studio-only ones and t
     // the person's own operations are not reachable by name either
     const studio = await client.callTool({ name: 'review_change', arguments: {} });
     assert.equal(studio.isError, true);
+    // the project opened in JSON is in TSX now, converted as MOGA opened it: no one is asked to review that
+    assert.deepEqual(JSON.parse(((await client.callTool({ name: 'pending_changes', arguments: {} })).content as { text: string }[])[0].text), []);
     const lint = await client.callTool({ name: 'lint', arguments: { composition: 'teaser', render: false } });
     assert.equal(JSON.parse((lint.content as { text: string }[])[0].text).errors, 0);
     const bad = await client.callTool({ name: 'get_asset', arguments: { name: 'missing' } });
     assert.equal(bad.isError, true);
     // what it changes waits for review as one batch, named after the program that connected
-    await client.callTool({ name: 'set_props', arguments: { composition: 'teaser', scene: 'endcard', layer: 'logo', props: { fontSize: 200 } } });
+    await client.callTool({ name: 'set_tsx_attr', arguments: { path: 'compositions/teaser.tsx', element: 'logo', attr: 'size', value: '{200}' } });
     const waiting = await client.callTool({ name: 'pending_changes', arguments: {} });
     const history = await client.callTool({ name: 'history', arguments: { pending: true } });
     assert.deepEqual(history.content, waiting.content);
@@ -57,7 +59,7 @@ test('MCP lists one tool per job: every operation but the Studio-only ones and t
     assert.equal(batch.surface, 'mcp');
     assert.deepEqual(
       batch.pending.map((u: { id: string }) => u.id),
-      ['c:teaser/endcard/logo'],
+      ['c:teaser/endcard/endcard-look/endcard-frame/endcard-world/logo@idle/logo'],
     );
   } finally {
     await client.close();
@@ -76,9 +78,9 @@ test("by default MCP lists the core tools, with load_tools and run for the rest,
     assert.match(client.getInstructions()!, /<composition-now name="teaser"[\s\S]*\(front to back/);
     const text = (r: any) => (r.content as { text: string }[])[0].text;
     assert.ok(tools.some((tool) => tool.name === 'element_params'));
-    const placement = JSON.parse(text(await client.callTool({ name: 'element_params', arguments: { composition: 'teaser', element: 'intro', t: 0 } })));
-    assert.deepEqual([placement.now.anchorX, placement.now.anchorY], [960, 540]);
-    assert.ok(placement.params.some((p: { prop: string; keyable: boolean }) => p.prop === 'anchorX' && p.keyable));
+    const placement = JSON.parse(text(await client.callTool({ name: 'element_params', arguments: { composition: 'teaser', element: 'intro-look', t: 0 } })));
+    assert.deepEqual([placement.now.x, placement.now.y], [960, 540]);
+    assert.ok(placement.params.some((p: { prop: string; keyable: boolean }) => p.prop === 'x' && p.keyable));
     const load = tools.find((t) => t.name === 'load_tools')!;
     assert.match(load.description!, /Versions: history, snapshot, restore, undo, redo/);
     assert.match(
@@ -235,8 +237,8 @@ test('an edit answers an outside agent with ok and what it needs next, never the
   try {
     const text = (r: Record<string, unknown>) => (r.content as { text: string }[])[0].text;
     const res = await client.callTool({
-      name: 'patch_composition',
-      arguments: { name: 'teaser', patch: [{ op: 'replace', path: '/meta/background', value: '#000000' }] },
+      name: 'set_tsx_attr',
+      arguments: { path: 'compositions/teaser.tsx', element: 'teaser', attr: 'background', value: '"#000000"' },
     });
     const answer = JSON.parse(text(res));
     assert.equal(answer.ok, true);
@@ -245,8 +247,8 @@ test('an edit answers an outside agent with ok and what it needs next, never the
     const made = await client.callTool({ name: 'history', arguments: {} });
     assert.equal(answer.commit, (JSON.parse(text(made)) as { id: string }[])[0]!.id);
     const bad = await client.callTool({
-      name: 'patch_composition',
-      arguments: { name: 'teaser', patch: [{ op: 'replace', path: '/nothing/here', value: 1 }] },
+      name: 'set_tsx_attr',
+      arguments: { path: 'compositions/teaser.tsx', element: 'nothing-here', attr: 'x', value: '{1}' },
     });
     assert.equal(bad.isError, true);
   } finally {

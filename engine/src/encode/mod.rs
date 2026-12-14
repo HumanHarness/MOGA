@@ -13,6 +13,7 @@
 //! - `ffmpeg`: reads the same planes back and pipes them to `ffmpeg` (libx264, libx265, prores_ks). Desktop fallback,
 //!   CI, and the baseline the hardware encoders are measured against: both get identical YUV, so only the encoders
 //!   differ.
+//! - `ffmpeg` on Linux: the same pipe to ffmpeg's NVENC or VA-API encoder ([`ffmpeg::Ffmpeg::hardware`]).
 //! - `windows`: Media Foundation's sink writer (H.264, HEVC) through the GPU's hardware MFT (NVENC, Quick Sync, AMF),
 //!   fed planes read back to memory for now.
 //! - next: MediaCodec on Android.
@@ -27,9 +28,12 @@ pub mod apple;
 pub mod faststart;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod ffmpeg;
+pub mod light;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod readback;
 pub mod sound;
+#[cfg(target_vendor = "apple")]
+mod timecode;
 #[cfg(windows)]
 pub mod windows;
 
@@ -258,7 +262,13 @@ pub fn open(
             Err(e) if prefer == Prefer::Hardware => return Err(e),
             Err(e) => eprintln!("moga-gpu: no hardware encoder ({e}); encoding with ffmpeg"),
         }
-        #[cfg(not(any(target_vendor = "apple", windows)))]
+        #[cfg(target_os = "linux")]
+        match ffmpeg::Ffmpeg::hardware(device, queue, s) {
+            Ok(b) => return Ok(Box::new(b)),
+            Err(e) if prefer == Prefer::Hardware => return Err(e),
+            Err(e) => eprintln!("moga-gpu: no hardware encoder ({e}); encoding in software"),
+        }
+        #[cfg(not(any(target_vendor = "apple", windows, target_os = "linux")))]
         if prefer == Prefer::Hardware {
             return Err("no hardware encoder on this platform yet".into());
         }
@@ -271,28 +281,27 @@ pub fn open(
     Err("the browser exports with WebCodecs, not this module".into())
 }
 
-/// A backend plus the pass that turns the engine's frames into its planes.
-pub struct Encoder {
-    backend: Box<dyn Backend>,
+/// The pass that turns a drawn frame (a [`crate::gpu::Renderer::target`] texture, in the export's colour space) into
+/// the two Y′CbCr planes of a [`Layout`]: what every backend is fed, and what the protocol's `planes` reads back for a
+/// host that encodes the frames itself (the browser's WebCodecs, `runtime/engine-export.ts`).
+pub struct Convert {
     y: wgpu::RenderPipeline,
     uv: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,
     /// what the pass reads besides the frame: the matrix, the bit depth, 4:2:2 or 4:2:0 (nv12.wgsl `Yuv`)
     params: wgpu::Buffer,
-    frames: u64,
-    /// per frame, milliseconds: waiting on the GPU's conversion, then in the backend's submit
-    pub times: Vec<(f64, f64)>,
+    /// the planes it writes
+    pub planes: Layout,
 }
 
-impl Encoder {
-    /// The pass for `s`'s colour space and layout ([`Settings::layout`], checked by [`open`]).
-    pub fn new(device: &wgpu::Device, backend: Box<dyn Backend>, s: &Settings) -> Self {
-        let planes = s.layout().unwrap_or(Layout::Nv12);
+impl Convert {
+    /// The pass for frames in `colour`, into `planes`.
+    pub fn new(device: &wgpu::Device, colour: Output, planes: Layout) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("moga-gpu nv12"),
             source: wgpu::ShaderSource::Wgsl(include_str!("nv12.wgsl").into()),
         });
-        let (kr, kb) = s.colour.primaries().luma();
+        let (kr, kb) = colour.primaries().luma();
         let params: [f32; 8] = [
             kr as f32,
             kb as f32,
@@ -374,27 +383,18 @@ impl Encoder {
             uv: pipeline("uv_fs", uvf),
             layout,
             params,
-            backend,
-            frames: 0,
-            times: Vec::new(),
+            planes,
         }
     }
 
-    pub fn name(&self) -> String {
-        self.backend.name()
-    }
-
-    /// Encodes `frame` (a drawn [`crate::gpu::Renderer::target`] texture, in the export's colour space) as frame `n`. Waits for the conversion on the GPU, not
-    /// for the encoder.
-    pub fn frame(
-        &mut self,
+    /// Records the conversion of `frame` into `planes` on `enc`.
+    pub fn record(
+        &self,
         device: &wgpu::Device,
-        queue: &wgpu::Queue,
+        enc: &mut wgpu::CommandEncoder,
         frame: &wgpu::Texture,
-        n: u64,
-    ) -> Result<(), String> {
-        let start = std::time::Instant::now();
-        let planes = self.backend.planes()?;
+        planes: &Planes,
+    ) {
         let view = frame.create_view(&wgpu::TextureViewDescriptor::default());
         let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: None,
@@ -409,9 +409,6 @@ impl Encoder {
                     resource: self.params.as_entire_binding(),
                 },
             ],
-        });
-        let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("moga-gpu nv12"),
         });
         for (target, pipeline) in [(&planes.y, &self.y), (&planes.uv, &self.uv)] {
             let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -434,6 +431,56 @@ impl Encoder {
             pass.set_bind_group(0, &group, &[]);
             pass.draw(0..3, 0..1);
         }
+    }
+}
+
+/// A backend plus the pass that turns the engine's frames into its planes.
+pub struct Encoder {
+    backend: Box<dyn Backend>,
+    convert: Convert,
+    /// a PQ film's content light levels, measured as it is drawn and stamped into the file once it is finished
+    light: Option<(light::Meter, PathBuf)>,
+    frames: u64,
+    /// per frame, milliseconds: waiting on the GPU's conversion, then in the backend's submit
+    pub times: Vec<(f64, f64)>,
+}
+
+impl Encoder {
+    /// The pass for `s`'s colour space and layout ([`Settings::layout`], checked by [`open`]).
+    pub fn new(device: &wgpu::Device, backend: Box<dyn Backend>, s: &Settings) -> Self {
+        Self {
+            convert: Convert::new(device, s.colour, s.layout().unwrap_or(Layout::Nv12)),
+            backend,
+            light: (s.colour == Output::Pq).then(|| (light::Meter::new(device), s.path.clone())),
+            frames: 0,
+            times: Vec::new(),
+        }
+    }
+
+    pub fn name(&self) -> String {
+        self.backend.name()
+    }
+
+    /// Encodes `frame` (a drawn [`crate::gpu::Renderer::target`] texture, in the export's colour space) as frame `n`. Waits for the conversion on the GPU, not
+    /// for the encoder.
+    pub fn frame(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        frame: &wgpu::Texture,
+        n: u64,
+    ) -> Result<(), String> {
+        let start = std::time::Instant::now();
+        let planes = self.backend.planes()?;
+        let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("moga-gpu nv12"),
+        });
+        self.convert.record(device, &mut enc, frame, &planes);
+        if let Some((meter, _)) = &self.light {
+            let size = frame.size();
+            let view = frame.create_view(&wgpu::TextureViewDescriptor::default());
+            meter.frame(device, &mut enc, &view, size.width, size.height);
+        }
         let index = queue.submit([enc.finish()]);
         // an encoder that reads the planes in place reads them once this returns; a GPU that never finishes fails the
         // export instead of hanging it
@@ -455,7 +502,27 @@ impl Encoder {
         Ok(())
     }
 
-    pub fn finish(self) -> Result<Summary, String> {
-        self.backend.finish()
+    /// Flushes every frame and closes the file; a PQ film's content light levels, measured, are put in it.
+    pub fn finish(
+        self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+    ) -> Result<(Summary, Option<light::Light>), String> {
+        let measured = match &self.light {
+            Some((meter, path)) => Some((meter.light(device, queue)?, path.clone())),
+            None => None,
+        };
+        let mut summary = self.backend.finish()?;
+        if let Some((light, path)) = measured {
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                light::stamp(&path, light)?;
+                summary.bytes = std::fs::metadata(&path).map_or(summary.bytes, |m| m.len());
+            }
+            #[cfg(target_arch = "wasm32")]
+            let _ = (&path, &mut summary);
+            return Ok((summary, Some(light)));
+        }
+        Ok((summary, None))
     }
 }

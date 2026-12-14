@@ -15,7 +15,8 @@ import { REPO } from '../project.ts';
 import { packSource, importSource } from '../source-packages.ts';
 import { compileTsx } from '../tsx-compile.ts';
 import { feedbackShape, idOfPath, pathOf, type FeedbackShape, type Look } from '../../core/feedback-targets.ts';
-import type { TsxEl } from '../../core/tsx-tree.ts';
+import { printTree, type TsxEl } from '../../core/tsx-tree.ts';
+import { withMeta } from '../tsx-meta.ts';
 import { lookIn } from '../feedback.ts';
 import { parseTsx } from '../tsx-parse.ts';
 
@@ -153,7 +154,13 @@ export async function convertProject(ctx: Context, i: { theme?: 'light' | 'dark'
       const missing = Array.isArray(report.missing) ? [...new Set(report.missing.map((m) => m.why))] : Object.keys(report.missing);
       const made: string[] = [];
       for (const f of fs.readdirSync(into).filter((f) => f.endsWith('.tsx'))) {
-        const text = placed(fs.readFileSync(path.join(into, f), 'utf8'), into, dir, packs, pages);
+        let text = placed(fs.readFileSync(path.join(into, f), 'utf8'), into, dir, packs, pages);
+        // its title, label, icon and description, as the library shows them, in its meta
+        if (f === `${name}.tsx`) {
+          const m = (ctx.project.get('compositions', name) as { meta?: Record<string, unknown> }).meta ?? {};
+          const keep = Object.fromEntries(['title', 'label', 'icon', 'description'].filter((k) => typeof m[k] === 'string' && m[k]).map((k) => [k, m[k]]));
+          if (Object.keys(keep).length) text = printTree(withMeta(parseTsx(text), keep));
+        }
         // a nested composition converted with each film that holds it: its own conversion's copy wins
         const had = files.get(f);
         if (!had || f === `${name}.tsx`) files.set(f, { text, owner: name });
@@ -233,3 +240,32 @@ export const CONVERT_PROJECT: Operation = {
   },
   run: (ctx, i) => convertProject(ctx, i as { theme?: 'light' | 'dark' }),
 };
+
+const converting = new Map<string, Promise<void>>();
+
+/** Before the first operation on a project a program opened (Context.opened): a project still in JSON is converted
+ * once, through `run` (so it is one change of the history); one that cannot be is left as it is, and said in the log.
+ * Every call waits for the same conversion. */
+export function convertOnOpen(ctx: Context, run: (name: string, input: unknown, ctx: Context) => Promise<unknown>, said: (m: string) => void): Promise<void> {
+  if (!ctx.opened) return Promise.resolve();
+  const dir = ctx.project.dir;
+  let p = converting.get(dir);
+  if (!p) {
+    p = (async () => {
+      if (!ctx.project.list('compositions').some((n) => !fs.existsSync(path.join(dir, 'compositions', `${n}.tsx`)))) return;
+      try {
+        // MOGA's own change, not the agent's or the person's: no one is asked to review it
+        const r = (await run(
+          'convert_project',
+          {},
+          { ...ctx, opened: false, surface: undefined, by: undefined, client: undefined, session: undefined },
+        )) as Converted;
+        said(`converted to TSX: ${r.converted.map((c) => c.composition).join(', ')}; the JSON is kept in ${r.kept}`);
+      } catch (e) {
+        said(`left in JSON, as it could not be converted: ${(e as Error).message}`);
+      }
+    })();
+    converting.set(dir, p);
+  }
+  return p;
+}

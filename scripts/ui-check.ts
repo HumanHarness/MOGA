@@ -26,6 +26,8 @@ for (const args of [
   ['web:build'],
   ['ui:budget'],
   ['ui:fuzz', '--seed', '1', '--steps', String(steps), '--every', '20'],
+  // the TSX panels at 200 nodes in a layer (docs/decisions/nodes.md TB15), the graph view among them
+  ['ui:fuzz', '--nodes', '--seed', '1', '--steps', String(Math.min(steps, 60)), '--every', '20'],
   ['ui:heavy'],
 ]) {
   const code = run('pnpm', args);

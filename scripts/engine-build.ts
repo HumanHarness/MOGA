@@ -12,10 +12,11 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { gunzipSync } from 'node:zlib';
+import { cefLib, cefRuntime } from '../ops/cef.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 /** The parts the app carries, slices of one .tar.gz in order (an empty file is a part not used); engine.ts imports each by name. */
-export const PARTS = 8;
+export const PARTS = 12;
 const PART_SIZE = 60 * 1024 * 1024;
 const partPath = (i: number) => path.join(ROOT, 'studio', 'engine', `engine-${i}.tar.gz`);
 /** The archive's size in bytes (empty when the app carries none): the app names the unpacked folder by it without reading the parts. */
@@ -147,10 +148,19 @@ export async function buildEngine(os: string, arch: string, o: { sign?: string; 
     if (o.sign) run('codesign', ['--force', '--options', 'runtime', '--timestamp', '--sign', o.sign, dest]);
   }
 
+  // moga-gpu, MOGA's own engine (engine/, issue #1341): it draws TSX compositions (ops/engine-draw.ts). Built with CEF
+  // it also draws live <Html> pages. macOS loads CEF by its path, so one build does both; Linux and Windows link
+  // libcef, and a build with CEF cannot start without it, so the app carries a build without (moga-gpu) and one with
+  // (moga-gpu-cef).
+  buildGpu(os, a, path.join(out, 'bin'), o.sign);
+  // and CEF itself, the build the engine was built against (issue #1338: carried, so a page never waits on a download
+  // that a network can stop; it changes only with the engine, which comes with the app anyway)
+  await carryCef(plat, a, path.join(out, 'cef'), o.sign);
+
   // one .tar.gz, cut in parts: the app reads an asset in one piece of at most 64 MiB (engine.ts writes each in pieces of
   // at most 8 MiB, joins them and unpacks the whole)
   const whole = path.join(out, 'engine.tar.gz');
-  run('tar', ['-czf', whole, '-C', out, 'node', 'moga', 'bin']);
+  run('tar', ['-czf', whole, '-C', out, 'node', 'moga', 'bin', 'cef']);
   const bytes = fs.readFileSync(whole);
   fs.rmSync(whole);
   const n = Math.ceil(bytes.length / PART_SIZE);
@@ -160,6 +170,56 @@ export async function buildEngine(os: string, arch: string, o: { sign?: string; 
   fs.writeFileSync(sizePath, String(bytes.length));
   console.log(`engine ${os}-${a}: ${(bytes.length / 1e6).toFixed(1)} MB in ${n} parts → studio/engine/`);
   return bytes.length;
+}
+
+/** Rust's name for the target, when it is not this machine's. */
+function rustTarget(os: string, arch: string): string | undefined {
+  const host = process.platform === 'darwin' ? 'macos' : process.platform === 'win32' ? 'windows' : process.platform;
+  const hostArch = process.arch === 'arm64' ? 'arm64' : 'x64';
+  if (os === host && arch === hostArch) return undefined;
+  const cpu = arch === 'arm64' ? 'aarch64' : 'x86_64';
+  return os === 'macos' ? `${cpu}-apple-darwin` : os === 'windows' ? `${cpu}-pc-windows-msvc` : `${cpu}-unknown-linux-gnu`;
+}
+
+/** moga-gpu for `os`/`arch` into `bin`: with CEF on macOS; without, and with as moga-gpu-cef, elsewhere. Building with
+ * CEF needs CEF on disk (CEF_PATH, engine/README.md). */
+export function buildGpu(os: string, arch: string, bin: string, sign?: string) {
+  const exe = os === 'windows' ? '.exe' : '';
+  const triple = rustTarget(os, arch);
+  const built = path.join(ROOT, 'engine', 'target', ...(triple ? [triple] : []), 'release', `moga-gpu${exe}`);
+  const build = (cef: boolean, as: string) => {
+    const args = ['build', '--release', '--bin', 'moga-gpu', '--manifest-path', path.join(ROOT, 'engine', 'Cargo.toml')];
+    if (triple) args.push('--target', triple);
+    if (cef) args.push('--features', 'cef');
+    run('cargo', args);
+    const dest = path.join(bin, `${as}${exe}`);
+    fs.copyFileSync(built, dest);
+    fs.chmodSync(dest, 0o755);
+    if (os === 'macos' && sign) run('codesign', ['--force', '--options', 'runtime', '--timestamp', '--sign', sign, dest]);
+  };
+  if (os === 'macos') build(true, 'moga-gpu');
+  else {
+    build(false, 'moga-gpu');
+    build(true, 'moga-gpu-cef');
+  }
+}
+
+/** CEF's runtime for plat/arch into `dir`, made smaller: libcef without its debug symbols (1.4 GB to 272 MB on Linux)
+ * and one locale (CEF's own strings, en-US; pages read the person's language from Chromium's ICU, not from these).
+ * On macOS the framework is signed with the app's identity, so moga-gpu (hardened runtime) may load it. */
+async function carryCef(plat: string, arch: string, dir: string, sign?: string) {
+  await cefRuntime(plat, arch, dir);
+  const locales = path.join(dir, 'locales');
+  if (fs.existsSync(locales)) for (const f of fs.readdirSync(locales)) if (f !== 'en-US.pak') fs.rmSync(path.join(locales, f), { recursive: true });
+  if (plat === 'linux' && process.platform === 'linux') {
+    run('strip', ['--strip-unneeded', path.join(dir, 'libcef.so')]);
+    // chrome-sandbox is a setuid helper MOGA never uses (pages run with --no-sandbox in the engine's own process)
+    fs.rmSync(path.join(dir, 'chrome-sandbox'), { force: true });
+  }
+  if (plat === 'darwin' && sign) {
+    const framework = path.join(dir, path.dirname(cefLib('darwin')));
+    run('codesign', ['--force', '--deep', '--options', 'runtime', '--timestamp', '--sign', sign, framework]);
+  }
 }
 
 /** Empties the parts again: a build from source carries no engine. */

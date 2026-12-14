@@ -1,9 +1,9 @@
 // Row 8 of the audit (docs/decisions/render-graph.md): the props and element fields test/monkey/catalogue.ts left for
 // later, each with values that go together (a star's sides and inner radius, a split text's stagger), and motion
-// presets, laid out by stagger_layers too. Made through edit_elements, set_motion, stagger_layers and
+// presets. Made through edit_elements and
 // patch_composition (an element's own fields: path, motionBlur, fixed, idle, typing).
 import type { Layer } from '../../core/types.ts';
-import { EASES, edit, flat, kindOf, other, patch, pick, type Operation, type Scope } from './catalogue.ts';
+import { EASES, edit, other, patch, pick, type Operation, type Scope } from './catalogue.ts';
 
 /** SVG paths in a box of about 20 × 12. */
 const PATHS = ['M0 0 L20 0 L10 12 Z', 'M0 6 C 5 0 15 12 20 6', 'M2 2 H18 V10 H2 Z'];
@@ -16,8 +16,6 @@ const SHAPES = [
   { kind: null, sides: null, inner: null },
 ];
 const PRESETS = ['fade', 'rise', 'pop'];
-/** Elements of the composition with motion presets (what stagger_layers moves). */
-const moving = (s: Scope) => flat(s.doc.elements as Layer[]).filter((e) => e.motion?.length && kindOf(e) !== 'group');
 const field = (s: Scope, e: Layer, name: string, value: unknown) =>
   patch(s, [value === null ? { op: 'remove', path: `/elements/${e.id}/${name}` } : { op: 'add', path: `/elements/${e.id}/${name}`, value }]);
 
@@ -156,28 +154,7 @@ export const MORE: Operation[] = [
                 at: i ? 1 : pick(r, [0, 0.25]),
                 ...(r() < 0.3 ? { by: pick(r, [10, 30]) } : {}),
               }));
-      // through set_motion half the time: the same change as edit_elements makes
-      return r() < 0.5 ? edit(s, e!, { motion }) : { op: 'set_motion', input: { composition: s.name, element: e!.id, motion } };
-    },
-  },
-  {
-    category: 'more',
-    name: 'stagger',
-    enabled: (s) => moving(s).length >= 2,
-    // Starts several moving elements one after another, by their distance on the frame from where the wave starts.
-    make: (s, _, r) => {
-      const els = moving(s);
-      const n = 2 + Math.floor(r() * (els.length - 1));
-      return {
-        op: 'stagger_layers',
-        input: {
-          composition: s.name,
-          elements: els.slice(0, n).map((e) => e.id),
-          each: pick(r, [0.1, 0.25]),
-          from: pick(r, ['first', 'center', 'last']),
-          ...(r() < 0.3 ? { ease: 'out(2)' } : {}),
-        },
-      };
+      return edit(s, e!, { motion });
     },
   },
   {

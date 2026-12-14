@@ -121,6 +121,28 @@ export function compLinkAsk(
   return { set: { element: to, attr, value: `{ref("${from}")}` }, ...(now ? { replaces: now } : {}) };
 }
 
+/** A layer's parent or matte chosen from its box's dropdown instead of drawn as a wire: 无 and every other layer, each
+ * with what choosing it writes (set_tsx_attr on `to`) or why not, and which one it is now (choosing that writes nothing). */
+export function compChoices(
+  layers: TsxEl[],
+  to: string,
+  attr: CompAttr,
+): { from: string | null; now: boolean; set?: { element: string; attr: string; value: string | null }; why?: string }[] {
+  const b = layers.find((l) => l.id === to);
+  const now = refOf(b?.attrs[attr]) ?? null;
+  const none = { from: null, now: now === null, ...(now === null ? {} : { set: { element: to, attr, value: null } }) };
+  return [
+    none,
+    ...layers
+      .filter((l) => l.id !== to)
+      .map((l) => {
+        if (l.id === now) return { from: l.id, now: true };
+        const a = compLinkAsk(layers, l.id, to, attr);
+        return 'set' in a ? { from: l.id, now: false, set: a.set } : { from: l.id, now: false, why: a.why };
+      }),
+  ];
+}
+
 /** What cutting a wire of the composition's graph writes: a parent or a matte taken away; any other reference (a
  * `prop` in an expression, an adjustment's `to`, a sound's `level`) is written where it is. */
 export function compUnlinkAsk(w: { from: string; to: string; attr: string }): { set: { element: string; attr: string; value: null } } | { why: string } {

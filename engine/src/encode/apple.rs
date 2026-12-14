@@ -8,6 +8,10 @@
 //!
 //! The film's sound, mixed beforehand, is read by an AVAssetReader as PCM and encoded to AAC by the writer, interleaved
 //! with the picture: sound up to a second past each frame goes in before it, as the writer interleaves tracks by time.
+//!
+//! Every file carries a timecode track starting at 00:00:00:00 (drop-frame at 29.97, 59.94 and 119.88), tied to the
+//! picture, as the ffmpeg backend's `-timecode` gives editors: written by AVAssetWriter into a QuickTime movie, and added
+//! to an MP4 once it is written (super::timecode), as AVAssetWriter takes no timecode into an MP4.
 
 use std::collections::VecDeque;
 use std::ffi::c_void;
@@ -20,14 +24,18 @@ use objc2::runtime::AnyObject;
 use objc2_av_foundation::{
     AVAssetReader, AVAssetReaderStatus, AVAssetReaderTrackOutput, AVAssetWriter,
     AVAssetWriterInput, AVAssetWriterStatus, AVFileTypeMPEG4, AVFileTypeQuickTimeMovie,
-    AVMediaTypeAudio, AVMediaTypeVideo, AVURLAsset,
+    AVMediaTypeAudio, AVMediaTypeTimecode, AVMediaTypeVideo, AVTrackAssociationTypeTimecode,
+    AVURLAsset,
 };
 use objc2_core_foundation::{
     CFBoolean, CFData, CFDictionary, CFNumber, CFRetained, CFString, CFType,
 };
 use objc2_core_media::{
-    CMSampleBuffer, CMTime, kCMTimeInvalid, kCMTimeZero, kCMVideoCodecType_AppleProRes422HQ,
-    kCMVideoCodecType_H264, kCMVideoCodecType_HEVC,
+    CMBlockBuffer, CMSampleBuffer, CMSampleTimingInfo, CMTime, CMTimeCodeFormatDescription,
+    CMTimeCodeFormatDescriptionCreate, kCMBlockBufferAssureMemoryNowFlag,
+    kCMTimeCodeFlag_24HourMax, kCMTimeCodeFlag_DropFrame, kCMTimeCodeFormatType_TimeCode32,
+    kCMTimeInvalid, kCMTimeZero, kCMVideoCodecType_AppleProRes422HQ, kCMVideoCodecType_H264,
+    kCMVideoCodecType_HEVC,
 };
 use objc2_core_video::{
     CVAttachmentMode, CVPixelBuffer, kCVImageBufferColorPrimaries_ITU_R_709_2,
@@ -44,14 +52,16 @@ use objc2_foundation::{NSDictionary, NSNumber, NSString, NSURL};
 use objc2_video_toolbox::{
     VTCompressionSession, VTEncodeInfoFlags, VTSessionSetProperty,
     kVTCompressionPropertyKey_AllowFrameReordering, kVTCompressionPropertyKey_AverageBitRate,
-    kVTCompressionPropertyKey_ColorPrimaries, kVTCompressionPropertyKey_ExpectedFrameRate,
+    kVTCompressionPropertyKey_ColorPrimaries, kVTCompressionPropertyKey_ContentLightLevelInfo,
+    kVTCompressionPropertyKey_ExpectedFrameRate,
+    kVTCompressionPropertyKey_HDRMetadataInsertionMode,
     kVTCompressionPropertyKey_MasteringDisplayColorVolume,
     kVTCompressionPropertyKey_MaxKeyFrameInterval,
     kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration, kVTCompressionPropertyKey_ProfileLevel,
     kVTCompressionPropertyKey_Quality, kVTCompressionPropertyKey_RealTime,
     kVTCompressionPropertyKey_TransferFunction, kVTCompressionPropertyKey_YCbCrMatrix,
-    kVTProfileLevel_H264_High_AutoLevel, kVTProfileLevel_HEVC_Main_AutoLevel,
-    kVTProfileLevel_HEVC_Main10_AutoLevel,
+    kVTHDRMetadataInsertionMode_None, kVTProfileLevel_H264_High_AutoLevel,
+    kVTProfileLevel_HEVC_Main_AutoLevel, kVTProfileLevel_HEVC_Main10_AutoLevel,
     kVTVideoEncoderSpecification_EnableHardwareAcceleratedVideoEncoder,
     kVTVideoEncoderSpecification_RequireHardwareAcceleratedVideoEncoder,
 };
@@ -111,6 +121,104 @@ fn pixel_format(l: Layout) -> u32 {
 /// about 0.05 to 0.09 lower. Clamped to what the encoder takes.
 pub fn quality_for_crf(crf: f32) -> f32 {
     (1.077 - 0.021 * crf).clamp(0.0, 1.0)
+}
+
+/// The timecode track's input and its one sample: frame 0 (00:00:00:00), counted in whole frames at the rate rounded
+/// (30 at 29.97), drop-frame where the rate drops frame numbers, wrapping at 24 hours.
+fn timecode(
+    rate: crate::time::Rate,
+) -> Result<(Retained<AVAssetWriterInput>, CFRetained<CMSampleBuffer>), String> {
+    let flags = kCMTimeCodeFlag_24HourMax
+        | if rate.drop_frame() {
+            kCMTimeCodeFlag_DropFrame
+        } else {
+            0
+        };
+    // SAFETY: every out pointer is valid for its call; what Core Media creates comes back retained once
+    unsafe {
+        let frame = CMTime::new(rate.den as i64, rate.num as i32);
+        let mut out: *const CMTimeCodeFormatDescription = std::ptr::null();
+        let status = CMTimeCodeFormatDescriptionCreate(
+            None,
+            kCMTimeCodeFormatType_TimeCode32,
+            frame,
+            rate.fps().round() as u32,
+            flags,
+            None,
+            NonNull::from(&mut out),
+        );
+        if status != 0 {
+            return Err(format!(
+                "Core Media refused the timecode's format (OSStatus {status})"
+            ));
+        }
+        let format = CFRetained::from_raw(
+            NonNull::new(out as *mut CMTimeCodeFormatDescription).ok_or("no timecode format")?,
+        );
+        // a TimeCode32 sample is the frame number, big-endian
+        let bytes = 0i32.to_be_bytes();
+        let mut block: *mut CMBlockBuffer = std::ptr::null_mut();
+        let status = CMBlockBuffer::create_with_memory_block(
+            None,
+            std::ptr::null_mut(),
+            bytes.len(),
+            None,
+            std::ptr::null(),
+            0,
+            bytes.len(),
+            kCMBlockBufferAssureMemoryNowFlag,
+            NonNull::from(&mut block),
+        );
+        if status != 0 {
+            return Err(format!(
+                "Core Media gave no block for the timecode (OSStatus {status})"
+            ));
+        }
+        let block = CFRetained::from_raw(NonNull::new(block).ok_or("no timecode block")?);
+        let status =
+            CMBlockBuffer::replace_data_bytes(NonNull::from(&bytes).cast(), &block, 0, bytes.len());
+        if status != 0 {
+            return Err(format!(
+                "Core Media could not fill the timecode (OSStatus {status})"
+            ));
+        }
+        let timing = CMSampleTimingInfo {
+            duration: frame,
+            presentationTimeStamp: kCMTimeZero,
+            decodeTimeStamp: kCMTimeInvalid,
+        };
+        let size = bytes.len();
+        let mut sample: *mut CMSampleBuffer = std::ptr::null_mut();
+        let status = CMSampleBuffer::create(
+            None,
+            Some(&block),
+            true,
+            None,
+            std::ptr::null_mut(),
+            Some(&format),
+            1,
+            1,
+            &timing,
+            1,
+            &size,
+            NonNull::from(&mut sample),
+        );
+        if status != 0 {
+            return Err(format!(
+                "Core Media gave no timecode sample (OSStatus {status})"
+            ));
+        }
+        let sample = CFRetained::from_raw(NonNull::new(sample).ok_or("no timecode sample")?);
+        let input =
+            AVAssetWriterInput::assetWriterInputWithMediaType_outputSettings_sourceFormatHint(
+                AVMediaTypeTimecode.ok_or("no timecode media type")?,
+                None,
+                Some(&format),
+            );
+        input.setExpectsMediaDataInRealTime(false);
+        input.setMediaTimeScale(rate.num as i32);
+        Ok((input, sample))
+    }
 }
 
 /// How many frames' pixel buffers the engine may have in flight at once (the encoder holds a few for reordering).
@@ -256,6 +364,22 @@ impl VideoToolbox {
                     kVTCompressionPropertyKey_MasteringDisplayColorVolume,
                     &CFData::from_bytes(&mastering_display()),
                 )?;
+                // MaxCLL and MaxFALL as a placeholder the film's measured ones replace once it is written
+                // (super::light::stamp)
+                set(
+                    &session,
+                    kVTCompressionPropertyKey_ContentLightLevelInfo,
+                    &CFData::from_bytes(&super::light::UNMEASURED),
+                )?;
+            }
+            if s.colour == Output::Hlg {
+                // left to itself, VideoToolbox adds Dolby Vision 8.4 (an RPU it derives from the frames, and a dvcC
+                // box) to HLG HEVC, which a Dolby Vision display would show by Apple's mapping rather than as HLG
+                set(
+                    &session,
+                    kVTCompressionPropertyKey_HDRMetadataInsertionMode,
+                    kVTHDRMetadataInsertionMode_None,
+                )?;
             }
         }
         // ProRes is intra-only at its profile's own rate: no profile level, reordering, keyframes or quality to set
@@ -400,6 +524,24 @@ impl VideoToolbox {
                         return Err("AVAssetWriter cannot take this video track".into());
                     }
                     self.writer.addInput(&input);
+                    // a QuickTime movie's timecode track, tied to the picture (an MP4's is added in finish)
+                    let tc = if self.movie() {
+                        let (tc, sample) = timecode(self.rate)?;
+                        if !self.writer.canAddInput(&tc) {
+                            return Err("AVAssetWriter cannot take a timecode track".into());
+                        }
+                        self.writer.addInput(&tc);
+                        let association = AVTrackAssociationTypeTimecode;
+                        if !input.canAddTrackAssociationWithTrackOfInput_type(&tc, association) {
+                            return Err(
+                                "AVAssetWriter cannot tie the timecode to the picture".into()
+                            );
+                        }
+                        input.addTrackAssociationWithTrackOfInput_type(&tc, association);
+                        Some((tc, sample))
+                    } else {
+                        None
+                    };
                     if let Some(sound) = &self.sound {
                         if !self.writer.canAddInput(&sound.input) {
                             return Err("AVAssetWriter cannot take this sound".into());
@@ -410,6 +552,13 @@ impl VideoToolbox {
                         return Err(self.writer_error("start"));
                     }
                     self.writer.startSessionAtSourceTime(kCMTimeZero);
+                    // the one timecode sample, at once, so the writer never waits on this track to interleave
+                    if let Some((tc, sample)) = tc {
+                        if !tc.appendSampleBuffer(&sample) {
+                            return Err(self.writer_error("write the timecode"));
+                        }
+                        tc.markAsFinished();
+                    }
                     self.input = Some(input);
                 }
                 let at = sample.presentation_time_stamp().seconds();
@@ -433,6 +582,11 @@ impl VideoToolbox {
                 }
             }
         }
+    }
+
+    /// Whether the file is a QuickTime movie (ProRes), not an MP4.
+    fn movie(&self) -> bool {
+        self.s.codec == Codec::ProRes
     }
 
     fn writer_error(&self, what: &str) -> String {
@@ -547,6 +701,9 @@ impl Backend for VideoToolbox {
             if self.writer.status() != AVAssetWriterStatus::Completed {
                 return Err(self.writer_error("finish the file"));
             }
+        }
+        if !self.movie() {
+            super::timecode::add(&self.s.path, self.rate, self.frames)?;
         }
         let bytes = std::fs::metadata(&self.s.path)
             .map(|m| m.len())
@@ -691,5 +848,98 @@ impl Drop for Sound {
     fn drop(&mut self) {
         // SAFETY: cancelling our own reader
         unsafe { self.reader.cancelReading() };
+    }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+pub(super) mod tests {
+    use super::super::{Codec, Encoder, Prefer, Settings, open};
+
+    /// Ten frames of one colour at `fps` through VideoToolbox into `path`.
+    fn export(codec: Codec, fps: f64, path: &std::path::Path) {
+        let instance = wgpu::Instance::default();
+        let (_, device, queue) = pollster::block_on(crate::gpu::device(&instance, None)).unwrap();
+        let (w, h) = (256, 144);
+        let frame = device.create_texture(&wgpu::TextureDescriptor {
+            label: None,
+            size: wgpu::Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: crate::colour::Output::Srgb.format(),
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
+        let mut s = Settings::new(path, w, h, fps);
+        s.codec = codec;
+        let backend = open(&device, &queue, &s, Prefer::Hardware).unwrap();
+        let mut encoder = Encoder::new(&device, backend, &s);
+        for n in 0..10 {
+            encoder.frame(&device, &queue, &frame, n).unwrap();
+        }
+        assert_eq!(encoder.finish().unwrap().frames, 10);
+    }
+
+    /// The file's timecode streams, as ffprobe reads them: (codec tag, timecode).
+    pub(in crate::encode) fn timecodes(path: &std::path::Path) -> Vec<(String, String)> {
+        let out = std::process::Command::new(
+            std::env::var("FFPROBE").unwrap_or_else(|_| "ffprobe".into()),
+        )
+        .args(["-v", "error", "-of", "json", "-show_streams"])
+        .arg(path)
+        .output()
+        .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let json: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        json["streams"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|s| s["codec_type"] == "data")
+            .map(|s| {
+                (
+                    s["codec_tag_string"].as_str().unwrap_or_default().into(),
+                    s["tags"]["timecode"].as_str().unwrap_or_default().into(),
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn an_export_carries_a_timecode_track_from_zero_drop_frame_at_ntsc_rates() {
+        let dir = std::env::temp_dir().join(format!("moga-timecode-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for (codec, ext) in [(Codec::H264, "mp4"), (Codec::ProRes, "mov")] {
+            for (fps, want) in [(29.97, "00:00:00;00"), (30.0, "00:00:00:00")] {
+                let path = dir.join(format!("{fps}.{ext}"));
+                export(codec, fps, &path);
+                assert_eq!(
+                    timecodes(&path),
+                    [("tmcd".to_string(), want.to_string())],
+                    "{codec:?} at {fps}"
+                );
+                // and the file still reads whole
+                let decode = std::process::Command::new("ffmpeg")
+                    .args(["-v", "error", "-i"])
+                    .arg(&path)
+                    .args(["-f", "null", "-"])
+                    .output()
+                    .unwrap();
+                assert!(
+                    decode.status.success() && decode.stderr.is_empty(),
+                    "{}",
+                    String::from_utf8_lossy(&decode.stderr)
+                );
+            }
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

@@ -15,7 +15,7 @@ A project's own few lines on what it is for and who it is for, set in its settin
 _Avoid_: description (that is what someone wrote after looking at an item), summary, metadata
 
 **Composition**:
-A video with its own size, frame rate, length and elements. Every composition is independent and has one entry in the project's library. Several elements can show the same composition.
+A video with its own size, frame rate, length and elements, written as one TSX file (`compositions/<name>.tsx`). Every composition is independent and has one entry in the project's library. Several elements can show the same composition.
 _Avoid_: scene, group, precomp, sub-composition, clip, shot
 
 **Nesting elements** (预合成):
@@ -413,6 +413,9 @@ _Avoid_: animation preset, effect
 **Graph view** (节点图):
 The Studio's view of how a composition's data flows: each element a box, each reference (`ref`, `prop`, `size`) a wire, kept in step with the TSX it shows; box positions live in `compositions/<name>.graph.json` ([decision](docs/decisions/graph-view.md)).
 _Avoid_: node editor, node (for an element), patch
+
+**Take** (录制片段):
+The timed input recorded during one stretch of a performance. A later take replaces only that stretch when making keyframes. Keep the original takes to try a different mapping or undo a retake.
 
 **Keyframe**:
 A value an element's prop moves to at a time, by hand rather than by a motion preset.

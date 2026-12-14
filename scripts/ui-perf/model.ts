@@ -210,9 +210,9 @@ export const ACTIONS: Action[] = [
 ];
 export const ACTION = Object.fromEntries(ACTIONS.map((a) => [a.name, a]));
 
-/** The next step: an action drawn by weight among those that can be taken now, with its parameters. */
-export async function nextStep(page: Page, r: Rng, without: ReadonlySet<string> = new Set()): Promise<Step> {
-  const actions = ACTIONS.filter((a) => !without.has(a.name));
+/** The next step: an action drawn by weight among those that can be taken now (of `from`), with its parameters. */
+export async function nextStep(page: Page, r: Rng, without: ReadonlySet<string> = new Set(), from: Action[] = ACTIONS): Promise<Step> {
+  const actions = from.filter((a) => !without.has(a.name));
   // drawn first, then asked whether it can be taken: what is on screen is only looked at for the one drawn
   for (let tries = 0; tries < 20; tries++) {
     const total = actions.reduce((n, a) => n + a.weight, 0);

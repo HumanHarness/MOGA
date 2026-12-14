@@ -10,6 +10,9 @@
 //!   { op: "shown", solo: [id], hidden: [id] }  → {}: what later frames draw, as the Studio's solo and hide ask
 //!   { op: "draw", at }                         → { items, glyphs }: drawn and shown on the host's surface
 //!   { op: "pixels", at }                       → { width, height } + RGBA bytes, premultiplied, row by row
+//!   { op: "planes", at }                       → { width, height, layout: "nv12" } + the frame as an export encodes it:
+//!                                              BT.709 Y′CbCr, limited range, Y then CbCr interleaved at half size, rows
+//!                                              packed (crate::encode::Convert); what the browser's export hands WebCodecs
 //!   { op: "drawList", frame } / { op: "pixelsList", frame }: the same for a display list (engine/display-list.ts)
 //!   { op: "boxes", at, ids: [id] }             → core/preview-boxes.ts `PreviewBox[]`
 //!   { op: "hit", at, x, y }                    → [id, …], front to back
@@ -103,6 +106,9 @@ pub enum Request {
     Pixels {
         at: At,
     },
+    Planes {
+        at: At,
+    },
     DrawList {
         frame: Frame,
     },
@@ -133,11 +139,19 @@ pub enum Request {
         width: u32,
         height: u32,
         nv12: Option<String>,
+        /// quarter turns clockwise it is shown with (a phone video stored on its side)
+        #[serde(default)]
+        turn: u8,
     },
     Picture {
         src: String,
         width: u32,
         height: u32,
+    },
+    /// A file the engine reads as it is, not decoded by the host, in the bytes: an SVG picture (drawn as shapes) or a
+    /// grade's `.cube` table. The web's way in for what the files seam reads natively (crate::files).
+    File {
+        src: String,
     },
     /// A page's frame drawn by the host for an `<Html>` element the engine wanted (a drawn frame's `pages`): RGBA,
     /// `width × height`, sRGB-encoded, straight alpha, in the bytes. The engine shows it until the next is handed in.
@@ -149,11 +163,13 @@ pub enum Request {
     },
 }
 
-/// What a request comes to: answered already, or a frame for the host to draw on its surface or read back.
+/// What a request comes to: answered already, or a frame for the host to draw on its surface, read back, or read back
+/// as an export's planes ([`planes`]).
 pub enum Step {
     Done(Value),
     Show(Frame),
     Read(Frame),
+    Planes(Frame),
 }
 
 /// Everything the engine keeps between requests that is not the GPU: the faces, the composition loaded, solo and hide.
@@ -172,6 +188,7 @@ fn pixels(
     width: u32,
     height: u32,
     layout: crate::media::Layout,
+    turn: u8,
 ) -> Result<crate::media::Picture, String> {
     let bytes = bytes.ok_or("a picture comes with its pixels")?;
     if bytes.len() != layout.bytes(width, height) {
@@ -186,7 +203,7 @@ fn pixels(
         height,
         layout,
         bytes.to_vec(),
-        0,
+        turn,
     ))
 }
 
@@ -259,6 +276,7 @@ impl Session {
             }
             Request::Draw { at } => return Ok(Step::Show(self.frame_at(at)?)),
             Request::Pixels { at } => return Ok(Step::Read(self.frame_at(at)?)),
+            Request::Planes { at } => return Ok(Step::Planes(self.frame_at(at)?)),
             Request::DrawList { frame } => return Ok(Step::Show(frame)),
             Request::PixelsList { frame } => return Ok(Step::Read(frame)),
             Request::Boxes { at, ids } => {
@@ -288,6 +306,7 @@ impl Session {
                 width,
                 height,
                 nv12,
+                turn,
             } => {
                 use crate::media::{Layout, YuvMatrix};
                 let layout = match nv12.as_deref() {
@@ -296,15 +315,25 @@ impl Session {
                     Some("bt601") => Layout::Nv12(YuvMatrix::Bt601),
                     Some(m) => return Err(format!("no NV12 matrix {m}: bt709 or bt601")),
                 };
-                let picture = pixels(bytes, width, height, layout)?;
+                let picture = pixels(bytes, width, height, layout, turn)?;
                 self.media()
                     .put_frame(&src, index, picture)
                     .map_err(|e| e.0)?;
                 json!({})
             }
             Request::Picture { src, width, height } => {
-                let picture = pixels(bytes, width, height, crate::media::Layout::Rgba8)?;
+                let picture = pixels(bytes, width, height, crate::media::Layout::Rgba8, 0)?;
                 self.media().insert(&src, -1, picture);
+                json!({})
+            }
+            Request::File { src } => {
+                let bytes = bytes.ok_or("a file comes with its bytes")?;
+                if src.to_ascii_lowercase().ends_with(".cube") {
+                    let text = std::str::from_utf8(bytes).map_err(|e| format!("{src}: {e}"))?;
+                    self.media().insert_lut(&src, text);
+                } else {
+                    self.media().insert_svg(&src, bytes);
+                }
                 json!({})
             }
             Request::Outside {
@@ -363,6 +392,11 @@ impl Session {
         if let Some(wants) = self.wants() {
             v["wants"] = wants;
         }
+        // a read back waits for its pages as for its clips' frames: the host hands them in and reads again
+        let pages = self.handed.borrow_mut().take_wanted();
+        if !pages.is_empty() {
+            v["pages"] = json!(pages);
+        }
         v
     }
 
@@ -395,51 +429,151 @@ pub async fn read(
         &prims,
         &target.create_view(&wgpu::TextureViewDescriptor::default()),
     );
-    let row = w * 4;
-    let padded = row.div_ceil(256) * 256;
-    let buffer = gpu.device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("moga-gpu read back"),
-        size: (padded * h) as u64,
-        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-        mapped_at_creation: false,
-    });
     let mut enc = gpu
         .device
         .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-    enc.copy_texture_to_buffer(
-        target.as_image_copy(),
-        wgpu::TexelCopyBufferInfo {
-            buffer: &buffer,
-            layout: wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(padded),
-                rows_per_image: None,
+    let copy = Copy::new(&gpu.device, &mut enc, &[(&target, 4)]);
+    gpu.queue.submit([enc.finish()]);
+    Ok((w, h, copy.take(&gpu.device).await?))
+}
+
+/// Draws `frame` as [`read`] does and converts it into the planes an export encodes ([`crate::encode::Convert`], made
+/// the first time into `convert`, in the renderer's colour space): NV12, Y then CbCr, rows packed. Its size is the
+/// frame's, made even.
+pub async fn planes(
+    painter: &mut Painter,
+    gpu: &mut Renderer,
+    convert: &mut Option<crate::encode::Convert>,
+    frame: &Frame,
+) -> Result<(u32, u32, Vec<u8>), String> {
+    use crate::encode::{Convert, Layout, Planes};
+    let (prims, _) = painter.paint(frame);
+    let (w, h) = (prims.width, prims.height);
+    if !w.is_multiple_of(2) || !h.is_multiple_of(2) {
+        return Err(format!(
+            "{w}×{h}: 4:2:0 video needs an even width and height"
+        ));
+    }
+    let target = gpu.target(w, h);
+    gpu.draw_target(
+        &prims,
+        &target.create_view(&wgpu::TextureViewDescriptor::default()),
+    );
+    let convert =
+        convert.get_or_insert_with(|| Convert::new(&gpu.device, gpu.output, Layout::Nv12));
+    let layout = convert.planes;
+    let (yf, uvf) = layout.formats();
+    let (cw, ch) = layout.chroma(w, h);
+    let plane = |width, height, format| {
+        gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("moga-gpu planes"),
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
             },
-        },
-        wgpu::Extent3d {
-            width: w,
-            height: h,
-            depth_or_array_layers: 1,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        })
+    };
+    let (y, uv) = (plane(w, h, yf), plane(cw, ch, uvf));
+    let mut enc = gpu
+        .device
+        .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+    convert.record(
+        &gpu.device,
+        &mut enc,
+        &target,
+        &Planes {
+            y: y.create_view(&Default::default()),
+            uv: uv.create_view(&Default::default()),
         },
     );
+    let copy = Copy::new(&gpu.device, &mut enc, &[(&y, 1), (&uv, 2)]);
     gpu.queue.submit([enc.finish()]);
-    let (tx, rx) = futures_channel::oneshot::channel();
-    buffer.slice(..).map_async(wgpu::MapMode::Read, move |r| {
-        let _ = tx.send(r);
-    });
-    #[cfg(not(target_arch = "wasm32"))]
-    gpu.device
-        .poll(wgpu::PollType::wait_indefinitely())
-        .map_err(|e| format!("poll: {e}"))?;
-    rx.await
-        .map_err(|_| "read back dropped".to_string())?
-        .map_err(|e| format!("map: {e}"))?;
-    let data = buffer.slice(..).get_mapped_range();
-    let mut out = Vec::with_capacity((row * h) as usize);
-    for y in 0..h as usize {
-        out.extend_from_slice(&data[y * padded as usize..y * padded as usize + row as usize]);
+    Ok((w, h, copy.take(&gpu.device).await?))
+}
+
+/// Textures copied into one buffer to read back, each at rows padded to 256 bytes as wgpu copies them.
+struct Copy {
+    buffer: wgpu::Buffer,
+    /// each texture's offset in the buffer, its padded and packed row bytes, and its height
+    parts: Vec<(u64, u32, u32, u32)>,
+}
+
+impl Copy {
+    /// Records the copies of `textures` (each with its bytes a pixel) on `enc`.
+    fn new(
+        device: &wgpu::Device,
+        enc: &mut wgpu::CommandEncoder,
+        textures: &[(&wgpu::Texture, u32)],
+    ) -> Self {
+        let mut parts = vec![];
+        let mut size = 0u64;
+        for (t, bytes) in textures {
+            let row = t.width() * bytes;
+            let padded = row.div_ceil(256) * 256;
+            parts.push((size, padded, row, t.height()));
+            size += (padded * t.height()) as u64;
+        }
+        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("moga-gpu read back"),
+            size,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        for ((t, _), &(offset, padded, _, height)) in textures.iter().zip(&parts) {
+            enc.copy_texture_to_buffer(
+                t.as_image_copy(),
+                wgpu::TexelCopyBufferInfo {
+                    buffer: &buffer,
+                    layout: wgpu::TexelCopyBufferLayout {
+                        offset,
+                        bytes_per_row: Some(padded),
+                        rows_per_image: None,
+                    },
+                },
+                wgpu::Extent3d {
+                    width: t.width(),
+                    height,
+                    depth_or_array_layers: 1,
+                },
+            );
+        }
+        Self { buffer, parts }
     }
-    Ok((w, h, out))
+
+    /// The copies, once submitted, mapped and packed one after another, rows without padding.
+    async fn take(self, device: &wgpu::Device) -> Result<Vec<u8>, String> {
+        let (tx, rx) = futures_channel::oneshot::channel();
+        self.buffer
+            .slice(..)
+            .map_async(wgpu::MapMode::Read, move |r| {
+                let _ = tx.send(r);
+            });
+        #[cfg(not(target_arch = "wasm32"))]
+        device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .map_err(|e| format!("poll: {e}"))?;
+        #[cfg(target_arch = "wasm32")]
+        let _ = device;
+        rx.await
+            .map_err(|_| "read back dropped".to_string())?
+            .map_err(|e| format!("map: {e}"))?;
+        let data = self.buffer.slice(..).get_mapped_range();
+        let mut out = Vec::with_capacity(self.parts.iter().map(|p| (p.2 * p.3) as usize).sum());
+        for &(offset, padded, row, height) in &self.parts {
+            for y in 0..height as usize {
+                let at = offset as usize + y * padded as usize;
+                out.extend_from_slice(&data[at..at + row as usize]);
+            }
+        }
+        Ok(out)
+    }
 }
 
 #[cfg(test)]

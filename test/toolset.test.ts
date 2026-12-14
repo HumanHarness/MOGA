@@ -39,8 +39,8 @@ test('a turn starts with the core operations, read and load_tools; the app-only 
 });
 
 test('an operation the prompt names is sent from the start; the others are read with load_tools and called with run, and the functions never change', () => {
-  const s = toolset(all, '<skill name="rule">… check_examples, then pick_variant; list_features is search now …</skill>');
-  assert.ok(names(s).includes('check_examples') && names(s).includes('pick_variant'));
+  const s = toolset(all, '<skill name="rule">… check_examples, then mark_example; list_features is search now …</skill>');
+  assert.ok(names(s).includes('check_examples') && names(s).includes('mark_example'));
   // an operation another covers is not sent even when named: the one that covers it is
   assert.ok(!names(s).includes('list_features') && names(s).includes('search'));
   assert.ok(!names(s).includes('distill'));
@@ -99,10 +99,14 @@ test('the agent reads lean schemas: no patterns, shared words said once, a batch
   assert.doesNotMatch(JSON.stringify(sent), /"pattern"/);
   assert.equal(edit.properties.feedback.description, 'Ids of the feedback this change answers');
   // a batch still names the fields the single form describes, instead of repeating them
-  const motion = registry.operations.find((o) => o.name === 'set_motion')!;
-  assert.deepEqual((lean(motion.input) as any).properties.elements.items.properties.motion, { description: 'as motion above' });
-  // the operation itself still checks the full schema
-  assert.ok((registry.operations.find((o) => o.name === 'set_motion')!.input as any).properties.elements.items.properties.motion.items);
+  const motion = { type: 'array', items: { type: 'object', properties: { use: { type: 'string' }, at: { type: 'number' } } } };
+  const batch = {
+    type: 'object',
+    properties: { motion, elements: { type: 'array', items: { type: 'object', properties: { element: { type: 'string' }, motion } } } },
+  };
+  assert.deepEqual((lean(batch) as any).properties.elements.items.properties.motion, { description: 'as motion above' });
+  // the schema itself is left whole: the operation still checks it all
+  assert.ok(batch.properties.elements.items.properties.motion.items);
 });
 
 test('a turn that changed a composition is linted once at its end, and errors on what it touched send it back', async (t) => {
