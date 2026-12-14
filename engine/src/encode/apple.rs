@@ -503,6 +503,13 @@ impl VideoToolbox {
                 kVTCompressionPropertyKey_AllowFrameReordering,
                 CFBoolean::new(true),
             )?;
+            if s.codec == Codec::Hevc && s.prioritize_speed {
+                // Use the key by name so older systems need no macOS 11 / iOS 14 symbol.
+                let key = CFString::from_static_str("PrioritizeEncodingSpeedOverQuality");
+                if let Err(e) = set(session, &key, CFBoolean::new(true)) {
+                    eprintln!("moga-gpu: {e}. Continuing with the default HEVC speed.");
+                }
+            }
             let g = ((s.fps * s.keyframe).round() as i64).max(1);
             set(
                 session,
@@ -905,7 +912,7 @@ pub(super) mod tests {
     }
 
     /// Each frame is brighter than its predecessor, so reuse or reordering shows up on decode.
-    fn export(codec: Codec, fps: f64, frames: u64, path: &std::path::Path) {
+    fn export(codec: Codec, fps: f64, frames: u64, path: &std::path::Path, prioritize_speed: bool) {
         let instance = wgpu::Instance::default();
         let (adapter, device, queue) =
             pollster::block_on(crate::gpu::device(&instance, None)).unwrap();
@@ -926,6 +933,8 @@ pub(super) mod tests {
         });
         let mut s = Settings::new(path, w, h, fps);
         s.codec = codec;
+        assert!(!s.prioritize_speed);
+        s.prioritize_speed = prioritize_speed;
         let backend = open(&adapter, &device, &queue, &s, Prefer::Hardware).unwrap();
         let mut encoder = Encoder::new(&device, backend, &s);
         for n in 0..frames {
@@ -992,14 +1001,18 @@ pub(super) mod tests {
     fn an_export_carries_a_timecode_track_from_zero_drop_frame_at_ntsc_rates() {
         let dir = std::env::temp_dir().join(format!("moga-timecode-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        for (codec, ext) in [(Codec::H264, "mp4"), (Codec::ProRes, "mov")] {
+        for (codec, ext, prioritize_speed) in [
+            (Codec::H264, "mp4", false),
+            (Codec::Hevc, "mp4", true),
+            (Codec::ProRes, "mov", false),
+        ] {
             for (fps, want, frames) in [
                 (29.97, "00:00:00;00", 10),
                 (30.0, "00:00:00:00", 10),
                 (30.0, "00:00:00:00", 1),
             ] {
                 let path = dir.join(format!("{fps}-{frames}.{ext}"));
-                export(codec, fps, frames, &path);
+                export(codec, fps, frames, &path, prioritize_speed);
                 assert_eq!(
                     timecodes(&path),
                     [("tmcd".to_string(), want.to_string())],

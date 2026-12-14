@@ -8,7 +8,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { Effect } from 'effect';
 import { ENCODE_DEFAULTS } from './encode.ts';
-import { engineCommand, hasPages } from './engine-render.ts';
+import { engineCommand, engineEncodeArgs, hasPages } from './engine-render.ts';
 import { ffmpeg } from './ffmpeg.ts';
 import type { Target } from './project.ts';
 import { RenderError, Renderer, type Still, type Theme, type VideoOptions, type VideoResult } from './render.ts';
@@ -100,7 +100,6 @@ export async function engineVideoOf(dir: string, rel: string, o: VideoOptions): 
   const total = range.toFrame - range.fromFrame;
   fs.mkdirSync(path.dirname(o.out), { recursive: true });
   try {
-    const rate = e.bitrate ? ['--bitrate', String(Math.round(e.bitrate))] : ['--crf', String(e.crf ?? d.crf)];
     const r = await gpu(
       [
         '--source',
@@ -115,11 +114,7 @@ export async function engineVideoOf(dir: string, rel: string, o: VideoOptions): 
         partial,
         '--encoder',
         'auto',
-        '--codec',
-        codec,
-        '--keyframe',
-        String(e.keyframe ?? d.keyframe),
-        ...rate,
+        ...engineEncodeArgs(e, o.fast),
       ],
       f.pages,
     );
