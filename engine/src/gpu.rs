@@ -1,7 +1,9 @@
 //! The GPU half: MOGA's own pipelines (`shaders.wgsl`) drawing a frame's [`Prims`] into a texture, natively or in the
 //! browser. No renderer library: wgpu, one shader file and this module.
 
+mod observe;
 mod targets;
+pub use observe::Observation;
 use targets::{Slot, Surface, Target, VIEW_STRIDE};
 
 use std::collections::HashMap;
@@ -243,6 +245,7 @@ pub struct Renderer {
     /// the pass that turns NV12 frames into RGB, made when the first comes
     yuv: Option<crate::yuv::Yuv>,
     frame: u64,
+    observation: Option<Box<Observation>>,
     /// the present pass, by the format it writes (the window's, and [`Renderer::target`]'s)
     presents: HashMap<wgpu::TextureFormat, wgpu::RenderPipeline>,
     /// NVDEC's frames copied into this device's memory on the GPU (`linux_surface`); None when this device cannot take
@@ -514,6 +517,7 @@ impl Renderer {
             mip_pipes: HashMap::new(),
             yuv: None,
             frame: 0,
+            observation: None,
             presents,
             #[cfg(windows)]
             opened,
@@ -639,6 +643,9 @@ impl Renderer {
             .collect();
         let paint = |i: Option<u32>| i.map_or(0.0, |i| gradients[i as usize]);
         self.frame += 1;
+        if let Some(o) = self.observation.as_deref_mut() {
+            *o = Observation::default();
+        }
         self.upload(prims);
         let mut targets = vec![Target::frame(w, h)];
         let mut passes = vec![Pass {
@@ -1215,6 +1222,9 @@ impl Renderer {
                     Kind::Picture(id) => {
                         rp.set_pipeline(&self.pictures);
                         let t = &self.textures[id];
+                        if let Some(o) = self.observation.as_deref_mut() {
+                            o.mip_bindings += usize::from(t.mips.is_some());
+                        }
                         rp.set_bind_group(1, t.mips.as_ref().map_or(&t.group, |m| &m.1), &[]);
                     }
                     Kind::Blur(d) => {
@@ -1647,6 +1657,10 @@ impl Renderer {
         };
         let size = base.size();
         let levels = size.max_mips(wgpu::TextureDimension::D2);
+        if let Some(o) = self.observation.as_deref_mut() {
+            o.mip_chains += 1;
+            o.mip_levels += u64::from(levels);
+        }
         let usage = wgpu::TextureUsages::TEXTURE_BINDING
             | wgpu::TextureUsages::RENDER_ATTACHMENT
             | wgpu::TextureUsages::COPY_SRC;
@@ -2098,11 +2112,12 @@ mod tests {
     /// As [`drawn_on`], by `r`.
     fn drawn_by(
         r: &mut Renderer,
-        pic: crate::media::Picture,
+        pic: impl Into<std::sync::Arc<crate::media::Picture>>,
         scale: f64,
         size: u32,
         ground: [f32; 4],
     ) -> Vec<u8> {
+        let pic = pic.into();
         let (w, h) = (pic.width as f32, pic.height as f32);
         let prims = Prims {
             width: size,
@@ -2120,7 +2135,7 @@ mod tests {
                 uv: [1.0 / w, 0.0, 0.0, 1.0 / h, 0.0, 0.0],
                 dest: [0.0, 0.0, w, h],
             })],
-            pictures: vec![std::sync::Arc::new(pic)],
+            pictures: vec![pic],
             ..Default::default()
         };
         let target = r.target(size, size);
@@ -2182,6 +2197,33 @@ mod tests {
                 .take(12)
                 .collect::<Vec<_>>()
         );
+    }
+
+    #[test]
+    fn observing_picture_minification_separates_new_mips_from_bindings() {
+        let instance = wgpu::Instance::default();
+        let (_, device, queue) = pollster::block_on(device(&instance, None)).unwrap();
+        let mut gpu = Renderer::new(device, queue);
+        let picture = std::sync::Arc::new(stripes(64));
+        assert!(gpu.observation().is_none());
+        gpu.observe(true);
+        let mut draw = |scale| {
+            drawn_by(&mut gpu, picture.clone(), scale, 32, [0.; 4]);
+            let o = gpu.observation().unwrap();
+            assert_eq!((o.passes, o.clear_pixels, o.store_pixels), (1, 0, 32 * 32));
+            (
+                o.allocations,
+                o.reuses,
+                o.mip_chains,
+                o.mip_levels,
+                o.mip_bindings,
+            )
+        };
+        assert_eq!(draw(0.5), (1, 0, 0, 0, 0));
+        assert_eq!(draw(0.49), (0, 1, 1, 7, 1));
+        assert_eq!(draw(0.49), (0, 1, 0, 0, 1));
+        gpu.observe(false);
+        assert!(gpu.observation().is_none());
     }
 
     #[test]
