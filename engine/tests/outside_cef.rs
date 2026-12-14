@@ -221,6 +221,14 @@ fn a_page_that_is_not_exact_or_fails_is_named() {
 
 #[test]
 #[ignore = "needs CEF"]
+fn a_page_whose_file_does_not_load_is_named() {
+    let (ok, said) = run("missing.tsx", &[]);
+    assert!(!ok, "a page whose module is missing exported");
+    assert!(said.contains("gone.js did not load"), "{said}");
+}
+
+#[test]
+#[ignore = "needs CEF"]
 fn a_page_with_seek_goes_back_in_time_without_a_reload() {
     // --unexact draws every frame again in reverse order: each an earlier frame than the one before
     let (ok, said) = run("seek.tsx", &["--unexact"]);
