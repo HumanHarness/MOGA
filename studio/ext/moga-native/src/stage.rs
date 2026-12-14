@@ -7,10 +7,16 @@
 //! Props: `load`, the Studio's load (its number, a space, then the URL of `/api/engine-source` for what is shown: its
 //! answer names the files, the runtime folder whose faces the stage uses and the project folder clips are opened
 //! from), each fetched and answered with `loaded` or `error`; `t`, the time shown while paused, in
-//! seconds; `playing`; `request`, the Studio's frame request (studio/features/frame-owed.ts). Events: `loaded`
-//! `{ width, height, fps, duration }` once a source is drawn, `error` `{ message }` when one cannot be, `shown`
-//! `{ request, t }` once a frame is drawn for a request, `time` `{ t }` each film frame drawn while playing (at the
-//! composition's rate, not the display's), and `ended`.
+//! seconds; `playing`; `request`, the Studio's frame request (studio/features/frame-owed.ts); `follow`, the ids whose
+//! boxes each frame drawn while playing answers; `asks`, requests of the engine protocol (engine/src/protocol.rs:
+//! `boxes`, `hit`, `values`, `shown` …) as `[{ id, ask }]`, each answered once. Events: `loaded`
+//! `{ width, height, fps, rate, duration, pickable }` once a source is drawn, `error` `{ message }` when one cannot be,
+//! `shown` `{ request, t }` once a frame is drawn for a request, `time` `{ t, boxes? }` each film frame drawn while
+//! playing (at the composition's rate, not the display's), `answer` `{ id, answer }` or `{ id, error }`, and `ended`.
+//!
+//! The engine's protocol `Session` keeps what the web's engine worker keeps (the composition, its faces and clips,
+//! solo and hide), so a request is answered here as it is there: one protocol on every platform (docs/decisions/web.md,
+//! rule 1).
 //!
 //! A source is fetched and compiled, and its faces read, on a thread of its own, so the render thread keeps drawing
 //! the frame before until it lands. The frame is drawn at the view's size in pixels, the composition fitted and
@@ -19,9 +25,9 @@
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::Duration;
 
-use moga_gpu::Painter;
 use moga_gpu::format::{self, Comp};
 use moga_gpu::gpu::Renderer;
+use moga_gpu::protocol::{At, RateIn, Request, Session, Step};
 use moga_gpu::scene::Item;
 use nsh_core::JsonValue;
 use nsh_gpu::{GpuContext, GpuFrame, GpuRenderer, wgpu};
@@ -40,41 +46,46 @@ struct Source {
     runtime: Option<String>,
     /// the project's folder: its own faces, and the clips and pictures the composition names
     dir: Option<String>,
+    /// each element the Studio can pick, by id, with the group it is in (ops/engine-preview.ts `pickable`)
+    pickable: Option<JsonValue>,
     skipped: Option<String>,
     error: Option<String>,
 }
 
 /// A source compiled, with the faces it may use and the folder its clips are opened from: what the loader thread
-/// hands the render thread, which makes the painter (the engine's painter holds decoders, which stay on the thread
+/// hands the render thread, which makes the session (the engine's painter holds decoders, which stay on the thread
 /// that opened them).
 struct Compiled {
     comp: Comp,
     faces: Vec<moga_gpu::fonts::Face>,
     dir: String,
+    pickable: JsonValue,
 }
 
-/// A source drawn: compiled, with the painter that holds its faces and opens its clips.
+/// A source drawn: the engine's session holding it, with its faces and clips.
 struct Loaded {
-    comp: Comp,
-    painter: Painter,
+    session: Session,
+    rate: RateIn,
 }
 
 impl Compiled {
-    /// The painter for it, on the render thread: its faces registered (only those its text uses) and its clips opened
+    /// The session for it, on the render thread: its faces registered (only those its text uses) and its clips opened
     /// from the project's folder, against the clock.
     fn open(self) -> Result<Loaded, String> {
         // the page's faces, never the device's: what the stage, the web version and an export draw with
-        let mut painter = Painter::new(false);
-        painter.media = Some(
+        let mut session = Session::new(false);
+        session.painter.media = Some(
             moga_gpu::media::Media::new(moga_gpu::media::native(), self.dir)
                 // a frame not decoded in time is skipped, the one before held
                 .pace(moga_gpu::media::Pace::Live),
         );
-        moga_gpu::fonts::add_used(&mut painter, &self.faces, &self.comp.chars())?;
-        Ok(Loaded {
-            comp: self.comp,
-            painter,
-        })
+        moga_gpu::fonts::add_used(&mut session.painter, &self.faces, &self.comp.chars())?;
+        let rate = RateIn {
+            num: self.comp.rate.num,
+            den: self.comp.rate.den,
+        };
+        session.comp = Some(self.comp);
+        Ok(Loaded { session, rate })
     }
 }
 
@@ -116,7 +127,12 @@ fn load(url: &str) -> Result<Compiled, String> {
         faces.extend(moga_gpu::fonts::library_faces(runtime));
     }
     faces.extend(moga_gpu::fonts::project_faces(std::path::Path::new(&dir)));
-    Ok(Compiled { comp, faces, dir })
+    Ok(Compiled {
+        comp,
+        faces,
+        dir,
+        pickable: got.pickable.unwrap_or_else(|| json!({})),
+    })
 }
 
 /// The `moga/stage` renderer.
@@ -142,6 +158,11 @@ pub struct Stage {
     /// the film frame last drawn while playing, at the view's size, with what it drew: a display frame that falls in
     /// the same film frame draws it again without sampling, painting or reading ahead, and sends no `time`
     last: Option<(i64, (u32, u32), moga_gpu::Prims)>,
+    /// the ids whose boxes each frame drawn while playing answers (`follow`)
+    follow: Vec<String>,
+    /// the protocol requests the Studio asked (`asks`), and the newest id answered
+    asks: Vec<(u64, JsonValue)>,
+    answered: u64,
 }
 
 // SAFETY: what is not `Send` in a `Stage` is the engine's painter (its clips' decoders) and renderer (its outside
@@ -166,9 +187,45 @@ impl Stage {
         self.pending = spawned.is_ok().then_some(rx);
     }
 
+    fn comp(&self) -> Option<&Comp> {
+        self.shown.as_ref().and_then(|s| s.session.comp.as_ref())
+    }
+
+    /// Answers the requests asked since the last answered, as the engine worker answers them; a draw is the view's own.
+    fn answer(&mut self, events: &mut Vec<(&'static str, JsonValue)>) {
+        let Some(shown) = &mut self.shown else {
+            return;
+        };
+        for (id, ask) in &self.asks {
+            if *id <= self.answered {
+                continue;
+            }
+            self.answered = *id;
+            // what solo and hide leave out may have changed: the frame is drawn again
+            self.last = None;
+            let answered = serde_json::from_value::<Request>(ask.clone())
+                .map_err(|e| format!("request: {e}"))
+                .and_then(|req| shown.session.answer(req, None))
+                .and_then(|step| match step {
+                    Step::Done(v) => Ok(v),
+                    _ => Err(
+                        "the native stage draws its own frames: ask boxes, hit, values or shown"
+                            .into(),
+                    ),
+                });
+            events.push((
+                "answer",
+                match answered {
+                    Ok(answer) => json!({ "id": id, "answer": answer }),
+                    Err(error) => json!({ "id": id, "error": error }),
+                },
+            ));
+        }
+    }
+
     /// The time to draw: the paused time, or where playing has got to on the view's clock.
     fn now(&mut self, clock: Duration, events: &mut Vec<(&'static str, JsonValue)>) -> f64 {
-        let duration = self.shown.as_ref().map_or(0.0, |s| s.comp.duration);
+        let duration = self.comp().map_or(0.0, |c| c.duration);
         if !self.playing {
             return self.t.clamp(0.0, duration);
         }
@@ -182,7 +239,7 @@ impl Stage {
             return duration;
         }
         // the frame that holds t, drawn at its start as an export draws it
-        let fps = self.shown.as_ref().map_or(30.0, |s| s.comp.fps).max(1.0);
+        let fps = self.comp().map_or(30.0, |c| c.fps).max(1.0);
         (t * fps).floor() / fps
     }
 }
@@ -215,6 +272,26 @@ impl GpuRenderer for Stage {
                 self.started = None;
             }
             "request" => self.request = value.and_then(JsonValue::as_i64),
+            "follow" => {
+                self.follow = value
+                    .and_then(JsonValue::as_array)
+                    .map(|ids| {
+                        ids.iter()
+                            .filter_map(|i| i.as_str().map(str::to_owned))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+            }
+            "asks" => {
+                self.asks = value
+                    .and_then(JsonValue::as_array)
+                    .map(|asks| {
+                        asks.iter()
+                            .filter_map(|a| Some((a.get("id")?.as_u64()?, a.get("ask")?.clone())))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+            }
             "playing" => {
                 let playing = value.and_then(JsonValue::as_bool).unwrap_or(false);
                 if playing != self.playing {
@@ -235,22 +312,30 @@ impl GpuRenderer for Stage {
         let mut events: Vec<(&'static str, JsonValue)> = vec![];
         if let Some(rx) = &self.pending {
             match rx.try_recv() {
-                Ok(Ok(compiled)) => match compiled.open() {
-                    Ok(loaded) => {
-                        let c = &loaded.comp;
-                        events.push((
-                        "loaded",
-                        json!({ "width": c.width, "height": c.height, "fps": c.fps, "duration": c.duration }),
-                    ));
-                        self.shown = Some(loaded);
-                        self.pending = None;
-                        self.cued = false;
+                Ok(Ok(mut compiled)) => {
+                    self.pending = None;
+                    let pickable = std::mem::take(&mut compiled.pickable);
+                    match compiled.open() {
+                        Ok(loaded) => {
+                            let c = loaded.session.comp.as_ref().expect("set by open");
+                            events.push((
+                                "loaded",
+                                json!({
+                                    "width": c.width,
+                                    "height": c.height,
+                                    "fps": c.fps,
+                                    "rate": { "num": loaded.rate.num, "den": loaded.rate.den },
+                                    "duration": c.duration,
+                                    "pickable": pickable,
+                                }),
+                            ));
+                            self.shown = Some(loaded);
+                            self.cued = false;
+                            self.last = None;
+                        }
+                        Err(message) => events.push(("error", json!({ "message": message }))),
                     }
-                    Err(message) => {
-                        events.push(("error", json!({ "message": message })));
-                        self.pending = None;
-                    }
-                },
+                }
                 Ok(Err(message)) => {
                     events.push(("error", json!({ "message": message })));
                     self.pending = None;
@@ -259,6 +344,7 @@ impl GpuRenderer for Stage {
                 Err(TryRecvError::Disconnected) => self.pending = None,
             }
         }
+        self.answer(&mut events);
         let t = self.now(frame.time(), &mut events);
         let (width, height, format) = (frame.width(), frame.height(), frame.format());
         let Some((device, queue)) = &self.device else {
@@ -294,10 +380,14 @@ impl GpuRenderer for Stage {
             }
             return;
         };
-        let Loaded { comp, painter } = shown;
+        let Loaded { session, rate } = shown;
         // nsh-gpu 0.9 asks an animating view for a frame on every display frame (144 a second on a 144 Hz display);
         // the film changes only at its own rate. A GpuWaker (NSH main) would ask only then.
-        let film = (t * comp.fps.max(1.0)).round() as i64;
+        let film = (t * rate.num as f64 / rate.den.max(1) as f64 + 1e-6).floor() as i64;
+        let at = At {
+            frame: film,
+            rate: *rate,
+        };
         if self.playing {
             if let Some((f, size, prims)) = &self.last
                 && *f == film
@@ -309,17 +399,40 @@ impl GpuRenderer for Stage {
                 }
                 return;
             }
-            events.push(("time", json!({ "t": t })));
+            let mut time = json!({ "t": t });
+            if !self.follow.is_empty()
+                && let Ok(Step::Done(boxes)) = session.answer(
+                    Request::Boxes {
+                        at,
+                        ids: self.follow.clone(),
+                    },
+                    None,
+                )
+            {
+                time["boxes"] = boxes;
+            }
+            events.push(("time", time));
         }
         // as a player cues its playhead: the clips of the next half second opened and their first frames decoded
-        if !self.cued {
+        if !self.cued
+            && let Some(comp) = &session.comp
+        {
             self.cued = true;
             let until = std::time::Instant::now() + Duration::from_millis(500);
-            painter.cue(t, PREROLL, until, |p, s| {
+            session.painter.cue(t, PREROLL, until, |p, s| {
                 comp.frame_with(s, &mut |item, span| p.laid(item, span, None))
             });
         }
-        let mut drawn = comp.frame_with(t, &mut |item, span| painter.laid(item, span, None));
+        let mut drawn = match session.frame_at(at) {
+            Ok(drawn) => drawn,
+            Err(message) => {
+                events.push(("error", json!({ "message": message })));
+                for (name, data) in events {
+                    frame.emit(name, data);
+                }
+                return;
+            }
+        };
         // drawn at the view's size: the composition fitted and centred
         let (w, h) = (width as f64, height as f64);
         let k = (w / drawn.width).min(h / drawn.height);
@@ -344,8 +457,11 @@ impl GpuRenderer for Stage {
         drawn.items.push(Item::Pop);
         drawn.width = w;
         drawn.height = h;
-        let (prims, _) = painter.paint(&drawn);
-        if self.playing {
+        let (prims, _) = session.painter.paint(&drawn);
+        if self.playing
+            && let Some(comp) = &session.comp
+        {
+            let painter = &mut session.painter;
             // read ahead: the cuts of the next half second, so a cut waits on nothing
             for step in 1..=moga_gpu::media::PREROLL_STEPS {
                 let lead = PREROLL * step as f64;
