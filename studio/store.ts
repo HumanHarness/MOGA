@@ -35,6 +35,7 @@ import {
 import { streamTurn } from './chat-stream';
 import { assignmentsWorking, lookAgain, working } from './assignments';
 import { withRef } from './log';
+import { tabComposition } from './features/history-list';
 import { frontAfter } from './features/tabs-gone';
 import { tsxEvent, tsxFormat } from './features/tsx-open';
 export { tsxOpen } from './features/tsx-open';
@@ -97,11 +98,16 @@ export const noteOn = scopedComputed(() =>
             ? docItem()
             : '',
 );
+/** A TSX tab addresses feedback by composition name, while its timeline edits use the file path. */
+export const noteComposition = () => composition() || tabComposition(activeTab()) || '';
 /** What feedback operations in the tab in front name: its composition, or the library item it is on; null for none. */
-export const noteAt = () => (composition() ? { composition: composition() } : noteOn() ? { on: noteOn() } : null);
-/** The comments on a picture, a sound or a text in front, which have no timeline to carry them (list_notes on). */
+export function noteAt() {
+  const name = noteComposition();
+  return name ? { composition: name } : noteOn() ? { on: noteOn() } : null;
+}
+/** Comments read separately when the tab has no timeline response, including TSX compositions. */
 export const itemNotes = scoped<Note[]>([]);
-/** The comments on what the tab in front shows: its timeline's, else a still item's own. */
+/** The comments on what the tab in front shows. */
 export const shownNotes = () => timeline()?.notes ?? itemNotes();
 /** How far compare mode's two versions run on the one playhead: the longer of the two (0 outside compare mode). */
 export const compareLength = scoped<number | { grid: number }>(0);
@@ -313,22 +319,21 @@ export async function refresh() {
   const target = composition() ? { composition: composition() } : asset() ? { asset: asset() } : reference() ? { reference: reference() } : sound;
   // the library's lists are the project's, open tab or not: a video imported into a project with no composition yet is
   // in the @ list at once
-  // a picture or a text has no timeline: its comments come on their own
   const read = readTimeline(target, docItem());
-  const still = !target && noteOn() ? noteOn() : '';
+  const subject = target ? null : noteAt();
   const [tl, ex, tp, rf, md, own] = await Promise.all([
     read.result,
     rpc('list_examples', {}, s),
     rpc('list_templates', {}, s),
     rpc('list_references', {}, s).catch(() => []),
     rpc('list_media', {}, s).catch(() => []),
-    still ? rpc('list_notes', { on: still }, s).catch(() => []) : [],
+    subject ? rpc('list_notes', subject, s).catch(() => []) : [],
     // the timeline panel's tracks and clips, with the version a trim dragged on them is written against
     loadRows(timelineComposition(), read.current, s),
   ]);
   s.run(() => {
     if (!read.current()) return;
-    itemNotes.set(own);
+    itemNotes.set(activeTab() ? own : []);
     afterRefresh(target, tl, ex, tp, rf, md);
   });
 }
@@ -374,6 +379,7 @@ function show(i: number) {
     active.set(i);
     playing.set(false);
     timeline.set(null);
+    itemNotes.set([]);
     lint.set(null);
     // a layer's tab (features/layer-focus.ts) plays its element in its composition
     composition.set(t.kind === 'composition' ? t.name : (t.kind === 'doc' && /^layer:([^#]+)#/.exec(t.name)?.[1]) || '');
@@ -416,6 +422,7 @@ function closeTabs(stay: (j: number) => boolean, to?: number) {
       for (const s of [composition, asset, reference, mediaFile, docItem] as const) s.set('');
       tsxEvent({ type: 'close' });
       timeline.set(null);
+      itemNotes.set([]);
       selection.set(null);
     });
   if (stay(active()))

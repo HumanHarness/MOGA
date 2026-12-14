@@ -16,6 +16,7 @@
 //!
 //! `--observe --json` includes each drawn frame's logical GPU work in `frames[].work`. An incomplete frame fails
 //! the run. Only the initial traversal is observed, keeping the throughput loop free of instrumentation.
+//! With --observe, --ax-layout 50..150 varies the texture sharing budget for all traversals (100 is normal).
 //!
 //! `--repeat N` draws the whole list N more times without reading pixels back, for a throughput figure.
 //!
@@ -25,6 +26,7 @@
 //! `--encode` exports the frames as a video with the platform's hardware encoder (engine/src/encode), nothing read
 //! back where the platform allows it; `--encoder ffmpeg` encodes the same planes with libx264/libx265/prores_ks instead.
 //! `--codec prores` writes ProRes 422 HQ (a .mov); `--10bit` HEVC Main 10 for SDR.
+//! `--prioritize-speed` asks Apple's HEVC encoder to favour speed at a possible cost in quality.
 //!
 //! `--colour srgb|p3|pq|hlg` is the colour space frames leave in (engine/src/colour.rs): sRGB 8-bit (and BT.709 video)
 //! unless set; Display P3; BT.2100 PQ or HLG (10-bit HEVC or ProRes). PNGs in any but sRGB are 16-bit, tagged with a
@@ -60,11 +62,11 @@
 use std::time::Instant;
 
 use moga_gpu::gpu::{self, Renderer};
+use moga_gpu::scene::{Frame, Item};
+use moga_gpu::{FaceInfo, Painter, encode, format};
 
 /// What `--page-cache` may hold unless `--page-cache-budget` says: as ops/disk-budget.ts PAGE_FRAME_BUDGET.
 const PAGE_BUDGET: u64 = 1 << 30;
-use moga_gpu::scene::Frame;
-use moga_gpu::{FaceInfo, Painter, encode, format};
 
 /// A face as engine/fonts.ts lists it: its file, its @font-face family and unicode-range.
 #[derive(serde::Deserialize)]
@@ -146,7 +148,9 @@ fn main() {
 fn run() -> Result<(), String> {
     let mode = std::env::args().nth(1);
     if matches!(mode.as_deref(), Some("--serve" | "--pages" | "--mix"))
-        && std::env::args().skip(2).any(|a| a == "--observe")
+        && std::env::args()
+            .skip(2)
+            .any(|a| matches!(a.as_str(), "--observe" | "--ax-layout"))
     {
         return Err("--observe requires --json with --source or --frames".into());
     }
@@ -190,6 +194,7 @@ fn run() -> Result<(), String> {
     // print each frame's display list (its items, as Debug) instead of drawing it
     let mut items = false;
     let mut observe = false;
+    let mut ax_layout = None;
     let mut summary = false;
     let mut export = Export::default();
     let (mut media_root, mut media_backend) = (None::<String>, None::<String>);
@@ -215,6 +220,13 @@ fn run() -> Result<(), String> {
             "--repeat" => repeat = args.next().and_then(|v| v.parse().ok()).unwrap_or(0),
             "--json" => json = true,
             "--observe" => observe = true,
+            "--ax-layout" => {
+                ax_layout = Some(
+                    args.next()
+                        .and_then(|n| n.parse::<u32>().ok())
+                        .ok_or("--ax-layout expects a percentage from 50 to 150")?,
+                );
+            }
             // the default: a text draws only with the faces it is given (the stage's and the project's), never the device's
             "--no-device-fonts" => no_device_fonts = true,
             "--device-fonts" => device_fonts = true,
@@ -235,6 +247,9 @@ fn run() -> Result<(), String> {
             }
             _ => return Err(format!("unknown argument {a}")),
         }
+    }
+    if ax_layout.is_some() && !observe {
+        return Err("--ax-layout requires --observe --json".into());
     }
     if observe && (!json || summary || check || items || export.path.is_some()) {
         return Err("--observe requires --json with --source or --frames and cannot be used with --summary, --check, --items or --encode".into());
@@ -391,6 +406,22 @@ fn run() -> Result<(), String> {
     if list.is_empty() {
         return Err("no frames".into());
     }
+    // Painting tolerates missing media for preview. Check the whole selected range
+    // before opening an encoder, which can replace a previous export immediately.
+    if let (Some(_), Some(media)) = (&export.path, &painter.media) {
+        let mut checked = std::collections::HashSet::new();
+        for line in &list {
+            for item in &line.frame.items {
+                if let Item::Video { src, .. } = item
+                    && checked.insert(src)
+                {
+                    media
+                        .require_original(src)
+                        .map_err(|e| format!("frame {}: {e}", line.n))?;
+                }
+            }
+        }
+    }
 
     let t0 = Instant::now();
     let instance =
@@ -470,6 +501,9 @@ fn run() -> Result<(), String> {
     let mut hashes = vec![];
     let mut work = vec![];
     if observe {
+        if let Some(percent) = ax_layout {
+            gpu.set_ax_layout(percent)?;
+        }
         gpu.observe(true);
     }
     for line in &list {
@@ -519,6 +553,7 @@ fn run() -> Result<(), String> {
     }
 
     // throughput: draw every frame again, waiting for the GPU once per frame but reading nothing back
+    let mut timed_frames = 0usize;
     let mut thr = None;
     if repeat > 0 {
         let a = Instant::now();
@@ -529,10 +564,10 @@ fn run() -> Result<(), String> {
                 gpu.device
                     .poll(wgpu::PollType::wait_indefinitely())
                     .map_err(|e| format!("poll: {e}"))?;
+                timed_frames += 1;
             }
         }
-        let n = (repeat * list.len()) as f64;
-        thr = Some(n / a.elapsed().as_secs_f64());
+        thr = Some(timed_frames as f64 / a.elapsed().as_secs_f64());
     }
 
     let med = |mut v: Vec<f64>| {
@@ -551,6 +586,10 @@ fn run() -> Result<(), String> {
             "size": [w, h], "compileMs": compile_ms, "sampleMs": sample_ms, "initMs": init_ms, "medianEncodeMs": encode, "medianDrawReadMs": draw, "framesPerSecond": thr,
         });
         report["frames"] = serde_json::Value::Array(frames);
+        if let Some(percent) = ax_layout {
+            report["axLayout"] = percent.into();
+            report["axTimedFrames"] = timed_frames.into();
+        }
         println!("{report}");
     } else {
         println!(
@@ -697,6 +736,7 @@ struct Export {
     fps: Option<f64>,
     sound: Option<String>,
     ten_bit: bool,
+    prioritize_speed: bool,
 }
 
 impl Export {
@@ -718,6 +758,7 @@ impl Export {
             "--fps" => self.fps = Some(num(value(a)?, a)?),
             "--sound" => self.sound = Some(value(a)?),
             "--10bit" => self.ten_bit = true,
+            "--prioritize-speed" => self.prioritize_speed = true,
             _ => return Ok(false),
         }
         Ok(true)
@@ -747,6 +788,7 @@ impl Export {
         }
         s.colour = gpu.output;
         s.ten_bit = self.ten_bit;
+        s.prioritize_speed = self.prioritize_speed;
         s.sound = self.sound.as_ref().map(Into::into);
         let prefer = encode::Prefer::parse(self.prefer.as_deref().unwrap_or("auto"))?;
         let t0 = Instant::now();

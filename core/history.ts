@@ -32,5 +32,5 @@ export type Commit = {
 
 export type ListedCommit = Omit<Commit, 'tree'>;
 
-/** A picture in an ordered Studio comparison. The version is a full commit id, or 'now' for a live composition. */
-export type ComparisonSource = { composition: string; version: string; title?: string };
+/** A picture in an ordered Studio comparison. A branch always names a retained version. Only a working composition can be 'now'. */
+export type ComparisonSource = { composition: string; branch?: string; version: string; title?: string };

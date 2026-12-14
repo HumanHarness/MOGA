@@ -3,7 +3,7 @@
 // what an agent just did to it is looked at before and after and taken back without leaving it, and without restoring
 // the rest of the project. Its second tab is every version of the whole project, as the History panel was
 // (docs/decisions/studio.md#history-in-the-preview).
-import { Scroll, signal, Text, View } from 'nsh';
+import { computed, Scroll, signal, Text, View } from 'nsh';
 import { Popover } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
 import { Button, Hint, IconButton } from '../ui/button';
@@ -16,7 +16,8 @@ import { commitTitle, versionsIn, when, ProjectVersions, ScopedVersions, scopeIn
 import { scoped } from '../scope';
 import { spot } from '../ui/spot';
 import { ListCard, ListRow } from '../ui/list';
-import { resetGrid } from './version-grid';
+import { openComparison, resetGrid } from './version-grid';
+import { branchChoices, type Branch } from './branch-controls';
 import { target } from './diff-status';
 
 type Tab = 'here' | 'project';
@@ -30,13 +31,16 @@ function scopeName(s: NonNullable<Scope>) {
 /** The preview header's history button: the count of agent changes still waiting on it, and the versions under it. */
 export function HistoryButton() {
   const open = signal(false);
-  const picking = signal(false);
+  const picking = signal<'history' | 'branches' | null>(null);
+  const branches = branchChoices();
+  const rows = () => branches.rows(scope()?.composition);
   const setOpen = (next: boolean) => {
     if (next === open()) return;
     open.set(next);
     // A TSX tab can open without a timeline refresh, so the button must also load the first list.
+    branches.load(next && !scope()?.element ? scope()?.composition : undefined);
     if (next) void loadVersions();
-    else picking.set(false);
+    else picking.set(null);
   };
   const waiting = () => queue().length;
   const scope = () => scopeInFront();
@@ -93,7 +97,7 @@ export function HistoryButton() {
                 />
                 <View class="flex-1" />
                 <If when={shown() === 'here' && scope() && !scope()?.element && (versionsIn(scope()!)?.length ?? 0) >= 2}>
-                  <Button label={tr('tool.diff')} size="sm" icon="layout-grid" variant="tonal" onPress={() => picking.set(true)} testID="grid-pick" />
+                  <Button label={tr('tool.diff')} size="sm" icon="layout-grid" variant="tonal" onPress={() => picking.set('history')} testID="grid-pick" />
                 </If>
                 <If when={shown() === 'project'}>
                   <SnapshotButton />
@@ -114,31 +118,61 @@ export function HistoryButton() {
                   </Text>
                 </View>
               </If>
+              <If when={shown() === 'here' && !scope()?.element && rows().length >= 2}>
+                <View class="px-(--space-4)">
+                  <Button
+                    label={tr('compare.branches') + ' · ' + rows().length}
+                    size="sm"
+                    icon="split"
+                    variant="tonal"
+                    onPress={() => picking.set('branches')}
+                    testID="branch-pick"
+                  />
+                </View>
+              </If>
               <If when={shown() === 'here' && scope()} else={<ProjectVersions />}>
                 <ScopedVersions scope={scope()!} />
               </If>
             </>
           }
         >
-          <VersionPicker scope={scope()!} cancel={() => picking.set(false)} close={() => setOpen(false)} />
+          <VersionPicker
+            scope={scope()!}
+            branches={picking() === 'branches' ? rows() : undefined}
+            cancel={() => picking.set(null)}
+            close={() => setOpen(false)}
+          />
         </If>
       </View>
     </Popover>
   );
 }
 
-function VersionPicker(props: { scope: NonNullable<Scope>; cancel: () => void; close: () => void }) {
+function VersionPicker(props: { scope: NonNullable<Scope>; branches?: Branch[]; cancel: () => void; close: () => void }) {
+  const mode = props.branches ? 'branch' : 'grid';
+  type Pick = { id: string; title: string; branch?: string };
   // A comparison opened by an agent can contain several compositions at the same version.
-  const selected = signal(target()?.grid?.filter((x) => !x.composition) ?? []);
-  const list = () => versionsIn(props.scope) ?? [];
-  const index = (id: string) => selected().findIndex((x) => x.id === id);
-  const toggle = (id: string, title: string) => {
-    if (index(id) >= 0) selected.set(selected().filter((x) => x.id !== id));
-    else if (selected().length < 4) selected.set([...selected(), { id, title }]);
+  const selected = signal<Pick[]>(props.branches ? [] : (target()?.grid?.filter((x) => !x.composition) ?? []));
+  const list = computed(
+    () =>
+      props.branches?.map(({ branch, head }) => ({ item: { branch, id: head, title: branch }, detail: head.slice(0, 8) })) ??
+      (versionsIn(props.scope) ?? []).map((c) => ({ item: { id: c.id, title: commitTitle(c) }, detail: when(c.at) })),
+  );
+  // Distinct branches can share a head when two edits happen to be the same.
+  const index = (item: Pick) => selected().findIndex((x) => x.id === item.id && x.branch === item.branch);
+  const toggle = (item: Pick) => {
+    const i = index(item);
+    if (i >= 0) selected.set(selected().filter((_, k) => k !== i));
+    else if (selected().length < 4) selected.set([...selected(), item]);
   };
   const show = () => {
     const grid = selected();
     if (grid.length < 2) return;
+    if (props.branches) {
+      openComparison(grid.map(({ id, branch, title }) => ({ composition: props.scope.composition, branch, version: id, title })));
+      props.close();
+      return;
+    }
     resetGrid();
     openCompare({ grid, from: grid[0]!.id, to: grid.at(-1)!.id, composition: props.scope.composition, title: tr('tool.diff') });
     props.close();
@@ -146,23 +180,25 @@ function VersionPicker(props: { scope: NonNullable<Scope>; cancel: () => void; c
   return (
     <>
       <View class="flex-row items-center gap-(--space-2) px-(--space-4)">
-        <Text class="min-w-0 flex-1 truncate text-(length:--type-label-large) font-medium text-foreground">{tr('compare.choose')}</Text>
+        <Text class="min-w-0 flex-1 truncate text-(length:--type-label-large) font-medium text-foreground">
+          {props.branches ? tr('compare.branch_choose') : tr('compare.choose')}
+        </Text>
         <IconButton icon="x" size="sm" label={tr('common.cancel')} onPress={props.cancel} testID="grid-cancel" />
       </View>
       <Scroll class="flex-1" contentClass="px-(--space-4)" testID="grid-list">
         <ListCard>
-          {list().map((c, i) => (
+          {list().map(({ item, detail }, i) => (
             <ListRow
               index={i}
               count={list().length}
-              headline={commitTitle(c)}
-              supporting={when(c.at)}
-              mark={<Text class="text-(length:--type-label-large) font-medium text-on-secondary-container">{'ABCD'[index(c.id)] ?? '·'}</Text>}
+              headline={item.title}
+              supporting={detail}
+              mark={<Text class="text-(length:--type-label-large) font-medium text-on-secondary-container">{'ABCD'[index(item)] ?? '·'}</Text>}
               fill="highest"
-              dim={selected().length === 4 && index(c.id) < 0}
-              selected={index(c.id) >= 0}
-              onPress={() => toggle(c.id, commitTitle(c))}
-              pressID={`grid-pick-${i}`}
+              dim={selected().length === 4 && index(item) < 0}
+              selected={index(item) >= 0}
+              onPress={() => toggle(item)}
+              pressID={`${mode}-pick-${i}`}
             />
           ))}
         </ListCard>
@@ -174,7 +210,7 @@ function VersionPicker(props: { scope: NonNullable<Scope>; cancel: () => void; c
           icon="layout-grid"
           disabled={selected().length < 2}
           onPress={show}
-          testID="grid-open"
+          testID={`${mode}-open`}
         />
       </View>
     </>

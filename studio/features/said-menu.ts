@@ -1,7 +1,7 @@
 // The right-click menu of something said about the composition (a comment, a good or bad mark): on its tick on the
 // play bar and on its row in 反馈与历史. What its row's buttons do, and going to it.
 import { t as tr } from 'nsh/i18n';
-import { quote, refresh, tell, timeline } from '../store';
+import { noteComposition, quote, refresh, tell } from '../store';
 import { seenRebuilt, settleNote } from '../notes';
 import { rpc } from '../api';
 import { here } from '../scope';
@@ -35,7 +35,7 @@ export function saidMenu(it: Item): MenuEntries {
   const id = it.note?.id ?? e?.id;
   // what the person can settle: a mark whose element is still there, or any comment
   const mine = !e?.gone && !!id;
-  const comp = timeline()?.composition;
+  const comp = noteComposition();
   return [
     { label: tr('menu.said.open'), icon: 'message-square', onSelect: () => openSaid(it), testID: `said-open-${it.key}` },
     { label: tr('menu.said.go'), icon: 'clock', onSelect: () => seek(it.t), testID: `said-go-${it.key}` },
@@ -63,6 +63,13 @@ export function saidMenu(it: Item): MenuEntries {
     },
     it.text && { label: tr('menu.said.copy'), icon: 'copy', onSelect: () => void copy(it.text, it.text.slice(0, 24)), testID: `said-copy-${it.key}` },
     { type: 'separator' },
+    mine &&
+      it.open && {
+        label: tr('feedback.not_planned'),
+        icon: 'minus',
+        onSelect: () => void settleNote(id!, 'resolved', 'not_planned'),
+        testID: `said-not-planned-${it.key}`,
+      },
     mine &&
       (it.open
         ? { label: tr('comments.resolve'), icon: 'check', onSelect: () => void settleNote(id!, 'resolved'), testID: `said-resolve-${it.key}` }

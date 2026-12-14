@@ -2,6 +2,8 @@
 // person's own @-mentions reach it (<mention kind="commit" id="…"/>, agent/ref-material.ts CITING), and the Studio shows each as
 // a chip that opens it (reply-mentions.tsx). Kept apart from the drawing so the tests read it in Node.
 
+import type { ComparisonSource } from '../../core/history.ts';
+
 export type Mention =
   /** One version of the history, or a run of them (first..last), looked at before and after. */
   | { kind: 'commit'; first: string; last: string }
@@ -32,6 +34,11 @@ export function mentionOf(a: Record<string, string> | undefined): Mention | null
   }
   if (kind === 'composition' || kind === 'asset' || kind === 'media' || kind === 'reference' || kind === 'chat') return { kind, id };
   return null;
+}
+
+// A branch head can be the base commit itself. Keep that citation, and all ranges, in the history.
+export function branchCitation(id: string, comparisons: readonly { compare: ComparisonSource[] }[], versions: readonly Version[]): boolean {
+  return comparisons.some((c) => c.compare.some((s) => s.branch && s.version === id)) && !versions.some((v) => v.id === id);
 }
 
 /** The change a commit mention shows: from the version before its first to its last (versions newest first), or null

@@ -12,7 +12,7 @@
 import type { Input, Source, VideoSampleSink } from 'mediabunny';
 
 /** What the engine asks for, as `draw` and `pixels` answer it. */
-export type Wanted = { src: string; frames: number[]; waited: boolean; open?: boolean };
+export type Wanted = { src: string; preview?: string; frames: number[]; waited: boolean; open?: boolean };
 
 /** One request to the engine (engine/src/protocol.rs), tagged by `op`, and its answer with any bytes. */
 export type Ask = { op: string } & Record<string, unknown>;
@@ -109,6 +109,9 @@ export function mediaDriver(
 ) {
   const planes = opts.planes ?? true;
   const clips = new Map<string, Promise<Clip | null>>();
+  const keyOf = ({ src, preview }: Pick<Wanted, 'src' | 'preview'>) => JSON.stringify([src, preview]);
+  const previews = new Map<string, number>();
+  let draw = 0;
   /** A file's bytes: as the thread with the project's files reads it, from the project's folder in OPFS, or its route. */
   const blob = async (src: string): Promise<Blob> => {
     if (opts.files) return opts.files.blob(src);
@@ -120,38 +123,68 @@ export function mediaDriver(
   const pictures = new Set<string>();
   // what could not be opened or decoded, and why: never waited for again
   const broken = new Map<string, string>();
-  const fail = (src: string, e: unknown) => {
+  const fail = (src: string, e: unknown, key = src) => {
     const error = e instanceof Error ? e.message : String(e);
     console.error(`engine media: ${src}: ${error}`);
-    if (broken.has(src)) return;
-    broken.set(src, error);
+    if (broken.has(key)) return;
+    broken.set(key, error);
     opts.unplayable?.(src, error);
   };
 
-  const open = (src: string): Promise<Clip | null> => {
-    const got = (async () => {
+  const open = (w: Wanted): Promise<Clip | null> => {
+    const { src, preview } = w;
+    const key = keyOf(w);
+    const start = async () => {
       const m = await load();
-      const source = opts.files ? opts.files.source(src) : opts.opfs ? new m.BlobSource(await opfsFile(opts.opfs, src)) : new m.UrlSource(url(src));
-      const input = new m.Input({ source, formats: m.ALL_FORMATS });
-      const track = await input.getPrimaryVideoTrack();
-      if (!track) throw new Error('it has no video track');
-      if (!(await track.canDecode())) throw new Error(`this browser cannot decode ${await track.getCodecParameterString()}`);
-      // every frame's time in presentation order, from the packets alone (nothing decoded)
-      const times: number[] = [];
-      for await (const p of new m.EncodedPacketSink(track).packets(undefined, undefined, { metadataOnly: true })) times.push(p.timestamp);
-      times.sort((a, b) => a - b);
-      const end = Math.max(await track.computeDuration(), times.length ? times[times.length - 1]! : 0);
-      await ask({ op: 'clip', src, times, end });
-      // quarter turns clockwise it is shown with (a phone video recorded upright is stored on its side): the engine
-      // turns the frames, which are handed in as stored
-      const turn = Math.round(track.rotation / 90) & 3;
-      return { input, sink: new m.VideoSampleSink(track), times, tagged: await track.getColorSpace(), turn, next: [], busy: false };
-    })();
-    const kept = got.catch((e: unknown) => {
-      fail(src, e);
+      const read = async (source: Source) => {
+        const input = new m.Input({ source, formats: m.ALL_FORMATS });
+        try {
+          const track = await input.getPrimaryVideoTrack();
+          if (!track) throw new Error('it has no video track');
+          if (!(await track.canDecode())) throw new Error('this browser cannot decode ' + (await track.getCodecParameterString()));
+          const times: number[] = [];
+          for await (const p of new m.EncodedPacketSink(track).packets(undefined, undefined, { metadataOnly: true })) times.push(p.timestamp);
+          times.sort((a, b) => a - b);
+          const end = Math.max(await track.computeDuration(), times.at(-1) ?? 0);
+          const turn = Math.round(track.rotation / 90) & 3;
+          return { input, sink: new m.VideoSampleSink(track), times, end, tagged: await track.getColorSpace(), turn, next: [], busy: false };
+        } catch (e) {
+          input.dispose();
+          throw e;
+        }
+      };
+      const proxy = async () => {
+        if (!preview || opts.files || opts.opfs || /^(https?|blob|data):/.test(src)) return null;
+        // Studio's sandboxed frame is about:srcdoc. Use the same project base as the original.
+        const route = url('footage?proxy&src=' + encodeURIComponent(src));
+        const response = await fetch(route + '&timing');
+        if (!response.ok) return null;
+        const timing = (await response.json()) as { times: number[]; end: number; variant?: string } | null;
+        if (!timing) return null;
+        const clip = await read(new m.UrlSource(route + '&bytes&variant=' + encodeURIComponent(timing.variant ?? '')));
+        if (clip.times.length === timing.times.length) return { clip, timing };
+        clip.input.dispose();
+        return null;
+      };
+      // An evicted cache entry or unsupported proxy falls back to the source. The decoder
+      // uses the chosen file's timestamps, but the engine always receives the original ones.
+      const cached = await proxy().catch(() => null);
+      const clip =
+        cached?.clip ??
+        (await read(opts.files ? opts.files.source(src) : opts.opfs ? new m.BlobSource(await opfsFile(opts.opfs, src)) : new m.UrlSource(url(src))));
+      const { times, end } = cached?.timing ?? clip;
+      if (clips.get(key) !== kept) {
+        clip.input.dispose();
+        return null;
+      }
+      await ask({ op: 'clip', src, preview, times, end });
+      return clip;
+    };
+    const kept: Promise<Clip | null> = start().catch((e: unknown) => {
+      if (clips.get(key) === kept) fail(src, e, key);
       return null;
     });
-    clips.set(src, kept);
+    clips.set(key, kept);
     return kept;
   };
 
@@ -186,24 +219,35 @@ export function mediaDriver(
   };
 
   /** Decodes the clip's frames asked for, one run at a time, newest ask first. */
-  const pump = async (clip: Clip, src: string) => {
+  const pump = async (clip: Clip, w: Wanted) => {
+    const { src, preview } = w;
+    const key = keyOf(w);
+    const current = clips.get(key);
     if (clip.busy) return;
     clip.busy = true;
     try {
-      while (clip.next.length) {
+      while (current && current === clips.get(key) && clip.next.length) {
         const run = clip.next;
         clip.next = [];
         const times = run.map((i) => clip.times[i]!).filter((t) => t !== undefined);
         let k = 0;
         for await (const sample of clip.sink.samplesAtTimestamps(times)) {
+          if (current !== clips.get(key)) {
+            sample?.close();
+            return;
+          }
           const index = run[k++]!;
           if (!sample) continue;
           const frame = planes ? sample.toVideoFrame() : null;
           const yuv = frame ? await nv12(frame, clip.tagged) : null;
           frame?.close();
+          if (current !== clips.get(key)) {
+            sample.close();
+            return;
+          }
           if (yuv) {
             sample.close();
-            await ask({ op: 'frame', src, index, width: yuv.w, height: yuv.h, nv12: yuv.matrix, turn: clip.turn }, yuv.bytes);
+            await ask({ op: 'frame', src, preview, index, width: yuv.w, height: yuv.h, nv12: yuv.matrix, turn: clip.turn }, yuv.bytes);
           } else {
             // as stored, not turned: the engine turns it
             const vf = sample.toVideoFrame();
@@ -212,7 +256,7 @@ export function mediaDriver(
             const px = rgba((ctx) => ctx.drawImage(vf, 0, 0), w, h);
             vf.close();
             sample.close();
-            await ask({ op: 'frame', src, index, width: w, height: h, turn: clip.turn }, px);
+            await ask({ op: 'frame', src, preview, index, width: w, height: h, turn: clip.turn }, px);
           }
           if (k === 1) changed();
           // a newer ask came: the rest of this run is no longer what is wanted next
@@ -220,7 +264,7 @@ export function mediaDriver(
         }
       }
     } catch (e) {
-      fail(src, e);
+      if (current === clips.get(key)) fail(src, e, key);
     } finally {
       clip.busy = false;
     }
@@ -228,19 +272,31 @@ export function mediaDriver(
 
   /** Takes what a drawing answered it wants. */
   const want = (wants: Wanted[] | undefined) => {
+    draw++;
+    // Expire before taking new requests, just like Media::next_frame. An element
+    // returning on the expiry draw needs its timing handed in again.
+    for (const [key, seen] of previews) {
+      if (seen + 2 >= draw) continue;
+      void clips.get(key)?.then((c) => c?.input.dispose());
+      previews.delete(key);
+      clips.delete(key);
+      broken.delete(key);
+    }
     for (const w of wants ?? []) {
+      const key = keyOf(w);
+      if (w.preview) previews.set(key, draw);
       if (w.open) {
         if (AS_IS.test(w.src)) {
           if (!pictures.has(w.src)) void file(w.src);
         } else if (PICTURE.test(w.src)) {
           if (!pictures.has(w.src)) void picture(w.src);
-        } else if (!clips.has(w.src)) void open(w.src).then(() => changed());
+        } else if (!clips.has(key)) void open(w).then(() => changed());
         continue;
       }
-      void clips.get(w.src)?.then((clip) => {
+      void clips.get(key)?.then((clip) => {
         if (!clip || !w.frames.length) return;
         clip.next = w.frames;
-        void pump(clip, w.src);
+        void pump(clip, w);
       });
     }
   };
@@ -251,12 +307,25 @@ export function mediaDriver(
       const a = await ask(req);
       const wants = (a.answer as { wants?: Wanted[] } | null)?.wants;
       want(wants);
-      if (!wants?.some((w) => w.waited && !broken.has(w.src)) || i >= tries) return a;
+      if (!wants?.some((w) => w.waited && !broken.has(w.src) && !broken.has(keyOf(w))) || i >= tries) return a;
       // wait for what it asked for to come in
       await Promise.all(clips.values());
       await new Promise((r) => setTimeout(r, 15));
     }
   };
 
-  return { want, exact };
+  // An explicit change takes effect at the next request, even if the engine
+  // already knows the original timestamps and never requests a second open.
+  function refreshProxy() {
+    for (const key of previews.keys()) {
+      const [src, preview] = JSON.parse(key) as [string, string];
+      const previous = clips.get(key);
+      broken.delete(key);
+      void open({ src, preview, frames: [], waited: false, open: true }).finally(() => {
+        void previous?.then((c) => c?.input.dispose());
+        changed();
+      });
+    }
+  }
+  return { want, exact, refreshProxy };
 }

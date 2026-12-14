@@ -95,9 +95,12 @@ buffers; PQ adds `MasteringDisplayColorVolume` and `ContentLightLevelInfo` (the 
 `HDRMetadataInsertionMode`, or VideoToolbox adds Dolby Vision 8.4 (its own RPU and a `dvcC` box) to HLG HEVC.
 
 <a id="content-light"></a>
-**Content light levels (MaxCLL, MaxFALL) are measured as the film is drawn (#1283).** A PQ export runs a compute pass
-over each working frame (`encode/light.wgsl`). It reproduces the previous PQ target's half-float rounding in
-registers for measurement alone. On Apple silicon the Metal target truncated positive values to ten fraction
+**Content light levels (MaxCLL, MaxFALL) are measured as the film is drawn (#1283).** With writable storage
+planes, the PQ conversion measures each pixel from the encoded RGB values it already computed, before chroma
+averaging and dithering (#1481). This saves a second read of the working frame and a second colour transform.
+With fragment output the meter reads the working frame separately. Both paths use the same integer reduction
+and fold the sum into the film once per frame (`encode/light.wgsl`). They reproduce the previous PQ target's
+half-float rounding in registers for measurement alone. On Apple silicon the Metal target truncated positive values to ten fraction
 bits, while a half conversion in a register rounds to nearest. Keeping those ten bits preserves the original
 measurement. The meter finds each pixel's brightest component in cd/m², the
 brightest of them (MaxCLL) and the brightest frame's mean of them (MaxFALL), kept on the GPU and read once at the end.

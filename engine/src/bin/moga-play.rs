@@ -248,12 +248,17 @@ impl App {
         }
         let now = Instant::now();
         let start = *self.start.get_or_insert(now);
-        if let Some(last) = self.last {
-            self.frame_ms.push((now - last).as_secs_f64() * 1e3);
-        }
-        self.last = Some(now);
-        // real time, looping over the composition
+        // Real time, looping over the composition.
         let t = (now - start).as_secs_f64() % self.comp.duration.max(1e-3);
+        if let Some(last) = self.last.replace(now) {
+            let delta = (now - last).as_secs_f64();
+            self.frame_ms.push(delta * 1e3);
+            if delta > t
+                && let Some(media) = &mut self.painter.media
+            {
+                media.restart();
+            }
+        }
         let painter = &mut self.painter;
         let mut frame = self
             .comp
@@ -281,17 +286,22 @@ impl App {
         frame.width = r.config.width as f64;
         frame.height = r.config.height as f64;
         let (prims, _) = self.painter.paint(&frame);
-        // the clips the film shows half a second on, read ahead so a cut to one does not wait on a seek
-        // (a film with no clips skips this: sampling a second frame would double the CPU of every other one)
+        // A cold open and a seek can span more than one short shot. Keep sampling
+        // the nearer cuts as well, so looking farther ahead never skips one.
         if self.clips && self.frame_ms.len() % 2 == 0 {
-            let at = (t + PREROLL) % self.comp.duration.max(1e-3);
             let comp = &self.comp;
             let painter = &mut self.painter;
-            let soon = comp.frame_with(at, &mut |item, span| painter.laid(item, span, None));
-            // from each cut's first frame, though the sample may land well past it
-            painter.preroll_from(t, at, &soon, |p, s| {
-                comp.frame_with(s, &mut |item, span| p.laid(item, span, None))
-            });
+            for step in 1..=moga_gpu::media::PREROLL_STEPS {
+                let lead = PREROLL * step as f64;
+                if lead >= comp.duration {
+                    break;
+                }
+                let at = (t + lead) % comp.duration;
+                let soon = comp.frame_with(at, &mut |item, span| painter.laid(item, span, None));
+                painter.preroll_from(t, at, &soon, |p, s| {
+                    comp.frame_with(s, &mut |item, span| p.laid(item, span, None))
+                });
+            }
         }
         let sample_ms = now.elapsed().as_secs_f64() * 1e3;
         self.cpu_ms.push(sample_ms);

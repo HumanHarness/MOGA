@@ -221,6 +221,33 @@ fn timecode(
     }
 }
 
+/// A marker at the end of the conversion submission. wgpu 29 forbids mixing raw commands
+/// and ordinary passes on one encoder, so the marker has an encoder of its own.
+pub(super) fn completion_marker(
+    device: &wgpu::Device,
+) -> Option<(wgpu::CommandBuffer, std::sync::mpsc::Receiver<()>)> {
+    use objc2_metal::MTLCommandBuffer;
+    use wgpu::hal::api::Metal;
+
+    let mut marker = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+        label: Some("moga-gpu ProRes completion"),
+    });
+    let (tx, rx) = std::sync::mpsc::channel();
+    // SAFETY: Metal copies the block, which owns only this submission's sender. The borrowed
+    // buffer stays with wgpu, which finishes and commits it after this callback returns.
+    unsafe {
+        marker.as_hal_mut::<Metal, _, _>(|hal| {
+            let raw = hal?.raw_command_buffer()?;
+            let done = block2::RcBlock::new(move |_| {
+                let _ = tx.send(());
+            });
+            raw.addCompletedHandler(block2::RcBlock::as_ptr(&done));
+            Some(())
+        })?;
+    }
+    Some((marker.finish(), rx))
+}
+
 /// How many frames' pixel buffers the engine may have in flight at once (the encoder holds a few for reordering).
 const RING: usize = 8;
 
@@ -503,6 +530,13 @@ impl VideoToolbox {
                 kVTCompressionPropertyKey_AllowFrameReordering,
                 CFBoolean::new(true),
             )?;
+            if s.codec == Codec::Hevc && s.prioritize_speed {
+                // Use the key by name so older systems need no macOS 11 / iOS 14 symbol.
+                let key = CFString::from_static_str("PrioritizeEncodingSpeedOverQuality");
+                if let Err(e) = set(session, &key, CFBoolean::new(true)) {
+                    eprintln!("moga-gpu: {e}. Continuing with the default HEVC speed.");
+                }
+            }
             let g = ((s.fps * s.keyframe).round() as i64).max(1);
             set(
                 session,
@@ -875,6 +909,21 @@ pub(super) mod tests {
     use super::super::{Codec, Encoder, Prefer, Settings, open};
 
     #[test]
+    fn metal_wakes_the_export_thread_without_polling() {
+        let instance = wgpu::Instance::default();
+        let (adapter, device, queue) =
+            pollster::block_on(crate::gpu::device(&instance, None)).unwrap();
+        if adapter.get_info().backend != wgpu::Backend::Metal {
+            return;
+        }
+        let (marker, done) = super::completion_marker(&device).unwrap();
+        let commands = device.create_command_encoder(&Default::default());
+        queue.submit([commands.finish(), marker]);
+        done.recv_timeout(std::time::Duration::from_secs(5))
+            .unwrap();
+    }
+
+    #[test]
     fn a_full_ring_needs_a_callback_and_a_failed_frame_reports_its_error() {
         use super::{Callbacks, RING, VTEncodeInfoFlags, on_encoded};
         use std::time::Duration;
@@ -905,7 +954,7 @@ pub(super) mod tests {
     }
 
     /// Each frame is brighter than its predecessor, so reuse or reordering shows up on decode.
-    fn export(codec: Codec, fps: f64, frames: u64, path: &std::path::Path) {
+    fn export(codec: Codec, fps: f64, frames: u64, path: &std::path::Path, prioritize_speed: bool) {
         let instance = wgpu::Instance::default();
         let (adapter, device, queue) =
             pollster::block_on(crate::gpu::device(&instance, None)).unwrap();
@@ -926,6 +975,8 @@ pub(super) mod tests {
         });
         let mut s = Settings::new(path, w, h, fps);
         s.codec = codec;
+        assert!(!s.prioritize_speed);
+        s.prioritize_speed = prioritize_speed;
         let backend = open(&adapter, &device, &queue, &s, Prefer::Hardware).unwrap();
         let mut encoder = Encoder::new(&device, backend, &s);
         for n in 0..frames {
@@ -992,14 +1043,18 @@ pub(super) mod tests {
     fn an_export_carries_a_timecode_track_from_zero_drop_frame_at_ntsc_rates() {
         let dir = std::env::temp_dir().join(format!("moga-timecode-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        for (codec, ext) in [(Codec::H264, "mp4"), (Codec::ProRes, "mov")] {
+        for (codec, ext, prioritize_speed) in [
+            (Codec::H264, "mp4", false),
+            (Codec::Hevc, "mp4", true),
+            (Codec::ProRes, "mov", false),
+        ] {
             for (fps, want, frames) in [
                 (29.97, "00:00:00;00", 10),
                 (30.0, "00:00:00:00", 10),
                 (30.0, "00:00:00:00", 1),
             ] {
                 let path = dir.join(format!("{fps}-{frames}.{ext}"));
-                export(codec, fps, frames, &path);
+                export(codec, fps, frames, &path, prioritize_speed);
                 assert_eq!(
                     timecodes(&path),
                     [("tmcd".to_string(), want.to_string())],

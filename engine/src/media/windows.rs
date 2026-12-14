@@ -304,10 +304,10 @@ static ON_GPU: AtomicUsize = AtomicUsize::new(0);
 struct Seat;
 
 impl Seat {
-    fn take() -> Option<Seat> {
+    fn take(overlap: bool) -> Option<Seat> {
         ON_GPU
             .try_update(Ordering::AcqRel, Ordering::Acquire, |n| {
-                (n < GPU_CLIPS).then_some(n + 1)
+                (n < GPU_CLIPS + usize::from(overlap) * super::PREROLL_STEPS).then_some(n + 1)
             })
             .ok()
             .map(|_| Seat)
@@ -500,10 +500,10 @@ fn reading(path: &Path, gpu: Option<&Gpu>) -> Result<Reading, Open> {
 
 /// A decoding reader, on the GPU when `on_gpu`, while fewer than [`GPU_CLIPS`] clips are and the clip comes out as
 /// Y′CbCr, else (or where the GPU's reader fails) in software.
-fn decoding(path: &Path, on_gpu: bool) -> Result<Reading, Open> {
+fn decoding(path: &Path, on_gpu: bool, overlap: bool) -> Result<Reading, Open> {
     if on_gpu
         && let Some(g) = gpu()
-        && let Some(seat) = Seat::take()
+        && let Some(seat) = Seat::take(overlap)
     {
         match reading(path, Some(g)) {
             Ok(r) if r.out != Out::Rgb32 => {
@@ -760,10 +760,22 @@ impl Backend for MediaFoundation {
     fn open_clip(&self, path: &Path) -> Result<Box<dyn Decoder>, Error> {
         open(path, true)
     }
+
+    fn can_preroll(&self) -> bool {
+        ON_GPU.load(Ordering::Acquire) < GPU_CLIPS + super::PREROLL_STEPS
+    }
+
+    fn open_preroll(&self, path: &Path) -> Result<Box<dyn Decoder>, Error> {
+        open_video(path, true, true)
+    }
 }
 
 /// Opens a clip, on the GPU when `on_gpu` and it takes it.
 fn open(path: &Path, on_gpu: bool) -> Result<Box<dyn Decoder>, Error> {
+    open_video(path, on_gpu, false)
+}
+
+fn open_video(path: &Path, on_gpu: bool, overlap: bool) -> Result<Box<dyn Decoder>, Error> {
     start()?;
     let path = &plain(path);
     // the samples' times are read on a thread of their own while the decoder is set up, which takes as long or longer
@@ -771,7 +783,7 @@ fn open(path: &Path, on_gpu: bool) -> Result<Box<dyn Decoder>, Error> {
         let scan = std::thread::Builder::new()
             .name("moga-mf-times".into())
             .spawn_scoped(s, || sample_times(path));
-        let decode = decoding(path, on_gpu);
+        let decode = decoding(path, on_gpu, overlap);
         let samples = match scan {
             Ok(t) => t
                 .join()
@@ -909,7 +921,7 @@ impl Clip {
 
     /// Leaves the GPU for a reader decoding in software, from the next frame asked for.
     fn leave_gpu(&mut self) -> Result<(), Error> {
-        let r = decoding(&self.path, false).map_err(Open::error)?;
+        let r = decoding(&self.path, false, false).map_err(Open::error)?;
         let now = unsafe { r.reader.GetCurrentMediaType(STREAM) }.map_err(mf)?;
         self.size = shown_size(&now, r.out != Out::Rgb32)?;
         self.reader = r.reader;

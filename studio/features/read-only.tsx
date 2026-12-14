@@ -10,11 +10,9 @@ import { Chip } from '../ui/chip';
 import { opFailed } from '../api';
 import { toldElsewhere } from '../error-notice';
 import { info, tell } from '../store';
-import { readerNow, syncStatus } from './cloud-sync';
+import { readerNow, syncStatus } from './project-access';
+export { viewOnlyNow } from './project-access';
 import { openSettingsAt } from './settings-open';
-
-/** This device only views the open project. */
-export const viewOnlyNow = () => !!info()?.view || readerNow();
 
 /** MOGA's word for a reader its own sign-in took over from another network (core/sync-patch.ts READ_ONLY_MOVED): no plan
  * gives it more, so it shows no upgrade. */

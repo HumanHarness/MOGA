@@ -3,7 +3,7 @@
   "max": 800,
   "over": {
     "ops/registry.ts": 3223,
-    "runtime/runtime.ts": 944,
+    "runtime/runtime.ts": 929,
     "agent/chat.ts": 1018,
     "ops/render.ts": 891,
     "core/core.ts": 851,

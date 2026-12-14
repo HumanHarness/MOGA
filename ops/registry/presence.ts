@@ -10,6 +10,7 @@ import { get, head } from '../history.ts';
 import { compositionNames } from '../tsx-list.ts';
 import { rpcOperation, type Operation } from '../operation.ts';
 import { S } from './inputs.ts';
+import { readBranch } from './branch-store.ts';
 import { participants, readFiles, reportHere, type Report } from '../presence.ts';
 
 export { callStarts } from '../presence-agent.ts';
@@ -21,11 +22,14 @@ function comparison(project: Project, sources: Source[]): ComparisonSource[] {
   const names = new Set(compositionNames(project));
   const latest = head(project);
   const seen = new Set<string>();
-  return sources.map(({ composition, title, version }) => {
+  return sources.map(({ composition, branch, title, version }) => {
     if (!names.has(composition)) throw new Error(`no composition "${composition}"`);
     const json = `compositions/${composition}.json`;
     const tsx = `compositions/${composition}.tsx`;
-    if (version === undefined) {
+    if (branch !== undefined) {
+      if (version === 'now') throw new Error('A project branch requires a saved version. Omit version to pin its head.');
+      version = readBranch(project, branch, version, tsx).version;
+    } else if (version === undefined) {
       const file = fs.existsSync(path.join(project.dir, json)) ? json : tsx;
       const saved = latest?.tree[file];
       const current =
@@ -39,10 +43,10 @@ function comparison(project: Project, sources: Source[]): ComparisonSource[] {
       if (commit.id !== version) throw new Error('give the full commit id from history');
       if (!commit.tree[json] && !commit.tree[tsx]) throw new Error(`composition "${composition}" is not in version ${version}`);
     }
-    const key = `${composition}@${version}`;
+    const key = JSON.stringify([composition, branch, version]);
     if (seen.has(key)) throw new Error(`duplicate comparison source "${key}"`);
     seen.add(key);
-    return { composition, version, ...(title ? { title } : {}) };
+    return { composition, version, ...(branch ? { branch } : {}), ...(title ? { title } : {}) };
   });
 }
 
@@ -90,17 +94,24 @@ export const PRESENCE_OPERATIONS: Operation[] = [
           type: 'array',
           minItems: 2,
           maxItems: 4,
-          description: 'Instead of a single target, show these distinct composition and version pairs side by side, starting at t.',
+          description:
+            'Compare distinct composition, branch and version combinations side by side, starting at t. Give explicit versions for replay from chat.',
           items: {
             type: 'object',
             required: ['composition'],
             additionalProperties: false,
             properties: {
               composition: { type: 'string', minLength: 1, description: 'Composition name from this project, without the file extension' },
+              branch: {
+                type: 'string',
+                pattern: '^\\S(?:.*\\S)?$',
+                maxLength: 120,
+                description: 'Local TSX project branch from fork_branch. Give its version from read_branch, or omit version to pin its head.',
+              },
               version: {
                 type: 'string',
                 minLength: 1,
-                description: 'Full commit id from history, or now for live files. Omit to pin the current version if saved, else now.',
+                description: 'Full version from the named branch or history. Without a branch, now uses live files, omission pins saved files or uses now.',
               },
               title: { type: 'string', pattern: '\\S', description: 'Short name to show beside this composition and version' },
             },

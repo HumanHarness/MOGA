@@ -1,6 +1,6 @@
 import type { FeedbackTime, Target } from './feedback-targets.ts';
 import type { Label } from './labels.ts';
-import type { Attempt, NoteReply, Who } from './types.ts';
+import type { Attempt, CloseReason, NoteReply, Who } from './types.ts';
 
 /**
  * The licences a package may carry (SPDX ids): open ones only, so anything on the Hub is free to install, copy and
@@ -251,6 +251,8 @@ export type Example = {
   // ---- as a review note (a comment): see Note in core/types.ts
   /** Open: something to do about it; resolved: done (a mark without one: a bad one is open until a rule guards it). */
   status?: 'open' | 'resolved';
+  closeReason?: CloseReason;
+  tags?: string[];
   resolution?: string;
   thread?: NoteReply[];
   review?: 'waiting' | 'accepted' | 'rejected';

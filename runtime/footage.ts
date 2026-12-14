@@ -47,6 +47,7 @@ type Index = {
   frames: number[];
   /** from the clip's proxy: its bytes are asked for with &proxy */
   proxy?: true;
+  variant?: string;
 };
 
 /** Frames decoded ahead of the one on screen: 8, or fewer where 8 would hold more than BUDGET bytes of picture. */
@@ -104,7 +105,7 @@ export class Footage {
     const any = o.anyDecoder || new URLSearchParams(location.search).get('decode') === 'any';
     const want: VideoDecoderConfig = any ? config : { ...config, hardwareAcceleration: 'prefer-hardware' };
     if (!(await VideoDecoder.isConfigSupported(want).catch(() => ({ supported: false }))).supported) return null;
-    return new Footage(ix, '../footage?' + q + (ix.proxy ? '&proxy' : '') + '&bytes', want);
+    return new Footage(ix, '../footage?' + q + (ix.proxy ? '&proxy&variant=' + encodeURIComponent(ix.variant ?? '') : '') + '&bytes', want);
   }
 
   private constructor(ix: Index, url: string, config: VideoDecoderConfig) {
@@ -114,6 +115,11 @@ export class Footage {
     this.ahead = Math.max(3, Math.min(AHEAD, Math.floor(BUDGET / (ix.width * ix.height * 1.5))));
     this.byShown = ix.samples.map((_, i) => i).sort((a, b) => ix.samples[a].t - ix.samples[b].t);
     this.shownOf = new Map(this.byShown.map((d, p) => [Math.round(ix.samples[d].t * 1e6), p]));
+  }
+
+  /** Split the page's cache between active video elements. A decoder still needs one frame to advance. */
+  limitBytes(bytes: number) {
+    this.ahead = Math.max(1, Math.min(AHEAD, Math.floor(Math.min(BUDGET, bytes) / (this.ix.width * this.ix.height * 1.5))));
   }
 
   /**

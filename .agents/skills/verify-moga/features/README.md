@@ -8,13 +8,15 @@ One file per user-facing feature. Each has four sections: `Sub-features`, `How t
 | HTML deck: browser slides that play an existing composition | CLI, Web Studio, browser playback | no | [presentation-deck.md](presentation-deck.md) |
 | Lint and project CI with golden frames | CLI, HTTP, MCP | no | [lint-and-ci.md](lint-and-ci.md) |
 | Feedback: notes, trail, fixes and verdicts | CLI, HTTP, MCP, Studio | no | [feedback.md](feedback.md) |
+| Compare local project branches and use a reviewed version | CLI, HTTP, MCP, Studio | no | [branches.md](branches.md) |
+| Replay four branch versions from a saved reply | HTTP, MCP | no | [branch-review.md](branch-review.md) |
 | One registry, every surface (CLI, HTTP, MCP parity) | CLI, HTTP, MCP | no | [surfaces.md](surfaces.md) |
 | Agent conversation in the Studio | HTTP, Studio | yes | [agent-conversation.md](agent-conversation.md) |
 | Descriptions: find media by what it shows | CLI, HTTP, MCP | no | [descriptions.md](descriptions.md) |
 | Motion components: title, strap, list, quote, end card, subtitles (@moga/motion) | CLI, HTTP, MCP | no | [motion-components.md](motion-components.md) |
 | Kinetic type: headline effects, typewriter, decode, word swap, keyword captions (@moga/kinetic-type) | CLI, HTTP, MCP | no | [kinetic-type.md](kinetic-type.md) |
 | Eases between keyframes: speed curves, volume curves, code params | CLI, HTTP, MCP, Studio | no | [keyframe-curves.md](keyframe-curves.md) |
-| Recorded input as editable keyframes | CLI, HTTP, MCP | no | [performance-keys.md](performance-keys.md) |
+| Recorded input as editable keyframes | CLI, HTTP, MCP, Studio | yes | [performance-keys.md](performance-keys.md) |
 | Grading: adjustment elements (exposure, contrast, curve, LUT) | CLI, HTTP, MCP, Studio | no | [grading.md](grading.md) |
 | Depth space: elements at a z, a camera with a lens (element "@camera"), focus pulls, shared nested compositions | CLI, HTTP, MCP, Studio | no | [depth-space.md](depth-space.md) |
 | Downloads from MOGA Hub: progress, resume, retries, integrity, cancel | CLI, HTTP, MCP, Studio | no | [hub-downloads.md](hub-downloads.md) |

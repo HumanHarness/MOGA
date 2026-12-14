@@ -54,6 +54,8 @@ siblings, shorter histories, less nesting and fewer effects. It preserves the st
 one level. A final independent rerun must confirm the smaller case before it appears as `smaller` in the report.
 A failed draw stops verification. A reduced example need not be the global minimum.
 
+To find other cases like the covered bar, [search for jumps in GPU work](gpu-search.md) with a budget of render pairs.
+
 ## Observe one composition
 
 ```sh
@@ -72,3 +74,5 @@ Missing draws fail the observed run. The extra `--repeat` traversals run with ob
   `mipBindings` counts picture draw batches using a chain, including chains generated earlier.
 
 These are logical counts derived from the renderer. Actual driver allocation, memory traffic and GPU time require separate measurements.
+
+For an isolated comparison of layout budgets with identical frames, [run the hardware experiment](gpu-climb.md).

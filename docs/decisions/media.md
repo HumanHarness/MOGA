@@ -72,10 +72,48 @@ one. How the engine's window enters the Studio belongs to the engine ([gpu-engin
 Built in `engine/src/media/ahead.rs`, chosen per `Media` by its `Pace`. Each clip gets a thread that opens the decoder
 and is the only one to use it (Media Foundation's objects stay on their thread), decoding a list of frames the caller
 hands it in order and taking up a newer list at once. `Pace::Every` (`moga-gpu`'s exports) asks for the next 6 frames
-the stills will show while one is drawn and encoded, and waits for the one it draws. `Pace::Live` (`moga-play`) follows
-the stage's rule (`runtime/preview-frames.ts`): a moving average of decode time (0.8 old, 0.2 new) sets how far ahead
-reading starts, `ceil(read_ms × fps / 1000)` stills; a frame not back in time is skipped and the last one shown held,
-and the held frame is asked for last, so a paused preview catches up. A jump within a clip that stays in view (a seek, a scrub) never waits: the frame shown stays while the reader seeks, so the drawing thread never waits 150–250 ms on Media Foundation's seek to a keyframe. Only frames the caller let go are decoded again; one still decoding is never started twice (the first Windows run of this decoded a frame twice on every cut and made a film of cuts export 2.5× slower). A clip coming back into view after a cut (not asked for on the frame drawn before, `Media::next_frame`) waits for its own frame instead: the one it showed last time is from elsewhere in it and flashed up wrong for 2 to 7 frames on BEAR-PC. That wait (one seek, up to about 250 ms with Media Foundation) is taken ahead of time: `moga-play` samples the film half a second on every other frame and hands the clips it shows to `Painter::preroll`, which pins the cut's first three frames in the clip's reader (`Media::preroll`). Pinned frames are read behind the ones asked for (first, for a clip out of view), kept through going back, and let go once shown; a clip read ahead before it is ever shown is opened then, on a thread of its own, so neither its first appearance nor the drawing thread waits on opening it. Samples slide past a cut before it comes (the first one to see it may already be a frame in), so pins made for a cut are kept rather than replaced by later samples of it, and the frame before the one sampled is pinned too. (The first BEAR-PC run replaced pins each sample: the cut's first frame was never pinned, and asking for it after the next one was a seek back, so most cuts still waited 50–180 ms.) On the second run the film of cuts played at 109 fps against 84 before, with a cut's median wait on the drawing thread about 1 ms. Pins are kept for up to two seconds of the clip (the first cuts of a run, with decoders still cold, had lost theirs after 12 frames). A sample can also land far past a cut: after the drawing thread stalls (opening the film's first clip, a cut that waited), the first one to see a cut may be 10 frames into it, and with a 2 s GOP the cut's first frame is a seek back of 40–50 frames (126–145 ms on BEAR-PC, the worst cut of every build). So `Painter::preroll_from` finds where a cut it sees begins, sampling the time between the frame drawn and the one sampled (a few samples, once a cut), and pins from that frame. Exports read cuts ahead the same way (`moga-gpu` pre-rolls the frame half a second on): a film of cuts exports about 20 % faster in the container, frame for frame the same. `Pace::Asked` (the default, `moga-media`) decodes
+the stills will show while one is drawn and encoded, and waits for the one it draws. Live playback (`Pace::Live`, `moga-play`) keeps a separate
+reader and held picture for each video element and file. It shows the newest decoded picture due, then asks for
+the next distinct frames from there. Only consecutive reads contribute to the decode time estimate. Under overload
+a reader can rejoin the clock after a run of 48 source frames, the native decoders' sequential window. This keeps
+a slow seek from causing a longer one on the next draw. A stationary playhead lets the reader reach its exact frame.
+Reading across a loop must leave the current reader moving forward until the playhead wraps. At that boundary
+the player drops its held pictures and reuses the cued opening frames within its read-ahead budget. For live playback the FFmpeg process seeks to a keyframe at or before the
+requested picture and trims in presentation order. Seeking straight to a B-frame before an open GOP can return
+the following keyframe instead and shift the rest of that run by one.
+
+Readers unused for two draws expire outside the preroll window. Their workers finish off the drawing thread and
+release their hardware sessions and buffer pools. Live read-ahead shares a 1 GiB target among up to 16 readers,
+excluding the picture on screen, pinned cuts and decoder-owned buffers. The player samples the next three half-second
+intervals so that opening a file, scanning its timestamps and seeking can span more than one short shot. Windows
+and Linux allow one overlapping hardware session per interval. When all are occupied, the next sample retries
+after outgoing readers have had a chance to return their sessions. The DOM stage keys WebCodecs readers by element,
+shares a 512 MiB cache target and falls back to stills on a decoder error.
+
+Import and playback share proxy jobs across windows in a process. The renderer owns each job, including its
+probes, encoder, temporary files and memory lease. A window reports the next visible sources and whether it is
+busy. The first input in a burst puts new work on hold across windows. During input the Studio sends no
+source list. Once quiet it sends the order at the settled playhead. After probing, a job gives back its
+memory lease and competes for a slot again before encoding. Existing encoders keep their progress at low
+process priority. No new job starts during a render. The process can
+run two jobs, one of them in software. A failed or cancelled source version waits for an explicit retry.
+A process that exits leaves no committed result for an unfinished copy. A future request can start again.
+
+Device preferences choose automatic playback, originals or proxies independently of bake resolution. Automatic
+playback starts with 720p H.264 for material outside a 1280 by 720 box in either orientation or unsupported by
+the stage. ProRes Proxy and DNxHR LB require an explicit native selection and an encode and seek check.
+Sustained measured decode misses can step down to 540p. Stepping up to 1080p requires a larger visible area and
+longer stable playback. Stills and exports always open originals. Pausing does not change the preference.
+
+The v2 cache separates canonical source paths, file versions, sizes and formats. A writer holds a lock across
+encoding and verification and publishes the completion marker last. It includes the original timestamps.
+Older entries without a verifiable source identity are misses. Old readers ignore the new folders. A reader
+keeps its selected version for byte ranges, even if the preferred size changes. Native live playback
+and the engine page use these times to choose a frame, then decode that index in the proxy. The page tags preview
+requests and replies by element so even a late reply cannot replace a source frame for a still or export.
+A missing or invalid cache entry leaves playback on the original.
+
+A jump within a clip that stays in view (a seek, a scrub) never waits: the frame shown stays while the reader seeks, so the drawing thread never waits 150–250 ms on Media Foundation's seek to a keyframe. Only frames the caller let go are decoded again; one still decoding is never started twice (the first Windows run of this decoded a frame twice on every cut and made a film of cuts export 2.5× slower). A clip coming back into view after a cut (not asked for on the frame drawn before, `Media::next_frame`) waits for its own frame instead: the one it showed last time is from elsewhere in it and flashed up wrong for 2 to 7 frames on BEAR-PC. That wait (one seek, up to about 250 ms with Media Foundation) is taken ahead of time: `moga-play` samples the film at half-second intervals up to 1.5 seconds ahead every other frame and hands the clips it shows to `Painter::preroll`, which pins the cut's first three frames in the clip's reader (`Media::preroll`). Pinned frames are read behind the ones asked for (first, for a clip out of view), kept through going back, and let go once shown; a clip read ahead before it is ever shown is opened then, on a thread of its own, so neither its first appearance nor the drawing thread waits on opening it. Samples slide past a cut before it comes (the first one to see it may already be a frame in), so pins made for a cut are kept rather than replaced by later samples of it, and the frame before the one sampled is pinned too. (The first BEAR-PC run replaced pins each sample: the cut's first frame was never pinned, and asking for it after the next one was a seek back, so most cuts still waited 50–180 ms.) On the second run the film of cuts played at 109 fps against 84 before, with a cut's median wait on the drawing thread about 1 ms. Pins are kept for up to two seconds of the clip (the first cuts of a run, with decoders still cold, had lost theirs after 12 frames). A sample can also land far past a cut: after the drawing thread stalls (opening the film's first clip, a cut that waited), the first one to see a cut may be 10 frames into it, and with a 2 s GOP the cut's first frame is a seek back of 40–50 frames (126–145 ms on BEAR-PC, the worst cut of every build). So `Painter::preroll_from` finds where a cut it sees begins, sampling the time between the frame drawn and the one sampled (a few samples, once a cut), and pins from that frame. Exports read cuts ahead the same way (`moga-gpu` pre-rolls the frame half a second on): a film of cuts exports about 20 % faster in the container, frame for frame the same. `Pace::Asked` (the default, `moga-media`) decodes
 on the caller's thread as before. On the web the page decodes, so there is no thread.
 
 The same reader plays the Studio's baked preview frames (`media/baked.rs`): a clip the host names with
@@ -208,7 +246,7 @@ The proposal:
    `libav` feature, linking the system's libavcodec): a demuxer and decoder kept open a clip, a seek a jump to the key
    frame before (open 134 → 17 ms, a shuffled seek's median 123 → 71 ms in the cloud container, software), and one
    hardware device for the process shared by every clip, CUDA where NVIDIA's driver is loaded and VA-API elsewhere
-   (`MOGA_HWDEC=cuda|vaapi|off`), at most six clips on it at once. Frames are copied back as NV12 (what WeftCut ships; FilmCraft reads VA-API pictures back too, and neither imports them
+   (`MOGA_HWDEC=cuda|vaapi|off`), six regular sessions and up to three for preview cuts. Frames are copied back as NV12 (what WeftCut ships; FilmCraft reads VA-API pictures back too, and neither imports them
    into the GPU yet): VA-API on Intel and AMD, NVDEC on NVIDIA, for 8-bit H.264 and HEVC (Main 10 where the GPU has
    it); AV1, VP9, H.264 High 10 and 4:2:2 stay in software. Encode tries NVENC, then VA-API, then libx264 (`encode/ffmpeg.rs`, still one ffmpeg process an export, which costs
    nothing measurable): on the G15 a film of cuts exports at 129 fps with NVENC against 121 with libx264, on about one
@@ -223,8 +261,8 @@ The proposal:
    NV12 frame is copied from the decoder's texture into one the CPU maps (0.8 ms at 1080p; locking the sample's buffer
    took 7). A frame counts as hardware only from a texture bound to the decoder: Media Foundation decodes a clip DXVA
    refuses (5120×2880 H.264 on the RTX 3090) in software and still hands it over as a texture, so such a clip, one
-   whose decoder fails, and one put out as RGB32 (turned, or full range) decode in software as before; at most six
-   clips on the GPU at once, `MOGA_HWDEC=off` for none. On BEAR-PC the film of cuts exports at 150 to 156 fps
+   whose decoder fails, and one put out as RGB32 (turned, or full range) decode in software as before; six regular
+   sessions plus up to three for preview cuts, `MOGA_HWDEC=off` for none. On BEAR-PC the film of cuts exports at 150 to 156 fps
    against 131 to 140, on 1.3 to 1.5 cores instead of 4.3 to 4.9, the file byte for byte the same; the preview plays
    it at 120 fps with a cut's p95 wait unchanged at 2.1 ms, on half a core instead of 1.3. A shuffled seek in a 1080p
    clip is slower on the GPU (p90 80 ms against 66), in 4K faster (median 95 against 120). Zero-copy on Linux (a

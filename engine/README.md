@@ -53,6 +53,9 @@ engine/target/release/moga-gpu --source engine/fixture/source/film.tsx --check  
 node engine/fixture/source/poster.ts && engine/target/release/moga-gpu --source engine/fixture/source/poster.tsx --json --repeat 3
 ```
 
+When changing how passes share textures, run `pnpm verify:gpu-slots` to [check layer lifetimes](../.agents/skills/verify-gpu-slots/SKILL.md)
+with the Rust allocator and TLA+ on a machine with no GPU.
+
 To measure the cost of small layers at 4K, use `fixture/source/cards.tsx`. Each of the 30 cards moves as one
 opacity group with two overlapping shapes. Ten also blur. The repeat loop times painting and drawing each frame
 through GPU completion, without reading pixels back. Divide 1000 by `framesPerSecond` for milliseconds per frame.

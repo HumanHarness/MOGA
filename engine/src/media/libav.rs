@@ -151,10 +151,10 @@ static HW_IN_USE: AtomicUsize = AtomicUsize::new(0);
 struct Session;
 
 impl Session {
-    fn take() -> Option<Self> {
+    fn take(overlap: bool) -> Option<Self> {
         HW_IN_USE
             .try_update(Ordering::AcqRel, Ordering::Acquire, |n| {
-                (n < HW_SESSIONS).then_some(n + 1)
+                (n < HW_SESSIONS + usize::from(overlap) * super::PREROLL_STEPS).then_some(n + 1)
             })
             .ok()
             .map(|_| Session)
@@ -209,7 +209,15 @@ impl Backend for Libav {
     }
 
     fn open_clip(&self, path: &Path) -> Result<Box<dyn Decoder>, Error> {
-        Clip::open(path, self.hardware).map(|c| Box::new(c) as Box<dyn Decoder>)
+        Clip::open(path, self.hardware, false).map(|c| Box::new(c) as Box<dyn Decoder>)
+    }
+
+    fn can_preroll(&self) -> bool {
+        HW_IN_USE.load(Ordering::Acquire) < HW_SESSIONS + super::PREROLL_STEPS
+    }
+
+    fn open_preroll(&self, path: &Path) -> Result<Box<dyn Decoder>, Error> {
+        Clip::open(path, self.hardware, true).map(|c| Box::new(c) as Box<dyn Decoder>)
     }
 }
 
@@ -261,7 +269,7 @@ impl Drop for Clip {
 }
 
 impl Clip {
-    fn open(path: &Path, hardware: Hardware) -> Result<Self, Error> {
+    fn open(path: &Path, hardware: Hardware, overlap: bool) -> Result<Self, Error> {
         static QUIET: OnceLock<()> = OnceLock::new();
         QUIET.get_or_init(|| unsafe { ff::av_log_set_level(ff::AV_LOG_ERROR) });
         let shown = path.display().to_string();
@@ -395,7 +403,7 @@ impl Clip {
                     && ch % 2 == 0
             });
             clip.timing = clip.scan()?;
-            clip.open_decoder(hardware == Hardware::Auto && clip.nv12.is_some())?;
+            clip.open_decoder(hardware == Hardware::Auto && clip.nv12.is_some(), overlap)?;
         }
         Ok(clip)
     }
@@ -425,7 +433,7 @@ impl Clip {
     }
 
     /// A decoder for the stream: on the first hardware device that takes its codec when `hw`, else in software.
-    unsafe fn open_decoder(&mut self, hw: bool) -> Result<(), Error> {
+    unsafe fn open_decoder(&mut self, hw: bool, overlap: bool) -> Result<(), Error> {
         unsafe {
             ff::avcodec_free_context(&mut self.ctx);
             self.hw = None;
@@ -436,7 +444,7 @@ impl Clip {
                 return Err(err(format!("{}: {}", self.path, averr(r))));
             }
             (*self.ctx).pkt_timebase = (*st).time_base;
-            let device = if hw { self.device() } else { None };
+            let device = if hw { self.device(overlap) } else { None };
             match device {
                 Some((device, format, session)) => {
                     (*self.ctx).hw_device_ctx = ff::av_buffer_ref(device);
@@ -454,7 +462,7 @@ impl Clip {
             let r = ff::avcodec_open2(self.ctx, self.codec, ptr::null_mut());
             if r < 0 {
                 if self.hw.is_some() {
-                    return self.open_decoder(false);
+                    return self.open_decoder(false, false);
                 }
                 return Err(err(format!("{}: {}", self.path, averr(r))));
             }
@@ -465,7 +473,10 @@ impl Clip {
     }
 
     /// The first device that decodes this codec, its pixel format there, and a place among the sessions.
-    unsafe fn device(&self) -> Option<(*mut ff::AVBufferRef, ff::AVPixelFormat, Session)> {
+    unsafe fn device(
+        &self,
+        overlap: bool,
+    ) -> Option<(*mut ff::AVBufferRef, ff::AVPixelFormat, Session)> {
         for d in devices() {
             let mut i = 0;
             loop {
@@ -477,7 +488,7 @@ impl Clip {
                 if c.device_type == d.kind
                     && c.methods & ff::AV_CODEC_HW_CONFIG_METHOD_HW_DEVICE_CTX as c_int != 0
                 {
-                    return Session::take().map(|s| (d.ctx, c.pix_fmt, s));
+                    return Session::take(overlap).map(|s| (d.ctx, c.pix_fmt, s));
                 }
                 i += 1;
             }
@@ -946,7 +957,7 @@ impl Decoder for Clip {
             Ok(p) => Ok(p),
             // a hardware decoder that failed mid-stream: this clip decodes in software from here on
             Err(_) if self.hw.is_some() => {
-                unsafe { self.open_decoder(false)? };
+                unsafe { self.open_decoder(false, false)? };
                 unsafe { self.decode(index)? };
                 unsafe { self.picture() }
             }

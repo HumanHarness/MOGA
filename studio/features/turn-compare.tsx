@@ -18,7 +18,7 @@ import { Slider } from '../ui/scrub';
 import { bind, perScope, scoped } from '../scope';
 import { CompareMarks, CompareStage, inChat, pairHeight, target } from './compare';
 import { changes, keyOf, lastOf, loadChanges, openCompare, unitIcon, unitName } from './review';
-import { endDiff } from './history';
+import { endDiff } from './diff-status';
 import { local, nextInReel, partsOf, reelOf, type Part } from './turn-stretches';
 
 /** Playing the whole film from its start, rather than only what the turn changed. */

@@ -662,16 +662,25 @@ only one a phone has (iOS cannot start ffmpeg). It is one seam, `engine/src/enco
   for that conversion (#1441). Metal keeps drawing while the CPU waits and submits the previous frame.
   H.264 and HEVC still submit each frame before starting the next draw. They saw no consistent gain and
   H.264 sometimes produced different pictures when fed on the new schedule.
-  The wait names the previous conversion's submission. Only after it completes can VideoToolbox read that
-  buffer. Before borrowing another pair of planes the engine hands back the previous pair, and at the end
-  it drains the last frame. Each of the eight buffers stays busy from submission until VideoToolbox's callback
-  because the encoder's hold on it shows in no retain count.
+  On Metal, wgpu 29 sleeps a millisecond between checks. A ProRes frame can finish in less time.
+  A completion handler on a final, empty Metal command buffer wakes the export thread (#1481).
+  This marker shares the conversion's submission but needs a separate encoder because wgpu forbids
+  mixing raw and ordinary commands on one encoder. The wait still checks that submission through wgpu
+  within the original five seconds. Only after it completes can VideoToolbox read that buffer.
+  The engine hands back the previous pair of planes before borrowing another pair and drains the last frame
+  at the end. Each of the eight buffers stays busy until VideoToolbox's callback because the encoder's hold
+  on it shows in no retain count.
 - **ffmpeg** (`encode/ffmpeg.rs`): reads the same planes back and pipes them to libx264/libx265. The fallback where no
   hardware backend exists yet, and the baseline: both get the same YUV, so a comparison measures only the encoders.
 - Next ([media.md](media.md#backlog-in-order)): sound, `render` through this route, NVENC or Media Foundation on
   Windows (D3D12/Vulkan shared textures), MediaCodec on Android (an `AHardwareBuffer` imported into Vulkan), WebCodecs
   in the browser.
 - Rate: `render`'s CRF maps to VideoToolbox's `Quality` (`apple::quality_for_crf`: Q = 1.077 − 0.021·CRF, equal VMAF with libx264; 18 → 0.70, 26 → 0.53; fitted in [media.md](media.md#backlog-in-order), item 3).
+
+- On Apple hardware, `render` with `encode: { codec: "h265", prioritizeSpeed: true }` asks VideoToolbox to favour
+  speed over picture quality (`moga-gpu --prioritize-speed`). This can lose fine detail and change file size even
+  at the same CRF or target bitrate. It stays off for every preset, including draft, unless explicitly requested.
+  An unsupported hint leaves the encoder at its default. Other codecs and backends ignore it.
 
 Measured (`node engine/encode-compare.ts`, PSNR and SSIM over RGB against the engine's own PNGs, each video decoded
 with the matrix it is tagged with), Mac mini M2 Pro, macOS 27.2, ffmpeg 9.1, 120 frames of 1080p30:

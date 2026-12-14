@@ -246,6 +246,7 @@ pub struct Renderer {
     yuv: Option<crate::yuv::Yuv>,
     frame: u64,
     observation: Option<Box<Observation>>,
+    layout_budget_percent: u32,
     /// the present pass, by the format it writes (the window's, and [`Renderer::target`]'s)
     presents: HashMap<wgpu::TextureFormat, wgpu::RenderPipeline>,
     /// NVDEC's frames copied into this device's memory on the GPU (`linux_surface`); None when this device cannot take
@@ -518,6 +519,7 @@ impl Renderer {
             yuv: None,
             frame: 0,
             observation: None,
+            layout_budget_percent: 100,
             presents,
             #[cfg(windows)]
             opened,

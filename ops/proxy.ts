@@ -1,128 +1,165 @@
-// Proxies (as Premiere's and WeftCut's): a lighter copy of a heavy clip that the stage plays while someone edits, so a
-// 4K or ProRes clip plays smoothly where its own bytes would not. At most 720 px high, H.264 with a key frame every half
-// second and no B-frames (a jump decodes at most half a second), no sound (the stage plays the clip's own,
-// ops/sound-conform.ts). Every frame is the original's, at the original's time: the proxy is used only when it has as
-// many frames as the clip, and its index takes the clip's own stills-to-frames map, so the frame the stage shows at a
-// moment is the one a render shows then. Only the stage's own decoder reads a proxy (runtime/footage.ts), while it plays
-// or scrubs; stills, renders, exports and an agent's look read the clip itself. A proxy is a cache, kept with the clip's
-// stills (ops/footage-cache.ts): within their budget, the one used longest ago going first, and made again when asked.
-import fs from 'node:fs';
+// Local preview copies only. Stills, inspection and exports open the original.
+// Job ownership and process-wide admission belong to the render pipeline.
 import path from 'node:path';
-import { addedToClip, usedClip } from './footage-cache.ts';
-import { ffmpeg, runFfmpeg } from './ffmpeg.ts';
-import { clipFolder, clipIndexAsync, clipProbe, referenceFile, type FootageIndex } from './references.ts';
 
-/** The tallest proxy: a clip taller than this gets one. */
+import { runFfmpeg } from './ffmpeg.ts';
+import { clipIndexAsync, clipProbe, proxyProbe, referenceFile, type FootageIndex } from './references.ts';
+import { resolved } from './proxy-settings.ts';
+import { proxyArgs, proxyVariant, readVariant, selectVariant, writeVariant, type ProxyVariant, type Encoder } from './proxy-variants.ts';
+import type { ProxyControl, ProxySpec, ProxyWork } from './proxy-work.ts';
+
+export { proxyArgs };
 export const PROXY_HEIGHT = 720;
-
-const proxyOf = (dir: string, src: string) => {
-  const out = `${clipFolder(dir, src)}.proxy`;
-  return { out, file: path.join(out, 'proxy.mp4'), probe: path.join(out, 'proxy.probe.json') };
-};
-
-/** A proxy is for a clip in the project or linked to it, not for MOGA's own files under out/ (baked seconds). */
-const proxied = (src: string) => !/^\/?out\//.test(src);
-
-/** The clip's proxy file when it is made (and noted as used, so the cache keeps it while the stage reads it), else null. */
-export function readyProxy(dir: string, src: string): string | null {
-  if (!proxied(src)) return null;
-  const { out, file } = proxyOf(dir, src);
-  if (!fs.existsSync(path.join(out, 'done'))) return null;
-  usedClip(out);
-  return file;
+const eligible = (w: number, h: number, decodable: boolean) => !decodable || Math.max(w, h) > 1280 || Math.min(w, h) > PROXY_HEIGHT;
+const encoders: Encoder[] =
+  process.platform === 'darwin' ? ['h264_videotoolbox'] : process.platform === 'win32' ? ['h264_nvenc'] : ['h264_nvenc', 'h264_vaapi'];
+const small = new Set<string>();
+const proxied = (src: string) => !/^\/?out[\\/]/.test(src);
+type Queue = (work: ProxyWork) => (() => Promise<{ status: string; error?: string }>) | undefined;
+const queues = new Map<string, Set<Queue>>();
+const report = new Map<Queue, (event: string, e: unknown, src: string) => void>();
+function failed(dir: string, event: string, e: unknown, src: string) {
+  const first = queues.get(dir)?.values().next().value;
+  if (first) report.get(first)?.(event, e, src);
+}
+export function bindProxyQueue(dir: string, queue: Queue, onError: (event: string, e: unknown, src: string) => void) {
+  report.set(queue, onError);
+  const local = queues.get(dir) ?? new Set<Queue>();
+  queues.set(dir, local);
+  local.add(queue);
+  return () => {
+    report.delete(queue);
+    local.delete(queue);
+    if (!local.size) queues.delete(dir);
+  };
 }
 
-export const proxyArgs = (f: string, to: string) => [
-  '-v',
-  'error',
-  '-y',
-  '-i',
-  f,
-  '-map',
-  '0:v:0',
-  '-an',
-  '-sn',
-  '-dn',
-  // every frame at its own time: none dropped, none repeated
-  '-fps_mode',
-  'passthrough',
-  '-vf',
-  `scale=-2:'2*trunc(min(${PROXY_HEIGHT},ih)/2)'`,
-  '-c:v',
-  'libx264',
-  '-preset',
-  'veryfast',
-  '-crf',
-  '23',
-  '-bf',
-  '0',
-  '-force_key_frames',
-  'expr:gte(t,n_forced*0.5)',
-  '-pix_fmt',
-  'yuv420p',
-  '-tag:v',
-  'avc1',
-  '-movflags',
-  '+faststart',
-  to,
-];
-
-const making = new Map<string, Promise<string | null>>();
-/** Clips whose proxy came out with other frames than theirs: not made again while this process runs. */
-const refused = new Set<string>();
-// one proxy at a time: making one takes a core or more for a while, and the stage plays the clip meanwhile
-let queue: Promise<unknown> = Promise.resolve();
-
-/** Makes the clip's proxy, once: two asks share one run. Null when it cannot be one (its frames are not the clip's). */
-export function makeProxy(dir: string, src: string): Promise<string | null> {
-  const f = referenceFile(dir, src);
-  const { out, file } = proxyOf(dir, src);
-  const was = making.get(out);
-  if (was) return was;
-  if (refused.has(out)) return Promise.resolve(null);
-  if (fs.existsSync(path.join(out, 'done'))) return Promise.resolve(file);
-  const made = queue.then(async (): Promise<string | null> => {
-    fs.mkdirSync(out, { recursive: true });
-    const tmp = path.join(out, `.part-${process.pid}.mp4`);
-    try {
-      await runFfmpeg(ffmpeg(), proxyArgs(f, tmp));
-      // the same frames, or none: a proxy with one frame more or less would show the wrong one at every moment after it
-      const [own, mine] = await Promise.all([clipIndexAsync(f, clipProbe(dir, src), 30), clipIndexAsync(tmp, `${tmp}.probe.json`, 30)]);
-      if (!mine.index || mine.samples !== own.samples) {
-        refused.add(out);
-        fs.rmSync(out, { recursive: true, force: true });
-        return null;
+async function encode(v: ProxyVariant, tmp: string, control: ProxyControl, source: Awaited<ReturnType<typeof proxyProbe>>): Promise<Encoder> {
+  const { signal, progress } = control;
+  const total = source.times.length;
+  const run = async (encoder: Encoder) => {
+    signal.throwIfAborted();
+    progress('encoding', 0, total);
+    await runFfmpeg('ffmpeg', proxyArgs(v.source, tmp, source.timeBase, encoder, v.spec.size), {
+      signal,
+      background: true,
+      progress: (n) => progress('encoding', n, total),
+    });
+    return encoder;
+  };
+  if (v.spec.format === 'h264') {
+    for (const encoder of encoders)
+      try {
+        return await run(encoder);
+      } catch (e) {
+        signal.throwIfAborted();
+        if (/no progress|no space left|permission denied|not on the PATH/i.test(String(e))) throw e;
       }
-      fs.renameSync(tmp, file);
-      fs.rmSync(`${tmp}.probe.json`, { force: true });
-      fs.writeFileSync(path.join(out, 'done'), '');
-      addedToClip(out, fs.statSync(file).size);
-      return file;
-    } finally {
-      fs.rmSync(tmp, { force: true });
-    }
-  });
-  queue = made.catch(() => {});
-  const p = made.finally(() => making.delete(out));
-  making.set(out, p);
-  return p;
+  }
+  return control.software(() => run(v.spec.format === 'prores' ? 'prores_ks' : v.spec.format === 'dnxhr' ? 'dnxhd' : 'libx264'));
 }
 
-/**
- * What the stage decodes for a clip while it plays: its proxy's index with the clip's own stills-to-frames map
- * (`proxy: true`: read its bytes with &proxy), when the clip is taller than PROXY_HEIGHT or in a codec the stage cannot
- * decode, and its proxy is made; else the clip's own index (null: stills). A clip that wants a proxy and has none
- * starts making it, for the next time the stage opens the clip.
- */
-export async function playIndexAsync(dir: string, src: string, fps: number): Promise<(FootageIndex & { proxy?: true }) | null> {
-  const own = await clipIndexAsync(referenceFile(dir, src), clipProbe(dir, src), fps);
-  if (!proxied(src) || !(own.height > PROXY_HEIGHT || (!own.index && own.height > 0))) return own.index;
-  const ready = readyProxy(dir, src);
-  if (!ready) {
-    makeProxy(dir, src).catch(() => {});
-    return own.index;
+export function proxyWork(v: ProxyVariant, manual: boolean, needed = false): ProxyWork {
+  const { dir, src, spec } = v;
+  const work: ProxyWork = {
+    dir,
+    src,
+    key: v.out,
+    manual,
+    ...spec,
+    run: async (control) => {
+      const { progress, signal } = control;
+      if (!readVariant(v)) {
+        progress('probing');
+        const source = await proxyProbe(v.source, v.sourceProbe, signal, true);
+        signal.throwIfAborted();
+        const auto = eligible(source.width, source.height, source.decodable) || needed;
+        if (!auto && !work.manual && resolved(dir).mode !== 'proxy') {
+          small.add(v.out);
+          return { original: true };
+        }
+        await control.beforeEncode();
+        await writeVariant(v, signal, async (tmp) => {
+          const encoder = await encode(v, tmp, control, source);
+          progress('validating', source.times.length, source.times.length);
+          const proxy = await proxyProbe(tmp, tmp + '.probe.json', signal, false);
+          if (spec.format === 'h264' && !proxy.decodable) throw new Error('Unreadable H.264 proxy');
+          return { source: { ...source, auto }, proxy, encoder };
+        });
+      }
+      const ready = readVariant(v);
+      if (!ready) throw new Error('Proxy was removed before validation finished');
+      return { width: ready.width, height: ready.height, encoder: ready.encoder };
+    },
+  };
+  return work;
+}
+
+function submit(v: ProxyVariant, manual: boolean, needed = false) {
+  const local = queues.get(path.resolve(v.dir));
+  if (!local?.size) throw new Error('No active proxy job runner for this project');
+  const work = proxyWork(v, manual, needed);
+  return Array.from(local, (q) => q(work))[0];
+}
+
+/** Import never has to wait for probing, admission, encoding or validation. */
+export function prepareProxy(dir: string, src: string, needed = false, spec = resolved(dir)) {
+  if (!proxied(src) || spec.mode === 'original') return;
+  try {
+    const v = proxyVariant(dir, src, spec);
+    if ((spec.mode === 'auto' && !needed && small.has(v.out)) || readVariant(v)) return;
+    submit(v, false, needed);
+  } catch (e) {
+    failed(dir, 'proxy.prepare', e, src);
   }
-  const mine = await clipIndexAsync(ready, proxyOf(dir, src).probe, fps);
-  if (!mine.index || mine.samples !== own.samples) return own.index;
-  return { ...mine.index, frames: own.frames, proxy: true };
+}
+
+/** Explicit callers await the same job that imports and playback request. */
+export async function makeProxy(dir: string, src: string): Promise<string | null> {
+  const v = proxyVariant(dir, src, resolved(dir));
+  if (readVariant(v)) return v.file;
+  const result = await submit(v, true)?.();
+  if (result?.status === 'failed') throw new Error(result.error);
+  return readVariant(v) ? v.file : null;
+}
+
+// WebCodecs reads only indexed H.264 copies. A byte-range request keeps the
+// identity of the file that supplied its index even after settings change.
+function browserVariant(dir: string, src: string, pinned?: string, undecodable = false) {
+  if (!proxied(src)) return null;
+  const p = resolved(dir);
+  if (!pinned && p.mode === 'original' && !undecodable) return null;
+  const spec: ProxySpec = { size: p.size, format: 'h264' };
+  const v = selectVariant(dir, src, spec, pinned);
+  if (!pinned && p.mode === 'auto' && v && !readVariant(v)?.auto) return null;
+  return v;
+}
+export function readyProxy(dir: string, src: string, pinned?: string) {
+  return browserVariant(dir, src, pinned)?.file ?? null;
+}
+
+export async function proxyTiming(dir: string, src: string) {
+  const v = browserVariant(dir, src);
+  const marker = v && readVariant(v);
+  if (!v || !marker) {
+    prepareProxy(dir, src);
+    return null;
+  }
+  return { times: marker.times, end: marker.end, variant: v.id };
+}
+
+export async function playIndexAsync(dir: string, src: string, fps: number): Promise<(FootageIndex & { proxy?: true; variant?: string }) | null> {
+  const own = await clipIndexAsync(referenceFile(dir, src), clipProbe(dir, src), fps);
+  if (!proxied(src)) return own.index;
+  const p = resolved(dir);
+  const v = browserVariant(dir, src, undefined, !own.index);
+  if ((!v || v.spec.size !== p.size) && (p.mode === 'proxy' || eligible(own.index?.width ?? 0, own.height, !!own.index))) prepareProxy(dir, src);
+  if (!v) return own.index;
+  try {
+    const mine = await clipIndexAsync(v.file, v.probe, fps);
+    if (mine.index && mine.samples === own.samples) return { ...mine.index, frames: own.frames, proxy: true, variant: v.id };
+  } catch (e) {
+    failed(dir, 'proxy.open', e, src);
+  }
+  return own.index;
 }

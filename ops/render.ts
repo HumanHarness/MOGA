@@ -4,10 +4,7 @@
 // files, parallel workers and cancellation live. Every resource a job opens (a stage page, an ffmpeg process)
 // is acquired in the job's scope and released when the job ends, fails or is cancelled.
 //
-// Pipeline for a video:  range → frame keys → cache lookup → render missing frames on N grabbers → encode.
-// A frame's cache key hashes what is on screen at that frame (the live scenes' content, scene-local time,
-// transition state), the theme, the pixel scale and the stage code. Editing one scene re-renders only the
-// frames where that scene is visible; moving a scene in time reuses its frames.
+import { connectProxies } from './proxy-service.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Server } from 'node:http';
@@ -108,9 +105,11 @@ export class Renderer extends JobRunner {
   private launched: Browser | null = null;
   private server: Server | null = null;
 
+  private detachProxies: () => void;
   constructor(project: Project, { baseUrl }: { baseUrl?: string } = {}) {
     super();
     this.project = project;
+    this.detachProxies = connectProxies(this, project.dir);
     this.baseUrl = baseUrl || null;
   }
   // one launch even when parallel workers ask at once (a second launch would leak a Chromium)
@@ -696,6 +695,7 @@ export class Renderer extends JobRunner {
   async close(): Promise<void> {
     for (const w of this.warm.values()) clearTimeout(w.timer);
     this.warm.clear();
+    this.detachProxies();
     await this.stopJobs();
     if (this.launched) await this.launched.close();
     if (this.server) {

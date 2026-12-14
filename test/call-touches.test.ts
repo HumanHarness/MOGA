@@ -128,6 +128,28 @@ test('a reply reopens each confirmed comparison in order, including single and b
   );
 });
 
+test('a saved comparison keeps each branch and exact version even when branches share a base or the same edit', () => {
+  const base = { composition: 'intro', version: 'v1' };
+  const a = { ...base, branch: 'Warm & sunny' };
+  const b = { ...base, branch: '冷色', title: 'B' };
+  const head = { ...a, version: 'f'.repeat(64) };
+  const input = { compare: [b, base, a, head], t: 1.5 };
+  const show = { name: 'show_in_studio', input };
+  assert.deepEqual(comparisonsOf([call('run', show)]), [input]);
+  assert.deepEqual(comparisonsOf([call('mcp__moga__run', { calls: [show] })]), [input]);
+  assert.deepEqual(comparisonsOf([call('show_in_studio', { compare: [a, { ...a, title: 'Duplicate' }] })]), []);
+});
+
+test('an invalid branch reference cannot turn into a working or history source on replay', () => {
+  const saved = { composition: 'intro', version: 'v1' };
+  const alternatives = [
+    ...['', ' ', ' A', 'A ', 'A'.repeat(121), 1, false, null].map((branch) => ({ ...saved, branch })),
+    { composition: 'intro', branch: 'A' },
+    { ...saved, branch: 'A', version: 'now' },
+  ];
+  assert.deepEqual(comparisonsOf(alternatives.map((item) => call('show_in_studio', { compare: [{ ...saved, version: 'v2' }, item] }))), []);
+});
+
 test('a failed, unconfirmed or unpinned call never offers an approximation', () => {
   const a = { composition: 'intro', version: 'v1' };
   const b = { composition: 'intro', version: 'v2' };
