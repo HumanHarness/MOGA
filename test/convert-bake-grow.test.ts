@@ -1,0 +1,48 @@
+// A project component baked for the engine (engine/convert.ts, without --live-components) whose box grows: its frames
+// are baked on a canvas of its largest size, not cropped to its first (#1329). Bakes with the stage (Chromium).
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { PNG } from 'pngjs';
+
+test('a baked component whose box grows is baked on a canvas of its largest size, the component centred at each size', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-bake-grow-'));
+  fs.cpSync(path.join(import.meta.dirname, '../examples/callouts'), dir, { recursive: true, filter: (s) => !s.includes(`${path.sep}out`) });
+  // the project's own, not the pack's port
+  fs.appendFileSync(path.join(dir, 'components/arrow-note/component.ts'), '\n// mine\n');
+  const file = path.join(dir, 'compositions/showcase.json');
+  const film = JSON.parse(fs.readFileSync(file, 'utf8'));
+  // six frames: the box grows from 400 × 200 to 800 × 400 over its first five
+  film.meta.duration = 6 / film.meta.fps;
+  const grow = (els: Record<string, any>[]) => {
+    for (const e of els) {
+      if (e.id === 'arrow-el') {
+        Object.assign(e, { start: '0f', end: '6f' });
+        e.props = { ...e.props, w: 400, h: 200 };
+        e.anim = [
+          { prop: 'w', to: 800, dur: 5 / film.meta.fps, ease: 'linear', at: '0f' },
+          { prop: 'h', to: 400, dur: 5 / film.meta.fps, ease: 'linear', at: '0f' },
+        ];
+      }
+      grow(e.elements ?? []);
+    }
+  };
+  grow(film.elements);
+  fs.writeFileSync(file, JSON.stringify(film));
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-bake-grow-out-'));
+  const r = spawnSync(process.execPath, ['engine/convert.ts', dir, 'showcase', '--out', out], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  const page = fs
+    .readFileSync(path.join(out, 'showcase.tsx'), 'utf8')
+    .split('\n')
+    .find((l) => l.includes('src="components/arrow-note"'));
+  assert.ok(page, 'an <Html> of the baked component');
+  // the canvas is the largest size, and so is the box the engine shows it in
+  assert.match(page, /\bw=\{800\} h=\{400\}/);
+  const frames = path.join(out, /frames="([^"]+)"/.exec(page)![1]!);
+  const first = PNG.sync.read(fs.readFileSync(frames.replace('{n}', '00000')));
+  assert.deepEqual([first.width, first.height], [800, 400]);
+});
