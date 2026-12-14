@@ -320,6 +320,7 @@ pub fn open(
 /// Select the pipeline from the actual textures. Shared surfaces may support fewer uses than the adapter.
 pub struct Convert {
     compute: std::sync::OnceLock<wgpu::ComputePipeline>,
+    compute_pq: std::sync::OnceLock<wgpu::ComputePipeline>,
     fragments: std::sync::OnceLock<[wgpu::RenderPipeline; 2]>,
     params: wgpu::Buffer,
     pub planes: Layout,
@@ -328,7 +329,7 @@ pub struct Convert {
 impl Convert {
     pub fn new(device: &wgpu::Device, colour: Output, planes: Layout) -> Self {
         let (kr, kb) = colour.primaries().luma();
-        // nv12.wgsl Yuv. The meter reads just the OutputColour prefix.
+        // nv12.wgsl Yuv, shared with the PQ meter.
         let mut params = [0.0f32; 20];
         params[..16].copy_from_slice(&colour.uniform());
         params[16..].copy_from_slice(&[
@@ -347,6 +348,7 @@ impl Convert {
         );
         Self {
             compute: Default::default(),
+            compute_pq: Default::default(),
             fragments: Default::default(),
             params,
             planes,
@@ -357,6 +359,7 @@ impl Convert {
         let mut source = crate::colour::wgsl();
         source.push_str(include_str!("nv12.wgsl"));
         if storage {
+            source.push_str(include_str!("light.wgsl"));
             let (y, uv) = match self.planes {
                 Layout::Nv12 => ("r8unorm", "rg8unorm"),
                 Layout::P010 | Layout::P210 => ("r16unorm", "rg16unorm"),
@@ -413,6 +416,17 @@ impl Convert {
         frame: &wgpu::Texture,
         planes: &Planes,
     ) {
+        self.record_with_light(device, enc, frame, planes, None);
+    }
+
+    fn record_with_light(
+        &self,
+        device: &wgpu::Device,
+        enc: &mut wgpu::CommandEncoder,
+        frame: &wgpu::Texture,
+        planes: &Planes,
+        meter: Option<&light::Meter>,
+    ) {
         debug_assert_eq!(frame.format(), crate::gpu::WORK);
         let view = frame.create_view(&Default::default());
         let texture = |binding, view| wgpu::BindGroupEntry {
@@ -430,21 +444,34 @@ impl Convert {
                 .usage()
                 .contains(wgpu::TextureUsages::STORAGE_BINDING)
         }) {
-            let pipeline = self.compute.get_or_init(|| {
+            let (compute, entry) = if meter.is_some() {
+                (&self.compute_pq, "planes_pq")
+            } else {
+                (&self.compute, "planes")
+            };
+            let pipeline = compute.get_or_init(|| {
                 device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                     label: Some("moga-gpu planes"),
                     layout: None,
                     module: &self.shader(device, true),
-                    entry_point: Some("planes"),
-                    compilation_options: Default::default(),
+                    entry_point: Some(entry),
+                    compilation_options: light::Meter::options(device),
                     cache: None,
                 })
             });
-            let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: None,
-                layout: &pipeline.get_bind_group_layout(0),
-                entries: &[input, params, texture(2, &planes.y), texture(3, &planes.uv)],
-            });
+            let (y, uv) = (texture(2, &planes.y), texture(3, &planes.uv));
+            let bind = |entries| {
+                device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: None,
+                    layout: &pipeline.get_bind_group_layout(0),
+                    entries,
+                })
+            };
+            let group = if let Some(m) = meter {
+                bind(&[input, params, y, uv, m.binding()])
+            } else {
+                bind(&[input, params, y, uv])
+            };
             let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
                 label: Some("moga-gpu planes"),
                 timestamp_writes: None,
@@ -453,6 +480,9 @@ impl Convert {
             pass.set_bind_group(0, &group, &[]);
             let size = planes.uv.texture().size();
             pass.dispatch_workgroups(size.width.div_ceil(8), size.height.div_ceil(8), 1);
+            if let Some(m) = meter {
+                m.frame(device, &mut pass, &view, &self.params, true);
+            }
             return;
         }
 
@@ -483,6 +513,13 @@ impl Convert {
             pass.set_pipeline(pipeline);
             pass.set_bind_group(0, &group, &[]);
             pass.draw(0..3, 0..1);
+        }
+        if let Some(m) = meter {
+            let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                label: Some("moga-gpu light"),
+                timestamp_writes: None,
+            });
+            m.frame(device, &mut pass, &view, &self.params, false);
         }
     }
 }
@@ -543,19 +580,13 @@ impl Encoder {
         let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("moga-gpu nv12"),
         });
-        self.convert.record(device, &mut enc, frame, &planes);
-        if let Some((meter, _)) = &self.light {
-            let size = frame.size();
-            let view = frame.create_view(&wgpu::TextureViewDescriptor::default());
-            meter.frame(
-                device,
-                &mut enc,
-                &view,
-                &self.convert.params,
-                size.width,
-                size.height,
-            );
-        }
+        self.convert.record_with_light(
+            device,
+            &mut enc,
+            frame,
+            &planes,
+            self.light.as_ref().map(|(meter, _)| meter),
+        );
         let wait = self.backend.waits_for_planes();
         let commands = enc.finish();
         #[cfg(target_vendor = "apple")]
