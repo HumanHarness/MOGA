@@ -244,7 +244,11 @@ export function addNode(layer: TsxEl, node: { id: string; tag: string; attrs?: R
 export function deleteNodes(layer: TsxEl, ids: string[]): Written {
   // an effect goes out of the chain from Draw to Output, what took it taking what it took
   const fx = new Set(ids.filter((id) => graphOf(layer).effects.some((e) => e.id === id)));
-  if (fx.size) return deleteNodes(dropEffects(layer, fx), ids.filter((id) => !fx.has(id)));
+  if (fx.size)
+    return deleteNodes(
+      dropEffects(layer, fx),
+      ids.filter((id) => !fx.has(id)),
+    );
   const g = graphOf(layer);
   const gone = new Set(ids);
   for (const id of ids)
@@ -286,7 +290,13 @@ function dropEffects(layer: TsxEl, gone: Set<string>): TsxEl {
   const children = layer.children
     .filter((c) => !gone.has(c.id))
     .map((c) => {
-      if (isNote(c)) return namesAny(c) ? about(c, aboutOf(c).filter((r) => !gone.has(r))) : c;
+      if (isNote(c))
+        return namesAny(c)
+          ? about(
+              c,
+              aboutOf(c).filter((r) => !gone.has(r)),
+            )
+          : c;
       const from = refsOf(c.attrs.in);
       const to = from?.length === 1 && gone.has(from[0]!) ? through(from[0]!) : undefined;
       return to === undefined ? c : { ...c, attrs: { ...c.attrs, in: refOne(to) } };
