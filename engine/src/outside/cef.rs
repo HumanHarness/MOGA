@@ -54,6 +54,8 @@ pub const EXPORT_LIMIT: Duration = Duration::from_secs(30);
 pub const FAILED: u32 = 0xffff;
 /// A marker a page shows when a frame's promises (`moga.onFrame`, a video seeking) did not settle in time.
 pub const LATE: u32 = 0xfffe;
+/// How long an export waits, once a page shows [`FAILED`] or [`LATE`], for the message that says why.
+const SAID_LIMIT: Duration = Duration::from_secs(2);
 /// How long an export waits for a frame's promises before the page shows [`LATE`].
 pub const PROMISE_LIMIT: Duration = Duration::from_secs(20);
 
@@ -1193,8 +1195,14 @@ impl OutsideRenderer for Cef {
                 });
             }
             if seen == FAILED || seen == LATE {
-                let said = PAGES.with_borrow(|p| p.get(&id).and_then(|s| s.said.clone()));
-                let why = said.unwrap_or_else(|| {
+                // the page logs why before its marker shows it, but the log comes over its own channel and can land
+                // after the paint: an export waits a moment for it
+                let said_now = || PAGES.with_borrow(|p| p.get(&id).and_then(|s| s.said.clone()));
+                let asked = Instant::now();
+                while !preview && said_now().is_none() && asked.elapsed() < SAID_LIMIT {
+                    do_message_loop_work();
+                }
+                let why = said_now().unwrap_or_else(|| {
                     if seen == LATE {
                         format!(
                             "moga.onFrame or a video did not settle in {} s",
