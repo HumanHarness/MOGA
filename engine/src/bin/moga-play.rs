@@ -130,11 +130,11 @@ impl ApplicationHandler for App {
         if let Some(r) = &mut self.run
             && let Some(o) = r.gpu.outside.take()
         {
-            // CEF's shutdown pumps this thread's messages: a window still to be painted would keep it there
+            // CEF's shutdown pumps this thread's messages: a window asking to be painted would keep it there
             #[cfg(all(windows, feature = "cef"))]
             {
                 r.window.set_visible(false);
-                validate(&r.window);
+                paint_guard::HELD.set(true);
             }
             self.page_reloads = Some(o.reloads());
         }
@@ -152,6 +152,8 @@ impl App {
                 self.comp.height * self.window_scale,
             ));
         let window = Arc::new(el.create_window(attrs).map_err(|e| e.to_string())?);
+        #[cfg(all(windows, feature = "cef"))]
+        paint_guard::install(&window);
         let instance =
             wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
         let surface = instance
@@ -231,9 +233,7 @@ impl App {
             return Ok(());
         };
         #[cfg(all(windows, feature = "cef"))]
-        if r.gpu.outside.is_some() {
-            validate(&r.window);
-        }
+        let _held = r.gpu.outside.is_some().then(paint_guard::Held::new);
         // before the clock starts, the clips of the first half second are opened and their first frames decoded, as a
         // player cues its playhead: the first frame and a cut soon after it then wait on nothing
         if self.start.is_none() && self.clips {
@@ -393,19 +393,68 @@ fn settle(
 /// Media Foundation).
 const PREROLL: f64 = 0.5;
 
-/// Marks the window's area painted. CEF's message pump (`do_message_loop_work`), run inside a draw, dispatches this
-/// thread's window messages too, and Windows sends WM_PAINT for as long as the area is invalid, so the pump never
-/// returned on the first draw: the frame is drawn by wgpu, not by WM_PAINT, so nothing is lost.
+/// The window's paints while CEF pumps (Windows). A draw with pages runs CEF's message pump
+/// (`do_message_loop_work`), which dispatches this thread's window messages too. Windows sends WM_PAINT for as long as
+/// the window's area is invalid, and winit, busy in the draw, answers one by asking for another, so the pump never
+/// returned: on the first draw, and whenever anything invalidated the window mid-play (another window over it, a
+/// screenshot, a resize). While held, a WM_PAINT is marked done and not passed on: the frame is drawn by wgpu, and the
+/// next draw is already asked for.
 #[cfg(all(windows, feature = "cef"))]
-fn validate(window: &Window) {
+mod paint_guard {
+    use std::cell::Cell;
+    use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
     use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
-    if let Ok(handle) = window.window_handle()
-        && let RawWindowHandle::Win32(w) = handle.as_raw()
-    {
-        let hwnd = windows::Win32::Foundation::HWND(w.hwnd.get() as *mut core::ffi::c_void);
-        // SAFETY: the window is alive (borrowed), and ValidateRect only changes its update region
+    use winit::window::Window;
+
+    const WM_PAINT: u32 = 0x000F;
+
+    thread_local! {
+        pub static HELD: Cell<bool> = const { Cell::new(false) };
+    }
+
+    /// Held for its life: a draw's.
+    pub struct Held;
+
+    impl Held {
+        pub fn new() -> Self {
+            HELD.set(true);
+            Held
+        }
+    }
+
+    impl Drop for Held {
+        fn drop(&mut self) {
+            HELD.set(false);
+        }
+    }
+
+    unsafe extern "system" fn guard(
+        hwnd: HWND,
+        msg: u32,
+        w: WPARAM,
+        l: LPARAM,
+        _: usize,
+        _: usize,
+    ) -> LRESULT {
+        // SAFETY: called by Windows for this window, on its thread
         unsafe {
-            let _ = windows::Win32::Graphics::Gdi::ValidateRect(Some(hwnd), None);
+            if msg == WM_PAINT && HELD.get() {
+                let _ = windows::Win32::Graphics::Gdi::ValidateRect(Some(hwnd), None);
+                return LRESULT(0);
+            }
+            windows::Win32::UI::Shell::DefSubclassProc(hwnd, msg, w, l)
+        }
+    }
+
+    pub fn install(window: &Window) {
+        if let Ok(handle) = window.window_handle()
+            && let RawWindowHandle::Win32(w) = handle.as_raw()
+        {
+            let hwnd = HWND(w.hwnd.get() as *mut core::ffi::c_void);
+            // SAFETY: the window lives as long as the player; the guard holds no data
+            unsafe {
+                let _ = windows::Win32::UI::Shell::SetWindowSubclass(hwnd, Some(guard), 1, 0);
+            }
         }
     }
 }
