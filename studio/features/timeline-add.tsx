@@ -6,7 +6,7 @@ import { t as tr } from 'nsh/i18n';
 import type { TimedElement } from '../../core/timeline-edit-rpc.ts';
 import { rpc } from '../api';
 import { here } from '../scope';
-import { composition, playhead, refresh, selection, tell } from '../store';
+import { playhead, refresh, selection, tell, timelineComposition } from '../store';
 import { IconButton } from '../ui/button';
 import { menuOpener, RightMenu, type MenuEntries } from '../ui/menu';
 import { pickLayer } from './feedback';
@@ -19,7 +19,7 @@ type Kind = (typeof KINDS)[number];
 
 /** Adds one element of a kind where the ＋ puts it, then picks it. */
 export function addElement(kind: Kind, w = here()) {
-  const name = untracked(composition);
+  const name = untracked(timelineComposition);
   const r = untracked(rows);
   if (!name || !r) return;
   const picked = untracked(selection);

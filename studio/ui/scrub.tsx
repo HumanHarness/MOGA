@@ -410,26 +410,43 @@ export function Slider(
  * A number to set by hand: a tap types into it (the caret at its end, so 490 is a backspace and a 5 from 495), a drag
  * across it steps it, as the scrub fields of video editors do. Return keeps what was typed, Escape puts the value back.
  */
-export function NumberField(props: Scrub & { label: string; changed?: boolean; displayDecimals?: number; testID?: string }) {
-  const display = () => (props.displayDecimals === undefined ? fmt(props.value, props.step) : String(+props.value.toFixed(props.displayDecimals)));
+export function NumberField(
+  props: Scrub & {
+    label: string;
+    changed?: boolean;
+    displayDecimals?: number;
+    /** Words shown in place of the number while it is not held or typed in (混合 for values that differ). */
+    shown?: string;
+    /** A number typed in, as it is kept: given, typing draws nothing as it goes and the drag's onChange/onEnd are
+     * the drag's alone. */
+    onSet?: (v: number) => void;
+    testID?: string;
+  },
+) {
+  const number = () => (props.displayDecimals === undefined ? fmt(props.value, props.step) : String(+props.value.toFixed(props.displayDecimals)));
+  const display = () => props.shown ?? number();
   const editing = signal(false);
   const draft = signal('');
   let before = 0;
   const s = (): Scrub => props;
   const drag = scrubbing(s, () => {
     before = props.value;
-    draft.set(display());
+    draft.set(props.shown === undefined ? number() : '');
     editing.set(true);
   });
   const typed = (t: string) => {
     draft.set(t);
     const n = Number(t.trim());
-    if (t.trim() && Number.isFinite(n)) props.onChange(n);
+    if (t.trim() && Number.isFinite(n) && !props.onSet) props.onChange(n);
   };
   const done = () => {
     if (!editing()) return;
     editing.set(false);
     const n = snap(Number(draft().trim()), props);
+    if (props.onSet) {
+      if (draft().trim() && Number.isFinite(Number(draft().trim()))) props.onSet(n);
+      return;
+    }
     if (draft().trim() && Number.isFinite(Number(draft().trim()))) {
       if (n !== props.value) props.onChange(n);
       props.onEnd?.(n);

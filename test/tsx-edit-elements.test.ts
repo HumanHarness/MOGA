@@ -112,9 +112,10 @@ test('move_element, group_elements and ungroup_elements rearrange the tree; ungr
   );
   await op('ungroup_elements', { group: 'card' });
   const ids = root().children.map((c) => c.id);
-  assert.deepEqual(ids, ['group', 'plate']);
-  const plate = root().children[1]!.attrs;
-  assert.deepEqual([plate.start, plate.duration], ['{1}', '{2}']);
+  // a shape has no time of its own: a clock group carries the group's into it
+  assert.deepEqual(ids, ['group', 'plate@time']);
+  const clock = root().children[1]!;
+  assert.deepEqual([clock.attrs.start, clock.attrs.duration, clock.children[0]!.id], ['{1}', '{2}', 'plate']);
   await assert.rejects(op('ungroup_elements', { group: 'plate' }), /not a <Group>/);
 });
 

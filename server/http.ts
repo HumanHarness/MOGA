@@ -2,6 +2,7 @@
 //   GET  /api/stage, /runtime, /core, fonts       → ops/stage-server.ts
 //   GET  /api/engine-source?composition=x       → ops/engine-preview.ts (the preview through the engine; &tune=<JSON>)
 //   GET  /api/engine-source?tsx=compositions/x.tsx → the same for a TSX composition, as written (&tune=<JSON>)
+//   POST /api/pages  { pages, budget }            → server/pages.ts (the <Html> pages an engine preview wants, drawn by CEF)
 //   GET  /api/events                              → server-sent events: project files changed, render job and download progress
 //   GET  /api/ops                                 → every operation with its JSON schema
 //   POST /api/ops/<name>   body = input JSON      → { ok, result } | { ok: false, error }
@@ -27,6 +28,7 @@ import { isPresenceFile, participants, presenceEvents, readFiles, type Participa
 import { presenceHost } from '../ops/presence-agent.ts';
 import { onClosed, projectById } from '../ops/projects.ts';
 import { heard } from '../ops/live-sync.ts';
+import { closePages, frame, pagesFor, pagesWaiting } from './pages.ts';
 
 export { listen };
 
@@ -44,6 +46,7 @@ export function servedProjects(make: (dir: string, id: string) => { handler: Req
   const open = new Map<string, { handler: RequestListener; ctx: Context }>();
   onClosed.add((id, dir) => {
     endStreams(dir);
+    closePages(dir);
     const o = open.get(id);
     open.delete(id);
     void o?.ctx.renderer.close().catch(() => {});
@@ -145,6 +148,19 @@ export function createHandler(
           return json(res, 404, { error: (e as Error).message });
         }
         return json(res, 200, { ...enginePreview(project.dir, composition, compiled, theme, tune), sheets: packSheets(), pickable: pickable(compiled) });
+      }
+      if (u.pathname === '/api/pages' && req.method === 'POST') {
+        const chunks: Buffer[] = [];
+        for await (const c of req) chunks.push(c as Buffer);
+        const pages = pagesFor(project.dir);
+        const waiting = pages && pagesWaiting();
+        const answer = waiting
+          ? waiting
+          : pages
+            ? await pages.ask(JSON.parse(Buffer.concat(chunks).toString() || '{}')).catch((e: Error) => frame({ error: e.message }))
+            : frame({ error: 'no moga-gpu built with --features cef: <Html> pages are drawn as nothing' });
+        res.writeHead(200, { 'content-type': 'application/octet-stream', 'cache-control': 'no-store' }).end(answer);
+        return;
       }
       if (u.pathname === '/api/events') {
         // live updates: an agent edits through the CLI or MCP, the Studio redraws

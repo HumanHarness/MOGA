@@ -84,6 +84,8 @@ export const COMPOSITION_OPERATIONS: Operation[] = [
     mutates: true,
     positional: ['name'],
     run: (ctx, i) => {
+      if (!i.composition) throw new Error('give composition: the whole document (or tsx: a composition in TSX)');
+      if (i.tsx !== undefined) throw new Error(`"${i.name}" is a composition in JSON: give composition, not tsx`);
       const doc = mutateComposition(ctx, i.name, () => i.composition as unknown as Doc, true);
       tagMade(ctx.project, 'composition', i.name, i.tags);
       return doc;

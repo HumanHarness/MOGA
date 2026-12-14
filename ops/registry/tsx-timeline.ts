@@ -43,7 +43,10 @@ function apply(ctx: Context, rel: string, edits: (tree: TsxTree) => TimeEdit[] |
 /** Each element's window now, on the composition's clock. */
 function windows(tree: TsxTree, names: string[]): TimedElement[] {
   return names.map((n) => {
-    const f = findElement(tree, n);
+    // a path to an element now held by a clock group for its time goes through it
+    const parts = n.split('/');
+    const clocked = [...parts.slice(0, -1), `${parts.at(-1)}@time`, parts.at(-1)!].join('/');
+    const f = parts.length > 1 && 'why' in findElement(tree, n) ? findElement(tree, clocked) : findElement(tree, n);
     if ('why' in f) throw new Error(f.why);
     const w = windowOf(tree, f.path);
     if ('why' in w) throw new Error(w.why);

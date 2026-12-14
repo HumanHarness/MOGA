@@ -4,6 +4,7 @@
 // keyframe set at a moment, as set_param with t). Part of the operation registry (DP6).
 import { findElement } from '../../core/tsx-attr.ts';
 import { editTree } from '../../core/tsx-edits.ts';
+import { clocked, hasTime } from '../../core/tsx-time.ts';
 import { freeId, type TsxEl, type TsxTree } from '../../core/tsx-tree.ts';
 import { valueOf } from '../../core/tsx-values.ts';
 import type { Context } from '../context.ts';
@@ -79,8 +80,19 @@ export function tsxUngroupElements(ctx: Context, rel: string, i: { group: string
   const path = g.path.join('/');
   const parent = g.path.slice(0, -1);
   const at = children(tree, parent).findIndex((c) => c.id === g.el.id);
-  const ids = g.el.children.map((c) => c.id);
-  for (const c of g.el.children) {
+  // a child with no time of its own takes it from a clock group, when the group's time has to be carried into it
+  const carried = start !== 0 || length !== undefined;
+  if (carried) {
+    const c = clocked(
+      tree,
+      g.el.children.filter((x) => !hasTime(x)).map((x) => `${path}/${x.id}`),
+    );
+    if ('why' in c) throw new Error(c.why);
+    tree = c.tree;
+  }
+  const held = found(tree, path).el.children;
+  const ids = held.map((c) => c.id);
+  for (const c of carried ? held : []) {
     const s = numberAt(c, 'start') ?? 0;
     const d = numberAt(c, 'duration');
     if (s === null || d === null) throw new Error(`\`${c.id}\`'s time is not written as numbers: change it in the file`);

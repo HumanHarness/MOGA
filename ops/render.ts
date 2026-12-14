@@ -479,7 +479,7 @@ export class Renderer extends JobRunner {
           return { r, encoded };
         }),
       );
-      const { r, encoded } = yield* orEngine({ ...o, dir: this.project.dir, target, compiled: c, range, out: partial }, chromium);
+      const { r, encoded } = yield* orEngine({ ...o, dir: this.project.dir, target, compiled: c, range, out: partial }, chromium, RenderError);
       if (encoded.code) return yield* new RenderError({ message: 'ffmpeg: ' + encoded.stderr.trim() });
       if (c.meta.sounds?.length)
         yield* attempt('sound', async () =>

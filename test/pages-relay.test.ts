@@ -1,0 +1,59 @@
+// The page server's relay (server/pages.ts): asks go to the page server one at a time, framed as `moga-gpu --pages`
+// reads them, and each framed answer comes back whole; a page server that stops fails the ask waiting on it.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { frame, pageServer } from '../server/pages.ts';
+
+// a stand-in page server: for each ask, a frame of its pages' keys and one byte per page
+const STAND_IN = `
+let buf = Buffer.alloc(0);
+process.stdin.on('data', (d) => {
+  buf = Buffer.concat([buf, d]);
+  for (;;) {
+    if (buf.length < 4) return;
+    const n = buf.readUInt32LE(0);
+    if (buf.length < 8 + n) return;
+    const m = buf.readUInt32LE(4 + n);
+    if (buf.length < 8 + n + m) return;
+    const ask = JSON.parse(buf.subarray(4, 4 + n).toString());
+    buf = buf.subarray(8 + n + m);
+    if (ask.stop) process.exit(3);
+    const keys = ask.pages.map((p) => p.key);
+    const j = Buffer.from(JSON.stringify({ pages: keys, errors: [] }));
+    const out = Buffer.alloc(8 + j.length + keys.length);
+    out.writeUInt32LE(j.length, 0);
+    j.copy(out, 4);
+    out.writeUInt32LE(keys.length, 4 + j.length);
+    out.fill(7, 8 + j.length);
+    // in two writes, so an answer comes in pieces
+    process.stdout.write(out.subarray(0, 5));
+    setTimeout(() => process.stdout.write(out.subarray(5)), 5);
+  }
+});`;
+
+const read = (b: Buffer) => {
+  const n = b.readUInt32LE(0);
+  return { json: JSON.parse(b.subarray(4, 4 + n).toString()), bytes: b.subarray(8 + n) };
+};
+
+test('the relay frames asks for the page server and hands back its answers whole, in order', async () => {
+  const s = pageServer(process.execPath, ['-e', STAND_IN], process.cwd());
+  try {
+    const [a, b] = await Promise.all([s.ask({ pages: [{ key: 'a.html#0' }] }), s.ask({ pages: [{ key: 'b.html#0' }, { key: 'b.html#1' }] })]);
+    assert.deepEqual(read(a).json.pages, ['a.html#0']);
+    assert.deepEqual([...read(a).bytes], [7]);
+    assert.deepEqual(read(b).json.pages, ['b.html#0', 'b.html#1']);
+    assert.equal(read(b).bytes.length, 2);
+    // a page server that stops fails its ask, and the next ask starts it again
+    await assert.rejects(s.ask({ stop: true, pages: [] }), /page server stopped \(3\)/);
+    assert.deepEqual(read(await s.ask({ pages: [{ key: 'c.html#0' }] })).json.pages, ['c.html#0']);
+  } finally {
+    s.close();
+  }
+});
+
+test('a framed message is its JSON and its bytes, each after its length', () => {
+  const b = frame({ error: 'x' }, new Uint8Array([1, 2]));
+  assert.deepEqual(read(b).json, { error: 'x' });
+  assert.deepEqual([...read(b).bytes], [1, 2]);
+});

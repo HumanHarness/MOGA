@@ -7,7 +7,10 @@
 //! Needs CEF (CEF_PATH), on macOS or Linux, so it is ignored by default; CI's `cef` job runs it on Linux:
 //!
 //!     CEF_PATH=… cargo test --release --features cef --test outside_cef -- --ignored --nocapture
-#![cfg(all(feature = "cef", any(target_os = "macos", target_os = "linux")))]
+#![cfg(all(
+    feature = "cef",
+    any(target_os = "macos", target_os = "linux", windows)
+))]
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -263,5 +266,28 @@ fn a_page_sized_by_moga_height_fills_its_element_exactly() {
         "half the page's height is not half the element's"
     );
     assert_eq!(at(100, 89), [255, 0, 0]);
+    let _ = std::fs::remove_dir_all(out);
+}
+
+#[test]
+#[ignore = "needs CEF"]
+fn a_source_named_from_its_own_folder_finds_its_pages() {
+    // `--source size.tsx` from the fixture's folder: the project's folder is the working folder
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixture/outside");
+    let out = scratch("bare");
+    let said = Command::new(env!("CARGO_BIN_EXE_moga-gpu"))
+        .current_dir(&dir)
+        .args(["--source", "size.tsx", "--outside", "cef", "--out"])
+        .arg(&out)
+        .output()
+        .expect("moga-gpu runs");
+    let err = String::from_utf8_lossy(&said.stderr);
+    assert!(said.status.success(), "{err}");
+    // the engine's own lines: Chromium's logs on Linux name a missing D-Bus socket "No such file" too
+    assert!(
+        !err.lines()
+            .any(|l| l.starts_with("moga-gpu") && l.contains("No such file")),
+        "{err}"
+    );
     let _ = std::fs::remove_dir_all(out);
 }
