@@ -78,7 +78,11 @@ test('picks between colour variants distill into a chroma rule that lint applies
       await run('put_composition', { name: `${id}-muddy`, composition: card(muddy) });
       await run('put_composition', { name: `${id}-clear`, composition: card(clear) });
       made.push(`${id}-muddy`, `${id}-clear`);
-      await run('pick_variant', { variants: [`${id}-muddy`, `${id}-clear`], pick: `${id}-clear`, layer: 'card', note: '这个不土' });
+      // the person picked the clear one: marked good, the other bad
+      const mark = (composition: string, verdict: 'good' | 'bad') =>
+        run('mark_example', { verdict, scope: 'element', composition, element: 'card', note: '这个不土', still: false, clip: false });
+      await mark(`${id}-clear`, 'good');
+      await mark(`${id}-muddy`, 'bad');
     }
     const { proposals } = await run('distill', {});
     const p = proposals.find((x: any) => x.rule.feature === 'color.chroma');

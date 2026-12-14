@@ -17,7 +17,7 @@ const ASK_TOOL = 'ask_person';
 const REPORT_TOOL = 'report_to_orchestrator';
 
 /** What the agent reaches for on almost every turn: read, edit, check, look, find feedback. */
-export const CORE = ['get_composition', 'timeline', 'trail', 'element_params', 'edit_elements', 'patch_composition', 'look', 'search', 'describe', 'inbox'];
+export const CORE = ['get_composition', 'timeline', 'trail', 'element_params', 'edit_elements', 'edit_tsx', 'look', 'search', 'describe', 'inbox'];
 /** The app's own operations: a conversation inside MOGA has no use for them. */
 export const APP_ONLY = new Set(
   (
@@ -26,7 +26,7 @@ export const APP_ONLY = new Set(
     'list_skills list_chats get_chat chat_context new_chat chat_send stop_chat withdraw_message answer_agent rename_chat delete_chat ' +
     'create_assignment send_to_assignment wait_assignments list_assignments read_assignment resolve_assignment orchestration set_orchestration ' +
     'list_projects working_projects open_project indexed_folders index_folder memory set_memory export_project pack_project export_feedback reveal open_pack new_project use_project rename_project project_settings duplicate_project forget_project delete_project ' +
-    'jobs cancel ci bake bake_status cut_still timeline_rows undo_state pending_changes review_change edit_change list_fonts list_plugins clip_height upload_part ' +
+    'jobs cancel ci bake bake_status cut_still timeline_rows undo_state pending_changes review_change edit_change list_fonts add_font list_plugins clip_height upload_part ' +
     // what the person does in the Studio: settling feedback
     'set_note_status review_note seen_rebuilt ' +
     // what an agent outside MOGA waits on: the Studio's own agent is woken by the person's messages
@@ -74,11 +74,9 @@ export const REPLACED: Record<string, string> = {
   rename_folder: 'folder',
   cancel: 'jobs',
   set_props: 'edit_elements',
-  set_motion: 'edit_elements',
   set_keyframe: 'edit_elements',
   set_param: 'edit_elements',
   move_element: 'edit_elements',
-  stagger_layers: 'edit_elements',
   still: 'look',
   preview: 'look',
   sheet: 'look',
@@ -119,14 +117,18 @@ export const AREAS: [string, string[]][] = [
     [
       'new_composition',
       'put_composition',
+      'patch_composition',
+      'convert_project',
       'read_tsx',
       'write_tsx_nodes',
       'set_tsx_attr',
+      'set_tsx_attrs',
       'edit_tsx',
       'place_nodes',
       'list_presets',
       'save_preset',
       'apply_preset',
+      'performance_keys',
       'separate_compositions',
       'put_asset',
       'set_format',
@@ -163,7 +165,7 @@ export const AREAS: [string, string[]][] = [
   ['Design tokens', ['put_token', 'delete_token', 'import_tokens', 'curve_presets']],
   ['Components', ['new_component', 'put_component', 'preview_component']],
   ['Notes and examples', ['note', 'mark_read', 'mark_example', 'promote_example', 'guard_example', 'check_examples']],
-  ['Taste and checks', ['taste', 'pick_variant', 'features', 'cases', 'distill', 'accept_rule', 'lint', 'check_lint_rule', 'motion', 'compare', 'profile']],
+  ['Taste and checks', ['taste', 'features', 'cases', 'distill', 'accept_rule', 'lint', 'check_lint_rule', 'motion', 'compare', 'profile']],
   ['Versions', ['history', 'snapshot', 'restore', 'undo', 'redo', 'revert', 'link', 'list_directions', 'fork_direction', 'save_direction', 'choose_direction']],
   [
     'Files, references, library',

@@ -73,7 +73,7 @@ impl Reader {
             .files
             .get(index)
             .ok_or_else(|| err(format!("no baked frame {index}")))?;
-        let bytes = std::fs::read(path).map_err(|e| err(format!("{}: {e}", path.display())))?;
+        let bytes = crate::files::read(path).map_err(err)?;
         let name = path
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
@@ -122,9 +122,7 @@ impl Decoder for Reader {
             .pool
             .take(self.width as usize * self.height as usize * 4);
         let frame = baked::open(&name, &bytes, px.len()).map_err(|m| self.miss(&name, m))?;
-        let threads = std::thread::available_parallelism()
-            .map_or(4, |n| n.get())
-            .min(frame.chunks());
+        let threads = crate::parallel::available().min(frame.chunks());
         while self.more.len() + 1 < threads {
             self.more.push(baked::Decoder::new());
         }
@@ -141,21 +139,14 @@ impl Decoder for Reader {
         }
         let frame = &frame;
         let decoders = std::iter::once(&mut self.zstd).chain(self.more.iter_mut());
-        let done: Vec<Result<(), baked::Miss>> = std::thread::scope(|scope| {
-            let handles: Vec<_> = decoders
-                .zip(lanes)
-                .map(|(d, lane)| {
-                    scope.spawn(move || {
-                        let mut steps = baked::Steps::default();
-                        for (k, band) in lane {
-                            d.chunk(frame, k, band, &mut steps)?;
-                        }
-                        Ok(())
-                    })
-                })
-                .collect();
-            handles.into_iter().map(|h| h.join().unwrap()).collect()
-        });
+        let done: Vec<Result<(), baked::Miss>> =
+            crate::parallel::each(decoders.zip(lanes).collect(), |(d, lane)| {
+                let mut steps = baked::Steps::default();
+                for (k, band) in lane {
+                    d.chunk(frame, k, band, &mut steps)?;
+                }
+                Ok(())
+            });
         for d in done {
             d.map_err(|m| self.miss(&name, m))?;
         }

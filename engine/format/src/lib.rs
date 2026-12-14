@@ -3,7 +3,8 @@
 //! file checked, and (feature `compile`, on by default) compiled to a [`format::Comp`] and sampled at any time into a
 //! [`scene::Frame`]. No wgpu, fonts or files: moga-gpu paints what this compiles, and re-exports these modules under
 //! their old paths (`moga_gpu::format`, `crate::scene`…). The TypeScript side runs it as Wasm (`tree`, `print`,
-//! `check` below, JSON in and out; scripts/format-wasm.ts builds it without `compile` for now, to stay small).
+//! `check` below, JSON in and out, and with `compile` also `compile` and `at`; scripts/format-wasm.ts builds both: the
+//! web's without `compile`, to stay small, and Node's with it).
 
 pub mod parse;
 pub mod tree;
@@ -151,6 +152,36 @@ pub fn compile_json(entry: &str, files: &str) -> Result<String, String> {
     serde_json::to_string(&summary::summary(&out)).map_err(|e| e.to_string())
 }
 
+/// `at(entry, filesJson, timesJson)` as JSON: for each time (seconds), every element drawn then and where
+/// ([`summary::at`]); `{"diagnostics": …}` when the composition does not compile.
+#[cfg(feature = "compile")]
+pub fn at_json(entry: &str, files: &str, times: &str) -> Result<String, String> {
+    let files: std::collections::HashMap<String, String> = serde_json::from_str(files)
+        .map_err(|e| format!("files are an object of texts by path: {e}"))?;
+    let times: Vec<f64> =
+        serde_json::from_str(times).map_err(|e| format!("times are a list of seconds: {e}"))?;
+    let out = format::compile_files(entry, &|p| files.get(p).cloned());
+    let Some(c) = &out.comp else {
+        return Ok(serde_json::json!({ "diagnostics": out.diagnostics }).to_string());
+    };
+    let frames: Vec<_> = times.iter().map(|t| summary::at(c, *t)).collect();
+    Ok(serde_json::json!({ "frames": frames }).to_string())
+}
+
+/// `props(entry, filesJson, id, t)` as JSON: element `id`'s attributes as the compiler read them, with their values at
+/// composition time `t` ([`summary::props`]); `null` when there is no such element, `{"diagnostics": …}` when the
+/// composition does not compile.
+#[cfg(feature = "compile")]
+pub fn props_json(entry: &str, files: &str, id: &str, t: f64) -> Result<String, String> {
+    let files: std::collections::HashMap<String, String> = serde_json::from_str(files)
+        .map_err(|e| format!("files are an object of texts by path: {e}"))?;
+    let out = format::compile_files(entry, &|p| files.get(p).cloned());
+    let Some(c) = &out.comp else {
+        return Ok(serde_json::json!({ "diagnostics": out.diagnostics }).to_string());
+    };
+    serde_json::to_string(&summary::props(c, id, t)).map_err(|e| e.to_string())
+}
+
 #[cfg(all(target_arch = "wasm32", feature = "wasm"))]
 mod web {
     use wasm_bindgen::prelude::*;
@@ -179,6 +210,18 @@ mod web {
     #[wasm_bindgen]
     pub fn compile(entry: &str, files: &str) -> Result<String, JsError> {
         super::compile_json(entry, files).map_err(|e| JsError::new(&e))
+    }
+
+    #[cfg(feature = "compile")]
+    #[wasm_bindgen]
+    pub fn at(entry: &str, files: &str, times: &str) -> Result<String, JsError> {
+        super::at_json(entry, files, times).map_err(|e| JsError::new(&e))
+    }
+
+    #[cfg(feature = "compile")]
+    #[wasm_bindgen]
+    pub fn props(entry: &str, files: &str, id: &str, t: f64) -> Result<String, JsError> {
+        super::props_json(entry, files, id, t).map_err(|e| JsError::new(&e))
     }
 }
 

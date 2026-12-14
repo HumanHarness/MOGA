@@ -35,8 +35,8 @@ on the way in with sRGB's curve mirrored about 0, as CSS Color 4 extends sRGB, s
 ## 2. In from the source's own tags, out to the target's space at the end
 
 <a id="in-and-out"></a>
-_Accepted; built for the ffmpeg decoder, the ffmpeg encoder and Apple's encoder (compiled, not yet run); the Apple and
-Windows decoders still treat every clip as SDR._
+_Accepted; built for the ffmpeg and Apple decoders and encoders (run on the Mac mini, 2026-12-14) and the Media
+Foundation decoder (BEAR-PC, 2026-12-14, #1285)._
 
 **In.** A picture or clip carries its own colour (`media::Picture::colour`, `colour::Source`): primaries (BT.709,
 Display P3, BT.2020) and transfer (sRGB, linear, PQ, HLG), read from its tags (ffprobe's `color_primaries` and
@@ -56,17 +56,61 @@ display, P3 and BT.2020 by their matrices. A CSS colour (`color(display-p3 …)`
 | `extended-linear` | BT.709    | linear, unbounded | an RGBA16F window surface (EDR, scRGB), which the system maps   |
 
 What an output cannot show is clipped per channel (gamut) and at its peak (PQ at 10 000 cd/m², HLG at its 1000 cd/m²
-display); SDR outputs clip highlights at reference white. Tone mapping HDR footage into an SDR film is not done yet
-(backlog).
+display); SDR outputs clip at reference white what is still over it.
+
+<a id="tone-mapping"></a>
+**HDR footage in an SDR film is tone mapped (2026-12-13, after the A/B).** A PQ or HLG clip drawn into an `srgb` or
+`p3` frame goes through BT.2390's EETF (BT.2408 annex 5) as it is sampled (`tone_map` in `colour.rs` and
+`colour.wgsl`): a Hermite roll-off in PQ from the clip's peak (a PQ clip's own MaxCLL, else its mastering display's
+peak, read on decode; 1000 cd/m², HDR10's usual mastering display and HLG's display, when it says neither) down to
+reference white, applied to the brightest channel with the other two scaled by as much, so a colour
+keeps its hue and no channel clips first. Below the knee (88 cd/m²) nothing changes; reference white comes down to
+about 150 cd/m² (226 of 255), 400 cd/m² to 250, the peak to white. SDR footage, pictures, text and shapes are never
+touched, and nothing is mapped when the output is HDR. BT.2446 method A was the other candidate: its highlights roll
+off more softly, but it darkens the whole clip by more than a stop (100 cd/m² grey at 131 of 255 instead of 186), so
+footage looks dull beside SDR titles. A MOGA film written as PQ says it peaks at reference white (its MaxCLL, below),
+so drawn back into an SDR film it is not changed at all and its whites stay white. The peak rides to the shader in the
+fraction of the clip's transfer id (`Source::ids`, `source_peak`). Checked: `engine/colour-check.ts` draws a PQ film
+that peaks past 9000 cd/m² into an sRGB frame and compares it with its PQ frame put through the same formula from
+that peak (46 dB), and MOGA's PQ film of the sRGB fixture back into an sRGB frame (39 dB, as before tone mapping); the
+formula's own tests are in `colour.rs`; the A/B is `tone-map/` in the project files.
 
 **Video.** The encode pass (`encode/nv12.wgsl`) applies only the matrix (BT.709's; BT.2020 non-constant luminance for
 HDR) and limited range, into NV12 (8-bit 4:2:0), P010 (10-bit 4:2:0) or P210 (10-bit 4:2:2), the planes every hardware
 encoder takes (`encode::Layout`). HDR and ProRes are always 10-bit; `--10bit` makes an SDR HEVC 10-bit; H.264 refuses
-HDR. ProRes is 422 HQ in a .mov. PQ files carry HDR10's mastering display (P3-D65, 1000 cd/m², 0.0001 black), and
-their content light levels as unknown (0) rather than guessed. ffmpeg: libx265 Main 10 with `hdr10=1` and
-`master-display`, `prores_ks` profile 3. Apple: VideoToolbox HEVC Main 10 on `x420` buffers, ProRes 422 HQ on `x422`
-(the ProRes engine where the chip has one, else Apple's software encoder), the tags and
-`MasteringDisplayColorVolume` set on the session and the pixel buffers.
+HDR. ProRes is 422 HQ in a .mov. PQ files carry HDR10's mastering display (P3-D65, 1000 cd/m², 0.0001 black) and
+their content light levels as measured. ffmpeg: libx265 Main 10 with `hdr10=1` and `master-display`, `prores_ks`
+profile 3. Apple: VideoToolbox HEVC Main 10 on `x420` buffers, ProRes 422 HQ on `x422`
+(the ProRes engine where the chip has one, else Apple's software encoder), the tags set on the session and the pixel
+buffers; PQ adds `MasteringDisplayColorVolume` and `ContentLightLevelInfo` (the placeholder below), and HLG turns off
+`HDRMetadataInsertionMode`, or VideoToolbox adds Dolby Vision 8.4 (its own RPU and a `dvcC` box) to HLG HEVC.
+
+<a id="content-light"></a>
+**Content light levels (MaxCLL, MaxFALL) are measured as the film is drawn (#1283).** A PQ export runs a compute pass
+over each frame as it goes to the encoder (`encode/light.wgsl`): each pixel's brightest component in cd/m², the
+brightest of them (MaxCLL) and the brightest frame's mean of them (MaxFALL), kept on the GPU and read once at the end.
+An encoder writes these at the start (HEVC's content light level SEI before each keyframe and beside the parameter
+sets in `hvcC`, and the sample entry's `clli` box), before they are known, so every backend writes a placeholder
+(65535, 65535) and `encode::light::stamp` writes the measured levels over it once the file is closed, byte for byte;
+the levels are raised by at most 1 cd/m² where their bytes would otherwise need an emulation prevention byte. A file
+whose sample entry has no `clli` (ffmpeg's muxer: x265 puts its metadata only in the stream; `prores_ks` writes none)
+is given `mdcv` and `clli` boxes there, so ffmpeg's ProRes PQ now carries its mastering display too. Checked by
+`engine/colour-check.ts`: a PQ film of a clip rising past 9000 cd/m² under an SDR card says, in its index and its
+stream, the levels computed from the engine's own 16-bit frames (HEVC and ProRes, within 1 %), and by `light.rs`'s own
+tests. On the Mac mini (`--encoder auto`) the same, 9026/1026 cd/m² on every frame, no placeholder left:
+VideoToolbox writes the levels and the mastering display only in the sample entry's boxes (`clli`, `mdcv`), never as
+SEI in the HEVC stream, so a player or remux that reads only the stream (to .ts, say) does not see them; x265's files
+carry both. Not yet run on Windows.
+
+**`render` takes it** as `encode.colour`: `sdr` (the default), `p3`, `pq` or `hlg`. Only the engine writes anything
+but `sdr`, so such a render takes the engine route without `MOGA_ENGINE_RENDER` and never falls back to Chromium: a
+composition the engine cannot draw exactly fails with the reason, and so do a transparent, scaled, `alone` or
+translated render. HDR needs `h265` or `prores` (H.264 is 8-bit on every hardware encoder; `p3` may be H.264), never
+`vp9`. ProRes goes through the engine route too (422 HQ; a clear ground is black there, as in an MP4) when it takes
+it. The web version refuses anything but `sdr`. Checked: `el-ch1` and `moga-promo` (`examples/sample`) as `pq` H.265,
+`p3` H.264 and `hlg` ProRes come out tagged as the table says, HDR10's mastering display in the HEVC stream, and keep
+the tags and SEI through the sound mixed in afterwards; an `sdr` render through the engine is byte-identical to
+before.
 
 **The preview window.** `moga-play --hdr` asks for an RGBA16F surface and presents the working space as it is
 (`extended-linear`); on macOS the layer is told it holds extended linear sRGB with EDR on, so wide-gamut colours and
@@ -80,8 +124,27 @@ Measured (lavapipe, `engine/colour-check.ts`):
   1.5 levels of 255 of the sRGB frame.
 - The P3, PQ, HLG and ProRes files, decoded by ffmpeg with the matrix they are tagged with, match the engine's own
   16-bit PNGs at 46–54 dB (HEVC 8-bit P3 46 dB, H.264 SDR 47 dB): matrix, range and bit packing are right.
-- Footage: a PQ clip drawn into an sRGB frame comes out at 39 dB against the original (8.9 dB before, when its PQ values
-  were shown as sRGB); HLG 42 dB, P3 45 dB, ProRes PQ 40 dB, SDR 44 dB.
+- Footage: a PQ clip drawn into an sRGB frame came out at 39 dB against the original before tone mapping (8.9 dB
+  before that, when its PQ values were shown as sRGB); HLG 42 dB, P3 45 dB, ProRes PQ 40 dB, SDR 44 dB. Since tone
+  mapping, HDR clips are drawn back into a frame of their own kind for this (PQ 52 dB, HLG 49 dB, ProRes PQ 53 dB).
+
+Measured on the Mac mini (M2 Pro, Metal; `engine/colour-check.ts --encoder auto`, 1080p30 `film.tsx`), Apple's encoder
+against the ffmpeg encoder on the same machine:
+
+| file     | encoder                    | tags (primaries, transfer, matrix, pix_fmt), side data          | engine's frame | as footage  |
+| -------- | -------------------------- | --------------------------------------------------------------- | -------------- | ----------- |
+| H.264    | VideoToolbox H.264         | bt709 bt709 bt709 yuv420p                                       | 47.6 (47.4) dB | 46.9 (46.8) |
+| P3       | VideoToolbox HEVC Main     | smpte432 bt709 bt709 yuv420p                                    | 45.1 (45.5) dB | 44.0 (44.4) |
+| PQ       | VideoToolbox HEVC Main 10  | bt2020 smpte2084 bt2020nc yuv420p10le; mastering display, CLL 0 | 53.0 (52.5) dB | 39.7 (39.4) |
+| HLG      | VideoToolbox HEVC Main 10  | bt2020 arib-std-b67 bt2020nc yuv420p10le; none                  | 50.0 (49.7) dB | 42.3 (42.1) |
+| PQ .mov  | VideoToolbox ProRes 422 HQ | bt2020 smpte2084 bt2020nc yuv422p10le; mastering display, CLL 0 | 54.3 (54.3) dB | 40.4 (40.4) |
+| SDR .mov | VideoToolbox ProRes 422 HQ | bt709 bt709 bt709 yuv422p10le                                   | 59.3 dB        |             |
+
+(ffmpeg's in brackets.) Every file is in the colours it is tagged with; ProRes ran at about 220 frames/s (the M2 Pro has a
+ProRes engine), HEVC Main 10 at about 160. Two things were found by running it: drawn back as footage, Apple's files came
+out a frame early (35–37 dB), as VideoToolbox times them in whole frames (a time scale of the frame rate) and the ffmpeg
+decoder sought to exactly halfway between two frames, which ffmpeg rounds to the earlier one; it now seeks three
+quarters of the way. And HLG HEVC carried Dolby Vision 8.4 that nothing asked for (above).
 
 ## 3. Blending: linear light only, with text kept at its browser weight
 
@@ -105,8 +168,21 @@ What changes against the stage (A/B before text compensation, `ab-field-stars.pn
 **Translucent dark layers come out lighter (confirmed 2026-12-13).** Porting the motion components showed a case the
 A/B missed. A translucent dark layer over a light ground is lighter in linear light: the subtitle plate (74% black) is
 130 instead of the stage's 62, and moga-promo's 22% scrim dims the page to 224 instead of 195. Blending stays linear
-all the same, as in After Effects' linear mode and other desktop compositors. An author raises such an opacity, and
-an imported project shows these layers lighter than it did.
+all the same, as in After Effects' linear mode and other desktop compositors. An author raises such an opacity; an
+imported project has it raised for it as it is converted (below).
+
+<a id="stage-look"></a>
+**A project made for the stage keeps its look (2026-12-13).** Blending stays linear, but `engine/convert.ts` raises
+the opacity of a dark translucent shape or text, and the alpha of a dark translucent fill, as it converts a stage
+project (`engine/stage-look.ts`), so that blended in linear light it lands where the stage's sRGB blend put it. The
+opacity is worked out over white (for black, `1 − lin(1 − a)`: a 22 % scrim becomes 43 %), by the colour's luminance,
+and mixed with the written one by how dark the colour is (the same lightness range as text below), so light layers
+keep theirs. Over other grounds a black layer lands within 2 levels of 255 of the stage over an 80 % grey and 4 over a
+60 % one, where it was off by tens. A group's opacity mixes what it holds and is left as written; an opacity that is a
+function of time is too. Projects written for the engine never pass through the converter, so they blend as written.
+Measured against the stage's own stills (`moga-promo`, every 600th frame, lavapipe): frame 1500, the dialog's scrim,
+20.9 dB → 35.0 dB (pixels more than 8 levels apart 62 % → 2.5 %); frame 4500, the translucent pill, 36.1 → 36.7 dB; the
+eight other frames unchanged. A card's two soft shadows: 39.5 → 49.3 dB.
 
 **Text keeps its weight.** Anti-aliased glyph edges blended in linear light make dark text on light thinner and light
 text on dark bolder: in the A/B, 14 px dark text kept 82 % of its ink and light text grew to 118 %. So a glyph's edge
@@ -127,15 +203,72 @@ apply for the same reason. Ink measured against browser blending (`ab-text-*.png
 
 Only glyphs are compensated: a shape's edge, a blur and a glow blend as light.
 
+## 4. Grades in the working space
+
+<a id="grades"></a>
+_Accepted; built (2026-12-13, #1282)._
+
+A `<Grade>` (an adjustment element) works on the working space as it is, unbounded: white balance, exposure,
+contrast (a power about 18 % grey, mirrored about 0 for a negative channel) and saturation take a highlight past
+reference white and a colour outside sRGB through unchanged in kind, where they used to be clipped to [0, 1] first, so
+a grade in an HDR film keeps its highlights (a PQ film of HDR footage under a mild grade: capped at 203 cd/m² before,
+up to 9 600 after) and an exposure push can make light past white that a blur after it spreads as light. A LUT stays
+display-referred: it takes and gives display values in [0, 1], so where it applies a highlight is brought within
+white. The grade's opacity still mixes display values (the extended sRGB curve past 1), so within [0, 1] every step is
+core/grade.ts's and an SDR film's grades are unchanged: `engine/fixture/source/layers.tsx` byte-identical frame by
+frame. The one SDR change is light pushed past white by an exposure grade: `examples/transitions`' light sweep
+(+1.1 to +1.8 stops, blurred) is a whiter band in 8 of its 196 sampled frames (at most 19 levels of 255).
+
 ## Backlog (in order)
 
-1. **`render` takes the colour**: `encode.colour` (`sdr`, `p3`, `pq`, `hlg`) on the engine route, which a Chromium
-   render refuses; ProRes through the engine route.
-2. **Decoders read the tags on Apple and Windows**: AVFoundation into 16-bit half float (`kCVPixelFormatType_64RGBAHalf`)
-   with its tags passed through, Media Foundation the same; checked on the Mac mini against the ffmpeg backend.
-3. **Run the Apple encoder paths** (HEVC Main 10, ProRes, PQ metadata) on the Mac mini.
-4. **Tone mapping** HDR footage into SDR outputs (BT.2408's EETF, or ITU-R BT.2446), A/B first.
-5. **Grades in the working space**: `<Grade>` works on sRGB display values clipped to [0, 1], so HDR highlights under
-   a grade are clipped; a LUT stays display-referred.
-6. **Pictures' own profiles**: a PNG's cICP or iCCP and a JPEG's or HEIC's ICC profile read on decode.
-7. **Content light levels** for HDR10 (MaxCLL, MaxFALL) measured over the film as it is drawn.
+1. ~~**`render` takes the colour**~~: built (section 2, `ops/engine-render.ts`, #1280).
+2. ~~**Decoders read the tags on Apple and Windows**~~: Apple (#1284): AVFoundation applies no colour conversion or tone
+   mapping at all. It hands over the decoder's own planes (10-bit `x420`/`x422`, 8-bit `420v`: media.md backlog 9), and
+   a clip tagged as anything but sRGB / BT.709 SDR is turned into 16-bit RGBA on the GPU with its own matrix (BT.2020
+   non-constant luminance for HDR), its values still in the clip's encoding as ffmpeg's `rgba64le` leaves them, with
+   `Picture::colour` from its format description's tags (primaries, transfer) and a PQ clip's peak from its MaxCLL,
+   else its mastering display's (`ContentLightLevelInfo`, `MasteringDisplayColorVolume`; from the first frame's
+   attachments when the format description has neither, as ffmpeg reads the first frame's SEI). Measured on the Mac
+   mini (M2 Pro), 1280×720 test pattern clips made by ffmpeg, a frame drawn into an sRGB frame by `moga-gpu` with
+   `--media-backend avfoundation` against `--media-backend ffmpeg` (`moga-media --against ffmpeg` on the decoded
+   16-bit frames in brackets): PQ HEVC Main 10 (x265 HDR10, MaxCLL 4000) 59.7 dB (52.3), tone mapped from the 4000
+   cd/m² both read; HLG HEVC Main 10 62.7 (52.3); P3 HEVC 8-bit 56.6 (51.8); PQ ProRes 422 HQ 64.3 (52.1). Before,
+   AVFoundation turned them into 8-bit BGRA drawn as sRGB: 24.2, 27.5, 30.4 and 24.3 dB from ffmpeg's. SDR clips draw
+   byte for byte as before. `engine/colour-check.ts --encoder auto` now also draws every file it writes as footage with
+   both backends (section 7 of the script): VideoToolbox's H.264 identical, P3 49.3 dB, PQ 53.7, HLG 51.3, PQ ProRes
+   53.8, and its PQ film tone mapped into an sRGB frame from the 9026 cd/m² VideoToolbox wrote 50.7.
+
+   Windows (#1285): Media Foundation reads the clip's primaries, transfer and, for PQ, MaxCLL or the mastering
+   display's peak (`MF_MT_MAX_LUMINANCE_LEVEL`, `MF_MT_MAX_MASTERING_LUMINANCE`; an AV1 decoder says them only on its
+   output type, after the first frame). A clip in its own colour, or HEVC Main 10, is read by a reader with no video
+   processor as the decoder's P010 (else NV12), on the GPU's video engine by the same rules as an SDR clip's NV12
+   (`mediafoundation-hw`, copied back from its texture; in software where the GPU does not take it), and turned into
+   rgba64le on the CPU (`yuv_to_rgba16`: its matrix, limited range, chroma bilinear from the middle of its four pixels
+   as `yuv.wgsl` takes NV12's). Not the video processor: it would make 8-bit RGB32, and its P010 from the H.264 decoder
+   came with its chroma all zero. Plain sRGB clips go through NV12 or RGB32 exactly as before (SDR H.264, AV1 8- and
+   10-bit and VP9 frames byte-identical to the build before). Measured on BEAR-PC (1280×720 clips drawn into an sRGB
+   frame, frames 15 and 45, PSNR of the Media Foundation frame, decoded on the GPU, against the ffmpeg backend's;
+   before the change in brackets; decoded in software with `MOGA_HWDEC=off`, the frames are as far from ffmpeg's):
+
+   | clip                                           | a recording (studio-take) | testsrc2 chart |
+   | ---------------------------------------------- | ------------------------- | -------------- |
+   | PQ, AV1 10-bit, bt2020/smpte2084/bt2020nc, CLL | 50.8, 50.8 dB (22.8)      | 30.5, 29.6 dB  |
+   | HLG, AV1 10-bit, bt2020/arib-std-b67/bt2020nc  | 53.2, 53.2 dB (29.2)      | 33.0, 32.5 dB  |
+   | P3, H.264 8-bit, smpte432/bt709/bt709          | 51.3, 51.4 dB (46.5)      | 34.9, 34.7 dB  |
+   | SDR, H.264 8-bit, bt709                        | identical                 | identical      |
+
+   The recording is `examples/sample/media/studio-take.webm` re-encoded with each set of tags; turned a quarter (a
+   display matrix of 90°), its PQ clip comes out upright, 56.6 dB drawn 405×720. The chart's hard colour edges are
+   where the two differ: ffmpeg's `-pix_fmt rgba64le` repeats each chroma sample across its two columns, and the same
+   conversion with that rule reaches 38.6 / 41.1 / 44.6 dB. BEAR-PC has no HEVC decoder (Microsoft's extension is not
+   installed), so HEVC clips there still go to ffmpeg, and PQ and HLG were checked with AV1. Still open on Windows:
+   VP9 in MP4 (Media Foundation does not read its `vpcC` tags, so a PQ VP9 clip is drawn as SDR, as before), and an
+   AV1 clip tagged SDR but stored in 10 bits stays 8-bit (its decoder offers the same outputs for both; the bit depth
+   is only in the sequence header).
+
+3. ~~**Run the Apple encoder paths** (HEVC Main 10, ProRes, PQ metadata) on the Mac mini.~~ (section 2, measured.)
+4. ~~**Tone mapping**~~: built, BT.2390's EETF (section 2, #1281).
+5. ~~**Grades in the working space**~~: built (section 4, #1282).
+6. ~~**Pictures' own profiles**~~: an ICC profile (PNG iCCP, JPEG, WebP) read on decode, built for BT.709, Display P3
+   and BT.2020 with sRGB's or a linear curve (web.md section 10 row 13, #1262). A PNG's cICP and HEIC are still to do.
+7. ~~**Content light levels** for HDR10 (MaxCLL, MaxFALL) measured over the film as it is drawn.~~ (section 2, #1283.)

@@ -31,7 +31,7 @@ say what to copy, and `compare { composition, example }` measures a copy against
 time, time after the cut, spring stiffness, damping and bounce, overshoot, settle, peak speed, distance), text (size at 1080p,
 split, stagger, typing rate), blur peak, press, its colour and place (below), and the composition it is in (transition in and out,
 length, palette, fill, balance, type scale). `cases` lists every
-good and bad note in the project, measured. `pick_variant` turns a choice between variants into cases: the pick is
+good and bad note in the project, measured. A choice between variants becomes cases by marking them (`mark_example`): the pick
 good, the others bad.
 
 ### Colour and layout
@@ -62,7 +62,7 @@ each means in plain Chinese, how to make variants that differ in it alone, and i
 
 1. asks which one the person means, offering the two or three likeliest (too grey? too dark? brownish?);
 2. makes two or three variants that change only that feature, and shows them side by side;
-3. records the choice with `pick_variant` (the pick is good, the rest bad);
+3. records the choice with `mark_example` (the pick good, the rest bad);
 4. after a few picks, runs `distill` and offers the top proposal in the person's words, with its number;
 5. writes it with `accept_rule` only when they agree.
 
@@ -130,7 +130,7 @@ code in the project; only the project's own `lint/` folder is loaded, and `impor
 
 ## Every edit is checked
 
-Every operation that edits an asset or a composition (`put_asset`, `put_composition`, `set_props`, `set_motion`,
+Every operation that edits an asset or a composition (`put_asset`, `put_composition`, `set_props`, `edit_elements`,
 `patch_composition`, …) answers with `lint`: the counts and the worst issues of the data rules, taste rules and code
 rules that need no painting, measured on the target right after the change. Whoever made the change sees what it broke
 in the same answer; a full `lint` adds the render rules.

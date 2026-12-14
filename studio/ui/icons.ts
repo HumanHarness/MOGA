@@ -171,6 +171,16 @@ import languages from '../icons/languages.svg';
 import trendingUp from '../icons/trending-up.svg';
 import flame from '../icons/flame.svg';
 import squareDashed from '../icons/square-dashed.svg';
+import scissors from '../icons/scissors.svg';
+import save from '../icons/save.svg';
+import hexagon from '../icons/hexagon.svg';
+import monitor from '../icons/monitor.svg';
+import droplet from '../icons/droplet.svg';
+import contrast from '../icons/contrast.svg';
+import rows3 from '../icons/rows-3.svg';
+import frame from '../icons/frame.svg';
+import maximize from '../icons/maximize.svg';
+import network from '../icons/network.svg';
 import lasso from '../icons/lasso.svg';
 import tag from '../icons/tag.svg';
 import arrowLeft from '../icons/arrow-left.svg';
@@ -192,6 +202,7 @@ import magnet from '../icons/magnet.svg';
 import spline from '../icons/spline.svg';
 import rotateCcw from '../icons/rotate-ccw.svg';
 import redo2 from '../icons/redo-2.svg';
+import workflow from '../icons/workflow.svg';
 import creditCard from '../icons/credit-card.svg';
 import mail from '../icons/mail.svg';
 import minus from '../icons/minus.svg';
@@ -200,23 +211,6 @@ import receipt from '../icons/receipt.svg';
 import lock from '../icons/lock.svg';
 import starFilled from '../icons/star-filled.svg';
 import diamondFilled from '../icons/diamond-filled.svg';
-// a keyframe's two halves: how the value moves into it and out of it (core/key-shape.ts)
-import keyLinearLinear from '../icons/key-linear-linear.svg';
-import keyLinearEased from '../icons/key-linear-eased.svg';
-import keyLinearHold from '../icons/key-linear-hold.svg';
-import keyLinearSmooth from '../icons/key-linear-smooth.svg';
-import keyEasedLinear from '../icons/key-eased-linear.svg';
-import keyEasedEased from '../icons/key-eased-eased.svg';
-import keyEasedHold from '../icons/key-eased-hold.svg';
-import keyEasedSmooth from '../icons/key-eased-smooth.svg';
-import keyHoldLinear from '../icons/key-hold-linear.svg';
-import keyHoldEased from '../icons/key-hold-eased.svg';
-import keyHoldHold from '../icons/key-hold-hold.svg';
-import keyHoldSmooth from '../icons/key-hold-smooth.svg';
-import keySmoothLinear from '../icons/key-smooth-linear.svg';
-import keySmoothEased from '../icons/key-smooth-eased.svg';
-import keySmoothHold from '../icons/key-smooth-hold.svg';
-import keySmoothSmooth from '../icons/key-smooth-smooth.svg';
 
 export const ICONS = {
   rocket: rocket,
@@ -391,6 +385,16 @@ export const ICONS = {
   'trending-up': trendingUp,
   flame: flame,
   'square-dashed': squareDashed,
+  scissors: scissors,
+  save: save,
+  hexagon: hexagon,
+  monitor: monitor,
+  droplet: droplet,
+  contrast: contrast,
+  'rows-3': rows3,
+  frame: frame,
+  maximize: maximize,
+  network: network,
   lasso: lasso,
   tag: tag,
   'arrow-left': arrowLeft,
@@ -412,6 +416,7 @@ export const ICONS = {
   spline: spline,
   'rotate-ccw': rotateCcw,
   'redo-2': redo2,
+  workflow: workflow,
   'credit-card': creditCard,
   mail: mail,
   minus: minus,
@@ -420,21 +425,5 @@ export const ICONS = {
   lock: lock,
   'star-filled': starFilled,
   'diamond-filled': diamondFilled,
-  'key-linear-linear': keyLinearLinear,
-  'key-linear-eased': keyLinearEased,
-  'key-linear-hold': keyLinearHold,
-  'key-linear-smooth': keyLinearSmooth,
-  'key-eased-linear': keyEasedLinear,
-  'key-eased-eased': keyEasedEased,
-  'key-eased-hold': keyEasedHold,
-  'key-eased-smooth': keyEasedSmooth,
-  'key-hold-linear': keyHoldLinear,
-  'key-hold-eased': keyHoldEased,
-  'key-hold-hold': keyHoldHold,
-  'key-hold-smooth': keyHoldSmooth,
-  'key-smooth-linear': keySmoothLinear,
-  'key-smooth-eased': keySmoothEased,
-  'key-smooth-hold': keySmoothHold,
-  'key-smooth-smooth': keySmoothSmooth,
 };
 export type IconName = keyof typeof ICONS;

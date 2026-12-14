@@ -13,8 +13,9 @@ members = ["format"]
 crate-type = ["rlib", "cdylib"]
 
 [features]
-# the outside renderer (src/outside/cef.rs): an offscreen Chromium (CEF) draws <Html> pages, macOS only for now.
-# Needs CEF on disk: CEF_PATH names a cef-rs layout (see engine/README.md), and cmake + ninja to build its wrapper.
+# the outside renderer (src/outside/cef.rs): an offscreen Chromium (CEF) draws <Html> pages, on macOS and Linux.
+# Needs CEF on disk: CEF_PATH names a cef-rs layout (see engine/README.md); on macOS cmake + ninja build its wrapper.
+# On Linux a CEF_PATH that does not exist yet is downloaded there, and CEF's runtime files are copied next to the binaries.
 cef = ["dep:cef"]
 # video decoded in process by the system's FFmpeg libraries (src/media/libav.rs): one decoder a clip kept open, hardware
 # decoding through VA-API or CUDA. Needs libavcodec, libavformat, libavutil and libswscale with their headers (Debian
@@ -51,6 +52,10 @@ base64 = "0.22"
 # pictures (PNG, JPEG, WebP) decoded in Rust on every platform; video goes through each platform's own decoder
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
 futures-channel = "0.3.34"
+# baked preview frames (src/baked.rs), on the web too (zstd-sys built for wasm32 by clang): MOGA's .rgba.z, Zstandard behind an XXH3-128 (MOG2) or a SHA-256 (before)
+zstd = "0.13"
+sha2 = "0.10"
+xxhash-rust = { version = "0.8", features = ["xxh3"] }
 
 # video decoding through AVFoundation (macOS and iOS); the same objc2 0.6 family wgpu-hal 29 draws Metal with
 [target.'cfg(target_vendor = "apple")'.dependencies]
@@ -94,6 +99,7 @@ objc2-core-media = { version = "0.3", default-features = false, features = [
   "objc2",
   "objc2-core-video",
   "CMBase",
+  "CMBlockBuffer",
   "CMTime",
   "CMTimeRange",
   "CMSampleBuffer",
@@ -138,20 +144,29 @@ objc2-quartz-core = { version = "0.3", default-features = false, features = [
   "objc2-core-graphics",
 ] }
 objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGColorSpace"] }
-# the outside renderer's browser (feature `cef`): its version names the CEF build it binds (+158.0.7)
-cef = { version = "=158.1.1", optional = true }
 
 # video decoding through Media Foundation (Windows): the system's decoders, hardware ones included
 [target.'cfg(not(any(target_arch = "wasm32", target_os = "android", target_os = "ios")))'.dependencies]
 ffmpeg-sys-next = { version = "9", optional = true, default-features = false, features = ["avcodec", "avformat", "swscale"] }
 
+# the outside renderer's browser (feature `cef`): its version names the CEF build it binds (+158.0.7)
+[target.'cfg(any(target_os = "macos", target_os = "linux", windows))'.dependencies]
+cef = { version = "=158.1.1", optional = true }
+
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", features = [
   "Win32_Foundation",
+  "Win32_Graphics_Direct3D",
+  "Win32_Graphics_Direct3D11",
+  "Win32_Graphics_Dxgi",
+  "Win32_Graphics_Dxgi_Common",
+  "Win32_Graphics_Gdi",
   "Win32_Media_MediaFoundation",
   "Win32_System_Com",
   "Win32_System_Com_StructuredStorage",
+  "Win32_System_Ole",
   "Win32_System_Variant",
+  "Win32_UI_Shell",
 ] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
@@ -160,10 +175,6 @@ parley = { version = "0.14", default-features = false, features = ["std", "syste
 pollster = "1"
 winit = "0.30"
 png = "0.18"
-# baked preview frames (src/baked.rs): MOGA's .rgba.z, Zstandard behind an XXH3-128 (MOG2) or a SHA-256 (before)
-zstd = "0.13"
-sha2 = "0.10"
-xxhash-rust = { version = "0.8", features = ["xxh3"] }
 
 # the Arm SHA-256 instructions, picked at run time where the CPU has them: without them a 4K frame's checksum took
 # 39 ms on an M2 Pro, 7 times Node's (bench/live-or-bake, section E)
@@ -174,8 +185,12 @@ sha2 = { version = "0.10", features = ["asm"] }
 wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"
 js-sys = "0.3"
-web-sys = { version = "0.3", features = ["HtmlCanvasElement", "OffscreenCanvas"] }
+web-sys = { version = "0.3", features = ["HtmlCanvasElement", "OffscreenCanvas", "ImageBitmap"] }
 console_error_panic_hook = "0.1"
+web-time = "1.1.0"
+
+[target.'cfg(target_arch = "wasm32")'.dev-dependencies]
+wasm-bindgen-test = "0.3.80"
 
 # the TSX format's Wasm for TypeScript (scripts/format-wasm.ts): small over fast, as it only reads and prints files
 [profile.format-wasm]

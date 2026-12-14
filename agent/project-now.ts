@@ -8,6 +8,7 @@ import path from 'node:path';
 import type { Project } from '../ops/project.ts';
 import { MAIN_COMPOSITION } from '../ops/projects.ts';
 import { mediaKind } from '../ops/references.ts';
+import { compositionNames, tsxSource, tsxSummary } from '../ops/tsx-list.ts';
 
 /** How many compositions a message names; the rest are counted. */
 const NAMED = 20;
@@ -37,12 +38,23 @@ function emptyMain(project: Project): { meta?: { title?: string } } | null {
 /** <project-now>: the project's compositions (name, length, size), how many assets and media files it has, and for an
  * empty one that there is nothing to read yet and where to start. */
 export function projectNow(project: Project): string {
-  const comps = project.list('compositions');
+  const comps = compositionNames(project);
   const assets = project.list('assets').length;
   const media = mediaCount(project.dir);
   const head = `<project-now compositions="${comps.length}" assets="${assets}" media="${media}">`;
   // a new project: its main composition with nothing in it yet, where the agent builds, as the person sees it open
-  const main = comps.length === 1 && comps[0] === MAIN_COMPOSITION.name && !assets && !media ? emptyMain(project) : null;
+  const alone = comps.length === 1 && comps[0] === MAIN_COMPOSITION.name && !assets && !media;
+  const tsx = alone ? tsxSource(project, MAIN_COMPOSITION.name) : null;
+  if (tsx !== null && !tsxSummary(project, MAIN_COMPOSITION.name).elements) {
+    const title = tsxSummary(project, MAIN_COMPOSITION.name).title;
+    return `${head}
+This project is new: its one composition is its main composition, named ${MAIN_COMPOSITION.name}${title !== MAIN_COMPOSITION.name ? ` (the person sees its title "${title}"; tools take the name ${MAIN_COMPOSITION.name})` : ''}, in compositions/${MAIN_COMPOSITION.name}.tsx. It is empty and this is all of it:
+${tsx.trimEnd()}
+${/background="transparent"/.test(tsx) ? 'Its background "transparent" paints nothing behind its elements (an MP4 shows black there): when it will be exported as an MP4, consider a ground (a colour token as its background). ' : ''}There is no asset, media file or frame either, so there is nothing to look at, list, search or read, ${MAIN_COMPOSITION.name} included: do not call get_composition, search or look before you build.
+Answer a greeting or a question in words. To make something, ask what is open (ask_person) or build it in ${MAIN_COMPOSITION.name}: write it whole with put_composition { name: "${MAIN_COMPOSITION.name}", tsx } (skill:elements has the shape), with the length and size it needs. Do not call new_composition.
+</project-now>`;
+  }
+  const main = alone && tsx === null ? emptyMain(project) : null;
   if (main)
     return `${head}
 This project is new: its one composition is its main composition, named ${MAIN_COMPOSITION.name}${main.meta?.title ? ` (the person sees its title "${main.meta.title}"; tools take the name ${MAIN_COMPOSITION.name})` : ''}. It is empty and this is all of it: ${JSON.stringify(main)}. Its background "transparent" paints nothing behind its elements (an MP4 shows black there): when it will be exported as an MP4, consider a ground (replace /meta/background with a colour token). There is no asset, media file or frame either, so there is nothing to look at, list, search or read, ${MAIN_COMPOSITION.name} included: do not call get_composition, search or look before you build.
@@ -54,6 +66,10 @@ This project is new and empty: no composition, asset, media file or frame yet, s
 Answer a greeting or a question in words. To make something, ask what is open (ask_person) or start it: new_composition, then add its elements with patch_composition.
 </project-now>`;
   const lines = comps.slice(0, NAMED).map((name) => {
+    if (tsxSource(project, name) !== null) {
+      const t = tsxSummary(project, name);
+      return `- ${name}${t.title !== name ? ` "${t.title}"` : ''}${t.duration ? ` ${t.duration}s` : ''}${t.width ? ` ${t.width}x${t.height}` : ''} (compositions/${name}.tsx)`;
+    }
     try {
       const m = (project.get('compositions', name) as { meta?: { duration?: number; width?: number; height?: number; title?: string } }).meta ?? {};
       return `- ${name}${m.title && m.title !== name ? ` "${m.title}"` : ''}${m.duration ? ` ${m.duration}s` : ''}${m.width ? ` ${m.width}x${m.height}` : ''}`;

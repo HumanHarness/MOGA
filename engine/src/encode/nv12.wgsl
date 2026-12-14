@@ -27,19 +27,29 @@ fn luma(c: vec3f) -> f32 {
     return yuv.k.x * c.r + (1.0 - yuv.k.x - yuv.k.y) * c.g + yuv.k.y * c.b;
 }
 
-// An 8-bit code (16–235 luma, 16–240 chroma) as the plane stores it: as it is over 255 for 8 bits; for 10 bits, four
-// times it, rounded, in the top 10 bits of a 16-bit word
-fn stored(code: f32) -> f32 {
+// A fixed noise in [-0.4, 0.4) at a pixel (interleaved gradient noise, Jimenez 2014: about uniform, and high in
+// frequency, so it reads as grain finer than a pixel rather than a pattern). Added to a code before it is rounded,
+// it dithers: a smooth ramp rounds to the codes on either side of it in proportion instead of in flat steps (dark
+// gradients band without it). It is the same every frame, so a still frame encodes as a still frame. 0.4 of a code
+// either way, as the present pass's (shaders.wgsl present_dither), so a value that already is a code rounds to it.
+fn dither(at: vec2f) -> f32 {
+    return (fract(52.9829189 * fract(dot(floor(at), vec2f(0.06711056, 0.00583715)))) - 0.5) * 0.8;
+}
+
+// An 8-bit code (16–235 luma, 16–240 chroma) as the plane stores it, dithered (`n`, from `dither`) at the plane's own
+// depth: over 255 for 8 bits, the target rounding it; for 10 bits, four times it, rounded, in the top 10 bits of a
+// 16-bit word
+fn stored(code: f32, n: f32) -> f32 {
     if (yuv.k.z < 9.0) {
-        return code / 255.0;
+        return clamp(code + n, 0.0, 255.0) / 255.0;
     }
-    return round(clamp(code * 4.0, 0.0, 1023.0)) * 64.0 / 65535.0;
+    return round(clamp(code * 4.0 + n, 0.0, 1023.0)) * 64.0 / 65535.0;
 }
 
 @fragment
 fn y_fs(@builtin(position) at: vec4f) -> @location(0) vec4f {
     let c = textureLoad(frame, vec2i(at.xy), 0).rgb;
-    return vec4f(stored(16.0 + 219.0 * luma(c)), 0.0, 0.0, 1.0);
+    return vec4f(stored(16.0 + 219.0 * luma(c), dither(at.xy)), 0.0, 0.0, 1.0);
 }
 
 @fragment
@@ -56,5 +66,6 @@ fn uv_fs(@builtin(position) at: vec4f) -> @location(0) vec4f {
     let y = luma(c);
     let cb = (c.b - y) / (2.0 * (1.0 - yuv.k.y));
     let cr = (c.r - y) / (2.0 * (1.0 - yuv.k.x));
-    return vec4f(stored(128.0 + 224.0 * cb), stored(128.0 + 224.0 * cr), 0.0, 1.0);
+    // each plane's noise from elsewhere in the pattern, so luma's and the two chromas' do not line up
+    return vec4f(stored(128.0 + 224.0 * cb, dither(at.xy + vec2f(17.0, 5.0))), stored(128.0 + 224.0 * cr, dither(at.xy + vec2f(5.0, 29.0))), 0.0, 1.0);
 }

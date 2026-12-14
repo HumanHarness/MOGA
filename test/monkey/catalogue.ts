@@ -286,7 +286,11 @@ const cards = (d: Doc, e: Layer) => {
   const list = parentOf(d, e).list;
   return list.some((x) => x.card === e.id) ? [] : siblings(d, e).filter((x) => !x.card);
 };
-export const inSequence = (d: Doc, e: Layer) => !!parentOf(d, e).group?.sequence;
+/** Whether an element is a part of a sequence: its group's, or the composition's own when it is not in a group. */
+export const inSequence = (d: Doc, e: Layer) => {
+  const { group } = parentOf(d, e);
+  return group ? !!group.sequence : !!d.sequence;
+};
 
 /** What the transform box offers to change: an element of the composition itself (not in a group), drawn at its start,
  * whose place no motion preset or path moves. */

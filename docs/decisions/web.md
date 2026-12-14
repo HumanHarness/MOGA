@@ -152,6 +152,22 @@ media.md item 9). Candidate: copy the frame's planes (`VideoFrame.copyTo`, NV12 
 the frame's own `colorSpace`, as export already writes NV12 itself. Decided by: PSNR of the same clip's frames on Chrome,
 Safari and native against one reference, and decode-to-texture time at 1080p and 4K.
 
+**Built (row 5), and the A/B decided.** The seam is `Source::Fed` in `engine/src/media/mod.rs`: a clip the host decodes
+is announced with its frames' times (`Media::feed`, protocol `clip`), the engine asks for frames after each drawing
+(`Media::wants`, answered with `draw` and `pixels` as `wants`: the frame waited on first, then the next ones it shows,
+`waited` when a frame drawn was not there, `open` for a clip or picture not handed in at all), and takes what comes
+(`Media::put_frame`, protocol `frame`; a picture with `picture`). A preview holds the frame shown before; `pixels`, what
+an export and a check read, draws again until nothing it shows is missing. On the web nothing is opened by the engine
+(`Backend::fed`). The driver is `runtime/engine-media.ts` in the engine worker: mediabunny demuxes by byte range, the
+packets give the times, `VideoSampleSink` decodes with `VideoDecoder`. The A/B on `engine/fixture/source/webcodecs.tsx`
+(VP9 testsrc2, 640×360, untagged) in Chromium against native ffmpeg: the browser's own conversion to RGB 31.0 dB, worst
+channel 146; the decoder's planes as NV12 into the engine's `yuv.wgsl` 64.0 dB, worst 3. So frames go in as NV12, their
+matrix as the file tags it (mediabunny's `getColorSpace`: Chrome fills an untagged frame's `colorSpace` with BT.709,
+where ffmpeg and the native backends take BT.601); anything not 8-bit 4:2:0 limited range goes in as the browser's RGBA.
+CI's `engine` job decodes the same clip both ways (`--min-psnr 55`). Still to do: Safari and a real GPU, H.264 and HEVC
+clips (Playwright's Chromium has no H.264), `copyExternalImageToTexture` instead of copying planes through Wasm memory,
+the turn of a phone video, and a web runner for `moga-media`'s forward and shuffled check.
+
 Codecs: H.264 everywhere; HEVC where the system has a decoder (probed with `VideoDecoder.isConfigSupported` when the
 video is added); ProRes in no browser. A video a browser cannot decode is shown through its proxy (the 720p H.264 copy
 sync.md already keeps for other devices), and the media list says so; export on that device names it.
@@ -249,6 +265,10 @@ not run browsers to draw pages for web users, because it costs too much to run.
   > The check is a feature test, not the browser's name: `drawElementImage` on `CanvasRenderingContext2D.prototype`.
   > An `<Html>` element with baked frames (`frames`, an old project's own component baked on the desktop) is a run of
   > pictures and draws everywhere.
+- **A Chromium limit found building it (#1275).** In Chrome and Edge 159 and Chromium 160, `drawElementImage` leaves
+  out a page's `<canvas>` that sits away from the page's left edge by layout (`left`, or a canvas after another in a
+  row); one placed by `transform`, or at the left edge, draws. A full-page canvas (three.js, a particle field) draws;
+  `engine/web/pages-check.ts --contract` shows the one fixture page this hits (13 of its 15 checks pass).
 - **Exact frames.** The page steps by the same virtual clock as on the desktop, so the web shows the same frame of
   the page. The pixels can differ from the desktop's export, since the browser's Chromium and GPU are not CEF's. An
   export made on the web draws its pages the same way as its preview.
@@ -336,7 +356,10 @@ gpu-engine.md's 1.0 list for the desktop; the web adds the part written here.
 | 19  | the page's start                                                                                                                                                                                | nothing checks for WebGPU                                             | a check before the Studio loads, and the page naming working browsers        | 1 d                               |
 | 20  | `<Html>` on the web (section 7a)                                                                                                                                                                | no outside renderer in the browser                                    | HTML-in-Canvas on the page's thread, the CEF clock shim; refusal elsewhere   | 1.5 wk                            |
 
-**Done:** rows 2 and 3. The engine protocol is `engine/src/protocol.rs` (`Request`, `Session`: every time is
+**Done:** rows 1, 2, 3 and 5 (its first part: section 4). Row 1: `rust-toolchain.toml` pins Rust 1.100.1 with wasm32, and CI's `engine` job
+(`.github/workflows/ci.yml`, run when `scripts/changes.ts` `reachesEngine`) runs the crate's tests, builds it natively
+and for wasm32, and draws `layers.tsx` frames 20 and 60 both ways, failing under 60 dB (`check.ts --min-psnr`), in the
+worker and on the page. The engine protocol is `engine/src/protocol.rs` (`Request`, `Session`: every time is
 `{ frame, rate: { num, den } }`, never seconds); the Wasm build answers it through one call, `handle(json, bytes?)`
 (`engine/src/web.rs`), drawing to an `OffscreenCanvas`, a page's canvas or nothing (headless); `moga-gpu --serve`
 answers the same messages natively on its standard input and output, length-prefixed. The engine worker is
@@ -345,6 +368,55 @@ answers the same messages natively on its standard input and output, length-pref
 to a worker), and the Studio's engine preview (`runtime/engine-stage.ts`) goes through it. `engine/web/check.ts` checks
 the worker path against native (82.8 and 83.2 dB on `stdlib.tsx` frames 0 and 45, SwiftShader); `--page` checks the
 page path. Row 4 (`EngineHost` natively) now only has to start `moga-gpu --serve` and speak the same messages.
+
+Row 8, first part: the protocol's `planes` draws a frame and reads it back as every export encodes it (BT.709 NV12,
+limited range, through the same pass as the desktop's backends, `encode::Convert`), and `runtime/engine-export.ts`
+hands those planes to WebCodecs (H.264, at `crf` as a quantizer where the browser offers one, else a bitrate) and muxes
+them with Mediabunny into an MP4 tagged as the desktop tags its films. `engine/web/export-check.ts` compares it with
+`moga-gpu --encode`: the planes match the desktop's at 74–79 dB (`layers.tsx`, SwiftShader); the two films at CRF 18
+are 50.5–54 dB apart, each about as far from the true frames (web 56.7, x264 55.0 median), since only the encoders
+differ. Chromium on Linux encodes with OpenH264, which has no quantizer mode and spends well under the bitrate asked;
+a GPU's encoder (Chrome on Windows and macOS) is still to be measured. Not yet: the film's sound (row 9), HEVC,
+ProRes and 10-bit, and an asynchronous `Backend::submit` natively.
+
+Row 9, first part: `engine/src/mix.rs` is the one mixer (trim, fades, volume or keyframed gain, placement, summed
+without normalising, 48 kHz stereo floats, evaluated at every sample); the host decodes each sound and hands its
+samples in (`sound`), and `mix` answers a stretch. The browser's export mixes through it and writes AAC (Opus where
+Chromium has no AAC encoder). `engine/web/sound-check.ts`: 75.7 dB SNR against the desktop's ffmpeg graph with its
+keyframed gain followed at every sample; ffmpeg's own `volume=…:eval=frame` steps the gain every 1,024 samples (32.6
+dB on a ramp). The desktop's render mixes through it too (`moga-gpu --mix`, from each sound's conformed samples,
+`ops/sound-conform.ts`; ffmpeg only writes the AAC), so the same samples give the same mix on both. The ffmpeg graph
+stays only for a checkout without the engine built: with ffmpeg 6.1 its `amix` stamped the first frame with a broken
+time when a delayed sound started the mix, and the muxer cut the sound to a fraction of a second; it now stamps the
+mix's frames again from their count (`asetpts=N/SR/TB`). On a trimmed, delayed, faded sound plus a keyframed one, both
+give 3.000 s of AAC, 35.6 dB apart (the graph's gain stepping per 1,024 samples).
+
+Row 11: the baked reader (`engine/src/baked.rs`, Zstandard's C library built for wasm32 by clang, XXH3 in Rust) is in
+the Wasm engine, and the protocol's `baked` hands it a frame's file and answers its pixels, or a miss for a file that
+fails its checksum. `engine/web/baked-check.ts`: frames baked by `ops/preview-rgba.ts` (1920 × 1080 testsrc2 and flat,
+and the engine's 64 × 40 fixture) come back byte for byte in headless Chromium, 21–23 ms a 1080p frame through the
+worker on one thread (SwiftShader container); one flipped byte comes back as `corrupt`.
+
+Row 13: a picture's embedded ICC profile is read on decode (`colour::Source::from_icc`): a matrix-and-curves RGB
+profile whose colorants are BT.709's, Display P3's or BT.2020's (adapted to D50, within 0.004) and whose curves are
+sRGB's or linear tags the picture, and the renderer converts it into the working space as it converts a tagged clip,
+nothing clipped until the output. Natively `media::decode_picture` does it; on the web the browser decodes the picture
+with `colorSpaceConversion: 'none'` and the protocol's `colour` reads the profile from the file, so both convert the
+same values the same way. No `qcms`: the conversion is the renderer's own matrices, already on the GPU, and decoding
+needs no transform pass. Any other profile (a table-based one, Adobe RGB's gamma 2.2, BT.2020 with BT.709's curve) is
+drawn as sRGB, as before, on both. `engine/fixture/source/colour.tsx` (a Display P3 PNG and JPEG) against Little CMS's
+conversion to sRGB (`engine/fixture/colour/p3-lcms.png`): native 22.7 dB before, 63.7 dB now (the PNG alone 65.6, at
+most 1 off); the web 67.5 dB; web against native 63.7 dB (JPEG decoders differ by up to 11 in a few pixels).
+
+Row 14, first part: a text draws only with the shipped faces and the project's own fonts. `moga-gpu` takes the
+device's fonts only with `--device-fonts` (the preview's `--serve` too); a project's fonts are files in its `fonts/`
+named by `fonts/fonts.css` (`ops/project-fonts.ts`), which the stage loads as a kept site's sheet (meta.fonts, at
+`/fonts/`), the engine page hands the engine worker, and `moga-gpu` reads from the project folder. `add_font` copies a
+family installed on this computer into it, each face of a collection as a file of its own, and refuses one whose OS/2
+fsType forbids embedding; the Studio's font picker calls it when a system font is picked. `engine/fixture/source/
+project-fonts.tsx`: a face the project carries draws byte for byte as the same font taken from the system did, the web
+draws it 79.2 dB from native (at most 1 off), and a family the project lacks falls back to sans on both. Still to do:
+a shipped colour emoji face.
 
 The web's own part (rows 1–3, 5–11, 13–16, 19, 20, without the shared 1.0 items) is about 15.5 weeks of one person's work.
 Rows 5, 8, 9 and 16 can run beside each other; rows 2 and 3 come first, since every other row speaks the protocol

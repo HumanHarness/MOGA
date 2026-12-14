@@ -182,6 +182,16 @@ export const ICONS = [
   'trending-up',
   'flame',
   'square-dashed',
+  'scissors',
+  'save',
+  'hexagon',
+  'monitor',
+  'droplet',
+  'contrast',
+  'rows-3',
+  'frame',
+  'maximize',
+  'network',
   'lasso',
   'tag',
   // the Marketplace's detail view and its links (studio/features/market-detail.tsx)
@@ -209,6 +219,8 @@ export const ICONS = [
   'spline',
   'rotate-ccw',
   'redo-2',
+  // the graph view: a layer's nodes and their wires (studio/features/graph-view.tsx)
+  'workflow',
   // Team: buying it and its members (studio/features/team-flow.tsx, org-page.tsx)
   'credit-card',
   'mail',

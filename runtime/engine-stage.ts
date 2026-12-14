@@ -2,14 +2,14 @@
 // to it (runtime/engine-client.ts; on this page where a web view cannot) and spoken to in the engine protocol, where
 // every time is a frame at the composition's rate (engine/src/protocol.rs): `load` fetches the composition as the engine's
 // source (/api/engine-source) and its faces, `frame` draws one time, `play` runs the clock and answers `time` each frame
-// and `ended` at the end. What the engine cannot draw exactly comes back as an `error` naming why, so the Studio keeps
+// and `ended` at the end, and `unplayable` names a clip this browser cannot decode. What the engine cannot draw exactly comes back as an `error` naming why, so the Studio keeps
 // the DOM stage for it. Picking and following answer from the engine's own boxes (`boxes`, `hit`): `follow`, `pick`,
 // `hit` (a marquee or lasso), `drawn` and `near`, each in the DOM stage's words (runtime/host.ts); `solo` draws only
 // the elements named, or leaves those hidden out.
 import { onFrame, picks, type Box, type Outline } from './region.ts';
 import { groundsLast, nearestOver } from '../core/near.ts';
 import { tunedSource, type Editable } from './engine-tune.ts';
-import { frameOf, openEngine, secondsOf, type At, type EngineClient, type Meta, type Rate } from './engine-client.ts';
+import { frameOf, openEngine, secondsOf, type At, type EngineClient, type Meta, type PlayEvent, type Rate } from './engine-client.ts';
 
 type Pick = { scene: string; layer: string };
 type Msg = {
@@ -115,8 +115,10 @@ const drawnAt = async (seconds: number) =>
 /** The message's own time (`t`, or `t` to `to`, a note's stretch), else the frame shown. */
 const timesOf = (m: Msg) => (typeof m.t !== 'number' ? [t] : typeof m.to === 'number' && m.to > m.t ? [m.t, m.to] : [m.t]);
 
-/** What playing in the engine says: each frame drawn, then the end. */
-function onPlay(e: { moga: 'time'; frame: number; boxes?: unknown } | { moga: 'ended'; frame: number }) {
+/** What the engine says unasked: each frame playing drew, then the end; and a clip or picture this browser cannot
+ * decode (`unplayable`, drawn without it), which the Studio tells the user of. */
+function onPlay(e: PlayEvent) {
+  if (e.moga === 'unplayable') return reply({ type: 'unplayable', src: e.src, message: e.error, ...(e.html ? { html: true } : {}) });
   if (!running) return;
   if (e.moga === 'ended') {
     running = false;
@@ -138,12 +140,22 @@ async function boot(): Promise<EngineClient> {
 
 const draw = (e: EngineClient) => e.ask({ op: 'draw', at: at(t) });
 
+/** Each sheet's text as last added: a sheet that changes (the project's, when a font is added to it) is added again. */
+const sheetsAdded = new Map<string, string>();
+const facesAdded = new Set<string>();
+
 /** Every face of a stylesheet, its files fetched relative to the sheet. */
 async function addSheet(e: EngineClient, href: string) {
-  const css = await (await fetch(href)).text();
+  const css = await (await fetch(href, { cache: 'no-store' })).text();
+  if (sheetsAdded.get(href) === css) return;
+  sheetsAdded.set(href, css);
   const faces = (await e.ask<Face[]>({ op: 'faces', css })).answer;
   await Promise.all(
     faces.map(async (f) => {
+      // a sheet added again (it changed) hands in only its new faces
+      const key = `${href}|${f.family}|${f.url ?? f.base64?.length}|${f.weight}|${f.italic}`;
+      if (facesAdded.has(key)) return;
+      facesAdded.add(key);
       const bytes = f.base64
         ? Uint8Array.from(atob(f.base64), (c) => c.charCodeAt(0))
         : new Uint8Array(await (await fetch(new URL(f.url!, new URL(href, location.href)))).arrayBuffer());
@@ -163,11 +175,14 @@ async function addSheet(e: EngineClient, href: string) {
 
 /** The stage's faces (the stylesheets runtime/stage.html links) and the packs'. */
 async function addFonts(e: EngineClient, sheets: string[]) {
-  if (fontsAdded) return;
-  const html = await (await fetch(new URL('./stage.html', location.href))).text();
-  const links = [...html.matchAll(/<link rel="stylesheet" href="([^"]+)"/g)].map((m) => new URL(m[1]!, new URL('./stage.html', location.href)).href);
-  for (const href of [...links, ...sheets]) await addSheet(e, href).catch(() => {});
-  fontsAdded = true;
+  if (!fontsAdded) {
+    const html = await (await fetch(new URL('./stage.html', location.href))).text();
+    const links = [...html.matchAll(/<link rel="stylesheet" href="([^"]+)"/g)].map((m) => new URL(m[1]!, new URL('./stage.html', location.href)).href);
+    for (const href of links) await addSheet(e, href).catch(() => {});
+    fontsAdded = true;
+  }
+  // the packs' and the project's, each time: the project's changes as fonts are added to it
+  for (const href of sheets) await addSheet(e, href).catch(() => {});
 }
 
 /** What is loaded: the composition and theme, and the values tuned and not yet written (the load's, then each `tune`). */

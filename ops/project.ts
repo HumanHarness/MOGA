@@ -13,6 +13,7 @@
 //                             notes[] (where comments used to live) move there when it is read or written
 //   components/<tag>/         the project's own components: component.js + schema.json (components.ts); M3 Expressive's
 //                             own (m3e-button, m3e-shape…) come into a project the same way, as packages
+import { projectSheet } from './project-fonts.ts';
 import type { CoverChoice, ShareView } from '../core/project-info.ts';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -430,9 +431,10 @@ export class Project {
       ),
     );
   }
-  // the kept sites' own fonts, so a text layer can name one and an html layer draws in it
+  // the project's own fonts (fonts/fonts.css) and the kept sites', so a text layer can name one and an html layer draws in it
   private withFonts(meta: Doc['meta']): Doc['meta'] {
-    const fonts = listSites(this.dir).flatMap((s) => (s.fonts ? [s.fonts] : []));
+    const own = projectSheet(this.dir);
+    const fonts = [...(own ? [own] : []), ...listSites(this.dir).flatMap((s) => (s.fonts ? [s.fonts] : []))];
     return fonts.length ? { ...meta, fonts } : meta;
   }
   // An asset previewed alone: one scene, centred, long enough for its entrance to settle.

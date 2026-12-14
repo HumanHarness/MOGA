@@ -63,5 +63,20 @@
     "name": "area:security",
     "color": "c5def5",
     "description": "Sign-in, permissions, secrets, sandboxing"
+  },
+  {
+    "name": "status:claimed",
+    "color": "fbca04",
+    "description": "A thread is working on it: see its Claimed by thread comment (docs/ax/issue-workflow.md)"
+  },
+  {
+    "name": "status:blocked",
+    "color": "e99695",
+    "description": "The holder waits on an issue, PR, person, device or service; it still holds it"
+  },
+  {
+    "name": "status:in-review",
+    "color": "1d76db",
+    "description": "A ready PR with Closes #N is open; waiting on review, CI or merge"
   }
 ]

@@ -2,9 +2,10 @@
 // docs/decisions/gpu-engine.md, "The Studio's preview through the engine"), a beta turned on in Settings. A composition
 // in TSX is always shown by the engine, which reads the file as written (/api/engine-source?tsx=).
 import { untracked } from 'nsh';
+import { t as tr } from 'nsh/i18n';
 import { note } from '../log';
 import { scoped, scopedComputed } from '../scope';
-import { activeTab, asset, composition, previewRevision, reference, tsxOpen } from '../store';
+import { activeTab, asset, composition, previewRevision, reference, tell, tsxOpen } from '../store';
 import { enginePreview } from './preview-quality';
 import { handsDoc } from './stage-asks';
 
@@ -39,5 +40,15 @@ export function refusedByEngine(reason: string): boolean {
   if (untracked(stagePage) !== 'engine-stage' || !open) return false;
   note('warn', 'stage.engine-refused', { data: { reason } });
   engineRefused.set({ composition: open, reason });
+  return true;
+}
+
+/** The engine page's `unplayable`: a clip its browser cannot decode (HEVC where the system has no decoder), or an
+ * `<Html>` page where it has no HTML-in-Canvas (`html`, web.md section 7a), is drawn without it, so the user is told
+ * which and where it plays. False for any other message. */
+export function unplayable(m: { type?: string; src?: string; message?: string; html?: boolean }): boolean {
+  if (m.type !== 'unplayable') return false;
+  note('warn', 'stage.unplayable', { data: { src: m.src ?? null, message: m.message ?? null, html: !!m.html } });
+  tell(m.html ? tr('preview.no_html') : tr('preview.unplayable', { file: (m.src ?? '').split('/').pop() ?? '' }), undefined, true);
   return true;
 }

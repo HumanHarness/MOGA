@@ -166,25 +166,22 @@ fn lin_stop(c: vec4<f32>) -> vec4<f32> {
   return vec4(to_linear(c.rgb) * c.a, c.a);
 }
 
-// ∫ over a segment's height of how much of [c − 1, c] lies right of it: x runs linearly from xa to xb over height h
-fn right_of(c: f32, xa: f32, xb: f32, h: f32) -> f32 {
-  let dx = xb - xa;
-  if (abs(dx) < 1e-4) {
-    return h * clamp(c - 0.5 * (xa + xb), 0.0, 1.0);
+// ∫ over a segment's height of how much of [c − 1, c] lies right of it: x runs linearly from xa to xa + dx over
+// height h. The integrand clamp(c − x, 0, 1) is linear between its bends at c − 1 and c, so each of the (at most
+// three) pieces is exact at its midpoint. Nothing subtracts two nearly equal numbers or divides by a tiny dx: the old
+// (G(xb) − G(xa)) / dx lost the pixel a near-vertical edge crosses on NVIDIA's Vulkan (#1279)
+fn right_of(c: f32, xa: f32, dx: f32, h: f32) -> f32 {
+  if (abs(dx) < 1e-6) {
+    return h * clamp(c - xa - 0.5 * dx, 0.0, 1.0);
   }
-  return h * (antiderivative(xb, c) - antiderivative(xa, c)) / dx;
-}
-
-// G with G'(x) = clamp(c − x, 0, 1)
-fn antiderivative(x: f32, c: f32) -> f32 {
-  let u = x - (c - 1.0);
-  if (u <= 0.0) {
-    return u;
-  }
-  if (u >= 1.0) {
-    return 0.5;
-  }
-  return u - 0.5 * u * u;
+  let t1 = clamp((c - 1.0 - xa) / dx, 0.0, 1.0);
+  let t2 = clamp((c - xa) / dx, 0.0, 1.0);
+  let lo = min(t1, t2);
+  let hi = max(t1, t2);
+  let f0 = clamp(c - xa - dx * 0.5 * lo, 0.0, 1.0);
+  let f1 = clamp(c - xa - dx * 0.5 * (lo + hi), 0.0, 1.0);
+  let f2 = clamp(c - xa - dx * 0.5 * (hi + 1.0), 0.0, 1.0);
+  return h * (lo * f0 + (hi - lo) * f1 + (1.0 - hi) * f2);
 }
 
 // how much of the pixel whose top left corner is px lies inside the segments' outline, nonzero
@@ -210,11 +207,18 @@ fn area(px: vec2<f32>, start: u32, count: u32, m: vec4<f32>, mt: vec2<f32>) -> f
     if (min(a.x, b.x) >= px.x + 1.0) {
       continue;
     }
+    // wholly left of it: covers the pixel for its whole height there. Exact, where the general case below would
+    // subtract two nearly equal numbers far from the pixel and divide by their tiny difference: an edge turned by a
+    // hundredth of a degree lost whole rows that way on NVIDIA's Vulkan (#1279)
+    if (max(a.x, b.x) <= px.x) {
+      acc += dir * (y1 - y0);
+      continue;
+    }
     let k = (b.x - a.x) / (b.y - a.y);
-    let xa = a.x + k * (y0 - a.y);
-    let xb = a.x + k * (y1 - a.y);
-    // relative to the pixel's left edge, so large coordinates keep their precision
-    acc += dir * right_of(1.0, xa - px.x, xb - px.x, y1 - y0);
+    // relative to the pixel's left edge, so large coordinates keep their precision; dx from the slope, not as the
+    // difference of two large x's
+    let xa = (a.x - px.x) + k * (y0 - a.y);
+    acc += dir * right_of(1.0, xa, k * (y1 - y0), y1 - y0);
   }
   return min(abs(acc), 1.0);
 }
@@ -373,15 +377,22 @@ fn graded(l: LayerPrim, s: vec4<f32>) -> vec4<f32> {
   if (l.grade2.w <= 0.0 || s.a <= 0.0) {
     return s;
   }
-  // premultiplied: grade the colour, keep the coverage; graded as display values (core/grade.ts)
-  let rgb = to_display(clamp(s.rgb / s.a, vec3(0.0), vec3(1.0)));
-  var c = to_linear(rgb) * l.grade.xyz * l.grade.w;
-  c = 0.18 * pow(max(c, vec3(0.0)) / 0.18, vec3(l.grade2.x));
+  // premultiplied: grade the colour, keep the coverage. Graded in the working space, unbounded
+  // (docs/decisions/colour.md#grades): a highlight past reference white or a colour outside sRGB goes through white
+  // balance, exposure, contrast and saturation as it is, where it used to be clipped to [0, 1] first. Within [0, 1]
+  // each step is core/grade.ts's: contrast is mirrored about 0 for a negative channel, the extended sRGB curve
+  // (to_display) takes values past 1, and the grade's opacity mixes display values as before.
+  let w = s.rgb / s.a;
+  let rgb = to_display(w);
+  var c = w * l.grade.xyz * l.grade.w;
+  c = 0.18 * pow(abs(c) / 0.18, vec3(l.grade2.x)) * sign(c);
   let y = dot(c, vec3(0.2126, 0.7152, 0.0722));
   c = y + (c - y) * l.grade2.y;
-  var d = clamp(to_display(clamp(c, vec3(0.0), vec3(1.0))), vec3(0.0), vec3(1.0));
+  var d = to_display(c);
   if (l.lut.y > 1.5) {
-    d = mix(d, clamp(lut(l, d), vec3(0.0), vec3(1.0)), l.grade2.z);
+    // a LUT is display-referred (a .cube for Rec. 709 / sRGB delivery): it takes and gives display values in [0, 1],
+    // so where it applies a highlight is brought within white
+    d = mix(d, clamp(lut(l, clamp(d, vec3(0.0), vec3(1.0))), vec3(0.0), vec3(1.0)), l.grade2.z);
   }
   return vec4(to_linear(mix(rgb, d, l.grade2.w)) * s.a, s.a);
 }
@@ -430,15 +441,36 @@ fn present_vs(@builtin(vertex_index) v: u32) -> @builtin(position) vec4<f32> {
   return vec4<f32>(p * 2.0 - 1.0, 0.0, 1.0);
 }
 
+// One code of the present target's (1/255 for 8 bits, gpu.rs present_for), or 0 for a float target, which needs no
+// dither. Set per pipeline, so it costs nothing at run time.
+override PRESENT_CODE: f32 = 0.0;
+
+// A fixed noise in [-0.4, 0.4) at a pixel (interleaved gradient noise, Jimenez 2014: about uniform, and high in
+// frequency, so it reads as grain finer than a pixel rather than a pattern). Added before the target rounds to its
+// codes, it dithers: a dark gradient rounds to the codes on either side in proportion instead of in flat bands. The same
+// every frame, so a still frame stays still (the frame cache, the encoder). 0.4 of a code either way, not the full
+// half: a flat colour lands within about 0.05 of its code after the trip through linear half floats, and must still
+// round to that code whatever the noise (256 random flat colours: not one pixel changed).
+fn present_dither(pos: vec2<f32>) -> f32 {
+  return (fract(52.9829189 * fract(dot(floor(pos), vec2(0.06711056, 0.00583715)))) - 0.5) * 0.8;
+}
+
 @fragment
 fn present_fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
   let c = textureLoad(layer_tex, vec2<i32>(pos.xy), 0);
   if (c.a <= 0.0) {
     return vec4(0.0);
   }
+  var out: vec4<f32>;
   if (view.out.y > 0.5) {
     let rgb = clamp(c.rgb / c.a, vec3(0.0), vec3(1.0));
-    return vec4<f32>(to_display(rgb) * c.a, c.a);
+    out = vec4<f32>(to_display(rgb) * c.a, c.a);
+  } else {
+    out = vec4<f32>(from_working(c.rgb / c.a) * c.a, c.a);
   }
-  return vec4<f32>(from_working(c.rgb / c.a) * c.a, c.a);
+  if (PRESENT_CODE > 0.0) {
+    // premultiplied: no channel past alpha
+    out = vec4(clamp(out.rgb + present_dither(pos.xy) * PRESENT_CODE, vec3(0.0), vec3(out.a)), out.a);
+  }
+  return out;
 }

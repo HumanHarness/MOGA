@@ -5,7 +5,7 @@
 //!   moga-play --baked frames.txt --width 3840 --height 2160 --fps 30 [--report frames.jsonl] …
 //!   moga-play --source engine/fixture/outside/pages.tsx --outside cef --vsync [--window-scale 1]
 //!
-//! `--outside cef` (a macOS build with `--features cef`) draws `<Html>` pages with no baked frames live, through the
+//! `--outside cef` (a build with `--features cef`, on macOS, Linux or Windows) draws `<Html>` pages with no baked frames live, through the
 //! CEF outside renderer in its preview mode: each frame gives the film's pages, together, half the frame interval
 //! (`Mode::Preview`); a page that is late or still loading keeps the picture it had (`Got::Stale`), so the player never
 //! waits on one; one that is late but moving on shows the newest frame it finished (`Got::Behind`). The summary then
@@ -130,6 +130,12 @@ impl ApplicationHandler for App {
         if let Some(r) = &mut self.run
             && let Some(o) = r.gpu.outside.take()
         {
+            // CEF's shutdown pumps this thread's messages: a window asking to be painted would keep it there
+            #[cfg(all(windows, feature = "cef"))]
+            {
+                r.window.set_visible(false);
+                paint_guard::HELD.set(true);
+            }
             self.page_reloads = Some(o.reloads());
         }
     }
@@ -146,6 +152,8 @@ impl App {
                 self.comp.height * self.window_scale,
             ));
         let window = Arc::new(el.create_window(attrs).map_err(|e| e.to_string())?);
+        #[cfg(all(windows, feature = "cef"))]
+        paint_guard::install(&window);
         let instance =
             wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
         let surface = instance
@@ -224,6 +232,8 @@ impl App {
         let Some(r) = &mut self.run else {
             return Ok(());
         };
+        #[cfg(all(windows, feature = "cef"))]
+        let _held = r.gpu.outside.is_some().then(paint_guard::Held::new);
         // before the clock starts, the clips of the first half second are opened and their first frames decoded, as a
         // player cues its playhead: the first frame and a cut soon after it then wait on nothing
         if self.start.is_none() && self.clips {
@@ -383,6 +393,72 @@ fn settle(
 /// Media Foundation).
 const PREROLL: f64 = 0.5;
 
+/// The window's paints while CEF pumps (Windows). A draw with pages runs CEF's message pump
+/// (`do_message_loop_work`), which dispatches this thread's window messages too. Windows sends WM_PAINT for as long as
+/// the window's area is invalid, and winit, busy in the draw, answers one by asking for another, so the pump never
+/// returned: on the first draw, and whenever anything invalidated the window mid-play (another window over it, a
+/// screenshot, a resize). While held, a WM_PAINT is marked done and not passed on: the frame is drawn by wgpu, and the
+/// next draw is already asked for.
+#[cfg(all(windows, feature = "cef"))]
+mod paint_guard {
+    use std::cell::Cell;
+    use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+    use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    use winit::window::Window;
+
+    const WM_PAINT: u32 = 0x000F;
+
+    thread_local! {
+        pub static HELD: Cell<bool> = const { Cell::new(false) };
+    }
+
+    /// Held for its life: a draw's.
+    pub struct Held;
+
+    impl Held {
+        pub fn new() -> Self {
+            HELD.set(true);
+            Held
+        }
+    }
+
+    impl Drop for Held {
+        fn drop(&mut self) {
+            HELD.set(false);
+        }
+    }
+
+    unsafe extern "system" fn guard(
+        hwnd: HWND,
+        msg: u32,
+        w: WPARAM,
+        l: LPARAM,
+        _: usize,
+        _: usize,
+    ) -> LRESULT {
+        // SAFETY: called by Windows for this window, on its thread
+        unsafe {
+            if msg == WM_PAINT && HELD.get() {
+                let _ = windows::Win32::Graphics::Gdi::ValidateRect(Some(hwnd), None);
+                return LRESULT(0);
+            }
+            windows::Win32::UI::Shell::DefSubclassProc(hwnd, msg, w, l)
+        }
+    }
+
+    pub fn install(window: &Window) {
+        if let Ok(handle) = window.window_handle()
+            && let RawWindowHandle::Win32(w) = handle.as_raw()
+        {
+            let hwnd = HWND(w.hwnd.get() as *mut core::ffi::c_void);
+            // SAFETY: the window lives as long as the player; the guard holds no data
+            unsafe {
+                let _ = windows::Win32::UI::Shell::SetWindowSubclass(hwnd, Some(guard), 1, 0);
+            }
+        }
+    }
+}
+
 /// The share of a frame interval the film's pages may take together, in a preview with `--outside cef`.
 const PAGE_SHARE: f64 = 0.5;
 
@@ -400,7 +476,10 @@ fn pct(v: &[f64], p: f64) -> f64 {
 
 fn main() {
     // CEF starts its own processes as this executable again
-    #[cfg(all(feature = "cef", target_os = "macos"))]
+    #[cfg(all(
+        feature = "cef",
+        any(target_os = "macos", target_os = "linux", windows)
+    ))]
     if let Some(code) = moga_gpu::outside::cef::subprocess() {
         std::process::exit(code);
     }
@@ -461,7 +540,7 @@ fn run() -> Result<(), String> {
     };
     let source = match (&frames, source) {
         (Some(_), _) => "baked.tsx".to_owned(),
-        (None, Some(s)) => s,
+        (None, Some(s)) => format::entry_path(&s),
         (None, None) => {
             return Err("--source <file.tsx> or --baked <frames.txt> is required".into());
         }
@@ -523,7 +602,10 @@ fn run() -> Result<(), String> {
 
     let outside: Option<Box<dyn moga_gpu::outside::OutsideRenderer>> = match outside.as_deref() {
         None => None,
-        #[cfg(all(feature = "cef", target_os = "macos"))]
+        #[cfg(all(
+            feature = "cef",
+            any(target_os = "macos", target_os = "linux", windows)
+        ))]
         Some("cef") => Some(Box::new(moga_gpu::outside::cef::Cef::new(
             std::path::Path::new(&source)
                 .parent()
@@ -531,7 +613,7 @@ fn run() -> Result<(), String> {
         )?)),
         Some(other) => {
             return Err(format!(
-                "--outside {other}: this moga-play has no such renderer (cef needs a macOS build with --features cef)"
+                "--outside {other}: this moga-play has no such renderer (cef needs a build with --features cef, on macOS, Linux or Windows)"
             ));
         }
     };

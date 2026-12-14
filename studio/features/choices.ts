@@ -5,6 +5,7 @@ import { t as tr } from 'nsh/i18n';
 import type { RpcResults } from '../../core/operation-rpc.ts';
 import { base, rpc, server } from '../api';
 import { here, scopedComputed } from '../scope';
+import { tell } from '../store';
 import type { ComboItem } from '../ui/combo';
 
 /** A design token as list_tokens gives it: its value in the scheme and theme asked for, light and dark, whether the
@@ -98,23 +99,47 @@ export function colorOf(v: string, composition?: string) {
     ? c
     : 'transparent';
 }
-// --- fonts: the bundled four, then the ones installed on this machine ---------------------------------------------
+// --- fonts: the bundled four, the project's own, then the ones installed on this machine -----------------------------
 
 const BUNDLED = ['sans', 'serif', 'mono', 'flex'];
-const fontsByServer = new Map<string, Signal<string[]>>();
-/** The fonts a text can take: the four the Studio brings (by name), then this machine's (with where they come from). */
-export function fontItems(current: string): ComboItem[] {
+type Fonts = { project: string[]; system: string[] };
+const fontsByServer = new Map<string, Signal<Fonts>>();
+function fontsHere(): Signal<Fonts> {
   const host = server();
   let fonts = fontsByServer.get(host);
   if (!fonts) {
-    fonts = signal<string[]>([]);
+    fonts = signal<Fonts>({ project: [], system: [] });
     fontsByServer.set(host, fonts);
     const got = fonts;
     void rpc('list_fonts', {}).then(
-      (r) => got.set(r.system),
+      (r) => got.set({ project: r.project ?? [], system: r.system }),
       () => fontsByServer.delete(host),
     );
   }
+  return fonts;
+}
+
+/** A font picked for a text: one installed on this machine is copied into the project first (add_font), since a text
+ * draws only with fonts the project carries (docs/decisions/web.md section 8). False, with the reason told, when it
+ * cannot be (its licence forbids embedding it); the pick is then not made. */
+export async function pickFont(value: string): Promise<boolean> {
+  const fonts = fontsHere();
+  const { project, system } = untracked(fonts);
+  if (BUNDLED.includes(value) || project.includes(value) || !system.includes(value)) return true;
+  try {
+    const r = await rpc('add_font', { family: value });
+    fonts.set({ project: [...untracked(fonts).project, r.family], system });
+    return true;
+  } catch (e) {
+    tell(String((e as Error).message ?? e));
+    return false;
+  }
+}
+
+/** The fonts a text can take: the four the Studio brings (by name), the project's own, then this machine's (with where
+ * they come from; picking one adds it to the project, pickFont). */
+export function fontItems(current: string): ComboItem[] {
+  const fonts = fontsHere();
   const bundled = word('review.font_bundled', 'MOGA');
   const system = word('review.font_system', 'System');
   const project = word('tokens.project', 'Project');
@@ -122,7 +147,10 @@ export function fontItems(current: string): ComboItem[] {
   const items = [
     ...own.map((t) => ({ value: t.ref, title: t.ref.slice(1, -1), detail: project, font: String(t.value) })),
     ...BUNDLED.map((f) => ({ value: f, title: word(`call.choice.${f}`, f), detail: bundled })),
-    ...fonts().map((f) => ({ value: f, title: f, detail: system, font: f })),
+    ...fonts().project.map((f) => ({ value: f, title: f, detail: project, font: f })),
+    ...fonts()
+      .system.filter((f) => !fonts().project.includes(f))
+      .map((f) => ({ value: f, title: f, detail: system, font: f })),
   ];
   return items.some((i) => i.value === current) ? items : [{ value: current, title: current, detail: system }, ...items];
 }

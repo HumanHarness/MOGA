@@ -10,10 +10,37 @@
 //!   { op: "shown", solo: [id], hidden: [id] }  → {}: what later frames draw, as the Studio's solo and hide ask
 //!   { op: "draw", at }                         → { items, glyphs }: drawn and shown on the host's surface
 //!   { op: "pixels", at }                       → { width, height } + RGBA bytes, premultiplied, row by row
+//!   { op: "planes", at }                       → { width, height, layout: "nv12" } + the frame as an export encodes it:
+//!                                              BT.709 Y′CbCr, limited range, Y then CbCr interleaved at half size, rows
+//!                                              packed (crate::encode::Convert); what the browser's export hands WebCodecs
 //!   { op: "drawList", frame } / { op: "pixelsList", frame }: the same for a display list (engine/display-list.ts)
 //!   { op: "boxes", at, ids: [id] }             → core/preview-boxes.ts `PreviewBox[]`
 //!   { op: "hit", at, x, y }                    → [id, …], front to back
 //!   { op: "values", at, wants: [{ id, attr }] } → [value or null, …], in the order asked
+//!   { op: "clip", src, times: [s, …], end }  → {}: a video clip the host decodes itself (the web's WebCodecs driver),
+//!                                              with each frame's time in presentation order (media::Media::feed)
+//!   { op: "frame", src, index, width, height, nv12? } + bytes → {}: frame `index` of such a clip, decoded: RGBA, or
+//!                                              with `nv12: "bt709" | "bt601"` the decoder's own Y′CbCr planes in that
+//!                                              matrix (limited range), turned into RGB by the engine as natively
+//!   { op: "picture", src, width, height, colour? } + RGBA bytes → {}: a picture file the host decoded, its values as
+//!                                              stored (no colour conversion), in `colour` (sRGB when none)
+//!   { op: "colour" } + a picture file's bytes → { primaries, transfer }: the colour its ICC profile says
+//!                                              (media::picture_colour), which `picture` then takes
+//!   { op: "sound", src } + samples → {}: a sound file the host decoded, stereo 32-bit floats at 48 kHz, interleaved,
+//!                                              little-endian (none for a video with no sound of its own)
+//!   { op: "mix", sounds: [Sound, …], from, len } → { frames } + the mix of those sounds over the film's seconds
+//!                                              [from, from + len), as `sound` takes them (crate::mix); frames 0 and no
+//!                                              bytes when nothing plays there
+//!   { op: "baked", name, size } + a baked frame's file → {} + its `size` bytes of RGBA (crate::baked: MOG2 or the
+//!                                              layouts before it), or { miss: "corrupt" | "unreadable" }: the host drops
+//!                                              that file and bakes it again
+//!
+//! `draw` and `pixels` also answer `wants: [{ src, frames: [index, …], waited }]` when a fed clip asked for frames (the
+//! one a drawing waits on first, then those it shows next): a host decodes them and hands them in with `frame`.
+//! `open`: the engine needs `src` and the host has not handed it in at all (on the web nothing is opened by the
+//! engine itself): a clip to announce with `clip`, or a picture to hand in with `picture`. `waited`: a frame drawn was
+//! not there, so a preview showed the one before, and an export draws that frame again once
+//! it has come (docs/decisions/web.md, section 4).
 //!
 //! A time is always a frame: `at` is `{ frame, rate: { num, den } }`, frame `frame` of a film at `rate` frames a
 //! second, so a host never hands the engine seconds that have drifted (crate::time). An error answers
@@ -90,6 +117,9 @@ pub enum Request {
     Pixels {
         at: At,
     },
+    Planes {
+        at: At,
+    },
     DrawList {
         frame: Frame,
     },
@@ -109,30 +139,126 @@ pub enum Request {
         at: At,
         wants: Vec<Want>,
     },
+    Clip {
+        src: String,
+        times: Vec<f64>,
+        end: f64,
+    },
+    Frame {
+        src: String,
+        index: usize,
+        width: u32,
+        height: u32,
+        nv12: Option<String>,
+        /// quarter turns clockwise it is shown with (a phone video stored on its side)
+        #[serde(default)]
+        turn: u8,
+    },
+    Picture {
+        src: String,
+        width: u32,
+        height: u32,
+        #[serde(default)]
+        colour: crate::colour::Source,
+    },
+    Colour,
+    /// A file the engine reads as it is, not decoded by the host, in the bytes: an SVG picture (drawn as shapes) or a
+    /// grade's `.cube` table. The web's way in for what the files seam reads natively (crate::files).
+    File {
+        src: String,
+    },
+    /// A page's frame drawn by the host for an `<Html>` element the engine wanted (a drawn frame's `pages`): RGBA,
+    /// `width × height`, sRGB-encoded, straight alpha, in the bytes. The engine shows it until the next is handed in.
+    Sound {
+        src: String,
+    },
+    Baked {
+        name: String,
+        size: usize,
+    },
+    Mix {
+        sounds: Vec<crate::mix::Sound>,
+        #[serde(default)]
+        from: f64,
+        len: f64,
+    },
+    Outside {
+        key: String,
+        frame: i64,
+        width: u32,
+        height: u32,
+    },
 }
 
-/// What a request comes to: answered already, or a frame for the host to draw on its surface or read back.
+/// What a request comes to: answered already, or a frame for the host to draw on its surface, read back, or read back
+/// as an export's planes ([`planes`]).
 pub enum Step {
     Done(Value),
+    /// answered, with bytes beside the answer (a mix's samples)
+    Data(Value, Vec<u8>),
     Show(Frame),
     Read(Frame),
+    Planes(Frame),
 }
 
 /// Everything the engine keeps between requests that is not the GPU: the faces, the composition loaded, solo and hide.
 pub struct Session {
     pub painter: Painter,
+    /// pages handed in by the host, drawn by an engine with no outside renderer of its own ([`Session::attach`])
+    pub handed: std::rc::Rc<std::cell::RefCell<crate::outside::handed::Handed>>,
     comp: Option<Comp>,
     solo: Vec<String>,
     hidden: Vec<String>,
+    /// sounds the host decoded (`sound`), by src: interleaved stereo at crate::mix::RATE
+    sounds: HashMap<String, Vec<f32>>,
+}
+
+/// Pixels handed in, rows packed, as a picture.
+fn pixels(
+    bytes: Option<&[u8]>,
+    width: u32,
+    height: u32,
+    layout: crate::media::Layout,
+    turn: u8,
+) -> Result<crate::media::Picture, String> {
+    let bytes = bytes.ok_or("a picture comes with its pixels")?;
+    if bytes.len() != layout.bytes(width, height) {
+        return Err(format!(
+            "a {width}×{height} picture is {} bytes, not {}",
+            layout.bytes(width, height),
+            bytes.len()
+        ));
+    }
+    Ok(crate::media::Picture::new(
+        width,
+        height,
+        layout,
+        bytes.to_vec(),
+        turn,
+    ))
 }
 
 impl Session {
     pub fn new(device_fonts: bool) -> Self {
+        let mut painter = Painter::new(device_fonts);
+        // pictures and clips: natively opened from the working folder; on the web asked of the host (`wants`)
+        painter.media = Some(crate::media::Media::new(crate::media::native(), "."));
         Self {
-            painter: Painter::new(device_fonts),
+            painter,
+            handed: Default::default(),
             comp: None,
             solo: vec![],
             hidden: vec![],
+            sounds: HashMap::new(),
+        }
+    }
+
+    /// Gives `gpu` the pages the host hands in as its outside renderer, unless it has one of its own.
+    pub fn attach(&self, gpu: &mut Renderer) {
+        if gpu.outside.is_none() {
+            gpu.outside = Some(Box::new(crate::outside::handed::HandedRenderer(
+                self.handed.clone(),
+            )));
         }
     }
 
@@ -182,6 +308,7 @@ impl Session {
             }
             Request::Draw { at } => return Ok(Step::Show(self.frame_at(at)?)),
             Request::Pixels { at } => return Ok(Step::Read(self.frame_at(at)?)),
+            Request::Planes { at } => return Ok(Step::Planes(self.frame_at(at)?)),
             Request::DrawList { frame } => return Ok(Step::Show(frame)),
             Request::PixelsList { frame } => return Ok(Step::Read(frame)),
             Request::Boxes { at, ids } => {
@@ -201,6 +328,109 @@ impl Session {
                     |item: &crate::scene::Item, span| painter.borrow_mut().laid(item, span, None);
                 json!(comp.hit(t, x, y, Some(&measure)))
             }
+            Request::Clip { src, times, end } => {
+                self.media().feed(&src, crate::media::Timing { times, end });
+                json!({})
+            }
+            Request::Frame {
+                src,
+                index,
+                width,
+                height,
+                nv12,
+                turn,
+            } => {
+                use crate::media::{Layout, YuvMatrix};
+                let layout = match nv12.as_deref() {
+                    None => Layout::Rgba8,
+                    Some("bt709") => Layout::Nv12(YuvMatrix::Bt709),
+                    Some("bt601") => Layout::Nv12(YuvMatrix::Bt601),
+                    Some(m) => return Err(format!("no NV12 matrix {m}: bt709 or bt601")),
+                };
+                let picture = pixels(bytes, width, height, layout, turn)?;
+                self.media()
+                    .put_frame(&src, index, picture)
+                    .map_err(|e| e.0)?;
+                json!({})
+            }
+            Request::Colour => {
+                let bytes = bytes.ok_or("a picture's colour comes from its file's bytes")?;
+                serde_json::to_value(crate::media::picture_colour(bytes))
+                    .map_err(|e| e.to_string())?
+            }
+            Request::Picture {
+                src,
+                width,
+                height,
+                colour,
+            } => {
+                let mut picture = pixels(bytes, width, height, crate::media::Layout::Rgba8, 0)?;
+                picture.colour = colour;
+                self.media().insert(&src, -1, picture);
+                json!({})
+            }
+            Request::Sound { src } => {
+                let bytes = bytes.unwrap_or_default();
+                if !bytes.len().is_multiple_of(4 * crate::mix::CHANNELS) {
+                    return Err(format!("{src}: samples come as stereo 32-bit floats"));
+                }
+                let samples = bytes
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .map(|b| f32::from_le_bytes(*b))
+                    .collect();
+                self.sounds.insert(src, samples);
+                json!({})
+            }
+            Request::Mix { sounds, from, len } => {
+                let mixed = crate::mix::mix(
+                    &sounds,
+                    |src| self.sounds.get(src).map(Vec::as_slice),
+                    from,
+                    len,
+                )?;
+                let Some(m) = mixed else {
+                    return Ok(Step::Done(json!({ "frames": 0 })));
+                };
+                let frames = m.len() / crate::mix::CHANNELS;
+                return Ok(Step::Data(
+                    json!({ "frames": frames }),
+                    m.iter().flat_map(|v| v.to_le_bytes()).collect(),
+                ));
+            }
+            Request::Baked { name, size } => {
+                let bytes = bytes.ok_or("a baked frame comes with its file's bytes")?;
+                return Ok(match crate::baked::decode(&name, bytes, size) {
+                    Ok(px) => Step::Data(json!({}), px),
+                    Err(miss) => Step::Done(json!({ "miss": match miss {
+                        crate::baked::Miss::Corrupt => "corrupt",
+                        crate::baked::Miss::Unreadable => "unreadable",
+                    } })),
+                });
+            }
+            Request::File { src } => {
+                let bytes = bytes.ok_or("a file comes with its bytes")?;
+                if src.to_ascii_lowercase().ends_with(".cube") {
+                    let text = std::str::from_utf8(bytes).map_err(|e| format!("{src}: {e}"))?;
+                    self.media().insert_lut(&src, text);
+                } else {
+                    self.media().insert_svg(&src, bytes);
+                }
+                json!({})
+            }
+            Request::Outside {
+                key,
+                frame,
+                width,
+                height,
+            } => {
+                let bytes = bytes.ok_or("a page's frame comes with its bytes")?;
+                self.handed
+                    .borrow_mut()
+                    .hand(&key, frame, width, height, bytes.to_vec())?;
+                json!({})
+            }
             Request::Values { at, wants } => {
                 let t = at.seconds()?;
                 let comp = self.comp()?;
@@ -212,6 +442,45 @@ impl Session {
                 )
             }
         }))
+    }
+
+    fn media(&mut self) -> &mut crate::media::Media {
+        self.painter
+            .media
+            .get_or_insert_with(|| crate::media::Media::new(crate::media::native(), ""))
+    }
+
+    /// The frames of fed clips wanted since this was last asked, as `draw` and `pixels` answer them; None when none.
+    pub fn wants(&mut self) -> Option<Value> {
+        let wants = self.painter.media.as_mut()?.wants();
+        (!wants.is_empty()).then(|| json!(wants))
+    }
+
+    /// What a drawn frame answers: its tally, the frames it wanted, and the pages it wanted from the host.
+    pub fn drawn(&mut self, t: Tally) -> Value {
+        let mut v = json!({ "items": t.items, "glyphs": t.glyphs });
+        if let Some(w) = self.wants() {
+            v["wants"] = w;
+        }
+        let pages = self.handed.borrow_mut().take_wanted();
+        if !pages.is_empty() {
+            v["pages"] = json!(pages);
+        }
+        v
+    }
+
+    /// What a frame read back answers: its size, and the frames it wanted.
+    pub fn read_back(&mut self, w: u32, h: u32) -> Value {
+        let mut v = json!({ "width": w, "height": h });
+        if let Some(wants) = self.wants() {
+            v["wants"] = wants;
+        }
+        // a read back waits for its pages as for its clips' frames: the host hands them in and reads again
+        let pages = self.handed.borrow_mut().take_wanted();
+        if !pages.is_empty() {
+            v["pages"] = json!(pages);
+        }
+        v
     }
 
     fn frame_at(&mut self, at: At) -> Result<Frame, String> {
@@ -229,11 +498,6 @@ impl Session {
     }
 }
 
-/// What a drawn frame answers.
-pub fn tally(t: Tally) -> Value {
-    json!({ "items": t.items, "glyphs": t.glyphs })
-}
-
 /// Draws `frame` into a texture of its own and reads its pixels back: RGBA, premultiplied, row by row, at the
 /// frame's size. Natively the device is polled until the copy lands; on the web the browser maps the buffer later.
 pub async fn read(
@@ -248,51 +512,151 @@ pub async fn read(
         &prims,
         &target.create_view(&wgpu::TextureViewDescriptor::default()),
     );
-    let row = w * 4;
-    let padded = row.div_ceil(256) * 256;
-    let buffer = gpu.device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("moga-gpu read back"),
-        size: (padded * h) as u64,
-        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-        mapped_at_creation: false,
-    });
     let mut enc = gpu
         .device
         .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-    enc.copy_texture_to_buffer(
-        target.as_image_copy(),
-        wgpu::TexelCopyBufferInfo {
-            buffer: &buffer,
-            layout: wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(padded),
-                rows_per_image: None,
+    let copy = Copy::new(&gpu.device, &mut enc, &[(&target, 4)]);
+    gpu.queue.submit([enc.finish()]);
+    Ok((w, h, copy.take(&gpu.device).await?))
+}
+
+/// Draws `frame` as [`read`] does and converts it into the planes an export encodes ([`crate::encode::Convert`], made
+/// the first time into `convert`, in the renderer's colour space): NV12, Y then CbCr, rows packed. Its size is the
+/// frame's, made even.
+pub async fn planes(
+    painter: &mut Painter,
+    gpu: &mut Renderer,
+    convert: &mut Option<crate::encode::Convert>,
+    frame: &Frame,
+) -> Result<(u32, u32, Vec<u8>), String> {
+    use crate::encode::{Convert, Layout, Planes};
+    let (prims, _) = painter.paint(frame);
+    let (w, h) = (prims.width, prims.height);
+    if !w.is_multiple_of(2) || !h.is_multiple_of(2) {
+        return Err(format!(
+            "{w}×{h}: 4:2:0 video needs an even width and height"
+        ));
+    }
+    let target = gpu.target(w, h);
+    gpu.draw_target(
+        &prims,
+        &target.create_view(&wgpu::TextureViewDescriptor::default()),
+    );
+    let convert =
+        convert.get_or_insert_with(|| Convert::new(&gpu.device, gpu.output, Layout::Nv12));
+    let layout = convert.planes;
+    let (yf, uvf) = layout.formats();
+    let (cw, ch) = layout.chroma(w, h);
+    let plane = |width, height, format| {
+        gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("moga-gpu planes"),
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
             },
-        },
-        wgpu::Extent3d {
-            width: w,
-            height: h,
-            depth_or_array_layers: 1,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        })
+    };
+    let (y, uv) = (plane(w, h, yf), plane(cw, ch, uvf));
+    let mut enc = gpu
+        .device
+        .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+    convert.record(
+        &gpu.device,
+        &mut enc,
+        &target,
+        &Planes {
+            y: y.create_view(&Default::default()),
+            uv: uv.create_view(&Default::default()),
         },
     );
+    let copy = Copy::new(&gpu.device, &mut enc, &[(&y, 1), (&uv, 2)]);
     gpu.queue.submit([enc.finish()]);
-    let (tx, rx) = futures_channel::oneshot::channel();
-    buffer.slice(..).map_async(wgpu::MapMode::Read, move |r| {
-        let _ = tx.send(r);
-    });
-    #[cfg(not(target_arch = "wasm32"))]
-    gpu.device
-        .poll(wgpu::PollType::wait_indefinitely())
-        .map_err(|e| format!("poll: {e}"))?;
-    rx.await
-        .map_err(|_| "read back dropped".to_string())?
-        .map_err(|e| format!("map: {e}"))?;
-    let data = buffer.slice(..).get_mapped_range();
-    let mut out = Vec::with_capacity((row * h) as usize);
-    for y in 0..h as usize {
-        out.extend_from_slice(&data[y * padded as usize..y * padded as usize + row as usize]);
+    Ok((w, h, copy.take(&gpu.device).await?))
+}
+
+/// Textures copied into one buffer to read back, each at rows padded to 256 bytes as wgpu copies them.
+struct Copy {
+    buffer: wgpu::Buffer,
+    /// each texture's offset in the buffer, its padded and packed row bytes, and its height
+    parts: Vec<(u64, u32, u32, u32)>,
+}
+
+impl Copy {
+    /// Records the copies of `textures` (each with its bytes a pixel) on `enc`.
+    fn new(
+        device: &wgpu::Device,
+        enc: &mut wgpu::CommandEncoder,
+        textures: &[(&wgpu::Texture, u32)],
+    ) -> Self {
+        let mut parts = vec![];
+        let mut size = 0u64;
+        for (t, bytes) in textures {
+            let row = t.width() * bytes;
+            let padded = row.div_ceil(256) * 256;
+            parts.push((size, padded, row, t.height()));
+            size += (padded * t.height()) as u64;
+        }
+        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("moga-gpu read back"),
+            size,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        for ((t, _), &(offset, padded, _, height)) in textures.iter().zip(&parts) {
+            enc.copy_texture_to_buffer(
+                t.as_image_copy(),
+                wgpu::TexelCopyBufferInfo {
+                    buffer: &buffer,
+                    layout: wgpu::TexelCopyBufferLayout {
+                        offset,
+                        bytes_per_row: Some(padded),
+                        rows_per_image: None,
+                    },
+                },
+                wgpu::Extent3d {
+                    width: t.width(),
+                    height,
+                    depth_or_array_layers: 1,
+                },
+            );
+        }
+        Self { buffer, parts }
     }
-    Ok((w, h, out))
+
+    /// The copies, once submitted, mapped and packed one after another, rows without padding.
+    async fn take(self, device: &wgpu::Device) -> Result<Vec<u8>, String> {
+        let (tx, rx) = futures_channel::oneshot::channel();
+        self.buffer
+            .slice(..)
+            .map_async(wgpu::MapMode::Read, move |r| {
+                let _ = tx.send(r);
+            });
+        #[cfg(not(target_arch = "wasm32"))]
+        device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .map_err(|e| format!("poll: {e}"))?;
+        #[cfg(target_arch = "wasm32")]
+        let _ = device;
+        rx.await
+            .map_err(|_| "read back dropped".to_string())?
+            .map_err(|e| format!("map: {e}"))?;
+        let data = self.buffer.slice(..).get_mapped_range();
+        let mut out = Vec::with_capacity(self.parts.iter().map(|p| (p.2 * p.3) as usize).sum());
+        for &(offset, padded, row, height) in &self.parts {
+            for y in 0..height as usize {
+                let at = offset as usize + y * padded as usize;
+                out.extend_from_slice(&data[at..at + row as usize]);
+            }
+        }
+        Ok(out)
+    }
 }
 
 #[cfg(test)]
@@ -367,6 +731,100 @@ mod tests {
             ask(&mut s, json!({ "op": "draw", "at": at })),
             Ok(Step::Show(_))
         ));
+    }
+
+    const CLIP: &str = r##"export default (
+  <Composition id="clip" width={64} height={36} fps={30} duration={2}>
+    <Video id="v" src="clip.mp4" x={32} y={18} w={64} h={36} />
+  </Composition>
+);"##;
+
+    #[test]
+    fn a_clip_the_host_decodes_is_asked_for_and_taken() {
+        let mut s = Session::new(false);
+        done(ask(
+            &mut s,
+            json!({ "op": "load", "entry": "main.tsx", "files": { "main.tsx": CLIP } }),
+        ));
+        let times: Vec<f64> = (0..60).map(|i| i as f64 / 30.0).collect();
+        done(ask(
+            &mut s,
+            json!({ "op": "clip", "src": "clip.mp4", "times": times, "end": 2.0 }),
+        ));
+        let at = |f: i64| json!({ "frame": f, "rate": { "num": 30, "den": 1 } });
+        // the host's side of a draw: paint, then what the answer says
+        let mut draw = |s: &mut Session, f: i64| {
+            let Ok(Step::Show(frame)) = ask(s, json!({ "op": "draw", "at": at(f) })) else {
+                panic!("a frame")
+            };
+            let (_, tally) = s.painter.paint(&frame);
+            s.drawn(tally)
+        };
+        let first = draw(&mut s, 0);
+        assert_eq!(first["wants"][0]["frames"][0], json!(0), "{first}");
+        assert_eq!(first["wants"][0]["waited"], json!(true));
+        let px = vec![200u8; 2 * 2 * 4];
+        let req: Request = serde_json::from_value(
+            json!({ "op": "frame", "src": "clip.mp4", "index": 0, "width": 2, "height": 2 }),
+        )
+        .unwrap();
+        assert!(matches!(s.answer(req, Some(&px)), Ok(Step::Done(_))));
+        let req: Request = serde_json::from_value(
+            json!({ "op": "frame", "src": "clip.mp4", "index": 1, "width": 2, "height": 2 }),
+        )
+        .unwrap();
+        assert!(
+            s.answer(req, Some(&px[..4])).is_err(),
+            "the wrong number of bytes"
+        );
+        let again = draw(&mut s, 0);
+        // drawn as asked: what it asks for now is only the frames ahead
+        assert_eq!(again["wants"][0]["waited"], json!(false), "{again}");
+        assert_eq!(again["wants"][0]["frames"][0], json!(1));
+        assert!(again["items"].as_u64().unwrap() >= 1);
+    }
+
+    #[test]
+    fn sounds_handed_in_are_mixed_as_asked() {
+        let mut s = Session::new(false);
+        let tone: Vec<u8> = std::iter::repeat_n(0.5f32, 2 * 48_000)
+            .flat_map(f32::to_le_bytes)
+            .collect();
+        let req: Request =
+            serde_json::from_value(json!({ "op": "sound", "src": "a.wav" })).unwrap();
+        assert!(matches!(s.answer(req, Some(&tone)), Ok(Step::Done(_))));
+        let req: Request = serde_json::from_value(
+            json!({ "op": "mix", "sounds": [{ "src": "a.wav", "at": 0.5, "volume": 2 }], "from": 0, "len": 1 }),
+        )
+        .unwrap();
+        let Ok(Step::Data(v, bytes)) = s.answer(req, None) else {
+            panic!("a mix")
+        };
+        assert_eq!(v["frames"], 48_000);
+        let at = |i: usize| f32::from_le_bytes(bytes[i * 8..i * 8 + 4].try_into().unwrap());
+        assert_eq!((at(0), at(36_000)), (0.0, 1.0));
+    }
+
+    /// A frame ops/preview-rgba.ts baked (engine/fixture/baked) comes back as its pixels; a damaged one as a miss.
+    #[test]
+    fn a_baked_frame_handed_in_comes_back_as_its_pixels() {
+        let mut s = Session::new(false);
+        let name = format!("{}.rgba.z", "a".repeat(64));
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("fixture/baked");
+        let mut file = std::fs::read(dir.join(&name)).unwrap();
+        let px: Vec<u8> = (0..64 * 40 * 4).map(|i| (i * 31 % 251) as u8).collect();
+        let req = json!({ "op": "baked", "name": name, "size": px.len() });
+        let Ok(Step::Data(_, bytes)) =
+            s.answer(serde_json::from_value(req.clone()).unwrap(), Some(&file))
+        else {
+            panic!("its pixels")
+        };
+        assert_eq!(bytes, px);
+        *file.last_mut().unwrap() ^= 1;
+        let Ok(Step::Done(v)) = s.answer(serde_json::from_value(req).unwrap(), Some(&file)) else {
+            panic!("a miss")
+        };
+        assert_eq!(v["miss"], "corrupt");
     }
 
     #[test]

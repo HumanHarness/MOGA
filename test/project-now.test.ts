@@ -74,3 +74,20 @@ test('a first message on no composition carries <project-now>; on one, the compo
   assert.match(s, /<composition-now name="teaser"/);
   assert.doesNotMatch(s, /<project-now/);
 });
+
+test('a new project opened in TSX: its empty main composition is shown as its source, built with put_composition tsx', async () => {
+  process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
+  const { registry } = await import('../ops/registry.ts');
+  const { createContext } = await import('../ops/context.ts');
+  const e = (await registry.run('new_project', { name: '新项目', lang: 'zh' }, { surface: 'http' } as never)) as { dir: string };
+  const ctx = createContext(e.dir);
+  await registry.run('convert_project', {}, ctx);
+  const s = projectNow(ctx.project);
+  assert.match(
+    s,
+    /^<project-now compositions="1" assets="0" media="0">\nThis project is new: its one composition is its main composition, named main \(the person sees its title "主合成"; tools take the name main\), in compositions\/main\.tsx\./,
+  );
+  assert.ok(s.includes(fs.readFileSync(path.join(e.dir, 'compositions', 'main.tsx'), 'utf8').trimEnd()));
+  assert.match(s, /Its background "transparent" paints nothing/);
+  assert.match(s, /build it in main: write it whole with put_composition \{ name: "main", tsx \}/);
+});

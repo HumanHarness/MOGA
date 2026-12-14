@@ -1,4 +1,4 @@
-// A node's value in a composition in TSX as the tab column reads and writes it (studio/features/tsx-values.ts): every
+// A node's value in a composition in TSX as the tab column reads and writes it (core/tsx-values.ts): every
 // value of the fixtures read into its kind and written back gives the same source, keyframes are worked out at a time
 // and set at the playhead, and what is no kind stays its source.
 import { test } from 'node:test';
@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { parseTsx } from '../ops/tsx-parse.ts';
 import { canonValue, type TsxEl } from '../core/tsx-tree.ts';
-import { keyAt, keyedAt, sourceOf, valueAt, valueOf } from '../studio/features/tsx-values.ts';
+import { keyAt, keyedAt, sourceOf, valueAt, valueOf } from '../core/tsx-values.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
 const FIXTURES = ['layers.tsx', 'particles.tsx', 'filter.tsx', 'displace.tsx']

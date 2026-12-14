@@ -12,7 +12,7 @@
 //! ([`wgsl`] writes the constants from these functions, so the two never drift).
 
 /// A set of RGB primaries; all three use D65 white, so no chromatic adaptation is ever needed between them.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, serde::Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Primaries {
     /// BT.709, the same as sRGB's: the working space's
@@ -25,7 +25,7 @@ pub enum Primaries {
 }
 
 /// How encoded values map to light.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, serde::Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Transfer {
     /// sRGB's curve. SDR video tagged BT.709, BT.1886 or nothing is read with it too, as browsers and the stage do,
@@ -40,10 +40,14 @@ pub enum Transfer {
 }
 
 /// A picture's or clip's own colour, from its tags.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, serde::Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub struct Source {
     pub primaries: Primaries,
     pub transfer: Transfer,
+    /// The brightest a PQ clip says it gets, cd/m² (its MaxCLL, else its mastering display's peak); 0 when it does not
+    /// say. What its tone mapping into SDR starts from ([`Source::peak`]).
+    #[serde(default)]
+    pub peak: u16,
 }
 
 impl Source {
@@ -51,6 +55,7 @@ impl Source {
     pub const SRGB: Self = Self {
         primaries: Primaries::Bt709,
         transfer: Transfer::Srgb,
+        peak: 0,
     };
 
     /// From ffprobe's `color_primaries` and `color_transfer` (ffmpeg's names). Unknown or missing tags are sRGB /
@@ -70,6 +75,32 @@ impl Source {
         Self {
             primaries,
             transfer,
+            peak: 0,
+        }
+    }
+
+    /// With the light a PQ clip's HDR10 metadata gives, cd/m²: its MaxCLL, else its mastering display's peak (0 or
+    /// missing: not said). Other clips' are not kept.
+    pub fn with_light(self, max_cll: Option<f64>, mastering: Option<f64>) -> Self {
+        let said = |v: Option<f64>| v.filter(|v| *v >= 1.0);
+        let peak = said(max_cll).or(said(mastering)).unwrap_or(0.0);
+        Self {
+            peak: if self.transfer == Transfer::Pq {
+                peak.min(10_000.0).round() as u16
+            } else {
+                0
+            },
+            ..self
+        }
+    }
+
+    /// The peak its tone mapping into SDR starts from, cd/m²: a PQ clip's own ([`Source::peak`]), never under reference
+    /// white; HDR_PEAK for one that does not say, and for HLG (its display's).
+    pub fn peak(self) -> f64 {
+        if self.transfer == Transfer::Pq && self.peak > 0 {
+            (self.peak as f64).max(REFERENCE_WHITE)
+        } else {
+            HDR_PEAK
         }
     }
 
@@ -83,9 +114,186 @@ impl Source {
         matches!(self.transfer, Transfer::Pq | Transfer::Hlg)
     }
 
-    /// The two numbers the picture shader reads: transfer, then primaries.
+    /// The two numbers the picture shader reads: transfer, then primaries. A PQ clip's own peak rides in the transfer's
+    /// fraction, 2 + peak / 25 000 (colour.wgsl source_peak).
     pub fn ids(self) -> [f32; 2] {
-        [self.transfer.id(), self.primaries.id()]
+        let transfer = if self.transfer == Transfer::Pq && self.peak > 0 {
+            2.0 + self.peak() as f32 / 25_000.0
+        } else {
+            self.transfer.id()
+        };
+        [transfer, self.primaries.id()]
+    }
+}
+
+impl Source {
+    /// From a picture's embedded ICC profile, when it is a matrix-and-curves RGB profile whose primaries are one of
+    /// [`Primaries`] and whose curves are sRGB's or linear (Display P3 as phones and Apple write it, sRGB, BT.2020 or
+    /// P3 with sRGB's curve, their linear forms). The renderer then converts the picture from it into the working space
+    /// as it converts a tagged clip, with nothing clipped on the way. None for any other profile (a table-based one,
+    /// Adobe RGB's gamma 2.2, a printer's): the picture is drawn as sRGB, as it was before colour management.
+    pub fn from_icc(icc: &[u8]) -> Option<Self> {
+        let be32 = |o: usize| {
+            icc.get(o..o + 4)
+                .map(|b| u32::from_be_bytes(b.try_into().unwrap()))
+        };
+        // an RGB display or colour space profile, to the D50 XYZ connection space
+        if icc.get(16..20)? != b"RGB " || icc.get(20..24)? != b"XYZ " {
+            return None;
+        }
+        let tag = |sig: &[u8; 4]| -> Option<&[u8]> {
+            let n = be32(128)? as usize;
+            (0..n.min(256)).find_map(|k| {
+                let e = 132 + 12 * k;
+                (icc.get(e..e + 4)? == sig).then(|| {
+                    let (o, len) = (be32(e + 4)? as usize, be32(e + 8)? as usize);
+                    icc.get(o..o.checked_add(len)?)
+                })?
+            })
+        };
+        // a table (A2B0) takes precedence over the matrix where both are present: not read here
+        if tag(b"A2B0").is_some() {
+            return None;
+        }
+        let xyz = |sig: &[u8; 4]| -> Option<[f64; 3]> {
+            let t = tag(sig)?;
+            if t.get(..4)? != b"XYZ " {
+                return None;
+            }
+            let at = |o: usize| {
+                t.get(o..o + 4)
+                    .map(|b| i32::from_be_bytes(b.try_into().unwrap()) as f64 / 65536.0)
+            };
+            Some([at(8)?, at(12)?, at(16)?])
+        };
+        let [r, g, b] = [xyz(b"rXYZ")?, xyz(b"gXYZ")?, xyz(b"bXYZ")?];
+        // the profile's colorants are adapted to D50 (Bradford, as ICC.1 says); the primaries' are too, for comparing
+        let primaries = [Primaries::Bt709, Primaries::DisplayP3, Primaries::Bt2020]
+            .into_iter()
+            .find(|p| {
+                let m = mul(BRADFORD_D65_TO_D50, p.to_xyz());
+                (0..3).all(|row| {
+                    (0..3).all(|col| ((m[row][col] - [r, g, b][col][row]).abs()) < 0.004)
+                })
+            })?;
+        let curves = [
+            curve(tag(b"rTRC")?)?,
+            curve(tag(b"gTRC")?)?,
+            curve(tag(b"bTRC")?)?,
+        ];
+        if curves[1] != curves[0] || curves[2] != curves[0] {
+            return None;
+        }
+        Some(Self {
+            primaries,
+            transfer: curves[0],
+            peak: 0,
+        })
+    }
+}
+
+/// Bradford's adaptation from D65 to D50 (ICC.1:2022 Annex E), as profiles adapt their colorants.
+const BRADFORD_D65_TO_D50: Mat3 = [
+    [1.0478112, 0.0228866, -0.0501270],
+    [0.0295424, 0.9904844, -0.0170491],
+    [-0.0092345, 0.0150436, 0.7521316],
+];
+
+/// An ICC tone curve (`curv` or `para`) as one of the transfers the renderer has, when it is one.
+fn curve(t: &[u8]) -> Option<Transfer> {
+    let u16_at = |o: usize| t.get(o..o + 2).map(|b| u16::from_be_bytes([b[0], b[1]]));
+    let fixed = |o: usize| {
+        t.get(o..o + 4)
+            .map(|b| i32::from_be_bytes(b.try_into().unwrap()) as f64 / 65536.0)
+    };
+    // the curve's value at each of a few inputs, against sRGB's and a straight line
+    let agrees = |f: &dyn Fn(f64) -> f64, want: fn(f64) -> f64| {
+        (0..=32).all(|k| {
+            let x = k as f64 / 32.0;
+            (f(x) - want(x)).abs() < 0.5 / 255.0
+        })
+    };
+    let f: Box<dyn Fn(f64) -> f64> = match t.get(..4)? {
+        b"curv" => {
+            let n = t
+                .get(8..12)
+                .map(|b| u32::from_be_bytes(b.try_into().unwrap()))? as usize;
+            match n {
+                0 => Box::new(|x| x),
+                1 => {
+                    let g = u16_at(12)? as f64 / 256.0;
+                    Box::new(move |x| x.powf(g))
+                }
+                _ => {
+                    let table: Vec<f64> = (0..n)
+                        .map(|k| u16_at(12 + 2 * k).map(|v| v as f64 / 65535.0))
+                        .collect::<Option<_>>()?;
+                    Box::new(move |x| {
+                        let p = x * (table.len() - 1) as f64;
+                        let (i, frac) = (p.floor() as usize, p.fract());
+                        let j = (i + 1).min(table.len() - 1);
+                        table[i] + (table[j] - table[i]) * frac
+                    })
+                }
+            }
+        }
+        b"para" => {
+            let kind = u16_at(8)?;
+            let count = [1, 3, 4, 5, 7].get(kind as usize)?;
+            let p: Vec<f64> = (0..*count)
+                .map(|k| fixed(12 + 4 * k))
+                .collect::<Option<_>>()?;
+            Box::new(move |x| {
+                let (g, a, b, c, d, e, f) = (
+                    p[0],
+                    *p.get(1).unwrap_or(&1.0),
+                    *p.get(2).unwrap_or(&0.0),
+                    *p.get(3).unwrap_or(&0.0),
+                    *p.get(4).unwrap_or(&0.0),
+                    *p.get(5).unwrap_or(&0.0),
+                    *p.get(6).unwrap_or(&0.0),
+                );
+                match kind {
+                    0 => x.powf(g),
+                    1 => {
+                        if x >= -b / a {
+                            (a * x + b).powf(g)
+                        } else {
+                            0.0
+                        }
+                    }
+                    2 => {
+                        if x >= -b / a {
+                            (a * x + b).powf(g) + c
+                        } else {
+                            c
+                        }
+                    }
+                    3 => {
+                        if x >= d {
+                            (a * x + b).powf(g)
+                        } else {
+                            c * x
+                        }
+                    }
+                    _ => {
+                        if x >= d {
+                            (a * x + b).powf(g) + e
+                        } else {
+                            c * x + f
+                        }
+                    }
+                }
+            })
+        }
+        _ => return None,
+    };
+    if agrees(&*f, srgb_decode) {
+        Some(Transfer::Srgb)
+    } else if agrees(&*f, |x| x) {
+        Some(Transfer::Linear)
+    } else {
+        None
     }
 }
 
@@ -153,7 +361,7 @@ impl Primaries {
 }
 
 /// A space a frame leaves the engine in.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, serde::Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Output {
     /// sRGB, 8 bits: PNGs, the stage's pixels, and BT.709 SDR video (tagged BT.709, its values sRGB-encoded as a
@@ -254,6 +462,9 @@ pub const REFERENCE_WHITE: f64 = 203.0;
 /// The display HLG is shown on: its nominal peak, cd/m², and the system gamma that goes with it (BT.2100).
 pub const HLG_PEAK: f64 = 1000.0;
 pub const HLG_GAMMA: f64 = 1.2;
+/// The peak HDR footage that does not say its own (Source::peak) is taken to reach when it is tone mapped into SDR,
+/// cd/m²: HDR10's usual mastering display (the one MOGA's own PQ films say they were mastered on) and HLG's display.
+pub const HDR_PEAK: f64 = 1000.0;
 
 pub type Mat3 = [[f64; 3]; 3];
 
@@ -359,7 +570,12 @@ pub fn hlg_oetf(e: f64) -> f64 {
 
 /// An encoded RGB value in `source` to the working space (linear, BT.709 primaries, 1.0 at reference white).
 pub fn to_working(rgb: [f64; 3], source: Source) -> [f64; 3] {
-    let lin = match source.transfer {
+    mul_vec(source.primaries.to_working(), light(rgb, source.transfer))
+}
+
+/// An encoded RGB value as linear display light on its own primaries, 1.0 at reference white.
+fn light(rgb: [f64; 3], transfer: Transfer) -> [f64; 3] {
+    match transfer {
         Transfer::Srgb => rgb.map(srgb_decode),
         Transfer::Linear => rgb,
         Transfer::Pq => rgb.map(|v| pq_eotf(v) / REFERENCE_WHITE),
@@ -371,8 +587,47 @@ pub fn to_working(rgb: [f64; 3], source: Source) -> [f64; 3] {
             let k = HLG_PEAK * y.max(0.0).powf(HLG_GAMMA - 1.0) / REFERENCE_WHITE;
             e.map(|v| v * k)
         }
+    }
+}
+
+/// HDR footage's display light (its own primaries, 1.0 at reference white) brought within an SDR output's range:
+/// BT.2390's EETF (BT.2408 annex 5), a Hermite roll-off in PQ from the footage's `peak` (cd/m², Source::peak) down to
+/// reference white, applied to the brightest channel with the others scaled by as much, so a colour keeps its hue and
+/// no channel clips first. Below the knee (`1.5 · maxLum − 0.5` in PQ: 88 cd/m² from 1000) nothing changes; footage
+/// that peaks at reference white (an SDR film written as PQ) is not changed at all. The shaders' `tone_map` is the
+/// same.
+pub fn tone_map(l: [f64; 3], peak: f64) -> [f64; 3] {
+    let m = l[0].max(l[1]).max(l[2]) * REFERENCE_WHITE;
+    if m <= 0.0 {
+        return l;
+    }
+    let top = pq_inverse_eotf(peak);
+    let e1 = pq_inverse_eotf(m.min(peak)) / top;
+    let max_lum = pq_inverse_eotf(REFERENCE_WHITE) / top;
+    let ks = 1.5 * max_lum - 0.5;
+    let e2 = if e1 <= ks {
+        e1
+    } else {
+        let t = (e1 - ks) / (1.0 - ks);
+        let (t2, t3) = (t * t, t * t * t);
+        (2.0 * t3 - 3.0 * t2 + 1.0) * ks
+            + (t3 - 2.0 * t2 + t) * (1.0 - ks)
+            + (-2.0 * t3 + 3.0 * t2) * max_lum
     };
-    mul_vec(source.primaries.to_working(), lin)
+    let k = pq_eotf(e2 * top) / m;
+    l.map(|v| v * k)
+}
+
+/// An encoded RGB value in `source` to the working space as a frame in `out` draws it: HDR footage in an SDR output
+/// (sRGB's curve: sRGB, Display P3) is tone mapped (`tone_map`) on its way in, as the shaders' source_to_working does.
+pub fn to_working_in(rgb: [f64; 3], source: Source, out: Output) -> [f64; 3] {
+    let l = light(rgb, source.transfer);
+    let l = if source.is_hdr() && out.transfer() == Transfer::Srgb {
+        tone_map(l, source.peak())
+    } else {
+        l
+    };
+    mul_vec(source.primaries.to_working(), l)
 }
 
 /// A working-space value to `out`'s encoded RGB: what the present pass writes (straight, not premultiplied).
@@ -413,7 +668,7 @@ pub fn wgsl() -> String {
     s += &wgsl_mat("P3_TO_WORKING", Primaries::DisplayP3.to_working());
     s += &wgsl_mat("BT2020_TO_WORKING", Primaries::Bt2020.to_working());
     s += &format!(
-        "const REFERENCE_WHITE: f32 = {REFERENCE_WHITE:.1};\nconst HLG_PEAK: f32 = {HLG_PEAK:.1};\nconst HLG_GAMMA: f32 = {HLG_GAMMA:.2};\n"
+        "const REFERENCE_WHITE: f32 = {REFERENCE_WHITE:.1};\nconst HLG_PEAK: f32 = {HLG_PEAK:.1};\nconst HLG_GAMMA: f32 = {HLG_GAMMA:.2};\nconst HDR_PEAK: f32 = {HDR_PEAK:.1};\n"
     );
     s += &format!(
         "const BT2020_KR: f32 = {:.4};\nconst BT2020_KB: f32 = {:.4};\n",
@@ -478,6 +733,7 @@ mod tests {
             Source {
                 primaries: Primaries::DisplayP3,
                 transfer: Transfer::Srgb,
+                peak: 0,
             },
         );
         assert!(w[0] > 1.0 && w[1] < 0.0 && w[2] < 0.0, "{w:?}");
@@ -507,6 +763,7 @@ mod tests {
             Source {
                 primaries: Primaries::Bt2020,
                 transfer: Transfer::Hlg,
+                peak: 0,
             },
         );
         assert!(back.iter().all(|c| close(*c, 1.0, 1e-6)), "{back:?}");
@@ -518,6 +775,7 @@ mod tests {
             let s = Source {
                 primaries: out.primaries(),
                 transfer: out.transfer(),
+                peak: 0,
             };
             for w in [[0.2, 0.5, 0.9], [0.05, 0.02, 0.01], [0.9, 0.8, 0.1]] {
                 let back = to_working(from_working(w, out), s);
@@ -545,5 +803,128 @@ mod tests {
             assert_eq!(s.transfer, out.transfer(), "{out:?}");
         }
         assert!(Source::from_ffmpeg(None, None).is_srgb());
+    }
+
+    #[test]
+    fn tone_map_keeps_what_is_under_the_knee_and_rolls_the_peak_onto_reference_white() {
+        // BT.2390: below KS = 1.5·maxLum − 0.5 (in PQ, normalised to the source's peak) the EETF is the identity
+        let top = pq_inverse_eotf(HDR_PEAK);
+        let ks = 1.5 * pq_inverse_eotf(REFERENCE_WHITE) / top - 0.5;
+        let knee = pq_eotf(ks * top);
+        assert!(close(knee, 87.8, 0.5), "knee at {knee} cd/m²");
+        for nits in [0.0, 1.0, 20.0, 60.0, knee - 0.01] {
+            let l = nits / REFERENCE_WHITE;
+            assert!(close(tone_map([l; 3], HDR_PEAK)[0], l, 1e-12), "{nits}");
+        }
+        // the source's peak, and anything over it, lands on reference white
+        for nits in [HDR_PEAK, 4000.0, 10000.0] {
+            let out = tone_map([nits / REFERENCE_WHITE; 3], HDR_PEAK);
+            assert!(close(out[0], 1.0, 1e-9), "{nits}: {out:?}");
+        }
+        // continuous and rising through the knee, never past white
+        let mut last = 0.0;
+        for i in 0..=2000 {
+            let nits = i as f64 * 0.5 + 50.0;
+            let v = tone_map([nits / REFERENCE_WHITE; 3], HDR_PEAK)[0];
+            assert!(
+                v >= last - 1e-12 && v <= 1.0 + 1e-12,
+                "{nits}: {v} after {last}"
+            );
+            last = v;
+        }
+        // reference white itself comes down to about 150 cd/m²
+        let w = tone_map([1.0; 3], HDR_PEAK)[0] * REFERENCE_WHITE;
+        assert!(w > 140.0 && w < 160.0, "{w}");
+    }
+
+    #[test]
+    fn tone_map_keeps_a_colour_s_hue() {
+        let c = [5.0, 1.0, 0.25];
+        let out = tone_map(c, HDR_PEAK);
+        assert!(close(out[0], 1.0, 1e-9), "{out:?}");
+        assert!(
+            close(out[1] / out[0], 0.2, 1e-12) && close(out[2] / out[0], 0.05, 1e-12),
+            "{out:?}"
+        );
+    }
+
+    #[test]
+    fn only_hdr_footage_in_an_sdr_output_is_tone_mapped() {
+        let pq = Source {
+            primaries: Primaries::Bt2020,
+            transfer: Transfer::Pq,
+            peak: 0,
+        };
+        let hdr = [pq_inverse_eotf(1000.0); 3];
+        assert!(close(to_working_in(hdr, pq, Output::Srgb)[0], 1.0, 1e-6));
+        assert!(close(
+            to_working_in(hdr, pq, Output::DisplayP3)[0],
+            1.0,
+            1e-6
+        ));
+        for out in [Output::Pq, Output::Hlg, Output::ExtendedLinear] {
+            assert_eq!(to_working_in(hdr, pq, out), to_working(hdr, pq), "{out:?}");
+        }
+        let srgb = Source::SRGB;
+        assert_eq!(
+            to_working_in([0.5; 3], srgb, Output::Srgb),
+            to_working([0.5; 3], srgb)
+        );
+    }
+
+    #[test]
+    fn a_clip_s_own_peak_is_where_its_tone_mapping_starts() {
+        let pq = Source::from_ffmpeg(Some("bt2020"), Some("smpte2084"));
+        assert_eq!(pq.peak(), HDR_PEAK);
+        // MaxCLL first, else the mastering display's; HLG and SDR keep none
+        assert_eq!(pq.with_light(Some(4000.0), Some(1000.0)).peak, 4000);
+        assert_eq!(pq.with_light(Some(0.0), Some(1000.0)).peak, 1000);
+        assert_eq!(pq.with_light(None, None).peak(), HDR_PEAK);
+        let hlg = Source::from_ffmpeg(Some("bt2020"), Some("arib-std-b67"));
+        assert_eq!(hlg.with_light(Some(4000.0), None).peak(), HDR_PEAK);
+        // an SDR film written as PQ (MaxCLL at reference white) comes back as it was, its whites white
+        let film = pq.with_light(Some(203.0), Some(1000.0));
+        for nits in [10.0, 100.0, 150.0, 203.0] {
+            let v = to_working_in([pq_inverse_eotf(nits); 3], film, Output::Srgb);
+            let want = mul_vec(Primaries::Bt2020.to_working(), [nits / REFERENCE_WHITE; 3]);
+            assert!(close(v[1], want[1], 1e-6), "{nits}: {v:?}");
+        }
+        // a 4000 cd/m² clip rolls 4000 onto white and keeps more of 1000 than a 1000 cd/m² clip would
+        let bright = pq.with_light(Some(4000.0), None);
+        assert!(close(
+            tone_map([4000.0 / REFERENCE_WHITE; 3], bright.peak())[0],
+            1.0,
+            1e-9
+        ));
+        assert!(tone_map([1000.0 / REFERENCE_WHITE; 3], bright.peak())[0] < 1.0);
+        // the shader reads the peak back from the transfer's id
+        let [t, _] = bright.ids();
+        assert!(t > 1.5 && t < 2.5 && close(((t - 2.0) * 25_000.0) as f64, 4000.0, 0.5));
+        assert_eq!(pq.ids()[0], 2.0);
+    }
+}
+
+#[cfg(test)]
+mod icc_tests {
+    use super::*;
+
+    /// Compact ICC profiles (saucecontrol/Compact-ICC-Profiles, CC0): the ones a phone or an editor embeds.
+    #[test]
+    fn embedded_profiles_are_read_as_the_colours_they_are() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("fixture/icc");
+        let read = |f: &str| Source::from_icc(&std::fs::read(dir.join(f)).unwrap());
+        let p3 = Source {
+            primaries: Primaries::DisplayP3,
+            transfer: Transfer::Srgb,
+            peak: 0,
+        };
+        assert_eq!(read("DisplayP3.icc"), Some(p3));
+        assert_eq!(read("DisplayP3-v2.icc"), Some(p3));
+        assert_eq!(read("sRGB.icc"), Some(Source::SRGB));
+        // Adobe RGB's gamma 2.2: a curve the renderer has not
+        assert_eq!(read("AdobeCompat.icc"), None);
+        // BT.2020 with BT.709's camera curve, not sRGB's
+        assert_eq!(read("Rec2020.icc"), None);
+        assert_eq!(Source::from_icc(b"not a profile"), None);
     }
 }

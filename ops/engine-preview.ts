@@ -1,6 +1,7 @@
 // What the Studio's preview through the engine loads (docs/decisions/gpu-engine.md, "The Studio's preview through the
 // engine"): a composition converted to the engine's source, as an engine export converts it (ops/engine-render.ts), with
 // every file it imports, by path, as the Wasm engine's `loadFiles` reads them.
+import { projectSheet } from './project-fonts.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { isTsxPath, printTree, type TsxEl, type TsxTree } from '../core/tsx-tree.ts';
@@ -13,16 +14,23 @@ export type EngineFiles = { entry: string; files: Record<string, string> } | { s
 const IMPORT = /^\s*import\s+[\w$]+\s+from\s+["']([^"']+)["']/gm;
 
 /** The source at `file` and each file it imports in turn, keyed by absolute path with forward slashes (the engine
- * resolves an import against the importing file's path). */
+ * resolves an import against the importing file's path), with the project's moga.json (the nearest up from it) and
+ * the files of its packages a file imports by name (`@moga/motion/title-card.tsx`, from packages/@moga/motion/). */
 export function sourceFiles(file: string): { entry: string; files: Record<string, string> } {
   const key = (f: string) => path.resolve(f).split(path.sep).join('/');
   const files: Record<string, string> = {};
+  let root = path.dirname(path.resolve(file));
+  while (!fs.existsSync(path.join(root, 'moga.json')) && path.dirname(root) !== root) root = path.dirname(root);
+  const config = path.join(root, 'moga.json');
+  if (fs.existsSync(config)) files[key(config)] = fs.readFileSync(config, 'utf8');
   const walk = (f: string) => {
     const k = key(f);
     if (k in files || !fs.existsSync(f)) return;
     const text = fs.readFileSync(f, 'utf8');
     files[k] = text;
-    for (const m of text.matchAll(IMPORT)) if (m[1]!.startsWith('.')) walk(path.resolve(path.dirname(f), m[1]!));
+    for (const m of text.matchAll(IMPORT))
+      if (m[1]!.startsWith('.')) walk(path.resolve(path.dirname(f), m[1]!));
+      else if (m[1]!.startsWith('@')) walk(path.join(root, 'packages', ...m[1]!.split('/')));
   };
   walk(file);
   return { entry: key(file), files };
@@ -87,14 +95,17 @@ export function pickable(compiled: Compiled): Record<string, string> {
   return Object.fromEntries(compiled.groups.flatMap((g) => g.layers.map((l) => [l.id, g.id])));
 }
 
-/** The packs' stylesheets of faces (engine/library/<pack>/fonts.css), as the stage server serves them, beside the
- * stage's own (which the page reads from runtime/stage.html). */
-export function packSheets(): string[] {
+/** The packs' stylesheets of faces (engine/library/<pack>/fonts.css), as the stage server serves them, and the
+ * project's own (fonts/fonts.css, ops/project-fonts.ts), beside the stage's (which the page reads from runtime/stage.html). */
+export function packSheets(dir?: string): string[] {
+  const own = dir ? projectSheet(dir) : null;
   const library = path.resolve(import.meta.dirname, '../engine/library');
-  if (!fs.existsSync(library)) return [];
-  return fs
-    .readdirSync(library)
-    .sort()
-    .filter((d) => fs.existsSync(path.join(library, d, 'fonts.css')))
-    .map((d) => `/engine/library/${d}/fonts.css`);
+  const packs = fs.existsSync(library)
+    ? fs
+        .readdirSync(library)
+        .sort()
+        .filter((d) => fs.existsSync(path.join(library, d, 'fonts.css')))
+        .map((d) => `/engine/library/${d}/fonts.css`)
+    : [];
+  return [...(own ? [own] : []), ...packs];
 }

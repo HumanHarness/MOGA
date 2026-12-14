@@ -14,8 +14,10 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       ci: ${{ steps.paths.outputs.ci }}
+      engine: ${{ steps.paths.outputs.engine }}
       ui: ${{ steps.paths.outputs.ui }}
       formal: ${{ steps.paths.outputs.formal }}
+      cef: ${{ steps.paths.outputs.cef }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -71,6 +73,102 @@ jobs:
           key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
       - run: pnpm exec playwright install --only-shell chromium
       - run: pnpm test:web
+  # The engine (docs/decisions/web.md, section 10 row 1): its tests, the native build, the browser build (wasm32, with
+  # wasm-bindgen at Cargo.lock's version), and the same frames drawn by both, the browser's in the engine worker over
+  # SwiftShader against native's over lavapipe, so a native-only call breaks the PR that adds it. The toolchain is
+  # rust-toolchain.toml's.
+  engine:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.engine == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: engine
+      - run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends mesa-vulkan-drivers ffmpeg libfontconfig1-dev pkg-config
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen@0.2.130
+      # the tests read the stage's faces, which the packages bring
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with: { node-version: 26, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: cargo test --release --lib --manifest-path engine/Cargo.toml
+      - run: cargo build --release --bin moga-gpu --manifest-path engine/Cargo.toml
+      - run: cargo build --release --lib --target wasm32-unknown-unknown --manifest-path engine/Cargo.toml
+      - run: wasm-bindgen --target web --out-dir engine/pkg engine/target/wasm32-unknown-unknown/release/moga_gpu.wasm
+      # the clock and work-in-parallel seams on the web (web.md section 9): a baked frame's chunks decoded through them in
+      # Wasm, Zstandard included (zstd-sys built for wasm32 by the runner's clang), run in Node
+      - run: cargo test --target wasm32-unknown-unknown --lib --manifest-path engine/Cargo.toml parallel
+        env:
+          CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER: wasm-bindgen-test-runner
+      - id: pw
+        run: echo "version=$(node -p "require('playwright/package.json').version")" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
+      - run: pnpm exec playwright install --only-shell chromium
+      - name: the same frames, native and in the browser's engine worker
+        run: |
+          node -e "import('./engine/fonts.ts').then((m) => m.writeFaces('engine/out/fonts', require('fs').readFileSync('engine/fixture/source/layers.tsx', 'utf8')))"
+          engine/target/release/moga-gpu --source engine/fixture/source/layers.tsx --faces engine/out/fonts/faces.json --no-device-fonts --from 20 --to 60 --step 40 --out engine/out/gpu
+          node engine/web/check.ts --source layers.tsx --out engine/out --frames 20,60 --min-psnr 60
+          node engine/web/check.ts --source layers.tsx --out engine/out --frames 60 --page --min-psnr 60
+      # a picture and clips (VP9, and H.264 stored on its side): natively decoded by ffmpeg, in the browser by the engine worker's driver (mediabunny and
+      # WebCodecs, NV12 into the engine's shader); the clip is made here, not kept in the repository
+      - name: the same clip, decoded natively and by the engine worker's WebCodecs driver
+        run: |
+          ffmpeg -loglevel error -y -f lavfi -i testsrc2=size=640x360:rate=30 -t 3 -c:v libvpx-vp9 -b:v 1M -pix_fmt yuv420p engine/fixture/source/media/testsrc.webm
+          ffmpeg -loglevel error -y -f lavfi -i testsrc2=size=640x360:rate=30 -t 3 -c:v libx264 -pix_fmt yuv420p -colorspace bt709 -color_primaries bt709 -color_trc bt709 /tmp/phone.mp4
+          ffmpeg -loglevel error -y -display_rotation 90 -i /tmp/phone.mp4 -c copy engine/fixture/source/media/phone.mp4
+          engine/target/release/moga-gpu --source engine/fixture/source/webcodecs.tsx --media engine/fixture/source --no-device-fonts --from 0 --to 45 --step 45 --out engine/out/clip/gpu
+          mkdir -p engine/out/clip/fonts && echo '[]' > engine/out/clip/fonts/faces.json
+          node engine/web/check.ts --source webcodecs.tsx --out engine/out/clip --frames 0,45 --min-psnr 55
+      # the files seam (web.md section 6): an SVG and a grade's .cube table, read natively by the engine and handed in on
+      # the web, from the stage's routes and from OPFS
+      - name: the same SVG and colour table, read natively and handed in from the web's routes and OPFS
+        run: |
+          engine/target/release/moga-gpu --source engine/fixture/source/files.tsx --media engine/fixture/source --no-device-fonts --from 0 --to 0 --step 1 --out engine/out/files/gpu
+          mkdir -p engine/out/files/fonts && echo '[]' > engine/out/files/fonts/faces.json
+          node engine/web/check.ts --source files.tsx --out engine/out/files --frames 0 --min-psnr 55
+          node engine/web/check.ts --source files.tsx --out engine/out/files --frames 0 --min-psnr 55 --opfs media/picture.png,media/badge.svg,media/warm.cube
+      # pictures in their own colours (web.md section 10 row 13): a Display P3 PNG and JPEG, the profile read natively
+      # and handed in on the web (the browser decodes them unconverted), both held to Little CMS's conversion
+      - name: Display P3 pictures drawn in their colours, natively and on the web, against Little CMS
+        run: |
+          engine/target/release/moga-gpu --source engine/fixture/source/colour.tsx --media engine/fixture/source --no-device-fonts --from 0 --to 0 --step 1 --out engine/out/colour/gpu
+          mkdir -p engine/out/colour/fonts && echo '[]' > engine/out/colour/fonts/faces.json
+          node engine/web/check.ts --source colour.tsx --out engine/out/colour --frames 0 --min-psnr 55 --reference engine/fixture/colour/p3-lcms.png
+      # a project's own fonts (web.md section 8, #1263): a face in the project's fonts/fonts.css, read natively from the
+      # project and handed in on the web; a family the project does not carry falls back to sans on both, not to the device's
+      - name: a project's own fonts, natively and on the web
+        run: |
+          engine/target/release/moga-gpu --source engine/fixture/source/project-fonts.tsx --media engine/fixture/source --from 0 --to 0 --step 1 --out engine/out/project-fonts/gpu
+          node engine/web/check.ts --source project-fonts.tsx --out engine/out/project-fonts --frames 0 --min-psnr 60
+      # moga-media's check in the browser: each still is the right frame, played forward and sought in a scramble
+      - name: the engine worker's driver shows the right frame of a clip, forward and sought
+        run: |
+          node engine/web/media-check.ts engine/fixture/source/media/testsrc.webm --stills 20
+          node engine/web/media-check.ts engine/fixture/source/media/phone.mp4 --stills 20 --shuffle
+      # <Html> on the web (web.md section 7a): a page drawn by the browser with HTML-in-Canvas and handed to the engine
+      # worker, beside the same page screenshotted on its own with the same clock, frames read going on and going back
+      - name: the browser draws an Html page as the page alone shows it
+        run: node engine/web/pages-check.ts --min-psnr 50
+      # export in the browser (web.md section 10 row 8): the engine's planes handed to WebCodecs and muxed by Mediabunny,
+      # against the desktop's export through x264; the planes before any encoder, and the two films at CRF 18
+      - name: the browser exports the frames the desktop exports
+        run: node engine/web/export-check.ts --frames 0,12 --min-psnr 60 --min-film-psnr 48
+      # the film's sound on the web (web.md section 10 row 9): the engine's mixer, fed what the browser decodes, against
+      # the desktop's ffmpeg mix of the same sounds, and the export carrying it
+      - name: the browser mixes a film's sound as the desktop does and exports it
+        run: node engine/web/sound-check.ts --min-snr 70
+      - name: baked frames decode in the browser byte for byte as they were baked
+        run: node engine/web/baked-check.ts
   # The TSX format in Rust (engine/format): the crate's fmt, clippy and tests, and its Wasm built again to the bytes
   # committed in engine/format/dist (what ops/tsx-parse.ts runs). Rust comes from engine/format/rust-toolchain.toml
   # (rustup is on the runner); wasm-bindgen-cli is a prebuilt binary at the crate's wasm-bindgen version.
@@ -133,6 +231,33 @@ jobs:
       - if: ${{ matrix.model == 'bake-cache' }}
         run: pnpm exec playwright install --only-shell chromium
       - run: node formal/${{ matrix.model }}/check.mjs
+  # The engine's outside renderer on Linux (engine/src/outside/cef.rs, issue #1234): moga-gpu built with --features cef,
+  # which also builds the code macOS shares, and the CEF tests (engine/tests/outside_cef.rs): each outside fixture
+  # exported twice is the same bytes, and the page contract holds. CEF paints in software, headless; the engine draws
+  # on lavapipe. CEF (the minimal Linux build cef-rs downloads into CEF_PATH) is cached by its version in Cargo.lock.
+  cef:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.cef == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      CEF_PATH: ${{ github.workspace }}/.cache/cef
+    steps:
+      - uses: actions/checkout@v7
+      - run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends mesa-vulkan-drivers libfontconfig1-dev
+      - uses: actions/cache@v6
+        with:
+          path: .cache/cef
+          key: cef-${{ runner.os }}-${{ hashFiles('engine/Cargo.lock') }}
+          restore-keys: cef-${{ runner.os }}-
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            engine/target
+          key: cef-target-${{ runner.os }}-${{ hashFiles('engine/Cargo.lock') }}
+      - run: cargo build --release --features cef --bins --manifest-path engine/Cargo.toml
+      - run: cargo test --release --features cef --manifest-path engine/Cargo.toml --test outside_cef -- --ignored
   # Chromium interaction and playback budgets on the built Studio. Keep the ui-perf check and artifact names.
   ui-perf:
     needs: changes

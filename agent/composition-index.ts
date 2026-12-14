@@ -6,12 +6,29 @@ import { notesOf } from '../ops/feedback.ts';
 import { describedLine, descriptionOf, readDescriptions } from '../ops/descriptions.ts';
 import { docLayers, flattenTokens, isGroup, layersOf, migrate, toFrames } from '../core/core.ts';
 import type { Layer, Time } from '../core/types.ts';
+import { tsxSource, tsxSummary } from '../ops/tsx-list.ts';
+
+/** How much of a TSX composition's source its index carries; past it, read_tsx reads the rest. */
+const TSX_SHOWN = 12_000;
+
+/** A TSX composition as it is now: its format, then its source, which is short enough to be its own index. */
+function tsxNow(project: Project, name: string, src: string): string {
+  const s = tsxSummary(project, name);
+  const cut = src.length > TSX_SHOWN;
+  return [
+    `<composition-now name="${name}" format="tsx" file="compositions/${name}.tsx" size="${s.width}x${s.height}" fps="${s.fps}" duration="${s.duration}"${s.openNotes ? ` open-feedback="${s.openNotes}"` : ''}>`,
+    cut ? `${src.slice(0, TSX_SHOWN)}\n… (cut: read_tsx { path: "compositions/${name}.tsx" } reads it whole)` : src.trimEnd(),
+    '</composition-now>',
+  ].join('\n');
+}
 
 /** The composition the person is on, as it is at this message: an index, not the document. Each nested
  * composition with its time and transition, and each element on one line (id, what it uses, its JSON Patch path, its text, its own props
  * in brief, motion presets, keyed props, open feedback); then the assets they use and the values of the tokens they
  * name. A pointed layer comes in full with its tag; get_composition { name, element } reads any part in full. */
 export function compositionNow(project: Project, name: string): string {
+  const tsx = tsxSource(project, name);
+  if (tsx !== null) return tsxNow(project, name, tsx);
   try {
     const doc = migrate(project.get('compositions', name));
     const fps = doc.meta?.fps ?? 30;

@@ -103,6 +103,16 @@ export function stateOf(g: Graph, id: string): NodeState {
   if (takersOf(g, id).length) return 'taken';
   return g.drawn.includes(id) ? 'drawn' : 'unused';
 }
+/** Every node's state at once, in one pass over the graph: what `stateOf` says of each, without its scan per node (a
+ * layer of 200 nodes asks for all of them on every pick). */
+export function statesOf(g: Graph): Map<string, NodeState> {
+  const taken = new Set<string>();
+  for (const ins of g.takes.values()) for (const i of ins) taken.add(i);
+  for (const n of g.nodes) if (n.attrs.of !== undefined) for (const i of refsOf(n.attrs.of) ?? []) taken.add(i);
+  for (const e of g.effects) if (e.attrs.map !== undefined) for (const i of refsOf(e.attrs.map) ?? []) taken.add(i);
+  const drawn = new Set(g.drawn);
+  return new Map(g.nodes.map((n) => [n.id, taken.has(n.id) ? 'taken' : drawn.has(n.id) ? 'drawn' : 'unused']));
+}
 
 /** What a write answers: the layer after it, or why it was refused (the layer unchanged). */
 export type Written = { ok: true; layer: TsxEl } | { ok: false; why: string };
@@ -242,6 +252,13 @@ export function addNode(layer: TsxEl, node: { id: string; tag: string; attrs?: R
 /** delete_nodes: the nodes and every reference to them. Refused when a port that takes one would be left short; a node
  * no longer taken by anything goes back into Draw's list, so nothing is left undrawn unsaid. */
 export function deleteNodes(layer: TsxEl, ids: string[]): Written {
+  // an effect goes out of the chain from Draw to Output, what took it taking what it took
+  const fx = new Set(ids.filter((id) => graphOf(layer).effects.some((e) => e.id === id)));
+  if (fx.size)
+    return deleteNodes(
+      dropEffects(layer, fx),
+      ids.filter((id) => !fx.has(id)),
+    );
   const g = graphOf(layer);
   const gone = new Set(ids);
   for (const id of ids)
@@ -269,6 +286,32 @@ export function deleteNodes(layer: TsxEl, ids: string[]): Written {
           ),
     );
   return { ok: true, layer: rebuild(layer, nodes, [...g.drawn.filter((d) => !gone.has(d)), ...freed], notes) };
+}
+
+/** The layer without these effects: what took one (the next effect, or Output) takes what it took, so the chain from
+ * Draw to Output stays whole; a note about one is about the rest. */
+function dropEffects(layer: TsxEl, gone: Set<string>): TsxEl {
+  const took = new Map(layer.children.filter((c) => gone.has(c.id)).map((c) => [c.id, refsOf(c.attrs.in)?.[0]]));
+  const through = (id: string) => {
+    let at: string | undefined = id;
+    while (at !== undefined && took.has(at)) at = took.get(at);
+    return at;
+  };
+  const children = layer.children
+    .filter((c) => !gone.has(c.id))
+    .map((c) => {
+      if (isNote(c))
+        return namesAny(c)
+          ? about(
+              c,
+              aboutOf(c).filter((r) => !gone.has(r)),
+            )
+          : c;
+      const from = refsOf(c.attrs.in);
+      const to = from?.length === 1 && gone.has(from[0]!) ? through(from[0]!) : undefined;
+      return to === undefined ? c : { ...c, attrs: { ...c.attrs, in: refOne(to) } };
+    });
+  return { ...layer, children };
 }
 
 /** The attributes that are wires, written only by the wiring edits (link, unlink, Draw's order), never as a value. */

@@ -73,3 +73,23 @@ test('a diff between versions names the element and attribute that changed', asy
     ['/root/layers/children/dots/children/dot/attrs/fill'],
   );
 });
+
+test('edits of a JSON and a TSX composition in turn undo one by one, the last first', async () => {
+  // the headline's font size, wherever the document keeps it (scenes and layers, or elements once migrated)
+  const size = () => {
+    const find = (v: any): any =>
+      Array.isArray(v) ? v.map(find).find((x) => x !== undefined) : v && typeof v === 'object' ? (v.id === 'headline' ? v : find(Object.values(v))) : undefined;
+    return find(JSON.parse(fs.readFileSync(path.join(dir, 'compositions/teaser.json'), 'utf8')))?.props?.fontSize;
+  };
+  const was = { size: size(), radius: attr('bar', 'radius') };
+  await run('set_props', { composition: 'teaser', element: 'headline', props: { fontSize: 153 } });
+  await run('set_tsx_attr', { path: 'compositions/layers.tsx', element: 'bar', attr: 'radius', value: '{7}' });
+  assert.deepEqual({ size: size(), radius: attr('bar', 'radius') }, { size: 153, radius: '{7}' });
+  await run('undo', {});
+  assert.deepEqual({ size: size(), radius: attr('bar', 'radius') }, { size: 153, radius: was.radius }, 'the TSX edit, the last, goes first');
+  await run('undo', {});
+  assert.deepEqual({ size: size(), radius: attr('bar', 'radius') }, was);
+  await run('redo', {});
+  await run('redo', {});
+  assert.deepEqual({ size: size(), radius: attr('bar', 'radius') }, { size: 153, radius: '{7}' });
+});

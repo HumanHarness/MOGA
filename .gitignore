@@ -17,3 +17,5 @@ examples/footage/media/
 hub/engine/dist/
 # test accounts' Hub sessions (scripts/test-accounts.sh, docs/agents/test-accounts.md)
 .env.test-accounts
+engine/fixture/source/media/testsrc.webm
+engine/fixture/source/media/phone.mp4

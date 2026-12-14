@@ -26,6 +26,7 @@ import {
   setDrawn,
   setValue,
   stateOf,
+  statesOf,
   unlinkNodes,
   type Written,
 } from '../core/node-edits.ts';
@@ -67,6 +68,17 @@ test('the fixture layers hold, and every node is drawn or taken', () => {
     assert.deepEqual(broken(l), [], l.id);
     const g = graphOf(l);
     for (const n of g.nodes) assert.notEqual(stateOf(g, n.id), 'unused', `${l.id}/${n.id}`);
+  }
+});
+
+test('statesOf says of every node what stateOf says, in one pass', () => {
+  for (const l of layers) {
+    const g = graphOf(l);
+    assert.deepEqual(
+      [...statesOf(g)],
+      g.nodes.map((n) => [n.id, stateOf(g, n.id)]),
+      l.id,
+    );
   }
 });
 
@@ -346,3 +358,18 @@ for (let seed = 1; seed <= SEEDS; seed++) {
     );
   });
 }
+
+test('an effect deleted leaves the chain from Draw to Output whole: what took it takes what it took', () => {
+  const title = layers.find((l) => l.id === 'title')!;
+  const inOf = (l: TsxEl, id: string) => refsOf(l.children.find((c) => c.id === id)!.attrs.in);
+  const one = deleteNodes(title, ['title-shadow']);
+  assert.ok(one.ok);
+  assert.ok(!one.layer.children.some((c) => c.id === 'title-shadow'));
+  assert.deepEqual(inOf(one.layer, 'title-glow'), ['title-draw']);
+  const both = deleteNodes(title, ['title-shadow', 'title-glow', 'plate']);
+  assert.ok(both.ok);
+  assert.deepEqual(inOf(both.layer, 'title-out'), ['title-draw']);
+  assert.deepEqual(inOf(both.layer, 'title-draw'), ['words']);
+  assert.deepEqual(broken(both.layer), []);
+  assert.equal(parseTsx(printTree(withLayer(tree, both.layer))).root.length, 1);
+});

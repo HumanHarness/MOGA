@@ -1,0 +1,230 @@
+//! Pages drawn by someone else and handed in: the outside renderer of an engine that cannot run a browser itself
+//! (its Wasm build in the Studio's web view or a browser). Each frame the engine draws says which pages it wants
+//! ([`Handed::take_wanted`], the protocol's `pages`); the host has them drawn where it can (the desktop's CEF page
+//! server, `moga-gpu --pages`; HTML-in-Canvas in a browser) and hands each frame back (the protocol's `outside` op,
+//! [`Handed::hand`]). Nothing here knows how a page is drawn.
+//!
+//! Like a preview, it never waits: a page whose frame has not come shows the last one handed in (stale), and one
+//! never handed in shows nothing.
+
+use super::{Got, OutsideRenderer, Request};
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::rc::Rc;
+
+/// A page's pixels as handed in.
+enum Pixels {
+    /// RGBA, sRGB-encoded, premultiplied (as handed in, straight, times alpha), row by row
+    Rgba(Vec<u8>),
+    /// a browser's picture (HTML-in-Canvas, or a frame the page decoded): copied on the GPU, no read back
+    #[cfg(target_arch = "wasm32")]
+    Bitmap(web_sys::ImageBitmap),
+}
+
+/// A page's frame as handed in.
+struct Held {
+    frame: i64,
+    width: u32,
+    height: u32,
+    pixels: Pixels,
+    /// the texture it was last written into, and whether a newer frame came since
+    written: Option<wgpu::Texture>,
+}
+
+/// A page the engine wanted for the frame it just drew: what a host needs to draw it (docs/decisions/html-pages.md:
+/// its time, size, scale and parameters), and whether its frame is still owed.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct Wanted {
+    /// the page, as the protocol's `outside` op names it back: its src and which of the frame's pages with that src
+    pub key: String,
+    pub src: String,
+    /// seconds into the element's own time, and that time as a frame at `fps`
+    pub t: f64,
+    pub frame: i64,
+    pub fps: f64,
+    /// CSS pixels, and device pixels per CSS pixel: the frame handed back is `css × scale`
+    pub css: [u32; 2],
+    pub scale: f32,
+    pub width: u32,
+    pub height: u32,
+    /// `param:<name>` values at `t`, each `{ type, value }` (number, color as sRGB 0–255 RGBA, string): the page reads
+    /// them as `moga.params` and CSS variables (html-pages.md section 3; `ParamValue::js`, `ParamValue::css`)
+    pub params: Vec<(String, super::ParamValue)>,
+    pub duration: f64,
+    /// what the page reads at `t`, as the shim's `__moga.goto(frame, fps, state)` takes it ([`super::page_state`])
+    #[serde(default)]
+    pub state: serde_json::Value,
+    /// no frame for this `t` has been handed in yet: the engine showed the page's last one (or nothing). An export
+    /// or a read back waits for every page owed, as it waits for a clip's frames; a preview goes on.
+    pub owed: bool,
+}
+
+/// The frames handed in, and the pages wanted by the frame drawn last.
+#[derive(Default)]
+pub struct Handed {
+    held: HashMap<String, Held>,
+    wanted: Vec<Wanted>,
+    /// how many pages of each src the frame being drawn has asked for so far
+    seen: HashMap<String, usize>,
+}
+
+impl Handed {
+    /// A page's frame, handed in for `key` (as [`Wanted::key`]): RGBA, `width × height`, straight alpha. It is kept
+    /// premultiplied, as every picture texture is (pictures.wgsl).
+    pub fn hand(
+        &mut self,
+        key: &str,
+        frame: i64,
+        width: u32,
+        height: u32,
+        mut rgba: Vec<u8>,
+    ) -> Result<(), String> {
+        if rgba.len() != (width as usize) * (height as usize) * 4 {
+            return Err(format!(
+                "outside {key}: {} bytes for {width}×{height} RGBA",
+                rgba.len()
+            ));
+        }
+        for p in rgba.as_chunks_mut::<4>().0 {
+            let a = p[3] as u32;
+            if a < 255 {
+                for c in &mut p[..3] {
+                    *c = ((*c as u32 * a + 127) / 255) as u8;
+                }
+            }
+        }
+        self.held.insert(
+            key.to_owned(),
+            Held {
+                frame,
+                width,
+                height,
+                pixels: Pixels::Rgba(rgba),
+                written: None,
+            },
+        );
+        Ok(())
+    }
+
+    /// A page's frame handed in as a browser picture, copied to the texture on the GPU.
+    #[cfg(target_arch = "wasm32")]
+    pub fn hand_bitmap(&mut self, key: &str, frame: i64, bitmap: web_sys::ImageBitmap) {
+        self.held.insert(
+            key.to_owned(),
+            Held {
+                frame,
+                width: bitmap.width(),
+                height: bitmap.height(),
+                pixels: Pixels::Bitmap(bitmap),
+                written: None,
+            },
+        );
+    }
+
+    /// The pages the frame drawn last wanted, once.
+    pub fn take_wanted(&mut self) -> Vec<Wanted> {
+        std::mem::take(&mut self.wanted)
+    }
+}
+
+/// [`Handed`] as the engine's outside renderer, shared with whoever hands frames in.
+pub struct HandedRenderer(pub Rc<RefCell<Handed>>);
+
+/// The frame a time falls in, at a rate.
+pub fn frame_of(t: f64, fps: f64) -> i64 {
+    (t * fps + 1e-6).floor() as i64
+}
+
+impl OutsideRenderer for HandedRenderer {
+    fn frame(
+        &mut self,
+        _device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        request: &Request,
+        target: &wgpu::Texture,
+    ) -> Result<Got, String> {
+        let mut h = self.0.borrow_mut();
+        // the first page of a frame: what the frame before wanted is gone (a host that did not take it missed it)
+        if h.seen.is_empty() {
+            h.wanted.clear();
+        }
+        let n = h.seen.entry(request.src.to_owned()).or_insert(0);
+        let key = format!("{}#{}", request.src, n);
+        *n += 1;
+        let frame = frame_of(request.t, request.fps);
+        let (width, height) = (target.width(), target.height());
+        let got = match h.held.get_mut(&key) {
+            Some(held) if (held.width, held.height) == (width, height) => {
+                if held.written.as_ref() != Some(target) {
+                    let size = wgpu::Extent3d {
+                        width,
+                        height,
+                        depth_or_array_layers: 1,
+                    };
+                    match &held.pixels {
+                        Pixels::Rgba(rgba) => queue.write_texture(
+                            target.as_image_copy(),
+                            rgba,
+                            wgpu::TexelCopyBufferLayout {
+                                offset: 0,
+                                bytes_per_row: Some(width * 4),
+                                rows_per_image: None,
+                            },
+                            size,
+                        ),
+                        #[cfg(target_arch = "wasm32")]
+                        Pixels::Bitmap(b) => queue.copy_external_image_to_texture(
+                            &wgpu::CopyExternalImageSourceInfo {
+                                source: wgpu::ExternalImageSource::ImageBitmap(b.clone()),
+                                origin: wgpu::Origin2d::ZERO,
+                                flip_y: false,
+                            },
+                            wgpu::CopyExternalImageDestInfo {
+                                texture: target,
+                                mip_level: 0,
+                                origin: wgpu::Origin3d::ZERO,
+                                aspect: wgpu::TextureAspect::All,
+                                color_space: wgpu::PredefinedColorSpace::Srgb,
+                                premultiplied_alpha: true,
+                            },
+                            size,
+                        ),
+                    }
+                    held.written = Some(target.clone());
+                }
+                if held.frame == frame {
+                    Got::Fresh
+                } else {
+                    Got::Stale
+                }
+            }
+            // none yet, or one of another size (the element was resized): the texture keeps what it has
+            _ => Got::Stale,
+        };
+        h.wanted.push(Wanted {
+            key,
+            src: request.src.to_owned(),
+            t: request.t,
+            frame,
+            fps: request.fps,
+            css: request.css,
+            scale: request.scale,
+            width,
+            height,
+            params: request.params.to_vec(),
+            duration: request.duration,
+            state: super::page_state(request),
+            owed: got != Got::Fresh,
+        });
+        Ok(got)
+    }
+
+    fn end_frame(&mut self) {
+        let mut h = self.0.borrow_mut();
+        h.seen.clear();
+        // pages no longer drawn are let go
+        let keep: std::collections::HashSet<String> =
+            h.wanted.iter().map(|w| w.key.clone()).collect();
+        h.held.retain(|k, _| keep.contains(k));
+    }
+}

@@ -5,7 +5,10 @@ import assert from 'node:assert/strict';
 import { registry } from '../ops/registry.ts';
 import { FILE_TOOLS } from '../agent/files.ts';
 import { APP_ONLY, CORE, LOAD, REPLACED, RUN, STUDIO_ONLY, lean, toolset } from '../agent/toolset.ts';
-import { modeOf } from '../agent/modes.ts';
+import { modeOf, modeSystem } from '../agent/modes.ts';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { compactResult } from '../agent/results.ts';
 import { apiTurn } from '../agent/api-chat.ts';
 import { lintedTurn } from '../agent/engines.ts';
@@ -39,8 +42,8 @@ test('a turn starts with the core operations, read and load_tools; the app-only 
 });
 
 test('an operation the prompt names is sent from the start; the others are read with load_tools and called with run, and the functions never change', () => {
-  const s = toolset(all, '<skill name="rule">… check_examples, then pick_variant; list_features is search now …</skill>');
-  assert.ok(names(s).includes('check_examples') && names(s).includes('pick_variant'));
+  const s = toolset(all, '<skill name="rule">… check_examples, then mark_example; list_features is search now …</skill>');
+  assert.ok(names(s).includes('check_examples') && names(s).includes('mark_example'));
   // an operation another covers is not sent even when named: the one that covers it is
   assert.ok(!names(s).includes('list_features') && names(s).includes('search'));
   assert.ok(!names(s).includes('distill'));
@@ -99,10 +102,14 @@ test('the agent reads lean schemas: no patterns, shared words said once, a batch
   assert.doesNotMatch(JSON.stringify(sent), /"pattern"/);
   assert.equal(edit.properties.feedback.description, 'Ids of the feedback this change answers');
   // a batch still names the fields the single form describes, instead of repeating them
-  const motion = registry.operations.find((o) => o.name === 'set_motion')!;
-  assert.deepEqual((lean(motion.input) as any).properties.elements.items.properties.motion, { description: 'as motion above' });
-  // the operation itself still checks the full schema
-  assert.ok((registry.operations.find((o) => o.name === 'set_motion')!.input as any).properties.elements.items.properties.motion.items);
+  const motion = { type: 'array', items: { type: 'object', properties: { use: { type: 'string' }, at: { type: 'number' } } } };
+  const batch = {
+    type: 'object',
+    properties: { motion, elements: { type: 'array', items: { type: 'object', properties: { element: { type: 'string' }, motion } } } },
+  };
+  assert.deepEqual((lean(batch) as any).properties.elements.items.properties.motion, { description: 'as motion above' });
+  // the schema itself is left whole: the operation still checks it all
+  assert.ok(batch.properties.elements.items.properties.motion.items);
 });
 
 test('a turn that changed a composition is linted once at its end, and errors on what it touched send it back', async (t) => {
@@ -345,7 +352,7 @@ test('edit_elements is an edit: the end lint names its elements and keeps errors
 
 test('a lite conversation can discover and edit element properties through its compact schemas', () => {
   const s = toolset(all, '', undefined, 'compose');
-  assert.deepEqual(names(s).sort(), ['edit_elements', 'element_params', 'get_composition', 'patch_composition']);
+  assert.deepEqual(names(s).sort(), ['edit_elements', 'element_params', 'get_composition', 'put_composition']);
   assert.ok(!s.has('look') && !s.has(LOAD) && s.has('edit_elements'));
   const edit = s.functions().find((f) => f.function.name === 'edit_elements')!.function.parameters as { properties: Record<string, unknown> };
   assert.ok(!('script' in edit.properties) && 'reply' in edit.properties);
@@ -356,7 +363,7 @@ test('a lite conversation can discover and edit element properties through its c
     'edit_elements',
     'element_params',
     'get_composition',
-    'patch_composition',
+    'put_composition',
   ]);
 });
 
@@ -365,4 +372,22 @@ test('a conversation saved as lite or cut reads as compose or edit', () => {
   assert.equal(modeOf('cut'), 'edit');
   assert.equal(modeOf('edit'), 'edit');
   assert.equal(modeOf(undefined), undefined);
+});
+
+test('a compose conversation lists the TSX components it can place, with the line that imports each and its params', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-modes-'));
+  fs.mkdirSync(path.join(dir, 'packages/@moga/motion'), { recursive: true });
+  fs.writeFileSync(
+    path.join(dir, 'packages/@moga/motion/title-card.tsx'),
+    "// <title-card> (examples/motion): one idea, centred. More words.\nexport const params = {\n  title: { type: 'string', default: 'Make it move' },\n  delay: { type: 'number', default: 0.2, min: 0 },\n};\nexport default () => <Text id=\"t\" text={title} />;\n",
+  );
+  const s = modeSystem('compose', 'p', { dir, media: () => '' });
+  assert.match(s, /\n- <TitleCard> from "@moga\/motion\/title-card\.tsx": one idea, centred\. params: title="Make it move", delay\*=0\.2\n/);
+  assert.match(s, /put_composition \(name, tsx: the whole file\)/);
+});
+
+test('a params object is read as the literal it is; an expression in it is not read', async () => {
+  const { literalOf } = await import('../ops/tsx-components.ts');
+  assert.deepEqual(literalOf('{ a: \'x\', "b": -0.05, c: [1, "two"], d: { e: true }, }'), { a: 'x', b: -0.05, c: [1, 'two'], d: { e: true } });
+  assert.equal(literalOf('{ a: 1 + 2 }'), undefined);
 });

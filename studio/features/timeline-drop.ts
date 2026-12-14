@@ -8,7 +8,7 @@ import type { LibraryRow } from '../../core/library.ts';
 import type { TimedElement } from '../../core/timeline-edit-rpc.ts';
 import { rpc } from '../api';
 import { here, scoped } from '../scope';
-import { composition, refresh, tell } from '../store';
+import { refresh, tell, timelineComposition } from '../store';
 import { pickLayer } from './feedback';
 import { changedSince } from './held-timing';
 import { rows } from './timeline-rows';
@@ -30,7 +30,7 @@ export function droppable(carried: LibraryRow[], into: string) {
 /** Lets carried library rows go at a point of the window: true when it was over the lanes (they go in there). */
 export async function dropOnTimeline(carried: LibraryRow[], p: { x: number; y: number }, w = here()): Promise<boolean> {
   const lanes = untracked(laneDrop);
-  const name = untracked(composition);
+  const name = untracked(timelineComposition);
   const r = untracked(rows);
   if (!lanes || !name || !r) return false;
   const m = await lanes.ref.measure().catch(() => null);

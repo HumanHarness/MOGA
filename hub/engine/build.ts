@@ -47,6 +47,8 @@ const swap: Record<string, string> = {
   [path.join(repo, 'ops/chromium.ts')]: path.join(web, 'chromium.ts'),
   [path.join(repo, 'ops/ffmpeg.ts')]: path.join(web, 'ffmpeg.ts'),
   [path.join(repo, 'ops/webp.ts')]: path.join(web, 'webp.ts'),
+  // the engine's compiler (2.6 MB of Wasm) stays out of the Worker
+  [path.join(repo, 'ops/tsx-compile.ts')]: path.join(repo, 'hub/engine/tsx-compile.ts'),
 };
 const r = await build({
   entryPoints: [path.join(repo, 'hub/engine/entry.ts')],

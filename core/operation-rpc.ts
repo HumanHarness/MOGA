@@ -188,6 +188,11 @@ export const rpcInputs = {
     },
   },
   list_fonts: empty,
+  add_font: {
+    type: 'object',
+    properties: { family: { type: 'string', description: 'The family name as this machine lists it (list_fonts system)' } },
+    required: ['family'],
+  },
   list_tokens: {
     type: 'object',
     properties: {
@@ -390,7 +395,8 @@ export type RpcResults = CurvePresetResults &
     used_in: CompositionUse[];
     elements_at: VisibleFrame | VisibleFrame[] | VisibleStretch;
     element_params: ElementParams;
-    set_param: Doc & { fitted?: number; missed_by?: number };
+    /** a TSX composition: the file written, the element and the values set */
+    set_param: (Doc & { fitted?: number; missed_by?: number }) | { path: string; element: string; names: string[] };
     fetch_media: FetchedMedia[] | PendingMedia[];
     downloads: Download[] | Download;
     media_state: MediaState[];
@@ -409,7 +415,8 @@ export type RpcResults = CurvePresetResults &
       shared: string[];
       conflicts: { ref: string; mine: unknown; theirs: unknown }[];
     };
-    list_fonts: { bundled: string[]; system: string[] };
+    list_fonts: { bundled: string[]; project: string[]; system: string[] };
+    add_font: { family: string; files: string[] };
     list_tokens: {
       ref: string;
       type?: string;

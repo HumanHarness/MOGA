@@ -29,16 +29,28 @@ fn picture_fs(in: Out) -> @location(0) vec4<f32> {
   // the picture's own edge, for a fit that leaves part of the box bare
   let dest = coverage(rounded(p - b.dest.xy, b.dest.zw - b.dest.xy, 0.0), aa);
   let uv = vec2(b.uv.x * p.x + b.uv.z * p.y + b.uv_t.x, b.uv.y * p.x + b.uv.w * p.y + b.uv_t.y);
-  var c = textureSampleLevel(picture_tex, picture_sampler, uv, 0.0);
+  // a picture drawn at under half its size has a mip chain (gpu.rs small_pictures): the level whose texels are about
+  // two to a pixel, so nothing drawn at half its size or more changes; a picture without one has only level 0
+  let texels = uv * vec2f(textureDimensions(picture_tex));
+  let span = max(length(dpdx(texels)), length(dpdy(texels)));
+  let level = max(log2(max(span, 1e-6)) - 1.0, 0.0);
+  // a picture texture holds premultiplied values (gpu.rs Renderer::uploaded), so the filter and the mips average
+  // colour weighed by how opaque it is: a transparent texel, whatever its RGB, adds nothing to its neighbours' edge
+  var c = textureSampleLevel(picture_tex, picture_sampler, uv, level);
   // into the working space from the picture's own colour (uv_t.zw: its transfer and primaries, colour.rs
-  // Source::ids); an sRGB one is linearised
+  // Source::ids); an sRGB one is linearised. The curves are of straight values: unpremultiplied first, and
+  // premultiplied again in linear light below
   let src = b.uv_t.zw;
-  if (src.x > 0.5 || src.y > 0.5) {
-    c = vec4(source_to_working(c.rgb, src), c.a);
-  } else {
-    c = vec4(to_linear(c.rgb), c.a);
+  var rgb = vec3(0.0);
+  if (c.a > 0.0) {
+    rgb = c.rgb / c.a;
   }
-  let pic = vec4(c.rgb * c.a, c.a) * inner * dest;
+  if (src.x > 0.5 || src.y > 0.5) {
+    rgb = source_to_working(rgb, src);
+  } else {
+    rgb = to_linear(rgb);
+  }
+  let pic = vec4(rgb * c.a, c.a) * inner * dest;
   var color = pic + b.fill * inner * (1.0 - pic.a);
   if (border > 0.0) {
     let ring = max(outer - inner, 0.0);

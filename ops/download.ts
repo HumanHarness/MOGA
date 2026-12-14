@@ -9,8 +9,9 @@
 //   - retries: a network error, a stall (no byte for stallMs), 408/425/429 and 5xx are tried again with growing,
 //     jittered waits (Retry-After when the server sends one), an Effect Schedule (decision 0011); any other answer
 //     fails at once with the server's reason.
-//   - integrity: the whole file is checked (size, sha256 and/or the caller's check, e.g. a package's own hashes) before
-//     it is handed over; a damaged one is downloaded once more from the start, then fails.
+//   - integrity: the whole file is checked (size, sha256, SHA-1 and/or the caller's check, e.g. a package's own hashes) before
+//     it is handed over; a damaged one is downloaded once more from the start, then fails. One too large to hold in
+//     memory (Chromium for <Html> pages, ops/cef.ts) is checked where it lies and moved to the caller's `to`.
 //   - cancel: cancelDownload(id) or the caller's signal stops it and removes what it had.
 //   - clean: a finished, failed-for-good or cancelled download leaves nothing behind; a part kept for resuming is
 //     removed after a day.
@@ -37,6 +38,11 @@ export type DownloadOptions = {
   size?: number;
   /** the sha256 of the whole file: hex, or "sha256-<hex>" */
   sha256?: string;
+  /** the SHA-1 of the whole file, hex (what CEF's builds publish) */
+  sha1?: string;
+  /** a file too large to hold: checked where it lies and moved here once whole, and download() hands back no bytes
+   * (not with check, which needs them) */
+  to?: string;
   /** throws when the bytes are not what was asked for (a package's own hashes) */
   check?: (bytes: Uint8Array) => void;
   /** only this stretch of the file at url (a file inside a .moga on the web): asked for with Range, so a server that
@@ -218,6 +224,29 @@ const retryAfter = (h: string | null): number | undefined => {
   const t = Date.parse(h);
   return Number.isFinite(t) ? Math.min(30_000, Math.max(0, t - Date.now())) : undefined;
 };
+/** The hash of the bytes, or of the file read piece by piece when they are not held. */
+function digest(algorithm: 'sha1' | 'sha256', file: string, bytes?: Uint8Array): string {
+  const h = crypto.createHash(algorithm);
+  if (bytes) return h.update(bytes).digest('hex');
+  const fd = fs.openSync(file, 'r');
+  try {
+    const buf = Buffer.allocUnsafe(4 << 20);
+    for (let n; (n = fs.readSync(fd, buf, 0, buf.length, null)) > 0;) h.update(buf.subarray(0, n));
+  } finally {
+    fs.closeSync(fd);
+  }
+  return h.digest('hex');
+}
+/** rename, or copy where the two are on different disks */
+function moveFile(from: string, to: string) {
+  try {
+    fs.renameSync(from, to);
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== 'EXDEV') throw e;
+    fs.copyFileSync(from, to);
+    fs.rmSync(from, { force: true });
+  }
+}
 const hexOf = (h: string) => h.replace(/^sha256-/, '').toLowerCase();
 const mb = (n: number) => `${(n / 1048576).toFixed(1)} MB`;
 
@@ -242,6 +271,7 @@ const backoff = (d: Live, o: DownloadOptions) =>
 
 /** Downloads url whole and checked (see the top of this file). Two calls for the same key share one download. */
 export function download(url: string, o: DownloadOptions = {}): Promise<Uint8Array> {
+  if (o.to && o.check) throw new Error('download: check needs the bytes, which a download `to` a file does not hold');
   const key = o.key ?? crypto.createHash('sha256').update(url).digest('hex').slice(0, 32);
   const same = byKey.get(key);
   if (same) {
@@ -309,11 +339,14 @@ async function run(d: Live, key: string, o: DownloadOptions): Promise<Uint8Array
       d.status = 'checking';
       delete d.error;
       emit(d, o);
-      const bytes = new Uint8Array(fs.readFileSync(partOf(key)));
+      const file = partOf(key);
+      const bytes = o.to ? undefined : new Uint8Array(fs.readFileSync(file));
+      const n = bytes?.length ?? sizeOf(file);
       try {
-        if (o.size !== undefined && bytes.length !== o.size) throw new Error(`expected ${o.size} bytes, got ${bytes.length}`);
-        if (o.sha256 && crypto.createHash('sha256').update(bytes).digest('hex') !== hexOf(o.sha256)) throw new Error('its sha256 does not match');
-        o.check?.(bytes);
+        if (o.size !== undefined && n !== o.size) throw new Error(`expected ${o.size} bytes, got ${n}`);
+        if (o.sha256 && digest('sha256', file, bytes) !== hexOf(o.sha256)) throw new Error('its sha256 does not match');
+        if (o.sha1 && digest('sha1', file, bytes) !== o.sha1.toLowerCase()) throw new Error('its SHA-1 does not match');
+        if (bytes) o.check?.(bytes);
       } catch (e) {
         drop(key);
         if (fresh) throw new Error(`the download is damaged: ${(e as Error).message}`);
@@ -330,11 +363,15 @@ async function run(d: Live, key: string, o: DownloadOptions): Promise<Uint8Array
         emit(d, o);
         continue;
       }
+      if (o.to) {
+        fs.mkdirSync(path.dirname(o.to), { recursive: true });
+        moveFile(file, o.to);
+      }
       drop(key);
       d.status = 'done';
-      d.total = bytes.length;
+      d.total = n;
       emit(d, o);
-      return bytes;
+      return bytes ?? new Uint8Array();
     }
   } catch (e) {
     const cancelled = signal.aborted;

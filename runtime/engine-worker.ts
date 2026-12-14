@@ -2,17 +2,22 @@
 // own, drawing into the OffscreenCanvas the page transferred to it, so a heavy frame never stalls the page. Not the
 // kernel's worker (web/src/engine-worker.ts, which runs MOGA's operations); this one only draws. It answers the
 // engine protocol (engine/src/protocol.rs) through runtime/engine-serve.ts; runtime/engine-client.ts is the page's side.
-//   page → { moga: 'open', canvas? } (the canvas transferred)   ← { moga: 'opened' } or { moga: 'failed', error }
+//   page → { moga: 'open', canvas?, opts? } (the canvas transferred)   ← { moga: 'opened' } or { moga: 'failed', error }
 //   page → { id, ask, bytes? }                                   ← { id, answer, bytes? } (bytes transferred)
 //   page → { moga: 'play', from, follow }                        ← { moga: 'time', frame, boxes? }…, { moga: 'ended', frame }
+//                                                                ← { moga: 'unplayable', src, error } (whenever a clip cannot be decoded)
 //   page → { moga: 'pause' }                                     ← { moga: 'paused', frame }
-import { serveEngine, type Ask, type EngineServer } from './engine-serve.ts';
+//   page → { moga: 'pages-drawn', id, drawn, errors }            ← { moga: 'draw-pages', id, pages, budget, shim? }
+//     (`<Html>` pages drawn on the page's thread with HTML-in-Canvas, runtime/engine-pages.ts; the bitmaps transferred)
+import { serveEngine, type Ask, type DrawPages, type EngineOptions, type EngineServer } from './engine-serve.ts';
+import type { PagesDrawn } from './engine-pages.ts';
 
 type In =
-  | { moga: 'open'; canvas?: OffscreenCanvas }
+  | { moga: 'open'; canvas?: OffscreenCanvas; opts?: EngineOptions }
   | { moga: 'play'; from: number; follow: string[] }
   | { moga: 'pause' }
-  | { id: number; ask: Ask; bytes?: Uint8Array };
+  | { id: number; ask: Ask; bytes?: Uint8Array }
+  | ({ moga: 'pages-drawn'; id: number } & PagesDrawn);
 
 const me = globalThis as unknown as {
   postMessage(m: unknown, transfer?: Transferable[]): void;
@@ -20,10 +25,26 @@ const me = globalThis as unknown as {
 };
 let server: Promise<EngineServer> | null = null;
 
+// pages the page's thread is drawing, by ask; the shim goes with the first ask only
+const drawing = new Map<number, (d: PagesDrawn) => void>();
+let pageAsks = 0;
+let shimSent = false;
+const drawPages: DrawPages = (pages, budget, shim) =>
+  new Promise((resolve) => {
+    const id = pageAsks++;
+    drawing.set(id, resolve);
+    me.postMessage({ moga: 'draw-pages', id, pages, budget, ...(shimSent ? {} : { shim }) });
+    shimSent = true;
+  });
+
 me.onmessage = async (e) => {
   const m = e.data;
+  if ('moga' in m && m.moga === 'pages-drawn') {
+    drawing.get(m.id)?.({ drawn: m.drawn, errors: m.errors });
+    return drawing.delete(m.id);
+  }
   if ('moga' in m && m.moga === 'open') {
-    server = serveEngine(m.canvas, (ev) => me.postMessage(ev));
+    server = serveEngine(m.canvas, (ev) => me.postMessage(ev), m.opts, drawPages);
     return server.then(
       () => me.postMessage({ moga: 'opened' }),
       (err: unknown) =>

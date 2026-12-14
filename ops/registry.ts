@@ -28,6 +28,7 @@ import { NOTE_OPERATIONS, NOTE_THREAD_OPERATIONS } from './registry/notes.ts';
 import { LINT_AFTER, mediaRef, mutateComposition } from './registry/editing.ts';
 import { ENGINE_OPERATIONS } from './registry/engines.ts';
 import { CHAT_OPERATIONS } from './registry/chats.ts';
+import { FONT_OPERATIONS } from './registry/fonts.ts';
 import { SETUP_OPERATIONS } from './registry/setup.ts';
 import { FILE_OPERATIONS, takeUpload, tsxRows } from './registry/files.ts';
 import { MISSING_OPERATIONS } from './registry/missing.ts';
@@ -42,6 +43,7 @@ import { coverStill, stillsDir } from './registry/cover-still.ts';
 import { typeHint, unquoteJson, type Schema } from './registry/coerce.ts';
 export { unquoteJson };
 import { S, background, langSuffix, needTarget, range, rel, stretch, target, toFrame } from './registry/inputs.ts';
+import { dropMade, dropMarks } from './registry/made.ts';
 import { MG, Project as ProjectDir, type Target } from './project.ts';
 import { timelineTracks } from './registry/timeline-tracks.ts';
 import { searchElements } from './element-search.ts';
@@ -99,12 +101,14 @@ import { mediaLater } from './media-later.ts';
 import { mediaRows } from './browse-media.ts';
 import * as exchange from './exchange.ts';
 import * as packages from './packages.ts';
-import { systemFonts } from './fonts.ts';
 import * as tokens from './tokens.ts';
 import { checkClaims } from '../agent/chat.ts';
 import { mayWrite, readOnlyWhy } from './live-sync.ts';
 import { checkChangeRefs } from './registry/change-refs.ts';
 import { workingFolders, workingIn } from '../agent/working.ts';
+import { convertOnOpen } from './registry/convert-project.ts';
+import { sameBytes, sizeOf } from './registry/file-bytes.ts';
+import { tsxHit, tsxNames, tsxSummary } from './tsx-list.ts';
 import { logError, log, newCallId, scope as currentScope, withScope } from '../core/log.ts';
 import { TRANSITIONS, type Compiled, type Doc, type Note } from '../core/types.ts';
 import { collectText, type Where } from '../core/i18n.ts';
@@ -117,6 +121,7 @@ import { ffmpeg } from './ffmpeg.ts';
 import { describedLine, describedWords, descriptionOf, readDescriptions } from './descriptions.ts';
 import { elementsAt } from './registry/elements-at.ts';
 import { placeFrame } from './registry/place.ts';
+import { tsxRouted } from './registry/tsx-ops.ts';
 import { PREVIEW_COMPONENT } from './registry/preview-component.ts';
 import { PROFILE } from './registry/profile.ts';
 
@@ -153,7 +158,6 @@ const ALL_SEARCH_KINDS = [...new Set([...SEARCH_KINDS, 'feedback', 'element', ..
 
 // Every judged case: review notes with a verdict, and the library's marks on a composition (one store for judgements).
 // A mark becomes a note-shaped case: its element, or its only circled element; with none it is judged on what is on screen.
-/** Whether two files hold the same bytes, read a megabyte at a time. */
 /** One kind of search, listed by the operation that lists it: words go to its own query when it has one, else every
  * word must match somewhere in an item; filter is checked against that operation's input. */
 async function listKind(ctx: Context, kind: string, i: In): Promise<unknown[]> {
@@ -203,58 +207,9 @@ async function listKind(ctx: Context, kind: string, i: In): Promise<unknown[]> {
   return limited.map((row) => ({ ...row, kind, ...(row.kind !== undefined && row.kind !== kind && row.type === undefined ? { type: row.kind } : {}) }));
 }
 
-function sameBytes(a: string, b: string) {
-  if (fs.statSync(a).size !== fs.statSync(b).size) return false;
-  const [fa, fb] = [fs.openSync(a, 'r'), fs.openSync(b, 'r')];
-  try {
-    const [x, y] = [Buffer.alloc(1 << 20), Buffer.alloc(1 << 20)];
-    for (let at = 0; ;) {
-      const n = fs.readSync(fa, x, 0, x.length, at);
-      if (n === 0) return true;
-      if (fs.readSync(fb, y, 0, n, at) !== n || !x.subarray(0, n).equals(y.subarray(0, n))) return false;
-      at += n;
-    }
-  } finally {
-    fs.closeSync(fa);
-    fs.closeSync(fb);
-  }
-}
 function allCases(ctx: Context): Case[] {
   // the cases are what was said at an element with a verdict: comments, findings and good/bad marks alike
   return ctx.project.list('compositions').flatMap((n) => casesOf(ctx.project.compiled({ composition: n }), n, notesOf(ctx.project, n)));
-}
-
-/** Bytes under a file or folder. */
-const sizeOf = (f: string): number => {
-  const st = fs.statSync(f);
-  return st.isDirectory() ? fs.readdirSync(f).reduce((n, x) => n + sizeOf(path.join(f, x)), 0) : st.size;
-};
-/** What was made from a composition or asset under out/: renders, previews and sheets. Removed with it. */
-function dropMade(ctx: Context, name: string) {
-  const made: string[] = [];
-  const mine = (f: string) => f === name || f.startsWith(name + '-') || f.startsWith(name + '.');
-  for (const d of [ctx.outDir, path.join(ctx.outDir, 'preview')])
-    if (fs.existsSync(d))
-      for (const f of fs.readdirSync(d))
-        if (mine(f)) {
-          fs.rmSync(path.join(d, f), { recursive: true, force: true });
-          made.push(rel(ctx, path.join(d, f)));
-        }
-  return made.length ? { removed: made } : {};
-}
-/** Marks on something deleted: kept (they list as gone, with their clip and snapshot) or deleted with their files. */
-function dropMarks(ctx: Context, on: (e: Example) => boolean, what: 'keep' | 'delete' = 'keep') {
-  const lib = new Library(ctx.project);
-  const ids = lib
-    .examples()
-    .filter(on)
-    .map((e) => e.id);
-  if (what === 'delete')
-    for (const id of ids) {
-      lib.remove(id);
-      forget(ctx.project, { kind: 'example', name: id });
-    }
-  return ids.length ? { [what === 'delete' ? 'examples_deleted' : 'examples_kept']: ids } : {};
 }
 
 // ---- a mark on a stretch keeps the stretch as a clip: rendered after the mark is saved, so marking stays instant
@@ -415,7 +370,7 @@ function measuredOf(c: Compiled, element?: string): { in: string; element: strin
     .flatMap((x) => x.layers.filter((l) => g || !element || l.id === element).map((l) => ({ in: x.id, element: l.id, features: features(c, x, l) })));
 }
 
-export const OPERATIONS: Operation[] = [
+export const OPERATIONS: Operation[] = tsxRouted([
   // ------------------------------------------------------------------ read
   rpcOperation('info', {
     fr: 'FR1',
@@ -427,22 +382,25 @@ export const OPERATIONS: Operation[] = [
       id: projects.idOf(ctx.project.dir),
       name: ctx.project.name,
       dir: ctx.project.dir,
-      compositions: ctx.project.list('compositions').map((n) => {
-        const c = ctx.project.compiled({ composition: n });
-        return {
-          name: n,
-          title: c.meta.title || n,
-          ...labelsOf(c.meta),
-          duration: MG.duration(c),
-          elements: MG.layersOf(c).length,
-          nested: c.groups.length - 1,
-          width: c.meta.width,
-          height: c.meta.height,
-          fps: c.meta.fps,
-          nests: MG.nestedNames(c.doc),
-          openNotes: notesOf(ctx.project, n).filter((x) => x.status !== 'resolved' && !(x as { mark?: boolean }).mark).length,
-        };
-      }),
+      compositions: ctx.project
+        .list('compositions')
+        .map((n) => {
+          const c = ctx.project.compiled({ composition: n });
+          return {
+            name: n,
+            title: c.meta.title || n,
+            ...labelsOf(c.meta),
+            duration: MG.duration(c),
+            elements: MG.layersOf(c).length,
+            nested: c.groups.length - 1,
+            width: c.meta.width,
+            height: c.meta.height,
+            fps: c.meta.fps,
+            nests: MG.nestedNames(c.doc),
+            openNotes: notesOf(ctx.project, n).filter((x) => x.status !== 'resolved' && !(x as { mark?: boolean }).mark).length,
+          };
+        })
+        .concat(tsxNames(ctx.project).map((n) => tsxSummary(ctx.project, n))),
       assets: ctx.project.list('assets'),
       langs: ctx.project.langs(),
       tokens: Object.keys(MG.flattenTokens(ctx.project.tokens())).length,
@@ -512,12 +470,7 @@ export const OPERATIONS: Operation[] = [
       return i.element ? readElement(ctx, i.name, i.element) : ctx.project.get('compositions', i.name);
     },
   }),
-  rpcOperation('list_fonts', {
-    fr: 'FR1',
-    description:
-      "List the font families installed on this machine, for a text layer's font (props.font takes a family name as well as sans, serif, mono or flex). A system font draws here, in the Studio and in renders made on this machine; another machine without it falls back to sans.",
-    run: async () => ({ bundled: ['sans', 'serif', 'mono', 'flex'], system: await systemFonts() }),
-  }),
+  ...FONT_OPERATIONS,
   rpcOperation('list_tokens', {
     fr: 'FR1',
     description:
@@ -753,7 +706,7 @@ export const OPERATIONS: Operation[] = [
     name: 'list_features',
     fr: 'FR3',
     description:
-      'Turn vague feedback into something measurable. Lists the colour and layout features (what each measures, its unit, how to make variants that differ in it alone); with words (the person\'s feedback, e.g. "颜色有点土", "太挤了"), also the features those words point at, strongest first, so the agent can ask which one the person means, make two or three variants that change only that, record the pick with pick_variant, and after a few picks propose the rule distill finds. With composition (and element), each listed feature carries its current values there.',
+      'Turn vague feedback into something measurable. Lists the colour and layout features (what each measures, its unit, how to make variants that differ in it alone); with words (the person\'s feedback, e.g. "颜色有点土", "太挤了"), also the features those words point at, strongest first, so the agent can ask which one the person means, make two or three variants that change only that, mark the one picked good and the others bad (mark_example), and after a few picks propose the rule distill finds. With composition (and element), each listed feature carries its current values there.',
     input: {
       type: 'object',
       properties: {
@@ -1215,6 +1168,7 @@ export const OPERATIONS: Operation[] = [
           });
           return { kind: 'composition', id: n, title: d.meta?.title ?? n, address: n, ...(ds.line ? { detail: ds.line } : {}), words: [...ds.words, ...own] };
         }),
+        ...tsxNames(ctx.project).map((n) => tsxHit(ctx.project, n, said_(`composition:${n}`))),
         ...Object.entries(ctx.project.assets()).map(([n, a]) => {
           const ds = said_(`asset:${n}`);
           return { kind: 'asset', id: n, title: n, address: `asset:${n}`, detail: `${a.type} · ${ds.line || (a.description ?? '')}`, words: ds.words };
@@ -1801,13 +1755,9 @@ export const OPERATIONS: Operation[] = [
         good: ex.filter((e) => on(e) && e.verdict === 'good').length,
         bad: ex.filter((e) => on(e) && e.verdict === 'bad').length,
       });
-      for (const c of (await registry.run('list_compositions', {}, ctx)) as {
-        name: string;
-        title?: string;
-        duration: number;
-        elements: number;
-        nested: number;
-      }[]) {
+      type Listed = { name: string; title?: string; duration: number; elements: number; nested: number };
+      for (const c of (await registry.run('list_compositions', {}, ctx)) as Listed[]) {
+        if ('format' in c) continue; // a TSX composition: a row of tsxRows below
         rows.push({
           kind: 'composition',
           name: c.name,
@@ -2673,8 +2623,7 @@ export const OPERATIONS: Operation[] = [
     mutates: true,
     run: async (ctx, i) => {
       const kind = i.kind === 'composition' ? 'compositions' : 'assets';
-      const x = ctx.project.get(kind as 'compositions', i.name) as { meta?: { from?: { project: string } }; from?: { project: string } };
-      const from = kind === 'compositions' ? x.meta?.from : x.from;
+      const from = exchange.originOf(ctx.project, kind, i.name);
       if (!from) throw new Error(`"${i.name}" was not copied from another project: there is no original to change`);
       const origin = new ProjectDir(projects.projectById(from.project).dir);
       const who = commitOf(ctx, 'update_original', i);
@@ -2683,10 +2632,7 @@ export const OPERATIONS: Operation[] = [
       );
       // the copy now follows the version it wrote
       const v = history.head(origin)?.id;
-      const now = ctx.project.get(kind as 'compositions', i.name) as any;
-      if (kind === 'compositions') now.meta.from = { ...now.meta.from, version: v };
-      else now.from = { ...now.from, version: v };
-      ctx.project.put(kind, i.name, now);
+      exchange.followVersion(ctx.project, kind, i.name, v);
       return { ...r, version: v };
     },
   }),
@@ -3000,7 +2946,7 @@ export const OPERATIONS: Operation[] = [
     // A validated name is nonempty, so record writes a commit even when the files are unchanged.
     run: (ctx, i) => history.record(ctx.project, { author: commitOf(ctx, 'snapshot', {}).author, op: 'snapshot', message: i.name, snapshot: i.name })!,
   }),
-];
+]);
 
 /** Operations about the person's projects rather than one of them: they run before any project is picked. */
 export const ANY_PROJECT = new Set([
@@ -3015,9 +2961,7 @@ export const ANY_PROJECT = new Set([
 ]);
 
 /** An issue as a caller reads it: the rules say layer, the tools say element. */
-function byElement({ layer, ...x }: MG.Issue) {
-  return layer === undefined ? x : { element: layer, ...x };
-}
+const byElement = ({ layer, ...x }: MG.Issue) => (layer === undefined ? x : { element: layer, ...x });
 
 export const OPS: Record<string, Operation> = Object.fromEntries(OPERATIONS.map((o) => [o.name, o]));
 /** Operations that were renamed when "layer" became "element" (docs/decisions/document-model.md#element-arguments):
@@ -3106,7 +3050,7 @@ export function renamedArgs(i: In, schema?: { properties?: Record<string, any> }
     delete out[old];
     changed = true;
   }
-  // a list of { layer, … } (set_props, set_motion)
+  // a list of { layer, … } (set_props)
   if (props.elements?.items?.properties?.element && Array.isArray(out.elements))
     out.elements = out.elements.map((x: unknown) => {
       if (!x || typeof x !== 'object' || !('layer' in x) || 'element' in x) return x;
@@ -3114,7 +3058,7 @@ export function renamedArgs(i: In, schema?: { properties?: Record<string, any> }
       const { layer, ...rest } = x as { layer: unknown };
       return { element: layer, ...rest };
     });
-  // a scope named after what it judged (mark_example, pick_variant), a kind of item (read_item)
+  // a scope named after what it judged (mark_example), a kind of item (read_item)
   for (const key of ['scope', 'kind'])
     if ((out[key] === 'layer' || out[key] === 'scene') && props[key]?.enum?.includes('element') && !props[key].enum.includes(out[key])) {
       out[key] = 'element';
@@ -3184,6 +3128,11 @@ export const registry = {
       // an agent says where it is while it calls (ops/presence-agent.ts); a call never fails for it
       const ended = parent ? () => {} : callStarts(ctx, name, input, mutates);
       try {
+        await convertOnOpen(
+          ctx,
+          (n, i, c) => registry.runOp(n, i, c),
+          (m) => log('info', 'project.open', { data: { message: m } }),
+        );
         const r = await registry.runOp(name, input, ctx);
         // a change is a step a person would look for; a read is kept only in memory, for an export
         log(mutates ? 'info' : 'debug', `op.${name}`, { ok: true, ms: Math.round(performance.now() - t0), ...(mutates ? { data: { input } } : {}) });

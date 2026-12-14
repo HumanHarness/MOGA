@@ -262,7 +262,10 @@ export async function loadProject() {
         info.set(i);
         error.set('');
       });
-      if (!tabs().length && first) openTab({ kind: 'composition', name: first.name });
+      if (!tabs().length && first)
+        openTab(
+          'format' in first && first.format === 'tsx' ? { kind: 'tsx', name: `compositions/${first.name}.tsx` } : { kind: 'composition', name: first.name },
+        );
       else return refresh();
     });
   } catch (e) {
@@ -316,7 +319,7 @@ export async function refresh() {
     rpc('list_media', {}, s).catch(() => []),
     still ? rpc('list_notes', { on: still }, s).catch(() => []) : [],
     // the timeline panel's tracks and clips, with the version a trim dragged on them is written against
-    loadRows(composition(), read.current, s),
+    loadRows(timelineComposition(), read.current, s),
   ]);
   s.run(() => {
     if (!read.current()) return;
@@ -350,6 +353,9 @@ const poster = perScope(() => ({ name: '' }));
 const keyOf = (t: Tab) => `${t.kind}:${t.name}`;
 /** The tab in front. */
 export const activeTab = scopedComputed(() => tabs()[active()] ?? null);
+/** The composition the timeline panel shows: the one on screen, or a composition in TSX by its file's path (the operations
+ * take either: ops/registry/tsx-ops.ts), whose layers open into their nodes (docs/decisions/nodes.md TB9). */
+export const timelineComposition = scopedComputed(() => composition() || (activeTab()?.kind === 'tsx' ? activeTab()!.name : ''));
 function keep() {
   const cur = tabs()[active()];
   if (cur) views().set(keyOf(cur), { playhead: playhead(), selection: selection() });

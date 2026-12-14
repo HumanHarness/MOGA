@@ -66,6 +66,76 @@ fn composition(c: &Comp) -> Composition {
     }
 }
 
+/// One attribute of an element as the compiler read it: what kind of value it is, its value at the time asked
+/// (a number, a string or a true or false; none for a kind an editor does not show as one value), and its keyframes
+/// (time from the element's start, value) when it has numeric ones.
+#[derive(Debug, Serialize)]
+pub struct Prop {
+    pub name: &'static str,
+    pub kind: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub value: Option<serde_json::Value>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub keys: Vec<[f64; 2]>,
+}
+
+/// Each attribute the compiler read on element `id`, by name, with its value at composition time `t`; none when
+/// there is no such element.
+pub fn props(c: &Comp, id: &str, t: f64) -> Option<Vec<Prop>> {
+    fn find<'a>(nodes: &'a [Node], id: &str) -> Option<&'a Node> {
+        nodes
+            .iter()
+            .find_map(|n| (n.id == id).then_some(n).or_else(|| find(&n.children, id)))
+    }
+    let n = find(&c.nodes, id)?;
+    let mut out: Vec<Prop> = n
+        .props
+        .iter()
+        .map(|(name, p)| {
+            let kind = match p {
+                Param::Fixed(Value::Num(_)) => "number",
+                Param::Fixed(Value::Str(_)) => "text",
+                Param::Fixed(Value::Bool(_)) => "switch",
+                Param::Fixed(Value::Path(..)) => "path",
+                Param::Fixed(Value::Points(_)) => "points",
+                Param::Keys(_) => "keys",
+                Param::Path(_) => "motion path",
+                Param::Expr(_) => "expression",
+                Param::Arg(_) => "argument",
+                Param::Colors(_) => "colour keys",
+                Param::PathOf(_) => "path expression",
+                Param::ColorIf(_) => "colour choice",
+            };
+            let keys = match p {
+                Param::Keys(k) => k.iter().map(|k| [k.at, k.value]).collect(),
+                _ => vec![],
+            };
+            Prop {
+                name,
+                kind,
+                value: c.value_at(id, name, t),
+                keys,
+            }
+        })
+        .collect();
+    out.sort_by_key(|p| p.name);
+    Some(out)
+}
+
+/// Every element drawn at `t` (seconds), with where it is drawn ([`crate::boxes::PreviewBox`]), in drawing order. Texts
+/// are measured by the compiler's estimate, as no font is loaded here.
+pub fn at(c: &Comp, t: f64) -> Vec<crate::boxes::PreviewBox> {
+    fn ids<'a>(nodes: &'a [Node], out: &mut Vec<&'a str>) {
+        for n in nodes {
+            out.push(&n.id);
+            ids(&n.children, out);
+        }
+    }
+    let mut all = vec![];
+    ids(&c.nodes, &mut all);
+    c.boxes(t, &all, None)
+}
+
 /// What a compile gives the read operations.
 pub fn summary(out: &Output) -> Summary<'_> {
     Summary {
@@ -87,5 +157,29 @@ mod tests {
         );
         let ids: Vec<&str> = c.elements.iter().map(|e| e.id.as_str()).collect();
         assert!(ids.contains(&"badge"), "{ids:?}");
+    }
+
+    #[test]
+    fn an_elements_props_are_read_with_their_kind_and_value() {
+        let out = crate::format::compile(
+            "export default (\n  <Composition id=\"c\" width={100} height={100} fps={10} duration={2}>\n    <Rect id=\"r\" w={[{ at: 0, value: 10 }, { at: 2, value: 30 }]} h={5} fill=\"#fff\" />\n  </Composition>\n);\n",
+        );
+        let c = out.comp.expect("compiles");
+        let p = super::props(&c, "r", 1.0).expect("r is there");
+        let w = p.iter().find(|p| p.name == "w").unwrap();
+        assert_eq!(w.kind, "keys");
+        assert_eq!(w.keys, vec![[0.0, 10.0], [2.0, 30.0]]);
+        assert_eq!(w.value, Some(serde_json::json!(20.0)));
+        assert_eq!(p.iter().find(|p| p.name == "h").unwrap().kind, "number");
+        assert!(super::props(&c, "nope", 0.0).is_none());
+    }
+
+    #[test]
+    fn an_element_is_drawn_inside_the_frame() {
+        let out = crate::format::compile(include_str!("../../fixture/source/layers.tsx"));
+        let c = out.comp.expect("compiles");
+        let drawn = super::at(&c, 1.0);
+        assert!(!drawn.is_empty());
+        assert!(drawn.iter().any(|b| b.visible), "{drawn:?}");
     }
 }
