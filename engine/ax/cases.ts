@@ -3,7 +3,7 @@ export const MAX_SEED = 0xffff_ffff;
 
 type History = { from: number; frame: number };
 type Mip = History & { family: 'mip'; scaleX: number; startY: number };
-type Slots = { family: 'slots'; width: number; cards: number };
+export type Slots = { family: 'slots'; width: number; cards: number; height?: number };
 type Layers = History & { family: 'layers'; depth: number; width: number; blur: number; clip: boolean };
 export type GpuCase = Mip | Slots | Layers;
 
@@ -20,6 +20,7 @@ export function parseCase(value: unknown): GpuCase {
   let result: GpuCase;
   if (family === 'slots') {
     result = { family, width: integer('width', input.width, 251, 957), cards: integer('cards', input.cards, 1, 28) };
+    if (Object.hasOwn(input, 'height')) result.height = integer('height', input.height, 56, 248);
   } else if (family === 'mip' || family === 'layers') {
     const frame = integer('frame', input.frame, 1, 4);
     const from = integer('from', input.from, 0, frame - 1);
@@ -80,14 +81,15 @@ function image({ scaleX, startY, frame }: Mip) {
 `;
 }
 
-function siblings({ width, cards }: Slots, extra: number) {
+function siblings({ width, cards, height = 120 }: Slots, extra: number) {
   function card(id: string, x: string, y: number, w: number, h: number) {
     return `  <Group id="g${id}" x={${x}} y={${y}} opacity={0.75}>
     <Rect id="p${id}" w={${w}} h={${h}} fill="#6750a4" />
     <Rect id="q${id}" w={48} h={32} fill="#f5c26b" />
   </Group>`;
   }
-  const children = [card('panel', '1000', 600, 1900, 1000), card('bar', '1000', 1420, width + extra, 120)];
+  const coverHeight = Math.max(200, height + 16);
+  const children = [card('panel', '1000', 600, 1900, 1000), card('bar', '1000', 1420, width + extra, height)];
   for (let i = 0; i < cards; i++) {
     children.push(card(String(i), `(t) => ${2250 + 395 * (i % 4)} + 60 * t`, 200 + 280 * Math.floor(i / 4), 200, 120));
   }
@@ -95,8 +97,8 @@ function siblings({ width, cards }: Slots, extra: number) {
   return `export default (
 <Composition id="probe" width={3840} height={2160} fps={30} duration={1} background="#f8f6fc">
 ${children.join('\n')}
-  <Rect id="edgeL" x={${1000 - Math.floor(width / 2)}} y={1420} w={24} h={200} fill="#207664" />
-  <Rect id="edgeR" x={${1000 + Math.floor(width / 2)}} y={1420} w={24} h={200} fill="#207664" />
+  <Rect id="edgeL" x={${1000 - Math.floor(width / 2)}} y={1420} w={24} h={${coverHeight}} fill="#207664" />
+  <Rect id="edgeR" x={${1000 + Math.floor(width / 2)}} y={1420} w={24} h={${coverHeight}} fill="#207664" />
 </Composition>
 );
 `;

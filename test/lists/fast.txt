@@ -14,6 +14,7 @@ test/bake-key.test.ts
 test/bake-prune.test.ts
 test/bake-rpc.test.ts
 test/bake-store.test.ts
+test/bench-gpu.test.ts
 test/beta-rpc.test.ts
 test/beta.test.ts
 test/billing-rpc.test.ts
@@ -114,6 +115,7 @@ test/frame-rpc.test.ts
 test/geometry-queries.test.ts
 test/gpu-ax-cases.test.ts
 test/gpu-ax.test.ts
+test/gpu-search.test.ts
 test/grade.test.ts
 test/graph-find.test.ts
 test/graph-gesture.test.ts
