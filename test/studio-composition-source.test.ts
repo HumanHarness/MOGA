@@ -75,11 +75,10 @@ test('long composition source stays complete and fresh, and returning preserves 
   await toggle.click();
   await editor.waitFor();
   const edited = page.waitForResponse((r) => r.url().endsWith('/api/ops/read_item') && r.ok());
-  const res = await fetch(base + '/api/ops/patch_composition', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ name: 'world', patch: [{ op: 'add', path: '/meta/title', value: 'Changed while reading' }] }),
-  });
+  const op = (name: string, input: unknown) =>
+    fetch(base + '/api/ops/' + name, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input) });
+  const world = (await (await op('get_composition', { name: 'world' })).json()).result;
+  const res = await op('put_composition', { name: 'world', composition: { ...world, meta: { ...world.meta, title: 'Changed while reading' } } });
   const change = await res.json();
   assert.ok(change.ok, change.error);
   await edited;

@@ -8,6 +8,7 @@ import { createContext } from '../ops/context.ts';
 import { tmpProject } from './helpers.ts';
 import { MG } from '../ops/project.ts';
 import { inlineCompositions } from '../core/labels.ts';
+import { patchJson } from './patch-json.ts';
 
 const ctx = createContext(tmpProject());
 const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
@@ -74,7 +75,7 @@ test('a layer reads as it is written: an inline one as JSON, a code layer as its
 test('a track of a nested composition names it, so the Studio can open it', async () => {
   const t = await run('timeline', { composition: 'teaser' });
   assert.ok(t.tracks.every((x: any) => x.composition === null));
-  await run('patch_composition', {
+  await patchJson(run, {
     name: 'teaser',
     patch: [
       {

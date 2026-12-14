@@ -9,6 +9,7 @@ import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { tmpProject } from './helpers.ts';
 import type { Doc, Layer } from '../core/types.ts';
+import { patchJson } from './patch-json.ts';
 
 const shot = (id: string, dur: number): Layer => ({ id, type: 'shape', dur, props: {} }) as Layer;
 const doc = (elements: Layer[]): Doc => ({ meta: { fps: 30 }, sequence: true, elements }) as Doc;
@@ -48,7 +49,7 @@ test('in a project: insert by patch and trim by edit_elements, and the compiled 
     name: 'seq',
     composition: { meta: { fps: 30, width: 1920, height: 1080 }, sequence: true, elements: [rect('a', 2), rect('b', 3)] },
   });
-  await run('patch_composition', { name: 'seq', patch: [{ op: 'add', path: '/elements/1', value: rect('mid', 1) }] });
+  await patchJson(run, { name: 'seq', patch: [{ op: 'add', path: '/elements/1', value: rect('mid', 1) }] });
   await run('edit_elements', { composition: 'seq', elements: [{ element: 'a', dur: 1 }] });
   const c = ctx.project.compiled({ composition: 'seq' });
   const at = Object.fromEntries(layersOf(c).map((l) => [l.id, [l.start, l.end]]));
@@ -65,7 +66,7 @@ test('revert takes back one change from the middle of history and keeps the ones
     name: 'seq',
     composition: { meta: { fps: 30, width: 1920, height: 1080 }, sequence: true, elements: [rect('a', 2), rect('b', 3)] },
   });
-  await run('patch_composition', { name: 'seq', patch: [{ op: 'add', path: '/elements/1', value: rect('mid', 1) }] });
+  await patchJson(run, { name: 'seq', patch: [{ op: 'add', path: '/elements/1', value: rect('mid', 1) }] });
   const insert = last();
   await run('edit_elements', { composition: 'seq', elements: [{ element: 'a', dur: 1 }] });
   const trim = last();
@@ -88,7 +89,7 @@ test('revert takes back one change from the middle of history and keeps the ones
   assert.deepEqual(times(), { a: [0, 1.5], mid: [1.5, 2.5], b: [2.5, 5.5] });
 
   // a removed element comes back next to its neighbours, even after the one after it changed
-  await run('patch_composition', { name: 'seq', patch: [{ op: 'remove', path: '/elements/mid' }] });
+  await patchJson(run, { name: 'seq', patch: [{ op: 'remove', path: '/elements/mid' }] });
   const removal = last();
   await run('edit_elements', { composition: 'seq', elements: [{ element: 'b', dur: 2 }] });
   await run('revert', { commit: removal });
@@ -115,14 +116,14 @@ test('changes from two processes at once both land: each waits for the project l
     { name: 'seq', composition: { meta: { fps: 30, width: 1920, height: 1080 }, sequence: true, elements: [rect('a')] } },
     ctx,
   );
-  const add = (id: string) =>
+  const add = () =>
     new Promise<number>((ok) => {
       const code = `import { registry } from './ops/registry.ts'; import { createContext } from './ops/context.ts';
         const ctx = createContext(${JSON.stringify(dir)});
-        for (let k = 0; k < 5; k++) await registry.run('patch_composition', { name: 'seq', patch: [{ op: 'add', path: '/elements/-', value: { id: '${id}' + k, type: 'shape', dur: 1, props: { x: 960, y: 540, w: 10, h: 10, fill: '#000000' } } }] }, ctx);`;
+        for (let k = 0; k < 5; k++) await registry.run('add_elements', { composition: 'seq', items: [{ kind: 'shape' }], start: 0 }, ctx);`;
       spawn(process.execPath, ['--input-type=module', '-e', code], { cwd: process.cwd(), stdio: 'inherit' }).on('exit', (c) => ok(c ?? 1));
     });
-  assert.deepEqual(await Promise.all([add('x'), add('y')]), [0, 0]);
+  assert.deepEqual(await Promise.all([add(), add()]), [0, 0]);
   const ids = (ctx.project.get('compositions', 'seq').elements ?? []).map((l) => l.id).sort();
   assert.equal(ids.length, 11, ids.join(','));
 });
@@ -272,9 +273,9 @@ test('restoring an element, or taking back a change, that would leave a part wit
   const film = (sequence: boolean, x: Layer) => ({ version: 2, meta: { width: 64, height: 48, fps: 30, duration: 3 }, elements: [group(sequence, x)] });
   await run('put_composition', { name: 's', composition: film(false, { id: 'x', type: 'shape', props: {} } as Layer) });
   // x gets its dur, then the group becomes a sequence
-  await run('patch_composition', { name: 's', patch: [{ op: 'add', path: '/elements/x/dur', value: 1 }] });
+  await patchJson(run, { name: 's', patch: [{ op: 'add', path: '/elements/x/dur', value: 1 }] });
   const timed = last();
-  await run('patch_composition', { name: 's', patch: [{ op: 'add', path: '/elements/g/sequence', value: true }] });
+  await patchJson(run, { name: 's', patch: [{ op: 'add', path: '/elements/g/sequence', value: true }] });
   const file = () => JSON.stringify(ctx.project.get('compositions', 's'));
   const now = file();
   await assert.rejects(run('restore', { commit: timed, composition: 's', element: 'x', before: true }), /give it dur/);
@@ -294,9 +295,9 @@ test('putting an element back where it was, while one of its id stands elsewhere
     name: 's',
     composition: { version: 2, meta: { width: 64, height: 48, fps: 30, duration: 3 }, elements: [{ id: 'g', type: 'composition', elements: [x] }] },
   });
-  await run('patch_composition', { name: 's', patch: [{ op: 'remove', path: '/elements/g/elements/x' }] });
+  await patchJson(run, { name: 's', patch: [{ op: 'remove', path: '/elements/g/elements/x' }] });
   const removed = last();
-  await run('patch_composition', { name: 's', patch: [{ op: 'add', path: '/elements/-', value: { ...x, props: { fill: '#00ff00' } } }] });
+  await patchJson(run, { name: 's', patch: [{ op: 'add', path: '/elements/-', value: { ...x, props: { fill: '#00ff00' } } }] });
   const file = () => JSON.stringify(ctx.project.get('compositions', 's'));
   const now = file();
   const unit = (await run('changes', { commit: removed })).units[0];

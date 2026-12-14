@@ -152,11 +152,13 @@ const small = await run('add_note', {
   text: L('logo 再大一点，手机上看不清', 'Make the logo a bit bigger; it is hard to read on a phone'),
 });
 // each change names the comment it answers, so the reply's card says which feedback each element is for
+const pressed1 = await run('get_composition', { name: 'teaser' });
+pressed1.elements[action].elements[cta].motion[1] = { use: 'press', at: 1.4, scale: 0.96 };
 await registry.run(
-  'patch_composition',
+  'put_composition',
   {
     name: 'teaser',
-    patch: [{ op: 'replace', path: `/elements/${action}/elements/${cta}/motion/1`, value: { use: 'press', at: 1.4, scale: 0.96 } }],
+    composition: pressed1,
     message: L('按下只缩放 0.96，圆角不变', 'Press only scales to 0.96; the corners stay'),
     feedback: [press.id],
     // and what it followed: the rule against a morphing shape, the bad mark on this press, the project's taste

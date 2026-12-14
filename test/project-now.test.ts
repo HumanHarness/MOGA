@@ -23,7 +23,7 @@ test('a new project is said to be empty, with nothing to read and where to start
   const s = projectNow(emptyProject());
   assert.match(s, /^<project-now compositions="0" assets="0" media="0">\nThis project is new and empty: /);
   assert.match(s, /Do not explore it\./);
-  assert.match(s, /new_composition, then add its elements with patch_composition/);
+  assert.match(s, /start it: put_composition \{ name, tsx \} writes a composition whole/);
 });
 
 test('a new project with only its empty main composition: build there, no new composition, nothing to explore', async () => {
@@ -45,7 +45,7 @@ test('a new project with only its empty main composition: build there, no new co
   // its ground is transparent: the agent knows to give the film one
   assert.match(s, /Its background "transparent" paints nothing behind its elements \(an MP4 shows black there\)/);
   assert.match(s, /do not call get_composition, search or look before you build\./);
-  assert.match(s, /build it in main: add its elements with patch_composition name main/);
+  assert.match(s, /build it in main: write it whole with put_composition \{ name: "main", tsx \}/);
   assert.match(s, /Do not call new_composition\./);
   // once main has an element, or something else is in the project, it is listed as any composition
   const doc = p.get('compositions', 'main') as { elements: unknown[] };
