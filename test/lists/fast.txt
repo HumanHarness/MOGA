@@ -291,6 +291,7 @@ test/timeline-snap.test.ts
 test/timeline-split.test.ts
 test/timeline-track.test.ts
 test/timeline-transform.test.ts
+test/timeline-tree.test.ts
 test/tokens.test.ts
 test/toolset.test.ts
 test/trail.test.ts

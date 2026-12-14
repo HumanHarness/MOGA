@@ -50,6 +50,13 @@ test('an element is named by its id, or by its path where its id repeats', () =>
   assert.equal(title.children.find((c) => c.id === 'bar')!.attrs.size, '{48}');
 });
 
+test('an element is named by its path from under the root too, as timeline_rows names its rows', () => {
+  const tree = parseTsx(SOURCE.replace('id="words"', 'id="bar"'));
+  const at = findElement(tree, 'title/bar');
+  assert.ok(!('why' in at) && at.path.join('/') === 'layers/title/bar');
+  assert.ok('why' in findElement(tree, 'title/nothing'));
+});
+
 test('refused with why, the file left as it was', () => {
   const dir = project();
   const rel = 'compositions/layers.tsx';

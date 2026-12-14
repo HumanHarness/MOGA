@@ -16,13 +16,13 @@ import type { RowClip, TimelineRow } from '../../core/timeline-edit-rpc.ts';
 import { rpc } from '../api';
 import { registerPanel } from '../panels';
 import { here, onScope, scoped } from '../scope';
-import { composition, playhead, refresh, selection, tell } from '../store';
+import { playhead, refresh, selection, tell, timelineComposition } from '../store';
 import { IconButton } from '../ui/button';
 import { DIVIDER, TRIM } from '../ui/cursors';
 import { TextField } from '../ui/field';
 import { Icon } from '../ui/icon';
 import type { IconName } from '../ui/icons';
-import { LABELS, LOOK, labelOf, type Label } from '../ui/labels';
+import { LABELS, LOOK, type Label } from '../ui/labels';
 import { MiddleText } from '../ui/middle-text';
 import { RightMenu, type MenuEntries } from '../ui/menu';
 import { afterYes } from '../ui/ask';
@@ -49,7 +49,7 @@ import {
   type MoveTo,
   type SlipDrag,
 } from './held-timing';
-import { iconOfTrack, trackLabel } from './labels';
+import { iconOfClip, iconOfRow, labelOfClip, labelOfRow } from './timeline-looks';
 import { KEY_ROW, KeyChip, KeyHeader, KeyLane, KeyPopover, KeyToolbar, keyRowsOf, laneSlotOf, toggleOpen } from './timeline-keys';
 import { keyBox } from './held-picked';
 import type { LaneSlot } from './key-pick';
@@ -65,6 +65,7 @@ import { AddButton } from './timeline-add';
 import { laneDrop } from './timeline-drop';
 import { DRAG_PX } from './param-looks';
 import { arrange, GroupHeader, GroupLane, type PanelRow } from './timeline-group';
+import { TREE_STEP } from './timeline-tree';
 import { SourceSpans } from './timeline-source';
 import { lit } from './feedback-lit';
 
@@ -107,17 +108,6 @@ onScope(() => {
 
 /** A row's name as the header shows it and the search matches it. */
 const nameOf = (r: TimelineRow) => r.name ?? r.label;
-/** A row's layer label colour: its element's own label, else its kind's (or the composition it shows). */
-const labelOfRow = (r: TimelineRow): Label =>
-  r.layer?.label
-    ? labelOf(r.layer.label)
-    : (trackLabel({ type: r.layer?.type ?? r.clips[0]?.type, composition: r.layer?.composition ?? null }) ?? labelOf(undefined));
-/** A clip's colour and icon on a track: its own label, else its kind's (or the composition it shows), whatever track it
- * is on (docs/decisions/timeline.md#any-track). */
-const labelOfClip = (c: RowClip): Label =>
-  c.label ? labelOf(c.label) : (trackLabel({ type: c.type, composition: c.composition ?? null }) ?? labelOf(undefined));
-const iconOfClip = (c: RowClip): IconName => iconOfTrack({ type: c.type, composition: c.composition ?? null });
-const iconOfRow = (r: TimelineRow): IconName => iconOfTrack({ type: r.layer?.type ?? r.clips[0]?.type, composition: r.layer?.composition ?? null });
 
 function TimelinePane() {
   const width = signal(0);
@@ -164,7 +154,7 @@ function TimelinePane() {
   };
   return (
     <If
-      when={composition() && rows()?.rows.length}
+      when={timelineComposition() && rows()?.rows.length}
       else={<Empty icon="chart-no-axes-gantt" title={tr('timeline.empty_title')} body={tr('timeline.empty_body')} />}
     >
       <View class="flex-1 px-(--space-2) py-(--space-1)" onLayout={(e) => tall.set(e.bounds.size.height)} testID="timeline-panel">
@@ -288,7 +278,7 @@ const SOURCES = new Set(['video', 'audio', 'composition']);
 /** A row's timeline row header: a layer's type icon in its layer label colour (pressed, the eight labels to pick from)
  * or a track's number, its name cut in the middle (pressed twice, renamed in place), and its row switches (a track's
  * also sync: whether ripples and inserts move it). */
-function RowHeader(props: { row: TimelineRow; slots: () => Slot[] }) {
+function RowHeader(props: { row: PanelRow; slots: () => Slot[] }) {
   const r = props.row;
   const track = !r.layer;
   const w = here();
@@ -297,7 +287,7 @@ function RowHeader(props: { row: TimelineRow; slots: () => Slot[] }) {
   const picked = () => !track && selection()?.layer === r.id;
   const write = (op: string, input: Record<string, unknown>) => {
     const v = rows()?.version;
-    return rpc(op, { composition: composition(), ...input, ...(v ? { base: v } : {}) }, w).then(
+    return rpc(op, { composition: timelineComposition(), ...input, ...(v ? { base: v } : {}) }, w).then(
       () => w.run(refresh),
       (e: unknown) => w.run(() => tell(String((e as Error)?.message ?? e))),
     );
@@ -420,8 +410,9 @@ function RowHeader(props: { row: TimelineRow; slots: () => Slot[] }) {
   return (
     <RightMenu items={menu}>
       <View
-        class={`flex-row items-center gap-(--space-1) rounded-(--radius-sm) ${r.layer?.group ? 'pl-(--space-5)' : 'pl-(--space-1)'} ${r.layer?.off || r.off ? 'opacity-60' : ''} ${picked() ? look().fill : track ? '' : look().hover}`}
-        style={{ height: LANE }}
+        class={`flex-row items-center gap-(--space-1) rounded-(--radius-sm) ${r.tsx ? '' : r.layer?.group ? 'pl-(--space-5)' : 'pl-(--space-1)'} ${r.layer?.off || r.off ? 'opacity-60' : ''} ${picked() ? look().fill : track ? '' : look().hover}`}
+        // a composition in TSX: a step in for each element it is in (timeline-tree.ts)
+        style={r.tsx ? { height: LANE, paddingLeft: 4 + (r.depth ?? 0) * TREE_STEP } : { height: LANE }}
         testID={`timeline-head-row-${r.id}`}
       >
         <If when={!!r.layer} else={<View class="h-6 w-6" />}>
@@ -514,7 +505,8 @@ function RowHeader(props: { row: TimelineRow; slots: () => Slot[] }) {
         <If when={labelling() !== r.id}>
           <KeyChip row={r} />
         </If>
-        <If when={labelling() !== r.id} else={<View class="h-8" />}>
+        {/* the switches are a layer's (set_layers): an element of a composition in TSX has none yet */}
+        <If when={labelling() !== r.id && !r.tsx} else={<View class="h-8" />}>
           <View class="flex-row">
             {val('off') ? sw('off', 'eye-off', tr('timeline.switch_show'), false) : sw('off', 'eye', tr('timeline.switch_hide'), false)}
             {sw('solo', 'circle-dot', tr('timeline.switch_solo'), val('solo'))}
@@ -629,14 +621,16 @@ function Clip(props: {
     moving = false;
     // Alt on a clip that plays a source slips it: it stays, its source moves under it
     slip =
-      r && !props.locked && e.modifiers?.alt && SOURCES.has(c.type) ? { composition: composition(), element: c.element, fps: r.fps, version: r.version } : null;
+      r && !props.locked && e.modifiers?.alt && SOURCES.has(c.type)
+        ? { composition: timelineComposition(), element: c.element, fps: r.fps, version: r.version }
+        : null;
     if (slip) {
       drag = null;
       return;
     }
     drag =
       r && !props.locked
-        ? { composition: composition(), element: c.element, start: c.start, fps: r.fps, version: r.version, tracks: r.layout === 'tracks' }
+        ? { composition: timelineComposition(), element: c.element, start: c.start, fps: r.fps, version: r.version, tracks: r.layout === 'tracks' }
         : null;
     moments = drag ? panelMoments({ playhead: playhead(), skipClip: c.element }) : [];
   };
@@ -712,7 +706,7 @@ function Clip(props: {
         </View>
       </If>
       <MiddleText
-        text={c.name ?? c.element}
+        text={c.name ?? c.element.slice(c.element.lastIndexOf('/') + 1)}
         class={`text-(length:--type-label-small) leading-(--type-label-small-line) ${picked() ? 'font-semibold text-background' : look().on}`}
       />
       {/* its own sound turned off (set_layers muted): a crossed speaker at its right end */}
@@ -765,7 +759,7 @@ function Grip(props: { clip: RowClip; edge: 'head' | 'tail'; per: () => number }
         x0 = inContent(e).pageX;
         at = playhead();
         drag = {
-          composition: composition(),
+          composition: timelineComposition(),
           element: c.element,
           edge: props.edge,
           at: props.edge === 'head' ? c.start : c.end,
