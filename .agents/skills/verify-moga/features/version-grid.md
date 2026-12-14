@@ -8,9 +8,11 @@ Open a composition, open History in the preview header and press Compare version
 
 Run `nsh test --target web test/version-grid.test.tsx` from `studio/` against a disposable seeded project served on port 8790. The test writes four versions of a composition through `put_composition`, with different durations and frame rates. Check both light and dark pictures in `out/studio-nsh/`.
 
-- Play, pause and seek to two seconds. All four clocks agree.
+- Play, pause and seek to two seconds. All four clocks agree. Each row shows its own length on the same scale.
+- Choose Independent. Drag different rows to different moments. Moving one leaves the others still.
+- Align playheads. The four markers meet and the pictures stay put. Seek half a second later. All clocks advance by half a second. Choose Same second again to drop the offsets.
 - Match progress. The versions now show different times at the same point in their respective durations.
-- Press a picture to enlarge it, switch versions with the letters, then show all again. The playhead stays put.
+- Press a picture to enlarge it, switch versions with the letters, then show all again. The shared playhead stays put. In Independent, switching brings back each version’s own position.
 - Reopen History and remove a version. Repeat to leave two. Exit comparison to return to the composition.
 
 ## Gotchas
