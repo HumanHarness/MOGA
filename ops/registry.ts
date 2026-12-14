@@ -107,7 +107,7 @@ import { checkChangeRefs } from './registry/change-refs.ts';
 import { workingFolders, workingIn } from '../agent/working.ts';
 import { convertOnOpen } from './registry/convert-project.ts';
 import { sameBytes, sizeOf } from './registry/file-bytes.ts';
-import { tsxHit, tsxNames, tsxSummary } from './registry/tsx-list.ts';
+import { tsxHit, tsxNames, tsxSummary } from './tsx-list.ts';
 import { logError, log, newCallId, scope as currentScope, withScope } from '../core/log.ts';
 import { TRANSITIONS, type Compiled, type Doc, type Note } from '../core/types.ts';
 import { collectText, type Where } from '../core/i18n.ts';
@@ -399,7 +399,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
             openNotes: notesOf(ctx.project, n).filter((x) => x.status !== 'resolved' && !(x as { mark?: boolean }).mark).length,
           };
         })
-        .concat(tsxNames(ctx).map((n) => tsxSummary(ctx, n))),
+        .concat(tsxNames(ctx.project).map((n) => tsxSummary(ctx.project, n))),
       assets: ctx.project.list('assets'),
       langs: ctx.project.langs(),
       tokens: Object.keys(MG.flattenTokens(ctx.project.tokens())).length,
@@ -1172,7 +1172,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
           });
           return { kind: 'composition', id: n, title: d.meta?.title ?? n, address: n, ...(ds.line ? { detail: ds.line } : {}), words: [...ds.words, ...own] };
         }),
-        ...tsxNames(ctx).map((n) => tsxHit(ctx, n, said_(`composition:${n}`))),
+        ...tsxNames(ctx.project).map((n) => tsxHit(ctx.project, n, said_(`composition:${n}`))),
         ...Object.entries(ctx.project.assets()).map(([n, a]) => {
           const ds = said_(`asset:${n}`);
           return { kind: 'asset', id: n, title: n, address: `asset:${n}`, detail: `${a.type} · ${ds.line || (a.description ?? '')}`, words: ds.words };

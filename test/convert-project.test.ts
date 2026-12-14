@@ -8,6 +8,9 @@ import { tmpProject } from './helpers.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { compileTsx } from '../ops/tsx-compile.ts';
+import { projectNow } from '../agent/project-now.ts';
+import { compositionNow } from '../agent/composition-index.ts';
+import { overview } from '../mcp/server.ts';
 import type { Converted } from '../ops/registry/convert-project.ts';
 
 const ls = (dir: string, sub: string) => (fs.existsSync(path.join(dir, sub)) ? fs.readdirSync(path.join(dir, sub)).sort() : []);
@@ -50,6 +53,12 @@ test('a JSON project becomes TSX: the library as packages, the JSON kept aside, 
     found.map((h) => h.id),
     ['showcase'],
   );
+  // what an agent is told of the project names it, and its index is its source
+  assert.match(projectNow(ctx.project), /\n- showcase "Launch" [\d.]+s \d+x\d+ \(compositions\/showcase\.tsx\)\n/);
+  const now = compositionNow(ctx.project, 'showcase');
+  assert.match(now, /^<composition-now name="showcase" format="tsx" file="compositions\/showcase\.tsx" size="\d+x\d+" fps="30"/);
+  assert.ok(now.includes(fs.readFileSync(path.join(dir, 'compositions', 'showcase.tsx'), 'utf8').trimEnd()));
+  assert.ok(overview(ctx).includes(now));
   // the note names the element by its path in the TSX, and is still on it, at the same time
   const [note] = (await registry.run('list_notes', { composition: 'showcase' }, ctx)) as {
     targets: { element?: string }[];
