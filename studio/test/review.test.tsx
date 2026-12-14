@@ -1,6 +1,5 @@
 // Reviewing an agent's reply: the one line under the reply opens its change in compare mode on the composition's own
-// tab, its edits listed one by one; one edit pressed shows that edit before and after (side by side, a wipe, onion
-// skin, the element alone), and going back to before it takes it back at once, asking no reason.
+// tab, its edits listed one by one. A single edit can be watched in context or alone and taken back.
 // nsh test --target web test/review.test.tsx, against a freshly seeded demo (node scripts/studio-seed.ts).
 import { expect, open, test } from 'nsh/test';
 import { compareSetting } from './place';
@@ -34,24 +33,18 @@ for (const colorScheme of ['light', 'dark'] as const) {
     // past the launch zoom
     await app.wait(3000);
     await app.screenshot(out(`review-card-${colorScheme}`));
-    // the reply's change in compare mode, its edits listed; the logo's edit alone, side by side, a wipe, onion skin
+    // the reply's change in compare mode, its edits listed; the logo's edit alone, side by side
     await app.press('id:turn-changes-mdemo02');
     await app.waitFor('id:compare-edits', { timeout: 10000 });
     await app.press(`id:compare-edits >> text:${LOGO}`);
     await app.waitFor('id:compare', { timeout: 10000 });
     await app.waitFor('id:stage-before', { timeout: 10000 });
-    await compareSetting(app, 'look-side');
     await app.wait(2500);
     await app.screenshot(out(`review-side-${colorScheme}`));
-    await compareSetting(app, 'look-wipe');
-    await app.wait(2500);
-    await app.screenshot(out(`review-wipe-${colorScheme}`));
-    await compareSetting(app, 'look-onion');
-    // what the frames show, in the same bar: the element alone (an edit of one element is looked at on it)
+    expect(app.shows('id:compare-side')).toBe(true);
     await compareSetting(app, 'compare-scope-solo');
     await app.wait(2500);
-    await app.screenshot(out(`review-onion-${colorScheme}`));
-    await compareSetting(app, 'look-side');
+    await app.screenshot(out(`review-solo-${colorScheme}`));
     await compareSetting(app, 'compare-scope-frame');
     // the logo's edit taken back at once, with no reason asked (once: both themes share one seeded demo)
     if (colorScheme === 'dark') return;

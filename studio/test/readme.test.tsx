@@ -7,7 +7,7 @@
 // only the Studio's words change.
 // Pictures land in out/readme/<feature>-<lang>-<scheme>.png; copy the ones the README shows to docs/readme/studio/.
 import { open, test, type App } from 'nsh/test';
-import { closePanel, pickFilter, compareSetting, pickOnFrame, openVersion, SEEDED } from './place';
+import { closePanel, pickFilter, pickOnFrame, openVersion, SEEDED } from './place';
 import manifest from '../nsh.json';
 import { said } from './said';
 
@@ -241,11 +241,8 @@ for (const lang of ['en', 'zh', 'ja', 'zh-Hant', 'ko', 'es', 'de', 'fr', 'pt'] a
         await app.waitFor('id:compare-edits', { timeout: 10000 });
         await app.press(`id:compare-edits >> text:${L.version}`);
         await app.waitFor('id:stage-before', { timeout: 15000 });
-        await compareSetting(app, 'look-side');
         await shot(app, 'compare', lang, scheme, 2000);
-        await compareSetting(app, 'look-wipe');
-        await shot(app, 'compare-wipe', lang, scheme, 1500);
-        await compareSetting(app, 'look-side');
+        await app.press('id:compare-marks');
         await shot(app, 'review', lang, scheme, 800);
 
         // a whole step from the history: the flat teaser and the live-footage remake, side by side
