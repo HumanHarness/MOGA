@@ -1,5 +1,5 @@
 // MOGA itself, inside the desktop app. The Studio works on what `moga serve` serves; the released app carries that
-// server (Node, MOGA's bundled CLI and its packages, ffmpeg: engine/engine-<n>.tar.gz, slices of one archive under the 64 MiB an asset
+// server (Node, MOGA's bundled CLI and its packages, ffmpeg, moga-gpu and the CEF its <Html> pages draw with: engine/engine-<n>.tar.gz, slices of one archive under the 64 MiB an asset
 // may be, which `scripts/engine-build.ts` writes for each OS and architecture) and starts it when nothing answers at the server's address. The archive is
 // unpacked once per app version into the app's data directory, and the server runs through the person's login shell
 // so it finds what they installed (Claude Code, Codex) as it would in a terminal (PowerShell on Windows). It ends with the app.
@@ -15,6 +15,10 @@ import part4 from '../engine/engine-4.tar.gz?url';
 import part5 from '../engine/engine-5.tar.gz?url';
 import part6 from '../engine/engine-6.tar.gz?url';
 import part7 from '../engine/engine-7.tar.gz?url';
+import part8 from '../engine/engine-8.tar.gz?url';
+import part9 from '../engine/engine-9.tar.gz?url';
+import part10 from '../engine/engine-10.tar.gz?url';
+import part11 from '../engine/engine-11.tar.gz?url';
 import sizeUrl from '../engine/engine-size.txt?url';
 import { note } from '../log';
 import { server, WEB } from '../api';
@@ -49,7 +53,7 @@ const answers = async () => {
   }
 };
 
-const PARTS = [part0, part1, part2, part3, part4, part5, part6, part7];
+const PARTS = [part0, part1, part2, part3, part4, part5, part6, part7, part8, part9, part10, part11];
 /** The parts this app carries (none in a build from source, whose parts are empty files). */
 async function parts(): Promise<Uint8Array[]> {
   const all: Uint8Array[] = [];
