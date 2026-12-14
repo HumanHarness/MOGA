@@ -15,19 +15,12 @@ const LAYOUT = JSON.stringify({
     axis: 'row',
     kids: [
       { t: 'stack', id: 'side', tabs: ['chat'] },
-      {
-        t: 'split',
-        id: 'main',
-        axis: 'col',
-        kids: [
-          { t: 'stack', id: 'top', tabs: ['preview'] },
-          { t: 'stack', id: 'graph', tabs: ['graph'] },
-        ],
-      },
+      // the node graph is the properties panel's other state (issue 1394): layout A starts with no properties panel
+      { t: 'stack', id: 'top', tabs: ['preview'] },
     ],
   },
-  fronts: { graph: 'graph' },
-  sizes: { root: [360, 1240], main: [380, 920] },
+  fronts: {},
+  sizes: { root: [360, 1240] },
   homes: {},
   floating: [],
 });
