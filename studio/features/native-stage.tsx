@@ -11,9 +11,9 @@ import { attachStage, onMessage, releaseStage } from './preview-stage';
 type Loaded = { width: number; height: number; fps: number; duration: number };
 const makeStage = () =>
   gpuView<
-    { source: string | null; t: number; playing: boolean; request: number },
+    { load: string | null; t: number; playing: boolean; request: number },
     { loaded: Loaded; error: { message: string }; time: { t: number }; ended: Record<string, never>; shown: { request: number; t: number } }
-  >('moga/stage', { props: ['source', 't', 'playing', 'request'], events: ['loaded', 'error', 'time', 'ended', 'shown'] });
+  >('moga/stage', { props: ['load', 't', 'playing', 'request'], events: ['loaded', 'error', 'time', 'ended', 'shown'] });
 /** Made the first time it is shown: only where the native preview runs (macOS), never on the web. */
 let made: ReturnType<typeof makeStage> | null = null;
 const Stage = (props: Parameters<ReturnType<typeof makeStage>>[0]) => (made ??= makeStage())(props);
@@ -42,7 +42,7 @@ function sourceUrl(m: Msg): string {
 
 export function NativeStageView() {
   const w = here();
-  const source = signal<string | null>(null);
+  const load = signal<string | null>(null);
   const t = signal(0);
   const playing = signal(false);
   const request = signal(0);
@@ -60,7 +60,8 @@ export function NativeStageView() {
       if (m.type === 'load') {
         seq = m.seq;
         playing.set(false);
-        source.set(sourceUrl(m));
+        // its number first: each load is answered, the same source again too
+        load.set(`${m.seq ?? 0} ${sourceUrl(m)}`);
       } else if (m.type === 'frame') {
         playing.set(false);
         t.set(m.t ?? 0);
@@ -77,7 +78,7 @@ export function NativeStageView() {
   cleanup(() => w.run(() => releaseStage(ref)));
   return (
     <Stage
-      source={source()}
+      load={load()}
       t={t()}
       playing={playing()}
       request={request()}

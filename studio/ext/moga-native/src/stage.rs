@@ -4,8 +4,9 @@
 //! engine page in a web view (`runtime/engine-stage.html`, the engine as Wasm over WebGPU); the Studio speaks to it
 //! with props, and it answers with events (`studio/features/native-stage.tsx`).
 //!
-//! Props: `source`, the URL of `/api/engine-source` for what is shown (its answer names the files, the runtime folder
-//! whose faces the stage uses and the project folder clips are opened from); `t`, the time shown while paused, in
+//! Props: `load`, the Studio's load (its number, a space, then the URL of `/api/engine-source` for what is shown: its
+//! answer names the files, the runtime folder whose faces the stage uses and the project folder clips are opened
+//! from), each fetched and answered with `loaded` or `error`; `t`, the time shown while paused, in
 //! seconds; `playing`; `request`, the Studio's frame request (studio/features/frame-owed.ts). Events: `loaded`
 //! `{ width, height, fps, duration }` once a source is drawn, `error` `{ message }` when one cannot be, `shown`
 //! `{ request, t }` once a frame is drawn for a request, `time` `{ t }` each film frame drawn while playing (at the
@@ -125,6 +126,7 @@ pub struct Stage {
     /// the engine's renderer, made for the view's format the first time it draws (and again if that changes)
     gpu: Option<(wgpu::TextureFormat, Renderer)>,
     shown: Option<Loaded>,
+    /// the load last taken (`load`)
     source: Option<String>,
     /// the source being fetched and compiled
     pending: Option<Receiver<Result<Compiled, String>>>,
@@ -162,7 +164,6 @@ impl Stage {
                 let _ = tx.send(load(&to));
             });
         self.pending = spawned.is_ok().then_some(rx);
-        self.source = Some(url);
     }
 
     /// The time to draw: the paused time, or where playing has got to on the view's clock.
@@ -193,8 +194,15 @@ impl GpuRenderer for Stage {
 
     fn set_prop(&mut self, name: &str, value: Option<&JsonValue>) {
         match name {
-            "source" => match value.and_then(JsonValue::as_str) {
-                Some(url) if self.source.as_deref() != Some(url) => self.fetch(url.to_owned()),
+            // every load is fetched and answered, the same source again too, as the engine page answers each: a load
+            // left unanswered (a theme change of a TSX composition asks for the same URL) had the Studio's watchdog
+            // remake the preview after 16 s
+            "load" => match value.and_then(JsonValue::as_str) {
+                Some(load) if self.source.as_deref() != Some(load) => {
+                    let url = load.split_once(' ').map_or(load, |(_, url)| url);
+                    self.fetch(url.to_owned());
+                    self.source = Some(load.to_owned());
+                }
                 Some(_) => {}
                 None => {
                     self.source = None;
