@@ -8,7 +8,7 @@ import path from 'node:path';
 import * as MG from '../core/core.ts';
 import type { Doc, Layer } from '../core/types.ts';
 import { conflictsIn, type Conflict } from './change-conflicts.ts';
-import { changes, fileAt, record, setAt, type Version } from './review.ts';
+import { changes, fileAt, record, setAt, textOf, type Version } from './review.ts';
 import { valueAt } from './trail.ts';
 import * as history from './history.ts';
 import type { Commit, ListedCommit } from '../core/history.ts';
@@ -165,7 +165,7 @@ export function rollback(p: Project, from: string, to: Version, ids: string[], o
     if (v === undefined) fs.rmSync(abs, { force: true });
     else {
       fs.mkdirSync(path.dirname(abs), { recursive: true });
-      fs.writeFileSync(abs, typeof v === 'string' ? v : JSON.stringify(v, null, 2) + '\n');
+      fs.writeFileSync(abs, textOf(v));
     }
   }
   record(p, all.from, all.to, reverted, 'rolled_back', o.notes);

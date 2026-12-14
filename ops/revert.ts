@@ -10,6 +10,8 @@ import type { Project } from './project.ts';
 import { current, get, show, type Author, type Commit } from './history.ts';
 import * as history from './history.ts';
 import { compiles } from './history-check.ts';
+import { parseFile } from '../core/sync-patch.ts';
+import { isTree, isTsxPath, printTree, type TsxTree } from '../core/tsx-tree.ts';
 
 type Obj = Record<string, unknown>;
 type Step = { key: string } | { id: string };
@@ -131,12 +133,16 @@ export function plan(p: Project, id: string): { commit: Commit; writes: Map<stri
     const abs = path.join(p.dir, ch.path);
     const nowText = fs.existsSync(abs) ? fs.readFileSync(abs, 'utf8') : null;
     const json = ch.path.endsWith('.json');
-    const after = ch.after ? show(p, c.id, ch.path) : undefined;
-    const before = ch.before && c.parent ? show(p, c.parent, ch.path) : undefined;
-    const now = nowText === null ? undefined : json ? current(ch.path, JSON.parse(nowText)) : nowText;
-    const text = (v: unknown) => (json ? JSON.stringify(v, null, 2) + '\n' : String(v));
+    let after = ch.after ? show(p, c.id, ch.path) : undefined;
+    let before = ch.before && c.parent ? show(p, c.parent, ch.path) : undefined;
+    let now: unknown = nowText === null ? undefined : json ? current(ch.path, JSON.parse(nowText)) : nowText;
+    // a composition in TSX that reads as a tree on every side goes element by element, as JSON does
+    const trees = [after, before, now].map((v) => (isTsxPath(ch.path) && typeof v === 'string' ? parseFile(ch.path, v) : v));
+    const tsx = trees.every(isTree);
+    if (tsx) [after, before, now] = trees;
+    const text = (v: unknown) => (json ? JSON.stringify(v, null, 2) + '\n' : tsx ? printTree(v as TsxTree) : String(v));
     // a whole file the change added or removed, or a text file: all or nothing
-    if (!json || before === undefined || after === undefined || now === undefined) {
+    if ((!json && !tsx) || before === undefined || after === undefined || now === undefined) {
       if (same(now, before)) continue;
       if (!same(now, after)) {
         conflicts.push({

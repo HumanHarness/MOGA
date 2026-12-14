@@ -9,7 +9,7 @@ import { t as tr } from 'nsh/i18n';
 import type { TimelineRow, TimelineRows } from '../../core/timeline-edit-rpc.ts';
 import { rpc } from '../api';
 import { here, scoped } from '../scope';
-import { composition, refresh, selection, tell } from '../store';
+import { refresh, selection, tell, timelineComposition } from '../store';
 import { IconButton } from '../ui/button';
 import { TextField } from '../ui/field';
 import { Icon } from '../ui/icon';
@@ -23,19 +23,23 @@ import { secondPress } from './double-press';
 import { pickMany } from './feedback';
 import { cancelMove, dropMove, holdMove, moveDraft, type MoveDrag } from './held-timing';
 import { DRAG_PX } from './param-looks';
-import { rows } from './timeline-rows';
+import { opened, rows } from './timeline-rows';
+import { treeRows } from './timeline-tree';
 
 /** A group layer as the panel draws it: its row over its members' rows. */
 export type Band = { id: string; name: string; label?: string; members: TimelineRow[] };
 /** A row of the panel: a layer or track, or a group layer's own row (`band`). */
-export type PanelRow = TimelineRow & { band?: Band };
+export type PanelRow = TimelineRow & { band?: Band; depth?: number };
 
 /** The group layers folded on this device, by id. */
 export const folded = scoped<Record<string, boolean>>({});
 
-/** The panel's rows, top first: each group's row right above its topmost layer, its layers hidden while it is folded. */
+/** The panel's rows, top first: each group's row right above its topmost layer, its layers hidden while it is folded;
+ * in a composition in TSX, its tree. */
 export function arrange(r: TimelineRows | null): PanelRow[] {
   const all = r?.rows ?? [];
+  // a composition in TSX nests as its tree does, an element's children shown while it is open (timeline-tree.ts)
+  if (all.some((x) => x.tsx)) return treeRows(all, (id) => !!opened()[id]);
   const groups = new Map((r?.groups ?? []).map((g) => [g.id, g]));
   const out: PanelRow[] = [];
   for (const row of all) {
@@ -56,7 +60,7 @@ export function arrange(r: TimelineRows | null): PanelRow[] {
 
 const writeAt = (op: string, input: Record<string, unknown>, w = here()) => {
   const v = untracked(rows)?.version;
-  return rpc(op, { composition: untracked(composition), ...input, ...(v ? { base: v } : {}) }, w).then(
+  return rpc(op, { composition: untracked(timelineComposition), ...input, ...(v ? { base: v } : {}) }, w).then(
     () => w.run(refresh),
     (e: unknown) => w.run(() => tell(String((e as Error)?.message ?? e))),
   );
@@ -200,7 +204,15 @@ export function GroupLane(props: { band: Band; x: (t: number) => number; per: ()
     const locked = b().members.some((m) => m.layer?.locked);
     drag =
       r && !locked
-        ? { composition: composition(), element: b().id, members: b().members.map((m) => m.id), start: from(), fps: r.fps, version: r.version, tracks: false }
+        ? {
+            composition: timelineComposition(),
+            element: b().id,
+            members: b().members.map((m) => m.id),
+            start: from(),
+            fps: r.fps,
+            version: r.version,
+            tracks: false,
+          }
         : null;
   };
   const move = (e: GestureResponderEvent) => {
