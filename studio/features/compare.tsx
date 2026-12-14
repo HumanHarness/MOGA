@@ -27,7 +27,7 @@ import { isOpen, PREVIEW } from '../panels';
 import { picksOf } from './feedback';
 import { changeRanges } from './change-ranges';
 import { comparing, DIFF_LOOK, diffStatus, diffUnits, stepUnits, target, units } from './diff-status';
-import { grid, gridTime, gridLengths, gridLayout, VersionGrid, GridBar } from './version-grid';
+import { grid, gridTime, gridLengths, gridDuration, gridLayout, VersionGrid, GridBar } from './version-grid';
 import { diffHovered } from './element-hover';
 
 export { comparing, target, units };
@@ -145,9 +145,10 @@ const lengths = { before: scoped(Infinity), after: scoped(Infinity) };
 // the video longer or shorter is seen to its end on both
 scopeEffect(() => {
   if (!target()) return compareLength.set(0);
+  if (grid()) return compareLength.set({ grid: gridDuration() });
   const b = lengths.before(),
     a = lengths.after();
-  const ends = (grid() ? gridLengths.slice(0, grid()?.length).map((len) => len()) : [b - delta(), a]).filter((x) => Number.isFinite(x) && x > 0);
+  const ends = [b - delta(), a].filter((x) => Number.isFinite(x) && x > 0);
   compareLength.set(ends.length ? Math.max(...ends) : 0);
 });
 /** The words in a frame's corner: which side, at what time, or that it is not there. */

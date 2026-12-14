@@ -104,11 +104,16 @@ export const itemNotes = scoped<Note[]>([]);
 /** The comments on what the tab in front shows: its timeline's, else a still item's own. */
 export const shownNotes = () => timeline()?.notes ?? itemNotes();
 /** How far compare mode's two versions run on the one playhead: the longer of the two (0 outside compare mode). */
-export const compareLength = scoped(0);
+export const compareLength = scoped<number | { grid: number }>(0);
 /** How long the playhead may run: the composition (one in TSX by its own `duration`), or in compare mode whichever of
  * its two versions is longer. tsxFormat is set only while a TSX tab is in front; reading activeTab() here instead
  * left activeTab stale after a tab switch (the preview showed the empty state for a TSX tab). */
-export const duration = scopedComputed(() => Math.max(timeline()?.duration ?? 0, compareLength(), tsxFormat()?.duration ?? 0));
+export const duration = scopedComputed(() => {
+  const length = compareLength();
+  // A selection in History can be shorter than today's composition. Its clock belongs to those versions alone.
+  if (typeof length !== 'number' && length.grid > 0) return length.grid;
+  return Math.max(timeline()?.duration ?? 0, typeof length === 'number' ? length : 0, tsxFormat()?.duration ?? 0);
+});
 export const examples = scoped<Example[]>([]);
 /** One feedback record, listed once: a good or bad mark is listed as an example (its snapshot, clip). */
 export const listedAsNote = (n: Note) => !n.mark;
