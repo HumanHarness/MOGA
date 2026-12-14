@@ -86,6 +86,9 @@ pub(super) struct Reader {
     asked: Vec<usize>,
     /// whether anything has come back yet
     started: bool,
+    /// Last request and the first frame after a jump. A late reply from before the jump cannot fill it.
+    live: Option<(usize, usize)>,
+    previous: Option<usize>,
     /// the frames asked for last, before the pinned ones are added
     base: Vec<usize>,
     /// frames a coming cut will show ([`Reader::pin`]): asked for behind the others, and kept until shown
@@ -128,6 +131,8 @@ impl Reader {
             failed: HashMap::new(),
             asked: Vec::new(),
             started: false,
+            live: None,
+            previous: None,
             pinned: Vec::new(),
             base: Vec::new(),
             read_ms: 0.0,
@@ -191,12 +196,16 @@ impl Reader {
     }
 
     fn take(&mut self, (i, got, ms): Read) {
-        self.read_ms = if self.started {
-            0.8 * self.read_ms + 0.2 * ms
-        } else {
-            ms
-        };
-        self.started = true;
+        // A seek or a decode through intervening frames says nothing about the cost of the next frame.
+        if got.is_ok() && (self.workers > 1 || self.previous.is_some_and(|j| i == j + 1)) {
+            self.read_ms = if self.started {
+                0.8 * self.read_ms + 0.2 * ms
+            } else {
+                ms
+            };
+            self.started = true;
+        }
+        self.previous = got.is_ok().then_some(i);
         match got {
             Ok(p) => {
                 self.ready.insert(i, Arc::new(p));
@@ -318,6 +327,7 @@ impl Reader {
         index: usize,
         next: impl IntoIterator<Item = usize>,
     ) -> Result<Arc<Picture>, Error> {
+        self.live = Some((index, index));
         self.drain();
         self.let_go(index);
         self.ask(std::iter::once(index).chain(next));
@@ -341,20 +351,56 @@ impl Reader {
         }
     }
 
-    /// Frame `index` if it has come back, else the latest one before it that has (its place held while the reader
-    /// catches up), with which frame it is, and `next` asked for. None when nothing at or before it is ready: the
-    /// caller waits with [`Self::frame`].
-    pub fn frame_now(
+    /// Keep the decoder moving forward from the picture it reached. A worker that falls behind
+    /// still returns each picture it decodes. Chasing the clock on every read would instead spend
+    /// the whole read decoding intervening pictures and throwing them away.
+    pub fn live(
         &mut self,
         index: usize,
-        next: impl IntoIterator<Item = usize>,
-    ) -> Option<(usize, Arc<Picture>)> {
+        plan: &[usize],
+        held: &(usize, Arc<Picture>),
+        depth: usize,
+    ) -> (usize, Arc<Picture>) {
+        const FORWARD: usize = 48; // sequential range of the native readers, in source frames
         self.drain();
-        let (&at, p) = self.ready.range(..=index).next_back()?;
-        let p = p.clone();
-        self.shown(at);
-        self.let_go(at);
-        self.ask(next);
-        Some((at, p))
+        let (due, mut first) = self.live.unwrap_or((held.0, held.0));
+        if index < due || index > due + FORWARD {
+            first = index;
+        }
+        let ready = self
+            .ready
+            .range(first..=index)
+            .next_back()
+            .map(|(&i, p)| (i, p.clone()));
+        let at = ready.as_ref().map_or(first, |p| p.0);
+        if ready.is_some() {
+            self.shown(at);
+            self.let_go(at);
+        }
+        // Rejoin the clock only once per full forward run, never while the last seek is in flight.
+        let catch_up = index > at + FORWARD && at >= first + FORWARD;
+        if catch_up {
+            first = index;
+        }
+        self.live = Some((index, first));
+        let from = if ready.is_none() || catch_up {
+            self.urge(first);
+            first
+        } else if self.workers > 1 {
+            // Independent baked pictures have no intervening frames to decode.
+            index.max(at + 1)
+        } else {
+            at + 1
+        };
+        let start = plan.partition_point(|&i| i < from);
+        let mut previous = None;
+        self.ask(
+            plan[start..]
+                .iter()
+                .copied()
+                .filter(|&i| previous.replace(i) != Some(i))
+                .take(depth),
+        );
+        ready.unwrap_or_else(|| held.clone())
     }
 }

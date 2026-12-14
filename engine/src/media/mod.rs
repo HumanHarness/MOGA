@@ -503,9 +503,7 @@ pub enum Pace {
     Asked,
     /// Every frame, in order, a few decoded ahead while the frame before is drawn and encoded: an export.
     Every,
-    /// Against the clock, as a preview plays: a frame not back yet is skipped, its place held by the one before, and
-    /// reading starts as far ahead as a frame takes to decode, as the stage's read-ahead does
-    /// (runtime/preview-frames.ts).
+    /// Against the clock, as a preview plays: show the latest frame ready and keep decoding forward.
     Live,
 }
 
@@ -1043,30 +1041,7 @@ impl Media {
                 match (pace, &clip.last) {
                     // a clip coming back into view waits for its frame: the one it showed last time is from
                     // somewhere else in it, and would flash up wrong
-                    (Pace::Live, Some((last, held))) if in_view => {
-                        let lead = (r.read_ms * rate.num as f64 / rate.den as f64 / 1000.0).ceil()
-                            as usize;
-                        // playing on: read from as far ahead as a decode takes, and this one last, which a paused
-                        // preview, asking for it again, comes to
-                        let ahead = next(k + lead.max(1)).take(depth).chain([index]);
-                        // after a jump (a cut, a seek, going back), read from the frame asked for
-                        let here = || std::iter::once(index).chain(next(k + 1).take(depth));
-                        let got = if *last < index {
-                            r.frame_now(index, ahead)
-                        } else {
-                            r.frame_now(index, here())
-                        };
-                        match got {
-                            Some(shown) => shown,
-                            // nothing there yet: the frame shown stays while the reader goes there, so the drawing
-                            // thread never waits on a seek
-                            None => {
-                                r.ask(here());
-                                r.urge(index);
-                                (*last, held.clone())
-                            }
-                        }
-                    }
+                    (Pace::Live, Some(held)) if in_view => r.live(index, plan, held, depth),
                     _ => (index, r.frame(index, next(k + 1).take(depth))?),
                 }
             }
@@ -1334,6 +1309,25 @@ mod tests {
         // frames 10..15 of each even cut are shown again by the next even cut: at most twice each
         assert!(seen.values().all(|&n| n <= 2), "{seen:?}");
         assert!(d.len() < 20 * (15 + AHEAD) + 1, "{}", d.len());
+    }
+
+    #[test]
+    fn a_late_preview_keeps_decoding_forward_even_when_the_clock_runs_away() {
+        let (mut m, decoded) = counted(600, 2, Pace::Live);
+        shown(&mut m, 0, 30.0);
+        for k in 1..100 {
+            m.next_frame();
+            assert!(usize::from(shown(&mut m, k, 30.0)) <= k as usize);
+        }
+        // A stationary playhead must settle even if its first request arrived during overload.
+        let until = crate::clock::Instant::now() + std::time::Duration::from_secs(3);
+        while shown(&mut m, 99, 30.0) != 99 {
+            assert!(crate::clock::Instant::now() < until);
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let d = decoded.lock().unwrap();
+        assert!(d.windows(2).all(|w| w[0] < w[1]), "{d:?}");
+        assert!(d.len() >= 48, "{d:?}");
     }
 
     #[test]
