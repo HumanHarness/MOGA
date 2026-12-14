@@ -1,6 +1,6 @@
 // HDR10's content light levels measured over a PQ film as it is drawn (CTA-861.3): MaxCLL, the brightest pixel's
 // brightest component, and MaxFALL, the brightest frame's mean of each pixel's brightest component, both in cd/m².
-// The frame holds PQ-encoded values (nv12.wgsl), and PQ only rises, so a pixel's brightest component is decoded once.
+// Reproduce the previous RGBA16F PQ measurement, including its rounding, without storing the frame.
 //
 // `measure` runs a thread a pixel: each workgroup folds its pixels' cd/m² (rounded to whole ones) into a maximum and a
 // sum, then adds the sum to the frame's (64 bits, as a low and a high word with its carry) and raises MaxCLL. `fold`,
@@ -18,14 +18,10 @@ struct Light {
 };
 
 @group(0) @binding(1) var<storage, read_write> light: Light;
+@group(0) @binding(2) var<uniform> colour: OutputColour;
 
 var<workgroup> group_max: atomic<u32>;
 var<workgroup> group_sum: atomic<u32>;
-
-fn nits(v: f32) -> f32 {
-  let p = pow(clamp(v, 0.0, 1.0), 1.0 / 78.84375);
-  return 10000.0 * pow(max(p - 0.8359375, 0.0) / (18.8515625 - 18.6875 * p), 1.0 / 0.1593017578125);
-}
 
 @compute @workgroup_size(16, 16)
 fn measure(@builtin(global_invocation_id) at: vec3u, @builtin(local_invocation_index) i: u32) {
@@ -36,9 +32,9 @@ fn measure(@builtin(global_invocation_id) at: vec3u, @builtin(local_invocation_i
   }
   workgroupBarrier();
   if (at.x < size.x && at.y < size.y) {
-    let c = textureLoad(frame, vec2i(at.xy), 0).rgb;
+    let c = quantizeToF16(output_colour(textureLoad(frame, at.xy, 0), colour).rgb);
     // 256 pixels of at most 10 000 cd/m² fit in 32 bits
-    let n = u32(round(nits(max(c.r, max(c.g, c.b)))));
+    let n = u32(round(pq_eotf(vec3f(max(c.r, max(c.g, c.b)))).x));
     atomicMax(&group_max, n);
     atomicAdd(&group_sum, n);
   }

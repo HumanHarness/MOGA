@@ -61,7 +61,9 @@ impl Meter {
     pub fn new(device: &wgpu::Device) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("moga-gpu light"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("light.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(
+                (crate::colour::wgsl() + include_str!("light.wgsl")).into(),
+            ),
         });
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("moga-gpu light"),
@@ -81,6 +83,16 @@ impl Meter {
                     visibility: wgpu::ShaderStages::COMPUTE,
                     ty: wgpu::BindingType::Buffer {
                         ty: wgpu::BufferBindingType::Storage { read_only: false },
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::COMPUTE,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
                         has_dynamic_offset: false,
                         min_binding_size: None,
                     },
@@ -120,12 +132,13 @@ impl Meter {
         }
     }
 
-    /// Records measuring `frame` (a drawn PQ frame, `width` × `height`) into `enc`.
+    /// Records measuring `frame` (the working texture of a PQ export, `width` × `height`) into `enc`.
     pub fn frame(
         &self,
         device: &wgpu::Device,
         enc: &mut wgpu::CommandEncoder,
         frame: &wgpu::TextureView,
+        colour: &wgpu::Buffer,
         width: u32,
         height: u32,
     ) {
@@ -140,6 +153,10 @@ impl Meter {
                 wgpu::BindGroupEntry {
                     binding: 1,
                     resource: self.light.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: colour.as_entire_binding(),
                 },
             ],
         });

@@ -75,9 +75,18 @@ that peaks past 9000 cd/m² into an sRGB frame and compares it with its PQ frame
 that peak (46 dB), and MOGA's PQ film of the sRGB fixture back into an sRGB frame (39 dB, as before tone mapping); the
 formula's own tests are in `colour.rs`; the A/B is `tone-map/` in the project files.
 
-**Video.** The encode pass (`encode/nv12.wgsl`) applies only the matrix (BT.709's; BT.2020 non-constant luminance for
-HDR) and limited range, into NV12 (8-bit 4:2:0), P010 (10-bit 4:2:0) or P210 (10-bit 4:2:2), the planes every hardware
-encoder takes (`encode::Layout`). HDR and ProRes are always 10-bit; `--10bit` makes an SDR HEVC 10-bit; H.264 refuses
+**Video (#1402).** The engine stops drawing at the working texture. A video uses the screen's output transform
+(`colour.wgsl`, `output_colour`) directly, keeping the premultiplied result over black. Skipping the intermediate
+RGB target saves a full-frame write and two reads and preserves fractional RGB values for 10-bit SDR. The shader
+averages encoded R′G′B′ for centred chroma, applies the BT.709 matrix (BT.2020 non-constant luminance for HDR) and
+limited range, then dithers at the plane's own depth with a fixed pattern (`encode/nv12.wgsl`).
+
+Where both planes support storage writes, one invocation writes a 2×2 block for NV12 (8-bit 4:2:0) or P010
+(10-bit 4:2:0), or a horizontal pair for P210 (10-bit 4:2:2), and one CbCr pair (`encode/planes.wgsl`). An
+IOSurface that declines writes, or a device without those formats for storage, uses one draw per plane from the
+same working texture. WebCodecs gets NV12 through these draws. PNGs and the preview still use the present target.
+
+HDR and ProRes are always 10-bit; `--10bit` makes an SDR HEVC 10-bit; H.264 refuses
 HDR. ProRes is 422 HQ in a .mov. PQ files carry HDR10's mastering display (P3-D65, 1000 cd/m², 0.0001 black) and
 their content light levels as measured. ffmpeg: libx265 Main 10 with `hdr10=1` and `master-display`, `prores_ks`
 profile 3. Apple: VideoToolbox HEVC Main 10 on `x420` buffers, ProRes 422 HQ on `x422`
@@ -87,7 +96,8 @@ buffers; PQ adds `MasteringDisplayColorVolume` and `ContentLightLevelInfo` (the 
 
 <a id="content-light"></a>
 **Content light levels (MaxCLL, MaxFALL) are measured as the film is drawn (#1283).** A PQ export runs a compute pass
-over each frame as it goes to the encoder (`encode/light.wgsl`): each pixel's brightest component in cd/m², the
+over each working frame (`encode/light.wgsl`). It reproduces the previous PQ target's half-float rounding in
+registers for measurement alone. It measures each pixel's brightest component in cd/m², the
 brightest of them (MaxCLL) and the brightest frame's mean of them (MaxFALL), kept on the GPU and read once at the end.
 An encoder writes these at the start (HEVC's content light level SEI before each keyframe and beside the parameter
 sets in `hvcC`, and the sample entry's `clli` box), before they are known, so every backend writes a placeholder
