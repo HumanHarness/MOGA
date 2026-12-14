@@ -8,11 +8,11 @@ import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { inElement } from '../ops/element-history.ts';
 import { tmpProject } from './helpers.ts';
+import { patchJson } from './patch-json.ts';
 
 const ctx = createContext(tmpProject());
 const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
-const set = (pointer: string, value: unknown, message: string) =>
-  run('patch_composition', { name: 'teaser', patch: [{ op: 'replace', path: pointer, value }], message });
+const set = (pointer: string, value: unknown, message: string) => patchJson(run, { name: 'teaser', patch: [{ op: 'replace', path: pointer, value }], message });
 const element = async (id: string) => {
   const find = (ls: any[]): any => ls.reduce((f: any, l: any) => f ?? (l.id === id ? l : l.elements ? find(l.elements) : null), null);
   return find((await run('get_composition', { name: 'teaser' })).elements);
@@ -38,7 +38,7 @@ test("an element's history lists only the versions that changed it, and it alone
     ['headline two', 'headline one', '开始记录'],
   );
   // the composition's own history has every change to it
-  assert.equal((await run('history', { composition: 'teaser' })).filter((c: any) => c.op === 'patch_composition').length, 3);
+  assert.equal((await run('history', { composition: 'teaser' })).filter((c: any) => c.op === 'put_composition').length, 3);
 
   // back to the first version of it: the logo changed in between stays
   await run('restore', { commit: mine[1].id, composition: 'teaser', element: 'headline' });
@@ -53,7 +53,7 @@ test("an element's history lists only the versions that changed it, and it alone
 });
 
 test("a component layer's history holds its component's code, which goes back with it", async () => {
-  await run('patch_composition', {
+  await patchJson(run, {
     name: 'teaser',
     patch: [{ op: 'add', path: '/elements/0/elements/-', value: { id: 'btn', type: 'component', props: { tag: 'm3e-button' } } }],
     message: 'add button',
@@ -68,7 +68,7 @@ test("a component layer's history holds its component's code, which goes back wi
   const mine = await run('history', { composition: 'teaser', element: 'btn' });
   assert.deepEqual(
     mine.map((c: any) => c.op),
-    ['outside', 'patch_composition'],
+    ['outside', 'put_composition'],
   );
   // back to just after it was added: its code as it was then
   await run('restore', { commit: mine[1].id, composition: 'teaser', element: 'btn' });

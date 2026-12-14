@@ -92,6 +92,7 @@ function prebuiltDeckStage(): Plugin {
 function tabModules(): Plugin {
   const swap: Record<string, string> = {
     [path.join(repo, 'ops/render.ts')]: path.join(web, 'src/render.ts'),
+    [path.join(repo, 'ops/engine-draw.ts')]: path.join(web, 'src/engine-draw.ts'),
     [path.join(repo, 'agent/engines.ts')]: path.join(web, 'src/engines.ts'),
     [path.join(repo, 'ops/chromium.ts')]: path.join(web, 'src/chromium.ts'),
     [path.join(repo, 'ops/ffmpeg.ts')]: path.join(web, 'src/ffmpeg.ts'),
@@ -105,6 +106,53 @@ function tabModules(): Plugin {
       if (!importer || !source.startsWith('.')) return null;
       const abs = path.resolve(path.dirname(importer), source);
       return swap[abs] ?? null;
+    },
+  };
+}
+
+/** Where the engine's Wasm build is imported from (runtime/engine-serve.ts), as the desktop's stage server serves it. */
+const ENGINE_IMPORT = '/engine/pkg/moga_gpu.js';
+const ENGINE_PKG = path.join(repo, 'engine/pkg');
+const ENGINE_FILES = ['moga_gpu.js', 'moga_gpu_bg.wasm'];
+/** The engine's build in the site under a folder named by its bytes (engine/<hash>/), cached for good like assets/:
+ * the glue finds its .wasm beside it (import.meta.url), so the two always come from the same build. Null without
+ * engine/pkg (CI jobs that build no Rust): the import then fails in the tab with a clear error. */
+function enginePath(): string | null {
+  if (!ENGINE_FILES.every((f) => fs.existsSync(path.join(ENGINE_PKG, f)))) return null;
+  const h = createHash('sha256');
+  for (const f of ENGINE_FILES) h.update(fs.readFileSync(path.join(ENGINE_PKG, f)));
+  return `engine/${h.digest('hex').slice(0, 12)}`;
+}
+
+/** MOGA's engine (engine/pkg, its Wasm build) in the site, for what draws in the tab with it (web/src/engine-draw.ts):
+ * the dev server serves engine/pkg where the desktop does; a build copies it to engine/<hash>/. The import stays a URL
+ * the browser fetches, never bundled: the glue loads its 9 MB .wasm itself. */
+function enginePkg({ emit }: { emit: boolean }): Plugin {
+  let dir: string | null = null;
+  let serving = false;
+  return {
+    name: 'moga-engine-pkg',
+    enforce: 'pre',
+    configResolved(c) {
+      serving = c.command === 'serve';
+      dir = serving ? 'engine/pkg' : enginePath();
+      if (!dir) c.logger.warn('moga: engine/pkg is not built, so this build draws no TSX in the tab (build it: node scripts/engine-wasm.ts)');
+    },
+    resolveId(source) {
+      if (source !== ENGINE_IMPORT) return null;
+      return { id: `/${dir ?? 'engine/pkg'}/moga_gpu.js`, external: true };
+    },
+    configureServer(s) {
+      s.middlewares.use('/engine/pkg', (req, res, next) => {
+        const f = path.join(ENGINE_PKG, path.basename((req.url ?? '').split('?')[0]!));
+        if (!fs.existsSync(f)) return next();
+        res.setHeader('content-type', f.endsWith('.wasm') ? 'application/wasm' : 'text/javascript');
+        fs.createReadStream(f).pipe(res);
+      });
+    },
+    generateBundle() {
+      if (!emit || serving || !dir) return;
+      for (const f of ENGINE_FILES) this.emitFile({ type: 'asset', fileName: `${dir}/${f}`, source: fs.readFileSync(path.join(ENGINE_PKG, f)) });
     },
   };
 }
@@ -443,6 +491,7 @@ export default defineConfig({
     prebuiltComponents(),
     prebuiltDeckStage(),
     relayDev(),
+    enginePkg({ emit: true }),
     tabModules(),
     nodePolyfills({
       // zlib: pngjs's sync read and write (ops/ink.ts trimStills, thumbs, placeholders) need it in the tab too
@@ -468,6 +517,7 @@ export default defineConfig({
       uatHubGuard(),
       prebuiltComponents(),
       prebuiltDeckStage(),
+      enginePkg({ emit: false }),
       tabModules(),
       nodePolyfills({
         include: ['buffer', 'process', 'events', 'util', 'stream', 'path', 'url'],

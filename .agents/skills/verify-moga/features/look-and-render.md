@@ -7,6 +7,9 @@
 - `sheet`: a contact sheet of the whole composition.
 - `preview --from --to`: a small MP4 of a stretch plus a strip of frames.
 - `render`: the full frame-exact MP4; `background: true` over HTTP/MCP, then `jobs` / `cancel`.
+- On a Mac with hardware HEVC, render the same 4K TSX composition with `encode: { codec: "h265", colour: "pq" }`
+  and again with `prioritizeSpeed: true` in `encode`. Check both MP4s with ffprobe for Main 10, PQ, the same frame count,
+  presentation times and light levels. Compare fine detail against stills. The second export may trade quality for speed.
 - Preview header → Quality → Resolution: Full, 1/2, 1/4, 1/8 or 1/16 (width and height). It lowers live code drawing buffers and the baked preview, not the edit/selection coordinates or export. Code layers size buffers from `MOGA_CODE.width` and `height`, keep CSS sizing separate, and can read `logicalWidth` / `logicalHeight` for layout. A page with its own hardcoded buffer sizes is not automatically rewritten; choose Full if a page assumes pixel and layout coordinates are the same.
 - The frame cache: a second render or preview reuses unchanged frames (`cached` in the answer).
 - A transparent ground (a new composition's `meta.background: "transparent"`): a still PNG keeps the alpha, an MP4 is black there, a WebM or ProRes render keeps the alpha without `transparent`; the Studio preview shows its panel through.

@@ -235,6 +235,9 @@ fn a_page_with_seek_goes_back_in_time_without_a_reload() {
         !said.contains("pages loaded again to go back in time: 0"),
         "a page without seek must load again: {said}"
     );
+    // a reloaded page that draws its first frame late: Chromium shows the old document's last picture until then (#1433)
+    let (ok, said) = run("slow.tsx", &["--unexact"]);
+    assert!(ok, "{said}");
 }
 
 #[test]
@@ -379,4 +382,69 @@ fn the_page_server_hands_back_a_page_at_its_frame() {
     assert_eq!(bytes.len(), 320 * 180 * 4);
     // the page drew something: not every pixel the same
     assert!(bytes.chunks(4).any(|p| p != &bytes[..4]), "a blank page");
+}
+
+/// Frames kept (`--page-cache`, engine/src/outside/cache.rs): a second export of the same film draws no page and gives
+/// the same bytes; the page's files edited, it draws them all again.
+#[test]
+#[ignore = "needs CEF"]
+fn a_page_drawn_once_is_read_back_the_same_and_drawn_again_once_edited() {
+    let project = scratch("kept");
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixture/outside");
+    std::fs::create_dir_all(&project).unwrap();
+    for e in std::fs::read_dir(&source).unwrap() {
+        let p = e.unwrap().path();
+        if p.is_file() {
+            std::fs::copy(&p, project.join(p.file_name().unwrap())).unwrap();
+        }
+    }
+    let cache = project.join("out/baked/pages");
+    // the frames written beside the project, not in it: a file added to the page's folder names new frames
+    let outs = scratch("kept-out");
+    let run = |out: &str| {
+        let out = outs.join(out);
+        let done = Command::new(env!("CARGO_BIN_EXE_moga-gpu"))
+            .arg("--source")
+            .arg(project.join("film.tsx"))
+            .args(["--outside", "cef", "--to", "29", "--page-cache"])
+            .arg(&cache)
+            .arg("--out")
+            .arg(&out)
+            .output()
+            .expect("moga-gpu runs");
+        let said = String::from_utf8_lossy(&done.stderr).into_owned();
+        assert!(done.status.success(), "moga-gpu failed: {said}");
+        let mut frames: Vec<_> = std::fs::read_dir(&out)
+            .unwrap()
+            .map(|e| std::fs::read(e.unwrap().path()).unwrap())
+            .collect();
+        frames.sort();
+        let counts = said
+            .lines()
+            .find(|l| l.contains("html frames:"))
+            .unwrap_or_default()
+            .to_string();
+        (frames, counts)
+    };
+    let (first, said) = run("a");
+    assert_eq!(first.len(), 30);
+    assert!(
+        said.contains("0 read from disk, 30 drawn, 30 kept"),
+        "{said}"
+    );
+    let (second, said) = run("b");
+    assert!(
+        said.contains("30 read from disk, 0 drawn, 0 kept"),
+        "{said}"
+    );
+    assert!(
+        first == second,
+        "a frame read back differs from the one drawn"
+    );
+    // any file of the page's folder: the frames are named anew
+    std::fs::write(project.join("touched.txt"), "edited").unwrap();
+    let (_, said) = run("c");
+    assert!(said.contains("0 read from disk, 30 drawn"), "{said}");
+    let _ = std::fs::remove_dir_all(project);
+    let _ = std::fs::remove_dir_all(outs);
 }

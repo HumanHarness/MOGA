@@ -692,6 +692,7 @@ export function settle(p: Project, from: string, to: string, ids: string[], deci
       out.answered.push(id);
     } else {
       e.thread = [...(e.thread ?? []), { author: 'person', text: why || '没改对，退回了', at }];
+      delete e.closeReason;
       Object.assign(e, { status: 'open', review: 'rejected' });
       out.reopened.push(id);
     }

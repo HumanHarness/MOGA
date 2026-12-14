@@ -14,6 +14,11 @@
 //! (docs/decisions/web.md section 8). `--device-fonts` also looks a family up among the device's own fonts, as
 //! before; `--no-device-fonts` is the default and still accepted.
 //!
+//! `--observe --json` includes each drawn frame's logical GPU work in `frames[].work`. An incomplete frame fails
+//! the run. Only the initial traversal is observed, keeping the throughput loop free of instrumentation.
+//! With --observe, --ax-layout 50..150 varies the texture sharing budget for all traversals (100 is normal).
+//! --no-layer-batching keeps sibling passes separate for an observed reference draw.
+//!
 //! `--repeat N` draws the whole list N more times without reading pixels back, for a throughput figure.
 //!
 //!   moga-gpu --source film.tsx --encode out.mp4 [--encoder auto|hardware|ffmpeg] [--codec h264|h265]
@@ -22,6 +27,7 @@
 //! `--encode` exports the frames as a video with the platform's hardware encoder (engine/src/encode), nothing read
 //! back where the platform allows it; `--encoder ffmpeg` encodes the same planes with libx264/libx265/prores_ks instead.
 //! `--codec prores` writes ProRes 422 HQ (a .mov); `--10bit` HEVC Main 10 for SDR.
+//! `--prioritize-speed` asks Apple's HEVC encoder to favour speed at a possible cost in quality.
 //!
 //! `--colour srgb|p3|pq|hlg` is the colour space frames leave in (engine/src/colour.rs): sRGB 8-bit (and BT.709 video)
 //! unless set; Display P3; BT.2100 PQ or HLG (10-bit HEVC or ProRes). PNGs in any but sRGB are 16-bit, tagged with a
@@ -32,7 +38,9 @@
 //! `--outside cef` draws `<Html>` pages (an http(s) URL or an .html file of the project) with an offscreen Chromium
 //! (engine/src/outside/cef.rs; built with `--features cef`, macOS only); a frame a page cannot give exactly fails the
 //! run. Without it such pages draw nothing. `--unexact` then draws every frame again in reverse order and fails on any
-//! that differs (html/unexact, docs/decisions/html-pages.md), naming its pages.
+//! that differs (html/unexact, docs/decisions/html-pages.md), naming its pages. `--page-cache <dir>` keeps every page
+//! frame drawn exactly in `dir` and reads it back instead of drawing it again (engine/src/outside/cache.rs; at most
+//! `--page-cache-budget` bytes, 1 GiB unless said; not with `--unexact`). `--pages` takes the same two.
 //!
 //!   moga-gpu --serve [--device-fonts]
 //!
@@ -55,8 +63,11 @@
 use std::time::Instant;
 
 use moga_gpu::gpu::{self, Renderer};
-use moga_gpu::scene::Frame;
+use moga_gpu::scene::{Frame, Item};
 use moga_gpu::{FaceInfo, Painter, encode, format};
+
+/// What `--page-cache` may hold unless `--page-cache-budget` says: as ops/disk-budget.ts PAGE_FRAME_BUDGET.
+const PAGE_BUDGET: u64 = 1 << 30;
 
 /// A face as engine/fonts.ts lists it: its file, its @font-face family and unicode-range.
 #[derive(serde::Deserialize)]
@@ -136,16 +147,39 @@ fn main() {
 }
 
 fn run() -> Result<(), String> {
-    if std::env::args().nth(1).as_deref() == Some("--serve") {
+    let mode = std::env::args().nth(1);
+    if matches!(mode.as_deref(), Some("--serve" | "--pages" | "--mix"))
+        && std::env::args().skip(2).any(|a| {
+            matches!(
+                a.as_str(),
+                "--observe" | "--ax-layout" | "--no-layer-batching"
+            )
+        })
+    {
+        return Err("--observe requires --json with --source or --frames".into());
+    }
+    if mode.as_deref() == Some("--serve") {
         return serve(std::env::args().any(|a| a == "--device-fonts"));
     }
-    if std::env::args().nth(1).as_deref() == Some("--pages") {
+    if mode.as_deref() == Some("--pages") {
         let project = std::env::args()
             .nth(2)
             .ok_or("--pages <the project's folder>")?;
-        return pages(&project);
+        // --page-cache <dir> [--page-cache-budget <bytes>]: the frames drawn kept, as an export keeps them
+        let rest: Vec<String> = std::env::args().skip(3).collect();
+        let after = |flag: &str| {
+            rest.iter()
+                .position(|a| a == flag)
+                .and_then(|i| rest.get(i + 1))
+        };
+        let cache = after("--page-cache").cloned();
+        let budget = match after("--page-cache-budget") {
+            Some(v) => v.parse().map_err(|_| "--page-cache-budget <bytes>")?,
+            None => PAGE_BUDGET,
+        };
+        return pages(&project, cache.as_deref(), budget);
     }
-    if std::env::args().nth(1).as_deref() == Some("--mix") {
+    if mode.as_deref() == Some("--mix") {
         let (spec, out) = (std::env::args().nth(2), std::env::args().nth(3));
         return mix(
             &spec.ok_or("--mix <spec.json> <out.f32>")?,
@@ -163,12 +197,17 @@ fn run() -> Result<(), String> {
     let mut step = 1usize;
     // print each frame's display list (its items, as Debug) instead of drawing it
     let mut items = false;
+    let mut observe = false;
+    let mut no_layer_batching = false;
+    let mut ax_layout = None;
     let mut summary = false;
     let mut export = Export::default();
     let (mut media_root, mut media_backend) = (None::<String>, None::<String>);
     let mut outside = None::<String>;
     // html/unexact: draw the frames again in reverse order and fail on any that differs
     let mut unexact = false;
+    // <Html> frames kept on disk (outside/cache.rs): the folder, and the bytes it may hold
+    let (mut page_cache, mut page_budget) = (None::<String>, PAGE_BUDGET);
     while let Some(a) = args.next() {
         match a.as_str() {
             "--frames" => frames = args.next(),
@@ -185,6 +224,15 @@ fn run() -> Result<(), String> {
             "--out" => out = args.next(),
             "--repeat" => repeat = args.next().and_then(|v| v.parse().ok()).unwrap_or(0),
             "--json" => json = true,
+            "--observe" => observe = true,
+            "--no-layer-batching" => no_layer_batching = true,
+            "--ax-layout" => {
+                ax_layout = Some(
+                    args.next()
+                        .and_then(|n| n.parse::<u32>().ok())
+                        .ok_or("--ax-layout expects a percentage from 50 to 150")?,
+                );
+            }
             // the default: a text draws only with the faces it is given (the stage's and the project's), never the device's
             "--no-device-fonts" => no_device_fonts = true,
             "--device-fonts" => device_fonts = true,
@@ -196,8 +244,24 @@ fn run() -> Result<(), String> {
             "--media-backend" => media_backend = args.next(),
             "--outside" => outside = args.next(),
             "--unexact" => unexact = true,
+            "--page-cache" => page_cache = args.next(),
+            "--page-cache-budget" => {
+                page_budget = args
+                    .next()
+                    .and_then(|v| v.parse().ok())
+                    .ok_or("--page-cache-budget <bytes>")?
+            }
             _ => return Err(format!("unknown argument {a}")),
         }
+    }
+    if no_layer_batching && !observe {
+        return Err("--no-layer-batching requires --observe --json".into());
+    }
+    if ax_layout.is_some() && !observe {
+        return Err("--ax-layout requires --observe --json".into());
+    }
+    if observe && (!json || summary || check || items || export.path.is_some()) {
+        return Err("--observe requires --json with --source or --frames and cannot be used with --summary, --check, --items or --encode".into());
     }
     // a source file is compiled here, in process, and sampled here: nothing in between
     let mut compile_ms = None;
@@ -351,6 +415,22 @@ fn run() -> Result<(), String> {
     if list.is_empty() {
         return Err("no frames".into());
     }
+    // Painting tolerates missing media for preview. Check the whole selected range
+    // before opening an encoder, which can replace a previous export immediately.
+    if let (Some(_), Some(media)) = (&export.path, &painter.media) {
+        let mut checked = std::collections::HashSet::new();
+        for line in &list {
+            for item in &line.frame.items {
+                if let Item::Video { src, .. } = item
+                    && checked.insert(src)
+                {
+                    media
+                        .require_original(src)
+                        .map_err(|e| format!("frame {}: {e}", line.n))?;
+                }
+            }
+        }
+    }
 
     let t0 = Instant::now();
     let instance =
@@ -359,21 +439,46 @@ fn run() -> Result<(), String> {
     let info = adapter.get_info();
     let mut gpu = Renderer::new(device, queue);
     gpu.output = colour;
-    match outside.as_deref() {
-        None => {}
-        #[cfg(all(
-            feature = "cef",
-            any(target_os = "macos", target_os = "linux", windows)
-        ))]
-        Some("cef") => {
-            gpu.outside = Some(Box::new(moga_gpu::outside::cef::Cef::new(project.clone())?));
+    // how many <Html> frames were read from disk, drawn and kept, said when the run ends
+    let page_counts: Option<std::rc::Rc<std::cell::Cell<moga_gpu::outside::cache::Counts>>> =
+        match outside.as_deref() {
+            None => None,
+            #[cfg(all(
+                feature = "cef",
+                any(target_os = "macos", target_os = "linux", windows)
+            ))]
+            Some("cef") => {
+                let cef = Box::new(moga_gpu::outside::cef::Cef::new(project.clone())?);
+                // html/unexact draws each frame twice to compare them: a frame kept from the first would pass unseen
+                match page_cache.as_deref().filter(|_| !unexact) {
+                    Some(dir) => {
+                        let cached =
+                            moga_gpu::outside::cache::Cached::new(cef, &project, dir, page_budget)?;
+                        let counts = cached.counts();
+                        gpu.outside = Some(Box::new(cached));
+                        Some(counts)
+                    }
+                    None => {
+                        gpu.outside = Some(cef);
+                        None
+                    }
+                }
+            }
+            Some(other) => {
+                return Err(format!(
+                    "--outside {other}: this moga-gpu has no such renderer (cef needs a build with --features cef, on macOS, Linux or Windows)"
+                ));
+            }
+        };
+    let say_pages = || {
+        if let Some(c) = &page_counts {
+            let c = c.get();
+            eprintln!(
+                "moga-gpu: html frames: {} read from disk, {} drawn, {} kept",
+                c.kept, c.drawn, c.written
+            );
         }
-        Some(other) => {
-            return Err(format!(
-                "--outside {other}: this moga-gpu has no such renderer (cef needs a build with --features cef, on macOS, Linux or Windows)"
-            ));
-        }
-    }
+    };
     let init_ms = t0.elapsed().as_secs_f64() * 1e3;
 
     let (w, h) = (
@@ -391,6 +496,7 @@ fn run() -> Result<(), String> {
             h,
             json,
         );
+        say_pages();
         return done.and_then(|()| outside_done(&mut gpu));
     }
     let target = gpu.target(w, h);
@@ -402,9 +508,24 @@ fn run() -> Result<(), String> {
     // one pass with every frame read back (and written when --out is given), timed step by step
     let mut rows = vec![];
     let mut hashes = vec![];
+    let mut work = vec![];
+    if observe {
+        if let Some(percent) = ax_layout {
+            gpu.set_ax_layout(percent)?;
+        }
+        gpu.set_layer_batching(!no_layer_batching);
+        gpu.observe(true);
+    }
     for line in &list {
         let a = Instant::now();
         let (prims, tally) = painter.paint(&line.frame);
+        if observe && !prims.missing.is_empty() {
+            return Err(format!(
+                "frame {}: {} missing draws, cannot observe an incomplete frame",
+                line.n,
+                prims.missing.len()
+            ));
+        }
         for m in &prims.missing {
             eprintln!("moga-gpu: frame {}: not drawn: {m}", line.n);
         }
@@ -412,6 +533,12 @@ fn run() -> Result<(), String> {
         gpu.draw(&prims, &view);
         let pixels = read_back(&gpu, &target, w, h)?;
         let c = Instant::now();
+        if observe {
+            let snapshot = gpu
+                .observation()
+                .ok_or_else(|| format!("frame {}: missing GPU observation", line.n))?;
+            work.push(serde_json::to_value(snapshot).map_err(|e| e.to_string())?);
+        }
         if unexact {
             hashes.push(digest(&pixels));
         }
@@ -426,12 +553,17 @@ fn run() -> Result<(), String> {
         ));
     }
 
+    if observe {
+        gpu.observe(false);
+    }
+    say_pages();
     outside_done(&mut gpu)?;
     if unexact {
         unexact_check(&mut painter, &mut gpu, &target, &view, &list, &hashes, w, h)?;
     }
 
     // throughput: draw every frame again, waiting for the GPU once per frame but reading nothing back
+    let mut timed_frames = 0usize;
     let mut thr = None;
     if repeat > 0 {
         let a = Instant::now();
@@ -442,10 +574,10 @@ fn run() -> Result<(), String> {
                 gpu.device
                     .poll(wgpu::PollType::wait_indefinitely())
                     .map_err(|e| format!("poll: {e}"))?;
+                timed_frames += 1;
             }
         }
-        let n = (repeat * list.len()) as f64;
-        thr = Some(n / a.elapsed().as_secs_f64());
+        thr = Some(timed_frames as f64 / a.elapsed().as_secs_f64());
     }
 
     let med = |mut v: Vec<f64>| {
@@ -455,11 +587,19 @@ fn run() -> Result<(), String> {
     let encode = med(rows.iter().map(|r| r.1).collect());
     let draw = med(rows.iter().map(|r| r.2).collect());
     if json {
-        let frames: Vec<_> = rows.iter().map(|(n, e, d, t)| serde_json::json!({ "n": n, "encodeMs": e, "drawReadMs": d, "items": t.items, "glyphs": t.glyphs, "segments": t.segments })).collect();
-        let report = serde_json::json!({
+        let mut frames: Vec<_> = rows.iter().map(|(n, e, d, t)| serde_json::json!({ "n": n, "encodeMs": e, "drawReadMs": d, "items": t.items, "glyphs": t.glyphs, "segments": t.segments })).collect();
+        for (frame, snapshot) in frames.iter_mut().zip(work) {
+            frame["work"] = snapshot;
+        }
+        let mut report = serde_json::json!({
             "adapter": { "name": info.name, "backend": format!("{:?}", info.backend), "type": format!("{:?}", info.device_type), "driver": info.driver },
-            "size": [w, h], "compileMs": compile_ms, "sampleMs": sample_ms, "initMs": init_ms, "medianEncodeMs": encode, "medianDrawReadMs": draw, "framesPerSecond": thr, "frames": frames,
+            "size": [w, h], "compileMs": compile_ms, "sampleMs": sample_ms, "initMs": init_ms, "medianEncodeMs": encode, "medianDrawReadMs": draw, "framesPerSecond": thr,
         });
+        report["frames"] = serde_json::Value::Array(frames);
+        if let Some(percent) = ax_layout {
+            report["axLayout"] = percent.into();
+            report["axTimedFrames"] = timed_frames.into();
+        }
         println!("{report}");
     } else {
         println!(
@@ -606,6 +746,7 @@ struct Export {
     fps: Option<f64>,
     sound: Option<String>,
     ten_bit: bool,
+    prioritize_speed: bool,
 }
 
 impl Export {
@@ -627,6 +768,7 @@ impl Export {
             "--fps" => self.fps = Some(num(value(a)?, a)?),
             "--sound" => self.sound = Some(value(a)?),
             "--10bit" => self.ten_bit = true,
+            "--prioritize-speed" => self.prioritize_speed = true,
             _ => return Ok(false),
         }
         Ok(true)
@@ -656,6 +798,7 @@ impl Export {
         }
         s.colour = gpu.output;
         s.ten_bit = self.ten_bit;
+        s.prioritize_speed = self.prioritize_speed;
         s.sound = self.sound.as_ref().map(Into::into);
         let prefer = encode::Prefer::parse(self.prefer.as_deref().unwrap_or("auto"))?;
         let t0 = Instant::now();
@@ -683,6 +826,7 @@ impl Export {
             times.push(((b - a).as_secs_f64() * 1e3, b.elapsed().as_secs_f64() * 1e3));
             encoder.frame(&gpu.device, &gpu.queue, &working, n - base)?;
         }
+        encoder.drain(&gpu.device)?;
         // where an export's time goes, per stage: total, median and 95th percentile milliseconds a frame
         let stage = |v: Vec<f64>| {
             let total: f64 = v.iter().sum();
@@ -903,7 +1047,7 @@ fn serve(device_fonts: bool) -> Result<(), String> {
     feature = "cef",
     any(target_os = "macos", target_os = "linux", windows)
 ))]
-fn pages(project: &str) -> Result<(), String> {
+fn pages(project: &str, cache: Option<&str>, budget: u64) -> Result<(), String> {
     use moga_gpu::outside::handed::Wanted;
     use moga_gpu::outside::{Got, OutsideRenderer};
     #[derive(serde::Deserialize)]
@@ -919,7 +1063,13 @@ fn pages(project: &str) -> Result<(), String> {
     let instance =
         wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
     let (_, device, queue) = pollster::block_on(gpu::device(&instance, None))?;
-    let mut cef = moga_gpu::outside::cef::Cef::new(project)?;
+    let browser = Box::new(moga_gpu::outside::cef::Cef::new(project)?);
+    let mut cef: Box<dyn OutsideRenderer> = match cache {
+        Some(dir) => Box::new(moga_gpu::outside::cache::Cached::new(
+            browser, project, dir, budget,
+        )?),
+        None => browser,
+    };
     let mut held: std::collections::HashMap<String, Page> = Default::default();
     let (mut input, mut out) = (std::io::stdin().lock(), std::io::stdout().lock());
     while let Some((json, _)) = take(&mut input)? {
@@ -941,8 +1091,10 @@ fn pages(project: &str) -> Result<(), String> {
                     sample_count: 1,
                     dimension: wgpu::TextureDimension::D2,
                     format: wgpu::TextureFormat::Rgba8Unorm,
+                    // COPY_DST: a frame kept on disk is written in (--page-cache)
                     usage: wgpu::TextureUsages::RENDER_ATTACHMENT
                         | wgpu::TextureUsages::COPY_SRC
+                        | wgpu::TextureUsages::COPY_DST
                         | wgpu::TextureUsages::TEXTURE_BINDING,
                     view_formats: &[],
                 });
@@ -1009,7 +1161,7 @@ fn pages(project: &str) -> Result<(), String> {
     feature = "cef",
     any(target_os = "macos", target_os = "linux", windows)
 )))]
-fn pages(_project: &str) -> Result<(), String> {
+fn pages(_project: &str, _cache: Option<&str>, _budget: u64) -> Result<(), String> {
     Err("--pages needs a moga-gpu built with --features cef (macOS, Linux or Windows)".into())
 }
 

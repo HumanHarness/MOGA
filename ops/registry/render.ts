@@ -1,5 +1,6 @@
 // Rendering a composition to a video file (FR4): the whole of it or a part, in every language, as MP4, WebM or
 // ProRes, one element alone and with or without its ground. Part of the operation registry (DP6).
+import { PROXY_OPERATIONS } from './proxy.ts';
 import { CUT_STILL_OPERATIONS } from './cut-still.ts';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -16,7 +17,7 @@ import { claimOutputs, writerOf } from '../render-outputs.ts';
 import { BAKE_OPERATIONS } from './bake.ts';
 import { PRESENTATION_DECK_OPERATIONS } from './presentation-deck.ts';
 import { pagesFor } from '../memory.ts';
-import { tsxTarget } from '../engine-draw.ts';
+import { tsxTarget } from '../tsx-target.ts';
 
 /** Where an element rests in its composition's frame, as a render of it alone is cut: its box, or none (the whole
  * frame) when the document does not say how big it is. */
@@ -220,11 +221,12 @@ export async function asJob<R = unknown>(ctx: Context, job: Job, ms = MCP_WAIT_M
 
 /** Following and stopping the jobs render and preview start. */
 export const JOB_OPERATIONS: Operation[] = [
+  ...PROXY_OPERATIONS,
   rpcOperation('jobs', {
     writes: true,
     fr: 'FR4',
     description:
-      'Render and preview jobs (render with background: true, or one that outlasted an MCP call) with status and progress (done/total frames). With job, that one job; wait=true waits for it to finish (over MCP at most 45 s a call: call again while it still runs); cancel=true stops it (frames already rendered stay cached, so rendering again reuses them).',
+      'Render, preview and proxy jobs (render with background: true, or one that outlasted an MCP call) with status and progress (done/total frames). With job, that one job; wait=true waits for it to finish (over MCP at most 45 s a call: call again while it still runs); cancel=true stops it (frames already rendered stay cached, so rendering again reuses them).',
     run: async (ctx, i) => {
       const id = i.job ?? i.id;
       if (!id) return ctx.renderer.list();
@@ -240,7 +242,7 @@ export const JOB_OPERATIONS: Operation[] = [
     idempotent: true,
     fr: 'FR4',
     description:
-      'Stop a background render job (render with background: true). Its pages close and its encoder is killed; frames already rendered stay in the frame cache, so rendering again reuses them. A job that has ended stays as it was. Returns the job; jobs lists them.',
+      'Stop a proxy or background render job (render with background: true). Its pages close and its encoder is killed; frames already rendered stay in the frame cache, so rendering again reuses them. A job that has ended stays as it was. Returns the job; jobs lists them.',
     positional: ['job'],
     run: (ctx, i) => {
       const id = i.job ?? i.id;

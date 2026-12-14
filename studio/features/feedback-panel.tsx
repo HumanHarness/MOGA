@@ -54,9 +54,14 @@ function supporting(it: Item): string {
         )
         .join(tr('common.list_sep'))
     : it.where;
-  const state = it.resolved ? tr('feedback.state_resolved') : it.lapsed ? tr('feedback.state_lapsed') : '';
+  const feedback = it.note ?? it.example;
+  const state = it.resolved
+    ? tr(feedback?.closeReason === 'not_planned' ? 'feedback.not_planned' : 'feedback.state_resolved')
+    : it.lapsed
+      ? tr('feedback.state_lapsed')
+      : '';
   const replies = (it.note?.thread?.length ?? 0) > 0 ? tr('feedback.replies', { n: it.note!.thread!.length }) : '';
-  return [it.whoName ?? '', when, about, state, replies].filter(Boolean).join(' · ');
+  return [state, it.whoName ?? '', when, about, ...(feedback?.tags ?? []), replies].filter(Boolean).join(' · ');
 }
 
 /** A row's one-press settle: resolve what is open or lapsed, open again what is resolved

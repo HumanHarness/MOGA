@@ -242,15 +242,6 @@ Side by side, at the same moment or aligned by entrance, the whole frame or the 
   <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/compare-en-light.webp" alt="Compare before and after" width="100%">
 </picture>
 
-### Wipe and onion skin
-
-Drag a line across both versions, or lay the old one over the new.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/compare-wipe-en-dark.webp">
-  <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/compare-wipe-en-light.webp" alt="Wipe and onion skin" width="100%">
-</picture>
-
 ### Compare a whole step
 
 From the history, a whole step of agent changes before and after: both versions whole, each at its own length.

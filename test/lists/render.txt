@@ -27,6 +27,7 @@ test/presentation-deck-components-render.test.ts
 test/presentation-deck-media-render.test.ts
 test/presentation-deck-render.test.ts
 test/project-cover.test.ts
+test/proxy-formats.test.ts
 test/references.test.ts
 test/render-jobs.test.ts
 test/render-media.test.ts
@@ -39,5 +40,6 @@ test/stage-batch.test.ts
 test/stage-load.test.ts
 test/stage-reuse.test.ts
 test/video-sound-render.test.ts
+test/web-engine-draw.test.ts
 test/web-ime.test.ts
 test/web-media-read.test.ts

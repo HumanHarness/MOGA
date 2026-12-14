@@ -12,6 +12,9 @@ export class RenderError extends Data.TaggedError('RenderError')<{ message: stri
 export type Progress = (done: number, total: number) => void;
 
 export type JobStatus = 'running' | 'done' | 'failed' | 'cancelled';
+export type JobStage = 'queued' | 'probing' | 'encoding' | 'validating';
+export type QueueReason = 'capacity' | 'memory' | 'cpu' | 'disk' | 'foreground' | 'software';
+export type JobProgress = (done: number, total: number, stage?: JobStage, reason?: QueueReason) => void;
 export type Job = {
   id: string;
   kind: string;
@@ -19,6 +22,8 @@ export type Job = {
   status: JobStatus;
   done: number;
   total: number;
+  stage?: JobStage;
+  reason?: string;
   started: string;
   finished?: string;
   result?: unknown;
@@ -49,46 +54,81 @@ export const drained = (
     `ffmpeg took no frame for ${ms / 1000} s (at ${where})`,
   );
 
+type RunningJob = {
+  snapshot: Job;
+  fiber?: Fiber.Fiber<unknown, unknown>;
+  finished: Promise<void>;
+  runners: Set<JobRunner>;
+  cancelled?: boolean;
+};
+
 export class JobRunner extends EventEmitter<{ job: [Job] }> {
-  jobs = new Map<string, Job & { fiber: Fiber.Fiber<unknown, unknown> }>();
+  private jobs = new Map<string, RunningJob>();
   private seq = 0;
 
   // shape makes the result an answer (paths relative to the project, say); end runs once the job has ended, however.
   start<A>(
     kind: string,
     input: unknown,
-    make: (progress: Progress) => Effect.Effect<A, RenderError>,
-    o: { shape?: (a: A) => unknown; end?: () => void } = {},
+    make: (progress: JobProgress) => Effect.Effect<A, RenderError>,
+    o: { id?: string; stage?: JobStage; shape?: (a: A) => unknown; end?: (status: JobStatus, explicitlyCancelled: boolean) => void } = {},
   ): Job {
-    const id = `${kind}-${++this.seq}`;
+    const id = o.id ?? `${kind}-${++this.seq}`;
     const job: Job = { id, kind, input, status: 'running', done: 0, total: 0, started: new Date().toISOString() };
-    const emit = () => this.emit('job', { ...job });
+    if (o.stage) job.stage = o.stage;
+    const runners = new Set<JobRunner>([this]);
+    const emit = () => {
+      for (const runner of runners) runner.emit('job', { ...job });
+    };
     const fiber = Effect.runFork(
-      make((done, total) => {
+      make((done, total, stage, reason) => {
+        if (job.status !== 'running') return;
         job.done = done;
         job.total = total;
+        if (stage) job.stage = stage;
+        if (reason) job.reason = reason;
+        else delete job.reason;
         emit();
       }),
     );
-    this.jobs.set(id, Object.assign(job, { fiber }) as Job & { fiber: Fiber.Fiber<unknown, unknown> });
-    Effect.runPromise(Fiber.await(fiber)).then((exit) => {
-      try {
-        o.end?.();
-      } catch {}
-      if (Exit.isSuccess(exit)) Object.assign(job, { status: 'done', result: o.shape ? o.shape(exit.value) : exit.value });
-      else if (Cause.hasInterruptsOnly(exit.cause)) job.status = 'cancelled';
+    const finished = Effect.runPromise(Fiber.await(fiber)).then((exit) => {
+      if (Exit.isSuccess(exit)) {
+        try {
+          Object.assign(job, { status: 'done', result: o.shape ? o.shape(exit.value) : exit.value });
+        } catch (error) {
+          Object.assign(job, { status: 'failed', error: error instanceof Error ? error.message : String(error) });
+        }
+      } else if (Cause.hasInterruptsOnly(exit.cause)) job.status = 'cancelled';
       else Object.assign(job, { status: 'failed', error: String((Cause.squash(exit.cause) as Error)?.message ?? Cause.pretty(exit.cause)) });
       job.finished = new Date().toISOString();
+      delete running.fiber;
+      delete job.reason;
+      try {
+        o.end?.(job.status, !!running.cancelled);
+      } catch {}
       emit();
+      runners.clear();
     });
+    const running: RunningJob = { snapshot: job, fiber, runners, finished };
+    this.jobs.set(id, running);
     emit();
+    return this.describe(id);
+  }
+  /** Windows asking for the same work follow one job, with the same id, events and cancellation. */
+  follow(owner: JobRunner, id: string): Job {
+    const job = owner.jobs.get(id);
+    if (!job) throw new Error(`job "${id}" not found`);
+    if (!job.runners.has(this) && job.snapshot.status === 'running') {
+      job.runners.add(this);
+      this.jobs.set(id, job);
+      this.emit('job', this.describe(id));
+    }
     return this.describe(id);
   }
   describe(id: string): Job {
     const job = this.jobs.get(id);
     if (!job) throw new Error(`job "${id}" not found`);
-    const { fiber: _f, ...rest } = job;
-    return rest;
+    return { ...job.snapshot };
   }
   list(): Job[] {
     return [...this.jobs.keys()].map((id) => this.describe(id));
@@ -96,17 +136,25 @@ export class JobRunner extends EventEmitter<{ job: [Job] }> {
   async wait(id: string): Promise<Job> {
     const job = this.jobs.get(id);
     if (!job) throw new Error(`job "${id}" not found`);
-    await Effect.runPromise(Fiber.await(job.fiber));
-    await new Promise((r) => setImmediate(r)); // let the status update land
+    await job.finished;
     return this.describe(id);
   }
   async cancel(id: string): Promise<Job> {
     const job = this.jobs.get(id);
     if (!job) throw new Error(`job "${id}" not found`);
-    if (job.status === 'running') await Effect.runPromise(Fiber.interrupt(job.fiber));
+    if (job.fiber) {
+      job.cancelled = true;
+      await Effect.runPromise(Fiber.interrupt(job.fiber));
+    }
     return this.wait(id);
   }
   protected async stopJobs(): Promise<void> {
-    for (const job of this.jobs.values()) if (job.status === 'running') await Effect.runPromise(Fiber.interrupt(job.fiber));
+    const stops = [];
+    for (const job of this.jobs.values()) {
+      if (!job.fiber || !job.runners.has(this)) continue;
+      if (job.runners.size > 1) job.runners.delete(this);
+      else stops.push(Effect.runPromise(Fiber.interrupt(job.fiber)), job.finished);
+    }
+    await Promise.all(stops);
   }
 }

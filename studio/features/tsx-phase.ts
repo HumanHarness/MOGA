@@ -5,6 +5,7 @@
 // each request carries its number, and an answer to one no longer in flight (a closed tab's) is dropped. `revision` goes up only when the file's text changed, after it
 // was written: the preview reloads on it (studio/features/tsx-open.ts gives it as tsxOpen). Pure: `step` answers the next
 // state and what to send; tsx-open.ts sends it.
+import type { RpcInput } from '../../core/operation-rpc.ts';
 import type { NodeEdit } from '../../core/node-edits.ts';
 import type { GraphFile } from '../../core/node-places.ts';
 import type { TsxTree } from '../../core/tsx-tree.ts';
@@ -17,8 +18,10 @@ export type LayerEdit = { layer: string | null; edit: NodeEdit };
 export type AttrEdit = { set: { element: string; attr: string; value: string | null } };
 /** Several attributes in one write, as set_tsx_attrs takes them: the same move of several picked layers. */
 export type AttrsEdit = { sets: AttrEdit['set'][] };
+export type TakeEdit = Pick<RpcInput<'apply_take'>, 'expected' | 'take' | 'targets'>;
 /** What the queue sends, in order: a node edit, an attribute, or several attributes. */
 export type TsxEdit =
+  | TakeEdit
   | LayerEdit
   | AttrEdit
   | AttrsEdit

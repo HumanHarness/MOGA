@@ -120,6 +120,21 @@ Everything but the first row is a feature of the engine to write (clips, masks a
 and split text are glyph ranges; video is an imported texture, IOSurface natively and WebCodecs `VideoFrame` on the
 web). The first row is the real question.
 
+## Sharing a pass between sibling layers (#1483)
+
+Each return to the parent can reload the whole parent attachment. When a leaf closes, the renderer already
+knows its composite bounds including the transparent fringe. Consecutive normal opacity layers with equal
+opacity can share a clear and a return when each new rectangle misses the whole preceding batch. Keep the
+original composite quads in order. A parent draw, nested pass, effect, mask, clip, backdrop or picture breaks
+the run. Only boxes and paths qualify. Moving a sampled picture can change which neighbouring pixels supply
+its derivatives.
+
+Limit a run to four layers, half the frame on either axis after rounding, and a bounding area at most three
+times the sum of the composite areas. These limits bound the empty space we clear between shapes. Give the
+shared surface its own size budget at this depth. Count the original sizes in the ordinary budget without
+allocating them so an unrelated picture or filter keeps the same origin and texture size.
+[Compare both paths](../ax/gpu.md#compare-sibling-batching) on the same composition.
+
 ## Pictures and video
 
 Decoding is a seam with a backend per platform (`engine/src/media`), so the phone needs no ffmpeg process: AVFoundation
@@ -265,7 +280,8 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
   source does, driven by the engine's time.
   - Preview: each frame comes back as a GPU texture with no CPU copy: IOSurface on macOS, a shared D3D handle on
     Windows. Linux paints in software, headless, and each frame's pixels are uploaded.
-  - Export: the same page at the same `t`, waited for. It may be kept as lossless baked frames (MOG2) by content hash.
+  - Export: the same page at the same `t`, waited for. Its frames are kept as lossless frames (MOG2) by content
+    hash ([Html frames kept](#html-frames-kept)).
 - **Preview and export show the same pixels** because MOGA takes the page to `t`, using ADR 0010's seek, adapter and
   clock:
   - `requestAnimationFrame`, timers, `performance.now` and `Date` are virtual;
@@ -295,6 +311,33 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
   of the element's own time as a picture, placed, faded and filmed in depth like any other. A kiko-agent the
   converter cannot draw whole (a rounded cube or an antenna) is baked too. 云窗 kumomado-launch: 94 components,
   about 25 min and 580 MB to bake on Linux; frames 518/1208/1898 go from 13.6/14.9/14.6 to 37.7/33.3/32.5 dB.
+- <a id="html-frames-kept"></a>**Html frames kept** (Vain, 2026-12-14; built for desktop exports and the desktop's
+  preview). A page is footage the engine cannot make cheaply: an export from the web version on an RTX 3090 (Chrome 159,
+  2026-12-14) took 25–27 ms a 1080p frame with no page and 60–66 with one HTML-in-Canvas page, past a 33 ms frame
+  at 30 fps.
+  So every frame a page gives exactly is kept on disk, and the same frame asked again is read back instead of drawn.
+  - **One element's frames, on their own**, as a clip's frames are, not baked into the film's seconds: an edit to
+    anything else in the composition keeps them.
+  - **Named by what decides the pixels**: every file in the page's folder (by content; hidden files, `node_modules`
+    and `out/` left out), its src, CSS size, scale, frame rate, frame, length, its `param:` values at that frame, the
+    clock shim, and the mode. A page's files edited name new frames; the old ones are never shown again and age out.
+    A page that reads files outside its own folder is not followed there.
+  - **A preview takes an export's frame** of the same size (the same frame, waited for), never the other way round:
+    a page may draw less in a preview (`moga.mode`).
+  - **Not kept**: pages on the web (an http(s) src: they change without MOGA knowing); a preview's late frames (only
+    the frame asked for, `Got::Fresh`); a run of `--unexact`, which draws each frame twice to compare them.
+  - **Where**: `out/baked/pages/<XXH3-128>.rgba.z`, MOG2 (`engine/src/baked.rs`), written off the drawing thread and
+    renamed into place. At most 1 GiB (`PAGE_FRAME_BUDGET`, ops/disk-budget.ts), beside the rest of out/baked/;
+    past it the frames used longest ago go first, down to four fifths. A frame read back counts as used.
+  - **Built in** `engine/src/outside/cache.rs`, around any outside renderer: `moga-gpu --outside cef --page-cache`
+    (exports and stills) and `moga-gpu --pages … --page-cache` (the desktop's preview, server/pages.ts). An export
+    fills it for the preview and for the next export.
+  - **Measured** (2026-12-14, Linux, CEF painting in software, llvmpipe; engine/fixture/outside/film.tsx, 60 frames
+    at 1280×720): drawn 72 ms a frame, read back 51–56 ms, the same bytes; 80 KiB a frame on disk. CEF still starts
+    when every frame is kept. `outside_cef.rs` checks a second export reads all 30 frames back and an edit draws
+    them again.
+  - **Next**: the web version keeps them in OPFS, under its tab budget; the preview bakes ahead of the playhead the
+    stretches whose pages cannot keep up live (live or bake, [studio.md](studio.md)), as it bakes slow seconds.
 - **The first experiment, on the Mac (2026-12-13; M2 Pro, 1920×1080):**
   - **Setup.** CEF 158 (Chromium 158), windowless, with shared textures and external begin-frames. A shim makes
     `requestAnimationFrame`, `performance.now`, `Date` and `Math.random` virtual, and each begin-frame advances exactly
@@ -625,22 +668,34 @@ Export leaves ffmpeg on every platform that has a hardware encoder, which is eve
 only one a phone has (iOS cannot start ffmpeg). It is one seam, `engine/src/encode`, beside the decoding seam
 (`engine/src/media`):
 
-- The engine draws a frame into its Rgba8Unorm output, as for the screen and PNGs. A WGSL pass (`encode/nv12.wgsl`)
-  turns it into NV12, BT.709 limited range (chroma the mean of each 2×2 block), written straight into two planes the
-  backend lends (`Backend::planes`); the backend encodes them (`submit`) and muxes them (`finish`). NV12 is what
-  VideoToolbox, NVENC, Media Foundation and MediaCodec all take, so the colour conversion is ours, the same on every
-  platform, and the files are tagged BT.709.
-- **Apple** (`encode/apple.rs`, macOS and iOS): the planes are IOSurface-backed `CVPixelBuffer`s wrapped as wgpu textures
-  on the engine's Metal device (`apple_surface.rs`, shared with decoding); VideoToolbox (hardware only, H.264 High or
-  HEVC Main) encodes them and AVAssetWriter writes the MP4. Nothing is read back to the CPU. A ring of 8 buffers; one is
-  busy from its submit until VideoToolbox's callback for that frame, since the encoder's hold on a buffer shows in no
-  retain count (drawing into a buffer it was still reading stalled the GPU).
+- The engine converts the working texture directly to the [encoder's planes](colour.md#in-and-out)
+  (`encode/nv12.wgsl`, `encode/planes.wgsl`). The backend lends them (`Backend::planes`), encodes them
+  (`submit`) and muxes the film (`finish`).
+- **Apple** (`encode/apple.rs`, macOS and iOS) uses IOSurface-backed `CVPixelBuffer`s wrapped as wgpu textures
+  on the engine's Metal device. VideoToolbox reads them in place for H.264, HEVC or ProRes and AVAssetWriter
+  writes the film. For ProRes the engine queues the next draw behind the current conversion before it waits
+  for that conversion (#1441). Metal keeps drawing while the CPU waits and submits the previous frame.
+  H.264 and HEVC still submit each frame before starting the next draw. They saw no consistent gain and
+  H.264 sometimes produced different pictures when fed on the new schedule.
+  On Metal, wgpu 29 sleeps a millisecond between checks. A ProRes frame can finish in less time.
+  A completion handler on a final, empty Metal command buffer wakes the export thread (#1481).
+  This marker shares the conversion's submission but needs a separate encoder because wgpu forbids
+  mixing raw and ordinary commands on one encoder. The wait still checks that submission through wgpu
+  within the original five seconds. Only after it completes can VideoToolbox read that buffer.
+  The engine hands back the previous pair of planes before borrowing another pair and drains the last frame
+  at the end. Each of the eight buffers stays busy until VideoToolbox's callback because the encoder's hold
+  on it shows in no retain count.
 - **ffmpeg** (`encode/ffmpeg.rs`): reads the same planes back and pipes them to libx264/libx265. The fallback where no
   hardware backend exists yet, and the baseline: both get the same YUV, so a comparison measures only the encoders.
 - Next ([media.md](media.md#backlog-in-order)): sound, `render` through this route, NVENC or Media Foundation on
   Windows (D3D12/Vulkan shared textures), MediaCodec on Android (an `AHardwareBuffer` imported into Vulkan), WebCodecs
   in the browser.
 - Rate: `render`'s CRF maps to VideoToolbox's `Quality` (`apple::quality_for_crf`: Q = 1.077 − 0.021·CRF, equal VMAF with libx264; 18 → 0.70, 26 → 0.53; fitted in [media.md](media.md#backlog-in-order), item 3).
+
+- On Apple hardware, `render` with `encode: { codec: "h265", prioritizeSpeed: true }` asks VideoToolbox to favour
+  speed over picture quality (`moga-gpu --prioritize-speed`). This can lose fine detail and change file size even
+  at the same CRF or target bitrate. It stays off for every preset, including draft, unless explicitly requested.
+  An unsupported hint leaves the encoder at its default. Other codecs and backends ignore it.
 
 Measured (`node engine/encode-compare.ts`, PSNR and SSIM over RGB against the engine's own PNGs, each video decoded
 with the matrix it is tagged with), Mac mini M2 Pro, macOS 27.2, ffmpeg 9.1, 120 frames of 1080p30:

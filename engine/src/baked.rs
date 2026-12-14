@@ -221,6 +221,80 @@ impl Decoder {
     }
 }
 
+/// How many chunks a frame of rows is written in: as many as a frame is decoded on (moga-baked, 8 threads).
+const CHUNKS: usize = 8;
+
+/// `px` (RGBA, `width` pixels a row) as MOG2, for the file named `name`, as ops/preview-rgba.ts `encodeFrame` writes it:
+/// each pixel stored as its difference from the one above when neighbouring pixels mostly differ (a photo, a
+/// gradient), as it is when they mostly match (flat colour, which Zstandard packs better unpredicted).
+pub fn encode(name: &str, px: &[u8], width: usize) -> Vec<u8> {
+    let rowed = width > 0 && px.len().is_multiple_of(4 * width);
+    let rows = if rowed { px.len() / (4 * width) } else { 0 };
+    let n = if rowed { rows.clamp(1, CHUNKS) } else { 1 };
+    // adjacent pixels compared at 256 evenly spaced places, before a predicted copy is made
+    let changed = if rowed && rows > 1 && px.len() >= 1024 {
+        let count = px.len() / 4;
+        let at = |i: usize| u32::from_le_bytes(px[4 * i..4 * i + 4].try_into().unwrap());
+        (0..256)
+            .filter(|j| {
+                let i = 1 + j * (count - 1) / 256;
+                at(i) != at(i - 1)
+            })
+            .count()
+    } else {
+        0
+    };
+    let predicted = changed > 128;
+    let level = if !predicted && changed > 32 { 2 } else { 1 };
+    let band = |k: usize| {
+        if rowed {
+            (k * rows / n) * width * 4..((k + 1) * rows / n) * width * 4
+        } else {
+            0..px.len()
+        }
+    };
+    let input: std::borrow::Cow<[u8]> = if predicted {
+        let src: Vec<u32> = px
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|c| u32::from_le_bytes(*c))
+            .collect();
+        let mut delta = Vec::with_capacity(px.len());
+        for k in 0..n {
+            let (from, to) = (band(k).start / 4, band(k).end / 4);
+            for i in from..to {
+                let d = if i < from + width {
+                    src[i]
+                } else {
+                    src[i].wrapping_sub(src[i - width])
+                };
+                delta.extend(d.to_le_bytes());
+            }
+        }
+        delta.into()
+    } else {
+        px.into()
+    };
+    let packed = crate::parallel::each((0..n).collect(), |k| {
+        zstd::bulk::compress(&input[band(k)], level).expect("Zstandard packs any bytes")
+    });
+    let mut rest = Vec::with_capacity(12 + 4 * n + packed.iter().map(Vec::len).sum::<usize>());
+    for v in [if rowed { width } else { 0 }, predicted as usize, n] {
+        rest.extend((v as u32).to_le_bytes());
+    }
+    for p in &packed {
+        rest.extend((p.len() as u32).to_le_bytes());
+    }
+    for p in &packed {
+        rest.extend(p);
+    }
+    let mut h = Xxh3Default::new();
+    h.update(name.as_bytes());
+    h.update(&rest);
+    [MOG2.as_slice(), &h.digest128().to_be_bytes(), &rest].concat()
+}
+
 /// Undoes the row predictor in place: each 32-bit little-endian pixel adds the one a row above, wrapping.
 fn unfilter(px: &mut [u8], width: usize) {
     let row = 4 * width;
@@ -313,5 +387,24 @@ mod tests {
             *bad.last_mut().unwrap() ^= 1;
             assert_eq!(decode(&name, &bad, px.len()).err(), Some(Miss::Corrupt));
         }
+    }
+
+    #[test]
+    fn a_frame_written_here_reads_back_whole_predicted_or_not() {
+        let (w, h) = (64, 40);
+        for (px, predicted) in [(pixels(w, h), 1u8), (vec![103u8; w * h * 4], 0)] {
+            let bytes = encode("p.rgba.z", &px, w);
+            assert_eq!(&bytes[..4], MOG2);
+            assert_eq!(bytes[24], predicted);
+            assert_eq!(open("p.rgba.z", &bytes, px.len()).unwrap().chunks(), 8);
+            assert_eq!(decode("p.rgba.z", &bytes, px.len()).unwrap(), px);
+            assert_eq!(decode("q.rgba.z", &bytes, px.len()), Err(Miss::Corrupt));
+        }
+        // fewer rows than chunks: a chunk a row
+        let px = pixels(3, 2);
+        assert_eq!(
+            decode("s.rgba.z", &encode("s.rgba.z", &px, 3), px.len()).unwrap(),
+            px
+        );
     }
 }

@@ -2,7 +2,8 @@
 // so each keeps under its cap by letting go of what was used longest ago:
 // - out/baked/: the preview's baked seconds and the lossless frames beside them (ops/bake-store.ts), the Studio's
 //   Settings cap or 2 GiB, never past 1 GiB in a browser tab, whose storage is the device's own (web/src/budget.ts);
-//   frames another bake keeps on the side (not the frame preview's own) at most 256 MiB of it;
+//   frames another bake keeps on the side (not the frame preview's own) at most 256 MiB of it; the frames `<Html>`
+//   pages gave (out/baked/pages/, kept by the engine itself) 1 GiB beside it;
 // - out/footage/: the stills, proxies and decoded sound of video and sound layers (ops/footage-cache.ts), as After
 //   Effects' and Premiere's disk cache: 10 % of the disk, 4–64 GiB (MOGA_FOOTAGE_CACHE_MB sets it);
 // - out/cache/frames/: the frames renders and previews painted (ops/cache-store.ts), 5 % of the disk, 2–16 GiB
@@ -25,6 +26,9 @@ export const TAB_BUDGET = GIB;
 /** The lossless frames a bake keeps on the side for the next bake (not the frame preview's own). */
 export const BAKE_FRAME_BUDGET = 256 * MIB;
 
+/** The frames `<Html>` pages gave, kept in out/baked/pages/ by the engine (engine/src/outside/cache.rs); the frames
+ * used longest ago go first. */
+export const PAGE_FRAME_BUDGET = GIB;
 /** The bytes out/baked/ may hold: `keep` GiB when the Studio sets it, else BAKE_BUDGET; in a tab at most TAB_BUDGET. */
 export const bakeBudget = (keep: number | undefined, inTab = false) => {
   const budget = keep ? keep * GIB : BAKE_BUDGET;

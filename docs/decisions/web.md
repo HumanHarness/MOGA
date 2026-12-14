@@ -431,6 +431,31 @@ frame BT.601 before drawing it (a browser draws it BT.709), as the engine does; 
 34.7 dB; the waveform's peaks within 0.3 %. Proxies are not made on the web: the tab plays a clip's own bytes through
 WebCodecs, and the web preview moves to the engine (rows 17 and 18), which decodes them itself.
 
+Row 8, in the web version: a TSX composition's stills and videos are the engine's in the tab, as the desktop's are
+moga-gpu's (`ops/engine-draw.ts`). `web/src/engine-draw.ts` (swapped in by the web build) runs the engine's Wasm build
+headless in the kernel worker, where the project's files are: it reads them there (a long video a range at a time),
+hands in the faces moga-gpu would use (the stage's sheets as the site serves them, the packs', the project's
+`fonts/fonts.css`), and answers `still` with the engine's pixels and `render` with `exportFilm`, its planes encoded by
+WebCodecs; a smaller export resizes the planes (a triangle filter as wide as the step), so the colours stay the
+engine's BT.709. The site carries the engine under its bytes' name (`engine/<hash>/`, cached for good); UAT's build
+makes it (`scripts/engine-wasm.ts`). As on the desktop, no theme yet; H.264 only, and a film with an
+`<Html>` layer is refused (the worker has no page to draw it; the preview does). `test/web-engine-draw.test.ts`, over
+SwiftShader against moga-gpu over lavapipe, a picture, a VP9 clip, Latin and Chinese text and a moving bar: stills
+64.0 dB (at most 3 levels off), the film at CRF 18 45.5 dB at worst (a frame off is 33.3), half size 35.4 dB against
+ffmpeg's bicubic of the desktop's.
+
+Row 9, a TSX composition's sound: the engine reads it from the file (`engine/format/src/sounds.rs`, in `moga-gpu
+--summary` and the protocol's `sounds`): each `<Audio>` placed on the film's clock through its groups' `start`,
+`duration` and `offset`, from its `start`, `offset` seconds into its file, until its group or the composition ends,
+cut at the front and heard from further in; a keyed or worked-out volume as its curve, 60 points a second, the
+straight stretches dropped. A sound under a group at another speed (`speed` other than 1, or `time`) is not heard, and
+is named (`unheard`), as core does not hear a video at another rate. The host shortens each to its file's end, so a
+fade out ends where the sound stops, then mixes them as any render: `ops/engine-draw.ts` through `mixSounds`
+(conformed samples, `moga-gpu --mix`, AAC by ffmpeg), the tab through `exportFilm` (WebCodecs' decode, resampled to
+48 kHz, the engine's `mix`, AAC or Opus). `test/engine-draw.test.ts` and `test/web-engine-draw.test.ts`: a tone half as
+loud from 0.5 s fading over its file's last half second, heard at the asked level within 0.3 % every 50 ms in the tab
+(a 44.1 kHz file resampled), and the same on the desktop.
+
 The web's own part (rows 1–3, 5–11, 13–16, 19, 20, without the shared 1.0 items) is about 15.5 weeks of one person's work.
 Rows 5, 8, 9 and 16 can run beside each other; rows 2 and 3 come first, since every other row speaks the protocol
 through the worker.

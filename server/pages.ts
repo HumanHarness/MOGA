@@ -9,7 +9,7 @@ import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { cefArchive, cefEnv, cefFound, cefState, ensureCef, type CefState } from '../ops/cef.ts';
-import { pagesBinary } from '../ops/engine-render.ts';
+import { pageCacheArgs, pagesBinary } from '../ops/engine-render.ts';
 
 /** One framed message: its JSON, and the bytes beside it. */
 export function frame(json: unknown, bytes: Uint8Array = new Uint8Array()): Buffer {
@@ -101,7 +101,7 @@ export function pagesFor(dir: string): PageServer | undefined {
       const found = cefFound();
       return found ? cefEnv(found) : {};
     };
-    servers.set(key, pageServer(pagesBinary(), ['--pages', key], key, downloadsCef() ? env : undefined));
+    servers.set(key, pageServer(pagesBinary(), ['--pages', key, ...pageCacheArgs(key)], key, downloadsCef() ? env : undefined));
   }
   return servers.get(key);
 }

@@ -83,7 +83,7 @@ export function Chip(props: {
   /** What a chip that shows only an icon and a figure (or only an icon: an empty label) says in words: read out, and
    * shown on hover. */
   hint?: string;
-  /** A value the chip holds too (how far a wipe goes): pressed and dragged sideways, the chip sets it, and a tap is a
+  /** A value the chip holds too (volume): pressed and dragged sideways, the chip sets it, and a tap is a
    * press. The value is the chip's figure (`count`) while it is shown. */
   scrub?: Scrub;
   testID?: string;

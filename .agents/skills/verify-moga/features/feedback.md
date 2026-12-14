@@ -33,6 +33,34 @@ Proof: the note written over HTTP comes back through the CLI `trail` and MCP `li
 
 Inbox: a person writes over HTTP while an agent works over MCP (client name `claude-code`); the agent's next `edit_elements` answers `inbox: 1`, its `inbox` shows the new message with `who` and `awaiting`, and the person's `inbox { peek: true }` shows the agent's reply. `test/inbox.test.ts` drives it, and the reads land in `library/reads.json`. Studio: a tick with news is larger and in the primary colour; opening it reads it; its right-click menu marks it read or unread; each reply in the card names its writer and device (`claude-code · MacBook-Pro`, `我 · iPad`).
 
+## Close reasons and feedback tags
+
+Use two disposable projects and separate homes. Build the TSX preview with `node scripts/engine-wasm.ts`.
+Launch the Studio demo from `node scripts/studio-seed.ts` and put two tags on a library item in A over HTTP.
+
+```bash
+curl -sf -X POST "http://127.0.0.1:$PORT/api/ops/add_note" -H 'content-type: application/json' \
+  -d '{"on":"asset:title","text":"封面","tags":["像在呼吸","稍慢"]}'
+node cli/moga.ts list_feedback_tags --project "$RUN/project" --json
+```
+
+Run `studio/test/feedback-tags.test.tsx` on A in both themes. Set the test's `moga.server` to the isolated
+server address if the test host does not pass through `MOGA_SERVER`. Open the title feedback from the panel,
+add 👍 and type 呼吸. Only 像在呼吸 should match. Pick it and open the star control. Star the phrase and remove
+both defaults. In B with the same Studio preferences, only the starred phrase should appear. Unstar it and
+return to A. The original tags stay on the feedback through closing as not planned and reopening. Remove them
+individually. Old project shortcuts and hidden defaults stay local (`test/feedback-favorites.test.ts`).
+
+Read `list_feedback_tags` via CLI and MCP. Include closed feedback, omit held and chat-only feedback from
+outside agents, and check that an agent can suggest a phrase in its message without applying tags, changing
+Taste or speaking for a person (`test/mcp.test.ts`, `test/feedback-state.test.ts`).
+
+Use `tag_note { composition, id, tag }` over HTTP. Read the same words with `list_notes { tag }` or
+`search { kind: "note", tag }` and check `trail`. A tag changes no verdict or selection. Test
+`set_note_status { status: "resolved", reason: "not_planned" }` on a fix awaiting approval, then reopen
+with `status: "open"`. The earlier reason stays on the thread and no fix was accepted. See
+`test/feedback-state.test.ts` for older projects and library items.
+
 ## Gotchas
 
 - Notes are anchored to a version (`anchor.version`); after an edit the trail says whether kept values still hold.

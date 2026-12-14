@@ -202,30 +202,39 @@ export function writeTsxAttr(
   return { path: p, tree: w.tree, text, lines: tsxLines(text), places, ...(placesWhy ? { placesWhy } : {}) };
 }
 
+type AttrSet = { element: string; attr: string; value: string | null };
+
 /** set_tsx_attrs: several attributes, of one element or several (the same move of several picked layers), each as
  * set_tsx_attr takes it and applied in turn, written to the file once; one refused refuses them all, with its why, and
  * the file is left as it was. */
-export function writeTsxAttrs(
-  dir: string,
-  rel: string,
-  sets: { element: string; attr: string; value: string | null }[],
-): { path: string; tree: TsxTree; text: string; lines: TsxLines[]; places: GraphFile | null; placesWhy?: string } {
-  if (!sets.length) throw new Error('set_tsx_attrs needs at least one attribute in sets');
-  const { path: p, tree, places, placesWhy } = readTsx(dir, rel);
-  const now = withTsxAttrs(tree, sets);
-  const text = printTree(now);
-  writeFileAtomic(path.join(dir, p), text);
-  return { path: p, tree: now, text, lines: tsxLines(text), places, ...(placesWhy ? { placesWhy } : {}) };
+export function writeTsxAttrs(dir: string, rel: string, sets: AttrSet[]) {
+  return prepareTsxAttrs(dir, rel, () => sets).write();
 }
 
-export function withTsxAttrs(tree: TsxTree, sets: Parameters<typeof writeTsxAttrs>[2]) {
+/** Derive the changes from the file being edited. A caller checking the proposed text asynchronously
+ * must still be writing the same version it read. */
+export function prepareTsxAttrs(dir: string, rel: string, changes: (tree: TsxTree, base: string) => AttrSet[]) {
+  const { path: p, tree, text: base, places, placesWhy } = readTsx(dir, rel);
+  const sets = changes(tree, base);
+  if (!sets.length) throw new Error('set_tsx_attrs needs at least one attribute in sets');
   let now = tree;
   for (const x of sets) {
     const w = setAttr(now, x.element, x.attr, x.value);
     if (!w.ok) throw new Error(`${x.element}.${x.attr}: ${w.why}`);
     now = w.tree;
   }
-  return now;
+  const text = printTree(now);
+  const lines = tsxLines(text);
+  return {
+    path: p,
+    text,
+    write() {
+      const file = path.join(dir, p);
+      if (fs.readFileSync(file, 'utf8') !== base) throw new Error(`${p} changed during the edit. Read it again.`);
+      writeFileAtomic(file, text);
+      return { path: p, tree: now, text, lines, places, ...(placesWhy ? { placesWhy } : {}) };
+    },
+  };
 }
 
 /** edit_tsx: one edit of the file's elements (core/tsx-edits.ts: an attribute, an element added, deleted, moved or

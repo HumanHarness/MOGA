@@ -9,9 +9,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import { control, inlineTarget, gestureSets, PANEL_FILE, pullBack, target, type Gesture, type PadTarget, type ToolPanel } from '../../core/tool-panel.ts';
 import { exclusive } from '../history.ts';
 import { heard, mayWrite } from '../live-sync.ts';
-import { printTree } from '../../core/tsx-tree.ts';
 import { compileTsx } from '../tsx-compile.ts';
-import { readTsx, writeTsxAttrs, withTsxAttrs } from '../tsx-nodes.ts';
+import { readTsx, writeTsxAttrs, prepareTsxAttrs } from '../tsx-nodes.ts';
 import { writeFileAtomic } from '../write-atomic.ts';
 import type { Operation } from '../operation.ts';
 
@@ -127,15 +126,17 @@ const midiList = {
     },
   },
 };
-async function applySets(dir: string, file: string, tree: ReturnType<typeof readTsx>['tree'], sets: Parameters<typeof writeTsxAttrs>[2], check = true) {
+async function applySets(dir: string, file: string, expected: string, sets: Parameters<typeof writeTsxAttrs>[2], check = true) {
+  const edit = prepareTsxAttrs(dir, file, (_, base) => {
+    if (base !== expected) throw Error('Gesture target changed');
+    return sets;
+  });
   if (check) {
-    const draft = printTree(withTsxAttrs(tree, sets));
-    const checked = await compileTsx(dir, file, draft);
+    const checked = await compileTsx(dir, file, edit.text);
     const error = checked.diagnostics.find((d) => d.severity === 'error');
     if (!checked.composition || error) throw Error(error?.message ?? 'Cannot compile the bound attributes');
-    if (printTree(readTsx(dir, file).tree) !== printTree(tree)) throw Error('Gesture target changed');
   }
-  return writeTsxAttrs(dir, file, sets);
+  return edit.write();
 }
 
 const trackInput = {
@@ -215,7 +216,7 @@ export const TOOL_PANELS: Operation[] = [
       const doc = readTsx(project.dir, i.path);
       if (snapshot(i.path, doc.text, i.track) !== i.before) throw Error('Console target changed');
       const plan = consolePlan(i.path, doc.tree, i.track);
-      return applySets(project.dir, i.path, doc.tree, consoleSets(plan, i.takes));
+      return applySets(project.dir, i.path, doc.text, consoleSets(plan, i.takes));
     },
   },
   {
@@ -293,12 +294,12 @@ export const TOOL_PANELS: Operation[] = [
     run: async ({ project }, i) => {
       const panel = i.revision === 'inline' ? null : current(project.dir);
       if (i.revision !== 'inline' && panel?.revision !== i.revision) throw Error('Tool panel changed');
-      const tree = readTsx(project.dir, i.path).tree;
+      const { tree, text } = readTsx(project.dir, i.path);
       const at: PadTarget | null = panel ? target(i.path, tree, i.element, panel.mapping) : inlineTarget(i.path, tree, i.element, i.control);
       if (!at || at.before !== i.before) throw Error('Gesture target changed');
       if (i.recorded && i.points === 'pullBack') throw Error('A recording requires timed points');
       const sets = gestureSets(at, { ...i, points: i.points === 'pullBack' ? pullBack(at) : i.points } as Gesture);
-      return applySets(project.dir, i.path, tree, sets, !!at.binding);
+      return applySets(project.dir, i.path, text, sets, !!at.binding);
     },
   },
   {

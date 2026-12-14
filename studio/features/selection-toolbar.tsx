@@ -320,7 +320,7 @@ export function SelectionToolbar() {
                     <VerdictSplit
                       value={verdict()}
                       onChange={judge}
-                      labels={{ good: tr('common.good'), bad: tr('common.bad') }}
+                      labels={{ good: tr('common.good_example'), bad: tr('common.bad_example') }}
                       testIDs={{ good: 'toolbar-good', bad: 'toolbar-bad' }}
                       size={WORDS_H}
                     />

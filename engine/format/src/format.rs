@@ -9103,7 +9103,7 @@ impl Node {
     /// a number at `at`: as written, keyed, or worked out (inlined so a caller's `At`, which is large, is not copied
     /// whole to read three of its fields)
     #[inline(always)]
-    fn num(&self, k: &str, at: impl Into<At>, d: f64) -> f64 {
+    pub(crate) fn num(&self, k: &str, at: impl Into<At>, d: f64) -> f64 {
         let at = at.into();
         self.num_when(k, at.t, at.i, at.unit, d)
     }
@@ -9186,7 +9186,7 @@ impl Node {
         }
     }
 
-    fn str(&self, k: &str) -> Option<String> {
+    pub(crate) fn str(&self, k: &str) -> Option<String> {
         match self.prop(k) {
             Some(Param::Fixed(Value::Str(s))) => Some(s.clone()),
             _ => None,
@@ -9896,6 +9896,7 @@ impl Node {
                 let local =
                     self.num("offset", t, 0.0) + (t.t - start).max(0.0) * self.num("speed", t, 1.0);
                 items.push(Item::Video {
+                    id: self.id.clone(),
                     place,
                     w: self.num("w", t, 100.0),
                     h: self.num("h", t, 100.0),

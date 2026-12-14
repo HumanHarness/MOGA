@@ -1,7 +1,7 @@
 // Row 8 of the audit (docs/decisions/render-graph.md): the props and element fields test/monkey/catalogue.ts left for
 // later, each with values that go together (a star's sides and inner radius, a split text's stagger), and motion
 // presets. Made through edit_elements and
-// patch_composition (an element's own fields: path, motionBlur, fixed, idle, typing).
+// put_composition (an element's own fields: path, motionBlur, fixed, idle, typing).
 import type { Layer } from '../../core/types.ts';
 import { EASES, edit, other, patch, pick, type Operation, type Scope } from './catalogue.ts';
 

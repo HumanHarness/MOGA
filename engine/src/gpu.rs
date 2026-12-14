@@ -1,6 +1,14 @@
 //! The GPU half: MOGA's own pipelines (`shaders.wgsl`) drawing a frame's [`Prims`] into a texture, natively or in the
 //! browser. No renderer library: wgpu, one shader file and this module.
 
+mod batch;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod batch_tests;
+mod observe;
+mod targets;
+pub use observe::Observation;
+use targets::{Slot, Surface, Target, VIEW_STRIDE};
+
 use std::collections::HashMap;
 use std::ops::Range;
 
@@ -69,6 +77,7 @@ struct PathData {
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
 struct LayerData {
+    origins: [f32; 4],
     inv: [f32; 4],
     inv_t: [f32; 4],
     bounds: [f32; 4],
@@ -102,6 +111,8 @@ enum Stage {
 
 #[derive(Clone, Copy)]
 struct Open {
+    opacity_only: bool,
+    target: usize,
     layer: LayerData,
     mode: usize,
     stage: Stage,
@@ -159,24 +170,24 @@ fn grow(open: &mut [Open], b: [f32; 4]) {
 enum Kind {
     Box,
     Path,
-    /// laid over its parent from the layer texture at this depth, in a blend mode
+    /// laid over its parent from the layer texture at this target, in a blend mode
     Layer(usize, usize),
-    /// as Layer, through the mask in the texture one depth up
-    Masked(usize, usize),
+    /// as Layer, through the mask in a separate target
+    Masked(usize, usize, usize),
     /// a picture, sampled from the texture of this picture id
     Picture(u64),
-    /// one direction of a Gaussian blur, read from the texture at this depth
+    /// one direction of a Gaussian blur, read from the texture at this target
     Blur(usize),
-    /// a filter's shader over the layer at the depth it reads ([`FilterJob`]), drawn once in its bounds
+    /// a filter's shader over the layer it reads ([`FilterJob`]), drawn once in its bounds
     Filter(usize),
 }
 
-/// A filter drawn this frame: its pipeline (by key), the layer it reads, the bounds it draws in (frame px), its block.
+/// A filter drawn this frame: its pipeline (by key), the layer it reads, the bounds it draws in (frame px), its uniforms.
 struct FilterJob {
     key: u64,
     from: usize,
     bounds: [f32; 4],
-    block: Vec<u8>,
+    filter: usize,
 }
 
 /// A picture's texture on the GPU, kept while frames draw it.
@@ -207,14 +218,24 @@ fn outside_id(job: &crate::OutsideJob) -> u64 {
     (job.key & !(1 << 63)) | 1 << 62
 }
 
-/// One render pass: a target (0 the frame, n the layer at depth n), cleared or kept, and its draws in order.
+/// One render pass: a target (0 the frame, then one per push or scratch texture), cleared or kept, and its draws in order.
 struct Pass {
-    depth: usize,
+    target: usize,
     clear: Option<Rgba>,
     draws: Vec<(Kind, Range<u32>)>,
 }
 
+impl Pass {
+    fn record(&mut self, kind: Kind, range: Range<u32>) {
+        match self.draws.last_mut() {
+            Some((k, r)) if *k == kind && r.end == range.start => r.end = range.end,
+            _ => self.draws.push((kind, range)),
+        }
+    }
+}
+
 pub struct Renderer {
+    layer_batching: bool,
     pub device: wgpu::Device,
     pub queue: wgpu::Queue,
     group0: wgpu::BindGroupLayout,
@@ -238,17 +259,32 @@ pub struct Renderer {
     /// the pass that turns NV12 frames into RGB, made when the first comes
     yuv: Option<crate::yuv::Yuv>,
     frame: u64,
+    observation: Option<Box<Observation>>,
+    layout_budget_percent: u32,
     /// the present pass, by the format it writes (the window's, and [`Renderer::target`]'s)
     presents: HashMap<wgpu::TextureFormat, wgpu::RenderPipeline>,
+    /// NVDEC's frames copied into this device's memory on the GPU (`linux_surface`); None when this device cannot take
+    /// them, or once it failed to
+    #[cfg(all(feature = "libav", target_os = "linux"))]
+    cuda: Option<crate::linux_surface::Link>,
+    /// decoded frames shared by Media Foundation, opened on this device, by their key; None when this device cannot
+    /// open them (`windows_surface::enable`)
+    #[cfg(windows)]
+    opened: Option<
+        HashMap<
+            u64,
+            (
+                std::sync::Weak<crate::media::windows::Shared>,
+                wgpu::Texture,
+            ),
+        >,
+    >,
     shader: wgpu::ShaderModule,
     with_layer: wgpu::PipelineLayout,
     /// the colour space frames leave in (`crate::colour`); 8-bit sRGB unless set. [`Renderer::target`] makes
     /// textures in its format.
     pub output: Output,
-    /// working textures by depth (0 the frame, then a layer for each open push), kept at the frame's size
-    /// (each with a bind group as a layer reads it, and one as a filter samples it)
-    stack: Vec<(wgpu::Texture, wgpu::BindGroup, wgpu::BindGroup)>,
-    stack_size: (u32, u32),
+    stack: HashMap<Slot, Surface>,
     /// the view uniform and the boxes, paths, segments and layers, kept between frames
     buffers: [Option<wgpu::Buffer>; 5],
     group: Option<wgpu::BindGroup>,
@@ -314,7 +350,7 @@ impl Renderer {
                     visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
                     ty: wgpu::BindingType::Buffer {
                         ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
+                        has_dynamic_offset: true,
                         min_binding_size: None,
                     },
                     count: None,
@@ -474,6 +510,10 @@ impl Renderer {
             .into_iter()
             .map(|f| (f, present_pipeline(&device, &shader, &with_layer, f)))
             .collect();
+        #[cfg(windows)]
+        let opened = crate::windows_surface::enable(&device).then(HashMap::new);
+        #[cfg(all(feature = "libav", target_os = "linux"))]
+        let cuda = crate::linux_surface::Link::new(&device);
         Self {
             device,
             queue,
@@ -492,12 +532,18 @@ impl Renderer {
             mip_pipes: HashMap::new(),
             yuv: None,
             frame: 0,
+            observation: None,
+            layout_budget_percent: 100,
+            layer_batching: true,
             presents,
+            #[cfg(windows)]
+            opened,
+            #[cfg(all(feature = "libav", target_os = "linux"))]
+            cuda,
             shader,
             with_layer,
             output: Output::Srgb,
-            stack: vec![],
-            stack_size: (0, 0),
+            stack: HashMap::new(),
             buffers: Default::default(),
             group: None,
             shader_pipes: HashMap::new(),
@@ -564,7 +610,10 @@ impl Renderer {
     /// texture. Submit its conversion before drawing the next frame into the same texture.
     pub fn draw_working(&mut self, prims: &Prims) -> wgpu::Texture {
         self.draw_into(prims, None);
-        self.stack[0].0.clone()
+        self.stack[&Target::frame(prims.width, prims.height).slot]
+            .view
+            .texture()
+            .clone()
     }
 
     fn draw_into(&mut self, prims: &Prims, view: Option<&wgpu::TextureView>) {
@@ -611,23 +660,24 @@ impl Renderer {
             .collect();
         let paint = |i: Option<u32>| i.map_or(0.0, |i| gradients[i as usize]);
         self.frame += 1;
+        if let Some(o) = self.observation.as_deref_mut() {
+            *o = Observation::default();
+        }
         self.upload(prims);
+        let mut targets = vec![Target::frame(w, h)];
         let mut passes = vec![Pass {
-            depth: 0,
+            target: 0,
             clear: Some(space(prims.ground)),
             draws: vec![],
         }];
         // what each open layer is laid over its parent with
         let mut open: Vec<Open> = vec![];
+        let mut batch = None;
         // the frame's filters, as their pushes come, and each drawn
         let mut filters: Vec<&crate::FilterOp> = vec![];
         let mut filter_jobs: Vec<FilterJob> = vec![];
         let add = |passes: &mut Vec<Pass>, kind: Kind, index: u32| {
-            let draws = &mut passes.last_mut().unwrap().draws;
-            match draws.last_mut() {
-                Some((k, r)) if *k == kind && r.end == index => r.end += 1,
-                _ => draws.push((kind, index..index + 1)),
-            }
+            passes.last_mut().unwrap().record(kind, index..index + 1);
         };
         for op in &prims.ops {
             match op {
@@ -865,6 +915,16 @@ impl Renderer {
                         l.bounds = full;
                     }
                     open.push(Open {
+                        opacity_only: *mode == crate::scene::LayerBlend::Normal
+                            && clip.is_none()
+                            && grade.is_none()
+                            && mask.is_none()
+                            && streak.is_none()
+                            && *blur == 0.0
+                            && warp.is_none()
+                            && filter.is_none()
+                            && *displace == [0.0; 2],
+                        target: targets.len(),
                         warp: *warp,
                         filter,
                         layer: l,
@@ -877,8 +937,9 @@ impl Renderer {
                             Stage::Plain
                         },
                     });
+                    targets.push(Target::pending(open.len()));
                     passes.push(Pass {
-                        depth: open.len(),
+                        target: targets.len() - 1,
                         clear: Some([0.0; 4]),
                         draws: vec![],
                     });
@@ -888,12 +949,14 @@ impl Renderer {
                     if open.last().is_some_and(|o| o.stage == Stage::Mask) {
                         let o = open.last().unwrap();
                         open.push(Open {
+                            target: targets.len(),
                             stage: Stage::Content,
                             area: EMPTY,
                             ..*o
                         });
+                        targets.push(Target::pending(open.len()));
                         passes.push(Pass {
-                            depth: open.len(),
+                            target: targets.len() - 1,
                             clear: Some([0.0; 4]),
                             draws: vec![],
                         });
@@ -907,7 +970,8 @@ impl Renderer {
                     if o.stage == Stage::Mask {
                         continue;
                     }
-                    add(&mut passes, Kind::Layer(under, 0), layers.len() as u32);
+                    let parent = open[..under].last().map_or(0, |p| p.target);
+                    add(&mut passes, Kind::Layer(parent, 0), layers.len() as u32);
                     layers.push(LayerData {
                         inv: [1.0, 0.0, 0.0, 1.0],
                         inv_t: [0.0, 0.0, 1.0, 1.0],
@@ -918,12 +982,13 @@ impl Renderer {
                 }
                 Op::Pop => {
                     let Some(o) = open.pop() else { continue };
-                    let depth = open.len() + 1;
+                    let target = o.target;
                     let kind = match o.stage {
-                        Stage::Plain => Some(Kind::Layer(depth, o.mode)),
+                        Stage::Plain => Some(Kind::Layer(target, o.mode)),
                         Stage::Content => {
-                            open.pop();
-                            Some(Kind::Masked(depth, o.mode))
+                            let mask = open.pop().unwrap();
+                            targets[mask.target].area = mask.area;
+                            Some(Kind::Masked(target, mask.target, o.mode))
                         }
                         // a mask with no content shows nothing
                         Stage::Mask => None,
@@ -962,57 +1027,54 @@ impl Renderer {
                         l.bounds = clamp_bounds(inflate(seen, 1.0, 1.0), full);
                     }
                     let shows = kind.is_some() && !is_empty(o.area) && !is_empty(l.bounds);
-                    if let (true, Some(f)) = (shows, o.filter.map(|i| filters[i])) {
-                        // through its shader into the free texture one deeper, in the bounds of what was drawn (its
+                    // Allocate the flat drawing, before the clip, displacement, streak or perspective moves it.
+                    let region = clamp_bounds(inflate(o.area, reach, reach), full);
+                    targets[target].area = region;
+                    let scratch = targets.len();
+                    let filter_region = meet(clamp_bounds(o.area, full), o.layer.bounds);
+                    let filter = o.filter.filter(|_| !is_empty(filter_region));
+                    if shows && (filter.is_some() || o.blur > 0.0) {
+                        targets.push(targets[target].scratch());
+                    }
+                    if let (true, Some(filter)) = (shows, filter) {
+                        // through its shader into scratch, in the bounds of what was drawn (its
                         // uRes), then back: before the blur, and the streak laid down after it
-                        let region = meet(clamp_bounds(o.area, full), o.layer.bounds);
-                        if !is_empty(region) {
-                            let mut values = f.uniforms.clone();
-                            values.push((
-                                crate::shader::BOX.into(),
-                                vec![region[0] as f64, region[1] as f64, w as f64, h as f64],
-                            ));
-                            filter_jobs.push(FilterJob {
-                                key: self.shader_pipe(&f.shader, WORK),
-                                from: depth,
-                                bounds: region,
-                                block: f.shader.block(
-                                    [region[2] - region[0], region[3] - region[1]],
-                                    f.time,
-                                    &values,
-                                ),
-                            });
-                            passes.push(Pass {
-                                depth: depth + 1,
-                                clear: Some([0.0; 4]),
-                                draws: vec![(Kind::Filter(filter_jobs.len() - 1), 0..1)],
-                            });
-                            passes.push(Pass {
-                                depth,
-                                clear: Some([0.0; 4]),
-                                draws: vec![(
-                                    Kind::Layer(depth + 1, 0),
-                                    layers.len() as u32..layers.len() as u32 + 1,
-                                )],
-                            });
-                            layers.push(LayerData {
-                                inv: [1.0, 0.0, 0.0, 1.0],
-                                inv_t: [0.0, 0.0, 1.0, 1.0],
-                                bounds: region,
-                                ..bytemuck::Zeroable::zeroed()
-                            });
-                        }
+                        let region = filter_region;
+                        filter_jobs.push(FilterJob {
+                            key: self.shader_pipe(&filters[filter].shader, WORK),
+                            from: target,
+                            bounds: region,
+                            filter,
+                        });
+                        passes.push(Pass {
+                            target: scratch,
+                            clear: Some([0.0; 4]),
+                            draws: vec![(Kind::Filter(filter_jobs.len() - 1), 0..1)],
+                        });
+                        passes.push(Pass {
+                            target,
+                            clear: Some([0.0; 4]),
+                            draws: vec![(
+                                Kind::Layer(scratch, 0),
+                                layers.len() as u32..layers.len() as u32 + 1,
+                            )],
+                        });
+                        layers.push(LayerData {
+                            inv: [1.0, 0.0, 0.0, 1.0],
+                            inv_t: [0.0, 0.0, 1.0, 1.0],
+                            bounds: region,
+                            ..bytemuck::Zeroable::zeroed()
+                        });
                     }
                     if shows && o.blur > 0.0 {
-                        // separable: across into the free texture one deeper, then down back into its own
-                        let region = clamp_bounds(inflate(o.area, reach, reach), full);
+                        // separable: across into scratch, then down back into its own
                         let (n, step) = blur_taps(o.blur);
                         for (from, to, dir) in [
-                            (depth, depth + 1, [step, 0.0]),
-                            (depth + 1, depth, [0.0, step]),
+                            (target, scratch, [step, 0.0]),
+                            (scratch, target, [0.0, step]),
                         ] {
                             passes.push(Pass {
-                                depth: to,
+                                target: to,
                                 clear: Some([0.0; 4]),
                                 draws: vec![(
                                     Kind::Blur(from),
@@ -1030,11 +1092,24 @@ impl Renderer {
                             });
                         }
                     }
-                    passes.push(Pass {
-                        depth: open.len(),
-                        clear: None,
-                        draws: vec![],
-                    });
+                    let parent = open.last().map_or(0, |p| p.target);
+                    let kind = if self.layer_batching
+                        && shows
+                        && let Some(shared) =
+                            batch::join(&mut batch, &o, l.bounds, parent, &mut targets, &mut passes)
+                    {
+                        if let Some(obs) = self.observation.as_deref_mut() {
+                            obs.batched_layers += 1;
+                        }
+                        Some(Kind::Layer(shared, 0))
+                    } else {
+                        passes.push(Pass {
+                            target: parent,
+                            clear: None,
+                            draws: vec![],
+                        });
+                        kind
+                    };
                     if let (true, Some(kind)) = (shows, kind) {
                         add(&mut passes, kind, layers.len() as u32);
                         layers.push(l);
@@ -1044,15 +1119,11 @@ impl Renderer {
             }
         }
 
-        let deepest = passes.iter().map(|p| p.depth).max().unwrap_or(0);
-        self.layers_for(deepest, w, h);
+        let view_data = self.layers_for(&mut targets, &passes, &mut layers);
         // the frame's data goes into buffers kept from frame to frame, grown when a frame needs more: a browser
         // runs out of room for mapped buffers when each frame makes its own
-        let mut view_size = [0.0f32; 20];
-        view_size[..2].copy_from_slice(&[w as f32, h as f32]);
-        view_size[4..].copy_from_slice(&self.output.uniform());
         let data: [&[u8]; 5] = [
-            bytemuck::cast_slice(&view_size),
+            bytemuck::cast_slice(&view_data),
             bytemuck::cast_slice(&boxes),
             bytemuck::cast_slice(&paths),
             bytemuck::cast_slice(if tables { &table } else { &prims.segments }),
@@ -1087,7 +1158,15 @@ impl Renderer {
                 .enumerate()
                 .map(|(i, b)| wgpu::BindGroupEntry {
                     binding: i as u32,
-                    resource: b.as_ref().unwrap().as_entire_binding(),
+                    resource: if i == 0 {
+                        wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                            buffer: b.as_ref().unwrap(),
+                            offset: 0,
+                            size: wgpu::BufferSize::new(VIEW_STRIDE as u64),
+                        })
+                    } else {
+                        b.as_ref().unwrap().as_entire_binding()
+                    },
                 })
                 .collect();
             self.group = Some(self.device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -1101,13 +1180,23 @@ impl Renderer {
         let filter_groups: Vec<wgpu::BindGroup> = filter_jobs
             .iter()
             .map(|j| {
+                let f = filters[j.filter];
+                let [x, y] = targets[j.from].origin;
+                let [tw, th] = targets[j.from].slot.size;
+                let [x0, y0, x1, y1] = j.bounds;
+                let mut values = f.uniforms.clone();
+                values.push((
+                    crate::shader::BOX.into(),
+                    vec![(x0 - x) as f64, (y0 - y) as f64, tw as f64, th as f64],
+                ));
+                let block = f.shader.block([x1 - x0, y1 - y0], f.time, &values);
                 let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
                     label: Some("moga-gpu filter uniforms"),
-                    size: j.block.len() as u64,
+                    size: block.len() as u64,
                     usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
                     mapped_at_creation: false,
                 });
-                self.queue.write_buffer(&buffer, 0, &j.block);
+                self.queue.write_buffer(&buffer, 0, &block);
                 self.device.create_bind_group(&wgpu::BindGroupDescriptor {
                     label: None,
                     layout: &self.shader_group,
@@ -1119,18 +1208,14 @@ impl Renderer {
             })
             .collect();
 
-        let views: Vec<wgpu::TextureView> = self
-            .stack
-            .iter()
-            .map(|(t, ..)| t.create_view(&Default::default()))
-            .collect();
+        let surface = |i: usize| &self.stack[&targets[i].slot];
         let mut enc = self
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("moga-gpu frame"),
             });
         for pass in &passes {
-            let target = &views[pass.depth];
+            let target = &surface(pass.target).view;
             let load = match pass.clear {
                 Some(c) => wgpu::LoadOp::Clear(wgpu::Color {
                     r: c[0] as f64,
@@ -1156,36 +1241,40 @@ impl Renderer {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            rp.set_bind_group(0, group, &[]);
+            rp.set_bind_group(0, group, &[pass.target as u32 * VIEW_STRIDE]);
             for (kind, range) in &pass.draws {
                 match kind {
                     Kind::Box => rp.set_pipeline(&self.boxes),
                     Kind::Path => rp.set_pipeline(&self.paths),
                     Kind::Layer(d, mode) => {
                         rp.set_pipeline(&self.layers[*mode]);
-                        rp.set_bind_group(1, &self.stack[*d].1, &[]);
+                        rp.set_bind_group(1, &surface(*d).read, &[]);
                     }
-                    Kind::Masked(d, mode) => {
+                    Kind::Masked(d, mask, mode) => {
                         rp.set_pipeline(&self.masked[*mode]);
-                        rp.set_bind_group(1, &self.stack[*d].1, &[]);
-                        rp.set_bind_group(2, &self.stack[*d - 1].1, &[]);
+                        rp.set_bind_group(1, &surface(*d).read, &[]);
+                        rp.set_bind_group(2, &surface(*mask).read, &[]);
                     }
                     Kind::Picture(id) => {
                         rp.set_pipeline(&self.pictures);
                         let t = &self.textures[id];
+                        if let Some(o) = self.observation.as_deref_mut() {
+                            o.mip_bindings += usize::from(t.mips.is_some());
+                        }
                         rp.set_bind_group(1, t.mips.as_ref().map_or(&t.group, |m| &m.1), &[]);
                     }
                     Kind::Blur(d) => {
                         rp.set_pipeline(&self.blur);
-                        rp.set_bind_group(1, &self.stack[*d].1, &[]);
+                        rp.set_bind_group(1, &surface(*d).read, &[]);
                     }
                     Kind::Filter(i) => {
                         let j = &filter_jobs[*i];
                         let [x0, y0, x1, y1] = j.bounds;
                         rp.set_pipeline(&self.shader_pipes[&j.key]);
                         rp.set_bind_group(0, &filter_groups[*i], &[]);
-                        rp.set_bind_group(1, &self.stack[j.from].2, &[]);
-                        rp.set_viewport(x0, y0, x1 - x0, y1 - y0, 0.0, 1.0);
+                        rp.set_bind_group(1, &surface(j.from).sampled, &[]);
+                        let [x, y] = targets[j.from].origin;
+                        rp.set_viewport(x0 - x, y0 - y, x1 - x0, y1 - y0, 0.0, 1.0);
                         rp.draw(0..3, 0..1);
                         continue;
                     }
@@ -1215,8 +1304,8 @@ impl Renderer {
             multiview_mask: None,
         });
         rp.set_pipeline(&self.presents[&format]);
-        rp.set_bind_group(0, group, &[]);
-        rp.set_bind_group(1, &self.stack[0].1, &[]);
+        rp.set_bind_group(0, group, &[0]);
+        rp.set_bind_group(1, &surface(0).read, &[]);
         rp.draw(0..3, 0..1);
         drop(rp);
         self.queue.submit([enc.finish()]);
@@ -1604,6 +1693,10 @@ impl Renderer {
         };
         let size = base.size();
         let levels = size.max_mips(wgpu::TextureDimension::D2);
+        if let Some(o) = self.observation.as_deref_mut() {
+            o.mip_chains += 1;
+            o.mip_levels += u64::from(levels);
+        }
         let usage = wgpu::TextureUsages::TEXTURE_BINDING
             | wgpu::TextureUsages::RENDER_ATTACHMENT
             | wgpu::TextureUsages::COPY_SRC;
@@ -1732,7 +1825,88 @@ impl Renderer {
         (mips, group)
     }
 
-    #[cfg(not(target_vendor = "apple"))]
+    /// A frame Media Foundation left on the GPU (`windows_surface`): its shared NV12 texture opened once, its planes
+    /// turned into RGB in a spare texture of its size. None for any other picture, or when this device cannot open
+    /// it (then it is copied back and uploaded as before; one refusal stops trying).
+    #[cfg(windows)]
+    fn shared_texture(&mut self, pic: &crate::media::Picture) -> Option<(wgpu::Texture, bool)> {
+        let s = pic.shared.as_ref()?;
+        let crate::media::Layout::Nv12(matrix) = pic.layout else {
+            return None;
+        };
+        let opened = self.opened.as_mut()?;
+        // a clip closed lets go of its textures: so are their imports
+        opened.retain(|_, (keep, _)| keep.strong_count() > 0);
+        let texture = match opened.get(&s.key) {
+            Some((_, t)) => t.clone(),
+            None => match crate::windows_surface::import(&self.device, s) {
+                Some(t) => {
+                    opened.insert(s.key, (std::sync::Arc::downgrade(s), t.clone()));
+                    t
+                }
+                None => {
+                    self.opened = None;
+                    return None;
+                }
+            },
+        };
+        let (y, uv) = crate::windows_surface::planes(&texture);
+        let target = self.yuv_target(pic);
+        let yuv = self
+            .yuv
+            .get_or_insert_with(|| crate::yuv::Yuv::new(&self.device));
+        yuv.convert_views(
+            &self.device,
+            &self.queue,
+            &y,
+            &uv,
+            crate::yuv::Planes::nv12(matrix),
+            &target,
+        );
+        Some((target, true))
+    }
+
+    /// A frame NVDEC left in CUDA memory (`linux_surface`): copied by CUDA into a buffer of this device, its planes
+    /// turned into RGB in a spare texture of its size. None for any other picture, or when this device cannot take it
+    /// (then it is downloaded and uploaded as before; one failure stops trying).
+    #[cfg(all(feature = "libav", target_os = "linux"))]
+    fn shared_texture(&mut self, pic: &crate::media::Picture) -> Option<(wgpu::Texture, bool)> {
+        let frame = pic.cuda.as_ref()?;
+        let crate::media::Layout::Nv12(matrix) = pic.layout else {
+            return None;
+        };
+        let link = self.cuda.as_mut()?;
+        let Some((buffer, rows)) = link.copy(&self.device, frame, (pic.width, pic.height)) else {
+            eprintln!(
+                "moga-gpu: NVDEC frames could not be copied on the GPU; they come down to memory from now on"
+            );
+            self.cuda = None;
+            return None;
+        };
+        let target = self.yuv_target(pic);
+        let yuv = self
+            .yuv
+            .get_or_insert_with(|| crate::yuv::Yuv::new(&self.device));
+        let read = yuv.convert_buffer(
+            &self.device,
+            &self.queue,
+            &buffer,
+            rows,
+            (pic.width, pic.height),
+            matrix,
+            &target,
+        );
+        if let Some(link) = self.cuda.as_mut() {
+            link.read(read);
+        }
+        Some((target, true))
+    }
+
+    #[cfg(not(any(
+        target_vendor = "apple",
+        windows,
+        all(feature = "libav", target_os = "linux")
+    )))]
     fn shared_texture(&mut self, _: &crate::media::Picture) -> Option<(wgpu::Texture, bool)> {
         None
     }
@@ -1862,44 +2036,6 @@ impl Renderer {
             }),
         }
     }
-
-    /// Keeps a layer texture for each depth up to `depth`, at the frame's size.
-    fn layers_for(&mut self, depth: usize, w: u32, h: u32) {
-        if self.stack_size != (w, h) {
-            self.stack.clear();
-            self.stack_size = (w, h);
-        }
-        while self.stack.len() <= depth {
-            let t = self.texture(w, h, WORK);
-            let g = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: None,
-                layout: &self.group1,
-                entries: &[wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(
-                        &t.create_view(&Default::default()),
-                    ),
-                }],
-            });
-            let sampled = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: None,
-                layout: &self.group2,
-                entries: &[
-                    wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: wgpu::BindingResource::TextureView(
-                            &t.create_view(&Default::default()),
-                        ),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: wgpu::BindingResource::Sampler(&self.sampler),
-                    },
-                ],
-            });
-            self.stack.push((t, g, sampled));
-        }
-    }
 }
 
 /// How many of a picture's texels a frame pixel spans at most, where `b` draws it (`width` × `height` texels): the
@@ -2006,7 +2142,18 @@ mod tests {
     fn drawn_on(pic: crate::media::Picture, scale: f64, size: u32, ground: [f32; 4]) -> Vec<u8> {
         let instance = wgpu::Instance::default();
         let (_, device, queue) = pollster::block_on(device(&instance, None)).unwrap();
-        let mut r = Renderer::new(device, queue);
+        drawn_by(&mut Renderer::new(device, queue), pic, scale, size, ground)
+    }
+
+    /// As [`drawn_on`], by `r`.
+    fn drawn_by(
+        r: &mut Renderer,
+        pic: impl Into<std::sync::Arc<crate::media::Picture>>,
+        scale: f64,
+        size: u32,
+        ground: [f32; 4],
+    ) -> Vec<u8> {
+        let pic = pic.into();
         let (w, h) = (pic.width as f32, pic.height as f32);
         let prims = Prims {
             width: size,
@@ -2024,7 +2171,7 @@ mod tests {
                 uv: [1.0 / w, 0.0, 0.0, 1.0 / h, 0.0, 0.0],
                 dest: [0.0, 0.0, w, h],
             })],
-            pictures: vec![std::sync::Arc::new(pic)],
+            pictures: vec![pic],
             ..Default::default()
         };
         let target = r.target(size, size);
@@ -2086,6 +2233,33 @@ mod tests {
                 .take(12)
                 .collect::<Vec<_>>()
         );
+    }
+
+    #[test]
+    fn observing_picture_minification_separates_new_mips_from_bindings() {
+        let instance = wgpu::Instance::default();
+        let (_, device, queue) = pollster::block_on(device(&instance, None)).unwrap();
+        let mut gpu = Renderer::new(device, queue);
+        let picture = std::sync::Arc::new(stripes(64));
+        assert!(gpu.observation().is_none());
+        gpu.observe(true);
+        let mut draw = |scale| {
+            drawn_by(&mut gpu, picture.clone(), scale, 32, [0.; 4]);
+            let o = gpu.observation().unwrap();
+            assert_eq!((o.passes, o.clear_pixels, o.store_pixels), (1, 0, 32 * 32));
+            (
+                o.allocations,
+                o.reuses,
+                o.mip_chains,
+                o.mip_levels,
+                o.mip_bindings,
+            )
+        };
+        assert_eq!(draw(0.5), (1, 0, 0, 0, 0));
+        assert_eq!(draw(0.49), (0, 1, 1, 7, 1));
+        assert_eq!(draw(0.49), (0, 1, 0, 0, 1));
+        gpu.observe(false);
+        assert!(gpu.observation().is_none());
     }
 
     #[test]
@@ -2153,6 +2327,155 @@ mod tests {
         assert!(worst < 0.2, "columns stray {worst:.2} codes from the ramp");
     }
 
+    /// A frame Media Foundation decoded on the GPU and handed over where it lies draws exactly as its planes copied
+    /// back into memory and uploaded: the shared texture is opened, and its two planes read, as the bytes say.
+    #[cfg(windows)]
+    #[test]
+    fn a_shared_frame_draws_as_its_copy_back() {
+        use crate::media::Backend;
+        // D3D12, the backend that opens them (windows_surface::enable)
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+            backends: wgpu::Backends::DX12,
+            ..wgpu::InstanceDescriptor::new_without_display_handle()
+        });
+        let (_, device, queue) = pollster::block_on(device(&instance, None)).unwrap();
+        let mut r = Renderer::new(device, queue);
+        if r.opened.is_none() {
+            eprintln!(
+                "skipped: this GPU cannot open the decoder's shared frames (no hardware decoder, or another GPU)"
+            );
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("moga-shared-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("bars.mp4");
+        // colour everywhere, moving: a plane read at the wrong place or size shows
+        let made =
+            std::process::Command::new(std::env::var("FFMPEG").unwrap_or_else(|_| "ffmpeg".into()))
+                .args([
+                    "-v",
+                    "error",
+                    "-y",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "testsrc2=s=640x360:r=30:d=1",
+                ])
+                .args([
+                    "-c:v",
+                    "libx264",
+                    "-pix_fmt",
+                    "yuv420p",
+                    "-colorspace",
+                    "bt709",
+                ])
+                .arg(&path)
+                .status()
+                .expect("ffmpeg makes the test clip");
+        assert!(made.success());
+        let mut clip = crate::media::windows::MediaFoundation
+            .open_clip(&path)
+            .unwrap();
+        let shared = clip.frame(10).unwrap();
+        assert!(
+            shared.shared.is_some(),
+            "frame 10 was copied back, not shared"
+        );
+        let copied = crate::media::Picture::new(
+            shared.width,
+            shared.height,
+            shared.layout,
+            shared.packed().into_owned(),
+            0,
+        );
+        let black = [0.0, 0.0, 0.0, 1.0];
+        let a = drawn_by(&mut r, shared, 1.0, 640, black);
+        assert!(
+            r.opened.as_ref().is_some_and(|o| !o.is_empty()),
+            "the frame was not opened"
+        );
+        let b = drawn_by(&mut r, copied, 1.0, 640, black);
+        let worst = a.iter().zip(&b).map(|(x, y)| x.abs_diff(*y)).max().unwrap();
+        assert!(
+            worst <= 1,
+            "the shared frame differs from its copy by {worst}"
+        );
+        drop(clip);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A frame NVDEC decoded, copied by CUDA into the renderer's memory, draws exactly as its planes downloaded and
+    /// uploaded: the copy lands where the buffer's rows are read, at a pitch no frame width fills (1000 in rows of
+    /// 1024), and every buffer of the ring takes its turn.
+    #[cfg(all(feature = "libav", target_os = "linux"))]
+    #[test]
+    fn an_nvdec_frame_draws_as_its_download() {
+        use crate::media::Backend;
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+            backends: wgpu::Backends::VULKAN,
+            ..wgpu::InstanceDescriptor::new_without_display_handle()
+        });
+        let Ok((_, device, queue)) = pollster::block_on(device(&instance, None)) else {
+            eprintln!("skipped: no Vulkan device");
+            return;
+        };
+        let mut r = Renderer::new(device, queue);
+        if r.cuda.is_none() {
+            eprintln!(
+                "skipped: this device cannot take NVDEC's frames (not Vulkan, or no CUDA driver)"
+            );
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("moga-cuda-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("bars.mp4");
+        // colour everywhere, moving: a plane read at the wrong place or pitch shows
+        let made =
+            std::process::Command::new(std::env::var("FFMPEG").unwrap_or_else(|_| "ffmpeg".into()))
+                .args(["-v", "error", "-y", "-f", "lavfi", "-i"])
+                .arg("testsrc2=s=1000x564:r=30:d=1")
+                .args([
+                    "-c:v",
+                    "libx264",
+                    "-pix_fmt",
+                    "yuv420p",
+                    "-colorspace",
+                    "bt709",
+                ])
+                .arg(&path)
+                .status()
+                .expect("ffmpeg makes the test clip");
+        assert!(made.success());
+        let mut clip = crate::media::libav::Libav {
+            hardware: crate::media::libav::Hardware::Auto,
+        }
+        .open_clip(&path)
+        .unwrap();
+        let black = [0.0, 0.0, 0.0, 1.0];
+        for i in 3..8 {
+            let gpu = clip.frame(i).unwrap();
+            if i == 3 && gpu.cuda.is_none() {
+                eprintln!("skipped: the clip decodes off NVDEC (no CUDA decoder, or VA-API first)");
+                return;
+            }
+            assert!(gpu.cuda.is_some(), "frame {i} came down to memory");
+            let copied = crate::media::Picture::new(
+                gpu.width,
+                gpu.height,
+                gpu.layout,
+                gpu.packed().into_owned(),
+                0,
+            );
+            let a = drawn_by(&mut r, gpu, 1.0, 1000, black);
+            assert!(r.cuda.is_some(), "frame {i}: the GPU copy failed");
+            let b = drawn_by(&mut r, copied, 1.0, 1000, black);
+            let worst = a.iter().zip(&b).map(|(x, y)| x.abs_diff(*y)).max().unwrap();
+            assert!(worst <= 1, "frame {i} differs from its download by {worst}");
+        }
+        drop(clip);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn half_floats_round_to_nearest() {
         for (v, bits) in [
@@ -2212,9 +2535,11 @@ pub async fn device(
             label: Some("moga-gpu"),
             // 16-bit planes for 10-bit video (encode), drawn into, where the GPU has them: every desktop GPU, not
             // WebGPU (rendering into R16Unorm is the adapter's own format feature)
+            // NV12 textures (a decoded frame shared on the GPU: windows_surface)
             required_features: adapter.features()
                 & (wgpu::Features::TEXTURE_FORMAT_16BIT_NORM
-                    | wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES),
+                    | wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES
+                    | wgpu::Features::TEXTURE_FORMAT_NV12),
             required_limits: wgpu::Limits::downlevel_defaults().using_resolution(adapter.limits()),
             ..Default::default()
         })

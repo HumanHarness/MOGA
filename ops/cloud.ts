@@ -21,6 +21,8 @@ import { addLater, comesLater, comingPointer, comingPointers, dropLater, mediaLa
 import { download, downloadGroup, type Download } from './download.ts';
 import { writeFileAtomic } from './write-atomic.ts';
 import { openFile, SEAL_OVERHEAD, sealChunk, sealOf, type Seal } from './seal.ts';
+import { branchHash } from '../core/branch-file.ts';
+import { checkBranchSnapshot, checkedPath, materializeBranches, publish } from './branch-migrate.ts';
 import type { Bytes } from '../core/sync-patch.ts';
 import { mogaAgent } from './user-agent.ts';
 import { Effect } from 'effect';
@@ -139,9 +141,10 @@ const needAccount = (what: string) => {
 };
 
 /** What an upload leaves out, by path relative to the project. */
-export function leftOut(rel: string): boolean {
+export function leftOut(rel: string, folder = false): boolean {
   const s = rel.split('/');
   if (s[0] === 'out') return true;
+  if (s[0] === '.branches') return folder ? !['.branches', '.branches/records', '.branches/objects'].includes(rel) : !branchHash(rel);
   const name = s.at(-1)!;
   return (
     s.some((x) => x === '.git' || x === 'node_modules' || x === '.DS_Store' || x === 'Thumbs.db' || x === 'desktop.ini') ||
@@ -149,7 +152,7 @@ export function leftOut(rel: string): boolean {
     name.startsWith('.env.') ||
     name.endsWith('.part') ||
     name.endsWith('.lock') ||
-    (s[0] === 'history' && s[1] === 'lock')
+    (s[0] === 'history' && (s[1] === 'lock' || s[1] === 'branches'))
   );
 }
 
@@ -163,7 +166,7 @@ export function scan(dir: string): { entries: Entry[]; outside: string[] } {
     for (const e of fs.readdirSync(d, { withFileTypes: true })) {
       const abs = path.join(d, e.name);
       const rel = path.relative(dir, abs).split(path.sep).join('/');
-      if (leftOut(rel)) continue;
+      if (leftOut(rel, e.isDirectory())) continue;
       if (e.isDirectory()) walk(abs);
       else if (e.isFile()) {
         const st = fs.statSync(abs);
@@ -241,11 +244,17 @@ function hashEntry(e: Entry, cache: Record<string, Cached>, seal: Seal | null = 
  * from the Hub (media-later.ts) is in it as the cloud names it: not here yet is not removed, so a save keeps it and a
  * pull or auto sync does not take it for a change here. */
 export function manifestOf(dir: string, name: string, o: { cache?: Record<string, Cached> } = {}) {
+  materializeBranches(dir);
   const { entries, outside } = scan(dir);
   const cache = o.cache ?? {};
   const seal = sealOf(dir);
   const files: Record<string, ManifestFile> = {};
-  for (const e of entries) files[e.rel] = hashEntry(e, cache, seal);
+  for (const e of entries) {
+    const f = hashEntry(e, cache, seal);
+    const hash = branchHash(e.rel);
+    if (hash && f.sha256 !== 'sha256-' + hash) throw new Error(`Branch file hash mismatch: ${e.rel}`);
+    files[e.rel] = f;
+  }
   for (const [rel, f] of comingPointers(dir)) if (!files[rel] && !leftOut(rel)) files[rel] = f;
   return { manifest: { format: 1, name, files } as Manifest, entries, outside, cache };
 }
@@ -370,8 +379,9 @@ async function saveOnce(dir: string, name: string, o: Progress & { force?: boole
     saveState(made);
     return made;
   };
+  const { manifest, entries, outside, cache } = manifestOf(d, name, { cache: s?.cache });
+  checkBranchSnapshot(d, manifest.files);
   s ??= await make();
-  const { manifest, entries, outside, cache } = manifestOf(d, name, { cache: s.cache });
   s.cache = cache;
   saveState(s);
   let r: Awaited<ReturnType<typeof commit>>;
@@ -573,10 +583,13 @@ export const fetchBytes = (project: string, rel: string, f: ManifestFile, o: Pro
   fetchFile(project, rel, f, o);
 
 export function writeInto(dir: string, rel: string, bytes: Uint8Array) {
-  const f = path.join(dir, ...rel.split('/'));
+  const hash = branchHash(rel);
+  if (rel.startsWith('.branches/') && (!hash || h(bytes) !== 'sha256-' + hash)) throw new Error(`Invalid branch file: ${rel}`);
+  const f = hash ? checkedPath(dir, ...rel.split('/')) : path.join(dir, ...rel.split('/'));
   if (!path.resolve(f).startsWith(path.resolve(dir) + path.sep)) throw new Error(`${rel} is outside the project`);
   fs.mkdirSync(path.dirname(f), { recursive: true });
-  fs.writeFileSync(f, bytes);
+  if (hash) publish(f, bytes);
+  else fs.writeFileSync(f, bytes);
 }
 
 export const freeDir = (name: string) => {
@@ -688,8 +701,10 @@ export async function cloudPull(
   // changed, and its files are only ever added to, so a pull adds the cloud's and removes none of this folder's. A
   // file changed here to just what the cloud now has (both computers found a moved file, and wrote the media table the
   // same way) is no conflict either.
+  // Immutable branch records and objects also grow by union. An offline fork is retained and included in the next save.
+  const additive = (r: string) => r.startsWith('history/') || !!branchHash(r);
   const changedHere = [...new Set([...Object.keys(mine), ...Object.keys(s.baseFiles)])].some(
-    (r) => !r.startsWith('history/') && mine[r] !== s.baseFiles[r] && mine[r] !== theirs.files[r]?.sha256,
+    (r) => !additive(r) && mine[r] !== s.baseFiles[r] && mine[r] !== theirs.files[r]?.sha256,
   );
   // open: false (auto sync) leaves both as they are, for the person to choose
   if (changedHere)
@@ -721,7 +736,7 @@ export async function cloudPull(
     o.signal,
   );
   updated.sort();
-  const removed = Object.keys(mine).filter((r) => !theirs.files[r] && !r.startsWith('history/'));
+  const removed = Object.keys(mine).filter((r) => !theirs.files[r] && !additive(r));
   for (const r of removed) {
     fs.rmSync(path.join(d, ...r.split('/')), { force: true });
     dropLater(d, r);

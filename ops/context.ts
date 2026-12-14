@@ -32,6 +32,8 @@ export type Context = {
   /** Opened by a person's or an agent's program (the CLI, MCP, the Studio's server), not by a test or a script: a
    * project still in JSON is converted to TSX before its first operation (ops/registry/convert-project.ts). */
   opened?: boolean;
+  /** What converting needs loaded first, where it is not at hand (the web version: MOGA's engine library). */
+  convertReady?: () => Promise<void>;
 };
 
 export function createContext(dir?: string, { baseUrl, opened }: { baseUrl?: string; opened?: boolean } = {}): Context {

@@ -2,13 +2,14 @@
 // column, MCP and agents read one as its tree (read_tsx) and change it one edit a write (write_tsx_nodes), which
 // core/node-edits.ts takes or refuses with why. Part of the operation registry (DP6): ops/registry.ts lists these in
 // OPERATIONS at their place.
-import { PERFORMANCE_KEYS } from './performance-keys.ts';
+import { APPLY_TAKE, PERFORMANCE_KEYS } from './performance-keys.ts';
 import { TOOL_PANELS } from './tool-panels.ts';
 import type { Operation } from '../operation.ts';
 import type { NodeEdit } from '../../core/node-edits.ts';
 import type { TsxEdit } from '../../core/tsx-edits.ts';
 import type { LibraryRow } from '../../core/library.ts';
 import type { FrameEdit } from '../../core/node-places.ts';
+import { BRANCH_OPERATIONS } from './branches.ts';
 import { CONVERT_PROJECT } from './convert-project.ts';
 import { applyPresetTo, listPresets, savePreset } from '../tsx-presets.ts';
 import { editTsx, placeTsxNodes, readTsx, tsxCompositions, writeTsxAttr, writeTsxAttrs, writeTsxNodes } from '../tsx-nodes.ts';
@@ -21,6 +22,7 @@ const VALUE = {
 
 export const TSX_OPERATIONS: Operation[] = [
   CONVERT_PROJECT,
+  ...BRANCH_OPERATIONS,
   {
     name: 'read_tsx',
     fr: 'FR4',
@@ -236,6 +238,7 @@ export const TSX_OPERATIONS: Operation[] = [
       }),
   },
   PERFORMANCE_KEYS,
+  APPLY_TAKE,
   ...TOOL_PANELS,
 ];
 

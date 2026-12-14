@@ -11,7 +11,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import { footageFrameAsync, footageIndexAsync, referenceFile } from './references.ts';
 import { conformSound } from './sound-conform.ts';
-import { playIndexAsync, readyProxy } from './proxy.ts';
+import { playIndexAsync, proxyTiming, readyProxy } from './proxy.ts';
 import path from 'node:path';
 import { stripTypeScriptTypes } from 'node:module';
 import type { IncomingMessage, ServerResponse, RequestListener, Server } from 'node:http';
@@ -154,11 +154,18 @@ export function serveStage(project: Project, req: IncomingMessage, res: Res, u: 
     const proxy = u.searchParams.has('proxy');
     if (u.searchParams.has('bytes'))
       return (
-        sendFile(res, proxy ? (readyProxy(project.dir, src) ?? '') : referenceFile(project.dir, src), req.headers.range) ||
-        (res.writeHead(404).end('no proxy'), true)
+        sendFile(
+          res,
+          proxy ? (readyProxy(project.dir, src, u.searchParams.get('variant') || undefined) ?? '') : referenceFile(project.dir, src),
+          req.headers.range,
+        ) || (res.writeHead(404).end('no proxy'), true)
       );
     // decoding a clip into stills takes seconds: answered when it is done, while the server goes on answering others
     const fail = (e: Error) => json(res, 500, { ok: false, error: e.message });
+    if (proxy && u.searchParams.has('timing')) {
+      proxyTiming(project.dir, src).then((timing) => json(res, 200, timing), fail);
+      return true;
+    }
     if (u.searchParams.has('index')) {
       (proxy ? playIndexAsync : footageIndexAsync)(project.dir, src, fps).then((ix) => json(res, 200, ix), fail);
       return true;

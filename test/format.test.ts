@@ -10,6 +10,7 @@ import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { tmpProject } from './helpers.ts';
 import { fitNested } from '../core/fit.ts';
+import { patchJson } from './patch-json.ts';
 
 process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
 const ctx = createContext(tmpProject());
@@ -57,7 +58,7 @@ test('named formats: 16:9 at 720p to 4K, 9:16 for short video, 1:1, 4:5; an orie
 
 test('a composition nests in another as a layer, at its own size and time; never in itself', async () => {
   await run('new_composition', { name: 'card', format: 'vertical', duration: 2 });
-  await run('patch_composition', {
+  await patchJson(run, {
     name: 'card',
     patch: [{ op: 'add', path: '/elements/-', value: { id: 'title', type: 'text', props: { text: '竖屏', x: 540, y: 960, fontSize: 96 } } }],
   });
@@ -95,7 +96,7 @@ test('a composition nests in another as a layer, at its own size and time; never
   await assert.rejects(run('nest_composition', { composition: 'film', nested: 'nowhere' }), /does not exist/);
   // a stretched one is a warning; a missing one an error
   await run('set_props', { composition: 'film', layer: 'card', props: { fit: 'fill', w: 1920, h: 1080 } });
-  await run('patch_composition', {
+  await patchJson(run, {
     name: 'film',
     patch: [{ op: 'add', path: '/elements/-', value: { id: 'gone', type: 'composition', props: { composition: 'nowhere' } } }],
   });

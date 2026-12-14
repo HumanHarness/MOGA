@@ -764,7 +764,13 @@ ${faces.map((f) => `    <link rel="stylesheet" href="${rel(`node_modules/@fontso
     if (shot) w.line(depth++, `<Group id=${attr_(`${g.id}-shot`)}>`);
     if (g.camera) {
       const cam = g.camera;
-      const p = (n: number) => cameraProps(cam, n / fps - g.start, n / fps, c, theme);
+      // every attribute below reads the same frame's props, so each frame's are worked out once
+      const props = new Map<number, Record<string, any>>();
+      const p = (n: number) => {
+        let v = props.get(n);
+        if (!v) props.set(n, (v = cameraProps(cam, n / fps - g.start, n / fps, c, theme)));
+        return v;
+      };
       // a focus that follows an element ("@hero") is that element's depth when it starts there (checked on every frame
       // below, as all authored keys are), until it is written as a live key reading depthOf("id")
       const zOf = (v: unknown, at: number) => {
@@ -899,9 +905,9 @@ ${faces.map((f) => `    <link rel="stylesheet" href="${rel(`node_modules/@fontso
   /** What a group holds, painted in order: its ground, then its scenes and elements. */
   function children(w: Writer, g: CompiledGroup, depth: number) {
     const c = w.c;
-    // a group that names a ground paints it over the whole frame, under what it holds and not moved by a flat camera (its
-    // parent paints the ground of one in depth)
-    const ground = g.parent !== null && g.background && !deep(w, g) ? resolve(g.background, c.tokens, theme) : undefined;
+    // a group under its own flat camera paints its ground over the whole frame, under what it holds and not moved by the
+    // camera (its parent paints the ground of any other: one in depth or one with no camera, below)
+    const ground = g.parent !== null && g.background && g.camera && !deep(w, g) ? resolve(g.background, c.tokens, theme) : undefined;
     if (typeof ground === 'string' && ground !== 'transparent')
       w.line(
         depth,

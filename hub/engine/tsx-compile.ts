@@ -9,6 +9,10 @@ export async function compileTsx(_dir: string, _rel: string): Promise<TsxSummary
   throw away();
 }
 
+export async function compileTsxSources(_entry: string, _sources: Record<string, string>): Promise<TsxSummary> {
+  throw away();
+}
+
 export async function tsxBoxesAt(_dir: string, _rel: string, _times: number[]): Promise<{ frames: TsxBox[][] } | { diagnostics: TsxDiagnostic[] }> {
   throw away();
 }

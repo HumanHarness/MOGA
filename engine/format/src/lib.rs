@@ -28,6 +28,8 @@ pub mod scene;
 #[cfg(feature = "compile")]
 pub mod shader;
 #[cfg(feature = "compile")]
+pub mod sounds;
+#[cfg(feature = "compile")]
 pub mod summary;
 #[cfg(feature = "compile")]
 pub mod time;

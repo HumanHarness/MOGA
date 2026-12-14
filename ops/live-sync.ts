@@ -28,6 +28,7 @@ import { sealOf, trySealOf } from './seal.ts';
 import { Project, viewOnly, type ShareView } from './project.ts';
 import * as history from './history.ts';
 import { atomicWrites, writeFileAtomic } from './write-atomic.ts';
+import { checkedPath } from './branch-migrate.ts';
 import { onWritten, WRITTEN } from './write-signal.ts';
 import { LiveSync, type Agreed, type CopyRecord, type MediaMover, type Socket, type SyncStatus } from './live-copy.ts';
 import { presenceLink, type PresenceLink } from './presence-live.ts';
@@ -508,6 +509,10 @@ export async function setLiveSync(
         `a cloud project named "${nameOf(dir)}" already exists (${same.map((p) => p.id).join(', ')}): open it (cloud_open), or join it from this folder (live_sync room=<its id>, which makes this folder that project), or pass fresh: true to make another cloud project`,
       );
   }
+  // Explicitly joining a different project replaces this folder's documents. Never publish this project's
+  // private branch sources in that room, or discard them as part of the switch.
+  if (room && roomOf(dir) !== room && (fs.existsSync(checkedPath(dir, '.branches')) || fs.existsSync(checkedPath(dir, 'history', 'branches'))))
+    throw new Error('This project has branches of its own. Use cloud_open to open the other project in its own folder.');
   if (joining) moveLink(dir, from, 'joining');
   let name: string;
   try {
