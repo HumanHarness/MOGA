@@ -899,6 +899,10 @@ pub(super) mod tests {
             );
             encoder.frame(&device, &queue, &frame, n).unwrap();
         }
+        // A long-GOP frame is still submitted before frame() returns.
+        if codec == Codec::H264 {
+            assert_eq!(encoder.times.len(), frames as usize);
+        }
         // Exercise both the CLI's explicit drain for timing and finish alone on a single frame.
         if frames > 1 {
             encoder.drain(&device).unwrap();

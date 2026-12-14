@@ -490,6 +490,9 @@ pub struct Encoder {
     convert: Convert,
     /// a PQ film's content light levels, measured as it is drawn and stamped into the file once it is finished
     light: Option<(light::Meter, PathBuf)>,
+    /// ProRes benefits from overlapping the next draw. Keep long-GOP encoder submission
+    /// synchronous: these codecs are limited by the media engine, and timing can affect output.
+    overlap: bool,
     /// The sole outstanding loan for an in-place encoder, with the time spent recording it.
     pending: Option<(wgpu::SubmissionIndex, u64, Duration)>,
     /// per submitted frame, milliseconds spent recording and waiting for conversion, then submitting
@@ -503,6 +506,7 @@ impl Encoder {
             convert: Convert::new(device, s.colour, s.layout().unwrap_or(Layout::Nv12)),
             backend,
             light: (s.colour == Output::Pq).then(|| (light::Meter::new(device), s.path.clone())),
+            overlap: s.codec == Codec::ProRes,
             pending: None,
             times: Vec::new(),
         }
@@ -544,6 +548,9 @@ impl Encoder {
         let index = queue.submit([enc.finish()]);
         if self.backend.waits_for_planes() {
             self.pending = Some((index, n, start.elapsed()));
+            if !self.overlap {
+                self.drain(device)?;
+            }
             Ok(())
         } else {
             self.submit(n, start, Duration::ZERO)

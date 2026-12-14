@@ -630,8 +630,10 @@ only one a phone has (iOS cannot start ffmpeg). It is one seam, `engine/src/enco
   (`submit`) and muxes the film (`finish`).
 - **Apple** (`encode/apple.rs`, macOS and iOS) uses IOSurface-backed `CVPixelBuffer`s wrapped as wgpu textures
   on the engine's Metal device. VideoToolbox reads them in place for H.264, HEVC or ProRes and AVAssetWriter
-  writes the film. The engine queues the next draw behind the current conversion before it waits for that
-  conversion (#1441). This lets Metal keep drawing while the CPU waits and submits the previous frame.
+  writes the film. For ProRes the engine queues the next draw behind the current conversion before it waits
+  for that conversion (#1441). Metal keeps drawing while the CPU waits and submits the previous frame.
+  H.264 and HEVC still submit each frame before starting the next draw. They saw no consistent gain and
+  H.264 sometimes produced different pictures when fed on the new schedule.
   The wait names the previous conversion's submission. Only after it completes can VideoToolbox read that
   buffer. Before borrowing another pair of planes the engine hands back the previous pair, and at the end
   it drains the last frame. Each of the eight buffers stays busy from submission until VideoToolbox's callback
