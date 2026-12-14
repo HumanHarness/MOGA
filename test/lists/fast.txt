@@ -18,6 +18,7 @@ test/beta-rpc.test.ts
 test/beta.test.ts
 test/billing-rpc.test.ts
 test/blur-steps.test.ts
+test/branches.test.ts
 test/bundles.test.ts
 test/cache-bar.test.ts
 test/cache-store.test.ts

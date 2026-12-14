@@ -482,6 +482,11 @@
           "id": "FR6.1",
           "fr": "Let an agent find what bears on a change, read only what matters, and show a person what each change was based on.",
           "dp": "DP6.1 References: one address for each thing an agent can read (a rule, the taste, a piece of feedback, an earlier change, an asset…), found in brief (a title and one line) by search and opened in full by lookup; the ones a change followed are named on it, kept with its commit and shown beside its review."
+        },
+        {
+          "id": "FR6.2",
+          "fr": "Let several people or agents change the same project independently from one recorded starting point and revisit any earlier result.",
+          "dp": "DP6.2 Project branches: operations read a recorded tree with local changes by content hash. An edit advances one named head only if its expected version still holds."
         }
       ]
     },
