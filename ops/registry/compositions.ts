@@ -46,16 +46,14 @@ function attachedAt(d: Doc, at: number, dur: number | undefined): Pick<Layer, 'a
 }
 
 export const COMPOSITION_OPERATIONS: Operation[] = [
-  {
-    name: 'separate_compositions',
+  rpcOperation('separate_compositions', {
     fr: 'FR1',
     description:
       'Upgrade the project to independent composition files. Each former inline composition becomes a named file. Its parent places an instance by reference. Repeating the operation leaves existing files alone.',
     mutates: true,
     idempotent: true,
-    input: { type: 'object', properties: {} },
     run: (ctx) => upgradeCompositions(ctx.project),
-  },
+  }),
   {
     name: 'put_asset',
     idempotent: true,
