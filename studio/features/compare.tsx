@@ -193,7 +193,7 @@ const soloLayers = () => {
 };
 
 /** One version on its own stage page. */
-function Stage(props: { version: string; side: 'before' | 'after' | number; testID: string; delta?: number }) {
+function Stage(props: { composition?: string; version: string; side: 'before' | 'after' | number; testID: string; delta?: number }) {
   const t = () => (typeof props.side === 'number' ? gridTime(props.side) : Math.max(0, playhead() + (props.delta ?? 0)));
   let web: WebViewRef | null = null;
   const ready = signal(false);
@@ -218,8 +218,9 @@ function Stage(props: { version: string; side: 'before' | 'after' | number; test
     clearTimeout(timeout);
     const t = target();
     if (!t || disposed) return;
-    const alone = (scope() === 'alone' && t.asset) || !t.composition;
-    const what: Record<string, string> = alone ? { asset: t.asset! } : { composition: t.composition! };
+    const composition = props.composition ?? t.composition;
+    const alone = (scope() === 'alone' && t.asset) || !composition;
+    const what: Record<string, string> = alone ? { asset: t.asset! } : { composition: composition! };
     why.set('loading');
     // the before side changes the element looked at alone: everything else as it is after
     // the whole step: the before side is the old version entire, unchanged parts and its own length included
@@ -698,7 +699,11 @@ export function CompareStage(props: { room: { width: number; height: number } })
     <If when={target()}>
       <View class="flex-1 items-center justify-center self-stretch" style={{ width: props.room.width }} testID="compare">
         <If when={grid()} else={<Frames width={frame().width} height={frame().height} stacked={frame().stacked} />}>
-          <VersionGrid room={props.room} scrub={scrub} stage={(id, i) => <Stage version={id} side={i} testID={`stage-grid-${i}`} />} />
+          <VersionGrid
+            room={props.room}
+            scrub={scrub}
+            stage={(id, i) => <Stage composition={grid()?.[i]?.composition} version={id} side={i} testID={`stage-grid-${i}`} />}
+          />
         </If>
       </View>
     </If>

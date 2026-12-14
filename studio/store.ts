@@ -338,7 +338,8 @@ function afterRefresh(target: object | null, tl: Timeline | null, ex: Example[],
     if (tl) timeline.set(tl);
     // a film opened for the first time shows its first scene at rest, not frame 0, where nothing has come in yet
     const first = tl?.scenes?.[0];
-    if (poster().name && poster().name === composition() && first && playhead() === 0) playhead.set(+((first.start + first.end) / 2).toFixed(3));
+    if (!activeTab()?.compare && poster().name && poster().name === composition() && first && playhead() === 0)
+      playhead.set(+((first.start + first.end) / 2).toFixed(3));
     poster().name = '';
     examples.set(ex);
     templates.set(tp);
