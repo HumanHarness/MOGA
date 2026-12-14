@@ -65,6 +65,8 @@ objc2 = "0.6"
 block2 = "0.6"
 objc2-metal = { version = "0.3", default-features = false, features = [
   "std",
+  "block2",
+  "MTLCommandBuffer",
   "objc2-io-surface",
   "MTLDevice",
   "MTLTexture",

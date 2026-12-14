@@ -8,12 +8,12 @@ import { bakedPlayer } from './baked.ts';
 import { Runs, paintRun, type Painter } from './batch.ts';
 import { previewClips } from './preview-clips.ts';
 import { layerWindows, LAZY, mounted, park, unpark, unparkAll } from './window-dom.ts';
-import { compile, layerProps, groupsAt, groupOf, layerLive, layersOf, duration, clamp, resolve, unitDelays, nestedTime } from '../core/core.ts';
+import { compile, layerProps, groupsAt, groupOf, layerLive, duration, clamp, resolve, unitDelays, nestedTime } from '../core/core.ts';
 import { groupTransform } from '../core/compiled-layers.ts';
 import type { Compiled, CompiledGroup, CompiledLayer, Doc, TokenTree } from '../core/types.ts';
 import { previewScaleOf } from '../core/bake-scale.ts';
 import { LOAD_STEPS, type LoadOptions } from './protocol.ts';
-import { clipSrc, localMedia as local } from './footage.ts';
+import { localMedia as local } from './footage.ts';
 import * as diag from './diag.ts';
 import { FONTS, finishStage, onlyPaintValues, prepareStage, StageLoads, within } from './stage-load.ts';
 import { anchorOffset, drawsPath, hasTune, params, pathOf, propsOf, tune, ungrade, ungraded, viewedGroup, viewGroup } from './props.ts';
@@ -38,7 +38,7 @@ type LayerEl = HTMLDivElement & { _c?: Element_; _v?: View; _code?: CodeFrame; _
  * One composition drawn into a root element: the page's own (#stage), or a nested one inside a composition layer,
  * which draws its own groups, camera and transitions at its own size and frame rate (AE's precomp).
  */
-type View = { readonly C: Compiled; replace(C: Compiled): void; dispose(): void; paint(t: number): void; style(): void; clips(): string[] };
+type View = { readonly C: Compiled; replace(C: Compiled): void; dispose(): void; paint(t: number): void; style(): void };
 type Theme = 'light' | 'dark';
 
 {
@@ -593,19 +593,12 @@ type Theme = 'light' | 'dark';
         cssVars();
         for (const s of subs) s.view.style();
       },
-      clips: () => [
-        ...layersOf(C)
-          .filter((l) => l.type === 'video' && !/^(data|blob):/.test(String(l.props.src)))
-          .map((l) => clipSrc(String(l.props.src)) + '@' + C.meta.fps),
-        ...subs.flatMap((s) => s.view.clips()),
-      ],
     };
   }
 
   // Playing on the stage's own clock: frame n is always t = n / fps, counted from when play began, so a slow frame
   // never stretches time; video layers decode their clips in the page while it plays (runtime/footage.ts).
   let playing = false;
-  let starting = false;
   /** painting as the playhead is jumped or dragged (scrub): decoded frames, not stills */
   let scrubbing = false;
   let playGen = 0;
@@ -616,13 +609,8 @@ type Theme = 'light' | 'dark';
     stopClock();
     clearTimeout(idle);
     const gen = ++playGen;
-    starting = true;
     const fps = C.meta.fps;
     const n0 = Math.round(from * fps);
-    // A live start opens its sources before the clock starts. A baked start needs only its segment.
-    if (!previewPicture(n0 / fps, true)) await clips.prepare();
-    if (gen !== playGen) return;
-    starting = false;
     playing = true;
     // the first frame of every layer is decoded before the clock starts (at most a few seconds)
     for (let i = 0; i < 100 && gen === playGen; i++) {
@@ -680,7 +668,6 @@ type Theme = 'light' | 'dark';
    * no still made for it (a 4K still takes ffmpeg a second, a decoder a tenth of that).
    */
   async function show(t: number, wait: number, current: () => boolean) {
-    const keys = [...new Set(view!.clips())];
     const paint = scrub(t);
     if (baked.visible()) return;
     const end = performance.now() + wait;
@@ -689,9 +676,9 @@ type Theme = 'light' | 'dark';
         const tick = () => (!current() || ok() || performance.now() > end ? done() : setTimeout(tick, 8));
         tick();
       });
-    await until(() => baked.visible() || keys.every((k) => clips.isReady(k)));
+    await until(() => baked.visible() || clips.isReady());
     if (!current() || baked.visible()) return;
-    if (keys.some((k) => clips.usesStills(k))) {
+    if (clips.usesStills()) {
       const first = previewFrame(lastT);
       if (first) await within(first, end - performance.now());
     }
@@ -699,18 +686,17 @@ type Theme = 'light' | 'dark';
     if (paint) await within(paint, end - performance.now());
   }
   function scrub(t: number) {
-    if (playing || starting) stopClock();
+    if (playing) stopClock();
     scrubbing = true;
     keep();
+    clips.begin();
     if (previewPicture(t, false)) return;
-    void clips.prepare();
     return paintLive(t);
   }
   /** Stops playing; the stage settles on the still of the frame it was on. Returns that time. */
   function stopClock() {
     playing = false;
     scrubbing = false;
-    starting = false;
     playGen++;
     sounds.stop();
     clearTimeout(idle);
@@ -725,7 +711,6 @@ type Theme = 'light' | 'dark';
   const sounds = new Sounds(local, (src) => (/^\/?media\//.test(src) ? '../sound?src=' + encodeURIComponent(src) : null));
 
   const clips = previewClips({
-    sources: () => view!.clips(),
     playing: () => playing,
     scrubbing: () => scrubbing,
     late: () => held++,
@@ -748,11 +733,11 @@ type Theme = 'light' | 'dark';
     local,
     () => scale,
     () => {
-      if (bakeRepaint || !previewing || playing || starting) return;
+      if (bakeRepaint || !previewing || playing) return;
       bakeRepaint = true;
       requestAnimationFrame(() => {
         bakeRepaint = false;
-        if (previewing && !playing && !starting) scrub(lastT);
+        if (previewing && !playing) scrub(lastT);
       });
     },
     (second, key, ok) => stage.dispatchEvent(new CustomEvent('moga:baked', { detail: { second, key, ok } })),
@@ -769,8 +754,8 @@ type Theme = 'light' | 'dark';
     return false;
   }
   function previewFrame(t: number) {
+    clips.begin();
     if (previewPicture(t, playing)) return;
-    if (playing || scrubbing) void clips.prepare();
     return paintLive(t);
   }
   function renderFrame(t: number) {

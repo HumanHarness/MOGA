@@ -81,6 +81,7 @@ import {
   SOURCES as COMPONENT_SOURCES,
 } from './components.ts';
 import { listSites } from './sites.ts';
+import { prepareProxy } from './proxy.ts';
 import { listMedia, listReferences, mediaKind, probeReference, referenceFile } from './references.ts';
 import { spawn, spawnSync } from 'node:child_process';
 import { filed, folderPath, folders, forget, KINDS, renamed, tagged as taggedItems } from './organize.ts';
@@ -1299,6 +1300,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
       cfg.references = [...new Set([...(cfg.references ?? []), r.path])];
       fs.writeFileSync(f, JSON.stringify(cfg, null, 2) + '\n');
       ctx.project.config.references = cfg.references;
+      prepareProxy(ctx.project.dir, r.path);
       const id = idOf(ctx.project.dir, r.path)!;
       return { ...r, id, src: `media:${id}` };
     },
@@ -1397,10 +1399,8 @@ export const OPERATIONS: Operation[] = tsxRouted([
       const stem = base.replace(/\.[^.]+$/, '');
       const ext = path.extname(base).toLowerCase();
       const media = mediaKind(base);
-      // a file is named by its id from now on: a layer's src is "media:<id>", which holds wherever the file goes
-      // a picture or clip just brought in also says when nothing describes it yet: whoever first looks at it says
-      // what it shows (describe), for every later search and every moment picked on it
       const named = (kind: MediaKind, p: string) => {
+        if (kind === 'video' && !path.isAbsolute(p)) prepareProxy(ctx.project.dir, p);
         const id = idOf(ctx.project.dir, p)!;
         const r = { kind, name: base, path: p, id, src: `media:${id}` };
         const fresh = (media === 'image' || media === 'video') && !descriptionOf(ctx.project, r.src);

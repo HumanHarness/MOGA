@@ -58,11 +58,29 @@ pub struct Meter {
 }
 
 impl Meter {
+    pub(super) fn options(device: &wgpu::Device) -> wgpu::PipelineCompilationOptions<'static> {
+        let mut options = wgpu::PipelineCompilationOptions::default();
+        if cfg!(all(target_vendor = "apple", target_arch = "aarch64"))
+            && device.adapter_info().backend == wgpu::Backend::Metal
+        {
+            options.constants = &[("TRUNCATE_PQ", 1.0)];
+        }
+        options
+    }
+
+    pub(super) fn binding(&self) -> wgpu::BindGroupEntry<'_> {
+        wgpu::BindGroupEntry {
+            binding: 4,
+            resource: self.light.as_entire_binding(),
+        }
+    }
+
     pub fn new(device: &wgpu::Device) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("moga-gpu light"),
             source: wgpu::ShaderSource::Wgsl(
-                (crate::colour::wgsl() + include_str!("light.wgsl")).into(),
+                (crate::colour::wgsl() + include_str!("nv12.wgsl") + include_str!("light.wgsl"))
+                    .into(),
             ),
         });
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -79,7 +97,7 @@ impl Meter {
                     count: None,
                 },
                 wgpu::BindGroupLayoutEntry {
-                    binding: 1,
+                    binding: 4,
                     visibility: wgpu::ShaderStages::COMPUTE,
                     ty: wgpu::BindingType::Buffer {
                         ty: wgpu::BufferBindingType::Storage { read_only: false },
@@ -89,7 +107,7 @@ impl Meter {
                     count: None,
                 },
                 wgpu::BindGroupLayoutEntry {
-                    binding: 2,
+                    binding: 1,
                     visibility: wgpu::ShaderStages::COMPUTE,
                     ty: wgpu::BindingType::Buffer {
                         ty: wgpu::BufferBindingType::Uniform,
@@ -105,18 +123,13 @@ impl Meter {
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
-        let truncate_pq = cfg!(all(target_vendor = "apple", target_arch = "aarch64"))
-            && device.adapter_info().backend == wgpu::Backend::Metal;
         let pipeline = |entry: &str| {
             device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                 label: Some(entry),
                 layout: Some(&pl),
                 module: &shader,
                 entry_point: Some(entry),
-                compilation_options: wgpu::PipelineCompilationOptions {
-                    constants: &[("TRUNCATE_PQ", if truncate_pq { 1.0 } else { 0.0 })],
-                    ..Default::default()
-                },
+                compilation_options: Self::options(device),
                 cache: None,
             })
         };
@@ -137,15 +150,14 @@ impl Meter {
         }
     }
 
-    /// Records measuring `frame` (the working texture of a PQ export, `width` × `height`) into `enc`.
-    pub fn frame(
+    /// Fold this frame into the film. Only the fragment path still needs to measure its pixels.
+    pub(super) fn frame(
         &self,
         device: &wgpu::Device,
-        enc: &mut wgpu::CommandEncoder,
+        pass: &mut wgpu::ComputePass<'_>,
         frame: &wgpu::TextureView,
-        colour: &wgpu::Buffer,
-        width: u32,
-        height: u32,
+        params: &wgpu::Buffer,
+        measured: bool,
     ) {
         let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: None,
@@ -155,23 +167,19 @@ impl Meter {
                     binding: 0,
                     resource: wgpu::BindingResource::TextureView(frame),
                 },
+                self.binding(),
                 wgpu::BindGroupEntry {
                     binding: 1,
-                    resource: self.light.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: colour.as_entire_binding(),
+                    resource: params.as_entire_binding(),
                 },
             ],
         });
-        let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
-            label: Some("moga-gpu light"),
-            timestamp_writes: None,
-        });
         pass.set_bind_group(0, &group, &[]);
-        pass.set_pipeline(&self.measure);
-        pass.dispatch_workgroups(width.div_ceil(16), height.div_ceil(16), 1);
+        if !measured {
+            let size = frame.texture().size();
+            pass.set_pipeline(&self.measure);
+            pass.dispatch_workgroups(size.width.div_ceil(16), size.height.div_ceil(16), 1);
+        }
         pass.set_pipeline(&self.fold);
         pass.dispatch_workgroups(1, 1, 1);
     }

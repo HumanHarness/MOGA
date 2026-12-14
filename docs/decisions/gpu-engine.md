@@ -634,10 +634,14 @@ only one a phone has (iOS cannot start ffmpeg). It is one seam, `engine/src/enco
   for that conversion (#1441). Metal keeps drawing while the CPU waits and submits the previous frame.
   H.264 and HEVC still submit each frame before starting the next draw. They saw no consistent gain and
   H.264 sometimes produced different pictures when fed on the new schedule.
-  The wait names the previous conversion's submission. Only after it completes can VideoToolbox read that
-  buffer. Before borrowing another pair of planes the engine hands back the previous pair, and at the end
-  it drains the last frame. Each of the eight buffers stays busy from submission until VideoToolbox's callback
-  because the encoder's hold on it shows in no retain count.
+  On Metal, wgpu 29 sleeps a millisecond between checks. A ProRes frame can finish in less time.
+  A completion handler on a final, empty Metal command buffer wakes the export thread (#1481).
+  This marker shares the conversion's submission but needs a separate encoder because wgpu forbids
+  mixing raw and ordinary commands on one encoder. The wait still checks that submission through wgpu
+  within the original five seconds. Only after it completes can VideoToolbox read that buffer.
+  The engine hands back the previous pair of planes before borrowing another pair and drains the last frame
+  at the end. Each of the eight buffers stays busy until VideoToolbox's callback because the encoder's hold
+  on it shows in no retain count.
 - **ffmpeg** (`encode/ffmpeg.rs`): reads the same planes back and pipes them to libx264/libx265. The fallback where no
   hardware backend exists yet, and the baseline: both get the same YUV, so a comparison measures only the encoders.
 - Next ([media.md](media.md#backlog-in-order)): sound, `render` through this route, NVENC or Media Foundation on
