@@ -61,9 +61,14 @@ export async function resolveNote(id: string) {
   await w.run(refresh);
 }
 /** A person marks feedback (a note or a good / bad mark) handled, or open again. */
-export async function settleNote(id: string, status: 'open' | 'resolved') {
+export async function settleNote(id: string, status: 'open' | 'resolved', reason?: 'resolved' | 'not_planned') {
   const w = here();
-  await rpc('set_note_status', { ...threadTarget(), id, status }, w);
+  await rpc('set_note_status', { ...threadTarget(), id, status, ...(reason ? { reason } : {}) }, w);
+  await w.run(refresh);
+}
+export async function tagNote(id: string, tag: string, remove = false) {
+  const w = here();
+  await rpc('tag_note', { ...threadTarget(), id, tag, remove }, w);
   await w.run(refresh);
 }
 /** The person opened feedback about an element made again (docs/decisions/feedback.md §6): its rebuilt mark goes. */

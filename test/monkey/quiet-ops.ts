@@ -52,6 +52,7 @@ export const QUIET: Operation[] = [
       const n = pick(r, s.library.notes);
       const at = n.composition ? { composition: n.composition } : n.on ? { on: n.on } : {};
       return pick(r, [
+        { op: 'tag_note', input: { ...at, id: n.id, tag: 'Rhythm', remove: r() < 0.5 } },
         { op: 'reply_note', input: { ...at, id: n.id, text: 'agreed' } },
         { op: 'note', input: { ...at, id: n.id, text: 'and more' } },
         { op: 'resolve_note', input: { ...at, id: n.id, resolution: 'slowed it' } },

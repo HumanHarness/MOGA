@@ -259,6 +259,18 @@ nothing is written; "carried" means the operation rewrites the targets in its ow
 | `undo`, `redo`                                                             | the feedback's rewrite is part of the change, so it goes back and forth with it                                                                                                                    |
 | An edit of the source outside MOGA                                         | nothing carried: renamed or removed things are gone, moved keyframes fall back to their value                                                                                                      |
 
+## 14. Closing a discussion and tagging feedback
+
+Keep the two existing status values so older readers still hide closed feedback. A person closes with
+`set_note_status { status: "resolved", reason: "resolved" | "not_planned" }`. Older closures mean resolved.
+An agent reporting a fix still awaits the person's review. Only resolving accepts a waiting fix. Not planned ends
+the discussion without judging the fix. Reopening with `status: "open"` clears the current reason and preserves
+the discussion, including earlier reasons and accepted changes.
+
+Feedback tags belong to the feedback record, alongside its targets and version. They keep their original spelling,
+internal spaces and symbols. Editing tags never takes a turn in the discussion or changes a verdict, a version
+choice or Taste. The Studio keeps shortcuts on the device. Removing a shortcut leaves past feedback intact.
+
 ## Migration
 
 A record with `layer`, `layers` or `track` gets one element target per element (a track: each element on it), anchored

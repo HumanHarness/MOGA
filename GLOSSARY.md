@@ -467,6 +467,12 @@ _Avoid_: constraint, policy
 What a person or a model says about a moment, a stretch, an element or a whole composition, or about any other library item: a video, a picture, a sound, an asset, a rule, a skill or a code file.
 _Avoid_: note, comment, review note
 
+**Close reason** (关闭原因):
+Why a discussion ended, either resolved (已解决) or not planned (暂不处理). Reopening resumes the discussion and leaves its earlier decisions in the thread.
+
+**Feedback tag** (批注标签):
+A person's own words or symbols attached to feedback. A tag can be used to find the feedback again and carries no verdict or choice.
+
 **Target** (指向):
 One thing a piece of feedback is about: an element, a node, some keyframes of one value, or a region of the frame. A piece of feedback has none or several, and its time follows the one it was said about.
 _Avoid_: anchor (for the thing), attachment, link

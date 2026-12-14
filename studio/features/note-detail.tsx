@@ -11,6 +11,7 @@ import { replyNote, reviewNote, settleNote } from '../notes';
 import { openSide } from '../panels';
 import { showVersion } from './history';
 import { Chip } from '../ui/chip';
+import { FeedbackTags } from './feedback-tags';
 import { noteFocused } from './feedback';
 import { t as tr } from 'nsh/i18n';
 import { here, scoped, scopeEffect } from '../scope';
@@ -35,6 +36,7 @@ export function NoteDetail() {
   return (
     <If when={note()}>
       <View class="gap-(--space-2)" testID="note-focus">
+        <FeedbackTags note={note()!} />
         <If when={note()!.changed}>
           <Text class={small} testID="note-changed">
             {tr('timeline.note_changed', { n: note()!.changed! })}
@@ -61,7 +63,7 @@ export function NoteDetail() {
                 </View>
                 {/* what it did to the note, when it did more than speak: fixed, opened again, accepted */}
                 <If when={r.status && !r.text}>
-                  <Text class={small}>{tr(`timeline.thread_${r.status!}`)}</Text>
+                  <Text class={small}>{r.closeReason === 'not_planned' ? tr('feedback.not_planned') : tr(`timeline.thread_${r.status!}`)}</Text>
                 </If>
                 <If when={r.text}>
                   <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-foreground">{r.text}</Text>
@@ -78,10 +80,11 @@ export function NoteDetail() {
             ))}
           </Scroll>
         </If>
-        {/* the person's verdict on a fix, the two buttons alone (the agent's reply above says it fixed it): 好了 settles
+        {/* the person's verdict on a fix, or close as not planned (the agent's reply above says it fixed it): 好了 settles
             the note and keeps the fix, 还不行 opens it again with what is still wrong */}
         <If when={note()!.review === 'waiting' && !following()}>
-          <View class="flex-row items-center justify-end gap-(--space-2)" testID="review-verdict">
+          <View class="flex-row flex-wrap items-center justify-end gap-(--space-2)" testID="review-verdict">
+            <NotPlanned id={note()!.id} />
             <Button
               label={tr('timeline.fixed')}
               icon="check"
@@ -129,7 +132,8 @@ export function NoteDetail() {
         {/* a person's own feedback: they say when it is handled, and can take that back. A fix waiting for their look
             is handled by 好了 */}
         <If when={note()!.status === 'open' && note()!.review !== 'waiting'}>
-          <View class="flex-row justify-end">
+          <View class="flex-row flex-wrap justify-end gap-(--space-2)">
+            <NotPlanned id={note()!.id} />
             <Button
               label={tr('comments.resolve')}
               icon="check-check"
@@ -142,8 +146,11 @@ export function NoteDetail() {
         </If>
         {/* settled by the person (好了, or 标记已解决): they can take that back. A fix still waiting for their verdict
             offers 还不行 instead */}
-        <If when={note()!.status === 'resolved' && note()!.review !== 'waiting' && !(note()!.mark && note()!.verdict === 'good')}>
-          <View class="flex-row justify-end">
+        <If when={note()!.status === 'resolved' && note()!.review !== 'waiting'}>
+          <View class="flex-row items-center justify-between">
+            <Text class={small} testID="feedback-closed">
+              {tr(note()!.closeReason === 'not_planned' ? 'feedback.not_planned' : 'feedback.state_resolved')}
+            </Text>
             <Button
               label={tr('comments.reopen')}
               icon="rotate-ccw-clock"
@@ -156,6 +163,18 @@ export function NoteDetail() {
         </If>
       </View>
     </If>
+  );
+}
+
+function NotPlanned(props: { id: string }) {
+  return (
+    <Button
+      label={tr('feedback.not_planned')}
+      variant="text"
+      size="sm"
+      onPress={() => void settleNote(props.id, 'resolved', 'not_planned')}
+      testID="not-planned-note"
+    />
   );
 }
 

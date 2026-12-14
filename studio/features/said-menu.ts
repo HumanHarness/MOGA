@@ -64,6 +64,13 @@ export function saidMenu(it: Item): MenuEntries {
     it.text && { label: tr('menu.said.copy'), icon: 'copy', onSelect: () => void copy(it.text, it.text.slice(0, 24)), testID: `said-copy-${it.key}` },
     { type: 'separator' },
     mine &&
+      it.open && {
+        label: tr('feedback.not_planned'),
+        icon: 'minus',
+        onSelect: () => void settleNote(id!, 'resolved', 'not_planned'),
+        testID: `said-not-planned-${it.key}`,
+      },
+    mine &&
       (it.open
         ? { label: tr('comments.resolve'), icon: 'check', onSelect: () => void settleNote(id!, 'resolved'), testID: `said-resolve-${it.key}` }
         : { label: tr('comments.reopen'), icon: 'rotate-ccw-clock', onSelect: () => void settleNote(id!, 'open'), testID: `said-reopen-${it.key}` }),
