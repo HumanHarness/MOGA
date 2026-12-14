@@ -1987,7 +1987,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
         folders: searching
           ? []
           : sub.map((f) => ({ path: f, name: f.split('/').pop()!, items: rows.filter((r) => r.folder === f || r.folder.startsWith(f + '/')).length })),
-        items: sortRows(withPlaceholders(items, ctx.project.dir, ctx.outDir), ctx.project.dir, i.sort, i.order),
+        items: sortRows(await withPlaceholders(items, ctx.project.dir, ctx.outDir), ctx.project.dir, i.sort, i.order),
         counts: Object.fromEntries(KINDS.map((k) => [k, rows.filter((r) => r.kind === k && under(r.folder)).length])) as Record<Kind, number>,
         // the tags of what this view holds, below it too, before a tag narrows it: most used first
         tags: tagCounts(rows, at, i.kind),
