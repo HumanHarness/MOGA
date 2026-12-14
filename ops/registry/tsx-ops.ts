@@ -5,6 +5,9 @@
 import type { RpcInput, RpcName, RpcResults } from '../../core/operation-rpc.ts';
 import type { Context } from '../context.ts';
 import type { Operation } from '../operation.ts';
+import fs from 'node:fs';
+import path from 'node:path';
+import { compileTsx } from '../tsx-compile.ts';
 import { tsxElementParams, tsxElementsAt, tsxItem, tsxLint, tsxOf, tsxTimeline, tsxTimelineRows, tsxUsedIn } from './tsx-read.ts';
 import {
   tsxDeleteElements,
@@ -88,8 +91,36 @@ export function tsxRouted(ops: Operation[]): Operation[] {
       ...op,
       run: (ctx, i, prepared) => {
         const rel = of(ctx, i as never);
-        return rel ? route.run(ctx, rel, i as never) : run(ctx, i, prepared);
+        if (!rel) return run(ctx, i, prepared);
+        return op.mutates ? checked(ctx, rel, () => route.run(ctx, rel, i as never)) : route.run(ctx, rel, i as never);
       },
     };
   });
+}
+
+const errorsIn = async (dir: string, rel: string) =>
+  (await compileTsx(dir, rel)).diagnostics.filter((d) => d.severity === 'error').map((d) => `${d.line}:${d.column} ${d.message}`);
+
+/** An edit of a TSX composition that leaves it with an error it did not have is refused: the file goes back as it
+ * was, and the error says what the compiler found, so an agent fixes its input instead of breaking the file. One that
+ * takes the file away (delete, rename) is not checked. */
+async function checked<T>(ctx: Context, rel: string, edit: () => T | Promise<T>): Promise<T> {
+  const file = path.join(ctx.project.dir, rel);
+  const before = fs.readFileSync(file, 'utf8');
+  const had = new Set(await errorsIn(ctx.project.dir, rel));
+  let out: T;
+  try {
+    out = await edit();
+  } catch (e) {
+    // a step that failed part way leaves nothing behind
+    if (fs.existsSync(file) && fs.readFileSync(file, 'utf8') !== before) fs.writeFileSync(file, before);
+    throw e;
+  }
+  if (!fs.existsSync(file) || fs.readFileSync(file, 'utf8') === before) return out;
+  const added = (await errorsIn(ctx.project.dir, rel)).filter((e) => !had.has(e));
+  if (added.length) {
+    fs.writeFileSync(file, before);
+    throw new Error(`${rel} would not compile after this, so nothing was changed: ${added.join('; ')}`);
+  }
+  return out;
 }
