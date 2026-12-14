@@ -52,6 +52,15 @@ engine/target/release/moga-gpu --source engine/fixture/source/film.tsx --check  
 node engine/fixture/source/poster.ts && engine/target/release/moga-gpu --source engine/fixture/source/poster.tsx --json --repeat 3
 ```
 
+To measure the cost of small layers at 4K, use `fixture/source/cards.tsx`. Each of the 30 cards moves as one
+opacity group with two overlapping shapes. Ten also blur. The repeat loop times painting and drawing each frame
+through GPU completion, without reading pixels back. Divide 1000 by `framesPerSecond` for milliseconds per frame.
+The first traversal separately reports `medianDrawReadMs` including readback. Use a hardware adapter for timing.
+
+```sh
+engine/target/release/moga-gpu --source engine/fixture/source/cards.tsx --json --repeat 3
+```
+
 Against the DOM stage, through display lists sampled by MOGA's TypeScript core:
 
 ```sh
