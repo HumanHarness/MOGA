@@ -80,3 +80,17 @@ test('a composition with a TSX file of its name stays in JSON; one that would no
   assert.equal(fs.readFileSync(path.join(bad, 'moga.json'), 'utf8'), config);
   assert.deepEqual(ls(bad, 'archive/json/compositions'), []);
 });
+
+test('a project a program opens is converted before its first operation; a test or a script opening it is not', async () => {
+  const dir = tmpProject('launch');
+  await registry.run('read_tsx', {}, createContext(dir));
+  assert.ok(fs.existsSync(path.join(dir, 'compositions/showcase.json')));
+  const opened = createContext(dir, { opened: true });
+  // two calls at once wait for one conversion
+  const [a, b] = (await Promise.all([registry.run('read_tsx', {}, opened), registry.run('read_tsx', {}, opened)])) as { compositions: string[] }[];
+  assert.deepEqual(a, b);
+  assert.ok(a!.compositions.includes('compositions/showcase.tsx'));
+  assert.ok(!fs.existsSync(path.join(dir, 'compositions/showcase.json')));
+  const log = (await registry.run('history', {}, opened)) as { message: string }[] | { commits: { message: string }[] };
+  assert.match(JSON.stringify(log), /convert_project/);
+});

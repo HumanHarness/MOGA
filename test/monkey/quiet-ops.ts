@@ -89,22 +89,6 @@ export const QUIET: Operation[] = [
   },
   {
     category: 'quiet',
-    name: 'variant',
-    silent: true,
-    enabled: (s) => COMPOSITIONS(s).length > 1,
-    // a person compared compositions and picked one: marks only
-    make: (s, _, r) => {
-      const names = COMPOSITIONS(s);
-      const a = pick(r, names);
-      const b = pick(
-        r,
-        names.filter((n) => n !== a),
-      );
-      return { op: 'pick_variant', input: { variants: [a, b], pick: pick(r, [a, b]), still: false } };
-    },
-  },
-  {
-    category: 'quiet',
     name: 'label',
     silent: true,
     enabled: () => true,

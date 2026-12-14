@@ -233,3 +233,27 @@ export const CONVERT_PROJECT: Operation = {
   },
   run: (ctx, i) => convertProject(ctx, i as { theme?: 'light' | 'dark' }),
 };
+
+const converting = new Map<string, Promise<void>>();
+
+/** Before the first operation on a project a program opened (Context.opened): a project still in JSON is converted
+ * once, through `run` (so it is one change of the history); one that cannot be is left as it is, and said in the log.
+ * Every call waits for the same conversion. */
+export function convertOnOpen(ctx: Context, run: (name: string, input: unknown, ctx: Context) => Promise<unknown>, said: (m: string) => void): Promise<void> {
+  if (!ctx.opened) return Promise.resolve();
+  const dir = ctx.project.dir;
+  let p = converting.get(dir);
+  if (!p) {
+    p = (async () => {
+      if (!ctx.project.list('compositions').some((n) => !fs.existsSync(path.join(dir, 'compositions', `${n}.tsx`)))) return;
+      try {
+        const r = (await run('convert_project', {}, { ...ctx, opened: false })) as Converted;
+        said(`converted to TSX: ${r.converted.map((c) => c.composition).join(', ')}; the JSON is kept in ${r.kept}`);
+      } catch (e) {
+        said(`left in JSON, as it could not be converted: ${(e as Error).message}`);
+      }
+    })();
+    converting.set(dir, p);
+  }
+  return p;
+}
