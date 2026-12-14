@@ -105,6 +105,9 @@ test/frame-keys.test.ts
 test/frame-rpc.test.ts
 test/geometry-queries.test.ts
 test/grade.test.ts
+test/graph-gesture.test.ts
+test/graph-layout.test.ts
+test/graph-model.test.ts
 test/held-value.test.ts
 test/held-writes-lint.test.ts
 test/held.test.ts
@@ -308,6 +311,7 @@ test/tsx-elements.test.ts
 test/tsx-exchange.test.ts
 test/tsx-history.test.ts
 test/tsx-keys.test.ts
+test/tsx-layers-shared.test.ts
 test/tsx-layers.test.ts
 test/tsx-nest.test.ts
 test/tsx-new.test.ts

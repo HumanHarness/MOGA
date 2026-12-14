@@ -38,8 +38,10 @@ import { copyPicked, duplicatePicked, pasteElements } from './features/timeline-
 import { groupPicked, ungroupPicked } from './features/timeline-group';
 import { setParamsView, snapping } from './features/params';
 import { spaceOverPreview } from './features/preview-zoom';
+import { spaceOverGraph } from './features/graph-select';
 import { spaceOverCurve } from './features/curve-tools';
 import { columnTabs } from './features/pins';
+import { graphHere, toggleCut } from './features/graph-tools';
 
 /** `repeat`: a held key keeps doing it (stepping), else once per press. `always`: in a text field too (Escape).
  * `over`: before the focused control's own binding of the keys (a text field's Ctrl+= and Ctrl+−). `overClicked`:
@@ -149,8 +151,9 @@ export const ACTIONS: Action[] = [
     },
     keys: 'space',
     overClicked: true,
-    // over the curve area, or a zoomed-in preview, Space takes the hand there instead (curve-tools.tsx, preview-zoom.tsx)
-    run: () => spaceOverCurve() || spaceOverPreview() || playing.set(!playing()),
+    // over the curve area, the graph or a zoomed-in preview, Space takes the hand there instead (curve-tools.tsx,
+    // graph-select.ts, preview-zoom.tsx)
+    run: () => spaceOverCurve() || spaceOverGraph(!!graphHere()) || spaceOverPreview() || playing.set(!playing()),
   },
   {
     id: 'prev-frame',
@@ -263,7 +266,32 @@ export const ACTIONS: Action[] = [
       return tr('shortcut.focus');
     },
     keys: 'f',
-    run: toggleFocus,
+    // over the graph view, F fits what is there into view (graph-tools.ts)
+    run: () => (graphHere() ? graphHere()!.fit() : toggleFocus()),
+  },
+  {
+    id: 'graph-layout',
+    get label() {
+      return tr('graph.layout');
+    },
+    keys: 'l',
+    run: () => graphHere()?.layout(),
+  },
+  {
+    id: 'graph-note',
+    get label() {
+      return tr('graph.note_add');
+    },
+    keys: 'n',
+    run: () => graphHere()?.note(),
+  },
+  {
+    id: 'graph-cut',
+    get label() {
+      return tr('graph.cut_tool');
+    },
+    keys: 'k',
+    run: () => graphHere() && toggleCut(),
   },
   {
     id: 'hide',

@@ -184,6 +184,27 @@ export function writeTsxAttr(
   return { path: p, tree: w.tree, text, places, ...(placesWhy ? { placesWhy } : {}) };
 }
 
+/** set_tsx_attrs: several attributes, of one element or several (the same move of several picked layers), each as
+ * set_tsx_attr takes it and applied in turn, written to the file once; one refused refuses them all, with its why, and
+ * the file is left as it was. */
+export function writeTsxAttrs(
+  dir: string,
+  rel: string,
+  sets: { element: string; attr: string; value: string | null }[],
+): { path: string; tree: TsxTree; text: string; places: GraphFile | null; placesWhy?: string } {
+  if (!sets.length) throw new Error('set_tsx_attrs needs at least one attribute in sets');
+  const { path: p, tree, places, placesWhy } = readTsx(dir, rel);
+  let now = tree;
+  for (const x of sets) {
+    const w = setAttr(now, x.element, x.attr, x.value);
+    if (!w.ok) throw new Error(`${x.element}.${x.attr}: ${w.why}`);
+    now = w.tree;
+  }
+  const text = printTree(now);
+  writeFileAtomic(path.join(dir, p), text);
+  return { path: p, tree: now, text, places, ...(placesWhy ? { placesWhy } : {}) };
+}
+
 /** edit_tsx: one edit of the file's elements (core/tsx-edits.ts: an attribute, an element added, deleted, moved or
  * renamed), printed back canonically; refused with why, and the file left as it was. The graph view's places follow
  * the elements that are still there. */
@@ -210,13 +231,13 @@ export function writeTsxTree(
 }
 
 /** place_nodes: boxes put where they were let go (`at`, by node id) and a frame drawn, moved with the boxes in it,
- * resized, renamed or deleted (`frame`), in one write of the composition's graph.json only: no frame of the picture
+ * resized, renamed or deleted (`frame`, one edit or a list applied in turn after `at`), in one write of the composition's graph.json only: no frame of the picture
  * changes. A layer the file does not have, or a graph.json that cannot be read, is refused with why. */
 export function placeTsxNodes(
   dir: string,
   rel: string,
   layerId: string,
-  edit: { at?: Record<string, { x: number; y: number }>; frame?: FrameEdit },
+  edit: { at?: Record<string, { x: number; y: number }>; frame?: FrameEdit | FrameEdit[] },
 ): { path: string; places: GraphFile } {
   const { path: p, tree, places, placesWhy } = readTsx(dir, rel);
   if (placesWhy) throw new Error(placesWhy);
@@ -225,7 +246,8 @@ export function placeTsxNodes(
   if (!edit.at && !edit.frame) throw new Error('place_nodes needs at (boxes by node id) or frame (a frame edit)');
   let f = places ?? emptyFile();
   if (edit.at) f = placeNodes(f, found.layer, edit.at);
-  if (edit.frame) f = editFrame(f, layerId, edit.frame);
+  // boxes first, then each frame edit in turn (a layout puts every box and fits every group in one write)
+  for (const e of edit.frame === undefined ? [] : Array.isArray(edit.frame) ? edit.frame : [edit.frame]) f = editFrame(f, layerId, e);
   writePlaces(dir, p, f);
   return { path: p, places: f };
 }
