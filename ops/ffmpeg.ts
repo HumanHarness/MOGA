@@ -1,6 +1,7 @@
 // ffmpeg, which encoding and reading footage need beyond MOGA's npm packages (Chromium: ops/chromium.ts). Installed
 // with npm (`npx -y moga-studio mcp`), it may not be on the PATH yet; an error then says how to get it.
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import os from 'node:os';
 
 /** The command that installs ffmpeg (with ffprobe) on each system. */
 export const FFMPEG_INSTALL: Record<'darwin' | 'linux' | 'win32', string> = {
@@ -51,7 +52,11 @@ export class FfmpegError extends Error {
 /** Runs `cmd` (ffmpeg's path, or 'ffprobe') with `args`; its stdout once it ends well. Fails with what it said when it
  * ends badly, when it shows no progress for `stallMs`, or with the signal's reason when stopped (it is killed). ffmpeg
  * is asked for progress lines (`-progress pipe:2`), so a long encode that is moving is never taken for a stalled one. */
-export function runFfmpeg(cmd: string, args: string[], o: { signal?: AbortSignal; stallMs?: number } = {}): Promise<string> {
+export function runFfmpeg(
+  cmd: string,
+  args: string[],
+  o: { signal?: AbortSignal; stallMs?: number; progress?: (frame: number) => void; background?: boolean } = {},
+): Promise<string> {
   if (!exitHooked) {
     exitHooked = true;
     process.once('exit', killAll);
@@ -59,8 +64,15 @@ export function runFfmpeg(cmd: string, args: string[], o: { signal?: AbortSignal
   return new Promise<string>((ok, fail) => {
     if (o.signal?.aborted) return fail(o.signal.reason);
     const isProbe = /ffprobe(\.exe)?$/.test(cmd);
-    const p = spawn(cmd, isProbe ? args : ['-nostats', '-progress', 'pipe:2', ...args], { windowsHide: true });
+    const p = spawn(cmd, isProbe ? args : ['-nostats', '-progress', 'pipe:2', ...args], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
     live.add(p);
+    if (o.background && p.pid) {
+      try {
+        os.setPriority(p.pid, os.constants.priority.PRIORITY_LOW);
+      } catch {
+        // Priority changes may be denied, or the child has already exited.
+      }
+    }
     const out: Buffer[] = [];
     let err = '';
     let why: Error | null = null;
@@ -73,26 +85,40 @@ export function runFfmpeg(cmd: string, args: string[], o: { signal?: AbortSignal
     const stop = () => end(o.signal!.reason ?? new Error('stopped'));
     o.signal?.addEventListener('abort', stop, { once: true });
     p.stdout.on('data', (d: Buffer) => (out.push(d), moved()));
-    p.stderr.on('data', (d: Buffer) => {
-      moved();
-      // progress lines (key=value) are a heartbeat, not what went wrong
-      const said = String(d)
-        .split('\n')
-        .filter((l) => l && !/^\w+=/.test(l))
-        .join('\n');
-      if (said) err = (err + said + '\n').slice(-ERR_KEEP);
+    let partial = '';
+    let lastFrame = -1;
+    let lastTime = -Infinity;
+    const line = (s: string) => {
+      // A frozen encoder can keep printing identical progress reports.
+      const frame = /^frame=\s*(\d+)/.exec(s);
+      const time = /^out_time_us=(-?\d+)/.exec(s);
+      if (frame && Number(frame[1]) > lastFrame) {
+        moved();
+        lastFrame = Number(frame[1]);
+        if (!why) o.progress?.(lastFrame);
+      } else if (time && Number(time[1]) > lastTime) {
+        moved();
+        lastTime = Number(time[1]);
+      } else if (s && !/^\w+=/.test(s)) err = (err + s + '\n').slice(-ERR_KEEP);
+    };
+    p.stderr.setEncoding('utf8').on('data', (d: string) => {
+      const lines = (partial + d).split(/\r?\n/);
+      partial = lines.pop()!.slice(-ERR_KEEP);
+      for (const s of lines) line(s);
     });
-    let settled = false;
-    const settle = (e: Error | null) => {
-      if (settled) return;
-      settled = true;
+    // 'error' can report a failed kill while the child still owns the output. Only 'close' returns it.
+    p.on('error', (e) => {
+      const missing = (e as NodeJS.ErrnoException).code === 'ENOENT' && (cmd === 'ffmpeg' || cmd === 'ffprobe');
+      why ??= new FfmpegError(cmd, missing ? FFMPEG_HINT : e.message);
+    });
+    p.on('close', (code, sig) => {
+      if (partial) line(partial);
       clearTimeout(timer);
       live.delete(p);
       o.signal?.removeEventListener('abort', stop);
-      if (e) fail(e);
+      if (why) fail(why);
+      else if (code !== 0) fail(new FfmpegError(cmd, err.trim() || `exit ${code ?? sig}`));
       else ok(Buffer.concat(out).toString());
-    };
-    p.on('error', (e) => settle(new FfmpegError(cmd, e.message)));
-    p.on('close', (code, sig) => settle(why ?? (code === 0 ? null : new FfmpegError(cmd, err.trim() || `exit ${code ?? sig}`))));
+    });
   });
 }

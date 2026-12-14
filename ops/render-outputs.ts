@@ -4,6 +4,8 @@
 
 export type Writer = { job?: string; key: string };
 const writing = new Map<string, Writer>();
+/** A render in this process has claimed its output, even when its caller waits for it directly. */
+export const rendering = () => writing.size > 0;
 
 /** Who is writing out (an absolute path), if anyone. */
 export const writerOf = (out: string): Writer | undefined => writing.get(out);

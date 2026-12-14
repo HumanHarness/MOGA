@@ -496,9 +496,11 @@ function Toolbar(props: { compactQuality: boolean }) {
       {/* how a click and a drag on the frame pick, in the free space, or folded into a settings button when it is narrow */}
       <PreviewTools on={!!composition() && !still() && !comparing()} />
       {/* how the preview draws while it plays (picked here, by the picture, and kept on this device); what the checks found */}
-      <If when={composition() && !still()}>
+      <If when={(composition() || tsxShown()) && !still()}>
         <PreviewQuality compact={props.compactQuality} />
-        <CheckCount />
+        <If when={composition()}>
+          <CheckCount />
+        </If>
       </If>
       {/* what changed the element or composition in front, and the whole project's versions, taken back from here */}
       <HistoryButton />

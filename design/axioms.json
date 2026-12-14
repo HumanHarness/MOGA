@@ -85,6 +85,9 @@
         "ops/footage-cache.ts",
         "ops/disk-budget.ts",
         "ops/proxy.ts",
+        "ops/proxy-work.ts",
+        "ops/proxy-variants.ts",
+        "ops/proxy-settings.ts",
         "ops/sound-conform.ts",
         "ops/ffmpeg.ts",
         "ops/codebases.ts",
@@ -334,6 +337,8 @@
         "ops/tsx-compile.ts",
         "ops/frame-keys.ts",
         "ops/render-jobs.ts",
+        "ops/proxy-jobs.ts",
+        "ops/proxy-service.ts",
         "ops/render-outputs.ts",
         "ops/encode.ts",
         "ops/sound-mix.ts",
@@ -352,7 +357,7 @@
         "runtime/deck-input.ts",
         "ops/still-cut.ts"
       ],
-      "dependsOn": ["DP1", "DP2"],
+      "dependsOn": ["DP1", "DP2", "DP11"],
       "children": [
         {
           "id": "FR4.1",
@@ -442,6 +447,7 @@
         "core/file-import-rpc.ts",
         "core/project-cover-rpc.ts",
         "core/render-rpc.ts",
+        "core/proxy-rpc.ts",
         "core/account-rpc.ts",
         "core/beta-rpc.ts",
         "core/cloud-rpc.ts",

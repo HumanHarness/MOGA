@@ -468,6 +468,7 @@ function playVideo(from: number) {
 }
 const comparison = comparisonSound(reply);
 async function handle(m: Msg) {
+  if (m.type === 'proxy-settings') return window.MOGA.refreshProxy();
   if (m.type === 'compare-sound') return comparison.sync(m);
   if (m.type === 'load') comparison.load();
   if (m.type === 'volume' && typeof m.volume === 'number') return setVolume(m.volume);

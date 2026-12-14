@@ -746,6 +746,17 @@ impl Media {
         }
     }
 
+    /// Check a file-backed export without opening a decoder or consulting preview copies.
+    pub fn require_original(&self, src: &str) -> Result<(), Error> {
+        let path = self.path(src);
+        if !path.is_file() {
+            return Err(err(format!("missing original video {src}")));
+        }
+        std::fs::File::open(path)
+            .map(drop)
+            .map_err(|e| err(format!("cannot read original video {src}: {e}")))
+    }
+
     /// A picture the host decoded itself, for `src` (a picture: `still` -1; a clip: the still it shows).
     pub fn insert(&mut self, src: &str, still: i64, picture: Picture) {
         self.unopened.remove(&Stream::file(src));

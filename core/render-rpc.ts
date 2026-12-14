@@ -103,6 +103,8 @@ export type Job = {
   kind: string;
   input: unknown;
   status: JobStatus;
+  stage?: 'queued' | 'probing' | 'encoding' | 'validating';
+  reason?: string;
   done: number;
   total: number;
   started: string;

@@ -37,6 +37,7 @@ import type { ProjectEntry, ProjectInfo } from './project-info.ts';
 import { missingMediaInputs, type MissingMediaResults } from './missing-media-rpc.ts';
 import { applyTakeInput, type AppliedTake } from './performance-rpc.ts';
 import { curvePresetInputs, type CurvePresetResults } from './curve-preset-rpc.ts';
+import { proxyInputs, type ProxyResults } from './proxy-rpc.ts';
 import { renderInputs, type RenderResults } from './render-rpc.ts';
 import { accountInputs, type AccountResults } from './account-rpc.ts';
 import { betaInputs, type BetaResults } from './beta-rpc.ts';
@@ -127,6 +128,7 @@ export const rpcInputs = {
   apply_take: applyTakeInput,
   ...curvePresetInputs,
   ...renderInputs,
+  ...proxyInputs,
   ...accountInputs,
   ...betaInputs,
   ...cloudInputs,
@@ -361,6 +363,7 @@ export const rpcInputs = {
 export type RpcResults = CurvePresetResults &
   TimelineEditResults &
   RenderResults &
+  ProxyResults &
   AccountResults &
   BetaResults &
   CloudResults &

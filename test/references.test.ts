@@ -364,7 +364,7 @@ test('import prepares a tall clip before the first preview, linked or copied', a
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-import-proxy-'));
   for (const copy of [false, true]) {
     const file = path.join(dir, copy ? 'copied.mp4' : 'linked.mp4');
-    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=480x800:rate=24:duration=0.5', '-c:v', 'libx264', file]);
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=900x1500:rate=24:duration=0.5', '-c:v', 'libx264', file]);
     const { path: src } = await run('import_file', { path: file, copy });
     const until = Date.now() + 30000;
     while (!readyProxy(ctx.project.dir, src) && Date.now() < until) await new Promise((resolve) => setTimeout(resolve, 50));
@@ -408,4 +408,36 @@ test('a clip the stage cannot decode (ProRes) plays from its proxy instead of st
   } finally {
     server.close();
   }
+});
+
+test('switching local preview copies keeps byte ranges on their own version and exports on the original', async (t) => {
+  const dir = tmpProject();
+  const own = { ...createContext(dir), surface: 'http' as const };
+  t.after(() => own.renderer.close());
+  const src = 'media/portrait.mp4';
+  fs.mkdirSync(path.join(dir, 'media'), { recursive: true });
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=900x1500:rate=24:duration=0.5', '-c:v', 'libx264', path.join(dir, src)]);
+  const { readyProxy, playIndexAsync } = await import('../ops/proxy.ts');
+  const op = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, own);
+  await op('proxy_settings', { mode: 'proxy', size: 540 });
+  const first = await op('create_proxy', { src });
+  assert.equal((await op('jobs', { job: first.id, wait: true })).status, 'done');
+  const low = await playIndexAsync(dir, src, 24);
+  assert.equal(low?.width, 540);
+  assert.ok(low?.variant);
+  const bytes = readyProxy(dir, src, low.variant);
+  assert.ok(bytes);
+  await op('proxy_settings', { size: 720 });
+  const second = await op('create_proxy', { src });
+  assert.equal((await op('jobs', { job: second.id, wait: true })).status, 'done');
+  const high = await playIndexAsync(dir, src, 24);
+  assert.equal(high?.width, 720);
+  assert.notEqual(high?.variant, low.variant);
+  assert.deepEqual(high?.frames, low.frames);
+  await op('proxy_settings', { mode: 'original' });
+  assert.equal((await playIndexAsync(dir, src, 24))?.width, 900);
+  assert.equal(readyProxy(dir, src), null);
+  assert.equal(readyProxy(dir, src, low.variant), bytes);
+  assert.equal(readyProxy(dir, src, '../bad'), null);
+  assert.equal((await op('jobs', {})).length, 2);
 });

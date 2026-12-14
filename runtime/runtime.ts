@@ -771,7 +771,6 @@ type Theme = 'light' | 'dark';
     diag.span('stage.paint', () => view!.paint(t));
     if (pending.length) return Promise.all(pending).then(() => {});
   }
-  // Drop idle decoders and their frames; playback reopens them from the key frame.
   const IDLE = 2000;
   let idle: ReturnType<typeof setTimeout> | undefined;
   function release() {
@@ -873,6 +872,7 @@ type Theme = 'light' | 'dark';
     setBakeScale: baked.setScale,
     setTheme,
     refreshBake: baked.refresh,
+    refreshProxy: clips.release,
     frameParts: baked.frameParts,
     inspectFrame(at = lastT) {
       if (view && liveTime !== at) paintLive(at);

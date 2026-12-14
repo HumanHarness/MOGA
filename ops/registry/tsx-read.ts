@@ -12,6 +12,7 @@ import * as history from '../history.ts';
 import { isTsxPath, printTree, type TsxEl } from '../../core/tsx-tree.ts';
 import { valueOf } from '../../core/tsx-values.ts';
 import { isClock } from '../../core/tsx-time.ts';
+import { videoPath } from '../media-ids.ts';
 import { compileTsx, tsxBoxesAt, tsxProps, type TsxProp, type TsxBox, type TsxDiagnostic, type TsxElement } from '../tsx-compile.ts';
 import { parseTsx } from '../tsx-parse.ts';
 import { geometry } from './place.ts';
@@ -361,7 +362,8 @@ export async function tsxTimelineRows(ctx: Context, rel: string): Promise<Timeli
       const type = clock ? (e?.children?.[0]?.kind ?? el.tag) : (e?.kind ?? el.tag);
       const start = from + (e?.start ?? 0);
       const end = e?.duration !== undefined ? start + e.duration : until;
-      const clip = { element: id, type, start, end: Math.max(start, end) };
+      const src = el.tag === 'Video' && el.attrs.src ? valueOf(el.attrs.src) : null;
+      const clip = { element: id, ...(src?.kind === 'text' ? { src: videoPath(ctx.project.dir, src.text) } : {}), type, start, end: Math.max(start, end) };
       const kids = el.children.filter((k) => !UNDRAWN.has(k.tag));
       rows.push({
         id,
