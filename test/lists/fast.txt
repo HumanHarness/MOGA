@@ -51,6 +51,7 @@ test/convert-core.test.ts
 test/convert-ids.test.ts
 test/convert-monkey.test.ts
 test/convert-packaged.test.ts
+test/convert-pages.test.ts
 test/convert-project.test.ts
 test/convert-space.test.ts
 test/cost-lint.test.ts
