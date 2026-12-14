@@ -135,8 +135,9 @@ test('a box with a shadow is drawn with the stage’s two soft boxes under it', 
     return t;
   };
   assert.notEqual(has('card', 'x={50}', 'y={50}').kind, 'Rect');
-  has('shadow1', 'y={30}', 'h={20}', 'fill="rgba(15, 17, 21, 0.35)"', 'blur={40}');
-  has('shadow2', 'y={8}', 'w={36}', 'h={56}', 'fill="rgba(15, 17, 21, 0.18)"', 'blur={12}');
+  // the stage's 35 % and 18 %, raised so that blended in linear light they are as dark as on the stage (stage-look.ts)
+  has('shadow1', 'y={30}', 'h={20}', 'fill="rgba(15, 17, 21, 0.5926)"', 'blur={40}');
+  has('shadow2', 'y={8}', 'w={36}', 'h={56}', 'fill="rgba(15, 17, 21, 0.3426)"', 'blur={12}');
   has('box', 'w={60}', 'h={80}', 'radius={10}', 'fill="#fff"');
   const order = ['shadow1', 'shadow2', 'box'].map((id) => tsx.indexOf(`id="${id}"`));
   assert.deepEqual(
