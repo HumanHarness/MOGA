@@ -2291,13 +2291,3 @@ preview.tsx_key_refused.no_fit:
   de: 'Keyframes glätten gibt es für Knotenwerte noch nicht.'
   fr: 'Le lissage des images clés n’est pas encore disponible pour une valeur de nœud.'
   pt: 'Suavizar quadros-chave ainda não está disponível para um valor de nó.'
-preview.tsx_more:
-  en: 'Show %{n} more'
-  zh: '显示其余 %{n} 个'
-  zh-Hant: '顯示其餘 %{n} 個'
-  ja: '残り %{n} 個を表示'
-  ko: '나머지 %{n}개 보기'
-  es: 'Mostrar %{n} más'
-  de: '%{n} weitere zeigen'
-  fr: 'Afficher %{n} de plus'
-  pt: 'Mostrar mais %{n}'
