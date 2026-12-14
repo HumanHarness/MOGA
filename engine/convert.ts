@@ -273,6 +273,38 @@ function explicit(text: string): string {
   return JSON.stringify(after) === JSON.stringify(tree) ? text : printTree(after);
 }
 
+/**
+ * What a composition plays, as the stage plays it: the sounds core collects (core/core.ts meta.sounds: its audio
+ * elements and its videos' own sound, each placed, trimmed, faded and at its volume or keyframed gain). The TSX format's
+ * <Video> carries no sound of its own, so a video's sound is an <Audio> of its file beside it. Each is written at its
+ * time in the composition, for as long as it plays, `offset` seconds into its file, and a keyframed volume as keys
+ * joined by straight lines (as a mixer joins core's gain points). A nested composition's sounds are in its own file,
+ * heard through its instance, so only the composition's own (those with an element's id) are written here.
+ */
+function sounds(w: Writer, depth: number) {
+  for (const s of w.c.meta.sounds ?? []) {
+    if (!s.id) continue;
+    const at = s.at ?? 0;
+    const time = [`start={${sec(at)}}`, ...(s.dur !== undefined && Number.isFinite(s.dur) ? [`duration={${sec(s.dur)}}`] : [])];
+    const level = (v: number) => num(Math.max(0, Math.min(10, v)));
+    const volume = s.gain?.length
+      ? `volume={[${s.gain.map(([t, v]) => `{ at: ${sec(Math.max(0, t))}, value: ${level(v)} }`).join(', ')}]}`
+      : s.volume !== undefined && s.volume !== 1
+        ? `volume={${level(s.volume)}}`
+        : '';
+    const a = [
+      `src=${attr_(media(s.src))}`,
+      s.in ? `offset={${sec(Math.max(0, s.in))}}` : '',
+      volume,
+      s.fadeIn ? `fadeIn={${sec(s.fadeIn)}}` : '',
+      s.fadeOut ? `fadeOut={${sec(s.fadeOut)}}` : '',
+    ].filter(Boolean);
+    w.line(depth, `<Group id=${attr_(`${s.id}@${s.video ? 'sound' : 'time'}`)} ${time.join(' ')}>`);
+    w.line(depth + 1, `<Audio id=${s.video ? '"sound"' : attr_(s.id)} ${a.join(' ')} />`);
+    w.line(depth, '</Group>');
+  }
+}
+
 /** One composition as a file; its nested compositions first. Answers the component name it is imported by. */
 function convert(name: string, c: Compiled): string {
   const file = `${name}.tsx`;
@@ -290,6 +322,7 @@ function convert(name: string, c: Compiled): string {
     `<Composition id=${attr_(name)} width={${c.meta.width}} height={${c.meta.height}} fps={${fps}} duration={${sec(c.frames / fps)}}${typeof bg === 'string' ? ` background=${attr_(bg)}` : ''}${look}>`,
   );
   group(w, g0, 2);
+  sounds(w, 2);
   w.line(1, '</Composition>');
   const head = [
     `// Converted by engine/convert.ts from ${path.relative(process.cwd(), path.resolve(dir))}, composition "${name}". Do not edit; edit the source and convert again.`,
@@ -1231,12 +1264,6 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
       w.line(depth, '</Group>');
       break;
     }
-    case 'audio':
-      w.line(
-        depth,
-        `<Audio id=${id} src=${attr_(media(String(p0.src ?? '')))}${p0.volume !== undefined ? ` volume={${num(Number(p0.volume))}}` : ''}${p0.fadeOut ? ` fadeOut={${num(Number(p0.fadeOut))}}` : ''} />`,
-      );
-      break;
     case 'composition': {
       const name = String(p0.composition);
       const child = c.nested?.[name];

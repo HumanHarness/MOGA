@@ -281,8 +281,9 @@ export async function check(batches: { ctx: Context; cases: Case[] }[], o: { kee
 
 /**
  * Whether the stage draws a drop's feature at all where it was dropped: the element with it and without it, each alone
- * in a composition of the same context, painted by the stage (moga still) at its first, middle and last frames. A
- * feature the stage does not show either is no drop, only a value of the generator that shows nothing there (inert).
+ * in a composition of the same context, painted by the stage (moga still) at its first, middle and last frames, and
+ * what it plays (the sounds core hands the stage's mixer). A feature the stage neither shows nor plays differently is
+ * no drop, only a value of the generator that shows nothing there (inert).
  */
 export async function onStage(drops: Drop[], o: { keep?: string } = {}) {
   const dir = o.keep ? path.join(o.keep, 'stage') : fs.mkdtempSync(path.join(os.tmpdir(), 'moga-space-stage-'));
@@ -297,6 +298,7 @@ export async function onStage(drops: Drop[], o: { keep?: string } = {}) {
       const feats = d.with.map((n) => featuresOf(d.kind).find((f) => f.name === n)!);
       const it = featuresOf(d.kind).find((f) => f.name === d.feature)!;
       const pngs: Buffer[][] = [];
+      const heard: string[] = [];
       for (const [side, fs_] of [
         ['a', [...feats, it]],
         ['b', feats],
@@ -324,8 +326,19 @@ export async function onStage(drops: Drop[], o: { keep?: string } = {}) {
           outDir: path.join(dir, 'out', `s${k}${side}`),
         });
         pngs.push(files.map((f) => fs.readFileSync(f.file)));
+        // what it plays: the sounds core hands the stage's mixer (meta.sounds), which stills cannot hear
+        heard.push(JSON.stringify(ctx.project.compiled({ composition: `s${k}${side}` }).meta.sounds ?? []));
       }
-      const same = pngs[0]!.every((b, i) => b.equals(pngs[1]![i]!) || PNG.sync.read(b).data.equals(PNG.sync.read(pngs[1]![i]!).data));
+      // the same picture when no pixel differs by more than anti-aliasing (any channel by 12/255, as engine/compare.ts
+      // counts): Chromium's edges can come out a level or two apart between two paints of one picture
+      const alike = (x: Buffer, y: Buffer) => {
+        if (x.equals(y)) return true;
+        const [a, b] = [PNG.sync.read(x).data, PNG.sync.read(y).data];
+        if (a.length !== b.length) return false;
+        for (let i = 0; i < a.length; i++) if ((i & 3) !== 3 && Math.abs(a[i]! - b[i]!) >= 12) return false;
+        return true;
+      };
+      const same = heard[0] === heard[1] && pngs[0]!.every((b, i) => alike(b, pngs[1]![i]!));
       (same ? inert : shown).push(d);
     }
   } finally {
