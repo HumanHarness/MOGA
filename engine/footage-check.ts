@@ -10,7 +10,7 @@
 // 4. on macOS and Windows, the platform's decoder draws the same frames as ffmpeg's;
 // and the HDR master exported again as PQ HEVC says the light levels its frames have.
 //
-//   node engine/footage-check.ts [--out <dir>] [--only sol-pq.mov,…]
+//   node engine/footage-check.ts [--out <dir>] [--only sol-pq.mov,…] [--backend ffmpeg|native]
 //
 // Needs moga-gpu built (`cargo build --release --manifest-path engine/Cargo.toml`, or MOGA_GPU), ffmpeg with libx264,
 // libx265 and zimg, and ffprobe. The first run downloads about 560 MB, kept in --out (a folder under the system's temporary
@@ -32,6 +32,9 @@ const arg = (name: string, d: string) => {
 };
 const out = path.resolve(arg('--out', path.join(os.tmpdir(), 'moga-footage')));
 const only = arg('--only', '').split(',').filter(Boolean);
+// the backend the frames of 2, 3 and the export are drawn with: ffmpeg's process, or `native` for a build's own
+// (libav where built with it)
+const backend = arg('--backend', 'ffmpeg');
 const gpu = process.env.MOGA_GPU ?? path.join(here, 'target/release/moga-gpu');
 const media = path.join(out, 'media');
 fs.mkdirSync(media, { recursive: true });
@@ -294,7 +297,8 @@ function draw(c: Clip, space: Space, backend: string): Float64Array {
 }
 
 for (const s of SOURCES) if (!only.length || only.some((o) => CLIPS.find((c) => c.file === o)?.from?.[0] === s.file || o === s.file)) await fetchSource(s);
-const platform = process.platform === 'darwin' ? 'avfoundation' : process.platform === 'win32' ? 'mediafoundation' : undefined;
+const platform =
+  backend === 'native' ? undefined : process.platform === 'darwin' ? 'avfoundation' : process.platform === 'win32' ? 'mediafoundation' : undefined;
 for (const c of CLIPS) {
   if (only.length && !only.includes(c.file)) continue;
   if (c.from) make(c);
@@ -307,7 +311,7 @@ for (const c of CLIPS) {
   // 2
   const decoded = rgb(file, c.matrix, c.frame);
   const own: Space = c.space === 'p3' ? 'srgb' : c.space;
-  const engine = draw(c, own, 'ffmpeg');
+  const engine = draw(c, own, backend);
   let want = decoded;
   if (c.space === 'p3') {
     want = new Float64Array(decoded.length);
@@ -322,7 +326,7 @@ for (const c of CLIPS) {
   // 3
   if (c.space === 'pq' || c.space === 'hlg') {
     const peak = c.space === 'pq' ? saidPeak(file) : 1000;
-    const sdr = draw(c, 'srgb', 'ffmpeg');
+    const sdr = draw(c, 'srgb', backend);
     const db = psnr(sdr, toneMapped(c.space, decoded, peak));
     check(`${c.file} in an sRGB frame, tone mapped from ${peak} cd/m²`, db >= 35, `${db.toFixed(2)} dB against the EETF of ffmpeg's decode`);
     if (c.file === 'sol-pq.mov') {
@@ -334,7 +338,7 @@ for (const c of CLIPS) {
   if (platform) {
     const theirs = draw(c, own, platform);
     const db = psnr(theirs, engine);
-    check(`${c.file} decoded by ${platform}`, db >= 40, `${Number.isFinite(db) ? `${db.toFixed(2)} dB` : 'identical'} against ffmpeg's`);
+    check(`${c.file} decoded by ${platform}`, db >= 40, `${Number.isFinite(db) ? `${db.toFixed(2)} dB` : 'identical'} against ${backend}'s`);
     console.log(`info ${c.file} by ${platform}, against ffmpeg's own decode: ${psnr(theirs, want).toFixed(2)} dB`);
   }
 }
@@ -364,7 +368,7 @@ if (!only.length || only.includes('sol-pq.mov')) {
   // against the frames it draws, before they are encoded (4:2:0 and its upsampling move the brightest pixels)
   const frames = path.join(out, 'sol-export');
   fs.rmSync(frames, { recursive: true, force: true });
-  run(gpu, ['--source', tsx, '--media', out, '--media-backend', 'ffmpeg', '--colour', 'pq', '--to', '11', '--out', frames]);
+  run(gpu, ['--source', tsx, '--media', out, '--media-backend', backend, '--colour', 'pq', '--to', '11', '--out', frames]);
   const [cll, fall] = lightLevels(['-i', path.join(frames, '%05d.png')]);
   const l = probe(v, '-show_entries stream_side_data').streams[0].side_data_list?.find((d: { max_content?: number }) => d.max_content);
   const near = (got: number, want: number) => Math.abs(got - want) <= Math.max(2, want * 0.01);

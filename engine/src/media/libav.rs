@@ -23,9 +23,37 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 /// Frames this far ahead of the next one are reached by decoding forward; farther, by seeking.
 const AHEAD: usize = 48;
 /// Frames no wider than this, as the stage's stills (ops/references.ts stillsArgs).
-const WIDEST: u32 = 3840;
+const WIDEST: u32 = 4096;
 /// libswscale's bicubic scaler: a `#define` before FFmpeg 8, an `enum SwsFlags` member since, the same value in both.
 const SWS_BICUBIC: c_int = 4;
+/// Accurate rounding and chroma read at full resolution, as the ffmpeg process's scale filter asks (ffmpeg.rs).
+const SWS_ACCURATE_RND: c_int = 0x40000;
+const SWS_FULL_CHR_H_INT: c_int = 0x2000;
+/// swscale's `SWS_CS_DEFAULT` (BT.601), for the RGB side of a conversion, where it is not used.
+const SWS_CS_DEFAULT: c_int = 5;
+/// libavutil's `AVContentLightMetadata` (content_light_level.h) and `AVMasteringDisplayMetadata`
+/// (mastering_display_metadata.h), the side data's layout: written out here because ffmpeg-sys-next's bindings do not
+/// include those headers.
+#[repr(C)]
+struct ContentLight {
+    #[allow(non_snake_case)]
+    MaxCLL: u32,
+    #[allow(non_snake_case, dead_code)]
+    MaxFALL: u32,
+}
+#[repr(C)]
+struct MasteringDisplay {
+    #[allow(dead_code)]
+    display_primaries: [[ff::AVRational; 2]; 3],
+    #[allow(dead_code)]
+    white_point: [ff::AVRational; 2],
+    #[allow(dead_code)]
+    min_luminance: ff::AVRational,
+    max_luminance: ff::AVRational,
+    #[allow(dead_code)]
+    has_primaries: c_int,
+    has_luminance: c_int,
+}
 /// Clips decoding on the hardware device at once; past it, in software. A film rarely shows more clips than this at
 /// once.
 const HW_SESSIONS: usize = 6;
@@ -325,13 +353,12 @@ impl Clip {
                 ff::av_packet_side_data_get((*par).coded_side_data, (*par).nb_coded_side_data, kind)
             };
             let cll = side(ff::AVPacketSideDataType::AV_PKT_DATA_CONTENT_LIGHT_LEVEL);
-            let cll = (!cll.is_null()
-                && (*cll).size >= std::mem::size_of::<ff::AVContentLightMetadata>())
-            .then(|| (*((*cll).data as *const ff::AVContentLightMetadata)).MaxCLL as f64);
+            let cll = (!cll.is_null() && (*cll).size >= std::mem::size_of::<ContentLight>())
+                .then(|| (*((*cll).data as *const ContentLight)).MaxCLL as f64);
             let md = side(ff::AVPacketSideDataType::AV_PKT_DATA_MASTERING_DISPLAY_METADATA);
             let mastering = (!md.is_null()
-                && (*md).size >= std::mem::size_of::<ff::AVMasteringDisplayMetadata>())
-            .then(|| &*((*md).data as *const ff::AVMasteringDisplayMetadata))
+                && (*md).size >= std::mem::size_of::<MasteringDisplay>())
+            .then(|| &*((*md).data as *const MasteringDisplay))
             .filter(|m| m.has_luminance != 0 && m.max_luminance.den != 0)
             .map(|m| m.max_luminance.num as f64 / m.max_luminance.den as f64);
             clip.colour = clip.colour.with_light(cll, mastering);
@@ -643,7 +670,7 @@ impl Clip {
                 w as c_int,
                 h as c_int,
                 out,
-                SWS_BICUBIC,
+                SWS_BICUBIC | SWS_ACCURATE_RND | SWS_FULL_CHR_H_INT,
                 ptr::null_mut(),
                 ptr::null_mut(),
                 ptr::null(),
@@ -653,6 +680,21 @@ impl Clip {
                     "{}: no conversion from its pixel format",
                     self.path
                 )));
+            }
+            if planes == 1 {
+                // by the frame's own matrix and range, as the ffmpeg process's scale filter reads them (swscale's
+                // own default is limited-range BT.601, which shifts BT.709 and BT.2020 colours); untagged stays BT.601
+                let full = f.color_range == ff::AVColorRange::AVCOL_RANGE_JPEG;
+                ff::sws_setColorspaceDetails(
+                    self.sws,
+                    ff::sws_getCoefficients(f.colorspace as c_int),
+                    full as c_int,
+                    ff::sws_getCoefficients(SWS_CS_DEFAULT),
+                    1,
+                    0,
+                    1 << 16,
+                    1 << 16,
+                );
             }
             let bpp = layout.bytes_per_pixel() as usize;
             let luma = (w * h) as usize;
