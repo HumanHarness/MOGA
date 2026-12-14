@@ -10,6 +10,7 @@
 
 #[cfg(all(feature = "cef", any(target_os = "macos", target_os = "linux")))]
 pub mod cef;
+pub mod handed;
 
 use std::time::Duration;
 

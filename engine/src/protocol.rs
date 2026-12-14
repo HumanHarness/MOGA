@@ -109,6 +109,14 @@ pub enum Request {
         at: At,
         wants: Vec<Want>,
     },
+    /// A page's frame drawn by the host for an `<Html>` element the engine wanted (a drawn frame's `pages`): RGBA,
+    /// `width × height`, sRGB-encoded, straight alpha, in the bytes. The engine shows it until the next is handed in.
+    Outside {
+        key: String,
+        frame: i64,
+        width: u32,
+        height: u32,
+    },
 }
 
 /// What a request comes to: answered already, or a frame for the host to draw on its surface or read back.
@@ -121,6 +129,8 @@ pub enum Step {
 /// Everything the engine keeps between requests that is not the GPU: the faces, the composition loaded, solo and hide.
 pub struct Session {
     pub painter: Painter,
+    /// pages handed in by the host, drawn by an engine with no outside renderer of its own ([`Session::attach`])
+    pub handed: std::rc::Rc<std::cell::RefCell<crate::outside::handed::Handed>>,
     comp: Option<Comp>,
     solo: Vec<String>,
     hidden: Vec<String>,
@@ -130,10 +140,30 @@ impl Session {
     pub fn new(device_fonts: bool) -> Self {
         Self {
             painter: Painter::new(device_fonts),
+            handed: Default::default(),
             comp: None,
             solo: vec![],
             hidden: vec![],
         }
+    }
+
+    /// Gives `gpu` the pages the host hands in as its outside renderer, unless it has one of its own.
+    pub fn attach(&self, gpu: &mut Renderer) {
+        if gpu.outside.is_none() {
+            gpu.outside = Some(Box::new(crate::outside::handed::HandedRenderer(
+                self.handed.clone(),
+            )));
+        }
+    }
+
+    /// What a drawn frame answers: its tally, and the pages it wanted from the host.
+    pub fn shown(&self, t: Tally) -> Value {
+        let mut v = tally(t);
+        let pages = self.handed.borrow_mut().take_wanted();
+        if !pages.is_empty() {
+            v["pages"] = json!(pages);
+        }
+        v
     }
 
     fn comp(&self) -> Result<&Comp, String> {
@@ -200,6 +230,18 @@ impl Session {
                 let measure =
                     |item: &crate::scene::Item, span| painter.borrow_mut().laid(item, span, None);
                 json!(comp.hit(t, x, y, Some(&measure)))
+            }
+            Request::Outside {
+                key,
+                frame,
+                width,
+                height,
+            } => {
+                let bytes = bytes.ok_or("a page's frame comes with its bytes")?;
+                self.handed
+                    .borrow_mut()
+                    .hand(&key, frame, width, height, bytes.to_vec())?;
+                json!({})
             }
             Request::Values { at, wants } => {
                 let t = at.seconds()?;
