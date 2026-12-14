@@ -25,6 +25,7 @@ test/call-touches.test.ts
 test/callouts.test.ts
 test/camera-view.test.ts
 test/carry-over.test.ts
+test/cef-download.test.ts
 test/change-lock.test.ts
 test/changelog.test.ts
 test/chat-store-rpc.test.ts
