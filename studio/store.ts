@@ -262,7 +262,10 @@ export async function loadProject() {
         info.set(i);
         error.set('');
       });
-      if (!tabs().length && first) openTab({ kind: 'composition', name: first.name });
+      if (!tabs().length && first)
+        openTab(
+          'format' in first && first.format === 'tsx' ? { kind: 'tsx', name: `compositions/${first.name}.tsx` } : { kind: 'composition', name: first.name },
+        );
       else return refresh();
     });
   } catch (e) {

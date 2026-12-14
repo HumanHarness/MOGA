@@ -1759,13 +1759,9 @@ export const OPERATIONS: Operation[] = tsxRouted([
         good: ex.filter((e) => on(e) && e.verdict === 'good').length,
         bad: ex.filter((e) => on(e) && e.verdict === 'bad').length,
       });
-      for (const c of (await registry.run('list_compositions', {}, ctx)) as {
-        name: string;
-        title?: string;
-        duration: number;
-        elements: number;
-        nested: number;
-      }[]) {
+      type Listed = { name: string; title?: string; duration: number; elements: number; nested: number };
+      for (const c of (await registry.run('list_compositions', {}, ctx)) as Listed[]) {
+        if ('format' in c) continue; // a TSX composition: a row of tsxRows below
         rows.push({
           kind: 'composition',
           name: c.name,
