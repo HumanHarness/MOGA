@@ -221,7 +221,9 @@ The proposal:
 8. **Integer ticks and fractional frame rates** (section 5): done but for a timecode track on the AVAssetWriter path
    and evaluation taking (frame, rate), which is the time evaluation work's.
 9. **Smaller fixes**: Media Foundation's
-   slow open; mipmaps for footage drawn much smaller than its size; a colour reference for AVFoundation against
+   slow open; ~~mipmaps for footage drawn much smaller than its size~~ (a picture drawn at under half its size gets a
+   mip chain, area-averaged, and is sampled at the level two texels to a pixel; at half its size or more nothing
+   changes); a colour reference for AVFoundation against
    ffmpeg (26–30 dB apart in the worst frames).
 10. **The engine's own working colour space.** The engine writes BT.709 at TV range, tagged in full; the Chromium route
     (full-range BT.601, untagged) is left as it is, since export leaves Chromium. Beyond Chromium's 8-bit sRGB capture,
