@@ -47,6 +47,9 @@ export type EngineServer = {
   pause(): number;
 };
 
+/** What the page server answers while the desktop app's Chromium is still downloading. */
+const WAITING = 'waiting' as const;
+
 /** Where a clip or picture of the composition is read from: the stage's own routes (/media/…), on its origin. */
 const mediaUrl = (src: string) => (/^(https?|blob|data):/.test(src) ? src : new URL(src.replace(/^\.?\//, ''), new URL('/', location.href)).href);
 
@@ -91,6 +94,7 @@ export async function serveEngine(
   // drawn again when its pages land. A read back (`pixels`) waits for them.
   let paging = false;
   let noPages = '';
+  let waitingSaid = '';
   let lastAt: At | null = null;
   const pagesUrl = new URL('/api/pages', location.href).href;
   // how the pages keep up while playing: frames drawn with pages, and those shown with every page at its time (at
@@ -109,10 +113,15 @@ export async function serveEngine(
     const n = new DataView(buf.buffer).getUint32(0, true);
     const head = JSON.parse(new TextDecoder().decode(buf.subarray(4, 4 + n))) as {
       error?: string;
+      waiting?: string;
       pages?: { key: string; frame: number; width: number; height: number; offset: number; len: number }[];
       errors?: { key: string; error: string }[];
     };
     if (head.error) throw new Error(head.error);
+    if (head.waiting) {
+      if (waitingSaid !== head.waiting) console.info(`moga: ${(waitingSaid = head.waiting)}`);
+      return WAITING;
+    }
     const bytes = buf.subarray(8 + n);
     const fetched = performance.now();
     stats.asks++;
@@ -143,7 +152,7 @@ export async function serveEngine(
   };
   const refused = new Set<string>();
   /** The frames of the pages in `list` drawn and handed in, by whoever draws them here; the pages that came. */
-  const bring = (list: PageWanted[], budget: number): Promise<{ key: string; frame: number }[]> => {
+  const bring = (list: PageWanted[], budget: number): Promise<{ key: string; frame: number }[] | typeof WAITING> => {
     if (opts.pages === 'canvas' && drawPages) return fromCanvas(list, budget);
     if (opts.pages === 'none' || opts.pages === 'canvas') {
       // a browser without HTML-in-Canvas draws no page: said once for each
@@ -162,6 +171,11 @@ export async function serveEngine(
     paging = true;
     try {
       const came = await bring(playingNow ? pages.map(ahead) : pages, playingNow ? 12 : 120);
+      // the desktop app's Chromium still downloading (server/pages.ts): asked again in a second, drawn without pages
+      if (came === WAITING) {
+        setTimeout(() => lastAt === at && void askPages(pages, at), 1000);
+        return;
+      }
       // the frame still shown is drawn again with its pages: a still one with whatever came, a playing one when a page
       // came at its time (an older picture waits for the next frame)
       if (lastAt === at && (isPlaying() ? came.some((p) => p.frame === at.frame) : came.length > 0)) await draw(at);
@@ -184,6 +198,10 @@ export async function serveEngine(
       const owed = ((a.answer as { pages?: PageWanted[] } | null)?.pages ?? []).filter((p) => p.owed);
       if (!owed.length || i >= 20) return a;
       const came = await bring(owed, 20_000);
+      if (came === WAITING) {
+        await new Promise((r) => setTimeout(r, 1000));
+        continue;
+      }
       if (!came.length) return a;
     }
   };

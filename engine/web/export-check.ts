@@ -187,8 +187,13 @@ const fail = (why: string) => {
 };
 if (webPlanes.length !== to - from || film.frames.length !== to - from || web.frames.length !== to - from)
   fail(`frames: planes ${webPlanes.length}, native ${film.frames.length}, web ${web.frames.length}, asked ${to - from}`);
-for (const k of ['color_space', 'color_range', 'color_primaries', 'color_transfer', 'pix_fmt'] as const)
-  if (film.probe[k] !== web.probe[k]) fail(`${k}: native ${film.probe[k]}, web ${web.probe[k]}`);
+// the web's film is tagged BT.709 SDR, limited range, as the desktop asks ffmpeg to tag its own (an older ffmpeg leaves
+// the primaries and transfer of the desktop's film untagged: compared only where it has them)
+const BT709 = { color_space: 'bt709', color_range: 'tv', color_primaries: 'bt709', color_transfer: 'bt709', pix_fmt: 'yuv420p' } as const;
+for (const [k, v] of Object.entries(BT709)) {
+  if (web.probe[k] !== v) fail(`${k}: web ${web.probe[k]}, not ${v}`);
+  if (film.probe[k] !== undefined && film.probe[k] !== web.probe[k]) fail(`${k}: native ${film.probe[k]}, web ${web.probe[k]}`);
+}
 const under = (dbs: number[], floor: string | undefined, what: string) => {
   if (floor === undefined) return;
   const low = dbs.map((db, i) => [from + i, db] as const).filter(([, db]) => db < Number(floor));

@@ -69,7 +69,10 @@ test('a composition with a TSX file of its name stays in JSON; one that would no
   assert.deepEqual(r.skipped, [{ composition: 'showcase', why: 'compositions/showcase.tsx is already there' }]);
   assert.ok(fs.existsSync(path.join(dir, 'compositions/showcase.json')));
 
+  // a number parameter given words: its TSX would not compile
   const bad = tmpProject('components');
+  const showcase = path.join(bad, 'compositions/showcase.json');
+  fs.writeFileSync(showcase, fs.readFileSync(showcase, 'utf8').replace('"target": 12480', '"target": "many"'));
   const before = ls(bad, 'compositions');
   const config = fs.readFileSync(path.join(bad, 'moga.json'), 'utf8');
   await assert.rejects(registry.run('convert_project', {}, createContext(bad)), /would not compile, so nothing was changed/);

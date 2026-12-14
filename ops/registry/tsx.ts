@@ -9,7 +9,7 @@ import type { LibraryRow } from '../../core/library.ts';
 import type { FrameEdit } from '../../core/node-places.ts';
 import { CONVERT_PROJECT } from './convert-project.ts';
 import { applyPresetTo, listPresets, savePreset } from '../tsx-presets.ts';
-import { editTsx, placeTsxNodes, readTsx, tsxCompositions, writeTsxAttr, writeTsxNodes } from '../tsx-nodes.ts';
+import { editTsx, placeTsxNodes, readTsx, tsxCompositions, writeTsxAttr, writeTsxAttrs, writeTsxNodes } from '../tsx-nodes.ts';
 
 const VALUE = {
   type: ['string', 'null'],
@@ -23,7 +23,7 @@ export const TSX_OPERATIONS: Operation[] = [
     name: 'read_tsx',
     fr: 'FR4',
     description:
-      "A composition written in TSX (compositions/<name>.tsx) as its tree: each element by id with its tag, its attributes as source text and its children; a <Layer>'s children are its nodes, wired by in/of/map refs. With no path, the project's TSX compositions by path. Read-only.",
+      "A composition written in TSX (compositions/<name>.tsx) as its tree: each element by id with its tag, its attributes as source text and its children; a <Layer>'s children are its nodes, wired by in/of/map refs. With it, which lines write each element (lines) and where the graph view draws its nodes (places, from compositions/<name>.graph.json; null when it has none). With no path, the project's TSX compositions by path. Read-only.",
     input: { type: 'object', properties: { path: { type: 'string', description: 'compositions/<name>.tsx' } } },
     positional: ['path'],
     run: (ctx, i) => (i.path ? readTsx(ctx.project.dir, i.path) : { compositions: tsxCompositions(ctx.project.dir) }),
@@ -83,6 +83,36 @@ export const TSX_OPERATIONS: Operation[] = [
     },
     positional: ['path', 'element', 'attr'],
     run: (ctx, i) => writeTsxAttr(ctx.project.dir, i.path, i.element, i.attr, i.value as string | null),
+  },
+  {
+    name: 'set_tsx_attrs',
+    fr: 'FR4',
+    description:
+      "Several attributes of a composition written in TSX, of one element or several, set or taken away in one write: what the parameter panel writes when several layers are picked and one shared value is moved. Each item is as set_tsx_attr takes it, applied in order; one refused refuses them all with its why, and the file is left as it was. Answers the file's new tree and text, like read_tsx.",
+    mutates: true,
+    input: {
+      type: 'object',
+      required: ['path', 'sets'],
+      properties: {
+        path: { type: 'string', description: 'compositions/<name>.tsx' },
+        sets: {
+          type: 'array',
+          minItems: 1,
+          description: 'The attributes, in order',
+          items: {
+            type: 'object',
+            required: ['element', 'attr', 'value'],
+            properties: {
+              element: { type: 'string', description: 'The element: its id, or its path of ids from the root joined with /' },
+              attr: { type: 'string', description: 'The attribute' },
+              value: VALUE,
+            },
+          },
+        },
+      },
+    },
+    positional: ['path'],
+    run: (ctx, i) => writeTsxAttrs(ctx.project.dir, i.path, i.sets as { element: string; attr: string; value: string | null }[]),
   },
   {
     name: 'edit_tsx',
@@ -180,22 +210,25 @@ export const TSX_OPERATIONS: Operation[] = [
       required: ['path', 'layer'],
       properties: {
         path: { type: 'string', description: 'compositions/<name>.tsx' },
-        layer: { type: 'string', description: 'The id of the <Layer> whose boxes move' },
+        layer: {
+          type: ['string', 'null'],
+          description: "The id of the <Layer> whose boxes move, or null for the composition's own graph (its layers' boxes, notes, sections and markers)",
+        },
         at: {
           type: 'object',
           additionalProperties: { type: 'object', required: ['x', 'y'], properties: { x: { type: 'number' }, y: { type: 'number' } } },
           description: 'Boxes by node id, each at its top left',
         },
         frame: {
-          type: 'object',
+          type: ['object', 'array'],
           description:
-            'One frame edit: {add: {id, x, y, w, h, title}}, {move: id, dx, dy} (the boxes in it move too), {resize: id, w, h}, {rename: id, title} or {remove: id}',
+            'One frame edit, or a list of them applied in turn after at: {add: {id, x, y, w, h, title}}, {move: id, dx, dy} (the boxes in it move too), {resize: id, w, h, x?, y?} (x, y: its new top left, when sized from the top or the left), {rename: id, title} or {remove: id}',
         },
       },
     },
     positional: ['path', 'layer'],
     run: (ctx, i) =>
-      placeTsxNodes(ctx.project.dir, i.path, i.layer, {
+      placeTsxNodes(ctx.project.dir, i.path, i.layer as string | null, {
         at: i.at as Record<string, { x: number; y: number }> | undefined,
         frame: i.frame as FrameEdit | undefined,
       }),

@@ -3,10 +3,12 @@
 // when a TSX tab comes in front, closes it when another does, and has it read again when the project changes.
 // tsxOpen is what the preview and the tab column read: the file, its tree, and the revision the preview reloads on
 // (it goes up only after the file was written).
-import { formatOf, type TsxTree } from '../../core/tsx-tree.ts';
+import type { FrameEdit, GraphFile } from '../../core/node-places.ts';
+import { formatOf, type TsxLines, type TsxTree } from '../../core/tsx-tree.ts';
 import { op } from '../api';
 import { here, perScope, scoped, scopedComputed, type Win } from '../scope';
-import { CLOSED, step, type LayerEdit, type TsxEvent, type TsxSend, type TsxState } from './tsx-phase';
+import { flashFor } from './tsx-code';
+import { CLOSED, step, type TsxEdit, type TsxEvent, type TsxSend, type TsxState } from './tsx-phase';
 
 export const tsxState = scoped<TsxState>(CLOSED);
 
@@ -23,6 +25,16 @@ export const tsxFormat = scopedComputed(() => {
   return t ? formatOf(t) : null;
 });
 
+/** What each element of the file holds lines of (ops/tsx-lines.ts), as read_tsx or write_tsx_nodes last answered, and
+ * the text they are for: the code panel uses them only while that text is the one held (docs/decisions/nodes.md TB12). */
+export const tsxLines = scoped<{ text: string; lines: TsxLines[] } | null>(null);
+
+/** How long the lines a write changed stay flashed in the code panel. */
+export const FLASH_MS = 1200;
+/** The lines the last change of the file's text changed, while they are flashed: set as the text taken changes (the
+ * same file, read or written again), cleared FLASH_MS later unless the text changed again since. */
+export const tsxFlash = scoped<{ revision: number; lines: number[] } | null>(null);
+
 /** Who waits for each edit made, in the order they were made: told true once it is written, false once refused. */
 const waiting = perScope(() => ({ edits: [] as ((written: boolean) => void)[] }));
 
@@ -32,6 +44,7 @@ export function tsxEvent(e: TsxEvent, s: Win = here()) {
     const before = tsxState();
     const [after, out] = step(before, e);
     tsxState.set(after);
+    if (after.revision !== before.revision) flash(before, after);
     const w = waiting(s);
     const answers = (n: number, written: boolean) => w.edits.splice(0, n).forEach((f) => f(written));
     if (e.type === 'edit' && before.phase !== 'ready') w.edits.pop()?.(false);
@@ -43,26 +56,68 @@ export function tsxEvent(e: TsxEvent, s: Win = here()) {
   });
 }
 
+function flash(before: TsxState, after: TsxState) {
+  const lines = flashFor(before, after);
+  if (!lines) return tsxFlash.set(null);
+  const revision = after.revision;
+  tsxFlash.set({ revision, lines });
+  const s = here();
+  setTimeout(() => s.run(() => tsxFlash()?.revision === revision && tsxFlash.set(null)), FLASH_MS);
+}
+
 function send(o: TsxSend, s: Win) {
   const why = (err: unknown) => (err instanceof Error ? err.message : String(err));
   if (o.type === 'read')
-    void op<{ tree: TsxTree; text: string }>('read_tsx', { path: o.path }, s).then(
-      (r) => tsxEvent({ type: 'read', n: o.n, tree: r.tree, text: r.text }, s),
+    void op<{ tree: TsxTree; text: string; lines: TsxLines[]; places?: GraphFile | null }>('read_tsx', { path: o.path }, s).then(
+      (r) => (
+        s.run(() => tsxLines.set({ text: r.text, lines: r.lines })),
+        tsxEvent({ type: 'read', n: o.n, tree: r.tree, text: r.text, places: r.places ?? null }, s)
+      ),
       (err) => tsxEvent({ type: 'unread', n: o.n, why: why(err) }, s),
     );
   else
-    void op<{ tree: TsxTree; text: string }>('write_tsx_nodes', { path: o.path, layer: o.edit.layer, edit: o.edit.edit }, s).then(
-      (r) => tsxEvent({ type: 'written', n: o.n, tree: r.tree, text: r.text }, s),
+    void op<{ tree: TsxTree; text: string; lines: TsxLines[]; places?: GraphFile | null }>(
+      'sets' in o.edit ? 'set_tsx_attrs' : 'set' in o.edit ? 'set_tsx_attr' : 'write_tsx_nodes',
+      'sets' in o.edit
+        ? { path: o.path, sets: o.edit.sets }
+        : 'set' in o.edit
+          ? { path: o.path, ...o.edit.set }
+          : { path: o.path, layer: o.edit.layer, edit: o.edit.edit },
+      s,
+    ).then(
+      (r) => (
+        s.run(() => tsxLines.set({ text: r.text, lines: r.lines })),
+        tsxEvent({ type: 'written', n: o.n, tree: r.tree, text: r.text, places: r.places }, s)
+      ),
       (err) => tsxEvent({ type: 'refused', n: o.n, why: why(err) }, s),
     );
 }
 
-/** An edit of a layer's nodes in the file open in front: true once it is written, false once refused (the tab column
- * says why). A slider let go hands this to the preview's untune, so the stage keeps the tuned value until it loads the
- * written one. */
-export function editTsx(edit: LayerEdit, s: Win = here()): Promise<boolean> {
+/** An edit of a layer's nodes, or an attribute of an element (set_tsx_attr: a layer's parent or matte), in the file open
+ * in front: true once it is written, false once refused (the tab column says why). A slider let go hands this to the
+ * preview's untune, so the stage keeps the tuned value until it loads the written one. */
+export function editTsx(edit: TsxEdit, s: Win = here()): Promise<boolean> {
   return new Promise((done) => {
     waiting(s).edits.push(done);
     tsxEvent({ type: 'edit', edit }, s);
   });
+}
+
+/** Boxes put where they were let go, and a frame drawn, moved, resized, renamed or deleted, in the graph view of the
+ * file open in front (layer null: the composition's own graph): place_nodes writes graph.json alone (no frame changes), in one write, and its answer is the places
+ * now. True once written, false when refused or no file is open. */
+export function placeTsx(
+  layer: string | null,
+  change: { at?: Record<string, { x: number; y: number }>; frame?: FrameEdit | FrameEdit[] },
+  s: Win = here(),
+): Promise<boolean> {
+  const path = s.run(() => tsxState().path);
+  if (!path) return Promise.resolve(false);
+  return op<{ path: string; places: GraphFile }>('place_nodes', { path, layer, ...change }, s).then(
+    (r) => {
+      tsxEvent({ type: 'placed', path: r.path, places: r.places }, s);
+      return true;
+    },
+    () => false,
+  );
 }

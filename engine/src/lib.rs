@@ -21,6 +21,8 @@ pub mod fonts;
 pub use moga_format::format;
 pub mod gpu;
 pub use moga_format::html_page;
+#[cfg(target_os = "linux")]
+pub mod linux_gpu;
 pub mod media;
 pub mod parallel;
 pub use moga_format::morph;

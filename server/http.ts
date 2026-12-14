@@ -28,7 +28,7 @@ import { isPresenceFile, participants, presenceEvents, readFiles, type Participa
 import { presenceHost } from '../ops/presence-agent.ts';
 import { onClosed, projectById } from '../ops/projects.ts';
 import { heard } from '../ops/live-sync.ts';
-import { closePages, frame, pagesFor } from './pages.ts';
+import { closePages, frame, pagesFor, pagesWaiting } from './pages.ts';
 
 export { listen };
 
@@ -153,9 +153,12 @@ export function createHandler(
         const chunks: Buffer[] = [];
         for await (const c of req) chunks.push(c as Buffer);
         const pages = pagesFor(project.dir);
-        const answer = pages
-          ? await pages.ask(JSON.parse(Buffer.concat(chunks).toString() || '{}')).catch((e: Error) => frame({ error: e.message }))
-          : frame({ error: 'no moga-gpu built with --features cef: <Html> pages are drawn as nothing' });
+        const waiting = pages && pagesWaiting();
+        const answer = waiting
+          ? waiting
+          : pages
+            ? await pages.ask(JSON.parse(Buffer.concat(chunks).toString() || '{}')).catch((e: Error) => frame({ error: e.message }))
+            : frame({ error: 'no moga-gpu built with --features cef: <Html> pages are drawn as nothing' });
         res.writeHead(200, { 'content-type': 'application/octet-stream', 'cache-control': 'no-store' }).end(answer);
         return;
       }

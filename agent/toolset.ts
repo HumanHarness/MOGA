@@ -123,6 +123,7 @@ export const AREAS: [string, string[]][] = [
       'read_tsx',
       'write_tsx_nodes',
       'set_tsx_attr',
+      'set_tsx_attrs',
       'edit_tsx',
       'place_nodes',
       'list_presets',

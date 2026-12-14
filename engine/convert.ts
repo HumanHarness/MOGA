@@ -41,6 +41,7 @@ import {
 } from '../examples/industrial-ui/components/hud-chrome/kit.ts';
 import { authoredKeys, sampleKeys, writeKeys, type Key } from './convert-keys.ts';
 import { explicitLayers } from './explicit.ts';
+import { stageLook } from './stage-look.ts';
 import { printTree } from '../core/tsx-tree.ts';
 import { parseTsx } from '../ops/tsx-parse.ts';
 
@@ -256,18 +257,23 @@ class Writer {
 
 const written = new Map<string, string>();
 
-/** The file with each group of shapes written as a layer with its Draw and Output (engine/explicit.ts), printed as
- * live sync prints it. A file the tree cannot read (two siblings with one id) is written as it is; lint says why. */
-function explicit(text: string): string {
-  // the form before this one, which test/explicit-frames.test.ts draws to compare
-  if (process.env.MOGA_CONVERT_GROUPS) return text;
+/** The file with its dark translucent layers raised to the stage's look (engine/stage-look.ts) and each group of shapes
+ * written as a layer with its Draw and Output (engine/explicit.ts), printed as live sync prints it. A file the tree
+ * cannot read (two siblings with one id) is written as it is; lint says why. */
+function explicit(text: string, c: Compiled): string {
   let tree;
   try {
     tree = parseTsx(text);
   } catch {
     return text;
   }
-  const after = explicitLayers(tree);
+  const colourOf = (v: string) => {
+    const r: unknown = resolve(v, c.tokens, theme);
+    return typeof r === 'string' ? r : undefined;
+  };
+  const looked = stageLook(tree, colourOf);
+  // the form before this one, which test/explicit-frames.test.ts draws to compare
+  const after = process.env.MOGA_CONVERT_GROUPS ? looked : explicitLayers(looked);
   return JSON.stringify(after) === JSON.stringify(tree) ? text : printTree(after);
 }
 
@@ -298,7 +304,7 @@ function convert(name: string, c: Compiled): string {
     ');',
     '',
   ];
-  fs.writeFileSync(path.join(out, file), explicit(head.join('\n')));
+  fs.writeFileSync(path.join(out, file), explicit(head.join('\n'), c));
   report.push(...w.missing.map((m) => ({ composition: name, ...m })));
   return tagOf(name);
 }
