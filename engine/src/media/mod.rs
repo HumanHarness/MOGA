@@ -956,6 +956,16 @@ impl Media {
     }
 
     pub(crate) fn preroll_for(&mut self, src: &str, element: &str, k: i64, fps: f64) {
+        self.pin_start(src, element, k, fps, false);
+    }
+
+    /// The initial playhead is exact. Asking for its predecessor as well can
+    /// require decoding a whole previous GOP before the first draw.
+    pub(crate) fn cue_at(&mut self, src: &str, element: &str, k: i64, fps: f64) {
+        self.pin_start(src, element, k, fps, self.pace == Pace::Live);
+    }
+
+    fn pin_start(&mut self, src: &str, element: &str, k: i64, fps: f64, exact: bool) {
         let key = self.stream(src, element);
         let rate = Rate::from_f64(fps);
         if self.given.contains_key(&(src.to_owned(), k)) {
@@ -1051,7 +1061,8 @@ impl Media {
                 .iter()
                 .rev()
                 .find(|&&i| i < index)
-                .copied();
+                .copied()
+                .filter(|_| !exact);
             let mut frames: Vec<usize> = before.into_iter().chain([index]).collect();
             for &i in plan.iter().skip(k + 1) {
                 if frames.len() == 4 {
@@ -1953,6 +1964,16 @@ mod tests {
         m.restart();
         m.next_frame();
         assert_eq!(shown(&mut m, 0, 30.), 0);
+    }
+
+    #[test]
+    fn cue_at_an_offset_does_not_decode_the_previous_shot() {
+        let (m, decoded) = counted(400, 0, Pace::Live);
+        let mut p = crate::Painter::new(false);
+        p.media = Some(m);
+        let until = crate::clock::Instant::now() + std::time::Duration::from_secs(5);
+        assert!(p.cue(1., 0.5, until, |_, t| film(t)));
+        assert_eq!(*decoded.lock().unwrap(), [300, 301, 302, 303]);
     }
 
     #[test]

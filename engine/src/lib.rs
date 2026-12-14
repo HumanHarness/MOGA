@@ -503,7 +503,7 @@ impl Painter {
         // Pin the playhead first. Sampling a clip already on screen must not send
         // its reader half a second ahead and immediately seek back to the start.
         for (src, id, still, fps) in &here {
-            m.preroll_for(src, id, *still, *fps);
+            m.cue_at(src, id, *still, *fps);
         }
         self.preroll_from(t, t + ahead, &soon_frame, &mut sample);
         let m = self.media.as_mut().unwrap();
