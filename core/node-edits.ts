@@ -3,7 +3,7 @@
 // each node names the nodes it takes, each written above it, and `<Output in={ref(..)}>` names what the layer shows.
 // Every write here keeps that true and writes each wire it makes where the file shows it: a node added goes into
 // Draw's list, a node taken by another leaves it, a node no longer taken goes back. A write lint would refuse is
-// refused here, with the reason, and changes nothing. The engine reads the same rules (engine/src/format.rs `drawn`,
+// refused here, with the reason, and changes nothing. The engine reads the same rules (engine/format/src/format.rs `drawn`,
 // `inputs`); formal/node-lint models them. Pure: a write answers a new layer and never changes the one it was given.
 
 import { canonValue, type TsxEl } from './tsx-tree.ts';
@@ -242,6 +242,13 @@ export function addNode(layer: TsxEl, node: { id: string; tag: string; attrs?: R
 /** delete_nodes: the nodes and every reference to them. Refused when a port that takes one would be left short; a node
  * no longer taken by anything goes back into Draw's list, so nothing is left undrawn unsaid. */
 export function deleteNodes(layer: TsxEl, ids: string[]): Written {
+  // an effect goes out of the chain from Draw to Output, what took it taking what it took
+  const fx = new Set(ids.filter((id) => graphOf(layer).effects.some((e) => e.id === id)));
+  if (fx.size)
+    return deleteNodes(
+      dropEffects(layer, fx),
+      ids.filter((id) => !fx.has(id)),
+    );
   const g = graphOf(layer);
   const gone = new Set(ids);
   for (const id of ids)
@@ -269,6 +276,32 @@ export function deleteNodes(layer: TsxEl, ids: string[]): Written {
           ),
     );
   return { ok: true, layer: rebuild(layer, nodes, [...g.drawn.filter((d) => !gone.has(d)), ...freed], notes) };
+}
+
+/** The layer without these effects: what took one (the next effect, or Output) takes what it took, so the chain from
+ * Draw to Output stays whole; a note about one is about the rest. */
+function dropEffects(layer: TsxEl, gone: Set<string>): TsxEl {
+  const took = new Map(layer.children.filter((c) => gone.has(c.id)).map((c) => [c.id, refsOf(c.attrs.in)?.[0]]));
+  const through = (id: string) => {
+    let at: string | undefined = id;
+    while (at !== undefined && took.has(at)) at = took.get(at);
+    return at;
+  };
+  const children = layer.children
+    .filter((c) => !gone.has(c.id))
+    .map((c) => {
+      if (isNote(c))
+        return namesAny(c)
+          ? about(
+              c,
+              aboutOf(c).filter((r) => !gone.has(r)),
+            )
+          : c;
+      const from = refsOf(c.attrs.in);
+      const to = from?.length === 1 && gone.has(from[0]!) ? through(from[0]!) : undefined;
+      return to === undefined ? c : { ...c, attrs: { ...c.attrs, in: refOne(to) } };
+    });
+  return { ...layer, children };
 }
 
 /** The attributes that are wires, written only by the wiring edits (link, unlink, Draw's order), never as a value. */

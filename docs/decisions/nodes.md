@@ -304,7 +304,7 @@ edits ship as functions over the TSX tree with their monkey, and the panels foll
 **Foundation: the document, its lint and its sync.**
 
 - **What ships first (TB1).** `<Layer>`, `<Draw>` and `<Output>` in the [TSX format](tsx-format.md) and the engine
-  (`engine/src/format.rs`), with `ref("id")` as a value: a layer holds stage-1 nodes, `Draw` names the ones it
+  (`engine/format/src/format.rs`), with `ref("id")` as a value: a layer holds stage-1 nodes, `Draw` names the ones it
   stacks (`in={[ref(…)]}`, in that order) and `Output` names what the layer shows (`in={ref("draw")}`); the layer has
   the transform, matte, blend and time of any element on its tag. Nothing is drawn that `Draw` does not list. Lint
   `layer-holds`, `draw-missing`, `output-missing`, `node-missing`, `node-order`, `unused`, each with the fix it writes.
@@ -346,7 +346,7 @@ edits ship as functions over the TSX tree with their monkey, and the panels foll
   node writes and moves (`test/node-places.test.ts`); two copies moving two boxes at once. As operations with TB4b.
 - **Then (TB6).** The rest of the catalogue, a pull request per row group of [§4](#node-catalogue):
   - `Repeat`, `Row` and `Column` with `in` (TB6a): each takes one or more nodes of any kind, in order, written above
-    it, and draws as the form that nests them (`engine/src/format.rs` `takes_drawn`); a node one takes leaves Draw's
+    it, and draws as the form that nests them (`engine/format/src/format.rs` `takes_drawn`); a node one takes leaves Draw's
     list. `core/node-edits.ts` writes them, and `engine/explicit.ts` turns their nested form into `in`. Checks: the
     engine tests that each draws as its nested form at three times, and the arity and order lint; the `dots` layer of
     `engine/fixture/source/layers.tsx`; every fixture and example still draws the same frames.
@@ -357,13 +357,13 @@ edits ship as functions over the TSX tree with their monkey, and the panels foll
     checkpoints. An `<Instances in of>` draws the node `of` names at each living particle, which reads its particle's
     index as `i` (`rand(i)`), smaller as it ages with `shrink`; it is what Draw lists. Particles are drawn only by an
     Instances: Draw listing an Emitter or a Solver, a Solver or an Instances taking anything else, and an `of` that is
-    particles are `node-type` (`engine/src/format.rs` `particles`; `core/node-edits.ts` `points`). Checks: the engine
+    particles are `node-type` (`engine/format/src/format.rs` `particles`; `core/node-edits.ts` `points`). Checks: the engine
     test that counts the particles living at two times, that one is where it was whichever way the playhead came and
     under gravity below its straight line, and the lint; `engine/fixture/source/particles.tsx` rendered.
   - The stage-3 nodes inside a layer, which reach the engine's picture passes. `Blur` and `Grade` first (TB6c): each
     takes exactly one picture in `in`, `<Draw>` or the effect before it, written above what takes it, and `<Output>`
     shows `<Draw>` or the last effect of that chain; the engine draws the chain as adjustments of the layer, in order
-    (`engine/src/format.rs` `effect_in`, `drawn`), separate from the layer's depth of field. Then `Glow` and `Shadow`
+    (`engine/format/src/format.rs` `effect_in`, `drawn`), separate from the layer's depth of field. Then `Glow` and `Shadow`
     (TB6d), from the passes the engine has: each lays a blurred copy of the picture so far under it, a shadow's shape
     in its `color` (black at half opacity unless set) moved by `x` `y`, a glow in its `color` or the picture's own,
     added (`through`). Checks: the engine tests that each chain draws as a group written by hand at three times, and
@@ -372,7 +372,7 @@ edits ship as functions over the TSX tree with their monkey, and the panels foll
     filter (TB6e): a `<Shader>` with `in` declares `uniform sampler2D uIn;` and reads the picture with
     `texture2D(uIn, uv)` as WebGL gives a texture (premultiplied sRGB, uv from the bottom left, `uRes` the bounds of
     what the layer drew); the engine draws the layer through it into a spare texture and back, before the layer's blur,
-    and lays its motion blur down after it, writing what it gives back in linear light (`engine/src/shader.rs`,
+    and lays its motion blur down after it, writing what it gives back in linear light (`engine/format/src/shader.rs`,
     `engine/src/gpu.rs` `Kind::Filter`). A `<Shader>` without `in` that reads `uIn` is `bad-shader`. Checks: the
     shader tests for the block and the WGSL, the engine test that it draws as one layer through it, and
     `engine/fixture/source/filter.tsx` rendered. Then `Displace` (TB6f): `in` takes the picture as every effect does,
@@ -388,7 +388,7 @@ edits ship as functions over the TSX tree with their monkey, and the panels foll
     parameter its `params` declare is a value of the node, keyframed and checked against its range like any other,
     and passed to a uniform by the `<Shader>`'s own attributes (`uAmount={amount}`). An instance is that `<Shader>`
     under the instance's id, an effect of its layer: one without `in` is `node-arity`, and a layer's own attribute on
-    it (`opacity`) is `unknown-prop` (`engine/src/format.rs` `filter_of`; `isEffect` in `core/node-edits.ts`). MOGA's
+    it (`opacity`) is `unknown-prop` (`engine/format/src/format.rs` `filter_of`; `isEffect` in `core/node-edits.ts`). MOGA's
     presets are such files, `engine/library/shaders/` (chromatic aberration, scan lines, CRT, vignette, film grain,
     pixelate, glitch, halftone, posterize, duotone, wave, dissolve), the same format an agent writes its own in.
     Every `<Shader>` is linted: GLSL that does not compile is `bad-shader` at the line of `frag` it stops at, a
@@ -424,7 +424,7 @@ edits ship as functions over the TSX tree with their monkey, and the panels foll
   project changed) owed until it is answered, edits made meanwhile sent in order, each written or refused with why
   (shown until the next edit). `tsxOpen` (`studio/store.ts`) gives the preview the file, its tree and its revision,
   which goes up only when the text changed, after it was written. The column lists the layers, a layer's nodes with
-  what each is (drawn, used, unused) and a node's values by kind (`studio/features/tsx-values.ts`): a number with its
+  what each is (drawn, used, unused) and a node's values by kind (`core/tsx-values.ts`): a number with its
   ◇ (keyframes started at the playhead) or, keyed, its ◆ (a keyframe set there) and its value at the playhead (the engine's, `valuesAt`, asked for the playhead, the file's revision and the open nodes;
   straight between keyframes only where the engine has none), a
   colour, a switch, a text, a wire's nodes, and anything else as its source. A number or a colour is held under the
@@ -455,6 +455,14 @@ edits ship as functions over the TSX tree with their monkey, and the panels foll
 
 - **Then (TB9).** The timeline opens a layer into its nodes and a node into its values (a key row each), with the
   timeline's picks, drags and popovers reaching `node`. Checks: the timeline's monkey and TLC configs run with node rows.
+  As built: a TSX tab puts its file on the timeline (`timelineComposition`, studio/store.ts); timeline_rows answers
+  each element a row with `tsx: { path, tag, children, keyed }`, and studio/features/timeline-tree.ts nests them as the
+  tree does. One chevron opens an element's values and its children: a layer's nodes in the order written, any other
+  element's children top first, each a step in. A value's diamond writes on the node by its row id (`title/plate`,
+  core/tsx-attr.ts findElement); the last keyframe taken away is written at rest (set_tsx_attr), since set_param keeps a
+  TSX value's last one. The layer switches are not shown on TSX rows until the format has them. Checks: the tree's
+  layout monkey (test/timeline-tree.test.ts); the held-timing TLA model is unchanged, as node rows write through the same
+  timeline operations.
 - **Then (TB10).** The graph view, reading: a panel beside the timeline drawing the picked layer's boxes at their
   places, a wire per reference, the Draw box with its stacking, ports coloured by type; the composition's graph when
   nothing is picked; a press picks the node everywhere (the shared pick of [§7](#states)). Checks: Studio tests for

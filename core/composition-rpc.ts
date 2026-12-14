@@ -2,6 +2,7 @@
 // format dialog do: the inputs the operation registry and the Studio's Hono client share for get_composition,
 // new_composition, put_composition, set_format, import_item, delete_composition, delete_asset and delete_reference, and
 // what each answers.
+import type { TsxTree } from './tsx-tree.ts';
 import { timeFields } from './timeline-rpc.ts';
 import { TAGS_INPUT } from './library-rpc.ts';
 import { FORMATS } from './formats.ts';
@@ -66,12 +67,26 @@ export const compositionInputs = {
       label: LABEL,
       icon: ICON,
       tags: TAGS_INPUT,
+      tsx: {
+        type: 'boolean',
+        description:
+          'Write it in TSX (compositions/<name>.tsx). Default: when the project already has compositions in TSX and none in JSON; its title, label and icon go in its `export const meta`',
+      },
     },
   },
   put_composition: {
     type: 'object',
-    required: ['name', 'composition'],
-    properties: { name, composition: { type: 'object', anyOf: [{ required: ['elements'] }, { required: ['scenes'] }] }, tags: TAGS_INPUT },
+    required: ['name'],
+    properties: {
+      name,
+      composition: { type: 'object', anyOf: [{ required: ['elements'] }, { required: ['scenes'] }] },
+      tsx: {
+        type: 'string',
+        description:
+          'A composition in TSX, the whole file (export default (<Composition id=…>…</Composition>);), written to compositions/<name>.tsx in canonical layout. Give it or composition, not both',
+      },
+      tags: TAGS_INPUT,
+    },
   },
   set_format: {
     type: 'object',
@@ -139,9 +154,15 @@ export type ImportedTaste = {
 export type Dropped = { removed?: string[]; examples_kept?: string[]; examples_deleted?: string[] };
 
 export type CompositionResults = {
-  get_composition: Doc | { path: string; element: Layer };
-  new_composition: { name: string; meta: Doc['meta'] };
-  put_composition: Doc;
+  get_composition:
+    | Doc
+    | { path: string; element: Layer }
+    /** a TSX composition: its file as written and its tree, or one element (its path of ids, tag, attributes' source) */
+    | { path: string; text: string; tree: TsxTree }
+    | { path: string; tsx: { id: string; tag: string; attrs: Record<string, string>; children: string[] } };
+  new_composition: { name: string; meta: Doc['meta'] } | { name: string; path: string; meta: { width: number; height: number; fps: number; duration: number } };
+  /** a TSX composition: its file in canonical layout and its tree */
+  put_composition: Doc | { path: string; text: string; tree: TsxTree };
   set_format: { composition: string; meta: Doc['meta'] };
   import_item: ImportedItem | ImportedTaste;
   delete_composition: { deleted: string } & Dropped;

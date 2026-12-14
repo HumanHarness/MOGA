@@ -1,4 +1,4 @@
-// The TypeScript core's numbers that the Rust evaluation (engine/src/eval) must give back: every spring and bezier
+// The TypeScript core's numbers that the Rust evaluation (engine/format/src/eval) must give back: every spring and bezier
 // token of M3 Expressive, springs by feel, and every named curve, sampled at fixed times. The Rust tests read the file
 // this writes (engine/fixture/eval/eases.json); run it again whenever core's eases change.
 //

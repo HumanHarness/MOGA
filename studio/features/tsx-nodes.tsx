@@ -28,7 +28,7 @@ import { PROPERTIES, PropsSwitch } from './tsx-props-switch';
 import { isShown } from '../panels';
 import { pickTsx, tsxPick } from './tsx-picked';
 import { valuesAt } from './stage-values';
-import { keyAt, keyedAt, sourceOf, valueAt, valueOf, type Value } from './tsx-values';
+import { keyAt, keyedAt, sourceOf, valueAt, valueOf, type Value } from '../../core/tsx-values.ts';
 
 /** Open rows, by key: a layer's id, or layer/node. Kept while the app is open. */
 const opened = scoped<ReadonlySet<string>>(new Set());

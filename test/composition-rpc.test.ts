@@ -52,11 +52,11 @@ test('the format dialog and the library make, read, resize, copy in and delete t
     // a whole document is written into the project the URL names, made or replaced; one without elements or scenes is refused
     const doc = { version: 2, meta: { width: 640, height: 360, fps: 30, duration: 2 }, elements: [] };
     const put = await (await requestOperation(scoped, 'put_composition', { name: 'whole', composition: doc })).json();
-    assert.deepEqual(put.ok ? [put.result.meta?.width, put.result.elements] : null, [640, []]);
+    assert.deepEqual(put.ok && 'meta' in put.result ? [put.result.meta?.width, put.result.elements] : null, [640, []]);
     const again = await (
       await requestOperation(scoped, 'put_composition', { name: 'whole', composition: { ...doc, meta: { ...doc.meta, width: 320 } } })
     ).json();
-    assert.deepEqual(again.ok ? again.result.meta?.width : null, 320);
+    assert.deepEqual(again.ok && 'meta' in again.result ? again.result.meta?.width : null, 320);
     assert.ok(other.project.list('compositions').includes('whole'));
     assert.ok(!ctx.project.list('compositions').includes('whole'));
     const hollow = await (await plain(scoped, 'put_composition', { name: 'whole', composition: { meta: doc.meta } })).json();
