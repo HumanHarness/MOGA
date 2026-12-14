@@ -172,6 +172,7 @@ import trendingUp from '../icons/trending-up.svg';
 import flame from '../icons/flame.svg';
 import squareDashed from '../icons/square-dashed.svg';
 import scissors from '../icons/scissors.svg';
+import save from '../icons/save.svg';
 import maximize from '../icons/maximize.svg';
 import network from '../icons/network.svg';
 import lasso from '../icons/lasso.svg';
@@ -379,6 +380,7 @@ export const ICONS = {
   flame: flame,
   'square-dashed': squareDashed,
   scissors: scissors,
+  save: save,
   maximize: maximize,
   network: network,
   lasso: lasso,

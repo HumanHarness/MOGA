@@ -49,6 +49,7 @@ import {
 import { cancelPlace, commitPlace, graphHeld, graphHeldMany, holdPlace, placeDraft, unplaced } from './held-graph';
 import { CompView, compWire, cutCompWire } from './graph-comp';
 import { CompTools } from './graph-comp-extras';
+import { PresetsButton, PresetsRow, presetsOpen } from './graph-presets';
 import { reveal } from './tsx-nodes';
 import { editTsx, placeTsx, tsxOpen, tsxState } from './tsx-open';
 import { findLayer, pickedNode, type TsxPick } from './tsx-pick';
@@ -169,6 +170,7 @@ function Crumbs(props: { layer: TsxEl | null; ctl: ViewCtl }) {
             onPress={toggleCut}
             testID={`graph-cut-tool${graphTool() === 'cut' ? '-on' : ''}`}
           />
+          <PresetsButton />
           <IconButton size="sm" icon="network" label={tr('graph.layout')} onPress={() => toolsFor(props.layer!, props.ctl).layout()} testID="graph-layout" />
           <If when={pick().kind === 'wire'}>
             <IconButton size="sm" icon="unlink" label={tr('graph.unlink')} onPress={() => cut(props.layer!, pick())} testID="graph-unlink" />
@@ -212,6 +214,9 @@ function Crumbs(props: { layer: TsxEl | null; ctl: ViewCtl }) {
           testID="graph-zoom-in"
         />
       </View>
+      <If when={props.layer && presetsOpen()}>
+        <PresetsRow layer={props.layer!} />
+      </If>
       <If when={props.layer && adding()}>
         <View class="flex-row flex-wrap items-center gap-(--space-1) px-(--space-3) pb-(--space-2)" testID="graph-add-row">
           <Each of={[...ADD_ALONE, ...(node() && node()!.tag !== 'Output' ? ADD_TAKING : [])]} key={(k) => k}>

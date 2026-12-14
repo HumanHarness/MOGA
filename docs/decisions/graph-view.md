@@ -142,6 +142,13 @@ without `takes` applies anywhere. Its notes come with it. Saving a layer as a pr
 same TSX writes as any other edit, and the engine checks `takes` when the preset is applied. The format, its ports
 and the `list_presets`, `save_preset` and `apply_preset` ops are in [tsx-format.md](tsx-format.md#presets).
 
+In the graph, the bookmark button opens a row under the toolbar: a name field (letters, digits, `-` and `_`, as the
+file name), a toggle to save only the layer's effects (its picture is then what the preset takes), and a save button
+that turns into replace when the name is taken. Below it each preset in the project is listed with the ports it takes
+and an apply button, which is off where it doesn't fit; when a port could take more than one of the layer's nodes,
+chips choose which. Applying writes the preset's nodes into the layer (ids that are taken get a `-2`, and the row says
+so) and wires the layer's output to the last of them.
+
 ## Open
 
 - Point sets, fields, `Instances` and the Solver's elements (`Emitter`, `Advect`, `Kill`) come after 1.0 with the

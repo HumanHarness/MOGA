@@ -183,6 +183,7 @@ export const ICONS = [
   'flame',
   'square-dashed',
   'scissors',
+  'save',
   'maximize',
   'network',
   'lasso',
