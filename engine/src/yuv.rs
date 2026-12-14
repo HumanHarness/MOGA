@@ -7,6 +7,14 @@
 
 use crate::media::{Picture, YuvMatrix};
 
+/// Where an NV12 frame's planes lie in a GPU buffer ([`Yuv::convert_buffer`]): Y′ rows from its start, CbCr rows from
+/// `uv`, both `pitch` bytes apart (a multiple of 256, as a copy into a texture wants).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BufferRows {
+    pub pitch: u32,
+    pub uv: u64,
+}
+
 /// How a Y′CbCr picture's stored values are read: its matrix, whether a plane holds 16 bits a value (10-bit video in
 /// the top bits, or 16-bit) or 8, its range, and how its chroma is spread over the pixels.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -300,33 +308,7 @@ impl Yuv {
     ) {
         let (w, h) = (pic.width, pic.height);
         let (cw, ch) = (w.div_ceil(2), h.div_ceil(2));
-        let size = |w, h| wgpu::Extent3d {
-            width: w,
-            height: h,
-            depth_or_array_layers: 1,
-        };
-        let at = self.planes.iter().position(|(y, _)| y.size() == size(w, h));
-        let (y, uv) = match at {
-            Some(i) => self.planes.swap_remove(i),
-            None => {
-                let plane = |w, h, format| {
-                    device.create_texture(&wgpu::TextureDescriptor {
-                        label: Some("moga-gpu yuv plane"),
-                        size: size(w, h),
-                        mip_level_count: 1,
-                        sample_count: 1,
-                        dimension: wgpu::TextureDimension::D2,
-                        format,
-                        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-                        view_formats: &[],
-                    })
-                };
-                (
-                    plane(w, h, wgpu::TextureFormat::R8Unorm),
-                    plane(cw, ch, wgpu::TextureFormat::Rg8Unorm),
-                )
-            }
-        };
+        let (y, uv) = self.plane_textures(device, w, h);
         let luma = (w * h) as usize;
         let write = |t: &wgpu::Texture, bytes: &[u8], row, w, h| {
             queue.write_texture(
@@ -337,7 +319,11 @@ impl Yuv {
                     bytes_per_row: Some(row),
                     rows_per_image: Some(h),
                 },
-                size(w, h),
+                wgpu::Extent3d {
+                    width: w,
+                    height: h,
+                    depth_or_array_layers: 1,
+                },
             )
         };
         let pixels = pic.packed();
@@ -347,6 +333,78 @@ impl Yuv {
         // the planes are free again once that is submitted: a later write to them is ordered after it
         self.planes.push((y, uv));
         self.planes.truncate(4);
+    }
+
+    /// Converts an NV12 frame of `w`×`h` held in a GPU buffer (`rows` says where its planes are) into `target`, as
+    /// [`Yuv::convert`] converts one in memory: the planes are copied into textures on the GPU, then converted. Returns
+    /// the submission that reads `buffer`, after which it can be written again.
+    #[allow(clippy::too_many_arguments)]
+    pub fn convert_buffer(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        buffer: &wgpu::Buffer,
+        rows: BufferRows,
+        (w, h): (u32, u32),
+        matrix: YuvMatrix,
+        target: &wgpu::Texture,
+    ) -> wgpu::SubmissionIndex {
+        let (y, uv) = self.plane_textures(device, w, h);
+        let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("moga-gpu yuv planes"),
+        });
+        for (texture, offset) in [(&y, 0), (&uv, rows.uv)] {
+            enc.copy_buffer_to_texture(
+                wgpu::TexelCopyBufferInfo {
+                    buffer,
+                    layout: wgpu::TexelCopyBufferLayout {
+                        offset,
+                        bytes_per_row: Some(rows.pitch),
+                        rows_per_image: None,
+                    },
+                },
+                texture.as_image_copy(),
+                texture.size(),
+            );
+        }
+        let read = queue.submit([enc.finish()]);
+        self.convert_planes(device, queue, &y, &uv, Planes::nv12(matrix), target);
+        self.planes.push((y, uv));
+        self.planes.truncate(4);
+        read
+    }
+
+    /// Spare Y′ and CbCr textures for a `w`×`h` frame (R8, and RG8 at half size), or new ones.
+    fn plane_textures(
+        &mut self,
+        device: &wgpu::Device,
+        w: u32,
+        h: u32,
+    ) -> (wgpu::Texture, wgpu::Texture) {
+        let size = |w, h| wgpu::Extent3d {
+            width: w,
+            height: h,
+            depth_or_array_layers: 1,
+        };
+        if let Some(i) = self.planes.iter().position(|(y, _)| y.size() == size(w, h)) {
+            return self.planes.swap_remove(i);
+        }
+        let plane = |w, h, format| {
+            device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("moga-gpu yuv plane"),
+                size: size(w, h),
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+            })
+        };
+        (
+            plane(w, h, wgpu::TextureFormat::R8Unorm),
+            plane(w.div_ceil(2), h.div_ceil(2), wgpu::TextureFormat::Rg8Unorm),
+        )
     }
 
     /// Converts a picture's two planes, Y′ and Cb Cr interleaved (any size, as [`Planes`] reads them), into `target`

@@ -140,6 +140,10 @@ pub struct Picture {
     /// [`Picture::packed`]).
     #[cfg(windows)]
     pub shared: Option<Arc<windows::Shared>>,
+    /// A frame NVDEC left in CUDA memory (libav's CUDA decoding), which the renderer copies into its own on the GPU
+    /// (`crate::linux_surface`); `pixels` is then empty (read it through [`Picture::packed`]).
+    #[cfg(all(feature = "libav", target_os = "linux"))]
+    pub cuda: Option<Arc<libav::CudaFrame>>,
     /// Where its pixels go back to when it is dropped, for the next frame to be decoded into.
     pub pool: Option<Pool>,
     /// Every pixel's alpha is full, as its decoder knows (a frame from Y′CbCr without an alpha plane): then
@@ -218,6 +222,8 @@ impl Picture {
             surface: None,
             #[cfg(windows)]
             shared: None,
+            #[cfg(all(feature = "libav", target_os = "linux"))]
+            cuda: None,
             pool: None,
             opaque: false,
         }
@@ -246,6 +252,10 @@ impl Picture {
         #[cfg(windows)]
         if let Some(s) = &self.shared {
             return Cow::Owned(s.packed(self.width, self.height));
+        }
+        #[cfg(all(feature = "libav", target_os = "linux"))]
+        if let Some(f) = &self.cuda {
+            return Cow::Owned(f.packed(self.width, self.height));
         }
         Cow::Borrowed(&self.pixels)
     }

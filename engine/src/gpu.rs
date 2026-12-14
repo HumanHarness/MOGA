@@ -240,6 +240,10 @@ pub struct Renderer {
     frame: u64,
     /// the present pass, by the format it writes (the window's, and [`Renderer::target`]'s)
     presents: HashMap<wgpu::TextureFormat, wgpu::RenderPipeline>,
+    /// NVDEC's frames copied into this device's memory on the GPU (`linux_surface`); None when this device cannot take
+    /// them, or once it failed to
+    #[cfg(all(feature = "libav", target_os = "linux"))]
+    cuda: Option<crate::linux_surface::Link>,
     /// decoded frames shared by Media Foundation, opened on this device, by their key; None when this device cannot
     /// open them (`windows_surface::enable`)
     #[cfg(windows)]
@@ -489,6 +493,8 @@ impl Renderer {
             .collect();
         #[cfg(windows)]
         let opened = crate::windows_surface::enable(&device).then(HashMap::new);
+        #[cfg(all(feature = "libav", target_os = "linux"))]
+        let cuda = crate::linux_surface::Link::new(&device);
         Self {
             device,
             queue,
@@ -510,6 +516,8 @@ impl Renderer {
             presents,
             #[cfg(windows)]
             opened,
+            #[cfg(all(feature = "libav", target_os = "linux"))]
+            cuda,
             shader,
             with_layer,
             output: Output::Srgb,
@@ -1778,7 +1786,47 @@ impl Renderer {
         Some((target, true))
     }
 
-    #[cfg(not(any(target_vendor = "apple", windows)))]
+    /// A frame NVDEC left in CUDA memory (`linux_surface`): copied by CUDA into a buffer of this device, its planes
+    /// turned into RGB in a spare texture of its size. None for any other picture, or when this device cannot take it
+    /// (then it is downloaded and uploaded as before; one failure stops trying).
+    #[cfg(all(feature = "libav", target_os = "linux"))]
+    fn shared_texture(&mut self, pic: &crate::media::Picture) -> Option<(wgpu::Texture, bool)> {
+        let frame = pic.cuda.as_ref()?;
+        let crate::media::Layout::Nv12(matrix) = pic.layout else {
+            return None;
+        };
+        let link = self.cuda.as_mut()?;
+        let Some((buffer, rows)) = link.copy(&self.device, frame, (pic.width, pic.height)) else {
+            eprintln!(
+                "moga-gpu: NVDEC frames could not be copied on the GPU; they come down to memory from now on"
+            );
+            self.cuda = None;
+            return None;
+        };
+        let target = self.yuv_target(pic);
+        let yuv = self
+            .yuv
+            .get_or_insert_with(|| crate::yuv::Yuv::new(&self.device));
+        let read = yuv.convert_buffer(
+            &self.device,
+            &self.queue,
+            &buffer,
+            rows,
+            (pic.width, pic.height),
+            matrix,
+            &target,
+        );
+        if let Some(link) = self.cuda.as_mut() {
+            link.read(read);
+        }
+        Some((target, true))
+    }
+
+    #[cfg(not(any(
+        target_vendor = "apple",
+        windows,
+        all(feature = "libav", target_os = "linux")
+    )))]
     fn shared_texture(&mut self, _: &crate::media::Picture) -> Option<(wgpu::Texture, bool)> {
         None
     }
@@ -2282,6 +2330,78 @@ mod tests {
             worst <= 1,
             "the shared frame differs from its copy by {worst}"
         );
+        drop(clip);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A frame NVDEC decoded, copied by CUDA into the renderer's memory, draws exactly as its planes downloaded and
+    /// uploaded: the copy lands where the buffer's rows are read, at a pitch no frame width fills (1000 in rows of
+    /// 1024), and every buffer of the ring takes its turn.
+    #[cfg(all(feature = "libav", target_os = "linux"))]
+    #[test]
+    fn an_nvdec_frame_draws_as_its_download() {
+        use crate::media::Backend;
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+            backends: wgpu::Backends::VULKAN,
+            ..wgpu::InstanceDescriptor::new_without_display_handle()
+        });
+        let Ok((_, device, queue)) = pollster::block_on(device(&instance, None)) else {
+            eprintln!("skipped: no Vulkan device");
+            return;
+        };
+        let mut r = Renderer::new(device, queue);
+        if r.cuda.is_none() {
+            eprintln!(
+                "skipped: this device cannot take NVDEC's frames (not Vulkan, or no CUDA driver)"
+            );
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("moga-cuda-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("bars.mp4");
+        // colour everywhere, moving: a plane read at the wrong place or pitch shows
+        let made =
+            std::process::Command::new(std::env::var("FFMPEG").unwrap_or_else(|_| "ffmpeg".into()))
+                .args(["-v", "error", "-y", "-f", "lavfi", "-i"])
+                .arg("testsrc2=s=1000x564:r=30:d=1")
+                .args([
+                    "-c:v",
+                    "libx264",
+                    "-pix_fmt",
+                    "yuv420p",
+                    "-colorspace",
+                    "bt709",
+                ])
+                .arg(&path)
+                .status()
+                .expect("ffmpeg makes the test clip");
+        assert!(made.success());
+        let mut clip = crate::media::libav::Libav {
+            hardware: crate::media::libav::Hardware::Auto,
+        }
+        .open_clip(&path)
+        .unwrap();
+        let black = [0.0, 0.0, 0.0, 1.0];
+        for i in 3..8 {
+            let gpu = clip.frame(i).unwrap();
+            if i == 3 && gpu.cuda.is_none() {
+                eprintln!("skipped: the clip decodes off NVDEC (no CUDA decoder, or VA-API first)");
+                return;
+            }
+            assert!(gpu.cuda.is_some(), "frame {i} came down to memory");
+            let copied = crate::media::Picture::new(
+                gpu.width,
+                gpu.height,
+                gpu.layout,
+                gpu.packed().into_owned(),
+                0,
+            );
+            let a = drawn_by(&mut r, gpu, 1.0, 1000, black);
+            assert!(r.cuda.is_some(), "frame {i}: the GPU copy failed");
+            let b = drawn_by(&mut r, copied, 1.0, 1000, black);
+            let worst = a.iter().zip(&b).map(|(x, y)| x.abs_diff(*y)).max().unwrap();
+            assert!(worst <= 1, "frame {i} differs from its download by {worst}");
+        }
         drop(clip);
         let _ = std::fs::remove_dir_all(&dir);
     }

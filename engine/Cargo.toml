@@ -20,7 +20,8 @@ cef = ["dep:cef"]
 # video decoded in process by the system's FFmpeg libraries (src/media/libav.rs): one decoder a clip kept open, hardware
 # decoding through VA-API or CUDA. Needs libavcodec, libavformat, libavutil and libswscale with their headers (Debian
 # and Ubuntu: libavcodec-dev libavformat-dev libavutil-dev libswscale-dev) and clang. Without it the ffmpeg process.
-libav = ["dep:ffmpeg-sys-next"]
+# On Linux NVDEC's frames stay on the GPU (src/linux_surface.rs): Vulkan through ash, CUDA's driver through libloading.
+libav = ["dep:ffmpeg-sys-next", "dep:ash", "dep:libloading"]
 
 [dependencies]
 moga-format = { path = "format" }
@@ -193,6 +194,12 @@ web-time = "1.1.0"
 
 [target.'cfg(target_arch = "wasm32")'.dev-dependencies]
 wasm-bindgen-test = "0.3.80"
+
+# libav's CUDA frames copied into Vulkan memory on the GPU (src/linux_surface.rs): ash as wgpu-hal 29 binds it, and
+# libcuda opened at run time, as libav opens it, so a machine without NVIDIA's driver still starts
+[target.'cfg(target_os = "linux")'.dependencies]
+ash = { version = "0.38", optional = true }
+libloading = { version = "0.9.1", optional = true }
 
 # the TSX format's Wasm for TypeScript (scripts/format-wasm.ts): small over fast, as it only reads and prints files
 [profile.format-wasm]
