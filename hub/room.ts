@@ -51,6 +51,7 @@ import { keepRoomBytes } from './space.ts';
 import { DELETED } from './project-life.ts';
 import { alive, devicesOf } from './plans.ts';
 import { fits, forReader, netOf, recheck, seatFor, takenOver } from './room-seat.ts';
+import { projectDependency } from '../ops/sync-kinds.ts';
 import { publicChanges, publicFiles, viewerMay } from './shares.ts';
 import { ShareCore, type ShareAsk, type ShareRec } from './room-share.ts';
 import { MetaCore, type MetaAsk } from './room-meta.ts';
@@ -77,7 +78,7 @@ const doneOf = (s: Seen | undefined) => (s ? (s.done ?? s.seq) : undefined);
 
 /** Where a room keeps the project between wake-ups: its revision, owner and files, and the last changes it applied. */
 export interface RoomStore {
-  load(): Promise<{ rev: number; owner: string | null; files: Files; asks?: Ask[]; seen?: Record<string, Seen> }>;
+  load(): Promise<{ dependencies?: boolean; rev: number; owner: string | null; files: Files; asks?: Ask[]; seen?: Record<string, Seen> }>;
   /** Keeps an ask until its home device ran it (null: done). */
   ask?(id: string, ask: Ask | null): Promise<void>;
   /** Keeps the new revision and the files that changed (undefined: removed), and the change that made it, to send
@@ -111,6 +112,7 @@ export class RoomCore {
   private rev = 0;
   private owner: string | null = null;
   private files: Files = {};
+  private dependencies = false;
   private asks = new Map<string, Ask>();
   /** Per copy id that said hello with it: the last number of its changes applied or fenced. */
   private seen = new Map<string, Seen>();
@@ -126,6 +128,7 @@ export class RoomCore {
       this.rev = s.rev;
       this.owner = s.owner;
       this.files = s.files;
+      this.dependencies = !!s.dependencies;
       for (const a of s.asks ?? []) this.asks.set(a.id, a);
       for (const [k, v] of Object.entries(s.seen ?? {})) this.seen.set(k, v);
     }));
@@ -260,8 +263,9 @@ export class RoomCore {
     const chunks = media ? chunksOf(this.files) : null;
     let counted: [string[], string[]] | null = null;
     try {
-      // items it makes stamped with this revision (BORN): a later change to one removed and made again since is dropped
-      const applied = applyAll(this.files, stamp(m.changes, rev + 1));
+      // Two old snapshots can join at once. Only the first can supply missing dependencies.
+      const skip = this.dependencies && Array.isArray(m.recover) ? new Set(m.recover) : null;
+      const applied = applyAll(this.files, stamp(skip ? m.changes.filter((c) => !skip.has(c.file)) : m.changes, rev + 1));
       if (chunks) {
         const has = chunksOf(this.files);
         const added = [...has].filter((c) => !chunks.has(c));
@@ -287,6 +291,7 @@ export class RoomCore {
       };
       const seen: Seen | undefined = had && { ...had, seq: m.seq, done: m.seq, at: Date.now() };
       await this.store.save(this.rev, this.owner, Object.fromEntries([...touched].map((f) => [f, this.files[f]])), msg, seen && [copy, seen]);
+      this.dependencies ||= applied.some((c) => projectDependency(c.file));
       if (seen) this.seen.set(copy, seen);
       return [{ to: 'all', msg, ...(applied.some(byProp) ? { legacy: { ...msg, changes: legacyChanges(applied, this.files) } } : {}) }];
     } catch (e) {
@@ -322,7 +327,8 @@ export class RoomCore {
 
   /** last: the last of the copy's numbers the room applied (or fenced), for a copy that has an id. */
   private state(copy: string, last: number | undefined): Extract<FromRoom, { t: 'state' }> {
-    return { t: 'state', you: copy, rev: this.rev, files: this.files, ...(last === undefined ? {} : { last }), keys: true };
+    const flags = this.dependencies ? { dependencies: true as const } : {};
+    return { t: 'state', ...flags, you: copy, rev: this.rev, files: this.files, ...(last === undefined ? {} : { last }), keys: true };
   }
 }
 
@@ -442,7 +448,9 @@ export class Room {
           if (Date.now() - v.at > SEEN_FOR) old.push(k);
           else seen[k.slice(2)] = v;
         if (old.length) await sealed.delete(old);
-        return { rev: (await sealed.get<number>('rev')) ?? 0, owner: (await sealed.get<string>('owner')) ?? null, files, asks, seen };
+        const dependencies = await sealed.get<boolean>('dependencies');
+        const rev = (await sealed.get<number>('rev')) ?? 0;
+        return { rev, dependencies, owner: (await sealed.get<string>('owner')) ?? null, files, asks, seen };
       },
       async ask(id, ask) {
         if (ask) await sealed.put({ [`a:${id}`]: ask });
@@ -456,6 +464,7 @@ export class Room {
         if (applied && rev > LOG) gone.push(`l:${logKey(rev - LOG)}`);
         await sealed.put({
           rev,
+          ...(Object.keys(files).some(projectDependency) && { dependencies: true }),
           // when the project last changed here, so a public link shows the room or the newest save, whichever is newer
           ...(applied || Object.keys(files).length ? { at: new Date().toISOString() } : {}),
           ...(applied ? { [`l:${logKey(rev)}`]: applied } : {}),

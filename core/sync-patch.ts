@@ -64,7 +64,7 @@ export type ToRoom =
     }
   /** over: values this change sets over newer ones another copy set while this one was away (sync.md#offline); seed:
    * this copy's first upload into a room it found empty, taken only while the room still is (sync.md#layers) */
-  | { t: 'change'; projectFiles?: boolean; seq: number; changes: Change[]; from?: Origin; over?: Over[]; seed?: true }
+  | { t: 'change'; projectFiles?: boolean; recover?: string[]; seq: number; changes: Change[]; from?: Origin; over?: Over[]; seed?: true }
   | { t: 'resync'; projectFiles?: boolean }
   | { t: 'progress'; file: string; done: number; total: number; name?: string }
   | { t: 'ask'; ask: Ask }
@@ -128,6 +128,8 @@ export type Applied = { t: 'applied'; rev: number; by: string; seq: number; chan
 export type FromRoom =
   | {
       t: 'state';
+      /** The room has carried project dependencies, including files subsequently deleted. */
+      dependencies?: true;
       you: string;
       rev: number;
       files: Files;

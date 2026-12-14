@@ -27,9 +27,10 @@ export function resumeFiles(dir: string, agreed: Agreed, lazy?: boolean) {
 }
 
 /** What to measure offline edits against after a restart. */
-export function agreement(rev: number, files: Files, base: Files | null, fetching: Map<string, Bytes>): Agreed {
+export function agreement(rev: number, files: Files, base: Files | null, fetching: Map<string, Bytes>, recover: Set<string>): Agreed {
   return {
     projectFiles: hasTsxParser(),
+    ...(recover.size && { recover: [...recover] }),
     rev,
     files,
     ...(base && !Object.keys(files).length ? { base } : {}),

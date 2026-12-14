@@ -67,6 +67,9 @@ export function syncKind(rel: string): SyncKind | null {
 /** Files a copy must know before it can edit this project without losing data. */
 export const needsProjectFiles = (rel: string) => syncKind(rel)?.projectFiles === true;
 
+/** The kinds newly carried by #1509. Compositions and branch records predate this change. */
+export const projectDependency = (rel: string) => !rel.startsWith('compositions/') && !rel.startsWith('.branches/') && needsProjectFiles(rel);
+
 /** Whether live sync carries this file's content through the room now. */
 export function syncedNow(rel: string): boolean {
   const k = syncKind(rel);

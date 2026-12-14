@@ -4,6 +4,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { applyAll, parseFile, type Files } from '../core/sync-patch.ts';
+import { home, idOf } from '../ops/projects.ts';
+import { hubUrl } from '../ops/hub-session.ts';
+import { manifestOf, writeInto } from '../ops/cloud.ts';
 import { runOn } from '../hub/engine/run.ts';
 import { createContext } from '../ops/context.ts';
 import { LiveSync, type Agreed, type MediaMover } from '../ops/live-sync.ts';
@@ -191,4 +194,112 @@ test('a snapshot supplies the missing sources of an older room with the exact pa
   await settle();
   assert.equal(read(other, arrow), read(a, arrow));
   assert.ok((await compileTsx(other, main)).composition);
+});
+
+const card = 'components/card.tsx';
+const tokens = 'brand.tokens.json';
+const dependencies = { [card]: 'export default 1', [tokens]: { shade: 2 }, [preset]: 'title' };
+
+function boundSnapshot(room = 'p') {
+  const dir = project({ 'moga.json': config, ...dependencies });
+  const { manifest } = manifestOf(dir, 'test');
+  const baseFiles = Object.fromEntries(Object.entries(manifest.files).map(([r, f]) => [r, f.sha256]));
+  fs.mkdirSync(path.join(home(), 'cloud'), { recursive: true });
+  const file = path.join(home(), 'cloud', idOf(dir) + '.json');
+  fs.writeFileSync(file, JSON.stringify({ hub: hubUrl(), dir, project: room, base: 'save', baseFiles, cache: {} }));
+  return dir;
+}
+
+test('a bound snapshot supplies missing project files once, never undoing a later deletion after a restart', async (t) => {
+  const old = process.env.MOGA_HOME;
+  process.env.MOGA_HOME = project({});
+  t.after(() => {
+    if (old === undefined) delete process.env.MOGA_HOME;
+    else process.env.MOGA_HOME = old;
+  });
+  const room = memoryRoom();
+  const connect = (dir: string) => new LiveSync(dir, 'p', { connect: () => room.connect('good'), token: () => 'good', gather: 0 }).start();
+  const first = connect(project({ 'moga.json': config, [graph]: graphText }));
+  t.after(() => first.stop());
+  await settle();
+  const wrong = connect(boundSnapshot('different'));
+  t.after(() => wrong.stop());
+  await settle();
+  for (const file of Object.keys(dependencies)) assert.equal(room.saved.files[file], undefined);
+  const legacy = { files: structuredClone(room.saved.files), rev: room.saved.rev };
+  // A pre-migration room can already have a newer copy of one file. Preserve it.
+  const partial = memoryRoom();
+  Object.assign(partial.saved, { rev: 1, files: { 'moga.json': config, [card]: 'newer' } });
+  partial.restart();
+  const recovering = new LiveSync(boundSnapshot(), 'p', { connect: () => partial.connect('good'), token: () => 'good', gather: 0 }).start();
+  t.after(() => recovering.stop());
+  await settle();
+  assert.equal(read(recovering.dir, card), 'newer');
+  assert.equal(partial.saved.files[preset], dependencies[preset]);
+  assert.deepEqual(partial.saved.files[tokens], dependencies[tokens]);
+  const a = boundSnapshot();
+  const local = connect(a);
+  await settle();
+  for (const [file, v] of Object.entries(dependencies)) assert.deepEqual(room.saved.files[file], v, file);
+  for (const file of Object.keys(dependencies)) fs.unlinkSync(path.join(a, file));
+  local.noteWrite(path.join(a, card));
+  await settle();
+  local.stop();
+  for (const file of Object.keys(dependencies)) assert.equal(room.saved.files[file], undefined);
+  room.restart();
+  const b = boundSnapshot();
+  const restored = new LiveSync(boundSnapshot(), 'p', { connect: () => room.connect('good'), token: () => 'good', gather: 0, agreed: legacy }).start();
+  t.after(() => restored.stop());
+  const back = connect(b);
+  t.after(() => back.stop());
+  await settle();
+  for (const file of Object.keys(dependencies)) {
+    assert.equal(room.saved.files[file], undefined);
+    assert.equal(fs.existsSync(path.join(b, file)), false);
+    assert.equal(fs.existsSync(path.join(restored.dir, file)), false);
+  }
+});
+
+test('a competing snapshot repair cannot overwrite a newer addition', async () => {
+  const room = memoryRoom(),
+    who = { id: 'u1', admin: false };
+  const change = async (value: string) =>
+    room.core.receive('new', who, { t: 'change', projectFiles: true, seq: 1, changes: [{ file: card, path: [], value }], recover: [card] });
+  await room.core.receive('new', who, { t: 'hello', projectFiles: true });
+  await change('new');
+  await change('old');
+  assert.equal(room.saved.files[card], 'new');
+});
+
+test('a first join downloads a newer package binary instead of uploading stale snapshot bytes', async (t) => {
+  const room = memoryRoom();
+  const font = 'packages/@moga/test/fonts/title.woff2';
+  let bytes = Buffer.alloc(0);
+  const media: MediaMover = {
+    upload: async (abs) => {
+      bytes = fs.readFileSync(abs);
+    },
+    fetch: async () => bytes,
+  };
+  const join = async (value: string) => {
+    const dir = project({ 'moga.json': config, [font]: value });
+    const peer = new LiveSync(dir, 'p', { token: () => 'good', connect: () => room.connect('good'), gather: 0, media }).start();
+    t.after(() => peer.stop());
+    await settle();
+    await peer.idle();
+    return read(dir, font);
+  };
+  await join('new');
+  const rev = room.saved.rev;
+  assert.equal(await join('stale'), 'new');
+  assert.equal(room.saved.rev, rev);
+  assert.equal(bytes.toString(), 'new');
+});
+
+test('snapshot writes check links too', () => {
+  const outside = project({ 'card.tsx': 'private' }),
+    dir = project({});
+  fs.symlinkSync(outside, path.join(dir, 'components'), 'junction');
+  assert.throws(() => writeInto(dir, card, Buffer.from('new')), /symbolic link/);
+  assert.equal(read(outside, 'card.tsx'), 'private');
 });

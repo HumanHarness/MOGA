@@ -34,7 +34,7 @@ import type { LiveSyncOptions, Socket, SyncState, SyncStatus } from './live-opti
 import { overlap, Overs } from './live-over.ts';
 import { ANSWER_MS, AnswerWatch, helloWait } from './live-answer.ts';
 import { branchHash } from '../core/branch-file.ts';
-import { LiveBranches, joinBase, liveFile, livePaths, pickFiles } from './live-files.ts';
+import { LiveBranches, SnapshotJoin, liveFile, livePaths, pickFiles } from './live-files.ts';
 import { checkedPath, publish } from './branch-migrate.ts';
 import { FileStamps } from './live-stamps.ts';
 
@@ -51,6 +51,7 @@ export class LiveSync {
   private shadow: Files | null = null;
   /** The documents as this copy started, until it agreed on a project with the room: kept under what changes here. */
   private base: Files | null = null;
+  private snapshot = new SnapshotJoin();
   private rev = 0;
   /** This copy's id and numbers, kept across a restart where the host keeps them (live-keep.ts). */
   private readonly kept: CopyKeep;
@@ -118,15 +119,15 @@ export class LiveSync {
     if (o.agreed && !o.agreed.rev && !Object.keys(o.agreed.files).length) this.base = o.agreed.base ?? null;
     else if (o.agreed) {
       const { shadow, fetching, away, needState } = resumeFiles(dir, o.agreed, o.media?.lazy);
-      this.shadow = shadow;
-      this.needState = needState;
+      this.shadow = o.agreed.projectFiles || o.share ? shadow : this.snapshot.resume(dir, room, shadow, (files) => this.read(files));
+      this.snapshot.pending = new Set(o.agreed.recover);
+      this.needState = needState || this.snapshot.upgrading;
       this.fetching = fetching;
       this.away = away;
       this.rev = o.agreed.rev;
       for (const f of [...this.localPaths(), ...Object.keys(this.shadow)]) this.dirty.add(f);
     }
-    // A first join takes the room's documents. Independent immutable branches on this copy are additions to it.
-    if (!this.shadow) this.base ??= this.read(this.localPaths().filter((f) => !syncedBytes(f) && !branchHash(f)));
+    if (!this.shadow) this.base ??= this.read(this.localPaths().filter((f) => (!syncedBytes(f) || needsProjectFiles(f)) && !branchHash(f)));
     if (this.kept.restored && this.shadow) this.link = { s: 'connecting', unsure: this.kept.restored };
   }
 
@@ -298,9 +299,8 @@ export class LiveSync {
       const local = this.read(ready);
       const all = diffFiles(shadow, local, ready, { keys: this.keys });
       for (const f of ready) if (same(shadow[f], local[f])) this.dirty.delete(f);
-      // the documents go ahead of a file's bytes still to upload, so an edit never waits on a large file: the other
-      // copies name the file meanwhile and show it coming (its upload's progress); its bytes follow in the next change
-      const bytes = (c: (typeof all)[number]) => 'value' in c && isBytes(c.value) && !!this.o.media;
+      // Keep a snapshot repair together. Other media follow the documents in the next change.
+      const bytes = (c: (typeof all)[number]) => 'value' in c && isBytes(c.value) && !!this.o.media && !this.snapshot.pending.has(c.file);
       const changes = all.some(bytes) && !all.every(bytes) ? all.filter((c) => !bytes(c)) : all;
       let from = changes.length ? this.o.origin?.() : undefined;
       // the bytes' change, sent next, says it comes from the same commits as the documents it was held back from
@@ -403,13 +403,14 @@ export class LiveSync {
   }
   private send(m: ToRoom) {
     if (m.t === 'change' || m.t === 'resync') m.projectFiles = hasTsxParser();
+    if (m.t === 'change' && this.snapshot.pending.size) m.recover = [...this.snapshot.pending];
     this.socket?.send(JSON.stringify(m));
   }
   private emit() {
     this.o.onState?.(this.status());
   }
   private agreed() {
-    if (this.shadow) this.o.onAgreed?.(agreement(this.rev, this.shadow, this.base, this.fetching));
+    if (this.shadow) this.o.onAgreed?.(agreement(this.rev, this.shadow, this.base, this.fetching, this.snapshot.pending));
   }
 
   /** What the room said. */
@@ -442,25 +443,24 @@ export class LiveSync {
     if (m.t === 'state') {
       const l = this.link;
       if (l.s === 'offline' || l.s === 'error') return;
-      // this copy's change: in this state when the room says it applied it; else still on its way on this socket (a
-      // resync), kept on top; else never applied, and measured again from disk (so too with a room from before: no last)
+      // A change neither applied nor still in flight is measured again from disk.
       const flight = l.s === 'connecting' ? l.unsure : flightOf(l);
       const inState = !!flight && !m.refused && typeof m.last === 'number' && m.last >= flight.seq;
       const onWay = !!flight && !inState && !m.refused && typeof m.last === 'number' && (l.s === 'sending' || l.s === 'uploading');
       const sent = flight && (inState || onWay) ? flight.changes : [];
+      if (inState) for (const c of sent) this.snapshot.pending.delete(c.file);
       let took = false;
       await this.lock(() => {
         if (this.link !== l) return;
         took = true;
         this.you = m.you;
-        // joining a room with a project before agreeing on one (or with this copy's first upload not applied): the
-        // room's project, with what changed here since this copy started on top (formal/system, KeepBase)
+        // The room's project with local edits since startup on top (formal/system, KeepBase).
         if (this.base && (m.rev > 0 || Object.keys(m.files).length) && !Object.keys(this.shadow ?? {}).length) {
-          this.shadow = this.o.share ? this.base : joinBase(this.dir, this.base, m.files);
+          this.shadow = this.o.share ? this.base : this.snapshot.base(this.dir, this.room, this.base, m.files, m.dependencies);
           for (const f of this.localPaths()) this.dirty.add(f);
         }
+        if (this.snapshot.upgrading && this.shadow) this.shadow = this.snapshot.base(this.dir, this.room, this.shadow, m.files, m.dependencies);
         if (!this.shadow) {
-          // a new room: this copy's project starts it
           this.shadow = {};
           for (const f of this.localPaths()) this.dirty.add(f);
         } else {
@@ -621,6 +621,7 @@ export class LiveSync {
       this.rev = m.rev;
       const next = pickFiles(this.shadow!, files);
       if (answered) {
+        for (const c of sent) this.snapshot.pending.delete(c.file);
         this.link = move(this.link, l.s === 'catching' ? { s: 'catching' } : { s: 'idle' });
         this.dropped += m.dropped ?? 0;
       } else applyAll(next, sent);

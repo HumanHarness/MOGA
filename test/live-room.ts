@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { projectDependency } from '../ops/sync-kinds.ts';
 import { LiveSync, type Socket } from '../ops/live-sync.ts';
 import { forProject, joinedAs, LOG, RoomCore, type FromRoom, type RoomStore, type Seen, type ToRoom } from '../hub/room.ts';
 import type { Applied, Files } from '../core/sync-patch.ts';
@@ -14,6 +15,7 @@ export async function settle() {
 /** A room in memory; org: the project is that organization's, and a token `person:<id>` is one of its members. */
 export function memoryRoom(owner = 'u1', keep = LOG, org?: string) {
   let saved = {
+    dependencies: false,
     rev: 0,
     owner: null as string | null,
     files: {} as Files,
@@ -34,6 +36,7 @@ export function memoryRoom(owner = 'u1', keep = LOG, org?: string) {
         throw new Error('storage failed');
       }
       saved = {
+        dependencies: saved.dependencies || Object.keys(files).some(projectDependency),
         rev,
         owner: o,
         files: { ...saved.files, ...files },

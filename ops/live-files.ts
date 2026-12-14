@@ -8,7 +8,8 @@ import { sourceHash } from './source-packages.ts';
 import { branchHash } from '../core/branch-file.ts';
 import { logError } from '../core/log.ts';
 import { checkedPath, hash, materializeBranches, publish } from './branch-migrate.ts';
-import { LIVE_ROOTS } from './sync-kinds.ts';
+import { snapshotHashes } from './cloud.ts';
+import { LIVE_ROOTS, projectDependency } from './sync-kinds.ts';
 
 /** Every file under the project's live roots that `carries` takes (documents always, media when the copy moves bytes). */
 export function livePaths(dir: string, carries: (rel: string) => boolean): string[] {
@@ -43,24 +44,57 @@ export function liveFile(dir: string, rel: string): string | undefined {
   }
 }
 
-// Older rooms carried the package record in moga.json but none of the files. On the first join from
-// a snapshot, supply an entirely absent package as additions only if both records and the bytes agree.
-// Never replace a newer or locally edited package with an old snapshot, nor copy untracked sources.
-export function joinBase(dir: string, base: Files, room: Files): Files {
-  const packages = (files: Files) => (files['moga.json'] as { packages?: Record<string, { hash: string }> } | undefined)?.packages;
-  const here = packages(base);
-  const there = packages(room);
-  if (!here || !there) return base;
-  const have = new Set(Object.keys(room).map((f) => sourcePackageFile(f)?.name));
-  const supply = new Set<string>();
-  for (const name of Object.keys(here)) {
-    if (have.has(name) || !here[name]?.hash || here[name]?.hash !== there[name]?.hash) continue;
-    const rel = 'packages/' + name;
-    if (!name.startsWith('@') || !NAME.test(name) || !liveFile(dir, rel)) continue;
-    if (sourceHash(dir, name) === here[name]?.hash) supply.add(name);
+// Older rooms carried package records and token settings, but none of their dependencies. One
+// verified snapshot may supply those files. A room which ever accepted them owns their absence too.
+export class SnapshotJoin {
+  pending = new Set<string>();
+  upgrading = false;
+
+  // A 0.3 agreement has no baseline for these files. The unchanged files of its bound save
+  // are snapshot inputs, not offline edits to be replayed over a newer room.
+  resume(dir: string, id: string, shadow: Files, read: (files: string[]) => Files): Files {
+    const hashes = snapshotHashes(dir, id);
+    if (!hashes) return shadow;
+    const paths = Object.keys(hashes).filter((rel) => {
+      if (!projectDependency(rel) || rel in shadow) return false;
+      const file = liveFile(dir, rel);
+      return file && fs.existsSync(file) && 'sha256-' + hash(fs.readFileSync(file)) === hashes[rel];
+    });
+    this.upgrading = !!paths.length;
+    return { ...shadow, ...read(paths) };
   }
-  if (!supply.size) return base;
-  return Object.fromEntries(Object.entries(base).filter(([f]) => !supply.has(sourcePackageFile(f)?.name ?? '')));
+
+  base(dir: string, id: string, base: Files, room: Files, migrated?: boolean): Files {
+    this.upgrading = false;
+    if (migrated) return base;
+    type Config = { tokens?: string; packages?: Record<string, { hash: string }> };
+    const here = base['moga.json'] as Config | undefined;
+    const there = room['moga.json'] as Config | undefined;
+    if (!here || !there) return base;
+    const hashes = snapshotHashes(dir, id);
+    const present = new Set(Object.keys(room).map((f) => sourcePackageFile(f)?.name));
+    const supply = new Set<string>();
+    for (const [name, pkg] of Object.entries(here.packages ?? {})) {
+      if (present.has(name) || !pkg?.hash || pkg.hash !== there.packages?.[name]?.hash) continue;
+      if (!name.startsWith('@') || !NAME.test(name) || !liveFile(dir, 'packages/' + name)) continue;
+      if (sourceHash(dir, name) === pkg.hash) supply.add(name);
+    }
+    const out = { ...base };
+    for (const rel of Object.keys(base).filter(projectDependency)) {
+      if (rel in room) continue;
+      const pkg = sourcePackageFile(rel);
+      if (pkg) {
+        if (!supply.has(pkg.name)) continue;
+      } else {
+        if (!hashes?.[rel] || (rel.endsWith('.tokens.json') && (here.tokens !== rel || there.tokens !== rel))) continue;
+        const file = liveFile(dir, rel);
+        if (!file || !fs.existsSync(file) || 'sha256-' + hash(fs.readFileSync(file)) !== hashes[rel]) continue;
+      }
+      delete out[rel];
+      this.pending.add(rel);
+    }
+    return out;
+  }
 }
 
 /** A copy of these paths' files from a set of files (the room's, as a copy last heard them), with these changes on top. */

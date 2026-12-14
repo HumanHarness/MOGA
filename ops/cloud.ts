@@ -104,6 +104,11 @@ function saveState(s: State) {
 }
 /** The cloud project this folder is bound to, or null. */
 export const cloudOf = (dir: string) => loadState(path.resolve(dir))?.project ?? null;
+/** Only files in a snapshot of this very room can supply missing dependencies on its first upgrade. */
+export function snapshotHashes(dir: string, room: string) {
+  const s = loadState(path.resolve(dir));
+  return s?.project === room && s.base ? s.baseFiles : undefined;
+}
 /** The folder's cloud project, the snapshot it last matched and its last auto sync; null when it is not in the cloud. */
 export function bindingOf(dir: string): { project: string; base: string | null; sync?: SyncReport } | null {
   const s = loadState(path.resolve(dir));
@@ -585,7 +590,7 @@ export const fetchBytes = (project: string, rel: string, f: ManifestFile, o: Pro
 export function writeInto(dir: string, rel: string, bytes: Uint8Array) {
   const hash = branchHash(rel);
   if (rel.startsWith('.branches/') && (!hash || h(bytes) !== 'sha256-' + hash)) throw new Error(`Invalid branch file: ${rel}`);
-  const f = hash ? checkedPath(dir, ...rel.split('/')) : path.join(dir, ...rel.split('/'));
+  const f = checkedPath(dir, ...rel.split('/'));
   if (!path.resolve(f).startsWith(path.resolve(dir) + path.sep)) throw new Error(`${rel} is outside the project`);
   fs.mkdirSync(path.dirname(f), { recursive: true });
   if (hash) publish(f, bytes);
@@ -726,7 +731,7 @@ export async function cloudPull(
     openTuning.atOnce,
     async ([rel, f], signal) => {
       const bytes = f.size ? await fetchFile(s.project, rel, f, { ...o, signal, seal }) : new Uint8Array();
-      writeInto(d, rel, rel === COMMITS && mine[rel] ? bothLogs(fs.readFileSync(path.join(d, rel)), bytes) : bytes);
+      writeInto(d, rel, rel === COMMITS && mine[rel] ? bothLogs(fs.readFileSync(checkedPath(d, ...rel.split('/'))), bytes) : bytes);
       // a file still to come is here now, in the cloud's newer version
       dropLater(d, rel);
       updated.push(rel);
@@ -738,7 +743,7 @@ export async function cloudPull(
   updated.sort();
   const removed = Object.keys(mine).filter((r) => !theirs.files[r] && !additive(r));
   for (const r of removed) {
-    fs.rmSync(path.join(d, ...r.split('/')), { force: true });
+    fs.rmSync(checkedPath(d, ...r.split('/')), { force: true });
     dropLater(d, r);
   }
   s.base = p.latest;

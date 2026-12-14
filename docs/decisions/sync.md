@@ -45,6 +45,18 @@ newly understood file is missing. It keeps the other offline edits. Once the cop
 has recorded the capability in its agreement, a missing file once again counts as
 a local deletion.
 
+When an older room has no record of project dependencies, a copy may fill a gap
+from its own verified cloud save. Flat files must match the save for that room.
+An entirely absent source package must match the package hash in both project
+records. Never combine a partial package with another version. Existing room
+files win over stale snapshot bytes, including on restart with a 0.3 agreement.
+
+The Hub remembers the first dependency change even after the last such file
+is removed. Later joins and concurrent attempts to restore from an old save
+must respect that deletion. Start the upgrade with a complete copy. If the
+only available save is incomplete, restore missing sources explicitly before
+continuing to edit.
+
 Deploy the Hub guard before enabling conversion. Update every device used to edit a
 project, including development builds that predate this capability. Keep a complete
 cloud save and verify the project opens and compiles on another device. An older Hub
