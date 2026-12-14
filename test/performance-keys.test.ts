@@ -212,3 +212,33 @@ test('a take cannot leave an invalid numeric range in a second property', async 
   );
   assert.equal(fs.readFileSync(filename, 'utf8'), source);
 });
+
+test('a move at the instant of pressing cannot pull an earlier hold into a retake', async () => {
+  const base: typeof stroke = {
+    from: 0,
+    to: 3000,
+    points: [
+      { ms: 0, kind: 'down', x: 1, y: 0 },
+      { ms: 360, kind: 'up', x: 0.25, y: 0 },
+    ],
+  };
+  const retake: typeof stroke = {
+    from: 500,
+    to: 1400,
+    points: [
+      { ms: 500, kind: 'down', x: 0.5, y: 0 },
+      { ms: 500, kind: 'move', x: 0.75, y: 0 },
+      { ms: 600, kind: 'up', x: 0, y: 0 },
+    ],
+  };
+  const mapping = { channel: 'x', high: 100 } as const;
+  const times = [0.4, 0.499, 0.5, 0.55, 1.399, 1.4];
+  const expected = [25, 25, 75, 37.5, 0, 25];
+  const { dir, ctx } = layers('{420}');
+  const put = (take: typeof stroke) => registry.run('apply_take', { path: file, take, targets: [{ element: 'badge', attr: 'x', ...mapping }] }, ctx);
+  await put(base);
+  await put(retake);
+  assert.deepEqual(await sampled(dir, 'badge', 'x', times), expected);
+  const full = layers(performanceKeys({ takes: [base, retake], ...mapping }).value);
+  assert.deepEqual(await sampled(full.dir, 'badge', 'x', times), expected);
+});
