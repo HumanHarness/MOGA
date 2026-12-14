@@ -15,7 +15,7 @@ A project's own few lines on what it is for and who it is for, set in its settin
 _Avoid_: description (that is what someone wrote after looking at an item), summary, metadata
 
 **Composition**:
-A video with its own size, frame rate, length and elements. Every composition is independent and has one entry in the project's library. Several elements can show the same composition.
+A video with its own size, frame rate, length and elements, written as one TSX file (`compositions/<name>.tsx`). Every composition is independent and has one entry in the project's library. Several elements can show the same composition.
 _Avoid_: scene, group, precomp, sub-composition, clip, shot
 
 **Nesting elements** (预合成):

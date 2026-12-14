@@ -4,133 +4,117 @@ kind: guide
 description: The project has no composition to copy from yet (a new or empty project). Read first for the shape of a composition and what each element takes, so you build at once instead of searching MOGA's source.
 ---
 
-Everything below is what `put_composition` and `patch_composition` take. Do not read MOGA's own source or examples to find it: build from this, and lint (when your turn ends) names any prop that is wrong.
+A composition is a TSX file, `compositions/<name>.tsx`: what `put_composition { name, tsx }` writes and `get_composition { name }` reads. Do not read MOGA's own source or examples to find the format: build from this, and `lint { composition }` names any attribute that is wrong, with the nearest one that is right.
 
-Write the whole composition in one `put_composition`, not element by element. Elements are not the only way: a complex, continuous scene (one long camera move, dense choreography, a diagram that grows) may be one code element whose `window.seek = (t) => { … }` draws the whole timeline (`add_code { composition, file }`; edit the file and call it again with the same `id` to change it). You do not have to split it into components. The trade-off: each element is selectable and editable in the Studio, a code element is one, so lay words people will change or translate over it as text elements, and declare the values someone may want to tune (a colour, a speed, where the key object sits) as its `params`, which become knobs in the Studio (suggested, not required). When a part of the scene is worth reusing in another shot or film, make it its own component (skill:component) or asset rather than copying its code: films then build from parts like building blocks.
+Write the whole composition in one `put_composition`, not element by element. A complex, continuous scene (one long camera move, dense choreography, a diagram that grows) may instead be one page that draws the whole timeline: `<Html id src="media/scene.html" w h />`, whose `window.seek = (t) => { … }` draws time t. Each element is selectable and editable in the Studio and a page is one, so lay words people will change or translate over it as `<Text>` elements, and declare the values someone may tune (a colour, a speed) as the page's params, written `param:<name>="…"` on the element. When a part is worth reusing in another shot or film, make it its own component (skill:component) rather than copying it: films then build from parts like building blocks.
 
-**Small parts at their own size.** A part smaller than the frame (an icon, a badge's pulse, a spinner, a sparkle, a canvas or three.js logo) is never a full-frame layer: draw it once at its own size, as a composition (`new_composition { name, width: 40, height: 40 }`) or a code element whose `w`/`h` are the part's (add_code's box is the whole frame unless given), and place it with `nest_composition { composition, nested, x, y, loop: true }` once per use. `crop: { x, y, w, h }` (its own px) shows one region of a composition, so one picture serves several places.
+**Small parts at their own size.** A part smaller than the frame (an icon, a badge's pulse, a spinner) is never a full-frame layer: make it a composition of its own size and place it where it is used, once per use.
 
 ## A composition
 
-```json
-{
-  "version": 2,
-  "meta": { "width": 1920, "height": 1080, "fps": 30, "duration": 12, "theme": "dark", "background": "{md.sys.color.surface}" },
-  "elements": [
-    {
-      "id": "s1",
-      "type": "composition",
-      "start": 0,
-      "end": 4,
-      "background": "{md.sys.color.surface}",
-      "elements": [
-        {
-          "id": "glow",
-          "type": "shape",
-          "props": { "x": 960, "y": 540, "w": 1400, "h": 1400, "radius": 700, "fill": "{md.sys.color.primary-container}", "opacity": 0.35 },
-          "allow": { "overlap": "background glow" }
-        },
-        {
-          "id": "title",
-          "type": "text",
-          "props": {
-            "text": "钱，去哪了？",
-            "x": 960,
-            "y": 500,
-            "w": 1600,
-            "fontSize": 140,
-            "fontWeight": 700,
-            "color": "{md.sys.color.on-surface}",
-            "split": "char",
-            "stagger": 0.04
-          },
-          "motion": [{ "use": "chars-rise", "at": 0.2 }],
-          "idle": true
-        },
-        {
-          "id": "rule",
-          "type": "shape",
-          "props": { "x": 960, "y": 620, "w": 240, "h": 8, "radius": 4, "fill": "{md.sys.color.primary}" },
-          "motion": [{ "use": "draw", "at": 0.6 }]
-        }
-      ]
-    },
-    {
-      "id": "s2",
-      "type": "composition",
-      "start": 4,
-      "end": 12,
-      "transition": { "type": "push", "dur": 0.5 },
-      "elements": [
-        {
-          "id": "card",
-          "type": "shape",
-          "props": { "x": 960, "y": 560, "w": 900, "h": 560, "radius": 48, "fill": "{md.sys.color.surface-container-high}", "shadow": true },
-          "motion": [{ "use": "rise", "at": 0.3 }],
-          "idle": true
-        },
-        {
-          "id": "amount",
-          "type": "text",
-          "props": { "text": "¥2,520", "x": 960, "y": 520, "fontSize": 120, "fontWeight": 700, "color": "{md.sys.color.primary}", "split": "char" },
-          "motion": [{ "use": "chars-rise", "at": 0.5 }]
-        },
-        {
-          "id": "spin",
-          "type": "shape",
-          "props": { "x": 1500, "y": 300, "w": 120, "h": 120, "radius": 24, "fill": "{md.sys.color.tertiary}" },
-          "anim": [{ "prop": "rotate", "to": 180, "at": 0.4, "dur": 1.2, "ease": "{md.sys.motion.spring.expressive.spatial.default}" }]
-        }
-      ]
-    }
-  ]
-}
+```tsx
+export const meta = { title: '钱，去哪了？' };
+
+export default (
+  <Composition id="film" width={1920} height={1080} fps={30} duration={12} background="{md.sys.color.surface}" theme="dark">
+    <Group id="s1" start={0} duration={4}>
+      <Ellipse id="glow" x={960} y={540} w={1400} h={1400} fill="{md.sys.color.primary-container}" opacity={0.35} />
+      <Text
+        id="title"
+        text="钱，去哪了？"
+        x={960}
+        y={500}
+        w={1600}
+        size={140}
+        weight={700}
+        color="{md.sys.color.on-surface}"
+        split="chars"
+        stagger={0.04}
+        unitY={[
+          { at: 0.2, value: 40 },
+          { at: 0.7, value: 0, ease: 'out(3)' },
+        ]}
+        unitOpacity={[
+          { at: 0.2, value: 0 },
+          { at: 0.6, value: 1 },
+        ]}
+      />
+      <Rect
+        id="rule"
+        x={960}
+        y={620}
+        h={8}
+        radius={4}
+        fill="{md.sys.color.primary}"
+        w={[
+          { at: 0.6, value: 0 },
+          { at: 1.2, value: 240, spring: '{md.sys.motion.spring.expressive.spatial.default}' },
+        ]}
+      />
+    </Group>
+    <Group id="s2" start={4} duration={8}>
+      <Rect
+        id="card"
+        x={960}
+        y={560}
+        w={900}
+        h={560}
+        radius={48}
+        fill="{md.sys.color.surface-container-high}"
+        scale={[
+          { at: 0.3, value: 0.9 },
+          { at: 0.8, value: 1, ease: 'out(3)' },
+        ]}
+      />
+      <Text id="amount" text="¥2,520" x={960} y={520} size={120} weight={700} color="{md.sys.color.primary}" />
+      <Rect
+        id="spin"
+        x={1500}
+        y={300}
+        w={120}
+        h={120}
+        radius={24}
+        fill="{md.sys.color.tertiary}"
+        rotate={[
+          { at: 0.4, value: 0 },
+          { at: 1.6, value: 180 },
+        ]}
+      />
+    </Group>
+  </Composition>
+);
 ```
 
-- **Times** are seconds (`2.5`), frames (`"75f"`) or beats (`"4b"`, with `meta.bpm`). A nested composition's `start`/`end` place it in its parent; times inside it count from its own start.
-- **Position and anchor point.** `x`, `y` place the element's anchor point in its parent's pixels. `anchorX`, `anchorY` are pixels from the top-left of its own box. Each omitted axis stays centered as the box changes size. `scale` is a factor, `rotate` is clockwise degrees, and `opacity` ranges from 0 to 1. Read `element_params { composition, element, t }` for the editable values at a moment in seconds from the element's start. For example, to rotate a nested composition around its top-left at the parent's origin, call `edit_elements`:
+- **The file** holds imports (default imports of the project's own files and packages), `export const meta` (title, label, icon, description) and `export default` one `<Composition>` with its format: `width`, `height`, `fps`, `duration`, `background`, `theme`. No other code runs: no `let`, loops, `.map`, React or `<div>`. Repetition is `<Repeat count>`; a choice is `? :` in a value.
+- **Every element has an `id`**, unique among its siblings. Tools name an element by its id, or where ids repeat by the ids from the root joined with `/` (`s2/card`).
+- **Times** are seconds (`2.5`), frames (`"75f"`) or beats (`"4b"`). A `<Group>`'s `start` and `duration` place it on its parent's clock; what it holds counts from its start.
+- **Placement.** `x`, `y` place the element's centre in its parent's pixels (y down); `scale`, `rotate` (clockwise degrees), `opacity` (0 to 1), `z` (depth, under a `<Camera>`), `blur`. `element_params { composition, element, t }` lists the values an element takes and what each is at a moment.
+- **Motion** is keyframes on the attribute itself: `[{ at, value, ease | spring }]`, `at` in seconds on the element's clock. `ease` is a curve (`'linear'`, `'out(3)'`, `'outBack(1.4)'`) or an ease token; `spring` is a spring token (`'{md.sys.motion.spring.expressive.spatial.fast}'`). An expression of time works too: `opacity={(t) => clamp((t - 2) * 2, 0, 1)}`.
+- **Text animators:** `split="chars"` or `"words"` with `stagger`, then `unitY`, `unitScale`, `unitOpacity`, `unitBlur` keyed: each unit plays them `stagger` seconds after the one before.
+- **Colours, sizes, eases** are tokens in braces: `{md.sys.color.primary}`, `on-surface`, `surface-container-high`, `primary-container`, `tertiary`…, `{md.sys.motion.spring.expressive.spatial.default}`. A raw `#hex` works too.
+- **Nested compositions** are imported and placed like components: `import Intro from './intro.tsx'`, then `<Intro id="intro" start={0} />`. A component from the project's packages is placed the same way, with the params it declares (`search` kind component lists them).
 
-  ```json
-  {
-    "composition": "promo",
-    "elements": [
-      {
-        "element": "world",
-        "props": { "anchorX": 0, "anchorY": 0, "x": 0, "y": 0 },
-        "keyframes": {
-          "rotate": [
-            { "t": 0, "v": 0 },
-            { "t": 1, "v": 30, "ease": "linear" }
-          ]
-        }
-      }
-    ]
-  }
-  ```
+## Elements and their main attributes
 
-  Keyframe either anchor axis the same way. Each placement can have its own motion. A composition sharing its parent's depth space uses that space's placement rules.
+Every drawn element also takes the placement above and the switches `off`, `solo`, `muted`, `locked`, `label`.
 
-- **Nested composition.** A section can be written inline (`type: "composition"` with its own `elements`, `background`, `transition`, `camera`). Transition types include `fade`, `push`, `zoom`, and `wipe` (`taste` lists them).
-- **Colours, sizes, eases** are tokens in braces: `{md.sys.color.primary}`, `on-surface`, `surface-container-high`, `primary-container`, `tertiary`…, `{md.sys.shape.corner.full}`, `{video.type.display-medium}`, `{md.sys.motion.spring.expressive.spatial.default}`. A raw `#hex` works too; a colour is one string, never `{light, dark}`.
-- **Motion:** `motion: [{ "use": "<preset>", "at": s }]` with a preset from `<motion-presets>` (pop, rise, fade, fade-out, sink, grow, draw, squish, tap, chars-rise, chars-in, tracking-in, type-on, breathe…), `by` for a distance. **Keyframes:** `anim: [{ "prop", "to", "at", "dur", "ease" }]` (`from`/`to` may be `"+N"`/`"-N"`, relative to where the element rests) on `x`, `y`, `w`, `h`, `scale`, `rotate`, `opacity`, `blur`, a colour, `clipX/Y/W/H/R` and any number. `idle: true` keeps an element gently alive.
-- **Depth:** a camera with a `lens` (px, ~1200) makes a composition a depth space: every picture element (not audio, adjustment or a nested composition itself) is drawn flat, in perspective, at its `z` (px; 0 life size, higher nearer, −3000 far away), nearer over farther whatever the order. Edit the camera as element `"@camera"` (`"<nested id>@camera"` for a nested one's) with `edit_elements`: props `x`, `y`, `zoom`, `z` (lower pushes in), `lens`, `focus`, `aperture` (lens blur), all keyframable. `focus` is a z or `"@<element id>"`, which follows that element; a focus pull is `keyframes: { focus: [{ t: 3, v: "@title" }, { t: 3.8, v: "@hero" }] }`. Changing `lens` or `aperture` resizes or blurs every element, so leave them as set unless asked. Move cards, never a whole full-frame composition as a panel, and carry a cut with an element already on screen (the depth guide). A card that flies in keyframes its `z` (and `rotate`; `tiltY`/`tiltX` turn it about its vertical/horizontal axis in perspective, a flip from 70° to 0); a card made of several elements is keyed on its background alone, the rest put on it with `edit_elements { element, card: "<background id>" }` (beside props), so it turns as one plane; one that crosses shots lives in the outer composition while the shots get `space: "shared"` (an inline nested composition, or a composition element naming another composition file: either joins the outer space, a composition element standing its shot where its `x`/`y`/`z` place it; without it a nested composition is one flat card with no z inside), so it passes between their elements. A line that flies through the space (a stroke looping toward the camera, behind one card and out in front of another) is a shape with `points`: `[[x, y, z], …]` from its own `x`/`y`/`z`, a smooth curve through them, drawn in pieces at their own depths; key `draw` 0→1 to grow it, or `draw` 0.2 with `drawStart` 0→0.8 to send a stroke along it. It draws only in a depth space.
-- **`allow`:** an element that overlaps others on purpose says why (`"allow": { "overlap": "…" }`), or lint reports the overlap.
-
-## Element types and their main props
-
-| type          | props                                                                                                                                                                                                                                                                                                                                                                       |
-| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `text`        | `text`, `x`, `y`, `w` (wraps inside), `fontSize`, `fontWeight`, `font` (family), `color`, `align`, `letterSpacing`, `opacity`, `split` (`char`/`word`, for chars-* presets), `stagger`                                                                                                                                                                                      |
-| `shape`       | a box: `w`, `h`, `fill`, `radius` (half of w = circle), `stroke`, `strokeWidth`, `shadow`, `rotate`; with `kind` (`ellipse`, `polygon` with `sides`, `star` with `sides` points and `inner` 0–1; `radius` rounds its corners) the outline fits its w × h box and its numbers keyframe; with `d` (an SVG path in a w × h box) any drawn shape; `draw` animates its stroke on |
-| `rect`        | `w`, `h`, `fill`, `radius`, `rotate`                                                                                                                                                                                                                                                                                                                                        |
-| `image`       | `src` (`/media/<file>`), `w`, `h`, `radius`, `fit`                                                                                                                                                                                                                                                                                                                          |
-| `video`       | `src`, `in` (seconds into the file), `start`, `rate`, `w`, `h`, `fit`                                                                                                                                                                                                                                                                                                       |
-| `audio`       | `src`, `in`, `volume`, `fadeIn`, `fadeOut` (or `add_sound`)                                                                                                                                                                                                                                                                                                                 |
-| `code`        | `html`, `w`, `h`, `seed` (`add_code`: three.js, canvas, shaders; the three-d and generative guides)                                                                                                                                                                                                                                                                         |
-| `component`   | `tag`, `attrs` (`search` kind component lists the project's)                                                                                                                                                                                                                                                                                                                |
-| `composition` | its own `elements`, or `props.composition` naming another composition to nest (`in`, `rate`, `loop`, `crop`): a nested shot plays for its own length (`nest_composition` sets its `end` to that), so give one you write yourself `end` = its `start` + its own duration, or `loop`/`hold` to fill a longer stretch                                                          |
+| tag                               | attributes                                                                                                                                                                                     |
+| --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Text`                            | `text`, `font`, `size`, `weight`, `color`, `align`, `w` (wraps inside), `lineHeight`, `letterSpacing`, `upper`, `typed` (how much shows), `value` and `digits` (a counter), the text animators |
+| `Rect`, `Ellipse`                 | `w`, `h`, `radius` (Rect), `fill`, `stroke`, `strokeWidth`, `trimStart`, `trimEnd` (draw the stroke on)                                                                                        |
+| `Polygon`, `Star`, `Path`         | `sides` and `radius`; `points`, `radius` and `inner`; `d` (an SVG path) or `points`; each with `fill`, `stroke`, `strokeWidth`                                                                 |
+| `Image`                           | `src` (`media/<file>`), `w`, `h`, `fit`, `radius`                                                                                                                                              |
+| `Video`                           | `src`, `w`, `h`, `fit`, `radius`, `start`, `offset` (seconds into the file), `speed`                                                                                                           |
+| `Audio`                           | `src`, `volume`, `start`, `offset`, `fadeIn`, `fadeOut`                                                                                                                                        |
+| `Group`                           | `start`, `duration`, `speed`, `blend`, `mask`; `clip` with `w` and `h`                                                                                                                         |
+| `Row`, `Column`                   | lay out what they hold: `gap`, `padding`, `justify`, `align`, `w`, `h`, `radius`, `clip`                                                                                                       |
+| `Repeat`                          | `count`, `columns`, `gap`; inside it, `i` is the copy's index (`x={i * 120}`, `rand(i)`)                                                                                                       |
+| `Camera`                          | a depth space: `lens`, `zoom`, `roll`, `aperture`, `focusDistance`, `target`; what it holds is drawn at its `z`                                                                                |
+| `Html`                            | `src` (a page), `w`, `h`, `param:<name>` for each value the page declares                                                                                                                      |
+| `Grade`, `Blur`, `Glow`, `Shadow` | effects on what they hold                                                                                                                                                                      |
 
 ## Build fast
 
-1. `new_composition` (format, fps, duration) once, then one `put_composition` with the whole film, or one per section plus the film that nests them.
-2. Lint runs when your turn ends and names what to fix (a prop, an overlap, text off the safe area). `look` at two or three moments to see it.
+1. One `put_composition { name, tsx }` with the whole film, or one per section plus the film that imports them.
+2. Change it with `edit_elements` (several elements in one call: attributes as `props`, `start`, `end`, `keyframes`, order) or `edit_tsx` (add, delete, move or rename an element).
+3. Lint names what to fix (an attribute, an overlap, text off the safe area). `look { composition, t: [...] }` shows two or three moments at once.
