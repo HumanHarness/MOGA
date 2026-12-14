@@ -4,6 +4,7 @@
 // `--lang en` writes everything a person or the agent says in English (the Studio's English pictures), else Chinese.
 // `--nested` adds compositions nested in others (badge used once, stamp three times; studio/test/used-in.test.tsx), and
 // a reel of two shots stacked in one place that play one after the other (studio/test/nested-pick.test.tsx).
+// `--comparison` includes the two versions of the press in the saved reply (studio/test/reply-comparison.test.tsx).
 // `--tracks` adds `cut`, a track composition of two tracks (studio/test/timeline-move-track.test.tsx).
 //   node scripts/studio-seed.ts [--reference <video>] [--lang en] [--nested] [--tracks]   then   node cli/moga.ts serve --project <dir> --port 8790
 import { execFileSync } from 'node:child_process';
@@ -237,6 +238,22 @@ fs.writeFileSync(
               { name: 'patch_composition', input: { name: 'teaser', patch: [{ op: 'remove', path: '/elements/sticker' }] }, ok: true, at: found.length },
               { name: 'set_props', input: { composition: 'teaser', element: 'cta' }, ok: true, at: found.length },
               { name: 'lint', input: { composition: 'teaser' }, ok: true, at: found.length },
+              ...(process.argv.includes('--comparison')
+                ? [
+                    {
+                      name: 'show_in_studio',
+                      input: {
+                        compare: [
+                          { composition: 'teaser', version: checkpoint, title: L('原版', 'Original') },
+                          { composition: 'teaser', version: pressed, title: L('只缩放', 'Scale only') },
+                        ],
+                        t: 6.2,
+                      },
+                      ok: true,
+                      at: found.length,
+                    },
+                  ]
+                : []),
             ],
             usage: { input: 18342, output: 612, ms: 21400 },
           };

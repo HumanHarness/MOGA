@@ -32,7 +32,9 @@ import {
 } from '../store';
 import { quoteLabel } from './describe';
 import { aboutOf, Calls, iconOf, toolName, type Call } from './calls';
-import { TurnChanges } from './review';
+import { openComparison, TurnChanges } from './review';
+import { comparisonsOf } from './call-touches';
+import { clock } from './compare-words';
 import { showTurn, TurnFrames } from './turn-compare';
 import { isOpen, PREVIEW } from '../panels';
 import { refIcon } from './draft';
@@ -272,6 +274,7 @@ export function partsOf(m: Message) {
 export function Reply(props: { m: Message }) {
   // worked out once per change of the message, and read by the parts that follow it
   const parts = computed(() => partsOf(props.m));
+  const comparisons = computed(() => (props.m.status === 'done' ? comparisonsOf(props.m.tools ?? []) : []));
   const running = () => props.m.status === 'running';
   return (
     <View class="gap-(--space-4)">
@@ -290,6 +293,25 @@ export function Reply(props: { m: Message }) {
             classes={MD}
             codeBlockActions={CODE_ACTIONS}
           />
+        )}
+      </Each>
+      <Each of={comparisons()} key="index">
+        {(item, i) => (
+          <View class="flex-row">
+            <Chip
+              icon="layout-grid"
+              tone="primary"
+              label={[
+                tr('review.compare'),
+                item()
+                  .compare.map((s) => s.title ?? `${s.composition} (${s.version.slice(-6)})`)
+                  .join(tr('common.list_sep')),
+                clock(item().t ?? 0),
+              ].join(' · ')}
+              onPress={() => openComparison(item().compare, item().t)}
+              testID={`reply-compare-${props.m.id}-${i()}`}
+            />
+          </View>
         )}
       </Each>
     </View>
