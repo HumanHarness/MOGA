@@ -3,8 +3,6 @@
 // reply's edits one by one (compare-edits.tsx) and the elements they touched; a person keeps one (接受), takes it back
 // alone (回滚: everything else the reply did stays), or takes it back and says why (退回并说明): the reason becomes a bad
 // note on the element and goes to the agent, which tries again. Nothing here edits: the agent edits, a person judges.
-import type { ComparisonSource } from '../../core/history.ts';
-import { resetGrid } from './version-grid';
 import { DEFAULT_ICON } from '../ui/labels';
 import { compositionIcon, elementLook } from './labels';
 import { computed, effect, Storage, Text, untracked, View } from 'nsh';
@@ -185,19 +183,6 @@ function land(u: Unit) {
   playhead.set(l ? l.from : momentOf(u));
   if (l) playing.set(true);
 }
-/** A comparison lives on the first composition's tab. Its sources stay in the order the agent gave them. */
-export function openComparison(sources: ComparisonSource[], t = 0) {
-  if (sources.length < 2 || sources.length > 4) return;
-  const grid = sources.map(({ composition, version, title }) => ({
-    composition,
-    id: version,
-    title: [title, composition, version === 'now' ? tr('history.now') : version].filter(Boolean).join(' · '),
-  }));
-  resetGrid();
-  openCompare({ grid, from: grid[0]!.id, to: grid.at(-1)!.id, composition: grid[0]!.composition, title: tr('tool.diff') });
-  seek(t);
-}
-
 /** Opens a change before and after in the preview, on one element when given: at the moment it has come in. */
 export function openCompare(c: CompareTarget) {
   const u = c.unit;
