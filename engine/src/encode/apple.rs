@@ -881,7 +881,8 @@ pub(super) mod tests {
         for n in 0..10 {
             encoder.frame(&device, &queue, &frame, n).unwrap();
         }
-        assert_eq!(encoder.finish().unwrap().frames, 10);
+        let (summary, _) = encoder.finish(&device, &queue).unwrap();
+        assert_eq!(summary.frames, 10);
     }
 
     /// The file's timecode streams, as ffprobe reads them: (codec tag, timecode).
