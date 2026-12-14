@@ -289,7 +289,6 @@ impl Renderer {
             source: wgpu::ShaderSource::Wgsl(
                 [
                     crate::colour::wgsl().as_str(),
-                    include_str!("colour.wgsl"),
                     include_str!("shaders.wgsl"),
                     include_str!("pictures.wgsl"),
                 ]
@@ -515,7 +514,7 @@ impl Renderer {
         }
     }
 
-    /// A texture a frame can be drawn into, then read back, shown or encoded: in [`FORMAT`] for an sRGB output, in
+    /// A texture a frame can be drawn into, then read back or shown: in [`FORMAT`] for an sRGB output, in
     /// RGBA16F (encoded values of the output's space) for any other.
     pub fn target(&self, width: u32, height: u32) -> wgpu::Texture {
         self.texture(width, height, self.output.format())
@@ -552,18 +551,26 @@ impl Renderer {
     /// Draws a frame into `view` (a texture of the frame's size: a [`Renderer::target`], or a window's) in
     /// [`Renderer::output`]'s colour space, and submits it.
     pub fn draw(&mut self, prims: &Prims, view: &wgpu::TextureView) {
-        self.draw_into(prims, view);
+        self.draw_into(prims, Some(view));
     }
 
     /// Draws a frame into a [`Renderer::target`] texture: for reading back from a renderer that presents to a surface.
     /// The same as [`Renderer::draw`]: the present pass follows the texture's format.
     pub fn draw_target(&mut self, prims: &Prims, view: &wgpu::TextureView) {
-        self.draw_into(prims, view);
+        self.draw_into(prims, Some(view));
     }
 
-    fn draw_into(&mut self, prims: &Prims, view: &wgpu::TextureView) {
-        let format = view.texture().format();
-        self.present_for(format);
+    /// Submits the frame without presenting it. The handle shares the renderer's linear, premultiplied
+    /// texture. Submit its conversion before drawing the next frame into the same texture.
+    pub fn draw_working(&mut self, prims: &Prims) -> wgpu::Texture {
+        self.draw_into(prims, None);
+        self.stack[0].0.clone()
+    }
+
+    fn draw_into(&mut self, prims: &Prims, view: Option<&wgpu::TextureView>) {
+        if let Some(view) = view {
+            self.present_for(view.texture().format());
+        }
         let (w, h) = (prims.width, prims.height);
         let full = [0.0, 0.0, w as f32, h as f32];
         let (mut boxes, mut paths, mut layers) = (vec![], vec![], vec![]);
@@ -1186,7 +1193,11 @@ impl Renderer {
                 rp.draw(0..6, range.clone());
             }
         }
-        // the working texture out to the target, in the output's colour space
+        let Some(view) = view else {
+            self.queue.submit([enc.finish()]);
+            return;
+        };
+        let format = view.texture().format();
         let mut rp = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("moga-gpu present"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -1903,7 +1914,7 @@ fn texels_per_pixel(b: &PicturePrim, width: u32, height: u32) -> f64 {
 
 /// Pictures (not shaders' or pages') the frame draws at under half their size somewhere: they are sampled from a mip
 /// chain, as a browser samples a picture it shrinks, rather than shimmering as every other texel is skipped.
-/// The present pass into a target in `format`, dithered at the target's own depth (shaders.wgsl present_dither): an
+/// The present pass into a target in `format`, dithered at the target's own depth (colour.wgsl dither): an
 /// 8-bit one bands dark gradients without it, a float one needs none.
 fn present_pipeline(
     device: &wgpu::Device,
