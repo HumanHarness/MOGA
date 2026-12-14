@@ -414,6 +414,9 @@ _Avoid_: animation preset, effect
 The Studio's view of how a composition's data flows: each element a box, each reference (`ref`, `prop`, `size`) a wire, kept in step with the TSX it shows; box positions live in `compositions/<name>.graph.json` ([decision](docs/decisions/graph-view.md)).
 _Avoid_: node editor, node (for an element), patch
 
+**Take** (录制片段):
+The timed input recorded during one stretch of a performance. A later take replaces only that stretch when making keyframes. Keep the original takes to try a different mapping or undo a retake.
+
 **Keyframe**:
 A value an element's prop moves to at a time, by hand rather than by a motion preset.
 _Avoid_: anim segment
