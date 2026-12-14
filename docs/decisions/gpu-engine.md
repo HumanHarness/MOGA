@@ -344,7 +344,8 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
       the build against a pinned SHA-1, unpacks it into `<MOGA home>/cef/<version>`, and starts the page server with
       that folder in `MOGA_CEF_PATH` and on the library path. Until it is there, the preview draws without pages
       and asks again each second. `MOGA_CEF_MIRROR` names a copy of CEF's builds;
-    - the page server on Windows (`moga-gpu --pages` is built for macOS and Linux only);
+    - the page server on Windows: built since #1338's last PR, its test (`the_page_server_hands_back_a_page_at_its_frame`)
+      not yet run on a Windows machine;
     - the page's colour space: CEF's offscreen picture is sRGB, so a Display P3 colour is clipped to sRGB. Chromium's
       `--force-color-profile` and `--force-raster-color-profile` change nothing there, and CEF has no colour space
       for it (#1236);
