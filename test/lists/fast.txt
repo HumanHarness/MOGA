@@ -79,6 +79,7 @@ test/element-history.test.ts
 test/element-revert.test.ts
 test/element-search.test.ts
 test/encode.test.ts
+test/engine-bake.test.ts
 test/engine-build.test.ts
 test/engine-draw.test.ts
 test/engine-history.test.ts
@@ -369,7 +370,6 @@ test/video-sound.test.ts
 test/wait-feedback.test.ts
 test/web-alive.test.ts
 test/web-async-hooks.test.ts
-test/web-bake-pictures.test.ts
 test/web-crypto.test.ts
 test/web-handles.test.ts
 test/web.test.ts
