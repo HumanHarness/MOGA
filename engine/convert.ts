@@ -24,6 +24,7 @@ import { parseArgs } from 'node:util';
 import { groundOf } from '../core/ground.ts';
 import { duration, flattenTokens, groupsAt, isRef, layerProps, nestedTime, resolve, typeTimes, TYPE_FADE_FRAMES } from '../core/core.ts';
 import { cameraProps, FOCUS_REF, focusRefs, zAt } from '../core/depth.ts';
+import { FLAT_EYE } from '../runtime/depth.ts';
 import { drawsPath, pathOf } from '../core/shapes.ts';
 import type { Compiled, CompiledGroup, CompiledLayer } from '../core/types.ts';
 import { componentsDir, moduleCode } from '../ops/components.ts';
@@ -929,9 +930,9 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
     depth++;
   }
   const p0 = P(n0);
+  const xy = some([A('x'), A('y')]);
   const place = some([
-    A('x'),
-    A('y'),
+    ...xy,
     A('rotate'),
     A('scale', 'scale', 1),
     A('opacity', 'opacity', 1, (n) => Math.max(0, Math.min(1, N('opacity', 1)(n)))),
@@ -971,6 +972,24 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
   // an anchor off the box's centre: x and y place the anchor, and the element turns and scales about it (runtime/props.ts
   // anchorOffset: the box drawn at w/2 − anchorX, h/2 − anchorY from it). The engine places an element by its centre,
   // so a group takes the element's place at the anchor and the element is drawn that far from it, unturned
+  // a tilt: the element turned about its own horizontal (tiltX) and vertical (tiltY) axes through its anchor, in
+  // perspective, before it turns and scales in its plane (runtime/runtime.ts paintLayer: perspective(2000px)
+  // rotateX(−tiltX) rotateY(tiltY), FLAT_EYE). A group at the element's place is turned so in depth (the engine's
+  // rotateX, rotateY and perspective are CSS's), the element drawn flat in it
+  const tilts = (['tiltX', 'tiltY'] as const).filter((a) => [...Array(n1 - n0 + 1).keys()].some((k) => Number(P(n0 + k)[a])));
+  const tilted = tilts.length > 0;
+  if (tilted && deep(w, g)) for (const a of tilts) why(`${a} in a depth space`);
+  else if (tilted) {
+    const turn = some([
+      attr('rotateX', (n) => -N('tiltX')(n), n0, n1, fps, t0, 0),
+      attr('rotateY', N('tiltY'), n0, n1, fps, t0, 0, authoredKeys(l, 'tiltY', c, theme, t0)),
+    ]);
+    w.line(depth, `<Group id=${attr_(l.id + '@tilt')} ${[...xy, ...turn, `perspective={${FLAT_EYE}}`].join(' ')}>`);
+    depth++;
+    const rest = place.filter((a) => !xy.includes(a));
+    place.length = 0;
+    place.push(...rest);
+  }
   const anchored = [...Array(n1 - n0 + 1).keys()].some((k) => P(n0 + k).anchorX != null || P(n0 + k).anchorY != null);
   // a box the stage measures (a text or a page with no size) has no centre known here
   // (a text's height is always measured: the stage lays its lines out)
@@ -1229,8 +1248,13 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
     default:
       why(`${l.type} element`);
   }
-  if (anchored && inner > opened) {
-    if (w.lines.length === inner) w.lines.length = opened;
+  if (anchored && !unknown) {
+    if (w.lines.length === inner) w.lines.length = inner - 1;
+    else w.line(depth - 1, '</Group>');
+    depth--;
+  }
+  if (tilted && !deep(w, g)) {
+    if (w.lines.length === opened + 1) w.lines.length = opened;
     else w.line(depth - 1, '</Group>');
     depth--;
   }
