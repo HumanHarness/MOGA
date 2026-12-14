@@ -30,6 +30,7 @@ decision](../docs/decisions/gpu-engine.md).
 | `display-list.ts`      | A composition at a frame as a display list (and what it leaves out, and why)               |
 | `frames.ts`            | Writes a composition's display lists and the stage's faces                                 |
 | `fonts.ts`             | The faces the stage loads, with family, weight and unicode-range, as faces.json            |
+| `ax/verify.ts`         | [Verify GPU frames](../docs/ax/gpu.md), observe work and reduce counterexamples            |
 | `compare.ts`           | The same frames from the stage (`moga still`) and the engine: PSNR and diff images         |
 | `coverage.ts`          | How much of a set of projects the engine draws                                             |
 | `convert-core.ts`      | The JSON → TSX converter, no Node in it: files in through a host, files and bakes out      |

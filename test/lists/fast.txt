@@ -111,6 +111,8 @@ test/frame-key-reuse.test.ts
 test/frame-keys.test.ts
 test/frame-rpc.test.ts
 test/geometry-queries.test.ts
+test/gpu-ax-cases.test.ts
+test/gpu-ax.test.ts
 test/grade.test.ts
 test/graph-find.test.ts
 test/graph-gesture.test.ts
