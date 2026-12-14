@@ -5,6 +5,7 @@ import path from 'node:path';
 import { performanceKeys, type PerformanceInput } from '../core/performance-keys.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
+import { compileTsx, tsxProps } from '../ops/tsx-compile.ts';
 import { checkTsx } from '../ops/tsx-parse.ts';
 import { REPO, tmpProject } from './helpers.ts';
 
@@ -70,6 +71,23 @@ test('the operation returns a complete attribute value that survives a TSX write
   const { text } = (await registry.run('read_tsx', { path: file }, createContext(dir))) as { text: string };
   assert.deepEqual(checkTsx(text), []);
   assert.ok(text.includes('y=' + value));
+});
+
+test('recorded motion on Solver.wind compiles and can be read back by the Node engine', async () => {
+  const dir = tmpProject();
+  const file = 'compositions/particles.tsx';
+  fs.copyFileSync(path.join(REPO, 'engine/fixture/source/particles.tsx'), path.join(dir, file));
+  const ctx = createContext(dir);
+  const { value } = (await registry.run('performance_keys', { takes: [stroke], channel: 'x', low: -100, high: 100 }, ctx)) as { value: string };
+  await registry.run('set_tsx_attr', { path: file, element: 'fall', attr: 'wind', value }, ctx);
+  const summary = await compileTsx(dir, file);
+  assert.deepEqual(
+    summary.diagnostics.filter((d) => d.severity === 'error'),
+    [],
+  );
+  const props = await tsxProps(dir, file, 'fall', 0.5);
+  assert.ok(Array.isArray(props));
+  assert.equal(props.find((p) => p.name === 'wind')?.value, 100);
 });
 
 test('invalid recordings are refused before returning any source', async () => {
