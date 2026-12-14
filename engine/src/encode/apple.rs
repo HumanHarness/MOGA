@@ -52,14 +52,16 @@ use objc2_foundation::{NSDictionary, NSNumber, NSString, NSURL};
 use objc2_video_toolbox::{
     VTCompressionSession, VTEncodeInfoFlags, VTSessionSetProperty,
     kVTCompressionPropertyKey_AllowFrameReordering, kVTCompressionPropertyKey_AverageBitRate,
-    kVTCompressionPropertyKey_ColorPrimaries, kVTCompressionPropertyKey_ExpectedFrameRate,
+    kVTCompressionPropertyKey_ColorPrimaries, kVTCompressionPropertyKey_ContentLightLevelInfo,
+    kVTCompressionPropertyKey_ExpectedFrameRate,
+    kVTCompressionPropertyKey_HDRMetadataInsertionMode,
     kVTCompressionPropertyKey_MasteringDisplayColorVolume,
     kVTCompressionPropertyKey_MaxKeyFrameInterval,
     kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration, kVTCompressionPropertyKey_ProfileLevel,
     kVTCompressionPropertyKey_Quality, kVTCompressionPropertyKey_RealTime,
     kVTCompressionPropertyKey_TransferFunction, kVTCompressionPropertyKey_YCbCrMatrix,
-    kVTProfileLevel_H264_High_AutoLevel, kVTProfileLevel_HEVC_Main_AutoLevel,
-    kVTProfileLevel_HEVC_Main10_AutoLevel,
+    kVTHDRMetadataInsertionMode_None, kVTProfileLevel_H264_High_AutoLevel,
+    kVTProfileLevel_HEVC_Main_AutoLevel, kVTProfileLevel_HEVC_Main10_AutoLevel,
     kVTVideoEncoderSpecification_EnableHardwareAcceleratedVideoEncoder,
     kVTVideoEncoderSpecification_RequireHardwareAcceleratedVideoEncoder,
 };
@@ -361,6 +363,21 @@ impl VideoToolbox {
                     &session,
                     kVTCompressionPropertyKey_MasteringDisplayColorVolume,
                     &CFData::from_bytes(&mastering_display()),
+                )?;
+                // MaxCLL and MaxFALL as unknown (0), as the ffmpeg backend writes them (backlog: measured)
+                set(
+                    &session,
+                    kVTCompressionPropertyKey_ContentLightLevelInfo,
+                    &CFData::from_bytes(&[0; 4]),
+                )?;
+            }
+            if s.colour == Output::Hlg {
+                // left to itself, VideoToolbox adds Dolby Vision 8.4 (an RPU it derives from the frames, and a dvcC
+                // box) to HLG HEVC, which a Dolby Vision display would show by Apple's mapping rather than as HLG
+                set(
+                    &session,
+                    kVTCompressionPropertyKey_HDRMetadataInsertionMode,
+                    kVTHDRMetadataInsertionMode_None,
                 )?;
             }
         }

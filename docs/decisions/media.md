@@ -22,7 +22,7 @@ and shuffled.
 
 | platform   | decoder                                    | state                                                                                                                |
 | ---------- | ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------- |
-| macOS, iOS | AVFoundation, `AVAssetReader` (`apple.rs`) | exact on every fixture; open 13 ms, next frame 0.1–0.4 ms, seek 7–20 ms (M2 Pro)                                     |
+| macOS, iOS | AVFoundation, `AVAssetReader` (`apple.rs`) | exact on every fixture, colour as ffmpeg's; open 21 ms, next frame 0.1 ms, seek 5–13 ms (M2 Pro)                     |
 | Windows    | Media Foundation (`windows.rs`)            | exact; HEVC and ProRes fall back to ffmpeg when the system has no decoder; open 0.2–1 s, seek 40–100 ms (i5-12600KF) |
 | Linux      | FFmpeg's libraries in process (`libav.rs`) | exact (the ffmpeg process's frames bit for bit in software); built with the `libav` feature, else the ffmpeg process |
 | others     | an ffmpeg process per clip (`ffmpeg.rs`)   | exact                                                                                                                |
@@ -37,9 +37,11 @@ that ffmpeg's pipe never can.
 <a id="zero-copy"></a>
 _Accepted; built on Apple._
 
-On Apple a frame is the decoder's own IOSurface-backed BGRA `CVPixelBuffer` (`media::Surface` on `Picture`), and the
-renderer samples it as a Metal texture made on that surface (`apple_surface::texture_from_pixel_buffer`, shared with
-the encoder): no copy to the CPU and none back. The renderer's texture keeps the `Picture` alive, so the buffer does not
+On Apple a frame is the decoder's own IOSurface-backed `CVPixelBuffer` (`media::Surface` on `Picture`), in the
+decoder's own bi-planar Y′CbCr, and the renderer makes a Metal texture on each plane of that surface
+(`apple_surface::texture_from_pixel_buffer`, shared with the encoder) and turns them into RGB in one pass on the GPU
+(`crate::yuv`, the clip's own matrix: backlog 9): no copy to the CPU and none back. (A BGRA buffer, left to
+AVFoundation's conversion for a format with no planes the engine reads, is sampled as it is.) The renderer's texture keeps the `Picture` alive, so the buffer does not
 go back to the decoder's pool while the GPU may read it. `Picture::packed` copies the rows out only for what needs bytes
 (`moga-media`'s comparison, a device that is not Metal).
 
@@ -240,8 +242,35 @@ The proposal:
    for 10 s of 1080p, 250 to 450 ms for two minutes) and could read the MP4 index instead. On the GPU a cold process
    also waits for the D3D11 device, unless the backend was made long enough before (a player or an export is).
    ~~Mipmaps for footage drawn much smaller than its size~~ (a picture drawn at under half its size gets a mip chain,
-   area-averaged, and is sampled at the level two texels to a pixel; at half its size or more nothing changes); a
-   colour reference for AVFoundation against ffmpeg (26–30 dB apart in the worst frames).
+   area-averaged, and is sampled at the level two texels to a pixel; at half its size or more nothing changes);
+   ~~a colour reference for AVFoundation against
+   ffmpeg~~ (done, #1256): AVFoundation turned every frame into BGRA its own way (its matrix guessed for an untagged
+   clip, BT.709 from 720 lines where ffmpeg takes BT.601; its own chroma filter and range handling). It now reads the
+   decoder's own planes (losslessly compressed ones asked for plain) and the GPU turns them into RGB with the clip's
+   tagged matrix, untagged BT.601 as ffmpeg (a ProRes clip's matrix from its frame header, as ffmpeg reads it):
+   8-bit 4:2:0 in limited range as `Layout::Nv12`, the ffmpeg backend's planes and sums; any other depth, range or
+   subsampling as RGBA with its chroma spread as swscale spreads it (`yuv::Chroma::Held`: pairs share a value, held at
+   8 bits, swscale's bicubic at the pair's centre deeper), which is what the ffmpeg backend sends for those. Worst frame
+   on the Mac mini (M2 Pro), `moga-media` over 60–240 stills, against ffmpeg's stills and against the ffmpeg backend
+   (`--against ffmpeg`, both turned into RGB as the engine turns them; `engine/media-check.ts --against ffmpeg`), and a
+   frame drawn into an sRGB frame by `moga-gpu` with each backend:
+
+   | clip (640–1920 wide, testsrc2)        | before: stills | before: drawn vs ffmpeg | after: layout | after: stills | after: vs ffmpeg | after: drawn |
+   | ------------------------------------- | -------------- | ----------------------- | ------------- | ------------- | ---------------- | ------------ |
+   | H.264 BT.709, B-frames (`h264-30`)    | 27.4           | 32.7                    | NV12 BT.709   | 30.1          | exact            | exact        |
+   | H.264 BT.709, 24 fps (`h264-24`)      | 26.6           | 32.0                    | NV12 BT.709   | 29.5          | exact            | exact        |
+   | HEVC BT.709 1080p (`hevc-60`)         | 29.6           | 34.6                    | NV12 BT.709   | 32.3          | exact            | exact        |
+   | ProRes 422 10-bit (`prores-25`)       | 29.5           | 31.1                    | RGBA          | 45.2          | 45.2             | 46.5         |
+   | phone video on its side (`turned-30`) | 25.9           | 30.9                    | NV12 BT.709   | 28.7          | exact            | exact        |
+   | HEVC Main 10 SDR (`hevc10-30`)        | 31.2           | 32.7                    | RGBA          | 45.6          | 45.6             | 46.9         |
+   | H.264 full range (`full-30`)          | 28.3           | 29.9                    | RGBA          | 57.7          | 57.7             | 59.0         |
+   | H.264 untagged 720p (`untagged-30`)   | 22.9           | 24.9                    | NV12 BT.601   | 31.4          | exact            | exact        |
+
+   The 28–32 dB left against ffmpeg's stills is the engine's own chroma filter for NV12 (bilinear on the GPU, on every
+   platform) against swscale's on the test pattern's sharp coloured edges; the ffmpeg backend's NV12 is as far. A
+   1080p HEVC clip draws at 569 frames/s with `--repeat` (395 before: AVFoundation's BGRA conversion is gone), and a
+   seek is 5–13 ms (7–20 before).
+
 10. **The engine's own working colour space.** The engine writes BT.709 at TV range, tagged in full; the Chromium route
     (full-range BT.601, untagged) is left as it is, since export leaves Chromium. Beyond Chromium's 8-bit sRGB capture,
     the engine can blend in linear light (gradients, transparency and blur without the grey dip), draw in Display P3,

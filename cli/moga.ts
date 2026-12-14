@@ -114,7 +114,13 @@ if ((process.env.HTTPS_PROXY || process.env.https_proxy) && !process.env.NODE_US
   if (flags.desktop) {
     process.env.MOGA_DESKTOP = '1';
     // the engine is <engine>/moga/dist/moga.js beside <engine>/bin and <engine>/node
-    process.env.PATH = [path.resolve(import.meta.dirname, '..', '..', 'bin'), process.env.PATH].join(path.delimiter);
+    const bin = path.resolve(import.meta.dirname, '..', '..', 'bin');
+    process.env.PATH = [bin, process.env.PATH].join(path.delimiter);
+    // its engine, moga-gpu (scripts/engine-build.ts): on Linux and Windows the build with CEF is a program of its own,
+    // for <Html> pages, whose CEF is downloaded the first time one is drawn (ops/cef.ts)
+    const exe = process.platform === 'win32' ? '.exe' : '';
+    if (!process.env.MOGA_GPU && fs.existsSync(path.join(bin, `moga-gpu${exe}`))) process.env.MOGA_GPU = path.join(bin, `moga-gpu${exe}`);
+    if (!process.env.MOGA_GPU_PAGES && fs.existsSync(path.join(bin, `moga-gpu-cef${exe}`))) process.env.MOGA_GPU_PAGES = path.join(bin, `moga-gpu-cef${exe}`);
     // it ends with the app, even one that quit without ending it (killed, crashed): an old MOGA left answering would
     // serve the next version of the app
     const parent = process.ppid;

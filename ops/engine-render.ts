@@ -36,15 +36,20 @@ export type EngineRender = { frames: number; encoder: string } | { skipped: stri
 
 export const engineBinary = () => process.env.MOGA_GPU ?? path.join(ENGINE, 'target/release', process.platform === 'win32' ? 'moga-gpu.exe' : 'moga-gpu');
 
-/** Why this render cannot go through the engine, before anything is converted; undefined when it can try. */
+/** The colour a render asks for, when it is one only the engine writes (anything but sdr). */
+const engineOnly = (a: Pick<EngineAsk, 'encode'>) => (a.encode?.colour && a.encode.colour !== 'sdr' ? a.encode.colour : undefined);
+
+/** Why this render cannot go through the engine, before anything is converted; undefined when it can try. A colour
+ * only the engine writes takes the engine route without MOGA_ENGINE_RENDER, since Chromium cannot write it. */
 export function engineRefusal(a: EngineAsk): string | undefined {
-  if (process.env.MOGA_ENGINE_RENDER !== '1') return 'MOGA_ENGINE_RENDER is not 1';
+  if (process.env.MOGA_ENGINE_RENDER !== '1' && !engineOnly(a)) return 'MOGA_ENGINE_RENDER is not 1';
   if (!fs.existsSync(engineBinary())) return `no moga-gpu at ${engineBinary()}`;
   if (!a.target.composition || a.target.lang) return 'only a composition in its own language';
   if (a.alpha || a.crop || (a.scale ?? 1) !== 1) return 'transparency, crops and scales draw through Chromium';
   const codec = a.encode?.codec ?? ENCODE_DEFAULTS[a.fast ? 'draft' : 'final'].codec;
-  if (codec !== 'h264' && codec !== 'h265') return `${codec} is not a hardware codec`;
-  if (path.extname(a.out).toLowerCase() !== '.mp4') return 'the engine writes MP4';
+  if (codec !== 'h264' && codec !== 'h265' && codec !== 'prores') return `the engine does not write ${codec}`;
+  const ext = path.extname(a.out).toLowerCase();
+  if (ext !== (codec === 'prores' ? '.mov' : '.mp4')) return `the engine writes ${codec} into ${codec === 'prores' ? 'a .mov' : 'an MP4'}`;
   return undefined;
 }
 
@@ -52,6 +57,18 @@ export function engineRefusal(a: EngineAsk): string | undefined {
  * the engine cannot draw it exactly. */
 /** Values the Studio tuned and has not written: element id → prop → value (runtime/props.ts `tune`). */
 export type Tune = Record<string, Record<string, unknown>>;
+
+/** A compiled composition as text for its cache key: a compiled document can point back into itself (moga-promo
+ * does), so an object met again is written as a mark, the same mark in the same place every time. */
+function fingerprint(compiled: unknown): string {
+  const seen = new WeakSet<object>();
+  return JSON.stringify(compiled, (_, v: unknown) => {
+    if (typeof v !== 'object' || v === null) return v;
+    if (seen.has(v)) return '[again]';
+    seen.add(v);
+    return v;
+  });
+}
 
 export function engineSource(a: Pick<EngineAsk, 'dir' | 'target' | 'compiled' | 'theme'> & { tune?: Tune | null }): { file: string } | { skipped: string } {
   // a render's pin (slideshow@1) lives in the renderer's process only: the converter reads the composition's file, which
@@ -61,7 +78,7 @@ export function engineSource(a: Pick<EngineAsk, 'dir' | 'target' | 'compiled' | 
   const convert = path.join(ENGINE, 'convert.ts');
   const key = crypto
     .createHash('sha256')
-    .update(JSON.stringify(a.compiled))
+    .update(fingerprint(a.compiled))
     .update(theme)
     .update(String(fs.statSync(convert).mtimeMs))
     .digest('hex')
@@ -111,7 +128,9 @@ export function engineVideo(a: EngineAsk, onFrame?: (done: number, total: number
     '--encoder',
     'auto',
     '--codec',
-    e.codec === 'h265' ? 'h265' : 'h264',
+    e.codec ?? d.codec,
+    '--colour',
+    !e.colour || e.colour === 'sdr' ? 'srgb' : e.colour,
     '--keyframe',
     String(e.keyframe ?? d.keyframe),
     ...rate,
@@ -138,10 +157,12 @@ export function engineVideo(a: EngineAsk, onFrame?: (done: number, total: number
 /** What render.ts reads of a finished encode. */
 type EngineDone = { r: { rendered: number; cached: number }; encoded: { code: number; stderr: string } };
 
-/** A render's frames drawn and encoded by the engine when it can (`o.onFrame` told when done), else by `chromium`. */
+/** A render's frames drawn and encoded by the engine when it can (`o.onFrame` told when done), else by `chromium`. A
+ * colour only the engine writes never falls back: the render fails with `refuse`, saying why the engine could not. */
 export function orEngine<A, E, R>(
   a: EngineAsk & { onFrame?: (done: number, total: number) => void },
   chromium: Effect.Effect<A, E, R>,
+  refuse: new (e: { message: string }) => E,
 ): Effect.Effect<A | EngineDone, E, R> {
   const done = (frames: number): Effect.Effect<A | EngineDone, E, R> =>
     Effect.succeed({ r: { rendered: frames, cached: 0 }, encoded: { code: 0, stderr: '' } });
@@ -149,6 +170,8 @@ export function orEngine<A, E, R>(
     Effect.promise(() => engineVideo(a, a.onFrame)),
     (v) => {
       if ('frames' in v) return done(v.frames);
+      const only = engineOnly(a);
+      if (only) return Effect.fail(new refuse({ message: `${only} is written only by MOGA's engine, which cannot render this: ${v.skipped}` }));
       if (process.env.MOGA_ENGINE_RENDER === '1') console.error(`moga: rendered with Chromium: ${v.skipped}`);
       return chromium;
     },

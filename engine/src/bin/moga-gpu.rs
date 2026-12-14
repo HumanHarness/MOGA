@@ -822,7 +822,10 @@ fn serve(device_fonts: bool) -> Result<(), String> {
 /// `{ "pages": [{ key, frame, width, height, offset, len }…], "errors": […], "copy_ms" }` with the frames' RGBA (sRGB,
 /// straight alpha) one after another in its bytes. `frame` is the page's frame when it is the one wanted, -1 for an
 /// older one a late page gave. The Studio's server runs it as a process of its own (server/pages.ts).
-#[cfg(all(feature = "cef", any(target_os = "macos", target_os = "linux")))]
+#[cfg(all(
+    feature = "cef",
+    any(target_os = "macos", target_os = "linux", windows)
+))]
 fn pages(project: &str) -> Result<(), String> {
     use moga_gpu::outside::handed::Wanted;
     use moga_gpu::outside::{Got, OutsideRenderer};
@@ -925,13 +928,19 @@ fn pages(project: &str) -> Result<(), String> {
     Ok(())
 }
 
-#[cfg(not(all(feature = "cef", any(target_os = "macos", target_os = "linux"))))]
+#[cfg(not(all(
+    feature = "cef",
+    any(target_os = "macos", target_os = "linux", windows)
+)))]
 fn pages(_project: &str) -> Result<(), String> {
-    Err("--pages needs a moga-gpu built with --features cef (macOS or Linux)".into())
+    Err("--pages needs a moga-gpu built with --features cef (macOS, Linux or Windows)".into())
 }
 
 /// A texture's pixels, row by row (the copy's rows padded to 256 bytes taken out).
-#[cfg(all(feature = "cef", any(target_os = "macos", target_os = "linux")))]
+#[cfg(all(
+    feature = "cef",
+    any(target_os = "macos", target_os = "linux", windows)
+))]
 fn read_rgba(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
@@ -977,7 +986,10 @@ fn read_rgba(
 }
 
 /// A page `--pages` was asked for, as the outside renderer is asked: in preview, with no wait of its own.
-#[cfg(all(feature = "cef", any(target_os = "macos", target_os = "linux")))]
+#[cfg(all(
+    feature = "cef",
+    any(target_os = "macos", target_os = "linux", windows)
+))]
 fn page_request(w: &moga_gpu::outside::handed::Wanted) -> moga_gpu::outside::Request<'_> {
     moga_gpu::outside::Request {
         src: &w.src,

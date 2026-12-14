@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { engineRefusal, type EngineAsk } from '../ops/engine-render.ts';
+import { colourRefusal } from '../ops/encode.ts';
 
 const bin = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'moga-gpu-')), 'moga-gpu');
 fs.writeFileSync(bin, '');
@@ -29,9 +30,11 @@ test('the engine route is opt-in and needs the binary', () => {
   withEnv({ MOGA_ENGINE_RENDER: '1', MOGA_GPU: bin }, () => assert.equal(engineRefusal(ask()), undefined));
 });
 
-test('only an H.264 or H.265 MP4 of a whole composition goes through the engine', () => {
+test('only an H.264 or H.265 MP4 or a ProRes .mov of a whole composition goes through the engine', () => {
   withEnv({ MOGA_ENGINE_RENDER: '1', MOGA_GPU: bin }, () => {
     assert.equal(engineRefusal(ask({ encode: { codec: 'h265' } })), undefined);
+    assert.equal(engineRefusal(ask({ encode: { codec: 'prores' }, out: '/p/out/film.mov' })), undefined);
+    assert.ok(engineRefusal(ask({ encode: { codec: 'vp9' }, out: '/p/out/film.webm' })));
     assert.ok(engineRefusal(ask({ target: { asset: 'a.png' } })));
     assert.ok(engineRefusal(ask({ target: { composition: 'film', lang: 'ja' } })));
     assert.ok(engineRefusal(ask({ alpha: true })));
@@ -40,6 +43,22 @@ test('only an H.264 or H.265 MP4 of a whole composition goes through the engine'
     assert.ok(engineRefusal(ask({ encode: { codec: 'prores' } })));
     assert.ok(engineRefusal(ask({ out: '/p/out/film.mov' })));
   });
+});
+
+test('a colour only the engine writes takes the engine route without opting in, and is refused where it cannot be written', () => {
+  withEnv({ MOGA_ENGINE_RENDER: undefined, MOGA_GPU: bin }, () => {
+    assert.equal(engineRefusal(ask({ encode: { codec: 'h265', colour: 'pq' } })), undefined);
+    assert.equal(engineRefusal(ask({ encode: { codec: 'prores', colour: 'hlg' }, out: '/p/out/film.mov' })), undefined);
+    assert.match(engineRefusal(ask({ encode: { colour: 'sdr' } }))!, /MOGA_ENGINE_RENDER/);
+    assert.ok(engineRefusal(ask({ encode: { codec: 'h265', colour: 'pq' }, alpha: true })));
+  });
+  assert.equal(colourRefusal(undefined, 'vp9', true), undefined);
+  assert.equal(colourRefusal('p3', 'h264', false), undefined);
+  assert.equal(colourRefusal('pq', 'h265', false), undefined);
+  assert.equal(colourRefusal('hlg', 'prores', false), undefined);
+  assert.match(colourRefusal('pq', 'h264', false)!, /h265 or prores/);
+  assert.match(colourRefusal('p3', 'vp9', false)!, /not vp9/);
+  assert.match(colourRefusal('pq', 'prores', true)!, /transparent/);
 });
 
 test("a scene's own background is drawn, and a transition between scenes is drawn by the engine", async () => {

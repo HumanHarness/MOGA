@@ -131,6 +131,16 @@ web.export_no_prores:
   de: 'ProRes kodiert die MOGA-Desktop-App. Im Browser wird ein transparentes Video ein WebM (VP9).'
   fr: "ProRes est encodé par l'app de bureau MOGA. Dans le navigateur, une vidéo transparente est un WebM (VP9)."
   pt: 'O ProRes é codificado pelo app desktop do MOGA. No navegador, um vídeo transparente é um WebM (VP9).'
+web.export_no_colour:
+  en: 'Display P3 and HDR (PQ, HLG) films are encoded by the MOGA desktop app. In the browser, a film is SDR (BT.709).'
+  zh: 'Display P3 和 HDR（PQ、HLG）成片由 MOGA 桌面版编码。在浏览器里，成片为 SDR（BT.709）。'
+  zh-Hant: 'Display P3 和 HDR（PQ、HLG）成片由 MOGA 桌面版編碼。在瀏覽器裡，成片為 SDR（BT.709）。'
+  ja: 'Display P3 と HDR（PQ、HLG）の動画は MOGA デスクトップ版でエンコードします。ブラウザでは SDR（BT.709）になります。'
+  ko: 'Display P3와 HDR(PQ, HLG) 영상은 MOGA 데스크톱 앱에서 인코딩합니다. 브라우저에서는 SDR(BT.709)로 저장됩니다.'
+  es: 'Los videos en Display P3 y HDR (PQ, HLG) los codifica la app de escritorio de MOGA. En el navegador, un video es SDR (BT.709).'
+  de: 'Videos in Display P3 und HDR (PQ, HLG) kodiert die MOGA-Desktop-App. Im Browser wird ein Video SDR (BT.709).'
+  fr: "Les vidéos Display P3 et HDR (PQ, HLG) sont encodées par l'app de bureau MOGA. Dans le navigateur, une vidéo est en SDR (BT.709)."
+  pt: 'Vídeos em Display P3 e HDR (PQ, HLG) são codificados pelo app desktop do MOGA. No navegador, um vídeo é SDR (BT.709).'
 web.export_cancelled:
   en: 'Export cancelled'
   zh: '已取消导出'
