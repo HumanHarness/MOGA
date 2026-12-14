@@ -169,5 +169,11 @@ export function pageDrawer(url: (src: string) => string, shim: string) {
     return run;
   };
 
-  return { draw };
+  /** Lets every page go, and the canvas they were drawn on. */
+  const dispose = () => {
+    for (const key of pages.keys()) close(key);
+    canvas.remove();
+  };
+
+  return { draw, dispose };
 }
