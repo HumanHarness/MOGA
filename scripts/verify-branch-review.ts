@@ -8,6 +8,8 @@ import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { printTree } from '../core/tsx-tree.ts';
+import { parseTsx } from '../ops/tsx-parse.ts';
 import { comparisonsOf } from '../studio/features/call-touches.ts';
 import { requestOperation } from '../studio/operation-client.ts';
 
@@ -15,8 +17,10 @@ const root = fs.mkdtempSync(path.join(process.env.MOGA_HOME!, '..', 'project-'))
 const entry = 'compositions/main.tsx';
 const file = (name: string) => path.join(root, name);
 const contents = (name: string) => fs.readFileSync(file(name), 'utf8');
+// Live sync canonicalizes the source and project settings. Adoption must accept that spelling of the base.
 const source =
-  'export default (<Composition id="main" width={640} height={360} fps={30} duration={3}><Rect id="box" x={320} y={180} w={40} h={40} fill="#fa8072" /></Composition>);';
+  'export default (<Composition id="main" width={640} height={360} fps={30} duration={3}><Rect id="box" x={300} y={180} w={40} h={40} fill="#fa8072" /></Composition>);';
+const canonical = printTree(parseTsx(source));
 const url = (s: http.Server) => 'http://127.0.0.1:' + (s.address() as AddressInfo).port;
 const edit = (branch: string, expected: string, x: number) => ({ branch, expected, path: entry, element: 'box', attr: 'x', value: '{' + x + '}' });
 const names = ['fork_branch', 'set_branch_attr', 'read_branch', 'show_in_studio'];
@@ -77,6 +81,147 @@ const model = http.createServer(async (req, res) => {
   res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ choices: [{ message }] }));
 });
 
+// Exercise the saved Studio action, not a reconstructed comparison or a copied show.json.
+async function replayChat(api: string, dir: string, id: string, review: Review, external: Review) {
+  const saved = await (await requestOperation(api, 'get_chat', { id })).json();
+  if (!saved.ok) throw new Error(saved.error);
+  const calls = saved.result.messages.at(-1)?.tools;
+  assert.ok(calls?.length && calls.every((c) => c.ok));
+  assert.deepEqual(
+    calls.map((c) => c.name),
+    [...review.compare.flatMap(() => ['fork_branch', 'set_branch_attr', 'read_branch']), 'show_in_studio'],
+  );
+  const replay = comparisonsOf(calls);
+  assert.deepEqual(replay, [review]);
+
+  const engine = (branch: string, version: string) => fetch(api + '/api/engine-source?' + new URLSearchParams({ tsx: entry, branch, version }));
+  for (const [request, rightmost] of [
+    [replay[0]!, 80],
+    [external, 120],
+  ] as const) {
+    const shown = await fetch(api + '/api/ops/show_in_studio', { method: 'POST', body: JSON.stringify(request) });
+    assert.equal(shown.status, 200, await shown.text());
+    const { compare, t } = JSON.parse(fs.readFileSync(path.join(dir, 'out/show.json'), 'utf8'));
+    assert.deepEqual({ compare, t }, request);
+    for (const [i, p] of request.compare.entries()) {
+      assert.ok(p.branch);
+      const r = await engine(p.branch, p.version);
+      assert.equal(r.status, 200);
+      const data = (await r.json()) as { branch: string; version: string; entry: string; files: Record<string, string> };
+      assert.deepEqual([data.branch, data.version], [p.branch, p.version]);
+      assert.ok(data.files[data.entry]!.includes('x={' + (rightmost + (3 - i) * 100) + '}'));
+    }
+  }
+  // Even a valid version on a different branch cannot resolve to this branch's head or the open composition.
+  assert.equal((await engine(review.compare[0]!.branch, external.compare[0]!.version)).status, 404);
+}
+
+async function verifyReplicas(api: string, id: string, review: Review, external: Review, head: string, run: (name: string, input: object) => Promise<Result>) {
+  const { d1, r2, serve } = await import('../hub/local.ts');
+  const { seedPerson, seedSession } = await import('../hub/people.ts');
+  const { registry } = await import('../ops/registry.ts');
+  const { createContext } = await import('../ops/context.ts');
+  const { createHandler, listen } = await import('../server/http.ts');
+  const { LiveSync, writes } = await import('../ops/live-sync.ts');
+  const { memoryRoom, project, tick } = await import('../test/live-room.ts');
+  const pin = review.compare[0]!;
+  async function check(dir: string, expected: string, adopt = false) {
+    assert.notEqual(fs.realpathSync(dir), fs.realpathSync(root));
+    const replica = createContext(dir);
+    const server = await listen(createHandler(replica.project, { registry, ctx: replica }));
+    const remote = url(server);
+    try {
+      await replayChat(remote, dir, id, review, external);
+      const listed = await (await requestOperation(remote, 'list_branches', { composition: pin.composition })).json();
+      if (!listed.ok) throw new Error(listed.error);
+      const heads = Object.fromEntries(listed.result.branches.map((b) => [b.branch, b.head]));
+      const pins = [...review.compare, ...external.compare];
+      assert.deepEqual(heads, Object.fromEntries(pins.map((p) => [p.branch, p.branch === pin.branch ? expected : p.version])));
+      if (adopt) {
+        const before = fs.readFileSync(path.join(dir, entry), 'utf8');
+        assert.ok(before === source || before === canonical);
+        const use = (p: Pin) => requestOperation(remote, 'adopt_branch', { branch: p.branch, expected: p.version, composition: p.composition });
+        const stale = await (await use(pin)).json();
+        assert.ok(!stale.ok);
+        assert.match(stale.error, /branch moved/i);
+        assert.equal(fs.readFileSync(path.join(dir, entry), 'utf8'), before);
+        const chosen = review.compare[1]!;
+        const applied = await (await use(chosen)).json();
+        if (!applied.ok) throw new Error(applied.error);
+        assert.equal(applied.result.head, chosen.version);
+        assert.ok(fs.readFileSync(path.join(dir, entry), 'utf8').includes('x={280}'));
+        await replayChat(remote, dir, id, review, external);
+      }
+    } finally {
+      server.close();
+      await replica.renderer.close();
+    }
+  }
+
+  const env = { DB: d1(), BLOBS: r2(), HUB_ADMIN_TOKEN: 'fixture-only' };
+  const hub = await serve(env);
+  try {
+    assert.ok(['127.0.0.1', 'localhost'].includes(new URL(hub.url).hostname));
+    process.env.MOGA_HUB_URL = hub.url;
+    const token = 'mh_user_ana.' + '0'.repeat(64);
+    await seedPerson(env, 'user_ana', 'Ana', null);
+    await seedSession(env, 'user_ana', token);
+    process.env.MOGA_HUB_TOKEN = token;
+    const saved = await (await requestOperation(api, 'cloud_save', {})).json();
+    if (!saved.ok) throw new Error(saved.error);
+    const opened = await (await requestOperation(api, 'cloud_open', { id: saved.result.project, name: 'Second copy' })).json();
+    if (!opened.ok) throw new Error(opened.error);
+    assert.equal(opened.result.snapshot, saved.result.snapshot);
+    await check(opened.result.dir, head, true);
+    console.log('PASS  Cloud save and open on a loopback Hub. Both comparisons replay at 1.5 s before and after Studio adoption. Stale adoption refused.');
+  } finally {
+    hub.server.close();
+    hub.server.closeAllConnections();
+  }
+
+  const room = memoryRoom();
+  const second = project({ 'moga.json': { name: 'Empty' } });
+  const copy = (dir: string) => new LiveSync(dir, 'branch-chat', { token: () => 'good', connect: () => room.connect('good'), gather: 0 });
+  const home = copy(root);
+  const peer = copy(second);
+  const stopHome = writes.watch(root, (abs) => home.noteWrite(abs));
+  const stopPeer = writes.watch(second, (abs) => peer.noteWrite(abs));
+  async function received(sync: typeof home, after: number) {
+    const until = Date.now() + 8000;
+    while (Date.now() < until) {
+      await tick();
+      const status = sync.status();
+      if (status.state === 'live' && !status.joining && status.rev > after && status.rev === room.saved.rev) return;
+    }
+    assert.fail('Live copy did not catch up: ' + JSON.stringify(sync.status()));
+  }
+  try {
+    home.start();
+    await received(home, 0);
+    peer.start();
+    await received(peer, 0);
+    await check(second, head);
+    const before = peer.status().rev;
+    const latest = await run('set_branch_attr', edit(pin.branch, head, 540));
+    assert.ok(latest.head && latest.head !== head);
+    await received(peer, before);
+    const through = peer.status().rev;
+    assert.equal(contents(entry), canonical);
+    await check(second, latest.head, true);
+    await received(home, through);
+    assert.equal(contents(entry), fs.readFileSync(path.join(second, entry), 'utf8'));
+    await replayChat(api, root, id, review, external);
+    console.log(
+      'PASS  Two LiveSync copies in a RoomCore. Both pinned comparisons replay on join, after a stdio MCP edit and after Studio adoption synced back.',
+    );
+  } finally {
+    stopHome();
+    stopPeer();
+    home.stop();
+    peer.stop();
+  }
+}
+
 async function verify() {
   fs.mkdirSync(file('compositions'), { recursive: true });
   fs.writeFileSync(file('moga.json'), '{"name":"Review proof"}');
@@ -103,7 +248,7 @@ async function verify() {
     const made = await (await requestOperation(api, 'new_chat', { engine: 'deepseek', composition: 'main' })).json();
     if (!made.ok) throw new Error(made.error);
     const id = made.result.id;
-    const answer = await (await requestOperation(api, 'chat_send', { chat: id, text: 'Compare four local branches at 1.5 s.' })).json();
+    const answer = await (await requestOperation(api, 'chat_send', { chat: id, text: 'Compare four project branches at 1.5 s.' })).json();
     if (fault) throw fault;
     if (!answer.ok) throw new Error(answer.error);
     assert.ok('reply' in answer.result && answer.result.reply.status === 'done');
@@ -142,28 +287,11 @@ async function verify() {
     const prior = contents('out/show.json');
     await assert.rejects(run('show_in_studio', { compare: [pin, { ...pin, version: next.value.compare[0]!.version }] }), /does not retain version/);
     assert.equal(contents('out/show.json'), prior);
-    const saved = await (await requestOperation(api, 'get_chat', { id })).json();
-    if (!saved.ok) throw new Error(saved.error);
-    const calls = saved.result.messages.at(-1)?.tools;
-    assert.ok(calls?.length && calls.every((c) => c.ok));
-    assert.deepEqual(
-      calls.map((c) => c.name),
-      [...chatReview.compare.flatMap(() => ['fork_branch', 'set_branch_attr', 'read_branch']), 'show_in_studio'],
-    );
-    const replay = comparisonsOf(calls);
-    assert.deepEqual(replay, [chatReview]);
-    for (const [i, p] of replay[0]!.compare.entries()) {
-      assert.ok(p.branch);
-      const query = new URLSearchParams({ tsx: entry, branch: p.branch, version: p.version });
-      const r = await fetch(api + '/api/engine-source?' + query);
-      assert.equal(r.status, 200);
-      const data = (await r.json()) as { branch: string; version: string; entry: string; files: Record<string, string> };
-      assert.deepEqual([data.branch, data.version], [p.branch, p.version]);
-      assert.ok(data.files[data.entry]!.includes('x={' + (380 - i * 100) + '}'));
-    }
+    await replayChat(api, root, id, chatReview, next.value);
     assert.equal(contents(entry), source);
     assert.equal(contents('history/commits.jsonl'), history);
     console.log('PASS  Saved reply still resolves all four original sources. Bad pin and agent adoption refused. Project and history unchanged.');
+    await verifyReplicas(api, id, chatReview, next.value, newer.head, run);
   } finally {
     await client.close();
     server.close();

@@ -7,6 +7,7 @@
 // (sync.md#keyframes). Any other array is one value. Pure: the room (hub/room.ts) and every copy (ops/live-sync.ts)
 // apply the same changes the same way.
 
+import { branchHash } from './branch-file.ts';
 import { freeId, isTree, isTsxPath, printTree, type TsxTree } from './tsx-tree.ts';
 
 /** A step into a value: an object's key, `#<id>` for the item with that id in an id-keyed array, or `@<prop>` for the
@@ -567,7 +568,7 @@ export function parseFile(path: string, text: string): unknown {
       return text;
     }
   }
-  if (!path.endsWith('.json')) return text;
+  if (!path.endsWith('.json') || branchHash(path.slice(path.lastIndexOf('/.branches/') + 1))) return text;
   try {
     return JSON.parse(text);
   } catch {

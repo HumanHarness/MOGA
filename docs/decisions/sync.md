@@ -22,10 +22,32 @@ Why the room applies changes and does not run operations: an operation reads the
 
 ## What syncs
 
-- **Through the room, live:** `moga.json`, compositions, assets, locales, components' source, taste, library filing, the version history, and chats (`chats/<id>.json`).
+- **Through the room, live:** `moga.json`, compositions, assets, locales, components' source, taste, library filing, [project branches](#project-branches), and chats (`chats/<id>.json`).
 - **Through the cloud save's chunks, with progress:** media (video, pictures, sound). See [media](#media).
 - **Never:** renders and everything under `out/`, the MOGA home, API keys.
 - **Never either: what one person is looking at.** The playhead, playing or paused, a scrub, the selection, zoom, the open tabs, compare, the curve area, the listening volume and a value still held under the hand ([held values](studio.md#held-values)) are each copy's own: in the Studio's memory or its device storage, never in a project file, so never a change to the room. A value is sent once, when the hand lets go. If copies ever show each other where they are (a presence: who is watching, at which moment), it goes through the room as a passing message, as upload progress and a growing turn do, never stored and never a revision.
+
+<a id="project-branches"></a>
+
+### Project branches and chat replay
+
+A private cloud save and the live room carry `.branches/objects/<sha256>.txt` and
+`.branches/records/<sha256>.json` as whole UTF-8 strings. The hash covers the exact bytes.
+Formatting a record as JSON or merging a TSX source would change those bytes. Each new version adds files.
+A pull keeps locally added records, so concurrent edits can coexist. A live copy keeps its own undo history.
+
+The first branch write, cloud save or live connection on an upgraded copy brings in its old
+`history/branches/` data. Keep those originals and the local migration markers on that device.
+An older client cannot show the new versions. To bring over branches made before this change,
+open the original folder with an updated client and sync it. Update the Hub first, then update each editing client.
+An older client may try to remove branch files it cannot read. The updated room rejects such a change.
+To switch projects from a folder with its own branches, use `cloud_open` in a separate folder.
+Public links and Marketplace project packages
+exclude the hidden branch files even when a link includes history and chats.
+
+A completed chat can reopen a [comparison](document-model.md#project-branches) on any copy with the referenced
+versions. The comparison records the order, names, versions and start time. Playback and selection remain local.
+If a version or dependency is missing, replay fails instead of showing a newer picture.
 
 <a id="opt-in"></a>
 

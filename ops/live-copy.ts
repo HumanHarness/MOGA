@@ -3,15 +3,8 @@
 // any copy, is written here. This copy's edits not yet answered by the room are kept on top of what it receives, so
 // another copy's change never undoes one made here, and a change the room answered otherwise is taken as the room has it.
 //
-// The room's copy of the files (`shadow`, kept in the MOGA home so it outlives a restart) is what both sides agree on;
-// what this copy changed is always the difference between it and the files on disk, so nothing is queued apart from the
-// files themselves: an edit made while the app was closed, by an agent or in an editor, is sent when it opens.
-//
-// Atomic (sync.md#atomic): files are read and written under the project's lock (history.exclusiveDir), so a read never
-// sees half of an operation and an operation never sees half of a remote change; one message carries what operations
-// since the last one changed, the room applies it as one revision, and a remote change is its own commit in history.
-//
-// The link to the room is a state machine (ops/live-link.ts, sync.md#reconnect).
+// Changes are the difference between disk and the room's shadow, measured under the project's lock (sync.md#atomic).
+// Each message is applied as one revision. The link is a state machine (ops/live-link.ts, sync.md#reconnect).
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -44,7 +37,8 @@ import { TurnStream } from './live-turn.ts';
 import type { LiveSyncOptions, Socket, SyncState, SyncStatus } from './live-options.ts';
 import { overlap, Overs } from './live-over.ts';
 import { ANSWER_MS, AnswerWatch, helloWait } from './live-answer.ts';
-import { livePaths, pickFiles } from './live-files.ts';
+import { branchHash } from '../core/branch-file.ts';
+import { LiveBranches, livePaths, pickFiles } from './live-files.ts';
 import { FileStamps } from './live-stamps.ts';
 
 export type { Agreed, CopyRecord, LiveSyncOptions, MediaMover, Socket, SyncState, SyncStatus } from './live-options.ts';
@@ -64,6 +58,7 @@ export class LiveSync {
   private rev = 0;
   /** This copy's id and numbers, kept across a restart where the host keeps them (live-keep.ts). */
   private readonly kept: CopyKeep;
+  private readonly branches = new LiveBranches();
   /** The link to the room: one change on its way at a time, so a change never lands after another copy's later one. */
   private link: Link = { s: 'connecting' };
   /** This copy's name in the room. */ private you = '';
@@ -122,6 +117,7 @@ export class LiveSync {
     this.room = room;
     this.o = o;
     this.kept = new CopyKeep(o.copy, o.keep);
+    if (!o.share) this.branches.migrate(dir);
     if (o.agreed && !o.agreed.rev && !Object.keys(o.agreed.files).length) this.base = o.agreed.base ?? null;
     else if (o.agreed) {
       this.shadow = o.agreed.files;
@@ -132,8 +128,8 @@ export class LiveSync {
         for (const [f, v] of Object.entries(this.shadow)) if (isBytes(v) && !this.fetching.has(f) && !fs.existsSync(path.join(dir, f))) this.away.set(f, v);
       for (const f of [...this.localPaths(), ...Object.keys(this.shadow)]) this.dirty.add(f);
     }
-    if (!this.shadow) this.base ??= this.read(this.localPaths().filter((f) => !syncedBytes(f)));
-    // the change on its way when this copy last stopped (killed, or quit): unsure, as after a dropped socket
+    // A first join takes the room's documents. Independent immutable branches on this copy are additions to it.
+    if (!this.shadow) this.base ??= this.read(this.localPaths().filter((f) => !syncedBytes(f) && !branchHash(f)));
     if (this.kept.restored && this.shadow) this.link = { s: 'connecting', unsure: this.kept.restored };
   }
 
@@ -171,7 +167,7 @@ export class LiveSync {
         : {}),
       ...(this.away.size ? { away: Object.fromEntries([...this.away].map(([f, b]) => [f, b.$bytes.size])) } : {}),
       ...(this.full ? { full: this.full } : {}),
-      ...(this.error ? { error: this.error } : {}),
+      ...(this.error || this.branches.error ? { error: this.error ?? this.branches.error } : {}),
       ...(this.reading !== null ? { read: readOnly(this.reading.limit, this.reading.moved) } : {}),
     };
   }
@@ -298,8 +294,7 @@ export class LiveSync {
   private async flush() {
     if (!this.shadow || this.link.s !== 'idle' || !this.dirty.size || this.o.share) return;
     const shadow = this.shadow;
-    // a reader sends nothing (the room takes nothing from it); what changed here waits until it edits again
-    if (this.reading !== null) return;
+    if (this.reading !== null) return; // a reader's changes wait until it edits again
     const ready = [...this.dirty].filter((f) => !this.o.holds?.(f));
     if (!ready.length) return;
     const out = await this.lock(() => {
@@ -649,11 +644,12 @@ export class LiveSync {
   }
 
   /** The files on disk at these paths (absent ones left out; one still to come from the Hub as the cloud names it). */
-  private read(files: Iterable<string>): Files {
+  private read(files: Iterable<string>, repair = true): Files {
     const out: Files = {};
     for (const f of files) {
       try {
-        if (!syncedBytes(f)) this.tsx.load(out, f, path.join(this.dir, f), this.shadow?.[f]);
+        if (branchHash(f)) this.branches.load(out, this.dir, f, repair ? this.shadow?.[f] : undefined);
+        else if (!syncedBytes(f)) this.tsx.load(out, f, path.join(this.dir, f), this.shadow?.[f]);
         else if (this.fetching.has(f)) out[f] = this.fetching.get(f);
         else if (this.away.has(f) && !fs.existsSync(path.join(this.dir, f))) out[f] = this.away.get(f);
         else out[f] = livePointer(this.dir, f, this.hashes, this.shadow?.[f]);
@@ -756,13 +752,17 @@ export class LiveSync {
 
   /** Makes these paths on disk what `want` says (absent: removed), touching only those that differ; one commit from `from` when `record`. */
   private writeLocal(files: Set<string>, want: Files, record: boolean, from?: Origin) {
-    const have = this.read(files);
+    const have = this.read(files, false);
     if (this.o.share) want = keepView(have, want); // a view stays one: the room's moga.json is the owner's
     const wrote: string[] = [];
     this.writing = true;
     try {
       for (const f of files) {
         if (!this.carries(f) || same(have[f], want[f])) continue;
+        if (branchHash(f)) {
+          if (this.branches.write(this.dir, f, want[f])) wrote.push(f);
+          continue;
+        }
         if (!this.tsx.write(f, want[f])) continue; // a TSX file that does not parse: the person's bytes stay
         if (isBytes(have[f])) dropLater(this.dir, f); // a file still to come that the room changed: not that download
         const p = path.join(this.dir, f);
@@ -793,6 +793,5 @@ export class LiveSync {
     if (wrote.length) this.o.onRemote?.(wrote);
   }
 
-  /** Every synced file of the project on disk. */
   private localPaths = () => livePaths(this.dir, (rel) => this.carries(rel));
 }

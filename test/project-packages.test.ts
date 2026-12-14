@@ -32,6 +32,7 @@ function sample() {
   for (const [rel, text] of [
     ['chats/c1.json', '{}'],
     ['history/commits.jsonl', ''],
+    [`.branches/objects/${'a'.repeat(64)}.txt`, 'private draft'],
     ['out/promo.mp4', 'x'],
     ['library/examples/e1.json', '{}'],
     ['library/folders.json', '{"folders":[]}'],
@@ -63,7 +64,7 @@ test('pack_project_package takes the compositions and what they need, and says w
     'library/folders.json',
   ])
     assert.ok(r.files.includes(f), f);
-  assert.ok(!r.files.some((f: string) => /^(chats|out|history|golden)\//.test(f) || f === 'library/examples/e1.json' || f === 'media/unused.mp4'));
+  assert.ok(!r.files.some((f: string) => /^(\.branches|chats|out|history|golden)\//.test(f) || f === 'library/examples/e1.json' || f === 'media/unused.mp4'));
   const why = Object.fromEntries(r.skipped.map((s: { path: string; why: string }) => [s.path, s.why]));
   assert.equal(why['media/unused.mp4'], 'no composition uses it');
   assert.match(why['chats/'], /chats stay/);

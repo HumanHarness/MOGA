@@ -46,3 +46,13 @@ test('documents sync now; renders, caches and the lock never', () => {
   assert.ok(syncedNow('chats/c1.json'), 'conversations sync');
   assert.equal(syncKind('chats/c1.context')?.when, 'local', "an API conversation's context stays where it ran");
 });
+
+test('only content-addressed branch files go live, including records as exact text', () => {
+  const hash = 'a'.repeat(64);
+  for (const rel of [`.branches/records/${hash}.json`, `.branches/objects/${hash}.txt`]) {
+    assert.ok(syncedNow(rel), rel);
+    assert.equal(syncKind(rel)?.read, 'text');
+  }
+  for (const rel of ['.branches/records/current.json', '.branches/private.txt', `.branches/objects/${hash}.txt.tmp`, `history/branches/${hash}.json`])
+    assert.equal(syncKind(rel)?.when, 'local', rel);
+});

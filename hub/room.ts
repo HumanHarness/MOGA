@@ -80,7 +80,7 @@ import { publicChanges, publicFiles, viewerMay } from './shares.ts';
 import { ShareCore, type ShareAsk, type ShareRec } from './room-share.ts';
 import { MetaCore, type MetaAsk } from './room-meta.ts';
 import { applyFor, type Applies, type Applying } from './room-apply.ts';
-import { legacyChanges, origin, overs, PATH, valid } from './room-check.ts';
+import { legacyChanges, origin, overs, PATH, validChanges } from './room-check.ts';
 
 export { legacyChanges };
 import { resumeDeletion } from './project-delete.ts';
@@ -252,7 +252,7 @@ export class RoomCore {
       return [{ to: 'all', msg: { t: 'presence', by: copy, list, ...device, ...(m.fresh === true ? { fresh: true as const } : {}) } }];
     }
     if (m.t === 'change') {
-      if (!Array.isArray(m.changes) || !m.changes.every(valid)) return back({ t: 'error', error: 'a change is not one this room takes' });
+      if (!(await validChanges(m.changes))) return back({ t: 'error', error: 'a change is not one this room takes' });
       // a copy with an id: a number applied already, or given up at its hello, is not applied (again)
       const had = this.seen.get(copy);
       if (had && !(Number.isSafeInteger(m.seq) && m.seq > had.seq)) return [];

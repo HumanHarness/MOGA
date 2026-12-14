@@ -8,6 +8,8 @@
 //          log    lines only added (history)
 //   when   live   synced now; '#549' and the like: the issue that brings it; local: never leaves this computer
 
+import { BRANCH_FILE } from '../core/branch-file.ts';
+
 export type SyncRead = 'json' | 'tsx' | 'text' | 'bytes' | 'log';
 export type SyncWhen = 'live' | 'local' | `#${number}`;
 export type SyncKind = { pattern: RegExp; read: SyncRead; when: SyncWhen; what: string };
@@ -17,6 +19,8 @@ export const SYNC_KINDS: SyncKind[] = [
   { pattern: /(^|\/)(\.git|node_modules|\.build)(\/|$)|(^|\/)\.DS_Store$|\.partial$|\.moga-tmp$/, read: 'bytes', when: 'local', what: 'caches and tools' },
   { pattern: /^out\//, read: 'bytes', when: 'local', what: 'renders and exports' },
   { pattern: /^history\/lock(\/|$)/, read: 'bytes', when: 'local', what: "the project's lock" },
+  { pattern: BRANCH_FILE, read: 'text', when: 'live', what: 'immutable branch records and source files' },
+  { pattern: /^\.branches\//, read: 'bytes', when: 'local', what: 'other files in the branch store' },
   // the documents
   { pattern: /^moga\.json$/, read: 'json', when: 'live', what: 'the project' },
   { pattern: /^(compositions|assets)\/.+\.json$/, read: 'json', when: 'live', what: 'compositions and assets' },
@@ -83,6 +87,7 @@ export const LIVE_ROOTS = [
   'cover.png',
   'cover.webp',
   'chats',
+  '.branches',
 ];
 
 /** What a copy opened from a public link writes from its room: the owner's files, with this computer's mark that it is
