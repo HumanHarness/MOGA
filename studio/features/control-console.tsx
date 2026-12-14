@@ -15,9 +15,11 @@ import {
 import { allows, hasMidi, manualPoint, midiPoint, musicOf } from '../../core/tool-sources.ts';
 import { nearestPoint, type Sample } from '../../core/tool-recording.ts';
 import { op } from '../api';
-import { here, bind } from '../scope';
+import { here, bind, scoped } from '../scope';
 import { playing } from '../store';
-import { Button } from '../ui/button';
+import { Slider } from '../ui/scrub';
+import { InputLevel, PadHandle } from './control-surface';
+import { Button, Hint, IconButton } from '../ui/button';
 import { Picker } from '../ui/select';
 import { inContent } from '../ui/zoom';
 import { held } from './held-param';
@@ -34,10 +36,12 @@ type Phase = 'idle' | 'preparing' | 'recording' | 'take' | 'replaying' | 'saving
 const hint = 'text-muted-foreground text-(length:--type-body-small) leading-(--type-body-small-line)';
 const label = 'text-foreground font-medium text-(length:--type-body-medium) leading-(--type-body-medium-line)';
 
+// The same attribute stays armed when the rows move between the two layouts.
+const armedTrack = scoped<{ path: string; name: string } | null>(null);
 export function ConsoleControl() {
   const w = here(),
     hand = held(w);
-  const track = signal(''),
+  const wide = signal(false),
     phase = signal<Phase>('idle'),
     message = signal(''),
     elapsed = signal(0);
@@ -55,7 +59,10 @@ export function ConsoleControl() {
     { value: '', title: tr('toolpad.allTracks') },
     ...(all()?.members.flatMap((m) => m.outputs.map((o) => ({ value: o.name, title: o.name }))) ?? []),
   ]);
-  const selected = () => (choices().some((item) => item.value === track()) ? track() : '');
+  const selected = () => {
+    const track = armedTrack();
+    return track && track.path === tsxOpen()?.path && choices().some((item) => item.value === track.name) ? track.name : '';
+  };
   const plan = computed(() => {
     const file = tsxOpen(),
       name = selected();
@@ -240,7 +247,17 @@ export function ConsoleControl() {
   function strip(m: () => Member, i: () => number) {
     const size = signal({ width: 0, height: 0 });
     const pos = () => position(m(), i());
-    const manual = () => allows(m().at.sources, 'mouse') || allows(m().at.sources, 'trackpad');
+    const sources = () => m().at.sources;
+    const destinations = () =>
+      m()
+        .outputs.map((o) => o.name)
+        .join('  ·  ');
+    const slider = () => !!m().at.binding?.slider;
+    const automatic = () => !allows(sources(), 'mouse') && !allows(sources(), 'trackpad') && !allows(sources(), 'wasd');
+    function slide(x: number) {
+      if (!recording() || !allows(sources(), 'mouse')) return;
+      show(points().map((p, j) => (i() === j ? { ...p, x } : p)));
+    }
     function move(e: GestureResponderEvent) {
       if (!recording() || !drag || drag.i !== i()) return;
       const p = inContent(e);
@@ -260,44 +277,70 @@ export function ConsoleControl() {
     }
     return (
       <View class="gap-(--space-1)">
-        <View class="flex-row items-center justify-between">
-          <Text class={label}>{m().title}</Text>
-          <Text class={`tabular-nums ${hint}`}>{m().outputs.length} ◆</Text>
+        <View class="flex-row items-center gap-(--space-2)" tooltip={<Hint>{destinations()}</Hint>}>
+          <Text class={`truncate ${wide() ? 'max-w-32' : 'flex-1'} ${label}`}>{m().title}</Text>
+          <If when={wide()}>
+            <Text class={`flex-1 truncate text-right ${hint}`}>{destinations()}</Text>
+          </If>
+          <If when={slider()}>
+            <Text class={`tabular-nums ${hint}`}>{Math.round(pos().x * 100)}%</Text>
+          </If>
         </View>
-        <Text class={hint}>{sourceLabel(m().at.sources)}</Text>
-        <View
-          class="bg-surface-container-high overflow-hidden rounded-(--radius-lg)"
-          style={{ height: manual() ? 64 : 12 }}
-          testID={'console-' + m().id}
-          onLayout={(e) => size.set(e.bounds.size)}
-          onWheel={bind(wheel)}
-          onStartShouldSetResponder={() => recording() && allows(m().at.sources, 'mouse')}
-          onResponderGrant={(e) => {
-            root?.focus();
-            const p = inContent(e);
-            drag = { i: i(), x: p.pageX, y: p.pageY, origin: pos() };
-          }}
-          onResponderMove={move}
-          onResponderRelease={(e) => {
-            move(e);
-            drag = undefined;
-          }}
-          onResponderTerminate={() => {
-            drag = undefined;
-          }}
+        <If
+          when={automatic() && !slider()}
+          else={
+            <>
+              <Text class={hint}>{sourceLabel(sources())}</Text>
+              <If when={slider()}>
+                <View class="flex-row items-center" onWheel={bind(wheel)} onLayout={(e) => size.set(e.bounds.size)}>
+                  <Slider
+                    label={m().title}
+                    min={0}
+                    max={1}
+                    value={pos().x}
+                    step={m().at.binding?.step ?? 0.001}
+                    readOnly={!recording() || !allows(sources(), 'mouse')}
+                    onStart={() => root?.focus()}
+                    onChange={slide}
+                    testID={'console-' + m().id}
+                  />
+                </View>
+              </If>
+              <If when={!slider()}>
+                <View
+                  class="h-20 bg-surface-container-high overflow-hidden rounded-(--radius-lg)"
+                  accessibilityLabel={m().title}
+                  testID={'console-' + m().id}
+                  onLayout={(e) => size.set(e.bounds.size)}
+                  onWheel={bind(wheel)}
+                  onStartShouldSetResponder={() => recording() && allows(m().at.sources, 'mouse')}
+                  onResponderGrant={(e) => {
+                    root?.focus();
+                    const p = inContent(e);
+                    drag = { i: i(), x: p.pageX, y: p.pageY, origin: pos() };
+                  }}
+                  onResponderMove={move}
+                  onResponderRelease={(e) => {
+                    move(e);
+                    drag = undefined;
+                  }}
+                  onResponderTerminate={() => {
+                    drag = undefined;
+                  }}
+                >
+                  <PadHandle width={size().width} height={size().height} x={pos().x} y={pos().y} active={recording()} />
+                </View>
+              </If>
+            </>
+          }
         >
-          <View class="absolute bg-primary/20 inset-y-0 left-0" style={{ width: size().width * pos().x, pointerEvents: 'none' }} />
-          <View
-            class="absolute rounded-(--radius-full) bg-primary"
-            style={{
-              pointerEvents: 'none',
-              width: manual() ? 14 : 8,
-              height: manual() ? 14 : 8,
-              left: (size().width - (manual() ? 14 : 8)) * pos().x,
-              top: manual() ? (size().height - 14) * pos().y : 2,
-            }}
-          />
-        </View>
+          <If when={sources().x}>
+            <InputLevel label={sourceLabel({ x: sources().x })} value={pos().x} live={points().length > 0} testID={'console-' + m().id + '-x'} />
+          </If>
+          <If when={sources().y}>
+            <InputLevel label={sourceLabel({ x: sources().y })} value={pos().y} live={points().length > 0} testID={'console-' + m().id + '-y'} />
+          </If>
+        </If>
       </View>
     );
   }
@@ -305,8 +348,9 @@ export function ConsoleControl() {
     <If when={plan()} else={<Text class={hint}>{tr('toolpad.invalidConsole')}</Text>}>
       {(current) => (
         <View
-          class="px-(--space-3) gap-(--space-2)"
+          class="px-(--space-3) gap-(--space-3)"
           testID="console"
+          onLayout={(e) => wide.set(e.bounds.size.width >= 320)}
           ref={(r) => (root = r)}
           focusable
           captureKeys={['w', 'a', 's', 'd', 'escape']}
@@ -314,24 +358,28 @@ export function ConsoleControl() {
           onKeyUp={(e) => keys(e, false)}
           onBlur={() => drive.clear()}
         >
-          <Text class={label}>{current().title || tr('toolpad.console')}</Text>
-          <If when={phase() === 'idle'} else={<Text class={hint}>{selected() || tr('toolpad.allTracks')}</Text>}>
-            <Picker
-              testID="console-track"
-              label={tr('toolpad.allTracks')}
-              outlined
-              size="sm"
-              value={selected()}
-              items={choices()}
-              onChange={(v) => {
-                if (phase() === 'idle') {
-                  track.set(v);
-                  message.set('');
-                }
-              }}
-            />
-          </If>
-          <View class="flex-row items-center justify-between">
+          <View class={wide() ? 'flex-row items-center gap-(--space-3)' : 'gap-(--space-2)'}>
+            <Text class={`truncate ${wide() ? 'flex-1' : ''} ${label}`}>{current().title || tr('toolpad.console')}</Text>
+            <View class={wide() ? 'flex-1' : ''}>
+              <If when={phase() === 'idle'} else={<Text class={`truncate ${hint}`}>{selected() || tr('toolpad.allTracks')}</Text>}>
+                <Picker
+                  testID="console-track"
+                  label={tr('toolpad.allTracks')}
+                  outlined
+                  size="sm"
+                  value={selected()}
+                  items={choices()}
+                  onChange={(v) => {
+                    if (phase() === 'idle') {
+                      armedTrack.set(v ? { path: tsxOpen()!.path, name: v } : null);
+                      message.set('');
+                    }
+                  }}
+                />
+              </If>
+            </View>
+          </View>
+          <View class="flex-row items-center gap-(--space-1)">
             <Button
               size="sm"
               variant={running() ? 'danger' : 'tonal'}
@@ -348,13 +396,19 @@ export function ConsoleControl() {
               }
               onPress={record}
             />
-            <Text class={`tabular-nums ${hint}`} testID={running() ? 'console-running' : phase() === 'take' ? 'console-take' : 'console-time'}>
-              {((elapsed() || current().recordMs) / 1000).toFixed(2)} s
+            <If when={running()}>
+              <IconButton icon="x" size="sm" label={tr('toolpad.cancel')} testID="console-cancel" onPress={cancel} />
+            </If>
+            <Text
+              class={`flex-1 truncate text-right tabular-nums ${hint}`}
+              testID={running() ? 'console-running' : phase() === 'take' ? 'console-take' : 'console-time'}
+            >
+              {((phase() === 'idle' ? current().recordMs : elapsed()) / 1000).toFixed(2)} s
             </Text>
           </View>
-          <If when={phase() !== 'idle' && phase() !== 'saving'}>
+          <If when={phase() === 'take' || phase() === 'preparing'}>
             <View class="flex-row gap-(--space-2)">
-              <Button testID="console-cancel" size="sm" label={tr('toolpad.cancel')} onPress={cancel} />
+              <Button testID="console-cancel" variant="tonal" size="sm" label={tr('toolpad.cancel')} onPress={cancel} />
               <If when={phase() === 'take'}>
                 <Button testID="console-apply" size="sm" label={tr('toolpad.apply')} onPress={apply} />
               </If>

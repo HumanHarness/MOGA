@@ -7,9 +7,9 @@
 import { Picker } from '../ui/select';
 import { findElement } from '../../core/tsx-attr.ts';
 import { windowOf } from '../../core/tsx-time.ts';
-import { inlineControls, sliderOf } from '../../core/tool-panel.ts';
+import { sliderOf } from '../../core/tool-panel.ts';
 import { cameraAt } from '../../core/tool-mapping.ts';
-import { hasConsole } from '../../core/tool-console.ts';
+import { controlSections } from '../../core/tool-console.ts';
 import { ConsoleControl } from './control-console';
 import { ParameterControl } from './camera-pad';
 import { viewOnlyNow } from './read-only';
@@ -18,7 +18,7 @@ import { t as tr } from 'nsh/i18n';
 import { graphOf, statesOf } from '../../core/node-edits.ts';
 import type { TsxEl } from '../../core/tsx-tree.ts';
 import { activeTab, playhead } from '../store';
-import { scoped } from '../scope';
+import { scoped, scopedComputed } from '../scope';
 import { IconButton } from '../ui/button';
 import { ColorValue } from '../ui/color';
 import { TextField } from '../ui/field';
@@ -111,28 +111,54 @@ export function TsxNodes() {
   );
 }
 
-const boundControls = () => {
+const sections = scopedComputed(() => {
   const file = tsxOpen();
-  return file && !viewOnlyNow() ? inlineControls(file.path, file.tree) : [];
-};
-function InlineControls() {
-  const file = computed(() => {
-    const t = tsxOpen();
-    return t && !viewOnlyNow() && hasConsole(t.tree) ? t : null;
-  });
+  return file && !viewOnlyNow() ? controlSections(file.path, file.tree) : null;
+});
+const expandedControls = scoped<ReadonlySet<string>>(new Set());
+function InlineControls(props: { layer?: string }) {
+  const layer = () => props.layer ?? '';
+  const controls = () => sections()?.groups.get(layer()) ?? [];
+  const consoleHere = () => sections()?.consoleLayer === layer();
+  const key = () => JSON.stringify([tsxOpen()?.path, layer()]);
+  const expanded = () => expandedControls().has(key());
+  function toggleSection() {
+    const next = new Set(expandedControls());
+    if (!next.delete(key())) next.add(key());
+    expandedControls.set(next);
+  }
   return (
-    <If when={file()} else={<SingleControl />}>
-      {(current) => (
-        <Each of={[current()]} key={(f) => f.path}>
-          {() => <ConsoleControl />}
+    <If when={consoleHere() || controls().length > 0}>
+      <Row
+        icon="sliders-horizontal"
+        title={tr(props.layer ? 'toolpad.layerControls' : 'toolpad.compositionControls')}
+        detail=""
+        depth={props.layer ? 1 : 0}
+        open={expanded()}
+        picked={false}
+        onPress={toggleSection}
+        testID={props.layer ? 'tsx-controls-' + props.layer : 'tsx-controls'}
+      />
+      <If when={expanded()}>
+        <Each of={[key()]} key={(k) => k}>
+          {() => (
+            <View class="gap-(--space-2) pb-(--space-2)">
+              <If when={consoleHere()}>
+                <ConsoleControl />
+              </If>
+              <If when={controls().length > 0}>
+                <SingleControl layer={layer()} />
+              </If>
+            </View>
+          )}
         </Each>
-      )}
+      </If>
     </If>
   );
 }
-function SingleControl() {
+function SingleControl(props: { layer: string }) {
   const selection = signal<{ path: string; index: number } | null>(null);
-  const all = computed(boundControls);
+  const all = () => sections()?.groups.get(props.layer) ?? [];
   const options = computed(() => {
     const list = all(),
       file = tsxOpen();
@@ -202,8 +228,10 @@ export function TsxRows() {
       }
     >
       <View class="min-h-0 flex-1 gap-(--space-1)" testID="tsx-nodes">
-        <View class="h-8 flex-row items-center gap-(--space-2) px-(--space-3)">
-          <Text class={`flex-1 ${LABEL} font-medium text-muted-foreground`}>{tr(tsxView() === 'code' ? 'preview.tsx_code' : 'preview.tsx_layers')}</Text>
+        <View class="h-8 flex-row items-center gap-(--space-1) px-(--space-2)">
+          <Text class={`flex-1 truncate ${LABEL} font-medium text-muted-foreground`}>
+            {tr(tsxView() === 'code' ? 'preview.tsx_code' : 'preview.tsx_layers')}
+          </Text>
           <PropsSwitch />
           <Segmented
             value={tsxView()}
@@ -229,7 +257,15 @@ export function TsxRows() {
           </View>
         </If>
         {/* a file read with no <Layer> (elements drawn straight in the composition) says so: its rows are not nodes */}
-        <If when={tsxView() === 'nodes' && s().phase === 'ready' && !layersOf(s().tree?.root ?? []).length && !boundControls().length}>
+        <If
+          when={
+            tsxView() === 'nodes' &&
+            s().phase === 'ready' &&
+            !layersOf(s().tree?.root ?? []).length &&
+            !sections()?.groups.size &&
+            sections()?.consoleLayer == null
+          }
+        >
           <Text class={`px-(--space-3) ${SMALL} text-muted-foreground`} testID="tsx-no-layers">
             {tr('preview.tsx_no_layers')}
           </Text>
@@ -313,6 +349,7 @@ function LayerRow(props: { layer: TsxEl }) {
         testID={`tsx-layer-${props.layer.id}`}
       />
       <If when={open()}>
+        <InlineControls layer={props.layer.id} />
         {/* a layer of hundreds of nodes: only the rows near the column's view are made, as the column scrolls */}
         <List viewport="parent" each={props.layer.children} keyExtractor={(n: TsxEl) => n.id} estimatedItemSize={ROW_H} contentClass="gap-(--space-1)">
           {(n: () => TsxEl) => {
@@ -347,23 +384,26 @@ function LayerRow(props: { layer: TsxEl }) {
 }
 
 function NodeValues(props: { layer: string; node: TsxEl }) {
+  // A name, the key button and the numeric field need 80 + 32 + 64 pt, plus gaps and insets.
+  const compact = signal(false);
   const names = () => Object.keys(props.node.attrs).filter((a) => a !== 'id');
   return (
     <View
       class="ml-(--space-8) gap-(--space-1) rounded-(--radius-lg) bg-surface-container-low px-(--space-2) py-(--space-2)"
+      onLayout={(e) => compact.set(e.bounds.size.width < 216)}
       testID={`tsx-values-${props.node.id}`}
     >
       <If when={names().length > 0} else={<Text class={`px-(--space-2) ${SMALL} text-muted-foreground`}>{tr('preview.tsx_no_values')}</Text>}>
         {/* a row is made again when its source changes: its field is the kind the new source is */}
         <Each of={names().map((name) => ({ name, src: props.node.attrs[name] ?? '' }))} key={(x: { name: string; src: string }) => `${x.name}=${x.src}`}>
-          {(x: () => { name: string; src: string }) => <ValueRow layer={props.layer} node={props.node.id} name={x().name} src={x().src} />}
+          {(x: () => { name: string; src: string }) => <ValueRow compact={compact()} layer={props.layer} node={props.node.id} name={x().name} src={x().src} />}
         </Each>
       </If>
     </View>
   );
 }
 
-function ValueRow(props: { layer: string; node: string; name: string; src: string }) {
+function ValueRow(props: { compact: boolean; layer: string; node: string; name: string; src: string }) {
   const v = () => valueOf(props.src);
   const id = () => `tsx-value-${props.node}-${props.name}`;
   const at = { layer: props.layer, node: props.node, attr: props.name };
@@ -373,12 +413,13 @@ function ValueRow(props: { layer: string; node: string; name: string; src: strin
     if (!tree || !(value.kind === 'number' || (value.kind === 'keys' && value.numeric))) return null;
     return sliderOf(tree, props.layer + '/' + props.node, props.name);
   });
+  const stack = () => props.compact || !!slider();
   /** Source written as typed (an expression, keyframes of text): no draft, nothing on the stage. */
   const source = (src: string) => void editTsx({ layer: props.layer, edit: { edit: 'value', node: props.node, attr: props.name, value: src } });
   return (
-    <View class={slider() ? 'gap-(--space-1) px-(--space-1)' : 'min-h-8 flex-row items-center gap-(--space-2) px-(--space-1)'} testID={id()}>
-      <Text class={`w-20 truncate ${SMALL} text-muted-foreground`}>{props.name}</Text>
-      <View class={`${slider() ? '' : 'flex-1'} flex-row items-center gap-(--space-1)`}>
+    <View class={stack() ? 'gap-(--space-1) px-(--space-1)' : 'min-h-8 flex-row items-center gap-(--space-2) px-(--space-1)'} testID={id()}>
+      <Text class={`${stack() ? '' : 'w-20'} truncate ${SMALL} text-muted-foreground`}>{props.name}</Text>
+      <View class={`${stack() ? '' : 'flex-1'} flex-row items-center gap-(--space-1)`}>
         <Field slider={slider} v={v()} at={at} id={id()} source={source} />
       </View>
     </View>

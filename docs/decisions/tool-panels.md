@@ -322,8 +322,8 @@ A control console groups controls by id, in display order. Add
 beside `controls` in the JSON exported as `meta`. Give each control in
 that list a matching `id` and optionally a `title`. Use 1 to 12 distinct
 ids, each starting with an ASCII letter and at most 48 letters, digits,
-underscores or hyphens. The console replaces the single control picker.
-Without a console the existing controls keep their behavior.
+underscores or hyphens. The console groups the listed controls. Other controls stay
+available independently.
 
 In examples/camera-pad/console.tsx, drag the Motion pad horizontally with
 the mouse and scroll vertically on the trackpad. Hold A or D to change
@@ -358,3 +358,31 @@ The operation validates the entire composition before the one write.
 Only the resulting keys are needed at render time.
 
 See test/tool-console.test.ts and scripts/test-tool-panel.ts.
+
+## 9. A control follows its destinations in Properties
+
+<a id="control-placement"></a>
+_New in #1408._
+
+The composition declares controls in its metadata. The attributes that
+receive their values still belong to the targeted elements. Studio looks up
+every output by its resolved path. If they all belong to one Layer or its
+nodes, the control appears inside that layer under Layer controls. A
+top-level camera, a directly placed component and controls linking several
+layers appear under Composition controls. The same rule applies to a
+console as a whole, so arming one track never moves the console.
+
+These groups open on demand. The layer, node, attribute and keyframe rows
+keep their order and remain available with both groups closed. Studio uses
+the same rows under the tabs (A, the initial layout) or in the separate
+properties panel (B, while it shows properties). The user's layout choice
+stays on the device. Moving the rows keeps the group expansion and armed
+track for that composition. Finish or discard a take before moving its
+controls, as unmounting a live control cancels its draft.
+
+Use the shared Studio Slider for scalar controls. An explicit device
+binding can drive the handle without accepting pointer edits. A pad shows
+two coordinates and uses the theme's state colors. Independent automatic
+inputs show separately labeled levels. The wide layout shows the output
+paths alongside each name. Hover a name to see all paths in either layout.
+See test/tool-console.test.ts and studio/test/tool-panel.test.tsx.

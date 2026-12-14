@@ -209,3 +209,23 @@ toolpad.invalidConsole:
   de: Bitte meta.console prüfen.
   fr: Vérifiez meta.console.
   pt: Confira meta.console.
+toolpad.compositionControls:
+  en: Composition controls
+  zh: 合成控制
+  zh-Hant: 合成控制
+  ja: コンポジションの操作
+  ko: 컴포지션 제어
+  es: Controles de composición
+  de: Kompositionsregler
+  fr: Contrôles de composition
+  pt: Controles da composição
+toolpad.layerControls:
+  en: Layer controls
+  zh: 图层控制
+  zh-Hant: 圖層控制
+  ja: レイヤーの操作
+  ko: 레이어 제어
+  es: Controles de capa
+  de: Ebenenregler
+  fr: Contrôles du calque
+  pt: Controles da camada

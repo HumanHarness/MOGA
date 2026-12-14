@@ -1,6 +1,6 @@
 // FR6.2. A console owns one playback window. Retaking a track narrows the outputs before any inputs are opened.
 import { controls, numericTarget, axisKey } from './tool-bindings.ts';
-import { gesturePath, inlineTarget, preview, mappedTime, type PadTarget } from './tool-panel.ts';
+import { inlineControls, gesturePath, inlineTarget, preview, mappedTime, type PadTarget } from './tool-panel.ts';
 import { axes, timed, clockPoint, clockTake, type Sources } from './tool-sources.ts';
 import { takeFrom, nearestPoint, framePoints, keyIndices, MAX_RECORD_MS, MAX_RECORD_POINTS, type Sample } from './tool-recording.ts';
 import { findElement } from './tsx-attr.ts';
@@ -17,8 +17,40 @@ export type ConsolePlan = { title: string; start: number; recordMs: number; fps:
 const seconds = (t: unknown): t is number => typeof t === 'number' && Number.isFinite(t) && t >= 0;
 const idOk = (v: unknown): v is string => typeof v === 'string' && /^[A-Za-z][\w-]{0,47}$/.test(v);
 
-export function hasConsole(tree: TsxTree) {
-  return metaOf(tree).console !== undefined;
+// Presentation follows all the destinations, never just the first channel.
+// A console stays together, including when an individual track is armed.
+export function controlSections(path: string, tree: TsxTree) {
+  const list = inlineControls(path, tree);
+  const config = metaOf(tree).console;
+  const ids = config && typeof config === 'object' && !Array.isArray(config) ? (config as Record<string, unknown>).controls : null;
+  const declared = controls(tree);
+  const groups = new Map<string, typeof list>();
+  const members: typeof list = [];
+  function owner(items: typeof list) {
+    const layers = new Set<string>();
+    for (const it of items) {
+      const targets = it.at.binding ? Array.from(it.at.binding.tracks.values(), (t) => t.element) : [it.element];
+      for (const name of new Set(targets)) {
+        const found = findElement(tree, name);
+        if ('why' in found) return '';
+        if (found.el.tag === 'Layer') layers.add(found.el.id);
+        else if (found.parent === 'Layer') layers.add(found.path.at(-2)!);
+        else return '';
+      }
+    }
+    return layers.size === 1 ? [...layers][0]! : '';
+  }
+  for (const it of list) {
+    if (Array.isArray(ids) && ids.includes(declared[it.index]?.id)) {
+      members.push(it);
+      continue;
+    }
+    const key = owner([it]);
+    const group = groups.get(key) ?? [];
+    group.push(it);
+    groups.set(key, group);
+  }
+  return { groups, consoleLayer: config === undefined ? null : owner(members) };
 }
 
 export function consolePlan(path: string, tree: TsxTree, track?: string): ConsolePlan {

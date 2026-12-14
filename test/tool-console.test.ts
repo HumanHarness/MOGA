@@ -10,7 +10,7 @@ import { readTsx } from '../ops/tsx-nodes.ts';
 import { tsxProps } from '../ops/tsx-compile.ts';
 import { findElement } from '../core/tsx-attr.ts';
 import { stopsOf } from '../core/tsx-values.ts';
-import { captureConsole, consolePlan, consolePreview, originOf, type ConsoleEdit } from '../core/tool-console.ts';
+import { controlSections, captureConsole, consolePlan, consolePreview, originOf, type ConsoleEdit } from '../core/tool-console.ts';
 import type { MidiEvent } from '../core/tool-sources.ts';
 
 const rel = 'compositions/console.tsx';
@@ -192,4 +192,37 @@ test('orbit and a node slider share the clock while retaking only the camera x t
   const mask = (s: string) => s.replace(/\bx=\{\[.*?\]\}/, '');
   assert.notEqual(first, f.read());
   assert.equal(mask(first), mask(f.read()));
+});
+
+test('the same properties tree separates camera controls from a layer slider and keeps a linked console together', () => {
+  function sections(text: string) {
+    const { dir } = fixture(text);
+    return controlSections(rel, readTsx(dir, rel).tree);
+  }
+  const inline = sections(example('inline'));
+  assert.equal(inline.consoleLayer, null);
+  assert.deepEqual(
+    inline.groups.get('')?.map((it) => it.element),
+    ['rig'],
+  );
+  assert.deepEqual(
+    inline.groups.get('badge')?.map((it) => it.element),
+    ['badge/ring'],
+  );
+  const linked = sections(example('linked'));
+  assert.deepEqual(
+    linked.groups.get('')?.map((it) => it.title),
+    ['Pulse + meter', 'Balance'],
+  );
+  const all = sections(source);
+  assert.equal(all.consoleLayer, '');
+  assert.equal(all.groups.size, 0);
+  const local = sections(
+    source.replace('["motion","rhythm","light"]', '["rhythm"]').replace('"element":"lamp","attr":"opacity"', '"element":"bar","attr":"opacity"'),
+  );
+  assert.equal(local.consoleLayer, 'meter');
+  assert.deepEqual(
+    local.groups.get('')?.map((it) => it.element),
+    ['pulse', 'pulse'],
+  );
 });

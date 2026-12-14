@@ -1,5 +1,5 @@
 // A copy of examples/tobs with layers.tsx and the Orbit tool from docs/decisions/tool-panels.md.
-import { test, open } from 'nsh/test';
+import { test, open, expect } from 'nsh/test';
 
 const SERVER = process.env.MOGA_SERVER ?? 'http://127.0.0.1:8790';
 for (const colorScheme of ['dark', 'light'] as const)
@@ -70,6 +70,8 @@ for (const colorScheme of ['dark', 'light'] as const)
           await app.press('id:camera-apply');
           await app.waitFor('id:camera-saved', { timeout: 30000 });
           await app.keyboard.press('f5');
+          await app.waitFor('id:tsx-controls', { timeout: 18000 });
+          await app.press('id:tsx-controls');
           await app.waitFor('id:inline-camera', { timeout: 18000 });
           await app.waitFor('id:stage-ready', { timeout: 60000 });
           await screenshot('inline');
@@ -91,16 +93,28 @@ for (const colorScheme of ['dark', 'light'] as const)
           await app.waitFor('id:camera-take');
           await app.press('id:camera-apply');
           await app.waitFor('id:camera-saved', { timeout: 30000 });
-          await app.scroll('id:tsx-rows', 440);
+          await app.press('id:tsx-controls');
           await app.press('id:tsx-layer-badge');
+          await app.waitFor('id:tsx-controls-badge');
+          await app.press('id:tsx-controls-badge');
+          await app.waitFor('id:parameter-slider');
+          await screenshot('layer-controls');
+          await app.press('id:tsx-controls-badge');
           await app.press('id:tsx-node-ring');
           await app.waitFor('id:tsx-value-ring-w-slider');
           await app.scroll('id:tsx-rows', 260);
           await app.press('id:tsx-value-ring-w-key');
           await app.waitFor('id:tsx-phase-ready', { timeout: 16000 });
           await app.wait(600);
+          const values = app.layout('id:tsx-values-ring')!;
+          for (const id of ['tsx-value-ring-h-field', 'tsx-value-ring-w-key', 'tsx-value-ring-w-slider']) {
+            const field = app.layout('id:' + id)!;
+            expect(field.x >= values.x && field.x + field.width <= values.x + values.width + 1).toBe(true);
+          }
           await screenshot('slider');
           await app.keyboard.press('f4');
+          await app.waitFor('id:tsx-controls', { timeout: 18000 });
+          await app.press('id:tsx-controls');
           await app.waitFor('id:inline-parameters', { timeout: 18000 });
           await app.waitFor('id:stage-ready', { timeout: 60000 });
           await app.wait(550);
@@ -126,6 +140,8 @@ for (const colorScheme of ['dark', 'light'] as const)
           await app.press('id:parameter-key');
           await app.waitFor('id:camera-saved', { timeout: 30000 });
           await app.keyboard.press('f3');
+          await app.waitFor('id:tsx-controls', { timeout: 18000 });
+          await app.press('id:tsx-controls');
           await app.waitFor('id:input-source', { timeout: 20000 });
           await app.waitFor('id:stage-ready', { timeout: 40000 });
           await app.wait(450);
@@ -149,6 +165,22 @@ for (const colorScheme of ['dark', 'light'] as const)
           await app.waitFor('id:camera-saved', { timeout: 30000 });
           await screenshot('music-saved');
           await app.keyboard.press('f2');
+          await app.waitFor('id:tsx-controls', { timeout: 30000 });
+          await app.waitFor('id:tsx-layer-meter');
+          expect(app.shows('id:console')).toBe(false);
+          await screenshot('collapsed');
+          await app.press('id:tsx-controls');
+          await app.waitFor('id:console');
+          await app.wait(350);
+          await screenshot('column');
+          await app.press('id:tsx-props-to-b');
+          await app.waitFor('id:tsx-props', { timeout: 15000 });
+          await app.waitFor('id:console-light');
+          await app.waitFor('id:console-rhythm-x');
+          await app.waitFor('id:console-rhythm-y');
+          const panel = app.layout('id:panel-properties')!;
+          const control = app.layout('id:console')!;
+          expect(control.x >= panel.x && control.x + control.width <= panel.x + panel.width + 1).toBe(true);
           await app.waitFor('id:console', { timeout: 30000 });
           await app.waitFor('id:stage-ready', { timeout: 60000 });
           await app.wait(600);
@@ -179,6 +211,14 @@ for (const colorScheme of ['dark', 'light'] as const)
           await app.waitFor('id:console-take');
           await app.press('id:console-apply');
           await app.waitFor('id:console-saved', { timeout: 30000 });
+          await app.press('id:tsx-props-to-a');
+          await app.waitFor('id:tsx-props-to-b');
+          await app.waitFor('id:console');
+          expect(app.shows('id:console-light')).toBe(false);
+          await app.waitFor('id:console-motion');
+          await app.press('id:tsx-controls');
+          await app.waitFor('id:tsx-layer-meter');
+          expect(app.shows('id:console')).toBe(false);
         }
       } catch (error) {
         await screenshot('failure');

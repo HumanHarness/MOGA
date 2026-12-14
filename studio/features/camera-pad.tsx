@@ -8,6 +8,7 @@ import { cleanup, computed, lifecycle, type KeyEvent, signal, Text, View, type G
 import { t as tr } from 'nsh/i18n';
 import { gesturePath, canPull, easeTo, preview, type PadTarget, type Sample } from '../../core/tool-panel.ts';
 import { here, bind } from '../scope';
+import { PadHandle } from './control-surface';
 import { Slider } from '../ui/scrub';
 import { Button, IconButton } from '../ui/button';
 import { Segmented } from '../ui/tabs';
@@ -42,7 +43,7 @@ export function ParameterControl(props: { read: () => ControlPick | null }) {
     cancel();
     status.set(tr('toolpad.unavailable'));
   });
-  const simple = () => at()?.binding?.slider && (!input.sources() || input.accepts('mouse'));
+  const simple = () => !!at()?.binding?.slider;
   const active = () => input.needsMidi() || input.clock();
   const pending = () => input.loading() || input.midi() === 'opening';
   const sampled = signal(false);
@@ -50,6 +51,7 @@ export function ParameterControl(props: { read: () => ControlPick | null }) {
   const span = () => Math.min(Number(seconds()) * 1000, at()?.maxMs ?? 0);
   let session: ReturnType<typeof recordInput>;
   const drive = steering();
+  const dragging = signal(false);
   const moved = () => sampled() || !!take() || pos().x !== home().x || pos().y !== 0.5;
   const key = JSON.stringify(['control', props.read()!.panel.revision, props.read()!.element, at()?.binding?.index]);
   let keyTime: number | undefined;
@@ -73,6 +75,7 @@ export function ParameterControl(props: { read: () => ControlPick | null }) {
   let drag: { origin: Sample; x: number; y: number } | null = null;
   const live = () => !viewOnlyNow() && !tsxState().flight && !tsxState().queue.length;
   function reset() {
+    dragging.set(false);
     input.cancel();
     sampled.set(false);
     session?.stop();
@@ -319,8 +322,9 @@ export function ParameterControl(props: { read: () => ControlPick | null }) {
     if (!target) return '';
     const values = preview(target, pos());
     if (target.orbit) return Math.round((pos().x - 0.5) * 360) + '°   ·   ' + Math.round(values.focusDistance!) + ' px';
+    const owner = target.binding ? props.read()?.element.split('/').at(-1) : undefined;
     return Object.entries(values)
-      .map(([k, v]) => (target.binding?.linked ? k.split('/').slice(-2).join('.') : k) + ' ' + Number(v.toFixed(2)))
+      .map(([k, v]) => (owner ? (k.includes('/') ? k.split('/').slice(-2).join('.') : owner + '.' + k) : k) + ' ' + Number(v.toFixed(2)))
       .join(target.binding ? '  ·  ' : '   ·   ');
   });
   const radius = () => Math.min(width(), height()) * 0.42;
@@ -395,19 +399,21 @@ export function ParameterControl(props: { read: () => ControlPick | null }) {
                 view?.focus();
                 const p = inContent(e);
                 if (!input.accepts('mouse')) return;
+                dragging.set(true);
                 drag = { origin: pos(), x: p.pageX, y: p.pageY };
               }}
               onResponderMove={move}
               onResponderRelease={(e) => {
                 move(e);
+                dragging.set(false);
                 drag = null;
               }}
               onResponderTerminate={cancel}
               onTouchCancel={cancel}
             >
-              <View class="absolute left-0 right-0 h-px bg-outline opacity-30" style={{ pointerEvents: 'none', top: height() / 2 }} />
-              <View class="absolute top-0 bottom-0 w-px bg-outline opacity-30" style={{ pointerEvents: 'none', left: width() / 2 }} />
-              <If when={!!orbit()}>
+              <If when={!!orbit()} else={<PadHandle width={width()} height={height()} x={pos().x} y={pos().y} active={dragging() || recording()} />}>
+                <View class="absolute left-0 right-0 h-px bg-outline opacity-30" style={{ pointerEvents: 'none', top: height() / 2 }} />
+                <View class="absolute top-0 bottom-0 w-px bg-outline opacity-30" style={{ pointerEvents: 'none', left: width() / 2 }} />
                 <View class="absolute inset-0 items-center justify-center" style={{ pointerEvents: 'none' }}>
                   {[1, 0.5, 0.25].map((r) => (
                     <View
@@ -417,15 +423,15 @@ export function ParameterControl(props: { read: () => ControlPick | null }) {
                   ))}
                   <View class="size-(--space-4) rounded-(--radius-full) bg-foreground" />
                 </View>
+                <View
+                  class="absolute rounded-(--radius-full) size-(--space-8) bg-primary"
+                  style={{
+                    pointerEvents: 'none',
+                    left: width() / 2 + distance() * Math.sin(angle()) - 16,
+                    top: height() / 2 + distance() * Math.cos(angle()) - 16,
+                  }}
+                />
               </If>
-              <View
-                class="absolute rounded-(--radius-full) size-(--space-8) bg-primary"
-                style={{
-                  pointerEvents: 'none',
-                  left: (orbit() ? width() / 2 + distance() * Math.sin(angle()) : pos().x * width()) - 16,
-                  top: (orbit() ? height() / 2 + distance() * Math.cos(angle()) : pos().y * height()) - 16,
-                }}
-              />
             </View>
             <If when={input.accepts('wasd')}>
               <View class="items-center gap-(--space-1)">
@@ -441,17 +447,39 @@ export function ParameterControl(props: { read: () => ControlPick | null }) {
           </>
         }
       >
-        <View class="flex-1 flex-row items-center">
-          <Slider
-            label={props.read()?.element ?? ''}
-            min={0}
-            max={1}
-            value={pos().x}
-            step={at()?.binding?.step ?? 0.001}
-            onChange={(x) => input.manual('mouse', { ...HOME, x })}
-            onEnd={(x) => input.manual('mouse', { ...HOME, x })}
-            testID="parameter-slider"
-          />
+        <View
+          class="flex-1 justify-center"
+          ref={(r) => (view = r)}
+          focusable={!!input.sources() && input.accepts('wasd')}
+          captureKeys={['a', 'd', 'escape']}
+          onKeyDown={(e) => hardware(e, true)}
+          onKeyUp={(e) => hardware(e, false)}
+          onBlur={blur}
+          onLayout={(e) => width.set(e.bounds.size.width)}
+          onWheel={bind((e: WheelEvent) => {
+            if (!e.modifiers.control && !e.modifiers.platform && input.sources() && input.accepts('trackpad'))
+              input.manual('trackpad', cameraWheel(pos(), e, width(), width()));
+          })}
+        >
+          <View class="flex-row items-center">
+            <Slider
+              readOnly={!input.accepts('mouse')}
+              label={props.read()?.element ?? ''}
+              min={0}
+              max={1}
+              value={pos().x}
+              step={at()?.binding?.step ?? 0.001}
+              onChange={(x) => input.manual('mouse', { ...HOME, x })}
+              onEnd={(x) => input.manual('mouse', { ...HOME, x })}
+              testID="parameter-slider"
+            />
+          </View>
+          <If when={!!input.sources() && input.accepts('wasd')}>
+            <View class="flex-row justify-center gap-(--space-1)">
+              {direction('a')}
+              {direction('d')}
+            </View>
+          </If>
         </View>
       </If>
       <View class="flex-row items-center justify-between">
