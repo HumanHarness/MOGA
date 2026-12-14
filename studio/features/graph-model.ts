@@ -313,8 +313,9 @@ export function compGraph(tree: TsxTree): CompGraph {
   return { boxes, wires };
 }
 
-/** The places of a file for one layer, or none. */
-export const placesFor = (f: GraphFile | null | undefined, layer: string): LayerPlaces | null => f?.layers[layer] ?? null;
+/** The places of a file for one layer (null: the composition's own graph), or none. */
+export const placesFor = (f: GraphFile | null | undefined, layer: string | null): LayerPlaces | null =>
+  (layer === null ? f?.composition : f?.layers[layer]) ?? null;
 
 /** A composition graph's layer box, as compGraph draws it. */
 export const COMP_W = 200;

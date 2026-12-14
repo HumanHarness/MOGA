@@ -25,6 +25,7 @@ test/call-touches.test.ts
 test/callouts.test.ts
 test/camera-view.test.ts
 test/carry-over.test.ts
+test/cef-download.test.ts
 test/change-lock.test.ts
 test/changelog.test.ts
 test/chat-store-rpc.test.ts
@@ -305,6 +306,7 @@ test/transitions.test.ts
 test/tsx-add-more.test.ts
 test/tsx-add.test.ts
 test/tsx-attr.test.ts
+test/tsx-code.test.ts
 test/tsx-compositions.test.ts
 test/tsx-edit-elements.test.ts
 test/tsx-edits.test.ts

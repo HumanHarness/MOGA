@@ -336,8 +336,15 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
     `engine/tests/outside_cef.rs`, ignored by default and run by CI's `cef` job on Linux. moga-gpu draws and reads back about 15 ms a
     frame, the page included.
   - **Not yet:**
-    - CEF packaged with the desktop app: the Studio's pages need a moga-gpu built `--features cef` and `CEF_PATH`
-      (below);
+    - CEF in the desktop app is decided and built (2026-12-14, #1338, #1341): **downloaded on first use**, not
+      carried (about 140–430 MB a platform). The app carries moga-gpu (`scripts/engine-build.ts`). macOS has one
+      build with CEF, since it loads the framework by its path. Linux and Windows link libcef, and a build with it
+      cannot start without it, so the app carries `moga-gpu` and `moga-gpu-cef`. The first time a preview asks for
+      a page, the app's MOGA downloads CEF's minimal build for the engine's CEF version (`ops/cef.ts`). It checks
+      the build against a pinned SHA-1, unpacks it into `<MOGA home>/cef/<version>`, and starts the page server with
+      that folder in `MOGA_CEF_PATH` and on the library path. Until it is there, the preview draws without pages
+      and asks again each second. `MOGA_CEF_MIRROR` names a copy of CEF's builds;
+    - the page server on Windows (`moga-gpu --pages` is built for macOS and Linux only);
     - the page's colour space: CEF's offscreen picture is sRGB, so a Display P3 colour is clipped to sRGB. Chromium's
       `--force-color-profile` and `--force-raster-color-profile` change nothing there, and CEF has no colour space
       for it (#1236);

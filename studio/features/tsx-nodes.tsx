@@ -16,8 +16,10 @@ import { TextField } from '../ui/field';
 import { Icon } from '../ui/icon';
 import { NumberField } from '../ui/scrub';
 import { Switch } from '../ui/switch';
+import { Segmented } from '../ui/tabs';
 import { holdTsx, setTsx, tsxDraft, type TsxValueAt } from './held-tsx';
 import { iconsOnly, propsLayout } from './tab-layout';
+import { TsxCode, tsxView, type TsxView } from './tsx-code-panel';
 import { editTsx, tsxState } from './tsx-open';
 import { layersOf } from './tsx-keys';
 import { shownPhase } from './tsx-phase';
@@ -113,8 +115,17 @@ export function TsxRows() {
     >
       <View class="min-h-0 flex-1 gap-(--space-1)" testID="tsx-nodes">
         <View class="h-8 flex-row items-center gap-(--space-2) px-(--space-3)">
-          <Text class={`flex-1 ${LABEL} font-medium text-muted-foreground`}>{tr('preview.tsx_layers')}</Text>
+          <Text class={`flex-1 ${LABEL} font-medium text-muted-foreground`}>{tr(tsxView() === 'code' ? 'preview.tsx_code' : 'preview.tsx_layers')}</Text>
           <PropsSwitch />
+          <Segmented
+            value={tsxView()}
+            items={[
+              { value: 'nodes', label: tr('preview.tsx_view.nodes'), icon: 'layers' },
+              { value: 'code', label: tr('preview.tsx_view.code'), icon: 'file-code' },
+            ]}
+            onChange={(v: TsxView) => tsxView.set(v)}
+            testID="tsx-view"
+          />
           <Text class={`${SMALL} text-muted-foreground`} testID={`tsx-phase-${phase()}`}>
             {tr(`preview.tsx_phase.${phase()}`)}
           </Text>
@@ -130,19 +141,24 @@ export function TsxRows() {
           </View>
         </If>
         {/* a file read with no <Layer> (elements drawn straight in the composition) says so: its rows are not nodes */}
-        <If when={s().phase === 'ready' && !layersOf(s().tree?.root ?? []).length}>
+        <If when={tsxView() === 'nodes' && s().phase === 'ready' && !layersOf(s().tree?.root ?? []).length}>
           <Text class={`px-(--space-3) ${SMALL} text-muted-foreground`} testID="tsx-no-layers">
             {tr('preview.tsx_no_layers')}
           </Text>
         </If>
-        <If when={tsxPick().kind === 'layers'}>
-          <LayersHeader reveal={reveal} />
+        <If when={tsxView() === 'code'}>
+          <TsxCode />
         </If>
-        <Scroll class="min-h-0 flex-1" contentClass="gap-(--space-1) pb-(--space-2)" testID="tsx-rows">
-          <Each of={layersOf(s().tree?.root ?? [])} key={(l: TsxEl) => l.id}>
-            {(l: () => TsxEl) => <LayerRow layer={l()} />}
-          </Each>
-        </Scroll>
+        <If when={tsxView() === 'nodes'}>
+          <If when={tsxPick().kind === 'layers'}>
+            <LayersHeader reveal={reveal} />
+          </If>
+          <Scroll class="min-h-0 flex-1" contentClass="gap-(--space-1) pb-(--space-2)" testID="tsx-rows">
+            <Each of={layersOf(s().tree?.root ?? [])} key={(l: TsxEl) => l.id}>
+              {(l: () => TsxEl) => <LayerRow layer={l()} />}
+            </Each>
+          </Scroll>
+        </If>
       </View>
     </If>
   );

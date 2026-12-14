@@ -185,3 +185,18 @@ for (let seed = 1; seed <= SEEDS; seed++) {
     }
   });
 }
+
+test("the composition's own places: none made up, a child gone loses its place, a layer id never stands for it", () => {
+  const comp = tree.root[0]!;
+  const f = keepPlaces(emptyFile(), LAYERS, {}, undefined, { el: comp });
+  assert.equal(f.composition, undefined);
+  let g = placeNodes(f, comp, { badge: { x: 1, y: 2 }, nope: { x: 0, y: 0 } });
+  g = editFrame(g, null, { add: { id: 'fr', x: 0, y: 0, w: 300, h: 300, title: '开场' } });
+  assert.deepEqual(g.composition!.nodes, { badge: { x: 1, y: 2 } });
+  assert.equal(g.layers.badge!.frames.length, 0);
+  assert.deepEqual(strayPlaces(g, LAYERS, comp), []);
+  const without = { ...comp, children: comp.children.filter((c) => c.id !== 'badge') };
+  const kept = keepPlaces(g, LAYERS.slice(1), {}, undefined, { el: without });
+  assert.deepEqual(kept.composition, { nodes: {}, frames: g.composition!.frames });
+  assert.deepEqual(strayPlaces(g, LAYERS, without), ['composition/badge']);
+});

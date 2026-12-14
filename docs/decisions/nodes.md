@@ -100,7 +100,7 @@ only its type; `Path` is an outline with no paint, `Vector` paint that is still 
 | `Repeat`                    | 1     | `in`: Vector, 1 or more, ordered (stacking in each copy)  | Vector                            | `count` (integer), `gap`, `columns` (integer), `x y`                           |
 | `Row`, `Column`             | 1     | `in`: Vector, 1 or more, ordered (along the axis)         | Vector                            | `gap`, `padding`, `align` (choice), `fill`?                                    |
 | `Emitter`                   | 1     | none                                                      | Points                            | `rate`, `seed` (integer, not keyed), `x y`, `angle`, `spread`, `speed`, `life` |
-| `Solver`                    | 1     | `in`: Points, exactly 1                                   | Points                            | `gravity`, `drag`                                                              |
+| `Solver`                    | 1     | `in`: Points, exactly 1                                   | Points                            | `gravity`, `drag`, `wind`                                                      |
 | `Instances`                 | 1     | `in`: Points, exactly 1; `of`: Vector, exactly 1          | Vector                            | `scale`, `shrink` (not keyed)                                                  |
 | `Draw`                      | 2     | `in`: Vectors, 1 or more, ordered (the stacking)          | Pixel                             | none (its list is its order)                                                   |
 | `Shader` generator          | 3     | none (first node of a `Layer`)                            | Pixel                             | its declared uniforms                                                          |
@@ -360,6 +360,19 @@ edits ship as functions over the TSX tree with their monkey, and the panels foll
     particles are `node-type` (`engine/format/src/format.rs` `particles`; `core/node-edits.ts` `points`). Checks: the engine
     test that counts the particles living at two times, that one is where it was whichever way the playhead came and
     under gravity below its straight line, and the lint; `engine/fixture/source/particles.tsx` rendered.
+  - **A gust leaves the particles moving (FR2, DP2).** A particle that was alive in a gust must keep moving after
+    it ends, even on a direct seek. One born afterwards must miss the gust. Set `wind` on the Solver to give a
+    horizontal acceleration in px/s², positive right. Record a gesture as number keys, or write, for example,
+    `wind={t => t < 0.5 ? 0 : t < 0.75 ? 1200 : 0}`. Omit it to keep the original analytical path.
+    Use `set_tsx_attr` with the Solver id and `attr: "wind"` to edit it. A measurement such as
+    `positionOf` reads the current layout. Use recorded keys to replay a moving control.
+    The wind starts at rest. The emitter still supplies the birth time, place, speed, life and seed. Only whole
+    120 Hz steps between birth and the local playhead count. Each takes its acceleration at its start. As in the
+    analytical path the current drag applies to the whole flight. Each drawing thread caches up to eight seconds
+    of displacement and velocity from the second of the oldest living birth, checking the actual samples on replay.
+    A change invalidates the following steps. Longer flights continue from the last checkpoint. The
+    source remains sufficient for an offline render. To freeze a result across changes of solver or platform,
+    render the layer to footage with alpha. Check with `cargo test --manifest-path engine/Cargo.toml --lib --test wind`.
   - The stage-3 nodes inside a layer, which reach the engine's picture passes. `Blur` and `Grade` first (TB6c): each
     takes exactly one picture in `in`, `<Draw>` or the effect before it, written above what takes it, and `<Output>`
     shows `<Draw>` or the last effect of that chain; the engine draws the chain as adjustments of the layer, in order
@@ -515,6 +528,23 @@ edits ship as functions over the TSX tree with their monkey, and the panels foll
 - **Then (TB12).** The code panel: the composition's TSX read only, highlighted, its lines picking what they write and
   the pick showing its lines, the lines a write changed flashed once. Checks: a press on every line of each fixture
   picks the element or node that line writes.
+
+  Done: the TSX part of the tab column switches between its rows and the file (`studio/features/tsx-code-panel.tsx`,
+  the switch beside its title, kept while the app is open). The file is shown as last read or written, each line
+  numbered and coloured by what it is (a tag, an attribute, a string, a number, a comment, a keyword; `tokens` in
+  `studio/features/tsx-code.ts`). What each line writes comes from `read_tsx`'s and `write_tsx_nodes`' `lines`
+  (`ops/tsx-lines.ts`, from the same parse as the tree: each element's path, tag, first and last line and each
+  attribute's lines), held beside the text they are for and used only while that text is the one shown; until then
+  the panel says it is working them out and a press picks nothing. A press on a line picks the deepest `<Layer>` the
+  line is in (or the element straight under the composition) and, on a node's line, that node, in the shared pick
+  (`lineToPick`); the pick's lines are marked (a wire's: the attribute taking it, `pickLines`). The lines a change of
+  the file changed (the same file read or written again with other text) are flashed for 1.2 s, over the pick, and
+  each says so to a screen reader (`flashFor`, `tsxFlash` in `tsx-open.ts`, cleared by its own timer unless the file
+  changed again). Checks: `test/tsx-lines.test.ts` (every fixture: each element's lines hold its tag),
+  `test/tsx-code.test.ts` (a press on every line of each fixture picks what holds it and the pick's lines hold that
+  line; tokens lose no character; a monkey: the lines changed are exactly the lines put in; what flashes when) and
+  `studio/test/tsx-code.test.tsx` (a node's line and a layer's line picked, a write flashed, light and dark).
+
 - **Then (TB13).** Several layers picked: the header of [§7](#states) with a chip per layer, only the transform they
   share, 混合 where they differ, a drag adding the same amount to each in one write.
 - **Then (TB14).** Layout B: the properties panel, a column of its own with the same rows as TB7–TB13, and the
