@@ -32,7 +32,8 @@ import {
 } from '../store';
 import { quoteLabel } from './describe';
 import { aboutOf, Calls, iconOf, toolName, type Call } from './calls';
-import { openComparison, TurnChanges } from './review';
+import { TurnChanges } from './review';
+import { openComparison } from './version-grid';
 import { comparisonsOf } from './call-touches';
 import { clock } from './compare-words';
 import { showTurn, TurnFrames } from './turn-compare';
