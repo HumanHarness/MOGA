@@ -85,6 +85,12 @@ export function spaceProject(dir: string) {
     ],
   };
   fs.writeFileSync(path.join(dir, 'compositions/inner.json'), JSON.stringify(inner));
+  fs.mkdirSync(path.join(dir, 'sites/space/html'), { recursive: true });
+  const block = (bg: string) => `<div style="height:100px;background:${bg}"></div>`;
+  fs.writeFileSync(
+    path.join(dir, 'sites/space/html/piece.html'),
+    `<div style="width:480px;background:#bb4477"><div>${block('#bb4477')}${block('#44bb77')}${block('#4477bb')}</div></div>`,
+  );
 }
 
 export type Case = { kind: Kind; ctx: Context; features: Feature[] };

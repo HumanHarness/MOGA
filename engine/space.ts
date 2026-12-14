@@ -73,11 +73,8 @@ const BASE: Record<Kind, Record<string, unknown>> = {
     h: 160,
     html: '<div style="width:100%;height:100%;background:#7744bb"></div>',
   },
-  html: {
-    w: 240,
-    h: 160,
-    html: '<div style="width:100%;height:100%;background:#bb4477"><b>html</b></div>',
-  },
+  // a kept site's piece (spaceProject writes it): 480 wide, so w 240 scales it by a half; three blocks for a build
+  html: { w: 240, h: 160, src: '/sites/space/html/piece.html' },
   component: { tag: 'space-dot', w: 200, h: 200 },
   adjustment: {},
 };

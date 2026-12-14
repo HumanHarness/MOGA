@@ -34,6 +34,7 @@ decision](../docs/decisions/gpu-engine.md).
 | `coverage.ts`          | How much of a set of projects the engine draws                                             |
 | `convert-core.ts`      | The JSON → TSX converter, no Node in it: files in through a host, files and bakes out      |
 | `convert.ts`           | The converter on the command line: the core over this computer's files, bakes drawn        |
+| `convert-pages.ts`     | The pages a code or html element becomes, with what the stage gives them (#1358)           |
 | `space.ts`             | The JSON format's space: every prop and way of moving, as dimensions to combine (#1345)    |
 | `space-check.ts`       | The converter over that space: silent drops (differential), the stage's word, pixels       |
 | `space-known.json`     | The drops known today; `test/convert-space.test.ts` lets the list only shrink              |

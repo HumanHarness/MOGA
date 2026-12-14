@@ -39,6 +39,7 @@ import {
 import { authoredKeys, sampleKeys, writeKeys, type Key } from './convert-keys.ts';
 import { explicitLayers } from './explicit.ts';
 import { stageLook } from './stage-look.ts';
+import { codePage, declare, htmlPage } from './convert-pages.ts';
 import { printTree } from '../core/tsx-tree.ts';
 import { parseTsx } from '../ops/tsx-parse.ts';
 
@@ -483,21 +484,27 @@ export async function convertComposition(o: ConvertOptions): Promise<ConvertResu
     const own = Object.fromEntries(Object.entries(props).filter(([k]) => !PLACED.has(k)));
     const element = {
       id: 'html',
-      type: 'component',
+      type: l.type,
       props: { ...own, x: CW / 2, y: CH / 2, w: W, h: H },
       anim: ((raw?.anim ?? []) as { prop: string }[]).filter((a) => !PLACED.has(a.prop)),
       start: '0f',
       end: `${frames}f`,
     };
     const bake = { version: 2, meta: { width: CW, height: CH, fps, duration: frames / fps, background: 'transparent', theme }, elements: [element] };
+    // what the page is made of besides the element: a component's folder, a kept site's piece
     const tag = String(props.tag);
-    const sources = fs
-      .readdirSync(path.join(dir, 'components', tag))
-      .sort()
-      .map((f) => {
-        const file = path.join(dir, 'components', tag, f);
-        return fs.statSync(file).isFile() ? (fs.readFileSync(file) as Uint8Array) : new Uint8Array(0);
-      });
+    const folder = l.type === 'component' ? path.join(dir, 'components', tag) : null;
+    const sources = folder
+      ? fs
+          .readdirSync(folder)
+          .sort()
+          .map((f) => {
+            const file = path.join(folder, f);
+            return fs.statSync(file).isFile() ? (fs.readFileSync(file) as Uint8Array) : new Uint8Array(0);
+          })
+      : l.type === 'html' && props.src && fs.existsSync(path.join(dir, String(props.src)))
+        ? [fs.readFileSync(path.join(dir, String(props.src))) as Uint8Array]
+        : [];
     const h = sha256.create().update(new TextEncoder().encode(JSON.stringify(bake)));
     for (const s of sources) h.update(s);
     const hash = bytesToHex(h.digest()).slice(0, 16);
@@ -505,7 +512,7 @@ export async function convertComposition(o: ConvertOptions): Promise<ConvertResu
     if (!fs.existsSync(path.join(into, 'done'))) bakes.push({ composition: bake, into, frames });
     w.line(
       depth,
-      `<Html id=${attr_(l.id)} ${place.join(' ')} w={${CW}} h={${CH}} src=${attr_(`components/${tag}`)} frames=${attr_(path.relative(out, path.join(into, 'f{n}.png')))} />`,
+      `<Html id=${attr_(l.id)} ${place.join(' ')} w={${CW}} h={${CH}}${folder ? ` src=${attr_(`components/${tag}`)}` : ''} frames=${attr_(path.relative(out, path.join(into, 'f{n}.png')))} />`,
     );
   }
 
@@ -575,6 +582,104 @@ export async function convertComposition(o: ConvertOptions): Promise<ConvertResu
     w.line(depth, `<Html id=${attr_(l.id)} ${place.join(' ')} ${box.join(' ')} src=${attr_(`components/${tag}/index.html`)} ${params.join(' ')} />`);
     return true;
   }
+
+  /**
+   * A code or html element as a page the outside renderer draws (docs/decisions/html-pages.md), written to
+   * pages/<composition>-<id>/index.html beside the converted film. The engine's page clock (engine/src/outside/shim.js)
+   * stands in for the stage's (runtime/code.ts): the same virtual rAF, timers, Date and animations, at the element's own
+   * time. A code page also gets what the stage gives it: MOGA_CODE (its size, seed, theme, the colour tokens, its
+   * params and time), Math.random seeded as the stage seeds it, its own seek(t, params) or renderAt waited for, and its
+   * `drive` (clock: stepped even with a seek). An html element is its kept site's piece (`src`), scaled to the box's
+   * width and revealed block by block by `build`, as the stage lays it out (runtime/runtime.ts). Its corners are a mask
+   * of the box; a code page's `start` holds its time at 0 until then.
+   */
+  function page(w: Writer, l: CompiledLayer, depth: number, place: string[], n0: number, n1: number, t0: number) {
+    const c = w.c,
+      fps = c.meta.fps;
+    const P = (n: number) => layerProps(l, n / fps - l.start, c, theme) as Record<string, any>;
+    const p0 = P(n0);
+    const W = Math.max(1, Math.round(Number(p0.w) || 100)),
+      H = Math.max(1, Math.round(Number(p0.h) || 100));
+    if (l.type === 'html' && !p0.src) {
+      why_(w, l, 'an html element with no src: the stage draws nothing for it');
+      return;
+    }
+    if (l.type === 'html' && !Number(p0.h)) why_(w, l, 'an html element with no height: the stage sizes it to its piece');
+    const folder = path.join(out, 'pages', `${w.name}-${l.id}`.replace(/[^\w.-]+/g, '_'));
+    const base = path.relative(folder, path.resolve(dir)) + '/';
+    const vary = (k: string) => [...Array(n1 - n0 + 1).keys()].some((j) => JSON.stringify(P(n0 + j)[k]) !== JSON.stringify(p0[k]));
+    for (const k of ['drive', 'seed', 'html', 'src']) if (vary(k)) why_(w, l, `its ${k} changes over time (kept at its first)`);
+    const attrs: string[] = [];
+    // what the page declares it may be keyed by (its application/moga+json block): every param:* written below
+    const declared: Record<string, { type: 'number' | 'color' | 'string'; default: unknown }> = {};
+    let text: string;
+    if (l.type === 'code') {
+      const colors: Record<string, string> = {};
+      for (const [k, tok] of Object.entries(c.tokens)) if (tok.type === 'color') colors[k] = String(theme === 'dark' && tok.dark ? tok.dark : tok.value);
+      const drive = ['seek', 'adapter', 'clock'].includes(String(p0.drive)) ? String(p0.drive) : 'auto';
+      const cfg = { fps, width: W, height: H, seed: Number(p0.seed) || 1, drive, theme, colors };
+      text = codePage(String(p0.html ?? ''), cfg, base);
+      // its params as the page reads them, keyed like any prop
+      const names = new Set<string>();
+      for (let n = n0; n <= n1; n++) for (const k of Object.keys(P(n))) if (k.startsWith('param:')) names.add(k);
+      for (const k of [...names].sort()) {
+        if (!/^param:[A-Za-z_][A-Za-z0-9_]*$/.test(k)) {
+          why_(w, l, `its ${k} is no name a page can read`);
+          continue;
+        }
+        const vs = [...Array(n1 - n0 + 1).keys()].map((j) => P(n0 + j)[k]);
+        const name = k.slice('param:'.length);
+        if (vs.every((v) => typeof v === 'number' || typeof v === 'boolean')) {
+          declared[name] = { type: 'number', default: Number(vs[0]) };
+          attrs.push(attr(k, (n) => Number(P(n)[k]), n0, n1, fps, t0) ?? '');
+        } else if (vs.every((v) => typeof v === 'string' && rgba(v))) {
+          declared[name] = { type: 'color', default: String(vs[0]) };
+          attrs.push(colorAttr(k, (n) => String(P(n)[k]), n0, n1, fps, t0) ?? '');
+        } else {
+          if (vs.some((v) => JSON.stringify(v) !== JSON.stringify(vs[0]))) why_(w, l, `its ${k} changes over time (kept at its first)`);
+          const t = typeof vs[0] === 'string' ? vs[0] : JSON.stringify(vs[0]);
+          declared[name] = { type: 'string', default: t };
+          attrs.push(`${k}={\`${t.replace(/[\\`$]/g, (m) => '\\' + m)}\`}`);
+        }
+      }
+    } else {
+      const src = String(p0.src);
+      const piece = fs.existsSync(path.join(dir, src)) ? (fs.readFileSync(path.join(dir, src), 'utf8') as string) : '';
+      if (!piece) why_(w, l, `its piece ${src} is not in the project`);
+      text = htmlPage(piece.replace(/(["(])\/sites\//g, `$1${base}sites/`), c.meta.fonts ?? [], base, W, Number(p0.h) || 0);
+      for (const k of ['build', 'buildGap']) {
+        if (p0[k] === undefined && !vary(k)) continue;
+        declared[k] = { type: 'number', default: k === 'buildGap' ? 0.12 : -1 };
+        attrs.push(attr(`param:${k}`, (n) => Number(P(n)[k] ?? (k === 'buildGap' ? 0.12 : -1)), n0, n1, fps, t0) ?? `param:${k}={${num(Number(p0[k]))}}`);
+      }
+    }
+    if (Object.keys(declared).length && /<script\s+type=["']application\/moga\+json["']/i.test(text))
+      why_(w, l, 'its page declares its own parameters: its params are passed only as far as that declaration names them');
+    fs.writeFileSync(path.join(folder, 'index.html'), declare(text, declared));
+    const src = `src=${attr_(path.relative(out, path.join(folder, 'index.html')))}`;
+    // its size as the stage gives it at each frame (a page shown at another size loads again at that size)
+    const side = (k: 'w' | 'h', first: number) => attr(k, (n) => Math.max(1, Math.round(Number(P(n)[k]) || first)), n0, n1, fps, t0) ?? `${k}={${first}}`;
+    const box = `${side('w', W)} ${side('h', H)}`;
+    const start = l.type === 'code' ? Number(p0.start) || 0 : 0;
+    const radius = Number(p0.radius) || 0;
+    let d = depth;
+    const open: string[] = [];
+    if (radius || start) {
+      w.line(d, `<Group id=${attr_(l.id)} ${place.join(' ')}${radius ? ' mask="alpha"' : ''}>`);
+      open.push('</Group>');
+      if (radius) w.line(d + 1, `<Rect id="corners" ${box} radius={${num(Math.min(radius, W / 2, H / 2))}} fill="#fff" />`);
+      d++;
+      if (start) {
+        // its page holds its first frame until its start (scene seconds), then plays from 0
+        w.line(d, `<Group id="clock" time={(t) => max(t - ${sec(start)}, 0)}>`);
+        open.push('</Group>');
+        d++;
+      }
+      w.line(d, `<Html id="page" ${[box, src, ...attrs].filter(Boolean).join(' ')} />`);
+    } else w.line(d, `<Html id=${attr_(l.id)} ${[...place, box, src, ...attrs].filter(Boolean).join(' ')} />`);
+    for (const close of open.reverse()) w.line(--d, close);
+  }
+  const why_ = (w: Writer, l: CompiledLayer, why: string) => w.missing.push({ id: l.id, why });
 
   /** components/<tag>/ beside the converted film, once a conversion: the page, the component's module and the host. */
   const hosted = new Map<string, Set<string>>();
@@ -1439,6 +1544,11 @@ ${faces.map((f) => `    <link rel="stylesheet" href="${rel(`node_modules/@fontso
         w.line(depth, `<Grade id=${id} ${g.join(' ')} />`);
         break;
       }
+      case 'code':
+      case 'html':
+        if (o.live) page(w, l, depth, place, n0, n1, t0);
+        else html(w, l, depth, place, n0, n1);
+        break;
       default:
         why(`${l.type} element`);
     }
