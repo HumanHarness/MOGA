@@ -455,6 +455,14 @@ edits ship as functions over the TSX tree with their monkey, and the panels foll
 
 - **Then (TB9).** The timeline opens a layer into its nodes and a node into its values (a key row each), with the
   timeline's picks, drags and popovers reaching `node`. Checks: the timeline's monkey and TLC configs run with node rows.
+  As built: a TSX tab puts its file on the timeline (`timelineComposition`, studio/store.ts); timeline_rows answers
+  each element a row with `tsx: { path, tag, children, keyed }`, and studio/features/timeline-tree.ts nests them as the
+  tree does. One chevron opens an element's values and its children: a layer's nodes in the order written, any other
+  element's children top first, each a step in. A value's diamond writes on the node by its row id (`title/plate`,
+  core/tsx-attr.ts findElement); the last keyframe taken away is written at rest (set_tsx_attr), since set_param keeps a
+  TSX value's last one. The layer switches are not shown on TSX rows until the format has them. Checks: the tree's
+  layout monkey (test/timeline-tree.test.ts); the held-timing TLA model is unchanged, as node rows write through the same
+  timeline operations.
 - **Then (TB10).** The graph view, reading: a panel beside the timeline drawing the picked layer's boxes at their
   places, a wire per reference, the Draw box with its stacking, ports coloured by type; the composition's graph when
   nothing is picked; a press picks the node everywhere (the shared pick of [§7](#states)). Checks: Studio tests for

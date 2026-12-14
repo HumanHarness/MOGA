@@ -12,11 +12,7 @@ use objc2_core_video::{
     CVPixelBuffer, CVPixelBufferCreate, CVPixelBufferGetHeight, CVPixelBufferGetHeightOfPlane,
     CVPixelBufferGetIOSurface, CVPixelBufferGetPixelFormatType, CVPixelBufferGetWidth,
     CVPixelBufferGetWidthOfPlane, CVPixelBufferIsPlanar, kCVPixelBufferIOSurfacePropertiesKey,
-    kCVPixelBufferMetalCompatibilityKey, kCVPixelFormatType_32BGRA,
-    kCVPixelFormatType_420YpCbCr8BiPlanarFullRange,
-    kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
-    kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange,
-    kCVPixelFormatType_422YpCbCr10BiPlanarVideoRange, kCVReturnSuccess,
+    kCVPixelBufferMetalCompatibilityKey, kCVPixelFormatType_32BGRA, kCVReturnSuccess,
 };
 use objc2_metal::{
     MTLDevice, MTLPixelFormat, MTLStorageMode, MTLTextureDescriptor, MTLTextureType,
@@ -24,24 +20,75 @@ use objc2_metal::{
 };
 use wgpu::hal::api::Metal;
 
-/// The wgpu format of a plane of a pixel buffer this module can share: NV12's Y (R8) and CbCr (RG8), the 10-bit
-/// P010 and P210's (R16 and RG16, the value in the top 10 bits), or BGRA.
+/// How a bi-planar Y′CbCr pixel format stores its values: (16 bits a value rather than 8, full range rather than
+/// limited). 8-bit NV12 and its 4:2:2 and 4:4:4 kin, 10-bit (in the top bits of 16: P010, P210 and theirs) and 16-bit
+/// ones; None for any other format.
+pub fn yuv_format(format: u32) -> Option<(bool, bool)> {
+    use objc2_core_video::*;
+    let kinds = [
+        (
+            kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+            false,
+            false,
+        ),
+        (
+            kCVPixelFormatType_422YpCbCr8BiPlanarVideoRange,
+            false,
+            false,
+        ),
+        (
+            kCVPixelFormatType_444YpCbCr8BiPlanarVideoRange,
+            false,
+            false,
+        ),
+        (kCVPixelFormatType_420YpCbCr8BiPlanarFullRange, false, true),
+        (kCVPixelFormatType_422YpCbCr8BiPlanarFullRange, false, true),
+        (kCVPixelFormatType_444YpCbCr8BiPlanarFullRange, false, true),
+        (
+            kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange,
+            true,
+            false,
+        ),
+        (
+            kCVPixelFormatType_422YpCbCr10BiPlanarVideoRange,
+            true,
+            false,
+        ),
+        (
+            kCVPixelFormatType_444YpCbCr10BiPlanarVideoRange,
+            true,
+            false,
+        ),
+        (
+            kCVPixelFormatType_422YpCbCr16BiPlanarVideoRange,
+            true,
+            false,
+        ),
+        (
+            kCVPixelFormatType_444YpCbCr16BiPlanarVideoRange,
+            true,
+            false,
+        ),
+        (kCVPixelFormatType_420YpCbCr10BiPlanarFullRange, true, true),
+        (kCVPixelFormatType_422YpCbCr10BiPlanarFullRange, true, true),
+        (kCVPixelFormatType_444YpCbCr10BiPlanarFullRange, true, true),
+    ];
+    kinds
+        .iter()
+        .find(|k| k.0 == format)
+        .map(|&(_, sixteen, full)| (sixteen, full))
+}
+
+/// The wgpu format of a plane of a pixel buffer this module can share: a bi-planar Y′CbCr one's Y′ (R8 or R16) and
+/// CbCr (RG8 or RG16; [`yuv_format`]), or BGRA.
 pub fn plane_format(pb: &CVPixelBuffer, plane: usize) -> Option<wgpu::TextureFormat> {
     let f = CVPixelBufferGetPixelFormatType(pb);
-    if f == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
-        || f == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange
-    {
-        match plane {
-            0 => Some(wgpu::TextureFormat::R8Unorm),
-            1 => Some(wgpu::TextureFormat::Rg8Unorm),
-            _ => None,
-        }
-    } else if f == kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange
-        || f == kCVPixelFormatType_422YpCbCr10BiPlanarVideoRange
-    {
-        match plane {
-            0 => Some(wgpu::TextureFormat::R16Unorm),
-            1 => Some(wgpu::TextureFormat::Rg16Unorm),
+    if let Some((sixteen, _)) = yuv_format(f) {
+        match (plane, sixteen) {
+            (0, false) => Some(wgpu::TextureFormat::R8Unorm),
+            (1, false) => Some(wgpu::TextureFormat::Rg8Unorm),
+            (0, true) => Some(wgpu::TextureFormat::R16Unorm),
+            (1, true) => Some(wgpu::TextureFormat::Rg16Unorm),
             _ => None,
         }
     } else if f == kCVPixelFormatType_32BGRA && plane == 0 {

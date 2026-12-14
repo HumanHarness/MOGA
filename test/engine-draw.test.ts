@@ -1,0 +1,141 @@
+// A TSX composition drawn by the engine (ops/engine-draw.ts) for still, look, preview and render: the same answers as
+// a JSON composition gets, its times read from the TSX file. The engine here is a stand-in that answers as moga-gpu
+// does (a summary, PNG frames, an MP4), so the test runs without building it; with moga-gpu built
+// (cd engine && cargo build --release --bin moga-gpu, or MOGA_GPU), one more test draws a real frame.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { REPO, tmpProject } from './helpers.ts';
+import { registry } from '../ops/registry.ts';
+import { createContext } from '../ops/context.ts';
+import { range, toFrame } from '../ops/registry/inputs.ts';
+import { ffmpeg } from '../ops/ffmpeg.ts';
+
+const film = `export default (
+  <Composition id="film" width={320} height={180} fps={30} duration={4}>
+    <Rect id="ground" w={320} h={180} x={160} y={90} fill="#202020" />
+    <Group id="card" start={1} duration={2}>
+      <Rect id="plate" w={100} h={60} x={[{ at: 0, value: 60 }, { at: 2, value: 260 }]} y={90} fill="#ff0000" />
+    </Group>
+  </Composition>
+);
+`;
+
+// the stand-in: --summary, --out (frames from..to by step), --encode (an MP4 of from..to)
+const fake = (dir: string) => {
+  const png = path.join(dir, 'frame.png');
+  spawnSync(ffmpeg(), ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'color=c=red:s=32x18', '-frames:v', '1', png]);
+  const bin = path.join(dir, 'moga-gpu');
+  fs.writeFileSync(
+    bin,
+    `#!/usr/bin/env node
+const fs = require('node:fs'), path = require('node:path'), { spawnSync } = require('node:child_process');
+const a = process.argv.slice(2), v = (k) => a[a.indexOf(k) + 1], has = (k) => a.includes(k);
+fs.appendFileSync(${JSON.stringify(path.join(dir, 'calls'))}, a.join(' ') + '\\n');
+if (has('--summary')) {
+  console.log(JSON.stringify({ composition: { id: 'film', width: 320, height: 180, fps: 30, duration: 4, elements: [] }, diagnostics: [] }));
+  process.exit(0);
+}
+const from = Number(v('--from')), to = Number(v('--to')), step = has('--step') ? Number(v('--step')) : 1;
+if (has('--encode')) {
+  const n = to - from + 1;
+  const r = spawnSync(${JSON.stringify(ffmpeg())}, ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'color=c=red:s=320x180:r=30', '-frames:v', String(n), '-pix_fmt', 'yuv420p', v('--encode')]);
+  if (r.status) process.exit(1);
+  console.log(v('--encode') + ': ' + n + ' frames of 320x180 with stand-in in 0.1 s');
+  process.exit(0);
+}
+for (let f = from; f <= to; f += step) fs.copyFileSync(${JSON.stringify(png)}, path.join(v('--out'), String(f).padStart(5, '0') + '.png'));
+`,
+  );
+  fs.chmodSync(bin, 0o755);
+  return bin;
+};
+
+function project() {
+  const dir = tmpProject();
+  fs.mkdirSync(path.join(dir, 'compositions'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'compositions', 'film.tsx'), film);
+  return { dir, ctx: createContext(dir) };
+}
+const withGpu = async (bin: string, f: () => Promise<void>) => {
+  const old = process.env.MOGA_GPU;
+  process.env.MOGA_GPU = bin;
+  try {
+    await f();
+  } finally {
+    if (old === undefined) delete process.env.MOGA_GPU;
+    else process.env.MOGA_GPU = old;
+  }
+};
+
+test('times of a TSX composition come from its file: its fps, its length and an element’s window', () => {
+  const { ctx } = project();
+  const i = { composition: 'film' };
+  assert.deepEqual(range(ctx, i), { fromFrame: 0, toFrame: 120, from: 0, to: 4, frames: 120 });
+  assert.deepEqual(range(ctx, { ...i, element: 'card' }), { fromFrame: 30, toFrame: 90, from: 1, to: 3, frames: 60 });
+  assert.equal(range(ctx, { ...i, from: 0.5, to: '45f' }).toFrame, 45);
+  assert.equal(toFrame(ctx, i, 2), 60);
+  assert.equal(toFrame(ctx, i, 99), 119);
+  assert.throws(() => range(ctx, { ...i, element: 'nothing' }), /not found/);
+});
+
+test('still, look, preview and render of a TSX composition go to the engine', async () => {
+  const { dir, ctx } = project();
+  const tools = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-gpu-'));
+  await withGpu(fake(tools), async () => {
+    const stills = (await registry.run('still', { composition: 'film', t: [0, 1.5] }, ctx)) as { frame: number; t: number; file: string }[];
+    assert.deepEqual(
+      stills.map((s) => [s.frame, s.t]),
+      [
+        [0, 0],
+        [45, 1.5],
+      ],
+    );
+    for (const s of stills) assert.ok(fs.existsSync(path.join(dir, s.file)), s.file);
+
+    const look = (await registry.run('look', { composition: 'film', element: 'card', grid: '2x2' }, ctx)) as { file: string; frames: { frame: number }[] };
+    assert.deepEqual(
+      look.frames.map((f) => f.frame),
+      [30, 50, 69, 89],
+    );
+    assert.ok(fs.existsSync(path.join(dir, look.file)));
+
+    const preview = (await registry.run('preview', { composition: 'film', from: 1, to: 2, strip: 3, scale: 0.5 }, ctx)) as {
+      video: string;
+      file: string;
+      frames: number;
+    };
+    assert.equal(preview.frames, 30);
+    assert.ok(fs.existsSync(path.join(dir, preview.video)) && fs.existsSync(path.join(dir, preview.file)));
+
+    const render = (await registry.run('render', { composition: 'film', to: 1 }, ctx)) as { out: string; frames: number; width: number };
+    assert.equal(render.frames, 30);
+    assert.equal(render.width, 320);
+    assert.ok(fs.existsSync(path.join(dir, render.out)));
+    await assert.rejects(
+      Promise.resolve().then(() => registry.run('render', { composition: 'film', transparent: true }, ctx)),
+      /TSX composition renders whole/,
+    );
+  });
+  const calls = fs.readFileSync(path.join(tools, 'calls'), 'utf8');
+  assert.match(calls, /--source \S+film\.tsx --media \S+ --from 0 --to 45 --step 45 --out/);
+  assert.match(calls, /--from 0 --to 29 --encode/);
+});
+
+const real = process.env.MOGA_GPU ?? path.join(REPO, 'engine/target/release/moga-gpu');
+test('the engine draws a TSX composition’s frame', { skip: !fs.existsSync(real) && 'moga-gpu is not built' }, async () => {
+  const { dir, ctx } = project();
+  await withGpu(real, async () => {
+    const [s] = (await registry.run('still', { composition: 'film', t: [2] }, ctx)) as { file: string }[];
+    // the plate is half way across at 2 s: red at (160, 90), the ground beside it
+    const px = (x: number, y: number) =>
+      spawnSync(ffmpeg(), ['-v', 'error', '-i', path.join(dir, s!.file), '-vf', `crop=1:1:${x}:${y}`, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], {
+        encoding: 'buffer',
+      }).stdout as Buffer;
+    assert.ok(px(160, 90)[0]! > 200 && px(160, 90)[1]! < 60, `plate: ${[...px(160, 90)]}`);
+    assert.ok(px(20, 20)[0]! < 60, `ground: ${[...px(20, 20)]}`);
+  });
+});

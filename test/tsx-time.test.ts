@@ -105,7 +105,7 @@ test('keyframes moved, eased and removed; refused onto another or down to none',
     [2, 1000],
   ]);
   const eased = ok(timeEdit(src, { edit: 'keys', element: 'plate', attr: 'x', at: [1, 2], ease: [0.2, 0, 0, 1] }));
-  assert.match(el(eased, 'plate').el.attrs.x!, /value: 600, ease: \[0\.2, 0, 0, 1\] \}, \{ at: 2, value: 1000, ease: \[0\.2, 0, 0, 1\]/);
+  assert.match(el(eased, 'plate').el.attrs.x!, /value: 600, ease: \[0\.2, 0, 0, 1\]\}, \{at: 2, value: 1000, ease: \[0\.2, 0, 0, 1\]/);
   const removed = ok(timeEdit(src, { edit: 'keys', element: 'plate', attr: 'x', at: [0, 2], remove: true }));
   assert.deepEqual(stops(removed, 'plate', 'x'), [[1, 600]]);
   for (const bad of [
