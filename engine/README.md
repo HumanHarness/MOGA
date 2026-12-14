@@ -57,6 +57,9 @@ node engine/coverage.ts examples/*
 # the browser build (rust-toolchain.toml at the repository's root pins Rust and adds wasm32; CI's `engine` job runs
 # all of this on every PR that touches the engine)
 cargo install wasm-bindgen-cli --version 0.2.130   # the version in Cargo.lock
+# on macOS, zstd's C needs LLVM's clang and llvm-ar for wasm32 (Apple's ar leaves ZSTD_* undefined at link):
+#   brew install llvm; export AR_wasm32_unknown_unknown=$(brew --prefix llvm)/bin/llvm-ar CC_wasm32_unknown_unknown=$(brew --prefix llvm)/bin/clang
+#   (scripts/npm-package.ts does this itself)
 cargo build --release --lib --target wasm32-unknown-unknown --manifest-path engine/Cargo.toml
 wasm-bindgen --target web --out-dir engine/pkg engine/target/wasm32-unknown-unknown/release/moga_gpu.wasm
 node engine/web/check.ts --out engine/out --frames 0,60,119 --play 5
