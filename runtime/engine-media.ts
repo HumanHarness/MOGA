@@ -155,7 +155,8 @@ export function mediaDriver(
       };
       const proxy = async () => {
         if (!preview || opts.files || opts.opfs || /^(https?|blob|data):/.test(src)) return null;
-        const route = new URL('/footage?proxy&src=' + encodeURIComponent(src), location.href).href;
+        // Studio's sandboxed frame is about:srcdoc. Use the same project base as the original.
+        const route = url('footage?proxy&src=' + encodeURIComponent(src));
         const response = await fetch(route + '&timing');
         if (!response.ok) return null;
         const timing = (await response.json()) as { times: number[]; end: number; variant?: string } | null;
