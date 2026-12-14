@@ -106,6 +106,7 @@ for (const colorScheme of ['dark', 'light'] as const)
           await app.press('id:tsx-node-ring');
           await app.waitFor('id:tsx-value-ring-w-slider');
           await app.scroll('id:tsx-rows', 260);
+          await screenshot('node-before-key');
           await app.press('id:tsx-value-ring-w-key');
           await app.waitFor('id:tsx-phase-ready', { timeout: 16000 });
           await app.wait(600);
@@ -226,10 +227,7 @@ for (const colorScheme of ['dark', 'light'] as const)
           await app.waitFor('id:graph-pane');
           expect(app.shows('id:tsx-props')).toBe(true);
           await screenshot('graph');
-          await app.rightClick('id:rail-graph');
-          await app.press('id:rail-close-graph');
-          await app.rightClick('id:rail-properties');
-          await app.press('id:rail-close-properties');
+          await app.keyboard.press('f1');
           await app.waitUntil(() => !app.shows('id:tsx-props'));
           await app.waitFor('id:console');
           expect(app.shows('id:console-light')).toBe(false);
