@@ -1,0 +1,192 @@
+// A TSX composition (compositions/<name>.tsx) drawn by MOGA's own engine, moga-gpu, for still, look, preview and render
+// (docs/decisions/gpu-engine.md, 1.0 item 1): the renderer of render.ts with its stills and videos of a TSX composition
+// taken by the engine; any other target draws through Chromium as before. The engine draws the file as it is: no
+// theme, and no sound mixed in yet. Frames come out at the composition's own size; a scale below 1 shrinks the video
+// afterwards with ffmpeg.
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import { Effect } from 'effect';
+import { isTsxPath } from '../core/tsx-tree.ts';
+import { ENCODE_DEFAULTS } from './encode.ts';
+import { engineBinary } from './engine-render.ts';
+import { ffmpeg } from './ffmpeg.ts';
+import type { Target } from './project.ts';
+import { RenderError, Renderer, type Still, type Theme, type VideoOptions, type VideoResult } from './render.ts';
+import type { Progress } from './render-jobs.ts';
+
+/** The TSX file a target names (a project path), or null: an asset, a language, or a composition in JSON. */
+export function tsxTarget(dir: string, t: Target): string | null {
+  if (!t.composition || t.asset || t.lang) return null;
+  const rel = isTsxPath(t.composition) ? t.composition : `compositions/${t.composition}.tsx`;
+  return fs.existsSync(path.join(dir, rel)) ? rel : null;
+}
+
+type Ran = { code: number | null; out: string; err: string };
+const gpu = (args: string[]): Promise<Ran> =>
+  new Promise((resolve, reject) => {
+    const p = spawn(engineBinary(), args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    let out = '',
+      err = '';
+    p.stdout.on('data', (b: Buffer) => (out += b));
+    p.stderr.on('data', (b: Buffer) => (err += b));
+    p.on('error', (x) => reject(new Error(`moga-gpu (${engineBinary()}): ${x.message}`)));
+    p.on('close', (code) => resolve({ code, out, err }));
+  });
+const lastLine = (r: Ran) => (r.err || r.out).trim().split('\n').at(-1) ?? `exit ${r.code}`;
+
+/** The composition's format, as the engine compiles it; an error names what does not compile. */
+async function formatOf(file: string): Promise<{ width: number; height: number; fps: number; frames: number }> {
+  const r = await gpu(['--source', file, '--summary']);
+  type Said = { composition: { width: number; height: number; fps: number; duration: number } | null; diagnostics: { message: string }[] };
+  let said: Said;
+  try {
+    said = JSON.parse(r.out) as Said;
+  } catch {
+    throw new Error(`moga-gpu --summary: ${lastLine(r)}`);
+  }
+  const c = said.composition;
+  if (!c) throw new Error(`the engine cannot draw it: ${said.diagnostics.map((d) => d.message).join('; ') || lastLine(r)}`);
+  return { width: c.width, height: c.height, fps: c.fps, frames: Math.round(c.duration * c.fps) };
+}
+
+/** The frames as runs the engine draws in one go: from, to (both in) and the step between them. */
+function runsOf(frames: number[]): { from: number; to: number; step: number }[] {
+  const sorted = [...new Set(frames)].sort((a, b) => a - b);
+  const step = sorted.length > 1 ? sorted[1]! - sorted[0]! : 1;
+  if (sorted.every((f, k) => f === sorted[0]! + k * step)) return [{ from: sorted[0]!, to: sorted.at(-1)!, step }];
+  return sorted.map((f) => ({ from: f, to: f, step: 1 }));
+}
+
+/** PNGs of these frames of a TSX composition, named as the renderer names stills (f00012.png). */
+export async function engineStills(dir: string, rel: string, frames: number[], o: { theme?: Theme; outDir: string }): Promise<Still[]> {
+  const file = path.join(dir, rel);
+  const { fps } = await formatOf(file);
+  fs.mkdirSync(o.outDir, { recursive: true });
+  const tmp = fs.mkdtempSync(path.join(o.outDir, '.engine-'));
+  try {
+    for (const run of runsOf(frames)) {
+      const r = await gpu(['--source', file, '--media', dir, '--from', String(run.from), '--to', String(run.to), '--step', String(run.step), '--out', tmp]);
+      if (r.code) throw new Error(`moga-gpu could not draw frames ${run.from}–${run.to}: ${lastLine(r)}`);
+    }
+    return frames.map((f) => {
+      const drawn = path.join(tmp, `${String(f).padStart(5, '0')}.png`);
+      if (!fs.existsSync(drawn)) throw new Error(`moga-gpu drew no frame ${f}`);
+      const out = path.join(o.outDir, `f${String(f).padStart(5, '0')}${o.theme ? '-' + o.theme : ''}.png`);
+      fs.copyFileSync(drawn, out);
+      return { frame: f, t: f / fps, file: out };
+    });
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
+/** A video of a TSX composition's range, drawn and encoded by the engine (H.264 or H.265 MP4). */
+export async function engineVideoOf(dir: string, rel: string, o: VideoOptions): Promise<VideoResult> {
+  const t0 = Date.now();
+  const file = path.join(dir, rel);
+  const f = await formatOf(file);
+  const range = o.range ?? { fromFrame: 0, toFrame: f.frames };
+  const d = ENCODE_DEFAULTS[o.fast ? 'draft' : 'final'];
+  const e = o.encode ?? {};
+  const codec = e.codec ?? d.codec;
+  if (codec !== 'h264' && codec !== 'h265') throw new Error(`the engine writes H.264 or H.265: ${codec} is not one of them yet`);
+  if (path.extname(o.out).toLowerCase() !== '.mp4') throw new Error('the engine writes MP4: name out <name>.mp4');
+  if (o.alpha || o.crop) throw new Error('transparency and crops are not drawn by the engine yet');
+  const scale = o.scale ?? 1;
+  // written beside its name and moved there once whole, as render.ts does
+  const partial = path.join(path.dirname(o.out), `.${path.basename(o.out, '.mp4')}.${process.pid}.engine.mp4`);
+  const total = range.toFrame - range.fromFrame;
+  fs.mkdirSync(path.dirname(o.out), { recursive: true });
+  try {
+    const rate = e.bitrate ? ['--bitrate', String(Math.round(e.bitrate))] : ['--crf', String(e.crf ?? d.crf)];
+    const r = await gpu([
+      '--source',
+      file,
+      '--media',
+      dir,
+      '--from',
+      String(range.fromFrame),
+      '--to',
+      String(range.toFrame - 1),
+      '--encode',
+      partial,
+      '--encoder',
+      'auto',
+      '--codec',
+      codec,
+      '--keyframe',
+      String(e.keyframe ?? d.keyframe),
+      ...rate,
+    ]);
+    // "<out>: 120 frames of 1920×1080 with VideoToolbox H.264 (hardware) in …"
+    const m = /: (\d+) frames of \S+ with (.+?) in /.exec(r.out);
+    if (r.code || !m) throw new Error(`moga-gpu could not encode: ${lastLine(r)}`);
+    if (Number(m[1]) !== total) throw new Error(`moga-gpu wrote ${m[1]} frames, not ${total}`);
+    let size = { w: f.width, h: f.height };
+    if (scale !== 1) {
+      // even sides, as 4:2:0 wants
+      size = { w: Math.max(2, Math.round((f.width * scale) / 2) * 2), h: Math.max(2, Math.round((f.height * scale) / 2) * 2) };
+      const small = partial.replace(/\.mp4$/, '.small.mp4');
+      const s = await new Promise<number | null>((resolve) =>
+        spawn(
+          ffmpeg(),
+          [
+            '-y',
+            '-v',
+            'error',
+            '-i',
+            partial,
+            '-vf',
+            `scale=${size.w}:${size.h}`,
+            '-c:v',
+            codec === 'h265' ? 'libx265' : 'libx264',
+            '-crf',
+            String(e.crf ?? d.crf),
+            small,
+          ],
+          {
+            stdio: 'ignore',
+          },
+        ).on('close', resolve),
+      );
+      if (s) throw new Error(`ffmpeg could not scale the video (${s})`);
+      fs.renameSync(small, partial);
+    }
+    fs.renameSync(partial, o.out);
+    o.onFrame?.(total, total);
+    return {
+      out: o.out,
+      width: size.w,
+      height: size.h,
+      fromFrame: range.fromFrame,
+      toFrame: range.toFrame,
+      frames: total,
+      rendered: total,
+      cached: 0,
+      seconds: +((Date.now() - t0) / 1000).toFixed(1),
+    };
+  } finally {
+    fs.rmSync(partial, { force: true });
+    fs.rmSync(partial.replace(/\.mp4$/, '.small.mp4'), { force: true });
+  }
+}
+
+const attempt = <A>(f: () => Promise<A>) => Effect.tryPromise({ try: f, catch: (e) => new RenderError({ message: (e as Error)?.message ?? String(e) }) });
+
+/** The renderer, with a TSX composition's stills and videos drawn by the engine. */
+export class EngineRenderer extends Renderer {
+  override stillsE(target: Target, frames: number[], o: { theme?: Theme; outDir: string; scale?: number }): Effect.Effect<Still[], RenderError> {
+    const rel = tsxTarget(this.project.dir, target);
+    return rel ? attempt(() => engineStills(this.project.dir, rel, frames, o)) : super.stillsE(target, frames, o);
+  }
+  override videoE(target: Target, o: VideoOptions): Effect.Effect<VideoResult, RenderError> {
+    const rel = tsxTarget(this.project.dir, target);
+    return rel ? attempt(() => engineVideoOf(this.project.dir, rel, o)) : super.videoE(target, o);
+  }
+  override videosE(items: { target: Target; options: VideoOptions }[], onFrame?: Progress): Effect.Effect<VideoResult[], RenderError> {
+    if (!items.some(({ target }) => tsxTarget(this.project.dir, target))) return super.videosE(items, onFrame);
+    // every range is given for a TSX composition (its compiled form is not the renderer's to read)
+    return Effect.forEach(items, ({ target, options }) => this.videoE(target, options), { concurrency: 1 });
+  }
+}

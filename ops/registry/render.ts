@@ -16,6 +16,7 @@ import { claimOutputs, writerOf } from '../render-outputs.ts';
 import { BAKE_OPERATIONS } from './bake.ts';
 import { PRESENTATION_DECK_OPERATIONS } from './presentation-deck.ts';
 import { pagesFor } from '../memory.ts';
+import { tsxTarget } from '../engine-draw.ts';
 
 /** Where an element rests in its composition's frame, as a render of it alone is cut: its box, or none (the whole
  * frame) when the document does not say how big it is. */
@@ -43,9 +44,13 @@ export const RENDER_OPERATIONS: Operation[] = [
       const ext = videoExt(codec);
       if (i.out && path.extname(i.out).toLowerCase() !== '.' + ext) throw new Error(`a ${codec} video is a .${ext} file: name out <name>.${ext}`);
       const encode = i.encode || i.transparent ? { ...i.encode, codec } : undefined;
+      // a TSX composition is drawn by the engine (ops/engine-draw.ts) as its file is now: no pin, one language, all of it
+      const tsx = !!tsxTarget(ctx.project.dir, { composition: i.composition });
+      if (tsx && (i.alone || i.transparent || i.lang))
+        throw new Error('a TSX composition renders whole, opaque and as written: leave out alone, transparent and lang');
       // a composition with no ground keeps its transparency in a video that can hold it; an MP4 shows black there
       const alpha =
-        !!i.transparent || (ALPHA_CODECS.includes(codec) && isClear(groundOf(ctx.project.compiled({ composition: i.composition }).meta.background)));
+        !!i.transparent || (!tsx && ALPHA_CODECS.includes(codec) && isClear(groundOf(ctx.project.compiled({ composition: i.composition }).meta.background)));
       const all = i.lang === 'all';
       if (all && i.out) throw new Error(`out names one file; with lang "all" the videos go to out/<name>-<lang>.${ext}`);
       const pinned = ctx.project.isPinned(i.composition);
@@ -58,8 +63,14 @@ export const RENDER_OPERATIONS: Operation[] = [
       const changed = i.alone || i.transparent ? { only: i.alone ? i.element : undefined, transparent: !!i.transparent } : null;
       if (pinned && changed) pins.push(i.composition);
       const items = langs.map((lang) => {
-        const composition = changed ? ctx.project.pin(i.composition, lang, changed) : pinned ? i.composition : ctx.project.pin(i.composition, lang);
-        pins.push(composition);
+        const composition = tsx
+          ? i.composition
+          : changed
+            ? ctx.project.pin(i.composition, lang, changed)
+            : pinned
+              ? i.composition
+              : ctx.project.pin(i.composition, lang);
+        if (!tsx) pins.push(composition);
         // a pin is already in its language
         const one = { ...i, composition, lang: undefined };
         const rg = range(ctx, one);

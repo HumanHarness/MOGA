@@ -18,10 +18,12 @@ function walk(els: TsxEl[], up: string[] = [], parent?: string): { el: TsxEl; pa
   });
 }
 
-/** The element `name` names: an id found once in the tree, or a path of ids from the root (`layers/badge/bar`). */
+/** The element `name` names: an id found once in the tree, or a path of ids from the root (`layers/badge/bar`), or from
+ * under the root as timeline_rows names its rows (`badge/bar`). */
 export function findElement(tree: TsxTree, name: string): { path: string[]; parent?: string; el: TsxEl } | { why: string } {
   const all = walk(tree.root);
-  const hits = name.includes('/') ? all.filter((e) => e.path.join('/') === name) : all.filter((e) => e.el.id === name);
+  const full = all.filter((e) => e.path.join('/') === name);
+  const hits = !name.includes('/') ? all.filter((e) => e.el.id === name) : full.length ? full : all.filter((e) => e.path.slice(1).join('/') === name);
   if (hits.length === 1) return hits[0]!;
   if (hits.length === 0) return { why: `there is no element \`${name}\`` };
   return { why: `\`${name}\` is the id of ${hits.length} elements: name one by its path, ${hits.map((h) => `\`${h.path.join('/')}\``).join(' or ')}` };

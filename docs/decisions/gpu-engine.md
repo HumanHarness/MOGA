@@ -234,7 +234,7 @@ and existing components are rewritten into it, by AI, in bulk.
   between layers, nodes in the same graph.
 - **Browser content through an outside renderer.** See [Browser content](#browser-content).
 
-## Browser content: an outside renderer (accepted 2026-12-13; baked export built, live export on macOS and Linux built)
+## Browser content: an outside renderer (accepted 2026-12-13; baked export built, live export on macOS, Linux and Windows built)
 
 <a id="web-content-the-chromium-plugin"></a>
 <a id="browser-content"></a>
@@ -345,7 +345,6 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
       size, so a page that must fill it exactly sizes itself by them (`fixture/outside/size.tsx`). Making the
       viewport itself the element's size with DevTools' `Emulation.setDeviceMetricsOverride` stops CEF painting
       the marker below it (#1236);
-    - Windows (shared D3D textures, #1232);
     - old projects' components hosted live instead of baked.
 - **Built third: the live preview in moga-play** (`moga-play --outside cef`). Each frame the player asks every page
   for its frame with no wait (`Mode::Preview`), lets them draw together for half the frame interval
@@ -410,11 +409,22 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
 - **Built: Linux** (#1234). CEF paints in software (`on_paint`) on Chromium's headless platform, with no display or
   GPU, and each frame's pixels are uploaded into a texture, then go through the same pass as an IOSurface. The fixtures
   export the same bytes twice. CI's `cef` job builds `--features cef` (the code macOS shares) and runs `outside_cef`.
+  Windows takes the same software path (#1232): `on_paint`, with no shared D3D texture. Measured on BEAR-PC (RTX 3090,
+  120 Hz, Vulkan) with moga-play `--outside cef --vsync`, a 1920×1080 film with one full-frame page, 10 s a run:
+  - at 30 fps, 97–98% of page frames fresh (293/7, 294/6), median 8.3 ms, p95 16–19 ms;
+  - at 60 fps, 87–97% fresh (580/17, 521/76, 581/16), median 8.4 ms, p95 16 ms;
+  - no frame went unpresented, and no page errors.
+
+  Software is enough for 1.0. The shared D3D11 texture (opened on wgpu's DX12 device) would save the CPU upload, and
+  is left until a measurement needs it. The fixtures export the same bytes twice there as well, pixel for pixel equal
+  to Chromium 158 with the font pinned. Windows' generic `sans-serif` is Arial in CEF but Segoe UI in Chrome, so a page
+  names its font.
   Two fixes came from it, and both platforms take them:
   - a paint that comes after a reload (going back in time) and before the new document loads is of the old document,
     and is not taken;
   - CSS animations run on the page's thread (`--disable-threaded-animation`). On the compositor's, one could still move
     between the shim's pause and the paint: under load, frame 0 of the fixture drew its spinner turned 3°.
+
 - **Tried: old projects' own components drawn live instead of baked** (`engine/convert.ts --live-components`; the
   default stays baked). The converter writes `components/<tag>/index.html` beside the film. The page holds the
   component's module and `runtime/component-host.ts`, which calls `renderAt(t, props, ctx)` as the stage does. Each
@@ -747,6 +757,44 @@ faded and blended as any picture is. The same path serves the web, as naga is pu
 A filter is written once as a shader file, a component whose one element is a `<Shader>` reading `uIn`, and imported
 where it is used; its instance is that `<Shader>` as an effect of its layer, its `params` the node's values
 ([nodes](nodes.md#node-catalogue)). MOGA's presets are files of that kind in `engine/library/shaders/`.
+
+## Before and after: the comparison video (#1238)
+
+[The comparison video](https://media.botharness.ai/pr/3da0cee65f09/fc74d7927e91f2860c3ab9ea37c2652eb345540fd0ee69aeb525df0016371e41.mp4)
+(39 s, 1920×1080, H.264) shows the same frames of the bench projects drawn two ways, side by side:
+
+- **Before** is the old stage's export (`moga render`, Chromium);
+- **After** is the wgpu engine: the project converted by `engine/convert.ts` (Kumomado with `--live-components`), then
+  `moga-gpu --source … --encode`, with `--outside cef` for live Html pages.
+
+Each shot notes its PSNR on screen: After against Before over all the shot's frames, measured on the two exports
+(both H.264 at CRF 18, so a little of each number is the encoder's). Made on 2026-12-14 from `feature/wgpu` at
+3da0cee6, on the M2 Pro. The projects are the bench copies of the Hub projects named below.
+
+| project         | composition | frames (fps)   | what it shows                                              | PSNR     |
+| --------------- | ----------- | -------------- | ---------------------------------------------------------- | -------- |
+| kumomado-launch | launch      | 420–659 (60)   | camera dolly through clouds; live Html pages               | 23.81 dB |
+| kumomado-launch | launch      | 1140–1379 (60) | live Html pages (a phone UI) under the scene camera; fades | 27.06 dB |
+| kumomado-launch | launch      | 1800–2039 (60) | cards and type as live Html pages; camera move             | 27.48 dB |
+| kiko-promo-film | promo       | 30–149 (30)    | Chinese type and the mascot                                | 29.63 dB |
+| kiko-promo-film | promo       | 465–584 (30)   | a recorded UI clip, then radial glows on a dark ground     | 20.86 dB |
+| moga-sample     | moga-promo  | 0–239 (60)     | morph shapes bursting, the logo charging; motion blur      | 32.52 dB |
+| moga-sample     | moga-promo  | 1680–1919 (60) | type and an icon fading in                                 | 27.21 dB |
+| moga-sample     | moga-promo  | 3000–3239 (60) | a before/after slider over a card; a timeline              | 32.64 dB |
+| motion-poster   | poster      | 90–209 (30)    | a portrait poster over footage, sparkles                   | 41.75 dB |
+
+What the numbers hold:
+
+- **Fades and gradients blend in linear light** in the engine, so text mid-fade and glows fading to transparent
+  differ from the stage by design. These differences carry most of the lower numbers on the light grounds
+  (moga-promo 1680–1919, kiko 30–149), and the glows on the dark ground of kiko 465–584, where a small difference
+  counts for more.
+- **Two gaps the video shows:**
+  - in kumomado 420–659, the window page (a live component) is drawn small from 7.5 s to 8.3 s (frames 450–498),
+    then matches (about 39 dB);
+  - in kiko, the small dot between 给你的 and the next words is not drawn.
+- Where neither applies (kumomado after 8.3 s, the poster), frames measure 33–41 dB, close to what the encoder
+  itself leaves.
 
 ## MOGA 1.0.0: what it takes (desktop and web; phones later)
 

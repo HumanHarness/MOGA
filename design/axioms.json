@@ -145,6 +145,7 @@
         "core/tsx-edits.ts",
         "core/tsx-values.ts",
         "core/tsx-time.ts",
+        "core/tsx-world.ts",
         "core/node-places.ts",
         "core/machine.ts",
         "ops/media-used.ts",
@@ -316,6 +317,7 @@
       "modules": [
         "ops/render.ts",
         "ops/engine-render.ts",
+        "ops/engine-draw.ts",
         "ops/engine-preview.ts",
         "ops/tsx-compile.ts",
         "ops/frame-keys.ts",

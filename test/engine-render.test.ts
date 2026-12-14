@@ -352,6 +352,38 @@ test("a pill headline's dots take the schema's defaults and show in a transparen
   assert.match(dots[1]!, /opacity=\{0\}/);
 });
 
+test("with --live-components a page whose box grows is laid out at each frame's size, its w and h keyed (#1322)", async () => {
+  const { spawnSync } = await import('node:child_process');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-live-size-'));
+  fs.cpSync(path.join(import.meta.dirname, '../examples/callouts'), dir, { recursive: true, filter: (s) => !s.includes(`${path.sep}out`) });
+  fs.appendFileSync(path.join(dir, 'components/arrow-note/component.ts'), '\n// mine\n');
+  // the box grows to twice its size over its first second, as a shape that carries a cut grows into what it becomes
+  const file = path.join(dir, 'compositions/showcase.json');
+  const film = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const grow = (els: Record<string, any>[]) => {
+    for (const e of els) {
+      if (e.id === 'arrow-el') {
+        e.props = { ...e.props, w: 960, h: 540 };
+        e.anim = [...(e.anim ?? []), { prop: 'w', to: 1920, dur: 1, ease: 'linear', at: '0f' }, { prop: 'h', to: 1080, dur: 1, ease: 'linear', at: '0f' }];
+      }
+      grow(e.elements ?? []);
+    }
+  };
+  grow(film.elements);
+  fs.writeFileSync(file, JSON.stringify(film));
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-live-size-out-'));
+  const r = spawnSync(process.execPath, ['engine/convert.ts', dir, 'showcase', '--out', out, '--live-components'], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  const page = fs
+    .readFileSync(path.join(out, 'showcase.tsx'), 'utf8')
+    .split('\n')
+    .find((l) => l.includes('src="components/arrow-note/index.html"'));
+  assert.ok(page, 'an <Html> of the component page');
+  // keyed from the size it starts at to the size it grows to, not held at the first
+  assert.match(page, /\bw=\{\[\{ at: 0, value: 960 \}.*value: 1920 \}/);
+  assert.match(page, /\bh=\{\[\{ at: 0, value: 540 \}.*value: 1080 \}/);
+});
+
 test("with --live-components a project's own component is a page the engine draws live, its props as param: attributes", async () => {
   const { spawnSync } = await import('node:child_process');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-live-'));
