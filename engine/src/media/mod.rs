@@ -350,6 +350,10 @@ pub trait Frames: Send + Sync {
     }
 }
 
+/// Sample at half-second intervals through an open, an index scan and a seek.
+/// Reserve at most one extra hardware session per interval while a cut overlaps.
+pub const PREROLL_STEPS: usize = 3;
+
 /// A platform's decoders. Shared with the threads that decode ahead ([`Pace`]), each of which opens its own clip.
 pub trait Backend: Send + Sync {
     fn name(&self) -> &'static str;
@@ -359,6 +363,11 @@ pub trait Backend: Send + Sync {
         false
     }
     fn open_clip(&self, path: &Path) -> Result<Box<dyn Decoder>, Error>;
+    /// At capacity, leave an incoming cut for the next sample. A seat may free
+    /// as the previous cut retires. Visible clips can always open in software.
+    fn can_preroll(&self) -> bool {
+        true
+    }
     /// The incoming element can overlap a full screen of outgoing decoders until the cut.
     fn open_preroll(&self, path: &Path) -> Result<Box<dyn Decoder>, Error> {
         self.open_clip(path)
@@ -899,6 +908,35 @@ impl Media {
         true
     }
 
+    fn start_open(&mut self, key: Stream, overlap: bool) {
+        let (done, opened) = std::sync::mpsc::channel();
+        let (backend, path) = (self.backend.clone(), self.path(&key.src));
+        let project = (self.pace == Pace::Live).then(|| self.root.clone());
+        let opening = move || {
+            let _ = done.send(ahead::Reader::open(backend, path, project, overlap));
+        };
+        // No thread available: open on first draw.
+        if crate::parallel::spawn("moga-open".into(), opening).is_ok() {
+            self.opening.insert(key, opened);
+        }
+    }
+
+    /// Start opening all visible readers before waiting for any of them. Scanning
+    /// frame times serially otherwise spends the player's entire cue window on I/O.
+    pub(crate) fn cue_open(&mut self, src: &str, element: &str) {
+        if self.pace != Pace::Live
+            || self.frames.contains_key(src)
+            || self.given.keys().any(|(s, _)| s == src)
+        {
+            return;
+        }
+        let key = self.stream(src, element);
+        if !self.opening.contains_key(&key) && !self.clips.contains_key(&key) && self.request(&key)
+        {
+            self.start_open(key, false);
+        }
+    }
+
     /// Frames a clip will show at still `k` soon, when it comes into view after a cut: decoded ahead and kept, so the
     /// cut does not wait on a seek. Asking again replaces what was asked before; a clip playing on in view needs none.
     pub fn preroll(&mut self, src: &str, k: i64, fps: f64) {
@@ -924,17 +962,9 @@ impl Media {
             use std::sync::mpsc::TryRecvError;
             match self.opening.get(&key).map(|o| o.try_recv()) {
                 None => {
-                    let (done, opened) = std::sync::mpsc::channel();
-                    let (backend, path) = (self.backend.clone(), self.path(src));
-                    let project = (self.pace == Pace::Live).then(|| self.root.clone());
-                    let opening = move || {
-                        let _ = done.send(ahead::Reader::open(backend, path, project, true));
-                    };
-                    // no thread to open it on: it opens when first drawn, as asked
-                    if crate::parallel::spawn("moga-open".into(), opening).is_err() {
-                        return;
+                    if self.pace != Pace::Live || self.backend.can_preroll() {
+                        self.start_open(key, true);
                     }
-                    self.opening.insert(key, opened);
                     return;
                 }
                 Some(Err(TryRecvError::Empty)) => return,
@@ -1863,6 +1893,37 @@ mod tests {
                 .put_frame("x.mp4", 0, px(0))
                 .is_err()
         );
+    }
+
+    #[test]
+    fn cue_reads_the_playhead_before_the_rest_of_the_same_shot() {
+        let (m, decoded) = counted(400, 0, Pace::Live);
+        let mut p = crate::Painter::new(false);
+        p.media = Some(m);
+        let until = crate::clock::Instant::now() + std::time::Duration::from_secs(5);
+        assert!(p.cue(0., 0.5, until, |_, t| film(t)));
+        assert_eq!(*decoded.lock().unwrap(), [0, 1, 2, 3]);
+    }
+
+    #[test]
+    fn a_full_device_defers_speculation_but_never_refuses_a_visible_clip() {
+        struct Full;
+        impl Backend for Full {
+            fn name(&self) -> &'static str {
+                "full"
+            }
+            fn can_preroll(&self) -> bool {
+                false
+            }
+            fn open_clip(&self, _: &Path) -> Result<Box<dyn Decoder>, Error> {
+                Ok(Box::new(CountedClip(at(30., 60), 0, Default::default())))
+            }
+        }
+        let mut m = Media::new(Box::new(Full), "/").pace(Pace::Live);
+        m.preroll("c.mp4", 20, 30.);
+        assert!(m.opening.is_empty());
+        m.next_frame();
+        assert_eq!(shown(&mut m, 20, 30.), 20);
     }
 
     #[test]

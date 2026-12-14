@@ -165,7 +165,7 @@ impl Seat {
     fn take(overlap: bool) -> Option<Seat> {
         ON_GPU
             .try_update(Ordering::AcqRel, Ordering::Acquire, |n| {
-                (n < GPU_CLIPS + usize::from(overlap)).then_some(n + 1)
+                (n < GPU_CLIPS + usize::from(overlap) * super::PREROLL_STEPS).then_some(n + 1)
             })
             .ok()
             .map(|_| Seat)
@@ -617,6 +617,10 @@ impl Backend for MediaFoundation {
 
     fn open_clip(&self, path: &Path) -> Result<Box<dyn Decoder>, Error> {
         open(path, true)
+    }
+
+    fn can_preroll(&self) -> bool {
+        ON_GPU.load(Ordering::Acquire) < GPU_CLIPS + super::PREROLL_STEPS
     }
 
     fn open_preroll(&self, path: &Path) -> Result<Box<dyn Decoder>, Error> {

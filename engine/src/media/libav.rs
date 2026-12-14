@@ -119,7 +119,7 @@ impl Session {
     fn take(overlap: bool) -> Option<Self> {
         HW_IN_USE
             .try_update(Ordering::AcqRel, Ordering::Acquire, |n| {
-                (n < HW_SESSIONS + usize::from(overlap)).then_some(n + 1)
+                (n < HW_SESSIONS + usize::from(overlap) * super::PREROLL_STEPS).then_some(n + 1)
             })
             .ok()
             .map(|_| Session)
@@ -175,6 +175,10 @@ impl Backend for Libav {
 
     fn open_clip(&self, path: &Path) -> Result<Box<dyn Decoder>, Error> {
         Clip::open(path, self.hardware, false).map(|c| Box::new(c) as Box<dyn Decoder>)
+    }
+
+    fn can_preroll(&self) -> bool {
+        HW_IN_USE.load(Ordering::Acquire) < HW_SESSIONS + super::PREROLL_STEPS
     }
 
     fn open_preroll(&self, path: &Path) -> Result<Box<dyn Decoder>, Error> {

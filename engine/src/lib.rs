@@ -494,15 +494,19 @@ impl Painter {
         let soon_frame = sample(self, t + ahead);
         let soon = videos(&soon_frame);
         let m = self.media.as_mut().unwrap();
+        for (src, id, ..) in &here {
+            m.cue_open(src, id);
+        }
         for (src, id, ..) in here.iter().chain(&soon) {
             let _ = m.open_for(src, id);
         }
-        // the cuts in the window, then the frames at t (a clip on screen at t plays on from there)
-        self.preroll_from(t, t + ahead, &soon_frame, &mut sample);
-        let m = self.media.as_mut().unwrap();
+        // Pin the playhead first. Sampling a clip already on screen must not send
+        // its reader half a second ahead and immediately seek back to the start.
         for (src, id, still, fps) in &here {
             m.preroll_for(src, id, *still, *fps);
         }
+        self.preroll_from(t, t + ahead, &soon_frame, &mut sample);
+        let m = self.media.as_mut().unwrap();
         let mut all = true;
         for (src, id, ..) in here.iter().chain(&soon) {
             all &= m.settle_for(src, id, until);
