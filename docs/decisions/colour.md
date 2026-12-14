@@ -81,6 +81,16 @@ their content light levels as unknown (0) rather than guessed. ffmpeg: libx265 M
 (the ProRes engine where the chip has one, else Apple's software encoder), the tags and
 `MasteringDisplayColorVolume` set on the session and the pixel buffers.
 
+**`render` takes it** as `encode.colour`: `sdr` (the default), `p3`, `pq` or `hlg`. Only the engine writes anything
+but `sdr`, so such a render takes the engine route without `MOGA_ENGINE_RENDER` and never falls back to Chromium: a
+composition the engine cannot draw exactly fails with the reason, and so do a transparent, scaled, `alone` or
+translated render. HDR needs `h265` or `prores` (H.264 is 8-bit on every hardware encoder; `p3` may be H.264), never
+`vp9`. ProRes goes through the engine route too (422 HQ; a clear ground is black there, as in an MP4) when it takes
+it. The web version refuses anything but `sdr`. Checked: `el-ch1` and `moga-promo` (`examples/sample`) as `pq` H.265,
+`p3` H.264 and `hlg` ProRes come out tagged as the table says, HDR10's mastering display in the HEVC stream, and keep
+the tags and SEI through the sound mixed in afterwards; an `sdr` render through the engine is byte-identical to
+before.
+
 **The preview window.** `moga-play --hdr` asks for an RGBA16F surface and presents the working space as it is
 (`extended-linear`); on macOS the layer is told it holds extended linear sRGB with EDR on, so wide-gamut colours and
 HDR highlights show where the display can. Without `--hdr`, or with no such surface, the window is 8-bit sRGB.
@@ -154,15 +164,29 @@ apply for the same reason. Ink measured against browser blending (`ab-text-*.png
 
 Only glyphs are compensated: a shape's edge, a blur and a glow blend as light.
 
+## 4. Grades in the working space
+
+<a id="grades"></a>
+_Accepted; built (2026-12-13, #1282)._
+
+A `<Grade>` (an adjustment element) works on the working space as it is, unbounded: white balance, exposure,
+contrast (a power about 18 % grey, mirrored about 0 for a negative channel) and saturation take a highlight past
+reference white and a colour outside sRGB through unchanged in kind, where they used to be clipped to [0, 1] first, so
+a grade in an HDR film keeps its highlights (a PQ film of HDR footage under a mild grade: capped at 203 cd/m² before,
+up to 9 600 after) and an exposure push can make light past white that a blur after it spreads as light. A LUT stays
+display-referred: it takes and gives display values in [0, 1], so where it applies a highlight is brought within
+white. The grade's opacity still mixes display values (the extended sRGB curve past 1), so within [0, 1] every step is
+core/grade.ts's and an SDR film's grades are unchanged: `engine/fixture/source/layers.tsx` byte-identical frame by
+frame. The one SDR change is light pushed past white by an exposure grade: `examples/transitions`' light sweep
+(+1.1 to +1.8 stops, blurred) is a whiter band in 8 of its 196 sampled frames (at most 19 levels of 255).
+
 ## Backlog (in order)
 
-1. **`render` takes the colour**: `encode.colour` (`sdr`, `p3`, `pq`, `hlg`) on the engine route, which a Chromium
-   render refuses; ProRes through the engine route.
+1. ~~**`render` takes the colour**~~: built (section 2, `ops/engine-render.ts`, #1280).
 2. **Decoders read the tags on Apple and Windows**: AVFoundation into 16-bit half float (`kCVPixelFormatType_64RGBAHalf`)
    with its tags passed through, Media Foundation the same; checked on the Mac mini against the ffmpeg backend.
 3. **Run the Apple encoder paths** (HEVC Main 10, ProRes, PQ metadata) on the Mac mini.
 4. ~~**Tone mapping**~~: built, BT.2390's EETF (section 2, #1281).
-5. **Grades in the working space**: `<Grade>` works on sRGB display values clipped to [0, 1], so HDR highlights under
-   a grade are clipped; a LUT stays display-referred.
+5. ~~**Grades in the working space**~~: built (section 4, #1282).
 6. **Pictures' own profiles**: a PNG's cICP or iCCP and a JPEG's or HEIC's ICC profile read on decode.
 7. **Content light levels** for HDR10 (MaxCLL, MaxFALL) measured over the film as it is drawn.
