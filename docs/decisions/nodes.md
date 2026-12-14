@@ -100,7 +100,7 @@ only its type; `Path` is an outline with no paint, `Vector` paint that is still 
 | `Repeat`                    | 1     | `in`: Vector, 1 or more, ordered (stacking in each copy)  | Vector                            | `count` (integer), `gap`, `columns` (integer), `x y`                           |
 | `Row`, `Column`             | 1     | `in`: Vector, 1 or more, ordered (along the axis)         | Vector                            | `gap`, `padding`, `align` (choice), `fill`?                                    |
 | `Emitter`                   | 1     | none                                                      | Points                            | `rate`, `seed` (integer, not keyed), `x y`, `angle`, `spread`, `speed`, `life` |
-| `Solver`                    | 1     | `in`: Points, exactly 1                                   | Points                            | `gravity`, `drag`                                                              |
+| `Solver`                    | 1     | `in`: Points, exactly 1                                   | Points                            | `gravity`, `drag`, `wind`                                                      |
 | `Instances`                 | 1     | `in`: Points, exactly 1; `of`: Vector, exactly 1          | Vector                            | `scale`, `shrink` (not keyed)                                                  |
 | `Draw`                      | 2     | `in`: Vectors, 1 or more, ordered (the stacking)          | Pixel                             | none (its list is its order)                                                   |
 | `Shader` generator          | 3     | none (first node of a `Layer`)                            | Pixel                             | its declared uniforms                                                          |
@@ -360,6 +360,19 @@ edits ship as functions over the TSX tree with their monkey, and the panels foll
     particles are `node-type` (`engine/format/src/format.rs` `particles`; `core/node-edits.ts` `points`). Checks: the engine
     test that counts the particles living at two times, that one is where it was whichever way the playhead came and
     under gravity below its straight line, and the lint; `engine/fixture/source/particles.tsx` rendered.
+  - **A gust leaves the particles moving (FR2, DP2).** A particle that was alive in a gust must keep moving after
+    it ends, even on a direct seek. One born afterwards must miss the gust. Set `wind` on the Solver to give a
+    horizontal acceleration in px/s², positive right. Record a gesture as number keys, or write, for example,
+    `wind={t => t < 0.5 ? 0 : t < 0.75 ? 1200 : 0}`. Omit it to keep the original analytical path.
+    Use `set_tsx_attr` with the Solver id and `attr: "wind"` to edit it. A measurement such as
+    `positionOf` reads the current layout. Use recorded keys to replay a moving control.
+    The wind starts at rest. The emitter still supplies the birth time, place, speed, life and seed. Only whole
+    120 Hz steps between birth and the local playhead count. Each takes its acceleration at its start. As in the
+    analytical path the current drag applies to the whole flight. Each drawing thread caches up to eight seconds
+    of displacement and velocity from the second of the oldest living birth, checking the actual samples on replay.
+    A change invalidates the following steps. Longer flights continue from the last checkpoint. The
+    source remains sufficient for an offline render. To freeze a result across changes of solver or platform,
+    render the layer to footage with alpha. Check with `cargo test --manifest-path engine/Cargo.toml --lib --test wind`.
   - The stage-3 nodes inside a layer, which reach the engine's picture passes. `Blur` and `Grade` first (TB6c): each
     takes exactly one picture in `in`, `<Draw>` or the effect before it, written above what takes it, and `<Output>`
     shows `<Draw>` or the last effect of that chain; the engine draws the chain as adjustments of the layer, in order
