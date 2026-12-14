@@ -1,11 +1,21 @@
 //! Video decoded by AVFoundation (macOS and iOS): the platform's own decoder, in the app's own process, so the phone
-//! needs no ffmpeg. An `AVAssetReader` per clip reads the video track as BGRA pixel buffers backed by IOSurfaces (so
-//! the renderer samples each one as a Metal texture where the decoder wrote it, `apple_surface.rs`): nothing is copied.
+//! needs no ffmpeg. An `AVAssetReader` per clip reads the video track as pixel buffers backed by IOSurfaces, in the
+//! decoder's own format (so the renderer samples each one as a Metal texture where the decoder wrote it,
+//! `apple_surface.rs`): nothing is copied.
+//!
+//! AVFoundation never turns the decoder's Y′CbCr into RGB itself: its conversion is its own (the matrix it guesses for
+//! an untagged clip, its own chroma filter and range handling), 26–30 dB from ffmpeg's in the worst frames. The planes
+//! go to the GPU as they are and `crate::yuv` turns them into R′G′B′ with the matrix the clip is tagged with (untagged,
+//! BT.601, as ffmpeg takes it), by the same sums as the ffmpeg backend's NV12: 8-bit 4:2:0 in limited range, nearly
+//! all footage, as `Layout::Nv12`, the same picture to the bit as ffmpeg's; any other depth, range or subsampling the
+//! decoder writes in two planes as RGBA. Only a format with no such planes, or a matrix with no sums, is left to
+//! AVFoundation's BGRA.
 //!
 //! Frame times come from the track's samples themselves (read once without decoding), so the frame behind each still
 //! is chosen by the same rule as on every other platform (`super::still_frames`).
 
-use super::{Backend, Decoder, Error, Picture, Surface, Timing, err, timing_of};
+use super::{Backend, Decoder, Error, Layout, Picture, Surface, Timing, YuvMatrix, err, timing_of};
+use crate::colour::Source;
 use objc2::rc::{Retained, autoreleasepool};
 use objc2::runtime::AnyObject;
 use objc2_av_foundation::{
@@ -13,16 +23,24 @@ use objc2_av_foundation::{
     AVURLAsset,
 };
 use objc2_core_foundation::CFString;
-use objc2_core_media::{CMSampleTimingInfo, CMTime, CMTimeRange, kCMTimePositiveInfinity};
+use objc2_core_media::{
+    CMFormatDescription, CMSampleTimingInfo, CMTime, CMTimeRange,
+    kCMFormatDescriptionExtension_ChromaLocationTopField,
+    kCMFormatDescriptionExtension_ColorPrimaries, kCMFormatDescriptionExtension_TransferFunction,
+    kCMFormatDescriptionExtension_YCbCrMatrix, kCMTimePositiveInfinity,
+};
 use objc2_core_video::{
-    CVPixelBufferGetBaseAddress, CVPixelBufferGetBytesPerRow, CVPixelBufferGetHeight,
-    CVPixelBufferGetWidth, CVPixelBufferLockBaseAddress, CVPixelBufferLockFlags,
-    CVPixelBufferUnlockBaseAddress, kCVPixelBufferIOSurfacePropertiesKey,
+    CVPixelBufferGetBaseAddress, CVPixelBufferGetBaseAddressOfPlane, CVPixelBufferGetBytesPerRow,
+    CVPixelBufferGetBytesPerRowOfPlane, CVPixelBufferGetHeight, CVPixelBufferGetHeightOfPlane,
+    CVPixelBufferGetPixelFormatType, CVPixelBufferGetWidth, CVPixelBufferGetWidthOfPlane,
+    CVPixelBufferLockBaseAddress, CVPixelBufferLockFlags, CVPixelBufferUnlockBaseAddress,
+    kCVImageBufferYCbCrMatrixKey, kCVPixelBufferIOSurfacePropertiesKey,
     kCVPixelBufferMetalCompatibilityKey, kCVPixelBufferPixelFormatTypeKey,
-    kCVPixelFormatType_32BGRA,
+    kCVPixelFormatType_32BGRA, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
 };
 use objc2_foundation::{NSDictionary, NSNumber, NSString, NSURL};
 use std::path::Path;
+use std::ptr::null_mut;
 
 /// Frames this far ahead of the last one are reached by decoding forward; farther, by starting a reader there.
 const AHEAD: usize = 48;
@@ -75,14 +93,90 @@ fn open(path: &Path) -> Result<Option<Box<dyn Decoder>>, Error> {
     if timing.times.is_empty() {
         return Err(err(format!("{} has no video frames", path.display())));
     }
+    let (colour, matrix, cosited) = tags(&track);
+    // HDR and wide gamut are still left to AVFoundation's BGRA, drawn as sRGB as before
+    let bgra = matrix == Matrix::Is(None) || !colour.is_srgb();
+    let request = bgra.then_some(kCVPixelFormatType_32BGRA);
     Ok(Some(Box::new(Clip {
         asset,
         track,
         start,
         timing,
         turn,
+        matrix,
+        cosited,
+        request,
         reader: None,
     })))
+}
+
+/// The clip's colour from its format description's tags (Core Video's names turned into ffmpeg's, read as the ffmpeg
+/// backend reads them), and the matrix its Y′CbCr is in ([`matrix_named`]). A ProRes clip's format description often
+/// carries no tags while each frame's header does, and ffmpeg reads them there: its matrix is then the first frame's
+/// (`Matrix::OfFrame`), which the decoder takes from that header. Last, whether its chroma is sited on a row's first
+/// pixel ("left", as ffmpeg reads it from the tags; untagged H.264 and HEVC are, as their standards default).
+fn tags(track: &AVAssetTrack) -> (Source, Matrix, bool) {
+    let descriptions = unsafe { track.formatDescriptions() };
+    let first = descriptions.firstObject();
+    // a CMFormatDescription is a Core Foundation object, held in the array as one
+    let fd = first
+        .as_ref()
+        .map(|fd| unsafe { &*(Retained::as_ptr(fd) as *const CMFormatDescription) });
+    let tag = |key: &CFString| -> Option<String> {
+        let v = unsafe { fd?.extension(key) }?;
+        Some(v.downcast::<CFString>().ok()?.to_string())
+    };
+    let primaries = tag(unsafe { kCMFormatDescriptionExtension_ColorPrimaries });
+    let transfer = tag(unsafe { kCMFormatDescriptionExtension_TransferFunction });
+    let matrix = tag(unsafe { kCMFormatDescriptionExtension_YCbCrMatrix });
+    let colour = Source::from_ffmpeg(
+        primaries.as_deref().map(|p| match p {
+            "ITU_R_2020" => "bt2020",
+            "P3_D65" => "smpte432",
+            "DCI_P3" => "smpte431",
+            _ => "bt709",
+        }),
+        transfer.as_deref().map(|t| match t {
+            "SMPTE_ST_2084_PQ" => "smpte2084",
+            "ITU_R_2100_HLG" => "arib-std-b67",
+            "Linear" => "linear",
+            _ => "bt709",
+        }),
+    );
+    let codec: u32 = fd.map_or(0, |fd| unsafe { fd.media_sub_type() });
+    let prores = matches!(&codec.to_be_bytes()[..3], b"apc" | b"ap4");
+    let matrix = match matrix {
+        None if prores => Matrix::OfFrame,
+        m => Matrix::Is(matrix_named(m.as_deref())),
+    };
+    let cosited = match tag(unsafe { kCMFormatDescriptionExtension_ChromaLocationTopField }) {
+        Some(at) => matches!(at.as_str(), "Left" | "TopLeft"),
+        None => matches!(&codec.to_be_bytes(), b"avc1" | b"avc3" | b"hvc1" | b"hev1"),
+    };
+    (colour, matrix, cosited)
+}
+
+/// The matrix a Core Video name stands for: as tagged ("YCbCrMatrix#5" is a code Core Video has no name for, as
+/// H.273 numbers them), untagged or unspecified BT.601 as ffmpeg takes it, None for one the engine has no sums for
+/// (SMPTE 240M, FCC, YCgCo, constant luminance).
+fn matrix_named(name: Option<&str>) -> Option<YuvMatrix> {
+    match name {
+        Some("ITU_R_709_2" | "YCbCrMatrix#1") => Some(YuvMatrix::Bt709),
+        Some("ITU_R_601_4" | "YCbCrMatrix#2" | "YCbCrMatrix#5" | "YCbCrMatrix#6") | None => {
+            Some(YuvMatrix::Bt601)
+        }
+        Some("ITU_R_2020" | "YCbCrMatrix#9") => Some(YuvMatrix::Bt2020),
+        Some(_) => None,
+    }
+}
+
+/// Where a clip's matrix comes from.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Matrix {
+    /// its tags: this one, or one the engine has no sums for
+    Is(Option<YuvMatrix>),
+    /// the first frame the decoder writes, as its header says
+    OfFrame,
 }
 
 /// The track's edit list as (media start, media end, track start) in seconds, the edits that show media. A clip with
@@ -203,6 +297,14 @@ struct Clip {
     start: f64,
     timing: Timing,
     turn: u8,
+    /// the matrix its Y′CbCr is in
+    matrix: Matrix,
+    /// whether its chroma is sited on a row's first pixel
+    cosited: bool,
+    /// the pixel format asked of the reader: None for the decoder's own, the uncompressed form of a compressed one
+    /// (Apple silicon's decoders write losslessly compressed planes the GPU cannot sample as plain textures), or BGRA,
+    /// AVFoundation's own conversion, where the engine has no sums for the clip's matrix or cannot read its planes
+    request: Option<u32>,
     reader: Option<Reader>,
 }
 
@@ -219,7 +321,7 @@ impl Clip {
         let at = t[index] + gap.min(0.004);
         let reader = unsafe { AVAssetReader::assetReaderWithAsset_error(&self.asset) }
             .map_err(|e| ns(&e))?;
-        let settings = bgra();
+        let settings = output(self.request);
         let output = unsafe {
             AVAssetReaderTrackOutput::assetReaderTrackOutputWithTrack_outputSettings(
                 &self.track,
@@ -259,23 +361,46 @@ fn index_of(t: &[f64], at: f64) -> usize {
     }
 }
 
-/// Output settings: BGRA, in IOSurface-backed buffers Metal can use.
-fn bgra() -> Retained<NSDictionary<NSString, AnyObject>> {
+/// Output settings: pixel buffers of `format` (the decoder's own when None), backed by IOSurfaces Metal can use.
+fn output(format: Option<u32>) -> Retained<NSDictionary<NSString, AnyObject>> {
     // CFString keys are toll-free bridged to NSString
     let key =
         |k: &CFString| -> &NSString { unsafe { &*(k as *const CFString as *const NSString) } };
-    let format = NSNumber::new_u32(kCVPixelFormatType_32BGRA);
     let surface = NSDictionary::<NSString, AnyObject>::new();
     let metal = NSNumber::new_bool(true);
-    let keys = unsafe {
-        [
-            key(kCVPixelBufferPixelFormatTypeKey),
+    let mut keys = unsafe {
+        vec![
             key(kCVPixelBufferIOSurfacePropertiesKey),
             key(kCVPixelBufferMetalCompatibilityKey),
         ]
     };
-    let values: [&AnyObject; 3] = [&format, &surface, &metal];
+    let mut values: Vec<&AnyObject> = vec![&surface, &metal];
+    let format = format.map(NSNumber::new_u32);
+    if let Some(f) = &format {
+        keys.push(unsafe { key(kCVPixelBufferPixelFormatTypeKey) });
+        values.push(f);
+    }
     NSDictionary::from_slices(&keys, &values)
+}
+
+/// The uncompressed form of a losslessly or lossily compressed Y′CbCr format ('&8v0' is '420v' compressed), which
+/// the decoder writes into as readily.
+fn uncompressed(format: u32) -> Option<u32> {
+    let [a, b, c, d] = format.to_be_bytes();
+    if a != b'&' && a != b'-' {
+        return None;
+    }
+    let f = u32::from_be_bytes;
+    Some(match (b, c, d) {
+        (b'8', b'v', b'0') => f(*b"420v"),
+        (b'8', b'f', b'0') => f(*b"420f"),
+        (b'x', b'v', b'0') => f(*b"x420"),
+        (b'x', b'f', b'0') => f(*b"xf20"),
+        (b'x', b'v', b'2') => f(*b"x422"),
+        (b'x', b'f', b'2') => f(*b"xf22"),
+        (b's', b'v', b'2') => f(*b"sv22"),
+        _ => return None,
+    })
 }
 
 impl Decoder for Clip {
@@ -313,24 +438,131 @@ impl Decoder for Clip {
             if shown < index {
                 continue;
             }
-            return Ok(Picture::on_surface(Surface(image), self.turn));
+            let format = CVPixelBufferGetPixelFormatType(&image);
+            if self.matrix == Matrix::OfFrame {
+                let name = unsafe { image.attachment(kCVImageBufferYCbCrMatrixKey, null_mut()) }
+                    .and_then(|v| v.downcast::<CFString>().ok())
+                    .map(|v| v.to_string());
+                self.matrix = Matrix::Is(matrix_named(name.as_deref()));
+            }
+            let Matrix::Is(matrix) = self.matrix else {
+                unreachable!("read above")
+            };
+            let planes = crate::apple_surface::yuv_format(format).zip(matrix).map(
+                |((sixteen, full_range), matrix)| crate::yuv::Planes {
+                    matrix,
+                    sixteen,
+                    full_range,
+                    chroma: crate::yuv::Chroma::Held {
+                        cosited: self.cosited,
+                    },
+                },
+            );
+            let (layout, planes) = match planes {
+                _ if format == kCVPixelFormatType_32BGRA => (Layout::Bgra8, None),
+                // NV12 as every backend turns it
+                Some(p) if format == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange => (
+                    Layout::Nv12(p.matrix),
+                    Some(crate::yuv::Planes::nv12(p.matrix)),
+                ),
+                Some(p) => (Layout::Rgba8, Some(p)),
+                None if self.request != Some(kCVPixelFormatType_32BGRA) => {
+                    // compressed planes are asked for uncompressed; any others the engine cannot read, as BGRA
+                    let plain = uncompressed(format).filter(|_| self.request.is_none());
+                    self.request = Some(plain.unwrap_or(kCVPixelFormatType_32BGRA));
+                    self.reader = None;
+                    return self.frame(index);
+                }
+                None => return Err(err(format!("frame {index}: pixel format {format:08x}"))),
+            };
+            return Ok(Picture::on_surface(
+                Surface(image, planes),
+                layout,
+                self.turn,
+            ));
         }
     }
 }
 
-/// A BGRA pixel buffer's rows, packed.
-pub(super) fn packed(pb: &objc2_core_video::CVPixelBuffer) -> Vec<u8> {
+/// A pixel buffer's rows, packed, as `layout` lays them out: a BGRA one's as they are; a Y′CbCr one's two planes
+/// (`Layout::Nv12`), or turned into RGBA as `planes` says, by the sums the GPU does (`crate::yuv`).
+pub(super) fn packed(
+    pb: &objc2_core_video::CVPixelBuffer,
+    planes: Option<crate::yuv::Planes>,
+    layout: Layout,
+) -> Vec<u8> {
     unsafe {
         CVPixelBufferLockBaseAddress(pb, CVPixelBufferLockFlags::ReadOnly);
     }
     let (w, h) = (CVPixelBufferGetWidth(pb), CVPixelBufferGetHeight(pb));
-    let stride = CVPixelBufferGetBytesPerRow(pb);
-    let base = CVPixelBufferGetBaseAddress(pb) as *const u8;
-    let mut pixels = vec![0u8; w * h * 4];
-    if !base.is_null() {
-        for y in 0..h {
-            let row = unsafe { std::slice::from_raw_parts(base.add(y * stride), w * 4) };
-            pixels[y * w * 4..(y + 1) * w * 4].copy_from_slice(row);
+    let mut pixels = vec![0u8; layout.bytes(w as u32, h as u32)];
+    if let Some(planes) = planes {
+        let sixteen = planes.sixteen;
+        let plane = |i| {
+            let base = CVPixelBufferGetBaseAddressOfPlane(pb, i) as *const u8;
+            let stride = CVPixelBufferGetBytesPerRowOfPlane(pb, i);
+            let size = (
+                CVPixelBufferGetWidthOfPlane(pb, i),
+                CVPixelBufferGetHeightOfPlane(pb, i),
+            );
+            (base, stride, size)
+        };
+        let (y, uv) = (plane(0), plane(1));
+        let (cw, ch) = uv.2;
+        if !y.0.is_null() && !uv.0.is_null() {
+            if let Layout::Nv12(_) = layout {
+                let mut at = 0;
+                for (base, stride, (rw, rows)) in [(y.0, y.1, (w, h)), (uv.0, uv.1, (cw * 2, ch))] {
+                    for r in 0..rows {
+                        let row = unsafe { std::slice::from_raw_parts(base.add(r * stride), rw) };
+                        pixels[at..at + rw].copy_from_slice(row);
+                        at += rw;
+                    }
+                }
+            } else {
+                // a value of a plane, 0 to 1, as the GPU samples an R8 or R16 texture
+                let value = |base: *const u8, stride: usize, x: usize, r: usize| -> f64 {
+                    unsafe {
+                        if sixteen {
+                            let p = base.add(r * stride + x * 2) as *const u16;
+                            p.read_unaligned() as f64 / 65535.0
+                        } else {
+                            *base.add(r * stride + x) as f64 / 255.0
+                        }
+                    }
+                };
+                let n = layout.bytes_per_pixel() as usize;
+                crate::yuv::to_rgb(
+                    planes,
+                    (w, h),
+                    (cw, ch),
+                    |x, r| value(y.0, y.1, x, r),
+                    |x, r| [value(uv.0, uv.1, 2 * x, r), value(uv.0, uv.1, 2 * x + 1, r)],
+                    |x, r, rgb| {
+                        let i = (r * w + x) * n;
+                        let px = &mut pixels[i..i + n];
+                        if n == 8 {
+                            for (k, v) in rgb.iter().chain([1.0].iter()).enumerate() {
+                                let v = (v * 65535.0).round() as u16;
+                                px[k * 2..k * 2 + 2].copy_from_slice(&v.to_le_bytes());
+                            }
+                        } else {
+                            for (k, v) in rgb.iter().chain([1.0].iter()).enumerate() {
+                                px[k] = (v * 255.0).round() as u8;
+                            }
+                        }
+                    },
+                );
+            }
+        }
+    } else {
+        let stride = CVPixelBufferGetBytesPerRow(pb);
+        let base = CVPixelBufferGetBaseAddress(pb) as *const u8;
+        if !base.is_null() {
+            for y in 0..h {
+                let row = unsafe { std::slice::from_raw_parts(base.add(y * stride), w * 4) };
+                pixels[y * w * 4..(y + 1) * w * 4].copy_from_slice(row);
+            }
         }
     }
     unsafe {
@@ -342,6 +574,120 @@ pub(super) fn packed(pb: &objc2_core_video::CVPixelBuffer) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A clip ffmpeg makes from its test pattern, `vf` tagging it, encoded by `codec`.
+    fn made(name: &str, vf: &str, codec: &[&str]) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("moga-avf-colour-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(name);
+        let ok =
+            std::process::Command::new(std::env::var("FFMPEG").unwrap_or_else(|_| "ffmpeg".into()))
+                .args([
+                    "-v",
+                    "error",
+                    "-y",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "testsrc2=size=640x360:rate=30:d=0.4",
+                    "-vf",
+                    vf,
+                ])
+                .args(codec)
+                .arg(&path)
+                .status()
+                .expect("ffmpeg makes the test clip");
+        assert!(ok.success(), "{name}");
+        path
+    }
+
+    /// Each clip's frames, from AVFoundation and from ffmpeg, are the same pictures: NV12 to the byte (the same planes,
+    /// the same matrix), anything else within ffmpeg's own rounding (45 dB and more on the test pattern's sharp edges).
+    /// Before, AVFoundation turned every frame into RGB its own way: the untagged clip was 23 dB from ffmpeg's.
+    #[test]
+    fn frames_are_ffmpegs_whatever_the_clip_is_tagged() {
+        let tag = |m: &str, range: &str| {
+            format!(
+                "scale=out_color_matrix={m}:out_range={range},setparams=colorspace={}:color_primaries=bt709:color_trc=bt709:range={range}",
+                if m == "bt601" { "smpte170m" } else { m }
+            )
+        };
+        let untagged = "scale=out_color_matrix=bt601:out_range=tv,setparams=colorspace=unknown:color_primaries=unknown:color_trc=unknown";
+        let h264 = ["-c:v", "libx264", "-pix_fmt", "yuv420p"];
+        let clips = [
+            (
+                made("709.mp4", &tag("bt709", "tv"), &h264),
+                Layout::Nv12(YuvMatrix::Bt709),
+            ),
+            (
+                made("601.mp4", &tag("bt601", "tv"), &h264),
+                Layout::Nv12(YuvMatrix::Bt601),
+            ),
+            // untagged, BT.601 as ffmpeg takes it (AVFoundation guesses BT.709 at this size)
+            (
+                made("untagged.mp4", untagged, &h264),
+                Layout::Nv12(YuvMatrix::Bt601),
+            ),
+            (
+                made(
+                    "full.mp4",
+                    &tag("bt709", "pc"),
+                    &["-c:v", "libx264", "-pix_fmt", "yuvj420p"],
+                ),
+                Layout::Rgba8,
+            ),
+            (
+                made(
+                    "10bit.mp4",
+                    &tag("bt709", "tv"),
+                    &[
+                        "-c:v",
+                        "libx265",
+                        "-tag:v",
+                        "hvc1",
+                        "-x265-params",
+                        "log-level=error",
+                        "-pix_fmt",
+                        "yuv420p10le",
+                    ],
+                ),
+                Layout::Rgba8,
+            ),
+            (
+                made(
+                    "prores.mov",
+                    &tag("bt709", "tv"),
+                    &["-c:v", "prores_ks", "-profile:v", "2"],
+                ),
+                Layout::Rgba8,
+            ),
+        ];
+        for (path, layout) in &clips {
+            let name = path.file_name().unwrap().to_string_lossy();
+            let mut avf = AvFoundation.open_clip(path).unwrap();
+            let mut ff = super::super::ffmpeg::Ffmpeg::default()
+                .open_clip(path)
+                .unwrap();
+            for i in [0, 5] {
+                let (a, f) = (avf.frame(i).unwrap(), ff.frame(i).unwrap());
+                assert_eq!(a.layout, *layout, "{name} frame {i}");
+                assert_eq!(a.layout, f.layout, "{name} frame {i}");
+                let (a, f) = (a.packed(), f.packed());
+                if let Layout::Nv12(_) = layout {
+                    assert!(a == f, "{name} frame {i}: NV12 planes differ");
+                    continue;
+                }
+                let se: f64 = a
+                    .iter()
+                    .zip(f.iter())
+                    .map(|(&x, &y)| (x as f64 - y as f64).powi(2))
+                    .sum();
+                let db = 10.0 * (255.0 * 255.0 / (se / a.len() as f64)).log10();
+                assert!(db >= 40.0, "{name} frame {i}: {db:.1} dB from ffmpeg's");
+            }
+        }
+        let _ = std::fs::remove_dir_all(clips[0].0.parent().unwrap());
+    }
 
     /// The sample project's screen recordings are VP9 in WebM, which AVFoundation does not read: ffmpeg decodes them.
     #[test]

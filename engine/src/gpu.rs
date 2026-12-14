@@ -1244,7 +1244,7 @@ impl Renderer {
                 continue;
             }
             let (texture, copied) = match self.shared_texture(pic) {
-                Some(t) => (t, false),
+                Some(t) => t,
                 None => (self.uploaded(pic), true),
             };
             let group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -1564,15 +1564,36 @@ impl Renderer {
         key
     }
 
-    /// A texture on the picture's own decoded buffer, when it is on one this device can sample: nothing copied.
+    /// A texture on the picture's own decoded buffer, when it is on one this device can sample: nothing copied. A
+    /// BGRA buffer is sampled as it is (false: the texture is the buffer's); a Y′CbCr one's planes are turned into a
+    /// texture of the picture's layout on the GPU (true: a texture of the renderer's, kept for the next).
     #[cfg(target_vendor = "apple")]
-    fn shared_texture(&self, pic: &crate::media::Picture) -> Option<wgpu::Texture> {
+    fn shared_texture(&mut self, pic: &crate::media::Picture) -> Option<(wgpu::Texture, bool)> {
+        use crate::apple_surface::texture_from_pixel_buffer;
         let s = pic.surface.as_ref()?;
-        crate::apple_surface::texture_from_pixel_buffer(&self.device, &s.0, 0)
+        let Some(planes) = s.1 else {
+            return Some((texture_from_pixel_buffer(&self.device, &s.0, 0)?, false));
+        };
+        if planes.sixteen
+            && !self
+                .device
+                .features()
+                .contains(wgpu::Features::TEXTURE_FORMAT_16BIT_NORM)
+        {
+            return None;
+        }
+        let y = texture_from_pixel_buffer(&self.device, &s.0, 0)?;
+        let uv = texture_from_pixel_buffer(&self.device, &s.0, 1)?;
+        let target = self.yuv_target(pic);
+        let yuv = self
+            .yuv
+            .get_or_insert_with(|| crate::yuv::Yuv::new(&self.device));
+        yuv.convert_planes(&self.device, &self.queue, &y, &uv, planes, &target);
+        Some((target, true))
     }
 
     #[cfg(not(target_vendor = "apple"))]
-    fn shared_texture(&self, _: &crate::media::Picture) -> Option<wgpu::Texture> {
+    fn shared_texture(&mut self, _: &crate::media::Picture) -> Option<(wgpu::Texture, bool)> {
         None
     }
 
@@ -1654,18 +1675,40 @@ impl Renderer {
         pic: &crate::media::Picture,
         matrix: crate::media::YuvMatrix,
     ) -> wgpu::Texture {
+        let texture = self.yuv_target(pic);
+        let yuv = self
+            .yuv
+            .get_or_insert_with(|| crate::yuv::Yuv::new(&self.device));
+        yuv.convert(&self.device, &self.queue, pic, matrix, &texture);
+        texture
+    }
+
+    /// A texture a Y′CbCr picture is turned into on the GPU, a spare one of its size or a new one: 8 bits a channel,
+    /// or 16 for `Layout::Rgba16` (half floats where the GPU has no 16-bit norm textures, as [`Renderer::uploaded`]).
+    fn yuv_target(&mut self, pic: &crate::media::Picture) -> wgpu::Texture {
         use crate::yuv::Yuv;
         let size = wgpu::Extent3d {
             width: pic.width.max(1),
             height: pic.height.max(1),
             depth_or_array_layers: 1,
         };
-        let format = wgpu::TextureFormat::Rgba8Unorm;
+        let format = match pic.layout {
+            crate::media::Layout::Rgba16
+                if self
+                    .device
+                    .features()
+                    .contains(wgpu::Features::TEXTURE_FORMAT_16BIT_NORM) =>
+            {
+                wgpu::TextureFormat::Rgba16Unorm
+            }
+            crate::media::Layout::Rgba16 => wgpu::TextureFormat::Rgba16Float,
+            _ => wgpu::TextureFormat::Rgba8Unorm,
+        };
         let spare = self
             .spare
             .iter()
             .rposition(|t| t.format() == format && t.size() == size && t.usage() == Yuv::TARGET);
-        let texture = match spare {
+        match spare {
             Some(i) => self.spare.swap_remove(i),
             None => self.device.create_texture(&wgpu::TextureDescriptor {
                 label: Some("moga-gpu picture"),
@@ -1677,10 +1720,7 @@ impl Renderer {
                 usage: Yuv::TARGET,
                 view_formats: &[],
             }),
-        };
-        let yuv = self.yuv.get_or_insert_with(|| Yuv::new(&self.device));
-        yuv.convert(&self.device, &self.queue, pic, matrix, &texture);
-        texture
+        }
     }
 
     /// Keeps a layer texture for each depth up to `depth`, at the frame's size.
