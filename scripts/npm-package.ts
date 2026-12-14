@@ -2,7 +2,9 @@
 // Node strips no types inside node_modules, so the CLI (and the MCP server it starts) is bundled into one JavaScript
 // file, dist/moga.js; its dependencies stay npm dependencies. Beside it go the files MOGA reads from its own folder at
 // run time (REPO in ops/project.ts): the stage page and its TypeScript (the stage server strips types itself), tokens,
-// styles, skills and the Studio packaged for the browser (studio-web/), which `moga serve` opens. The sample project is
+// styles, skills and the Studio packaged for the browser (studio-web/), which `moga serve` opens. The converter
+// (engine/convert.ts, a program MOGA runs to turn a JSON composition into TSX) is bundled too, as dist/convert.js, with
+// the engine library and the packs' components it reads (engine/library, examples/<pack>/components). The sample project is
 // not shipped: it is the official project package @moga/sample(-en) on the Marketplace.
 //   pnpm npm:package                     builds out/npm/, the folder `npm publish` sends
 //   pnpm npm:package --check             ...then packs it, installs the tarball in a temporary folder and runs it there:
@@ -21,7 +23,16 @@ const NAME = 'moga-studio';
 const MCP_NAME = 'io.github.HumanHarness/moga';
 
 /** Read from REPO at run time, so shipped as they are. */
-const FILES = ['runtime', 'core', 'tokens', 'styles', 'skills', 'studio-web', 'LICENSE'];
+const FILES = ['runtime', 'core', 'tokens', 'styles', 'skills', 'studio-web', 'LICENSE', 'engine/library', ...packComponents()];
+
+/** The components of each pack the engine library draws (engine/convert.ts compares a project's own copy with them). */
+export function packComponents(): string[] {
+  const library = path.join(ROOT, 'engine', 'library');
+  return fs
+    .readdirSync(library, { withFileTypes: true })
+    .filter((d) => d.isDirectory() && fs.existsSync(path.join(ROOT, 'examples', d.name, 'components')))
+    .map((d) => `examples/${d.name}/components`);
+}
 
 const read = (f: string) => JSON.parse(fs.readFileSync(path.join(ROOT, f), 'utf8'));
 const run = (cmd: string, args: string[], cwd = ROOT) => execFileSync(cmd, args, { cwd, stdio: 'inherit', shell: process.platform === 'win32' });
@@ -77,7 +88,19 @@ async function buildPackage() {
     metafile: true,
     logLevel: 'warning',
   });
-  const imports = new Set(Object.values(r.metafile.outputs).flatMap((o) => o.imports.filter((i) => i.external).map((i) => i.path)));
+  // the converter, a program of its own MOGA runs (ops/engine-render.ts converter())
+  const c = await build({
+    entryPoints: [path.join(ROOT, 'engine/convert.ts')],
+    outfile: path.join(OUT, 'dist/convert.js'),
+    bundle: true,
+    platform: 'node',
+    format: 'esm',
+    target: 'node26',
+    packages: 'external',
+    metafile: true,
+    logLevel: 'warning',
+  });
+  const imports = new Set([r, c].flatMap((b) => Object.values(b.metafile.outputs).flatMap((o) => o.imports.filter((i) => i.external).map((i) => i.path))));
   for (const f of FILES) fs.cpSync(path.join(ROOT, f), path.join(OUT, f), { recursive: true });
   fs.copyFileSync(path.join(ROOT, 'docs/npm/README.md'), path.join(OUT, 'README.md'));
   const pkg = packageJson(imports);

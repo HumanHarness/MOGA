@@ -56,7 +56,13 @@ const top = project.compiled({ composition });
 if (values.tune) tuneIn(top, JSON.parse(values.tune) as Record<string, Record<string, unknown>>);
 const theme = values.theme ?? top.meta.theme ?? 'light';
 // the colour tokens the engine knows (M3 Expressive's, engine/format/src/eval/tokens.rs), in this film's scheme
-const m3e = flattenTokens(JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '../tokens/m3e.json'), 'utf8')), {
+// MOGA's own folder: the checkout (this file is engine/convert.ts) or the package (bundled as dist/convert.js by
+// scripts/npm-package.ts and scripts/engine-build.ts, beside dist/moga.js, with engine/library, tokens and runtime)
+const ROOT = path.resolve(import.meta.dirname, '..');
+const LIBRARY = path.join(ROOT, 'engine', 'library');
+/** MOGA's CLI as this copy has it: its source in a checkout, the bundle in a package */
+const CLI = fs.existsSync(path.join(ROOT, 'cli', 'moga.ts')) ? path.join(ROOT, 'cli', 'moga.ts') : path.join(ROOT, 'dist', 'moga.js');
+const m3e = flattenTokens(JSON.parse(fs.readFileSync(path.join(ROOT, 'tokens/m3e.json'), 'utf8')), {
   seed: top.meta.seed,
   variant: top.meta.variant,
 });
@@ -84,7 +90,7 @@ const look = [
   .join('');
 const out = path.resolve(values.out ?? path.join('engine/fixture/projects', path.basename(path.resolve(dir))));
 fs.mkdirSync(out, { recursive: true });
-const library = path.relative(out, path.resolve(import.meta.dirname, 'library/m3e'));
+const library = path.relative(out, path.join(LIBRARY, 'm3e'));
 const known: Record<string, { path?: string }> = (() => {
   const f = path.join(dir, 'library/media.json');
   return fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : {};
@@ -494,7 +500,7 @@ function hostPage(tag: string, c: Compiled, used: string[]) {
         ? { type: 'number', default: typeof d === 'number' ? d : d === true ? 1 : 0 }
         : { type: 'string', default: typeof d === 'string' ? d : d === undefined ? '' : JSON.stringify(d) };
   }
-  const repo = path.join(import.meta.dirname, '..');
+  const repo = ROOT;
   const rel = (f: string) => path.relative(into, path.join(repo, f));
   const faces = [
     'roboto/400',
@@ -542,7 +548,7 @@ function hostBundle(): string {
   const require = createRequire(import.meta.url);
   const es = require('esbuild') as typeof import('esbuild');
   const r = es.buildSync({
-    entryPoints: [path.join(import.meta.dirname, '../runtime/component-host.ts')],
+    entryPoints: [path.join(ROOT, 'runtime/component-host.ts')],
     bundle: true,
     format: 'esm',
     platform: 'browser',
@@ -561,7 +567,7 @@ function bakeFrames(bake: object, into: string, frames: number) {
     fs.mkdirSync(into, { recursive: true });
     for (let a = 0; a < frames; a += 500) {
       const ns = Array.from({ length: Math.min(500, frames - a) }, (_, i) => `${a + i}f`);
-      execFileSync(process.execPath, [path.join(import.meta.dirname, '../cli/moga.ts'), 'still', 'bake', JSON.stringify(ns)], {
+      execFileSync(process.execPath, [CLI, 'still', 'bake', JSON.stringify(ns)], {
         cwd: tmp,
         stdio: ['ignore', 'ignore', 'inherit'],
         maxBuffer: 1 << 28,
@@ -1244,7 +1250,7 @@ function subtitleTrack(w: Writer, l: CompiledLayer, depth: number, place: string
     const next = spans[i + 1];
     if (next && s.to > next.at - gap) s.to = next.at - gap;
   });
-  const Tag = w.import('SubtitleLine', path.relative(out, path.resolve(import.meta.dirname, 'library/motion/subtitle-line.tsx')));
+  const Tag = w.import('SubtitleLine', path.relative(out, path.join(LIBRARY, 'motion/subtitle-line.tsx')));
   const size = Number(a(n0, 'size')) || 40;
   const k = (Number(P(n0).h) || 1080) / 1080;
   const lift = attr('lift', (n) => Number(a(n, 'lift')) || 0, n0, n1, fps, t0, 0);
@@ -1271,7 +1277,7 @@ function subtitleTrack(w: Writer, l: CompiledLayer, depth: number, place: string
  * (someone's own `bar-chart`) is drawn as it is. */
 function libraryFile(tag: string): string | null {
   if (tag in officialFiles) return officialFiles[tag]!;
-  const root = path.resolve(import.meta.dirname, 'library');
+  const root = LIBRARY;
   let found: string | null = null;
   for (const pack of fs.readdirSync(root, { withFileTypes: true })) {
     const f = path.join(root, pack.name, `${tag}.tsx`);
@@ -1285,7 +1291,7 @@ function isOfficial(pack: string, tag: string): boolean {
   if (config.bundles?.[`@moga/${pack}`]?.items?.[`component:${tag}`] != null) return true;
   if (config.packages?.[tag]?.name === `@moga/${pack}`) return true;
   const mine = path.join(componentsDir(project.dir), tag);
-  const theirs = path.resolve(import.meta.dirname, '../examples', pack, 'components', tag);
+  const theirs = path.join(ROOT, 'examples', pack, 'components', tag);
   if (!fs.existsSync(mine) || !fs.existsSync(theirs)) return false;
   const a = folderFiles(mine),
     b = folderFiles(theirs);

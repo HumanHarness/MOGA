@@ -14,13 +14,13 @@ import type { Operation } from '../operation.ts';
 import { REPO } from '../project.ts';
 import { packSource, importSource } from '../source-packages.ts';
 import { compileTsx } from '../tsx-compile.ts';
+import { converter } from '../engine-render.ts';
 import { feedbackShape, idOfPath, pathOf, type FeedbackShape, type Look } from '../../core/feedback-targets.ts';
 import { printTree, type TsxEl } from '../../core/tsx-tree.ts';
 import { withMeta } from '../tsx-meta.ts';
 import { lookIn } from '../feedback.ts';
 import { parseTsx } from '../tsx-parse.ts';
 
-const CONVERT = path.join(REPO, 'engine/convert.ts');
 const LIBRARY = path.join(REPO, 'engine/library');
 /** Where the JSON files go, from the project. */
 export const KEPT = 'archive/json';
@@ -137,7 +137,7 @@ export async function convertProject(ctx: Context, i: { theme?: 'light' | 'dark'
     const files = new Map<string, { text: string; owner: string }>();
     for (const name of names) {
       const into = path.join(tmp, name);
-      const r = spawnSync(process.execPath, [CONVERT, dir, name, '--out', into, '--live-components', ...(i.theme ? ['--theme', i.theme] : [])], {
+      const r = spawnSync(process.execPath, [converter(), dir, name, '--out', into, '--live-components', ...(i.theme ? ['--theme', i.theme] : [])], {
         encoding: 'utf8',
         maxBuffer: 1 << 28,
       });
