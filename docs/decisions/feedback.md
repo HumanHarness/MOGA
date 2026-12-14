@@ -287,6 +287,21 @@ on the first with `offset` = its `t` minus that element's start; `region` become
 gets `clock` from its `t` and `to`. The old fields are read until every project is migrated, as `migrate` does for
 documents.
 
+## Recalling what a person saw
+
+With `add_note` on TSX, keep the opening composition, targets and time as they were. The discussion still follows
+edits. A person can record a reason and tags or a choice (`use`, `keep`, `pass`) for another version with
+`judge_feedback`. Each decision is a reply with its own id, author, time and sources. It neither closes the discussion
+nor changes the tags on the discussion, adopts a branch or writes Taste. Neither closing nor tagging implies a choice.
+
+An incoming copy has its own history. To make a saved version useful there, keep just its source files and imports in
+the same private, content-addressed objects used by project branches. No branch is created. The discussion keeps
+the hashes, never entire documents. Public links omit the objects even when they include feedback. A piece of feedback
+can still report broken imports. When a source is missing or damaged, `recall_feedback` says it is unavailable and
+keeps today's source separate. Older feedback and ordinary 0.x JSON discussions need the original local history.
+
+Check with `test/feedback-recall.test.ts` on a fresh live copy without the writing copy's history.
+
 ## Tracer bullets
 
 Each is one PR into `feat/timeline`, with its test, light and dark screenshots for UI, the monkey test, and a TLA+

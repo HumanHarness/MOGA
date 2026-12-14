@@ -512,7 +512,7 @@ export async function setLiveSync(
   // Explicitly joining a different project replaces this folder's documents. Never publish this project's
   // private branch sources in that room, or discard them as part of the switch.
   if (room && roomOf(dir) !== room && (fs.existsSync(checkedPath(dir, '.branches')) || fs.existsSync(checkedPath(dir, 'history', 'branches'))))
-    throw new Error('This project has branches of its own. Use cloud_open to open the other project in its own folder.');
+    throw new Error('This project has branches or saved feedback sources of its own. Use cloud_open to open the other project in its own folder.');
   if (joining) moveLink(dir, from, 'joining');
   let name: string;
   try {

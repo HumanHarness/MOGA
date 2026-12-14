@@ -14,33 +14,8 @@
 // sends nothing but resync. Every minute it is checked again, so a stopped link, a lapsed plan or a stricter policy
 // closes it.
 //
-//   copy → room   { t: 'hello', token, rev?, copy?, seq?, keys? }   join, signed in as the project's owner; rev: what
-//                                                     it has; copy: its id while it runs; seq: the last number it
-//                                                     gave; keys: it reads a prop's keyframes changed alone (`@<prop>`)
-//                 { t: 'change', seq, changes, seed? }   what this copy changed, numbered by it; seed: its first
-//                                                     upload into a room it found empty
-//                 { t: 'resync' }                     send me the whole project again (a revision went missing)
-//                 { t: 'progress', file, done, total, name? }   a file's bytes on their way to the Hub from device name (passed on, not kept)
-//                 { t: 'ask', ask }                   a message to a chat, for its home device to run (kept until done)
-//                 { t: 'turn', chat, messages }       a turn as it grows (the person's message, the reply so far), from the device running it (passed on)
-//                 { t: 'done', id }                   the home device ran an ask
-//                 { t: 'stop', chat }                 stop the turn running in a chat (passed on to every copy)
-//                 { t: 'presence', list, device?, fresh? }   who is on the project on this copy's device (passed on,
-//                                                     not kept); fresh: it just joined, the others tell theirs back
-//   room → copy   { t: 'state', you, rev, files, last?, keys, refused? }   the whole project (on hello and resync,
-//                                                     and refused: instead of a seed that came too late)
-//                 { t: 'catchup', you, rev, applied, last?, keys }   what changed since the rev a copy said it has (on
-//                                                     hello); last: the last of this copy's numbers the room applied;
-//                                                     keys: the room takes a prop's keyframes changed alone
-//                 { t: 'applied', rev, by, seq, changes, dropped? }   one change applied (by: the copy it came from;
-//                                                     dropped: how many of its changes found what they change gone)
-//                 { t: 'progress', by, file, done, total }   another copy's upload
-//                 { t: 'ask', ask, online }           an ask waiting (to every copy; to its home device, to run it);
-//                                                     online: whether the home device is here to run it now
-//                 { t: 'turn', by, chat, messages }   a turn as it grows
-//                 { t: 'done', id }                   an ask was run
-//                 { t: 'presence', by, list, device? }   who is on another copy's device; an empty list as it closes
-//                 { t: 'error', error }
+// Wire messages live in core/sync-patch.ts (ToRoom, FromRoom). Only a copy that says projectFiles on
+// hello, change and resync may sync a project containing files introduced in 1.0 (ops/sync-kinds.ts).
 //
 // A copy that says hello with its id (copy) is named by it, not by its socket, and the room keeps the last number of
 // its changes it applied, with the files (sync.md#reconnect): back on a new socket, the copy hears from that number
@@ -80,9 +55,9 @@ import { publicChanges, publicFiles, viewerMay } from './shares.ts';
 import { ShareCore, type ShareAsk, type ShareRec } from './room-share.ts';
 import { MetaCore, type MetaAsk } from './room-meta.ts';
 import { applyFor, type Applies, type Applying } from './room-apply.ts';
-import { legacyChanges, origin, overs, PATH, validChanges } from './room-check.ts';
+import { changesProjectFiles, forProject, requiresUpgrade, UPGRADE, legacyChanges, origin, overs, PATH, validChanges } from './room-check.ts';
 
-export { legacyChanges };
+export { forProject, legacyChanges };
 import { resumeDeletion } from './project-delete.ts';
 import { keepRoom } from './room-keep.ts';
 import type { SharePart } from '../ops/package-format.ts';
@@ -186,6 +161,7 @@ export class RoomCore {
       if (known === false) return back({ t: 'error', error: DELETED.error, code: 'deleted' });
       const owner = known ?? this.owner;
       if (owner && !may(who, owner)) return back({ t: 'error', error: 'this project is not yours' });
+      if (m.projectFiles !== true && requiresUpgrade(this.files)) return back(UPGRADE);
       if (this.owner !== (owner ?? who.id)) {
         this.owner = owner ?? who.id;
         await this.store.save(this.rev, this.owner, {});
@@ -193,7 +169,7 @@ export class RoomCore {
       // a copy with an id is named by it, unless someone else signed in with it
       const id = typeof m.copy === 'string' && COPY.test(m.copy) && (this.seen.get(m.copy)?.who ?? who.id) === who.id ? m.copy : null;
       const name = id ?? copy;
-      const joined = await this.join(name, m.rev, id ? (doneOf(this.seen.get(id)) ?? 0) : undefined, m.keys === true);
+      const joined = await this.join(name, m.rev, id ? (doneOf(this.seen.get(id)) ?? 0) : undefined, m);
       if (id) {
         // what it answers says the last number applied; then every number the copy gave so far is fenced: a change
         // still on its way on a socket it gave up is never applied now, and the copy measures it again from the answer
@@ -211,6 +187,7 @@ export class RoomCore {
       ];
     }
     if (!who || !may(who, this.owner)) return back({ t: 'error', error: 'say hello first' });
+    if ((m.t === 'resync' || m.t === 'change') && m.projectFiles !== true && requiresUpgrade(this.files)) return back(UPGRADE);
     if (m.t === 'resync') return back(this.state(copy, doneOf(this.seen.get(copy))));
     if (m.t === 'ask') {
       const a = m.ask;
@@ -253,6 +230,7 @@ export class RoomCore {
     }
     if (m.t === 'change') {
       if (!(await validChanges(m.changes))) return back({ t: 'error', error: 'a change is not one this room takes' });
+      if (m.projectFiles !== true && changesProjectFiles(m.changes)) return back(UPGRADE);
       // a copy with an id: a number applied already, or given up at its hello, is not applied (again)
       const had = this.seen.get(copy);
       if (had && !(Number.isSafeInteger(m.seq) && m.seq > had.seq)) return [];
@@ -327,11 +305,16 @@ export class RoomCore {
   /** What a copy that says hello gets: the changes since the revision it has when the room still keeps them all (a
    * copy back after a while, the desktop app opening), the whole project otherwise (a new copy, or one too far
    * behind). The room's files are always its newest snapshot, so a new copy never replays history. */
-  private async join(copy: string, rev: number | undefined, last: number | undefined, keys: boolean): Promise<FromRoom> {
+  private async join(copy: string, rev: number | undefined, last: number | undefined, hello: Extract<ToRoom, { t: 'hello' }>): Promise<FromRoom> {
     if (typeof rev === 'number' && Number.isInteger(rev) && rev >= 0 && rev <= this.rev) {
       const applied = rev === this.rev ? [] : await this.store.since(rev);
       // a copy from before cannot apply a prop's keyframes changed alone: it gets the whole project instead
-      if (applied && JSON.stringify(applied).length <= MAX_CATCHUP && (keys || !applied.some((a) => a.changes.some(byProp))))
+      if (
+        applied &&
+        JSON.stringify(applied).length <= MAX_CATCHUP &&
+        (hello.keys === true || !applied.some((a) => a.changes.some(byProp))) &&
+        (hello.projectFiles === true || !applied.some((a) => changesProjectFiles(a.changes)))
+      )
         return { t: 'catchup', you: copy, rev: this.rev, applied, ...(last === undefined ? {} : { last }), keys: true };
     }
     return this.state(copy, last);
@@ -397,6 +380,7 @@ type Attachment = {
   net?: string;
   fp?: string;
   copy?: string | null;
+  projectFiles?: boolean;
   keys?: boolean;
   /** reads birth stamps (BORN); a copy from before gets none */ born?: boolean;
   view?: Viewer;
@@ -642,6 +626,7 @@ export class Room {
       a.moved = false;
       a.keys = m.keys === true;
       a.born = m.born === true;
+      a.projectFiles = m.projectFiles === true;
       // how many devices edit the project at once is the owner's plan's (plans.ts); one more is turned away. A copy gone
       // silent is closed and counts no more
       const limit = a.who ? await this.limit() : null;
@@ -704,9 +689,13 @@ export class Room {
   private async fanOut(out: Out[]) {
     for (const { msg, legacy } of out) {
       for (const s of this.state.getWebSockets()) {
-        const x = s.deserializeAttachment() as { who: Who | null; keys?: boolean; born?: boolean; view?: Viewer };
-        if (x.who) s.send(JSON.stringify(unbornFor(x.keys ? msg : (legacy ?? msg), x.born)));
-        else if (x.view && msg.t === 'applied') await this.toViewer(s, x as { view: Viewer }, msg);
+        const x = s.deserializeAttachment() as Attachment;
+        if (x.who) {
+          if (forProject(msg, x.projectFiles) === UPGRADE) {
+            s.serializeAttachment({ ...x, who: null });
+            s.send(JSON.stringify(UPGRADE));
+          } else s.send(JSON.stringify(unbornFor(x.keys ? msg : (legacy ?? msg), x.born)));
+        } else if (x.view && msg.t === 'applied') await this.toViewer(s, x as { view: Viewer }, msg);
       }
     }
   }

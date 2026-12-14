@@ -8,25 +8,37 @@
 //          log    lines only added (history)
 //   when   live   synced now; '#549' and the like: the issue that brings it; local: never leaves this computer
 
+import { sourcePackageFile, PACKAGE_BYTES } from '../core/source-package-file.ts';
 import { BRANCH_FILE } from '../core/branch-file.ts';
 
 export type SyncRead = 'json' | 'tsx' | 'text' | 'bytes' | 'log';
 export type SyncWhen = 'live' | 'local' | `#${number}`;
-export type SyncKind = { pattern: RegExp; read: SyncRead; when: SyncWhen; what: string };
+export type SyncKind = { pattern: RegExp; read: SyncRead; when: SyncWhen; what: string; projectFiles?: true };
 
 export const SYNC_KINDS: SyncKind[] = [
   // never: what this computer makes for itself
-  { pattern: /(^|\/)(\.git|node_modules|\.build)(\/|$)|(^|\/)\.DS_Store$|\.partial$|\.moga-tmp$/, read: 'bytes', when: 'local', what: 'caches and tools' },
+  {
+    pattern: /(^|\/)(\.git|node_modules|\.build)(\/|$)|(^|\/)\.env(\.|\/|$)|(^|\/)\.DS_Store$|\.partial$|\.moga-tmp$/,
+    read: 'bytes',
+    when: 'local',
+    what: 'caches and tools',
+  },
   { pattern: /^out\//, read: 'bytes', when: 'local', what: 'renders and exports' },
   { pattern: /^history\/lock(\/|$)/, read: 'bytes', when: 'local', what: "the project's lock" },
-  { pattern: BRANCH_FILE, read: 'text', when: 'live', what: 'immutable branch records and source files' },
+  { pattern: BRANCH_FILE, projectFiles: true, read: 'text', when: 'live', what: 'immutable branch records and source files' },
   { pattern: /^\.branches\//, read: 'bytes', when: 'local', what: 'other files in the branch store' },
   // the documents
   { pattern: /^moga\.json$/, read: 'json', when: 'live', what: 'the project' },
   { pattern: /^(compositions|assets)\/.+\.json$/, read: 'json', when: 'live', what: 'compositions and assets' },
-  { pattern: /^compositions\/.+\.tsx$/, read: 'tsx', when: 'live', what: 'compositions in TSX (MOGA 1.0)' },
+  { pattern: /^compositions\/.+\.tsx$/, projectFiles: true, read: 'tsx', when: 'live', what: 'compositions in TSX (MOGA 1.0)' },
   { pattern: /^locales\/[^/]+\.json$/, read: 'json', when: 'live', what: 'translations' },
-  { pattern: /^[^/]+\.tokens\.json$|^tokens\.json$/, read: 'json', when: 'live', what: "the project's own tokens" },
+  { pattern: /^tokens\.json$/, read: 'json', when: 'live', what: "the project's own tokens" },
+  { pattern: /^[^./][^/]*\.tokens\.json$/, projectFiles: true, read: 'json', when: 'live', what: 'named token files' },
+  { pattern: /^components\/[^./][^/]*\.tsx$/, projectFiles: true, read: 'text', when: 'live', what: 'TSX components' },
+  { pattern: /^presets\/[^./][^/]*\.layer\.tsx$/, projectFiles: true, read: 'text', when: 'live', what: 'layer presets' },
+  // sourcePackageFile checks package names, paths and file types before these rows are consulted.
+  { pattern: PACKAGE_BYTES, projectFiles: true, read: 'bytes', when: 'live', what: 'package pictures and fonts' },
+  { pattern: /^packages\//, projectFiles: true, read: 'text', when: 'live', what: 'source package files' },
   { pattern: /^components\/[^/]+\/.+\.json$/, read: 'json', when: 'live', what: "a component's schema" },
   { pattern: /^components\/[^/]+\/./, read: 'text', when: 'live', what: "a component's source" },
   { pattern: /^(TASTE|README)\.md$/, read: 'text', when: 'live', what: 'the taste and the readme' },
@@ -47,8 +59,13 @@ export const SYNC_KINDS: SyncKind[] = [
 
 /** The row that names a file (relative to the project, with `/`), or null when none does. */
 export function syncKind(rel: string): SyncKind | null {
+  if (/[\\:\0]/.test(rel) || rel.split('/').some((p) => !p || p === '..' || p === '.')) return null;
+  if (rel.startsWith('packages/') && !sourcePackageFile(rel)) return null;
   return SYNC_KINDS.find((k) => k.pattern.test(rel)) ?? null;
 }
+
+/** Files a copy must know before it can edit this project without losing data. */
+export const needsProjectFiles = (rel: string) => syncKind(rel)?.projectFiles === true;
 
 /** Whether live sync carries this file's content through the room now. */
 export function syncedNow(rel: string): boolean {
@@ -62,33 +79,26 @@ export function syncedBytes(rel: string): boolean {
   return !!k && k.when === 'live' && k.read === 'bytes';
 }
 
-/** Where the files live sync carries now can be: walked to list a project's synced files. */
-export const LIVE_ROOTS = [
-  'moga.json',
-  'tokens.json',
-  'TASTE.md',
-  'README.md',
+/** Folders worth entering. Files at the project root, including named token files, go through the table directly. */
+export const LIVE_ROOTS = new Set([
   'compositions',
   'assets',
   'locales',
   'components',
+  'presets',
+  'packages',
   'rules',
   'lint',
   'skills',
   'library',
-  'descriptions.json',
   'media',
   'textures',
   'documents',
   'sites',
   'golden',
-  'cover.jpg',
-  'cover.jpeg',
-  'cover.png',
-  'cover.webp',
   'chats',
   '.branches',
-];
+]);
 
 /** What a copy opened from a public link writes from its room: the owner's files, with this computer's mark that it is
  * a view of the link (`view` in moga.json, cloud-share.ts shareOpen) kept, so it stays read-only through every change. */

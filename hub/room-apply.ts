@@ -18,9 +18,9 @@ export async function applyFor<O extends Out>(
 ): Promise<{ out: O[]; said: Applies }> {
   const copy = `hub-${crypto.randomUUID()}`;
   const no = (out: O[]) => out.find((o) => o.msg.t === 'error')?.msg as { error: string } | undefined;
-  const hello = no(await core.receive(copy, who, { t: 'hello' }));
+  const hello = no(await core.receive(copy, who, { t: 'hello', projectFiles: true }));
   if (hello) return { out: [], said: { error: hello.error } };
-  const out = await core.receive(copy, who, { t: 'change', seq: 1, changes, ...(from ? { from } : {}) });
+  const out = await core.receive(copy, who, { t: 'change', projectFiles: true, seq: 1, changes, ...(from ? { from } : {}) });
   const refused = no(out);
   if (refused) return { out: [], said: { error: refused.error } };
   const applied = out.find((o) => o.msg.t === 'applied')?.msg as Applied | undefined;

@@ -22,10 +22,33 @@ Why the room applies changes and does not run operations: an operation reads the
 
 ## What syncs
 
-- **Through the room, live:** `moga.json`, compositions, assets, locales, components' source, taste, library filing, [project branches](#project-branches), and chats (`chats/<id>.json`).
-- **Through the cloud save's chunks, with progress:** media (video, pictures, sound). See [media](#media).
+- **Through the room, live:** `moga.json`, compositions, assets, locales, component sources, source packages, layer presets, named token files, taste, library filing, [project branches](#project-branches), and chats (`chats/<id>.json`).
+- **Through the cloud save's chunks, with progress:** media (video, pictures, sound) and package images and fonts. See [media](#media).
 - **Never:** renders and everything under `out/`, the MOGA home, API keys.
 - **Never either: what one person is looking at.** The playhead, playing or paused, a scrub, the selection, zoom, the open tabs, compare, the curve area, the listening volume and a value still held under the hand ([held values](studio.md#held-values)) are each copy's own: in the Studio's memory or its device storage, never in a project file, so never a change to the room. A value is sent once, when the hand lets go. If copies ever show each other where they are (a presence: who is watching, at which moment), it goes through the room as a passing message, as upload progress and a growing turn do, never stored and never a revision.
+
+### Protect files an older copy cannot read
+
+An older copy can remember a file in its last agreement without writing it to disk.
+On restart it interprets the missing file as a deletion. A client update alone cannot
+protect a project while that older copy is still running.
+
+The Hub checks the `projectFiles` capability against the file kinds marked in
+`ops/sync-kinds.ts`. An editor advertises support when joining, resyncing and sending
+each change. JSON projects that use only older file kinds still accept older editors.
+After conversion the room tells an incompatible editor to update before it receives
+the change removing the JSON. The room refuses a stale batch as a whole, including
+on reconnect. A compatible editor can still deliberately delete a composition.
+
+On the first restart with an old agreement, a new editor requests full state if a
+newly understood file is missing. It keeps the other offline edits. Once the copy
+has recorded the capability in its agreement, a missing file once again counts as
+a local deletion.
+
+Deploy the Hub guard before enabling conversion. Update every device used to edit a
+project, including development builds that predate this capability. Keep a complete
+cloud save and verify the project opens and compiles on another device. An older Hub
+can still accept a deletion from an old client.
 
 <a id="project-branches"></a>
 
@@ -345,15 +368,26 @@ Chats are part of the document and sync from the first phase of chats. Each chat
 
 Every file a project keeps is in one table (`ops/sync-kinds.ts`): its path pattern, how it is read, how two copies' changes to it merge, and what happens after a change lands. A new kind of file is one more row; a test walks a project and fails on any file no row names, so a feature cannot add a file that silently never syncs (a row may say `local`: renders, caches, the lock).
 
-| Files                                                     | Read as            | Merge                                                              |
-| --------------------------------------------------------- | ------------------ | ------------------------------------------------------------------ |
-| `moga.json`, `compositions/`, `assets/`, `locales/`       | JSON               | per property; arrays of objects with an `id` by id                 |
-| `TASTE.md`, `components/` source                          | text               | the whole file, last change wins (a merge of lines can come later) |
-| `library/media.json` and the rest of the library's filing | JSON               | per property, keyed by id; after a change, media transfers (above) |
-| `history/`                                                | an append-only log | lines are added, never changed (#549)                              |
-| `chats/`                                                  | JSON               | per property, messages by id (#556)                                |
-| `media/` bytes                                            | content-addressed  | not merged: replaced whole by hash (above)                         |
-| `out/`, `.build/`, `history/lock`                         | local              | never synced                                                       |
+| Files                                                     | Read as                 | Merge                                                              |
+| --------------------------------------------------------- | ----------------------- | ------------------------------------------------------------------ |
+| `moga.json`, `compositions/`, `assets/`, `locales/`       | JSON                    | per property; arrays of objects with an `id` by id                 |
+| TSX compositions                                          | TSX tree                | per property and element id                                        |
+| `*.tokens.json`                                           | JSON                    | per property                                                       |
+| Package text, including JSON, and layer presets           | text                    | whole file, preserving source formatting                           |
+| Package pictures and fonts                                | content-addressed       | chunks, replaced by hash                                           |
+| `TASTE.md`, `components/` source                          | text                    | the whole file, last change wins (a merge of lines can come later) |
+| `library/media.json` and the rest of the library's filing | JSON                    | per property, keyed by id; after a change, media transfers (above) |
+| `history/`                                                | local to each live copy | included in a full private cloud save                              |
+| `chats/`                                                  | JSON                    | per property, messages by id (#556)                                |
+| `media/` bytes                                            | content-addressed       | not merged: replaced whole by hash (above)                         |
+| `out/`, `.build/`, `history/lock`                         | local                   | never synced                                                       |
+
+Files at the project root go through the same rules as files inside the folders that
+the live scanner visits. A source package under `packages/@scope/name/` uses the file
+types accepted by the package importer. The live copy preserves source bytes because
+even reformatting a package's JSON changes its hash. Verify a receiving copy with a
+composition that imports the package. Equal revision numbers alone cannot detect a
+file missing from the scan.
 
 The merge itself is one module (`core/sync-patch.ts`); the room and every copy run the same code, so they cannot disagree on a result.
 

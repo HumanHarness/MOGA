@@ -96,6 +96,7 @@ test/feedback-export.test.ts
 test/feedback-favorites.test.ts
 test/feedback-filter.test.ts
 test/feedback-place.test.ts
+test/feedback-recall.test.ts
 test/feedback-share.test.ts
 test/feedback-state.test.ts
 test/feedback-targets.test.ts
@@ -178,6 +179,8 @@ test/live-delete-tabs.test.ts
 test/live-edit-again.test.ts
 test/live-first-join.test.ts
 test/live-pace.test.ts
+test/live-project-dependencies.test.ts
+test/live-project-files.test.ts
 test/live-read.test.ts
 test/live-retry.test.ts
 test/live-sync-fail.test.ts
