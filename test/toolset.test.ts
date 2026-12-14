@@ -5,7 +5,10 @@ import assert from 'node:assert/strict';
 import { registry } from '../ops/registry.ts';
 import { FILE_TOOLS } from '../agent/files.ts';
 import { APP_ONLY, CORE, LOAD, REPLACED, RUN, STUDIO_ONLY, lean, toolset } from '../agent/toolset.ts';
-import { modeOf } from '../agent/modes.ts';
+import { modeOf, modeSystem } from '../agent/modes.ts';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { compactResult } from '../agent/results.ts';
 import { apiTurn } from '../agent/api-chat.ts';
 import { lintedTurn } from '../agent/engines.ts';
@@ -349,7 +352,7 @@ test('edit_elements is an edit: the end lint names its elements and keeps errors
 
 test('a lite conversation can discover and edit element properties through its compact schemas', () => {
   const s = toolset(all, '', undefined, 'compose');
-  assert.deepEqual(names(s).sort(), ['edit_elements', 'element_params', 'get_composition', 'patch_composition']);
+  assert.deepEqual(names(s).sort(), ['edit_elements', 'element_params', 'get_composition', 'put_composition']);
   assert.ok(!s.has('look') && !s.has(LOAD) && s.has('edit_elements'));
   const edit = s.functions().find((f) => f.function.name === 'edit_elements')!.function.parameters as { properties: Record<string, unknown> };
   assert.ok(!('script' in edit.properties) && 'reply' in edit.properties);
@@ -360,7 +363,7 @@ test('a lite conversation can discover and edit element properties through its c
     'edit_elements',
     'element_params',
     'get_composition',
-    'patch_composition',
+    'put_composition',
   ]);
 });
 
@@ -369,4 +372,22 @@ test('a conversation saved as lite or cut reads as compose or edit', () => {
   assert.equal(modeOf('cut'), 'edit');
   assert.equal(modeOf('edit'), 'edit');
   assert.equal(modeOf(undefined), undefined);
+});
+
+test('a compose conversation lists the TSX components it can place, with the line that imports each and its params', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-modes-'));
+  fs.mkdirSync(path.join(dir, 'packages/@moga/motion'), { recursive: true });
+  fs.writeFileSync(
+    path.join(dir, 'packages/@moga/motion/title-card.tsx'),
+    "// <title-card> (examples/motion): one idea, centred. More words.\nexport const params = {\n  title: { type: 'string', default: 'Make it move' },\n  delay: { type: 'number', default: 0.2, min: 0 },\n};\nexport default () => <Text id=\"t\" text={title} />;\n",
+  );
+  const s = modeSystem('compose', 'p', { dir, media: () => '' });
+  assert.match(s, /\n- <TitleCard> from "@moga\/motion\/title-card\.tsx": one idea, centred\. params: title="Make it move", delay\*=0\.2\n/);
+  assert.match(s, /put_composition \(name, tsx: the whole file\)/);
+});
+
+test('a params object is read as the literal it is; an expression in it is not read', async () => {
+  const { literalOf } = await import('../ops/tsx-components.ts');
+  assert.deepEqual(literalOf('{ a: \'x\', "b": -0.05, c: [1, "two"], d: { e: true }, }'), { a: 'x', b: -0.05, c: [1, 'two'], d: { e: true } });
+  assert.equal(literalOf('{ a: 1 + 2 }'), undefined);
 });
