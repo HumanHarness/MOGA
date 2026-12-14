@@ -101,12 +101,11 @@ The same rows show under the preview tabs or in Properties. Nothing has to be in
 See [inline.tsx](../../examples/camera-pad/inline.tsx).
 
 ```tsx
-export const meta = {
-  controls: [
-    { element: 'rig', type: 'orbit' },
-    { element: 'badge/ring', attr: 'w', type: 'slider', min: 80, max: 440, step: 2 },
-  ],
-};
+// prettier-ignore
+export const meta = {"controls":[
+  {"element":"rig","type":"orbit"},
+  {"element":"badge/ring","attr":"w","type":"slider","min":80,"max":440,"step":2}
+]};
 ```
 
 Write strict JSON, including double-quoted keys. A slider replaces the numeric field for
@@ -157,27 +156,18 @@ second control to change a Rect's width and opacity together with one slider.
 The third control edits radius alone. The imported file stays unchanged.
 
 ```tsx
-export const meta = {
-  controls: [
-    {
-      element: 'pulse',
-      type: 'pad',
-      channels: [
-        { attr: 'spread', input: 'x', by: 160 },
-        { attr: 'radius', input: 'y', by: -100 },
-      ],
-    },
-    {
-      element: 'meter/bar',
-      type: 'slider',
-      channels: [
-        { attr: 'w', input: 'x', by: 330 },
-        { attr: 'opacity', input: 'x', by: 0.45, min: 0, max: 1 },
-      ],
-    },
-    { element: 'pulse', type: 'slider', attr: 'radius', min: 20, max: 280, step: 1 },
-  ],
-};
+// prettier-ignore
+export const meta = {"controls":[
+  {"element":"pulse","type":"pad","channels":[
+    {"attr":"spread","input":"x","by":160},
+    {"attr":"radius","input":"y","by":-100}
+  ]},
+  {"element":"meter/bar","type":"slider","channels":[
+    {"attr":"w","input":"x","by":330},
+    {"attr":"opacity","input":"x","by":0.45,"min":0,"max":1}
+  ]},
+  {"element":"pulse","type":"slider","attr":"radius","min":20,"max":280,"step":1}
+]};
 ```
 
 - Name an element by unique id or by its path, including the layer for repeated node ids.
@@ -215,36 +205,15 @@ a different element on each channel and combine functions in order. The Studio
 evaluates these data declarations. There are no callbacks in a composition.
 
 ```tsx
-export const meta = {
-  controls: [
-    {
-      title: 'Pulse + meter',
-      element: 'pulse',
-      type: 'pad',
-      channels: [
-        { attr: 'radius', input: 'x', to: [80, 272], map: { power: 2 } },
-        { attr: 'spread', input: 'y', to: [70, 330], map: ['reverse', 'smoothstep'] },
-        {
-          element: 'meter/bar',
-          attr: 'w',
-          input: 'x',
-          to: [160, 960],
-          map: [
-            'reverse',
-            {
-              curve: [
-                [0, 0],
-                [0.5, 0.3],
-                [1, 1],
-              ],
-            },
-          ],
-        },
-        { element: 'lamp', attr: 'opacity', input: 'x', to: [0.12, 1], map: { threshold: 0.68 } },
-      ],
-    },
-  ],
-};
+// prettier-ignore
+export const meta = {"controls":[
+  {"title":"Pulse + meter","element":"pulse","type":"pad","channels":[
+    {"attr":"radius","input":"x","to":[80,272],"map":{"power":2}},
+    {"attr":"spread","input":"y","to":[70,330],"map":["reverse","smoothstep"]},
+    {"element":"meter/bar","attr":"w","input":"x","to":[160,960],"map":["reverse",{"curve":[[0,0],[0.5,0.3],[1,1]]}]},
+    {"element":"lamp","attr":"opacity","input":"x","to":[0.12,1],"map":{"threshold":0.68}}
+  ]}
+]};
 ```
 
 See [linked.tsx](../../examples/camera-pad/linked.tsx) with its sibling pulse.tsx.
@@ -294,20 +263,15 @@ axis read by a channel. A slider uses x only. Invalid declarations leave the
 ordinary fields available.
 
 ```tsx
-export const meta = {
-  controls: [
-    {
-      title: 'Follow the beat',
-      element: 'pulse',
-      type: 'pad',
-      source: { x: 'trackpad', y: { type: 'beat', bpm: 120, decay: 0.25 } },
-      channels: [
-        { attr: 'spread', input: 'x', to: [60, 340] },
-        { element: 'lamp', attr: 'opacity', input: 'y', to: [0.1, 1], map: { power: 2 } },
-      ],
-    },
-  ],
-};
+// prettier-ignore
+export const meta = {"controls":[
+  {"title":"Follow the beat","element":"pulse","type":"pad",
+   "source":{"x":"trackpad","y":{"type":"beat","bpm":120,"decay":0.25}},
+   "channels":[
+     {"attr":"spread","input":"x","to":[60,340]},
+     {"element":"lamp","attr":"opacity","input":"y","to":[0.1,1],"map":{"power":2}}
+   ]}
+]};
 ```
 
 | Source                                              | Normalized value                                                                                                                                                         |
