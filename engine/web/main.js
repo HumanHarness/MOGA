@@ -8,8 +8,9 @@
 //                                    finished them) and reports how many a second it could draw
 //   ?source=field.tsx&frame=45       reads that frame's pixels back (add &show to draw it on the canvas instead)
 //   ?source=clip.tsx&hold            loads it and stays open: window.mogaRead(frame) reads any frame back, in any order;
-//                                    mogaPlanes(frame) reads it as an export's planes, and mogaExport({ from, to, crf?,
-//                                    bitrate? }) exports frames [from, to) to an MP4 with WebCodecs (runtime/engine-export.ts)
+//                                    mogaPlanes(frame) reads it as an export's planes, mogaMix(sounds, from, len) mixes
+//                                    sounds with the engine's mixer, and mogaExport({ from, to, crf?,
+//                                    bitrate?, sounds? }) exports frames [from, to) to an MP4 with WebCodecs (runtime/engine-export.ts)
 //   ?frame=60       reads that frame of the display lists back from the GPU (what engine/web/check.ts compares)
 //   ?frame=60&show  draws it on the canvas
 //   ?play      plays every frame in a loop and reports frames per second
@@ -18,7 +19,7 @@
 //   &opfs=media/a.png,media/b.svg  those files copied into OPFS, and clips, pictures and files read from there
 //   &pages=canvas <Html> pages drawn by this browser with HTML-in-Canvas (engine/web/pages-check.ts), their src under /source/
 import { openEngine } from '/runtime/engine-client.ts';
-import { exportFilm } from '/runtime/engine-export.ts';
+import { exportFilm, mixSound } from '/runtime/engine-export.ts';
 
 const status = document.getElementById('status');
 const say = (s) => (status.textContent = s);
@@ -105,10 +106,34 @@ try {
         return btoa(bin);
       };
       window.mogaRead = async (frame) => base64((await engine.ask({ op: 'pixels', at: { frame, rate: meta.rate } })).bytes);
+      // a baked frame's file (out/baked/frames/<key>.rgba.z) decoded by the engine: its pixels, or why not, and how long it took
+      window.mogaBaked = async (src, size) => {
+        const file = new Uint8Array(await (await fetch('/source/' + src)).arrayBuffer());
+        const t0 = performance.now();
+        const a = await engine.ask({ op: 'baked', name: src.split('/').pop(), size }, file);
+        const ms = +(performance.now() - t0).toFixed(2);
+        return a.bytes?.length ? { pixels: base64(a.bytes), ms } : { miss: a.answer?.miss ?? 'none', ms };
+      };
       window.mogaPlanes = async (frame) => base64((await engine.ask({ op: 'planes', at: { frame, rate: meta.rate } })).bytes);
+      // a sound file decoded by this browser, at 48 kHz stereo, interleaved (what the engine's mixer takes)
+      const decodeSound = async (src) => {
+        const bytes = await (await fetch('/source/' + src.replace(/^\.?\//, ''))).arrayBuffer();
+        const buf = await new OfflineAudioContext(2, 1, 48000).decodeAudioData(bytes).catch(() => null);
+        if (!buf) return null;
+        const l = buf.getChannelData(0),
+          r = buf.numberOfChannels > 1 ? buf.getChannelData(1) : l;
+        const out = new Float32Array(l.length * 2);
+        for (let i = 0; i < l.length; i++) [out[2 * i], out[2 * i + 1]] = [l[i], r[i]];
+        return out;
+      };
+      window.mogaMix = async (sounds, from, len) => {
+        const m = await mixSound(engine.ask, sounds, decodeSound, from, len);
+        return m ? base64(new Uint8Array(m.buffer)) : null;
+      };
       window.mogaExport = async (o) => {
         const done = await exportFilm(engine.ask, {
           rate: meta.rate,
+          decodeSound,
           ...o,
           onProgress: (n, total) => say(`${n} of ${total} frames`),
         });

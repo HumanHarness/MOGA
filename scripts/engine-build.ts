@@ -49,16 +49,28 @@ const flag = (k: string) => {
   const i = argv.indexOf(`--${k}`);
   return i < 0 ? undefined : argv[i + 1] && !argv[i + 1].startsWith('--') ? argv[i + 1] : 'true';
 };
+/** Windows' own tar (bsdtar, in System32): Git's GNU tar, often first on PATH, takes D:\… for a remote host. */
+const TAR = process.platform === 'win32' ? path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe') : 'tar';
 const run = (cmd: string, args: string[], cwd = ROOT) => execFileSync(cmd, args, { cwd, stdio: 'inherit', shell: process.platform === 'win32' });
 
 /** What the engine's CLI keeps as installed packages; everything else is bundled into dist/moga.js. */
-const KEEP = ['playwright', '@anthropic-ai/claude-agent-sdk', 'esbuild', '@fontsource/', 'three', '@jsquash/', 'hash-wasm'];
+// three and mediabunny the stage server also serves as files, to the preview's engine worker (ops/stage-server.ts)
+const KEEP = ['playwright', '@anthropic-ai/claude-agent-sdk', 'esbuild', '@fontsource/', 'three', 'mediabunny', '@jsquash/', 'hash-wasm'];
 
-/** The CLI bundled with its packages but KEEP, for Node to load as one file. */
+/** The CLI bundled with its packages but KEEP, for Node to load as one file; the converter (engine/convert.ts) the same
+ * way beside it, as dist/convert.js. */
 async function bundleCli(outfile: string) {
+  for (const [entry, out] of [
+    ['cli/moga.ts', outfile],
+    ['engine/convert.ts', path.join(path.dirname(outfile), 'convert.js')],
+  ])
+    await bundle(path.join(ROOT, entry), out);
+}
+
+async function bundle(entry: string, outfile: string) {
   const { build } = await import('esbuild');
   await build({
-    entryPoints: [path.join(ROOT, 'cli/moga.ts')],
+    entryPoints: [entry],
     outfile,
     bundle: true,
     platform: 'node',
@@ -92,7 +104,7 @@ export async function installNode(out: string, target: ReturnType<typeof nodeTar
   fs.mkdirSync(node, { recursive: true });
   fs.writeFileSync(path.join(out, target.archive), bytes);
   const executable = target.plat === 'win32' ? 'node.exe' : 'bin/node';
-  run('tar', ['-xf', target.archive, '-C', 'node', '--strip-components=1', `${target.name}/${executable}`], out);
+  run(TAR, ['-xf', target.archive, '-C', 'node', '--strip-components=1', `${target.name}/${executable}`], out);
   fs.rmSync(path.join(out, target.archive));
 }
 
@@ -124,7 +136,7 @@ export async function buildEngine(os: string, arch: string, o: { sign?: string; 
   fs.mkdirSync(bin, { recursive: true });
   const tgz = path.join(out, 'esbuild.tgz');
   fs.writeFileSync(tgz, await download(`https://registry.npmjs.org/@esbuild/${plat}-${a}/-/${plat}-${a}-${esbuild.version}.tgz`));
-  run('tar', ['-xzf', tgz, '-C', bin, '--strip-components=1']);
+  run(TAR, ['-xzf', tgz, '-C', bin, '--strip-components=1']);
   fs.rmSync(tgz);
   // fontsource ships woff beside woff2; Chromium reads woff2
   const fonts = path.join(moga, 'node_modules', '@fontsource');
@@ -160,7 +172,7 @@ export async function buildEngine(os: string, arch: string, o: { sign?: string; 
   // one .tar.gz, cut in parts: the app reads an asset in one piece of at most 64 MiB (engine.ts writes each in pieces of
   // at most 8 MiB, joins them and unpacks the whole)
   const whole = path.join(out, 'engine.tar.gz');
-  run('tar', ['-czf', whole, '-C', out, 'node', 'moga', 'bin', 'cef']);
+  run(TAR, ['-czf', whole, '-C', out, 'node', 'moga', 'bin', 'cef']);
   const bytes = fs.readFileSync(whole);
   fs.rmSync(whole);
   const n = Math.ceil(bytes.length / PART_SIZE);

@@ -266,9 +266,9 @@ fn prepare_inner(frag: &str) -> Result<Prepared, (String, Option<String>)> {
         // back into the layer: linear, premultiplied (clamped to 0-1 first, as WebGL clamps what it writes)
         "moga_out = c.a > 0.0 ? vec4(moga_decode(min(c.rgb / c.a, vec3(1.0))) * c.a, c.a) : vec4(0.0);"
     } else {
-        // WebGL's canvas holds what it writes premultiplied (clamped to 0-1, as WebGL clamps it); the texture is laid
-        // down as a straight picture, so it is unpremultiplied here
-        "moga_out = c.a > 0.0 ? vec4(min(c.rgb / c.a, vec3(1.0)), c.a) : vec4(0.0);"
+        // WebGL's canvas holds what it writes premultiplied (clamped to 0-1, as WebGL clamps it), and so does every
+        // picture texture the engine draws (pictures.wgsl): kept premultiplied, never divided and multiplied again
+        "vec4 k = clamp(c, 0.0, 1.0); moga_out = vec4(min(k.rgb, vec3(k.a)), k.a);"
     };
     let src = format!(
         "#version 450\n\

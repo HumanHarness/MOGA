@@ -92,7 +92,8 @@ const nodeIn = (dir: string) => (os === 'windows' ? join(dir, 'node', 'node.exe'
 
 /** Unpacks this version's engine into the data directory once; returns its folder. The parts are one .tar.gz cut in
  * slices: each is written in pieces, the pieces joined by the shell (PowerShell on Windows) and the whole unpacked by
- * tar, which every desktop has (macOS, Linux, and Windows 10 and later in System32). */
+ * tar, which every desktop has (macOS, Linux, and Windows 10 and later in System32, named by its path there: Git's
+ * GNU tar, often first on PATH, takes C:\… for a remote host). */
 async function unpack(total: number): Promise<string> {
   const root = join(proc.dataDir!, 'engine');
   const dir = join(root, `${VERSION}-${total}`);
@@ -120,7 +121,7 @@ async function unpack(total: number): Promise<string> {
           ...powershell(`$o = [IO.File]::Create(${ps(join(pieces, 'engine.tar.gz'))})
 foreach ($p in @(${names.map((n) => ps(join(pieces, n))).join(', ')})) { $b = [IO.File]::ReadAllBytes($p); $o.Write($b, 0, $b.Length) }
 $o.Close()
-& tar -xzf ${ps(join(pieces, 'engine.tar.gz'))} -C ${ps(dir)}
+& (Join-Path ([Environment]::GetFolderPath('System')) 'tar.exe') -xzf ${ps(join(pieces, 'engine.tar.gz'))} -C ${ps(dir)}
 if (-not $?) { exit 1 }
 exit $LASTEXITCODE`),
           // no cwd: NSH 0.8.0 refused the data directory as a process's cwd on Windows though fs.write grants it; every path here is absolute

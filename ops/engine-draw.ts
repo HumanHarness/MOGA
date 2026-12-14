@@ -9,7 +9,7 @@ import { spawn } from 'node:child_process';
 import { Effect } from 'effect';
 import { isTsxPath } from '../core/tsx-tree.ts';
 import { ENCODE_DEFAULTS } from './encode.ts';
-import { engineBinary } from './engine-render.ts';
+import { engineCommand, hasPages } from './engine-render.ts';
 import { ffmpeg } from './ffmpeg.ts';
 import type { Target } from './project.ts';
 import { RenderError, Renderer, type Still, type Theme, type VideoOptions, type VideoResult } from './render.ts';
@@ -23,22 +23,27 @@ export function tsxTarget(dir: string, t: Target): string | null {
 }
 
 type Ran = { code: number | null; out: string; err: string };
-const gpu = (args: string[]): Promise<Ran> =>
+/** moga-gpu with these arguments; with `pages`, the build that draws the composition's `<Html>` layers with CEF. */
+const gpu = (args: string[], pages = false): Promise<Ran> =>
   new Promise((resolve, reject) => {
-    const p = spawn(engineBinary(), args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    const run = engineCommand(pages);
+    const p = spawn(run.bin, [...args, ...run.outside], { stdio: ['ignore', 'pipe', 'pipe'], env: run.env });
     let out = '',
       err = '';
     p.stdout.on('data', (b: Buffer) => (out += b));
     p.stderr.on('data', (b: Buffer) => (err += b));
-    p.on('error', (x) => reject(new Error(`moga-gpu (${engineBinary()}): ${x.message}`)));
+    p.on('error', (x) => reject(new Error(`moga-gpu (${run.bin}): ${x.message}`)));
     p.on('close', (code) => resolve({ code, out, err }));
   });
 const lastLine = (r: Ran) => (r.err || r.out).trim().split('\n').at(-1) ?? `exit ${r.code}`;
 
 /** The composition's format, as the engine compiles it; an error names what does not compile. */
-async function formatOf(file: string): Promise<{ width: number; height: number; fps: number; frames: number }> {
+async function formatOf(file: string): Promise<{ width: number; height: number; fps: number; frames: number; pages: boolean }> {
   const r = await gpu(['--source', file, '--summary']);
-  type Said = { composition: { width: number; height: number; fps: number; duration: number } | null; diagnostics: { message: string }[] };
+  type Said = {
+    composition: { width: number; height: number; fps: number; duration: number; elements?: { kind?: string }[] } | null;
+    diagnostics: { message: string }[];
+  };
   let said: Said;
   try {
     said = JSON.parse(r.out) as Said;
@@ -47,7 +52,7 @@ async function formatOf(file: string): Promise<{ width: number; height: number; 
   }
   const c = said.composition;
   if (!c) throw new Error(`the engine cannot draw it: ${said.diagnostics.map((d) => d.message).join('; ') || lastLine(r)}`);
-  return { width: c.width, height: c.height, fps: c.fps, frames: Math.round(c.duration * c.fps) };
+  return { width: c.width, height: c.height, fps: c.fps, frames: Math.round(c.duration * c.fps), pages: hasPages(c.elements) };
 }
 
 /** The frames as runs the engine draws in one go: from, to (both in) and the step between them. */
@@ -61,12 +66,15 @@ function runsOf(frames: number[]): { from: number; to: number; step: number }[] 
 /** PNGs of these frames of a TSX composition, named as the renderer names stills (f00012.png). */
 export async function engineStills(dir: string, rel: string, frames: number[], o: { theme?: Theme; outDir: string }): Promise<Still[]> {
   const file = path.join(dir, rel);
-  const { fps } = await formatOf(file);
+  const { fps, pages } = await formatOf(file);
   fs.mkdirSync(o.outDir, { recursive: true });
   const tmp = fs.mkdtempSync(path.join(o.outDir, '.engine-'));
   try {
     for (const run of runsOf(frames)) {
-      const r = await gpu(['--source', file, '--media', dir, '--from', String(run.from), '--to', String(run.to), '--step', String(run.step), '--out', tmp]);
+      const r = await gpu(
+        ['--source', file, '--media', dir, '--from', String(run.from), '--to', String(run.to), '--step', String(run.step), '--out', tmp],
+        pages,
+      );
       if (r.code) throw new Error(`moga-gpu could not draw frames ${run.from}–${run.to}: ${lastLine(r)}`);
     }
     return frames.map((f) => {
@@ -100,25 +108,28 @@ export async function engineVideoOf(dir: string, rel: string, o: VideoOptions): 
   fs.mkdirSync(path.dirname(o.out), { recursive: true });
   try {
     const rate = e.bitrate ? ['--bitrate', String(Math.round(e.bitrate))] : ['--crf', String(e.crf ?? d.crf)];
-    const r = await gpu([
-      '--source',
-      file,
-      '--media',
-      dir,
-      '--from',
-      String(range.fromFrame),
-      '--to',
-      String(range.toFrame - 1),
-      '--encode',
-      partial,
-      '--encoder',
-      'auto',
-      '--codec',
-      codec,
-      '--keyframe',
-      String(e.keyframe ?? d.keyframe),
-      ...rate,
-    ]);
+    const r = await gpu(
+      [
+        '--source',
+        file,
+        '--media',
+        dir,
+        '--from',
+        String(range.fromFrame),
+        '--to',
+        String(range.toFrame - 1),
+        '--encode',
+        partial,
+        '--encoder',
+        'auto',
+        '--codec',
+        codec,
+        '--keyframe',
+        String(e.keyframe ?? d.keyframe),
+        ...rate,
+      ],
+      f.pages,
+    );
     // "<out>: 120 frames of 1920×1080 with VideoToolbox H.264 (hardware) in …"
     const m = /: (\d+) frames of \S+ with (.+?) in /.exec(r.out);
     if (r.code || !m) throw new Error(`moga-gpu could not encode: ${lastLine(r)}`);

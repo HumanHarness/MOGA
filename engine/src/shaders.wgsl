@@ -441,15 +441,36 @@ fn present_vs(@builtin(vertex_index) v: u32) -> @builtin(position) vec4<f32> {
   return vec4<f32>(p * 2.0 - 1.0, 0.0, 1.0);
 }
 
+// One code of the present target's (1/255 for 8 bits, gpu.rs present_for), or 0 for a float target, which needs no
+// dither. Set per pipeline, so it costs nothing at run time.
+override PRESENT_CODE: f32 = 0.0;
+
+// A fixed noise in [-0.4, 0.4) at a pixel (interleaved gradient noise, Jimenez 2014: about uniform, and high in
+// frequency, so it reads as grain finer than a pixel rather than a pattern). Added before the target rounds to its
+// codes, it dithers: a dark gradient rounds to the codes on either side in proportion instead of in flat bands. The same
+// every frame, so a still frame stays still (the frame cache, the encoder). 0.4 of a code either way, not the full
+// half: a flat colour lands within about 0.05 of its code after the trip through linear half floats, and must still
+// round to that code whatever the noise (256 random flat colours: not one pixel changed).
+fn present_dither(pos: vec2<f32>) -> f32 {
+  return (fract(52.9829189 * fract(dot(floor(pos), vec2(0.06711056, 0.00583715)))) - 0.5) * 0.8;
+}
+
 @fragment
 fn present_fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
   let c = textureLoad(layer_tex, vec2<i32>(pos.xy), 0);
   if (c.a <= 0.0) {
     return vec4(0.0);
   }
+  var out: vec4<f32>;
   if (view.out.y > 0.5) {
     let rgb = clamp(c.rgb / c.a, vec3(0.0), vec3(1.0));
-    return vec4<f32>(to_display(rgb) * c.a, c.a);
+    out = vec4<f32>(to_display(rgb) * c.a, c.a);
+  } else {
+    out = vec4<f32>(from_working(c.rgb / c.a) * c.a, c.a);
   }
-  return vec4<f32>(from_working(c.rgb / c.a) * c.a, c.a);
+  if (PRESENT_CODE > 0.0) {
+    // premultiplied: no channel past alpha
+    out = vec4(clamp(out.rgb + present_dither(pos.xy) * PRESENT_CODE, vec3(0.0), vec3(out.a)), out.a);
+  }
+  return out;
 }

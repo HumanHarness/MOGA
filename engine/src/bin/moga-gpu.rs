@@ -9,8 +9,10 @@
 //! the composition's elements (kind, start, length) with the diagnostics, as JSON, and draws nothing; `--items` prints
 //! each frame's display list, one line a frame, and draws nothing (to compare two sources that should draw the same).
 //!
-//! The faces listed are drawn first; a family they do not have is looked up among the device's own fonts unless
-//! `--no-device-fonts`.
+//! A text draws only with the faces it is given: the ones listed, or for a source the stage's and the project's own
+//! (`<media>/fonts/fonts.css`, ops/project-fonts.ts), so it draws the same on every computer and on the web
+//! (docs/decisions/web.md section 8). `--device-fonts` also looks a family up among the device's own fonts, as
+//! before; `--no-device-fonts` is the default and still accepted.
 //!
 //! `--repeat N` draws the whole list N more times without reading pixels back, for a throughput figure.
 //!
@@ -32,7 +34,14 @@
 //! run. Without it such pages draw nothing. `--unexact` then draws every frame again in reverse order and fails on any
 //! that differs (html/unexact, docs/decisions/html-pages.md), naming its pages.
 //!
-//!   moga-gpu --serve [--no-device-fonts]
+//!   moga-gpu --serve [--device-fonts]
+//!
+//!   moga-gpu --mix <spec.json> <out.f32>
+//!
+//! `--mix` mixes a film's sound with the engine's mixer (engine/src/mix.rs), the one the web export mixes with:
+//! `spec.json` is `{"sounds": [...], "from": seconds, "len": seconds}`, each sound as core/types.ts `Sound` says it but
+//! with `src` the path of its samples (48 kHz stereo 32-bit floats, interleaved: ops/sound-conform.ts). It writes the
+//! mix's samples the same way to `out.f32` and prints `{"frames": n}`; 0 and no file when no sound plays then.
 //!
 //! `--serve` keeps the engine running and answers the engine protocol (engine/src/protocol.rs) on its standard input
 //! and output, as the engine worker answers it in the browser: each message is a 4-byte little-endian length and that
@@ -67,6 +76,50 @@ struct Line {
     frame: Frame,
 }
 
+/// What `--mix` is asked to mix.
+#[derive(serde::Deserialize)]
+struct MixSpec {
+    sounds: Vec<moga_gpu::mix::Sound>,
+    from: f64,
+    len: f64,
+}
+
+/// `--mix`: the film's sound over [from, from + len), from each sound's samples on disk.
+fn mix(spec: &str, out: &str) -> Result<(), String> {
+    let spec: MixSpec =
+        serde_json::from_slice(&std::fs::read(spec).map_err(|e| format!("{spec}: {e}"))?)
+            .map_err(|e| format!("{spec}: {e}"))?;
+    let mut samples = std::collections::HashMap::new();
+    for s in &spec.sounds {
+        if samples.contains_key(&s.src) {
+            continue;
+        }
+        let bytes = std::fs::read(&s.src).map_err(|e| format!("{}: {e}", s.src))?;
+        let pcm: Vec<f32> = bytes
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|b| f32::from_le_bytes(*b))
+            .collect();
+        samples.insert(s.src.clone(), pcm);
+    }
+    let mixed = moga_gpu::mix::mix(
+        &spec.sounds,
+        |src| samples.get(src).map(|p| &p[..]),
+        spec.from,
+        spec.len,
+    )?;
+    let frames = mixed
+        .as_ref()
+        .map_or(0, |m| m.len() / moga_gpu::mix::CHANNELS);
+    if let Some(m) = mixed {
+        let bytes: Vec<u8> = m.iter().flat_map(|v| v.to_le_bytes()).collect();
+        std::fs::write(out, bytes).map_err(|e| format!("{out}: {e}"))?;
+    }
+    println!("{{\"frames\":{frames}}}");
+    Ok(())
+}
+
 fn main() {
     // CEF starts its own processes as this executable again
     #[cfg(all(
@@ -84,7 +137,7 @@ fn main() {
 
 fn run() -> Result<(), String> {
     if std::env::args().nth(1).as_deref() == Some("--serve") {
-        return serve(!std::env::args().any(|a| a == "--no-device-fonts"));
+        return serve(std::env::args().any(|a| a == "--device-fonts"));
     }
     if std::env::args().nth(1).as_deref() == Some("--pages") {
         let project = std::env::args()
@@ -92,8 +145,16 @@ fn run() -> Result<(), String> {
             .ok_or("--pages <the project's folder>")?;
         return pages(&project);
     }
+    if std::env::args().nth(1).as_deref() == Some("--mix") {
+        let (spec, out) = (std::env::args().nth(2), std::env::args().nth(3));
+        return mix(
+            &spec.ok_or("--mix <spec.json> <out.f32>")?,
+            &out.ok_or("--mix <spec.json> <out.f32>")?,
+        );
+    }
     let mut args = std::env::args().skip(1);
     let mut no_device_fonts = false;
+    let mut device_fonts = false;
     let mut colour = moga_gpu::colour::Output::Srgb;
     let (mut frames, mut faces, mut out, mut repeat, mut json) =
         (None, None::<String>, None, 0usize, false);
@@ -124,7 +185,9 @@ fn run() -> Result<(), String> {
             "--out" => out = args.next(),
             "--repeat" => repeat = args.next().and_then(|v| v.parse().ok()).unwrap_or(0),
             "--json" => json = true,
+            // the default: a text draws only with the faces it is given (the stage's and the project's), never the device's
             "--no-device-fonts" => no_device_fonts = true,
+            "--device-fonts" => device_fonts = true,
             "--colour" | "--color" => {
                 colour = moga_gpu::colour::Output::parse(&args.next().unwrap_or_default())?
             }
@@ -192,19 +255,12 @@ fn run() -> Result<(), String> {
             .collect::<Result<_, _>>()
             .map_err(|e| format!("{frames}: {e}"))?
     };
-    let mut painter = Painter::new(!no_device_fonts);
+    let mut painter = Painter::new(device_fonts && !no_device_fonts);
     let backend = match &media_backend {
         Some(name) => moga_gpu::media::backend(name).map_err(|e| e.to_string())?,
         None => moga_gpu::media::native(),
     };
     // a source's pictures, clips and pages are found beside it unless --media says otherwise
-    #[cfg_attr(
-        not(all(
-            feature = "cef",
-            any(target_os = "macos", target_os = "linux", windows)
-        )),
-        allow(unused_variables)
-    )]
     let project = media_root
         .clone()
         .or_else(|| {
@@ -258,6 +314,9 @@ fn run() -> Result<(), String> {
             all.extend(moga_gpu::fonts::library_faces(&runtime));
             moga_gpu::fonts::add_used(&mut painter, &all, chars)?;
         }
+        // the project's own fonts (its fonts/), the only ones besides the stage's a text draws with
+        let faces = moga_gpu::fonts::project_faces(std::path::Path::new(&project));
+        moga_gpu::fonts::add_used(&mut painter, &faces, chars)?;
     }
     if let Some(list) = &faces {
         let text = std::fs::read_to_string(list).map_err(|e| format!("{list}: {e}"))?;
@@ -799,6 +858,7 @@ fn serve(device_fonts: bool) -> Result<(), String> {
             .and_then(|req| session.answer(req, (!bytes.is_empty()).then_some(&bytes[..])))
             .and_then(|step| match step {
                 Step::Done(v) => Ok((v, vec![])),
+                Step::Data(v, bytes) => Ok((v, bytes)),
                 Step::Show(frame) => {
                     let (prims, tally) = session.painter.paint(&frame);
                     let target = gpu.target(prims.width.max(1), prims.height.max(1));

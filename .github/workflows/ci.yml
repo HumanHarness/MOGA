@@ -137,6 +137,19 @@ jobs:
           mkdir -p engine/out/files/fonts && echo '[]' > engine/out/files/fonts/faces.json
           node engine/web/check.ts --source files.tsx --out engine/out/files --frames 0 --min-psnr 55
           node engine/web/check.ts --source files.tsx --out engine/out/files --frames 0 --min-psnr 55 --opfs media/picture.png,media/badge.svg,media/warm.cube
+      # pictures in their own colours (web.md section 10 row 13): a Display P3 PNG and JPEG, the profile read natively
+      # and handed in on the web (the browser decodes them unconverted), both held to Little CMS's conversion
+      - name: Display P3 pictures drawn in their colours, natively and on the web, against Little CMS
+        run: |
+          engine/target/release/moga-gpu --source engine/fixture/source/colour.tsx --media engine/fixture/source --no-device-fonts --from 0 --to 0 --step 1 --out engine/out/colour/gpu
+          mkdir -p engine/out/colour/fonts && echo '[]' > engine/out/colour/fonts/faces.json
+          node engine/web/check.ts --source colour.tsx --out engine/out/colour --frames 0 --min-psnr 55 --reference engine/fixture/colour/p3-lcms.png
+      # a project's own fonts (web.md section 8, #1263): a face in the project's fonts/fonts.css, read natively from the
+      # project and handed in on the web; a family the project does not carry falls back to sans on both, not to the device's
+      - name: a project's own fonts, natively and on the web
+        run: |
+          engine/target/release/moga-gpu --source engine/fixture/source/project-fonts.tsx --media engine/fixture/source --from 0 --to 0 --step 1 --out engine/out/project-fonts/gpu
+          node engine/web/check.ts --source project-fonts.tsx --out engine/out/project-fonts --frames 0 --min-psnr 60
       # moga-media's check in the browser: each still is the right frame, played forward and sought in a scramble
       - name: the engine worker's driver shows the right frame of a clip, forward and sought
         run: |
@@ -150,6 +163,12 @@ jobs:
       # against the desktop's export through x264; the planes before any encoder, and the two films at CRF 18
       - name: the browser exports the frames the desktop exports
         run: node engine/web/export-check.ts --frames 0,12 --min-psnr 60 --min-film-psnr 48
+      # the film's sound on the web (web.md section 10 row 9): the engine's mixer, fed what the browser decodes, against
+      # the desktop's ffmpeg mix of the same sounds, and the export carrying it
+      - name: the browser mixes a film's sound as the desktop does and exports it
+        run: node engine/web/sound-check.ts --min-snr 70
+      - name: baked frames decode in the browser byte for byte as they were baked
+        run: node engine/web/baked-check.ts
   # The TSX format in Rust (engine/format): the crate's fmt, clippy and tests, and its Wasm built again to the bytes
   # committed in engine/format/dist (what ops/tsx-parse.ts runs). Rust comes from engine/format/rust-toolchain.toml
   # (rustup is on the runner); wasm-bindgen-cli is a prebuilt binary at the crate's wasm-bindgen version.

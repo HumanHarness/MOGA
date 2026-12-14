@@ -59,6 +59,15 @@ pub fn library_faces(runtime: &Path) -> Vec<Face> {
         .collect()
 }
 
+/// A project's own faces (`fonts/fonts.css` in its folder, each `@font-face` a file of its `fonts/`: ops/project-fonts.ts
+/// writes them), which a text names by family. None when it has no such sheet.
+pub fn project_faces(project: &Path) -> Vec<Face> {
+    let dir = project.join("fonts");
+    crate::files::read_to_string(&dir.join("fonts.css"))
+        .map(|css| parse(&css, &dir))
+        .unwrap_or_default()
+}
+
 /// Registers with `painter` the faces that cover any of `chars` (a face with no unicode-range always). Answers how many.
 pub fn add_used(painter: &mut Painter, faces: &[Face], chars: &str) -> Result<usize, String> {
     let used: Vec<u32> = {
@@ -143,7 +152,9 @@ fn parse(css: &str, dir: &Path) -> Vec<Face> {
             let url = &block[i + 4..];
             let url =
                 url[..url.find(')').unwrap_or(url.len())].trim_matches(|c| c == '\'' || c == '"');
-            if !url.ends_with(".woff2") {
+            // the stage's sheets also list WOFF (and older) files beside each WOFF2: the faces the engine reads
+            let ext = url.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+            if !matches!(ext.as_str(), "woff2" | "ttf" | "otf") {
                 continue;
             }
             Source::File(dir.join(url))
@@ -237,17 +248,21 @@ mod tests {
 @font-face { font-family: Mono; src: url(mono.ttf); }
 @font-face { font-family: "Inline"; font-style: italic; font-weight: 700; src: url(data:font/woff2;base64,AAAA); }"#;
         let faces = super::faces_in(css);
-        assert_eq!(faces.len(), 2, "{faces:?}");
+        assert_eq!(faces.len(), 3, "{faces:?}");
         assert_eq!(faces[0].url.as_deref(), Some("files/gsf.woff2"));
         assert_eq!(
             (faces[0].weight, faces[0].ranges.clone()),
             (None, vec![(0, 0xff)])
         );
         assert_eq!(
-            (faces[1].family.as_str(), faces[1].base64.as_deref()),
+            (faces[1].family.as_str(), faces[1].url.as_deref()),
+            ("Mono", Some("mono.ttf"))
+        );
+        assert_eq!(
+            (faces[2].family.as_str(), faces[2].base64.as_deref()),
             ("Inline", Some("AAAA"))
         );
-        assert_eq!((faces[1].weight, faces[1].italic), (Some(700.0), true));
+        assert_eq!((faces[2].weight, faces[2].italic), (Some(700.0), true));
     }
 
     #[test]

@@ -7,6 +7,11 @@
 //! A clip the GPU does not take (a size or profile past its decoder) decodes in software, as does one whose decoder
 //! fails on it, and one that comes out as RGB32.
 //!
+//! A clip tagged as anything but sRGB / BT.709 SDR (HDR, wide gamut, linear), or stored in more than 8 bits, is read
+//! by a reader with no video processor as the decoder's own P010 (else NV12), on the GPU by the same rules, and turned
+//! into 16-bit RGBA here, its values still in its own encoding, with its tags on the picture for the renderer to
+//! convert (crate::colour): what the ffmpeg backend gives for such a clip.
+//!
 //! Frame times come from the clip's samples, read once by a second reader that does not decode, so the frame behind
 //! each still is chosen by the same rule as on every other platform (`super::still_frames`). After a seek the reader
 //! puts out frames from the key frame before; each is placed by its time and skipped until the one asked for.
@@ -14,6 +19,7 @@
 //! A codec Windows has no decoder for (HEVC without Microsoft's extension, ProRes) is decoded by ffmpeg instead.
 
 use super::{Backend, Decoder, Error, Layout, Picture, Pool, Timing, YuvMatrix, err, timing_of};
+use crate::colour::{Primaries, Source, Transfer};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -30,14 +36,15 @@ use windows::Win32::Graphics::Dxgi::DXGI_ERROR_WAS_STILL_DRAWING;
 use windows::Win32::Media::MediaFoundation::{
     IMF2DBuffer, IMF2DBuffer2, IMFAttributes, IMFDXGIBuffer, IMFDXGIDeviceManager, IMFMediaBuffer,
     IMFMediaType, IMFSample, IMFSourceReader, MF_E_INVALID_POSITION, MF_E_TOPO_CODEC_NOT_FOUND,
-    MF_MT_FRAME_SIZE, MF_MT_MAJOR_TYPE, MF_MT_MINIMUM_DISPLAY_APERTURE, MF_MT_SUBTYPE,
-    MF_MT_VIDEO_NOMINAL_RANGE, MF_MT_VIDEO_ROTATION, MF_MT_YUV_MATRIX,
-    MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, MF_SOURCE_READER_D3D_MANAGER,
+    MF_MT_FRAME_SIZE, MF_MT_MAJOR_TYPE, MF_MT_MAX_LUMINANCE_LEVEL, MF_MT_MAX_MASTERING_LUMINANCE,
+    MF_MT_MINIMUM_DISPLAY_APERTURE, MF_MT_SUBTYPE, MF_MT_TRANSFER_FUNCTION,
+    MF_MT_VIDEO_NOMINAL_RANGE, MF_MT_VIDEO_PRIMARIES, MF_MT_VIDEO_PROFILE, MF_MT_VIDEO_ROTATION,
+    MF_MT_YUV_MATRIX, MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, MF_SOURCE_READER_D3D_MANAGER,
     MF_SOURCE_READER_ENABLE_ADVANCED_VIDEO_PROCESSING, MF_SOURCE_READER_FIRST_VIDEO_STREAM,
     MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED, MF_SOURCE_READERF_ENDOFSTREAM, MF_VERSION,
     MF2DBuffer_LockFlags_Read, MFCreateAttributes, MFCreateDXGIDeviceManager, MFCreateMediaType,
-    MFCreateSourceReaderFromURL, MFMediaType_Video, MFSTARTUP_FULL, MFStartup, MFVideoFormat_NV12,
-    MFVideoFormat_RGB32,
+    MFCreateSourceReaderFromURL, MFMediaType_Video, MFSTARTUP_FULL, MFStartup, MFVideoFormat_HEVC,
+    MFVideoFormat_NV12, MFVideoFormat_P010, MFVideoFormat_RGB32,
 };
 use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
@@ -187,18 +194,31 @@ impl Open {
     }
 }
 
-/// A source reader for the clip, decoding when `decode` (on `gpu` when given), else putting out its samples as they
-/// are stored.
-fn reader(path: &Path, decode: bool, gpu: Option<&Gpu>) -> Result<IMFSourceReader, Open> {
+/// What a source reader is made to do.
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    /// put out the samples as they are stored, not decoded
+    Stored,
+    /// decode, with the advanced video processor after the decoder: NV12 or RGB32 ([`set_output`])
+    Processed,
+    /// decode, with no video processor: the decoder's own Y′CbCr ([`set_own_output`]). The video processor's P010
+    /// from an 8-bit decoder came with its chroma all zero (H.264, BEAR-PC).
+    Own,
+}
+
+/// A source reader for the clip of this kind, decoding on `gpu` when given.
+fn reader(path: &Path, kind: Kind, gpu: Option<&Gpu>) -> Result<IMFSourceReader, Open> {
     let fail = |e| Open::Failed(mf(e));
     unsafe {
         let mut attrs: Option<IMFAttributes> = None;
         MFCreateAttributes(&mut attrs, 3).map_err(fail)?;
         let attrs = attrs.ok_or_else(|| Open::Failed(err("Media Foundation: no attributes")))?;
-        if decode {
+        if kind == Kind::Processed {
             attrs
                 .SetUINT32(&MF_SOURCE_READER_ENABLE_ADVANCED_VIDEO_PROCESSING, 1)
                 .map_err(fail)?;
+        }
+        if kind != Kind::Stored {
             attrs
                 .SetUINT32(&MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, 1)
                 .map_err(fail)?;
@@ -223,13 +243,24 @@ fn video_type(subtype: &GUID) -> Result<IMFMediaType, windows::core::Error> {
     }
 }
 
-/// Sets what the reader puts out: NV12 (`Layout::Nv12`, turned into RGB on the GPU) where that keeps the picture as
-/// it was, a clip not turned (the video processor turns RGB32 upright) in limited range; else RGB32. NV12 is 3 MB a
-/// 1080p frame to copy and upload instead of 8, with no conversion on the CPU. The type is chosen from the stored one
-/// before any is set, so the reader builds its decoder's chain once: setting RGB32 first and NV12 after, as before,
-/// loaded and set up the video processor for nothing (80 to 130 ms of a cold open). NV12's matrix as the decoder says;
-/// unsaid, BT.709 from 720 lines up, as the video processor's own conversion took it. None, RGB32.
-fn set_output(r: &IMFSourceReader, path: &Path) -> Result<Option<YuvMatrix>, Open> {
+/// What a decoding reader puts out.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Out {
+    /// BGRA, from the video processor
+    Rgb32,
+    /// NV12 in this matrix, turned into RGB on the GPU
+    Nv12(YuvMatrix),
+    /// the decoder's P010 (or NV12), turned into 16-bit RGBA here ([`yuv_to_rgba16`])
+    Deep(Deep),
+}
+
+/// Sets what a [`Kind::Processed`] reader puts out: NV12 (`Layout::Nv12`, turned into RGB on the GPU) where that keeps
+/// the picture as it was, a clip not turned (the video processor turns RGB32 upright) in limited range; else RGB32.
+/// NV12 is 3 MB a 1080p frame to copy and upload instead of 8, with no conversion on the CPU. The type is chosen from
+/// the stored one before any is set, so the reader builds its decoder's chain once: setting RGB32 first and NV12 after,
+/// as before, loaded and set up the video processor for nothing (80 to 130 ms of a cold open). NV12's matrix as the
+/// decoder says; unsaid, BT.709 from 720 lines up, as the video processor's own conversion took it.
+fn set_output(r: &IMFSourceReader, path: &Path) -> Result<Out, Open> {
     let fail = |e| Open::Failed(mf(e));
     unsafe {
         let native = r.GetNativeMediaType(STREAM, 0).map_err(fail)?;
@@ -241,12 +272,14 @@ fn set_output(r: &IMFSourceReader, path: &Path) -> Result<Option<YuvMatrix>, Ope
                 Ok(()) => {
                     let now = r.GetCurrentMediaType(STREAM).map_err(fail)?;
                     let (_, h) = frame_size(&now).map_err(Open::Failed)?;
-                    return Ok(Some(match now.GetUINT32(&MF_MT_YUV_MATRIX).unwrap_or(0) {
-                        2 => YuvMatrix::Bt601,
-                        1 => YuvMatrix::Bt709,
-                        _ if h >= 720 => YuvMatrix::Bt709,
-                        _ => YuvMatrix::Bt601,
-                    }));
+                    return Ok(Out::Nv12(
+                        match now.GetUINT32(&MF_MT_YUV_MATRIX).unwrap_or(0) {
+                            2 => YuvMatrix::Bt601,
+                            1 => YuvMatrix::Bt709,
+                            _ if h >= 720 => YuvMatrix::Bt709,
+                            _ => YuvMatrix::Bt601,
+                        },
+                    ));
                 }
                 Err(e) if e.code() == MF_E_TOPO_CODEC_NOT_FOUND => return Err(Open::NoDecoder),
                 // a decoder that puts out no NV12: RGB32, through the video processor
@@ -261,32 +294,268 @@ fn set_output(r: &IMFSourceReader, path: &Path) -> Result<Option<YuvMatrix>, Ope
                 Open::Failed(err(format!("{}: no decoder: {}", path.display(), mf(e))))
             }
         })?;
-        Ok(None)
+        Ok(Out::Rgb32)
     }
 }
 
-/// A decoding reader, what it puts out, and its seat on the GPU when it decodes there: on the GPU when `on_gpu`, while
-/// fewer than [`GPU_CLIPS`] clips are and the clip comes out as NV12, else (or where the GPU's reader fails) in
-/// software.
-fn decoding(
-    path: &Path,
-    on_gpu: bool,
-) -> Result<(IMFSourceReader, Option<YuvMatrix>, Option<Seat>), Open> {
+/// Sets a [`Kind::Own`] reader to put out the decoder's P010, else NV12, and says how it is turned into RGB; None when
+/// it takes neither.
+fn set_own_output(r: &IMFSourceReader, colour: Source) -> Option<Deep> {
+    unsafe {
+        [MFVideoFormat_P010, MFVideoFormat_NV12].iter().find(|s| {
+            video_type(s).is_ok_and(|t| r.SetCurrentMediaType(STREAM, None, &t).is_ok())
+        })?;
+    }
+    as_deep(r, colour)
+}
+
+/// A decoding reader and what it puts out, the clip's colour (sRGB unless [`Out::Deep`]) and turn, and its seat on the
+/// GPU when it decodes there.
+struct Reading {
+    reader: IMFSourceReader,
+    out: Out,
+    colour: Source,
+    turn: u8,
+    seat: Option<Seat>,
+}
+
+/// A decoding reader on `gpu` when given: a clip in its own colour, or of more than 8 bits, read as the decoder's own
+/// Y′CbCr ([`Kind::Own`]) and turned into 16-bit RGBA here; else NV12 or RGB32 as [`set_output`] chooses. The advanced
+/// video processor turns RGB32 upright itself (MF_MT_VIDEO_ROTATION): no turn is left to do. NV12 is not used for a
+/// turned clip, and Y′CbCr's turn is the picture's.
+fn reading(path: &Path, gpu: Option<&Gpu>) -> Result<Reading, Open> {
+    let r = reader(path, Kind::Processed, gpu)?;
+    let native = unsafe { r.GetNativeMediaType(STREAM, 0) }.map_err(|e| Open::Failed(mf(e)))?;
+    let colour = colour_of(&native);
+    if !colour.is_srgb() || more_than_8_bits(&native) {
+        let own = reader(path, Kind::Own, gpu)
+            .ok()
+            .and_then(|o| Some((set_own_output(&o, colour)?, o)));
+        if let Some((deep, own)) = own {
+            let now =
+                unsafe { own.GetCurrentMediaType(STREAM) }.map_err(|e| Open::Failed(mf(e)))?;
+            let turn = unsafe { native.GetUINT32(&MF_MT_VIDEO_ROTATION) }.unwrap_or(0) / 90 % 4;
+            return Ok(Reading {
+                reader: own,
+                out: Out::Deep(deep),
+                // the decoder may say the light only on its own output's type
+                colour: with_light(colour, &now),
+                turn: turn as u8,
+                seat: None,
+            });
+        }
+    }
+    // no Y′CbCr output: as before, which knows no colour but sRGB's
+    let out = set_output(&r, path)?;
+    Ok(Reading {
+        reader: r,
+        out,
+        colour: Source::SRGB,
+        turn: 0,
+        seat: None,
+    })
+}
+
+/// A decoding reader, on the GPU when `on_gpu`, while fewer than [`GPU_CLIPS`] clips are and the clip comes out as
+/// Y′CbCr, else (or where the GPU's reader fails) in software.
+fn decoding(path: &Path, on_gpu: bool) -> Result<Reading, Open> {
     if on_gpu
         && let Some(g) = gpu()
         && let Some(seat) = Seat::take()
     {
-        match reader(path, true, Some(g)).and_then(|r| Ok((set_output(&r, path)?, r))) {
-            Ok((Some(nv12), r)) => return Ok((r, Some(nv12), Some(seat))),
+        match reading(path, Some(g)) {
+            Ok(r) if r.out != Out::Rgb32 => {
+                return Ok(Reading {
+                    seat: Some(seat),
+                    ..r
+                });
+            }
             Err(Open::NoDecoder) => return Err(Open::NoDecoder),
             // RGB32 (a clip turned, or in full range) comes out of the video processor, which hides whether the
             // decoder before it ran on the GPU ([`on_video_engine`]): those decode in software, as before
-            Ok((None, _)) | Err(Open::Failed(_)) => {}
+            Ok(_) | Err(Open::Failed(_)) => {}
         }
     }
-    let r = reader(path, true, None)?;
-    let nv12 = set_output(&r, path)?;
-    Ok((r, nv12, None))
+    reading(path, None)
+}
+
+/// A clip's colour from its tags (the source's, as `colr` and the stream's VUI say), as the ffmpeg backend reads
+/// ffprobe's: unknown or missing tags are sRGB / BT.709. A PQ clip's light as [`with_light`].
+fn colour_of(t: &IMFMediaType) -> Source {
+    let get = |key| unsafe { t.GetUINT32(key) }.unwrap_or(0);
+    // MFVideoPrimaries_DCI_P3 (11), and Display_P3 (13), newer than these bindings
+    let primaries = match get(&MF_MT_VIDEO_PRIMARIES) {
+        9 => Primaries::Bt2020,
+        11 | 13 => Primaries::DisplayP3,
+        _ => Primaries::Bt709,
+    };
+    // MFVideoTransFunc_2084, _HLG, _10 (linear)
+    let transfer = match get(&MF_MT_TRANSFER_FUNCTION) {
+        15 => Transfer::Pq,
+        16 => Transfer::Hlg,
+        1 => Transfer::Linear,
+        _ => Transfer::Srgb,
+    };
+    with_light(
+        Source {
+            primaries,
+            transfer,
+            peak: 0,
+        },
+        t,
+    )
+}
+
+/// With a PQ clip's HDR10 light where a type says it (MaxCLL, else its mastering display's peak, cd/m²) and it was not
+/// said already.
+fn with_light(colour: Source, t: &IMFMediaType) -> Source {
+    if colour.peak > 0 {
+        return colour;
+    }
+    let get = |key| {
+        unsafe { t.GetUINT32(key) }
+            .ok()
+            .map(f64::from)
+            .filter(|v| *v > 0.0)
+    };
+    colour.with_light(
+        get(&MF_MT_MAX_LUMINANCE_LEVEL),
+        get(&MF_MT_MAX_MASTERING_LUMINANCE),
+    )
+}
+
+/// Whether the stream says it is stored in more than 8 bits: HEVC Main 10 (eAVEncH265VProfile_Main_420_10). AV1's
+/// decoder offers the same outputs, P010 among them, for 8 and 10 bits, and its type carries the bit depth only deep
+/// in the sequence header, so an AV1 clip tagged SDR is read in 8 bits as before.
+fn more_than_8_bits(native: &IMFMediaType) -> bool {
+    unsafe {
+        native.GetGUID(&MF_MT_SUBTYPE).ok() == Some(MFVideoFormat_HEVC)
+            && native.GetUINT32(&MF_MT_VIDEO_PROFILE).unwrap_or(0) == 2
+    }
+}
+
+/// How a P010 (or NV12) frame is turned into RGB.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Deep {
+    /// two bytes a sample (P010), else one (NV12, an 8-bit decoder's output)
+    wide: bool,
+    /// the matrix's luma weights of red and blue
+    kr: f32,
+    kb: f32,
+    /// full range (0–1023) instead of limited (64–940)
+    full: bool,
+}
+
+impl Deep {
+    /// Bytes a sample.
+    fn bytes(self) -> usize {
+        if self.wide { 2 } else { 1 }
+    }
+}
+
+/// How a reader's P010 (10-bit 4:2:0, what an HEVC Main 10 or AV1 decoder puts out) or NV12 ([`Kind::Own`]) is turned
+/// into 16-bit RGBA here ([`yuv_to_rgba16`]), rather than by the video processor into 8-bit RGB32, which would lose
+/// its bits and may convert its colour itself.
+fn as_deep(r: &IMFSourceReader, colour: Source) -> Option<Deep> {
+    unsafe {
+        let now = r.GetCurrentMediaType(STREAM).ok()?;
+        let wide = match now.GetGUID(&MF_MT_SUBTYPE).ok()? {
+            s if s == MFVideoFormat_P010 => true,
+            s if s == MFVideoFormat_NV12 => false,
+            _ => return None,
+        };
+        let native = r.GetNativeMediaType(STREAM, 0).ok();
+        let said = |key| {
+            now.GetUINT32(key)
+                .ok()
+                .filter(|v| *v != 0)
+                .or_else(|| native.as_ref()?.GetUINT32(key).ok())
+                .unwrap_or(0)
+        };
+        let (_, h) = frame_size(&now).ok()?;
+        // MFVideoTransferMatrix: BT709 1, BT601 2, BT2020_10 4, BT2020_12 5; unsaid, as the primaries say
+        let (kr, kb) = match said(&MF_MT_YUV_MATRIX) {
+            1 => (0.2126, 0.0722),
+            2 => (0.299, 0.114),
+            4 | 5 => (0.2627, 0.0593),
+            _ if colour.primaries == Primaries::Bt2020 => (0.2627, 0.0593),
+            _ if h >= 720 => (0.2126, 0.0722),
+            _ => (0.299, 0.114),
+        };
+        Some(Deep {
+            wide,
+            kr,
+            kb,
+            // MFNominalRange_0_255
+            full: said(&MF_MT_VIDEO_NOMINAL_RANGE) == 1,
+        })
+    }
+}
+
+/// Y′CbCr 4:2:0 (`luma` rows, then `chroma`'s interleaved Cb Cr rows at half width and height, both `pitch` bytes
+/// apart; two bytes a sample, the value in the top 10 bits, when `deep.wide`) to 16-bit RGBA (rgba64le) of `w` × `h`
+/// in `out`, as ffmpeg's `-pix_fmt rgba64le` gives: still in the clip's own encoding, full range. Chroma is taken to
+/// sit in the middle of the four pixels it stands for and upsampled bilinearly, as the GPU does NV12's (yuv.wgsl), so a
+/// clip looks the same either way.
+fn yuv_to_rgba16(
+    luma: &[u8],
+    chroma: &[u8],
+    pitch: usize,
+    w: usize,
+    h: usize,
+    deep: Deep,
+    out: &mut [u8],
+) {
+    // a sample in 10-bit units
+    let at = |plane: &[u8], i: usize| -> f32 {
+        if deep.wide {
+            u16::from_le_bytes([plane[i], plane[i + 1]]) as f32 / 64.0
+        } else {
+            plane[i] as f32 * 4.0
+        }
+    };
+    let b = deep.bytes();
+    let (y0, ys, cs) = if deep.full {
+        (0.0, 1.0 / 1023.0, 1.0 / 1023.0)
+    } else {
+        (64.0, 1.0 / 876.0, 1.0 / 896.0)
+    };
+    let (kr, kb) = (deep.kr, deep.kb);
+    let kg = 1.0 - kr - kb;
+    let (cw, ch) = (w.div_ceil(2), h.div_ceil(2));
+    // a row of chroma pairs between two rows of the plane
+    let mut row = vec![[0f32; 2]; cw];
+    for y in 0..h {
+        let fy = (y as f32 / 2.0 - 0.25).max(0.0);
+        let j0 = (fy as usize).min(ch - 1);
+        let j1 = (j0 + 1).min(ch - 1);
+        let t = fy - j0 as f32;
+        for (i, c) in row.iter_mut().enumerate() {
+            for (k, v) in c.iter_mut().enumerate() {
+                let x = (i * 2 + k) * b;
+                let a = at(chroma, j0 * pitch + x);
+                let d = at(chroma, j1 * pitch + x);
+                *v = (a + (d - a) * t - 512.0) * cs;
+            }
+        }
+        let line = &mut out[y * w * 8..(y + 1) * w * 8];
+        for x in 0..w {
+            let l = (at(luma, y * pitch + x * b) - y0) * ys;
+            let fx = (x as f32 / 2.0 - 0.25).max(0.0);
+            let i0 = (fx as usize).min(cw - 1);
+            let (p, q, t) = (row[i0], row[(i0 + 1).min(cw - 1)], fx - i0 as f32);
+            let (cb, cr) = (p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t);
+            let r = l + 2.0 * (1.0 - kr) * cr;
+            let bl = l + 2.0 * (1.0 - kb) * cb;
+            let g = (l - kr * r - kb * bl) / kg;
+            let px = &mut line[x * 8..x * 8 + 8];
+            for (k, v) in [r, g, bl].into_iter().enumerate() {
+                let v = (v.clamp(0.0, 1.0) * 65535.0).round() as u16;
+                px[k * 2..k * 2 + 2].copy_from_slice(&v.to_le_bytes());
+            }
+            px[6..8].copy_from_slice(&u16::MAX.to_le_bytes());
+        }
+    }
 }
 
 /// The part of a frame shown (MF_MT_MINIMUM_DISPLAY_APERTURE, an MFVideoArea: offsets, then width and height), when
@@ -304,13 +573,13 @@ fn frame_size(t: &IMFMediaType) -> Result<(u32, u32), Error> {
     Ok(((v >> 32) as u32, v as u32))
 }
 
-/// The size of the picture a type shows. An NV12 frame may be stored taller than it is shown (1088 rows for 1080), and
-/// the decoder often says so only once the first frame is read, when the type changes: the rows shown, by its aperture.
-/// RGB32 comes from the video processor already cut to what is shown.
-fn shown_size(t: &IMFMediaType, nv12: bool) -> Result<(u32, u32), Error> {
+/// The size of the picture a type shows. A Y′CbCr frame may be stored taller than it is shown (1088 rows for 1080),
+/// and the decoder often says so only once the first frame is read, when the type changes: the rows shown, by its
+/// aperture. RGB32 comes from the video processor already cut to what is shown.
+fn shown_size(t: &IMFMediaType, yuv: bool) -> Result<(u32, u32), Error> {
     let size = frame_size(t)?;
     Ok(match aperture(t) {
-        Some((w, h)) if nv12 && w <= size.0 && h <= size.1 && w > 0 && h > 0 => (w & !1, h & !1),
+        Some((w, h)) if yuv && w <= size.0 && h <= size.1 && w > 0 && h > 0 => (w & !1, h & !1),
         _ => size,
     })
 }
@@ -320,7 +589,7 @@ fn shown_size(t: &IMFMediaType, nv12: bool) -> Result<(u32, u32), Error> {
 /// and 250 ms for two minutes.
 fn sample_times(path: &Path) -> Result<Vec<(i64, f64)>, Error> {
     start()?;
-    let probe = reader(path, false, None).map_err(Open::error)?;
+    let probe = reader(path, Kind::Stored, None).map_err(Open::error)?;
     let mut samples = vec![];
     loop {
         let (mut flags, mut sample) = (0u32, None::<IMFSample>);
@@ -370,7 +639,7 @@ fn open(path: &Path, on_gpu: bool) -> Result<Box<dyn Decoder>, Error> {
         (decode, samples)
     });
     // a codec this computer has no decoder for goes to ffmpeg
-    let (decode, nv12, seat) = match decode {
+    let decode = match decode {
         Ok(d) => d,
         Err(Open::NoDecoder) => return super::ffmpeg::Ffmpeg::default().open_clip(path),
         Err(Open::Failed(e)) => return Err(e),
@@ -390,20 +659,20 @@ fn open(path: &Path, on_gpu: bool) -> Result<Box<dyn Decoder>, Error> {
             .map(|(t, d)| ((t - first + 1) as f64 / TICKS, d))
             .collect(),
     );
-    // the advanced video processor turns the picture upright itself (MF_MT_VIDEO_ROTATION): no turn is left to do
-    let now = unsafe { decode.GetCurrentMediaType(STREAM) }.map_err(mf)?;
-    let size = shown_size(&now, nv12.is_some())?;
+    let now = unsafe { decode.reader.GetCurrentMediaType(STREAM) }.map_err(mf)?;
+    let size = shown_size(&now, decode.out != Out::Rgb32)?;
     Ok(Box::new(Clip {
-        reader: decode,
+        reader: decode.reader,
         path: path.clone(),
         start,
         timing,
-        turn: 0,
+        turn: decode.turn,
         size,
         next: Some(0),
         pool: Pool::default(),
-        nv12,
-        seat,
+        out: decode.out,
+        colour: decode.colour,
+        seat: decode.seat,
         staging: None,
     }))
 }
@@ -420,8 +689,10 @@ struct Clip {
     /// buffers of frames let go, to decode the next into: a 1080p frame is 8 MB, and a new one zeroed here and freed on
     /// the drawing thread each frame cost that thread 1.7 ms on BEAR-PC
     pool: Pool,
-    /// the reader puts out NV12 in this matrix ([`set_output`]), else RGB32
-    nv12: Option<YuvMatrix>,
+    /// what the reader puts out
+    out: Out,
+    /// its colour from its tags, on every picture; sRGB unless [`Out::Deep`]
+    colour: Source,
     /// held while the clip decodes on the GPU
     seat: Option<Seat>,
     /// the texture a frame decoded on the GPU is copied into for the CPU to read, and how it was made
@@ -490,11 +761,13 @@ impl Clip {
 
     /// Leaves the GPU for a reader decoding in software, from the next frame asked for.
     fn leave_gpu(&mut self) -> Result<(), Error> {
-        let (reader, nv12, _) = decoding(&self.path, false).map_err(Open::error)?;
-        let now = unsafe { reader.GetCurrentMediaType(STREAM) }.map_err(mf)?;
-        self.size = shown_size(&now, nv12.is_some())?;
-        self.reader = reader;
-        self.nv12 = nv12;
+        let r = decoding(&self.path, false).map_err(Open::error)?;
+        let now = unsafe { r.reader.GetCurrentMediaType(STREAM) }.map_err(mf)?;
+        self.size = shown_size(&now, r.out != Out::Rgb32)?;
+        self.reader = r.reader;
+        self.out = r.out;
+        self.colour = r.colour;
+        self.turn = r.turn;
         self.seat = None;
         self.staging = None;
         self.next = None;
@@ -523,7 +796,10 @@ impl Clip {
             };
             if flags & MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED.0 as u32 != 0 {
                 let now = unsafe { self.reader.GetCurrentMediaType(STREAM) }.map_err(mf)?;
-                self.size = shown_size(&now, self.nv12.is_some())?;
+                self.size = shown_size(&now, self.out != Out::Rgb32)?;
+                if let Out::Deep(_) = self.out {
+                    self.colour = with_light(self.colour, &now);
+                }
             }
             let Some(sample) = sample else {
                 if flags & MF_SOURCE_READERF_ENDOFSTREAM.0 as u32 != 0 {
@@ -544,8 +820,8 @@ impl Clip {
         }
     }
 
-    /// The GPU's NV12 texture behind a sample, copied into one the CPU reads and mapped: its first row, pitch and
-    /// luma rows. None for a sample in memory. Media Foundation's own way, locking the sample's buffer, took
+    /// The GPU's NV12 or P010 texture behind a sample, copied into one the CPU reads and mapped: its first row, pitch
+    /// and luma rows. None for a sample in memory. Media Foundation's own way, locking the sample's buffer, took
     /// 7 ms a 1080p frame on BEAR-PC; this 0.8 ms.
     fn map_texture(&mut self, sample: &IMFSample) -> Result<Option<Mapped>, Error> {
         let Some((tex, slice)) = texture_of(sample) else {
@@ -611,6 +887,23 @@ impl Clip {
         }
     }
 
+    /// A 4:2:0 sample's planes (`b` bytes a sample), readable while the result is held: from the GPU's texture or the
+    /// sample's buffer in memory, checked to hold the shown size.
+    fn planes(&mut self, sample: &IMFSample, b: usize) -> Result<Mapped, Error> {
+        let (w, h) = (self.size.0 as usize, self.size.1 as usize);
+        let m = match self.map_texture(sample)? {
+            Some(m) => m,
+            None => Mapped::in_memory(sample, w * b)?,
+        };
+        if m.pitch < w.div_ceil(2) * 2 * b || m.rows < h {
+            return Err(err(format!(
+                "Media Foundation: a 4:2:0 frame of {w}×{h} in {} rows at pitch {}",
+                m.rows, m.pitch
+            )));
+        }
+        Ok(m)
+    }
+
     /// An NV12 sample's planes, packed: its Y′ rows, then its CbCr rows, which start after the rows the decoder
     /// allocated (often more than shown: 1088 for 1080).
     fn copy_out_nv12(&mut self, sample: &IMFSample, matrix: YuvMatrix) -> Result<Picture, Error> {
@@ -618,17 +911,8 @@ impl Clip {
         let layout = Layout::Nv12(matrix);
         let mut pixels = self.pool.take(layout.bytes(w as u32, h as u32));
         let (cw, ch) = (w.div_ceil(2) * 2, h.div_ceil(2));
-        let m = match self.map_texture(sample)? {
-            Some(m) => m,
-            None => Mapped::nv12(sample, w)?,
-        };
+        let m = self.planes(sample, 1)?;
         let p = m.pitch;
-        if p < w || m.rows < h {
-            return Err(err(format!(
-                "Media Foundation: an NV12 frame of {w}×{h} in {} rows at pitch {p}",
-                m.rows
-            )));
-        }
         unsafe {
             for y in 0..h {
                 let row = std::slice::from_raw_parts(m.base.add(y * p), w);
@@ -646,10 +930,35 @@ impl Clip {
         Ok(p)
     }
 
+    /// A P010 (or NV12) sample turned into 16-bit RGBA in the clip's own encoding, its colour on it.
+    fn copy_out_deep(&mut self, sample: &IMFSample, deep: Deep) -> Result<Picture, Error> {
+        let (w, h) = (self.size.0 as usize, self.size.1 as usize);
+        let mut pixels = self.pool.take(Layout::Rgba16.bytes(w as u32, h as u32));
+        let b = deep.bytes();
+        let (cw, ch) = (w.div_ceil(2) * 2 * b, h.div_ceil(2));
+        let m = self.planes(sample, b)?;
+        let p = m.pitch;
+        unsafe {
+            // the last row of each plane need not run to the pitch
+            let luma = std::slice::from_raw_parts(m.base, (h - 1) * p + w * b);
+            let chroma = std::slice::from_raw_parts(m.base.add(m.rows * p), (ch - 1) * p + cw);
+            yuv_to_rgba16(luma, chroma, p, w, h, deep, &mut pixels);
+        }
+        drop(m);
+        let mut p = Picture::new(self.size.0, self.size.1, Layout::Rgba16, pixels, self.turn);
+        // from Y′CbCr, which has no alpha
+        p.opaque = true;
+        p.colour = self.colour;
+        p.pool = Some(self.pool.clone());
+        Ok(p)
+    }
+
     fn copy_out(&mut self, sample: &IMFSample) -> Result<Picture, Error> {
-        // only NV12 decodes on the GPU ([`decoding`]): RGB32 is always in memory
-        if let Some(m) = self.nv12 {
-            return self.copy_out_nv12(sample, m);
+        match self.out {
+            Out::Nv12(m) => return self.copy_out_nv12(sample, m),
+            Out::Deep(d) => return self.copy_out_deep(sample, d),
+            // only Y′CbCr decodes on the GPU ([`decoding`]): RGB32 is always in memory
+            Out::Rgb32 => {}
         }
         let (w, h) = self.size;
         let (w, h) = (w as usize, h as usize);
@@ -680,12 +989,13 @@ impl Clip {
             px[3] = 255;
         }
         let mut p = Picture::new(self.size.0, self.size.1, Layout::Bgra8, pixels, self.turn);
+        p.opaque = true;
         p.pool = Some(self.pool.clone());
         Ok(p)
     }
 }
 
-/// An NV12 frame's planes, readable until dropped: a texture mapped, or a sample's buffer locked.
+/// A 4:2:0 frame's planes, readable until dropped: a texture mapped, or a sample's buffer locked.
 struct Mapped {
     base: *const u8,
     pitch: usize,
@@ -701,8 +1011,9 @@ enum Unmap {
 }
 
 impl Mapped {
-    /// An NV12 sample in memory, locked: a 2D buffer says its pitch, and its length the rows the decoder allocated.
-    fn nv12(sample: &IMFSample, w: usize) -> Result<Mapped, Error> {
+    /// A 4:2:0 sample in memory, its rows `row` bytes, locked: a 2D buffer says its pitch, and its length the rows the
+    /// decoder allocated.
+    fn in_memory(sample: &IMFSample, row: usize) -> Result<Mapped, Error> {
         unsafe {
             let buf = sample.ConvertToContiguousBuffer().map_err(mf)?;
             let (mut scan0, mut pitch, mut start, mut len) =
@@ -722,7 +1033,7 @@ impl Mapped {
                 }
                 Err(_) => {
                     buf.Lock(&mut scan0, None, Some(&mut len)).map_err(mf)?;
-                    pitch = w as i32;
+                    pitch = row as i32;
                     (len as usize, Unmap::Buffer(buf))
                 }
             };
@@ -736,7 +1047,7 @@ impl Mapped {
             m.rows = len / m.pitch.max(1) * 2 / 3;
             if m.pitch == 0 || (m.rows + m.rows.div_ceil(2)) * m.pitch > len {
                 return Err(err(format!(
-                    "Media Foundation: an NV12 frame {w} wide in {len} bytes at pitch {pitch}"
+                    "Media Foundation: a 4:2:0 frame of {row} bytes a row in {len} bytes at pitch {pitch}"
                 )));
             }
             Ok(m)
@@ -838,6 +1149,145 @@ mod tests {
             }
         }
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// P010 in BT.2020's matrix, limited range: black, white and BT.2020's own red come out as ffmpeg's rgba64le has
+    /// them, and an 8-bit sample (NV12) is read as a tenth bit's worth of 10.
+    #[test]
+    fn p010_turns_into_rgba16() {
+        let deep = Deep {
+            wide: true,
+            kr: 0.2627,
+            kb: 0.0593,
+            full: false,
+        };
+        let one = |y: u16, cb: u16, cr: u16, deep: Deep| -> [u16; 4] {
+            // a 2 × 2 picture of one colour, its pitch wider than its rows
+            let (pitch, mut luma, mut chroma) = (8, vec![0u8; 16], vec![0u8; 8]);
+            let put = |plane: &mut Vec<u8>, i: usize, v: u16| {
+                if deep.wide {
+                    plane[i * 2..i * 2 + 2].copy_from_slice(&(v << 6).to_le_bytes());
+                } else {
+                    plane[i] = (v >> 2) as u8;
+                }
+            };
+            let b = if deep.wide { 1 } else { 2 };
+            for i in [0, 1, pitch / 2 * b, pitch / 2 * b + 1] {
+                put(&mut luma, i, y);
+            }
+            put(&mut chroma, 0, cb);
+            put(&mut chroma, 1, cr);
+            let mut out = vec![0u8; 2 * 2 * 8];
+            yuv_to_rgba16(&luma, &chroma, pitch, 2, 2, deep, &mut out);
+            assert!(out.chunks(8).all(|px| px == &out[..8]), "every pixel alike");
+            std::array::from_fn(|k| u16::from_le_bytes([out[k * 2], out[k * 2 + 1]]))
+        };
+        assert_eq!(one(64, 512, 512, deep), [0, 0, 0, 65535]);
+        assert_eq!(one(940, 512, 512, deep), [65535, 65535, 65535, 65535]);
+        // R′ = 1, G′ = B′ = 0: Y′ 0.2627, Cb −0.1396, Cr 0.5
+        let red = one(294, 387, 960, deep);
+        assert!(red[0] > 65000 && red[1] < 300 && red[2] < 300, "{red:?}");
+        let nv12 = Deep {
+            wide: false,
+            ..deep
+        };
+        assert_eq!(one(940, 512, 512, nv12), [65535, 65535, 65535, 65535]);
+        assert_eq!(one(64, 512, 512, nv12), [0, 0, 0, 65535]);
+    }
+
+    /// Makes a 320 × 180 test clip with ffmpeg.
+    fn clip(dir: &Path, name: &str, filter: &str, codec: &[&str]) -> std::path::PathBuf {
+        let path = dir.join(name);
+        let made =
+            std::process::Command::new(std::env::var("FFMPEG").unwrap_or_else(|_| "ffmpeg".into()))
+                .args(["-v", "error", "-y", "-f", "lavfi", "-i"])
+                .arg("testsrc2=s=320x180:r=30:d=0.5")
+                .args(["-vf", filter])
+                .args(codec)
+                .arg(&path)
+                .status()
+                .expect("ffmpeg makes the test clip");
+        assert!(made.success());
+        path
+    }
+
+    /// A PQ AV1 clip (10 bits; Windows' AV1 decoder comes with the system, HEVC's does not) comes as 16-bit RGBA with
+    /// its tags and its MaxCLL, which only its decoder says; a P3 H.264 one (8 bits) as 16-bit RGBA too, on the GPU
+    /// and in software alike; an SDR one as before.
+    #[test]
+    fn a_clip_in_its_own_colour_keeps_its_tags_and_light() {
+        let dir = std::env::temp_dir().join(format!("moga-mf-tags-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let tags = |p: &str, t: &str, m: &str| {
+            format!("setparams=color_primaries={p}:color_trc={t}:colorspace={m}:range=tv")
+        };
+        let pq = clip(
+            &dir,
+            "pq.mp4",
+            &format!(
+                "format=yuv420p10le,{}",
+                tags("bt2020", "smpte2084", "bt2020nc")
+            ),
+            &[
+                "-c:v",
+                "libsvtav1",
+                "-svtav1-params",
+                "enable-hdr=1:content-light=4000,400:color-primaries=9:transfer-characteristics=16:matrix-coefficients=9",
+            ],
+        );
+        let p3 = clip(
+            &dir,
+            "p3.mp4",
+            &format!("format=yuv420p,{}", tags("smpte432", "bt709", "bt709")),
+            &["-c:v", "libx264"],
+        );
+        let sdr = clip(
+            &dir,
+            "sdr.mp4",
+            &format!("format=yuv420p,{}", tags("bt709", "bt709", "bt709")),
+            &["-c:v", "libx264"],
+        );
+        let frame = |path: &Path, on_gpu: bool| {
+            let mut clip = open(path, on_gpu).unwrap();
+            let p = clip.frame(3).unwrap();
+            (clip.backend(), p)
+        };
+        let (pq, p3, sdr) = (frame(&pq, true), frame(&p3, true), frame(&sdr, true));
+        let p3_sw = frame(&dir.join("p3.mp4"), false);
+        let _ = std::fs::remove_dir_all(&dir);
+        if pq.0 == Some("ffmpeg") {
+            eprintln!("no AV1 decoder on this computer: ffmpeg decoded the PQ clip");
+        } else {
+            let p = pq.1;
+            assert_eq!((p.layout, p.width, p.height), (Layout::Rgba16, 320, 180));
+            assert_eq!(
+                (p.colour.primaries, p.colour.transfer, p.colour.peak),
+                (Primaries::Bt2020, Transfer::Pq, 4000)
+            );
+        }
+        for (p3, how) in [(p3, "gpu"), (p3_sw, "software")] {
+            let p = p3.1;
+            assert_eq!(
+                (p.layout, p.width, p.height),
+                (Layout::Rgba16, 320, 180),
+                "{how}"
+            );
+            assert_eq!(
+                (p.colour.primaries, p.colour.transfer),
+                (Primaries::DisplayP3, Transfer::Srgb),
+                "{how}"
+            );
+            // the H.264 decoder's NV12, not the video processor's P010 (whose chroma came out zero): the first of
+            // testsrc2's colour bars is not grey
+            let px = &p.packed()[(90 * 320 + 20) * 8..];
+            let [r, g, b] = std::array::from_fn(|k| u16::from_le_bytes([px[k * 2], px[k * 2 + 1]]));
+            assert!(
+                r.abs_diff(g) > 1000 || g.abs_diff(b) > 1000,
+                "{how}: {r} {g} {b}"
+            );
+        }
+        assert_eq!(sdr.1.layout, Layout::Nv12(YuvMatrix::Bt709));
+        assert!(sdr.1.colour.is_srgb());
     }
 
     #[test]

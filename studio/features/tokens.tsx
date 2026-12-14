@@ -19,7 +19,7 @@ import { cornersOf } from '../ui/list';
 import { NumberField } from '../ui/scrub';
 import { Picker } from '../ui/select';
 import { Segmented } from '../ui/tabs';
-import { colorOf, fontItems, reloadTokens, tokenList, tokenTitle, type Token } from './choices';
+import { colorOf, fontItems, pickFont, reloadTokens, tokenList, tokenTitle, type Token } from './choices';
 import { drafts, holdToken, putToken } from './held-token';
 
 type TokenKind = 'color' | 'size' | 'font' | 'motion';
@@ -299,7 +299,7 @@ function ValueEditor(props: {
           size="sm"
           items={fontItems(String(t().value))}
           value={String(t().value)}
-          onChange={(v) => props.onChange({ value: v })}
+          onChange={(v) => void pickFont(v).then((ok) => ok && props.onChange({ value: v }))}
           label={tr('tokens.value')}
           placeholder={tr('review.font_search')}
           empty={tr('review.font_none')}

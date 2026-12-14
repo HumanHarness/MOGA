@@ -29,7 +29,11 @@ if (!dir || !composition) throw new Error('usage: node engine/convert.ts <projec
 const fwd = (p: string) => p.split(path.sep).join('/');
 const project = new Project(dir);
 const out = path.resolve(values.out ?? path.join('engine/fixture/projects', path.basename(path.resolve(dir))));
-const repo = path.join(import.meta.dirname, '..');
+// MOGA's own folder: the checkout (this file is engine/convert.ts) or the package (bundled as dist/convert.js by
+// scripts/npm-package.ts and scripts/engine-build.ts, beside dist/moga.js, with engine/library, tokens and runtime)
+const repo = path.resolve(import.meta.dirname, '..');
+/** MOGA's CLI as this copy has it: its source in a checkout, the bundle in a package */
+const CLI = fs.existsSync(path.join(repo, 'cli', 'moga.ts')) ? path.join(repo, 'cli', 'moga.ts') : path.join(repo, 'dist', 'moga.js');
 
 /** runtime/component-host.ts bundled for a page (its component.js loaded beside it). */
 let hostJs: string | undefined;
@@ -101,7 +105,7 @@ function bakeFrames(bake: object, into: string, frames: number) {
     fs.mkdirSync(into, { recursive: true });
     for (let a = 0; a < frames; a += 500) {
       const ns = Array.from({ length: Math.min(500, frames - a) }, (_, i) => `${a + i}f`);
-      execFileSync(process.execPath, [path.join(repo, 'cli/moga.ts'), 'still', 'bake', JSON.stringify(ns)], {
+      execFileSync(process.execPath, [CLI, 'still', 'bake', JSON.stringify(ns)], {
         cwd: tmp,
         stdio: ['ignore', 'ignore', 'inherit'],
         maxBuffer: 1 << 28,

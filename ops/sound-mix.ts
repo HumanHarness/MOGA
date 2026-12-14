@@ -1,11 +1,16 @@
 // A render's sound (FR4): the composition's audio elements (and its video elements' own sound) trimmed, faded, at their volume (or keyframed gain) and
-// placed at their times, mixed by ffmpeg under the encoded picture. The web version mixes the same in Web Audio
-// (web/src/export.ts mixSounds).
+// placed at their times, mixed under the encoded picture. The engine mixes it (moga-gpu --mix, engine/src/mix.rs) from
+// each sound's conformed samples (ops/sound-conform.ts), the mixer the web export mixes with in the browser
+// (runtime/engine-export.ts mixSound), so the same samples give the same mix on both; ffmpeg only writes it as AAC
+// (Opus in a WebM). A checkout without the engine built mixes with an ffmpeg graph instead.
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import type { Sound } from '../core/types.ts';
 import { ffmpeg } from './ffmpeg.ts';
+import { engineBinary } from './engine-render.ts';
+import { CHANNELS, RATE, conformSound } from './sound-conform.ts';
 
 /** A keyframed volume (gain points, seconds from the sound's start) as an ffmpeg expression of t, the time since
  * the trimmed sound begins (off seconds into it): straight lines between the points, flat before and after. */
@@ -36,7 +41,61 @@ export function hasSound(f: string): boolean {
 }
 
 /** The composition's sounds, mixed under a rendered stretch [from, from + len) seconds of the video (AAC; Opus in a WebM). */
-export function mixSounds(dir: string, video: string, sounds: Sound[], from: number, len: number, kbps = 192) {
+export async function mixSounds(dir: string, video: string, sounds: Sound[], from: number, len: number, kbps = 192) {
+  if (!fs.existsSync(engineBinary())) return mixWithFfmpeg(dir, video, sounds, from, len, kbps);
+  const placed: Sound[] = [];
+  for (const s of sounds) {
+    const f = path.resolve(dir, s.src.replace(/^\//, ''));
+    if (!fs.existsSync(f)) throw new Error(`sound ${s.src} not found`);
+    const at = s.at ?? 0;
+    // one that plays only outside the stretch is not decoded for it
+    if (at >= from + len || at + (s.dur ?? Infinity) <= from) continue;
+    placed.push({ ...s, src: (await conformSound(dir, f)).file });
+  }
+  if (!placed.length) return;
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-mix-'));
+  try {
+    const spec = path.join(work, 'mix.json');
+    const pcm = path.join(work, 'mix.f32');
+    fs.writeFileSync(spec, JSON.stringify({ sounds: placed, from, len }));
+    const m = spawnSync(engineBinary(), ['--mix', spec, pcm], { encoding: 'utf8' });
+    if (m.status) throw new Error(`moga-gpu --mix: ${(m.stderr || m.error?.message || '').trim()}`);
+    if (!(JSON.parse(m.stdout) as { frames: number }).frames) return;
+    mux(video, ['-f', 'f32le', '-ar', String(RATE), '-ac', String(CHANNELS), '-i', pcm], ['-map', '0:v', '-map', '1:a'], kbps);
+  } finally {
+    fs.rmSync(work, { recursive: true, force: true });
+  }
+}
+
+/** The video with the sound `input` gives (mapped by `maps`) encoded beside its picture, in place. */
+function mux(video: string, input: string[], maps: string[], kbps: number) {
+  const ext = path.extname(video) || '.mp4';
+  const tmp = video.slice(0, video.length - path.extname(video).length) + '.sound' + ext;
+  const p = spawnSync(ffmpeg(), [
+    '-v',
+    'error',
+    '-y',
+    '-i',
+    video,
+    ...input,
+    ...maps,
+    '-c:v',
+    'copy',
+    '-c:a',
+    // WebM carries Opus, not AAC
+    ext === '.webm' ? 'libopus' : 'aac',
+    '-b:a',
+    `${kbps}k`,
+    '-shortest',
+    tmp,
+  ]);
+  if (p.status) throw new Error('ffmpeg: ' + p.stderr.toString().trim());
+  fs.renameSync(tmp, video);
+}
+
+/** The same mix as an ffmpeg graph, where the engine is not built. Its gain steps once per decoded frame (1,024
+ * samples), not at every sample as the engine's does. */
+function mixWithFfmpeg(dir: string, video: string, sounds: Sound[], from: number, len: number, kbps = 192) {
   const inputs: string[] = [];
   const chains: string[] = [];
   sounds.forEach((s, i) => {
@@ -61,34 +120,11 @@ export function mixSounds(dir: string, video: string, sounds: Sound[], from: num
   });
   if (!chains.length) return;
   const labels = chains.map((c) => c.slice(c.lastIndexOf('[')));
-  const graph = [...chains, `${labels.join('')}amix=inputs=${labels.length}:normalize=0:dropout_transition=0,apad,atrim=duration=${len.toFixed(3)}[mix]`].join(
-    ';',
-  );
-  const ext = path.extname(video) || '.mp4';
-  const tmp = video.slice(0, video.length - path.extname(video).length) + '.sound' + ext;
-  const p = spawnSync(ffmpeg(), [
-    '-v',
-    'error',
-    '-y',
-    '-i',
-    video,
-    ...inputs,
-    '-filter_complex',
-    graph,
-    '-map',
-    '0:v',
-    '-map',
-    '[mix]',
-    '-c:v',
-    'copy',
-    '-c:a',
-    // WebM carries Opus, not AAC
-    ext === '.webm' ? 'libopus' : 'aac',
-    '-b:a',
-    `${kbps}k`,
-    '-shortest',
-    tmp,
-  ]);
-  if (p.status) throw new Error('ffmpeg: ' + p.stderr.toString().trim());
-  fs.renameSync(tmp, video);
+  // amix stamps its first frame with a broken time when a delayed input starts it (ffmpeg 6.1), and the muxer then
+  // cuts the sound to a fraction of a second: its frames are stamped again from their count
+  const graph = [
+    ...chains,
+    `${labels.join('')}amix=inputs=${labels.length}:normalize=0:dropout_transition=0,asetpts=N/SR/TB,apad,atrim=duration=${len.toFixed(3)}[mix]`,
+  ].join(';');
+  mux(video, inputs, ['-filter_complex', graph, '-map', '0:v', '-map', '[mix]'], kbps);
 }

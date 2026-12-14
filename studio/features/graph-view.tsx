@@ -28,6 +28,7 @@ import { dragCursor } from '../ui/cursors';
 import { Icon } from '../ui/icon';
 import { boxIcon, iconTone, TYPE_LABEL } from './node-look';
 import { RightMenu } from '../ui/menu';
+import { staggered } from '../ui/stagger';
 import { linkAsk, movedTo, newId, unlinkAsk, type Target } from './graph-gesture';
 import { NodeFind, openFind } from './graph-search';
 import {
@@ -59,6 +60,8 @@ import { graphHand, howOf, spaceUpGraph, marquee, marqueeFor, nextSel, pickMany,
 
 const LABEL = 'text-(length:--type-label-medium) leading-(--type-label-medium-line)';
 const SMALL = 'text-(length:--type-body-small) leading-(--type-body-small-line)';
+/** Where a box goes while it is being made: its size, a tonal block (ui/skeleton.tsx's colour). */
+const COMING = 'absolute rounded-(--radius-sm) bg-surface-container-highest';
 
 /** Each type's colour, on its ports and its wires (the mock-up's: Path teal, Vector amber, Pixel green, Points pink). */
 const DOT = 12;
@@ -338,6 +341,10 @@ function LayerView(props: { layer: TsxEl; ctl: ViewCtl }) {
   const shownRect = computed(() => viewRect(props.ctl));
   const inView = (x: number, y: number, w: number, h: number) => nearView(shownRect(), x, y, w, h);
   const boxesShown = computed(() => graph().boxes.filter((b) => inView(b.x, b.y, BOX_W, boxHeight(b))));
+  // the pane shows at once, a block where each box goes (COMING), and the boxes are made a few a frame after (ui/stagger.ts)
+  const made = staggered(() => boxesShown().length);
+  const boxesMade = computed(() => boxesShown().slice(0, made()));
+  const boxesComing = computed(() => boxesShown().slice(made()));
   const curvesShown = computed(() => curves().filter((c) => inView(mid(c).x, mid(c).y, 0, 0)));
   const link = () => (linkDraft()?.layer === id() ? linkDraft() : null);
   /** While a wire is held: what each box would do with it (taken, refused, or the box it comes from). */
@@ -426,7 +433,10 @@ function LayerView(props: { layer: TsxEl; ctl: ViewCtl }) {
               />
             )}
           </Each>
-          <Each of={boxesShown()} key={(b) => b.id}>
+          <Each of={boxesComing()} key={(b) => b.id}>
+            {(b) => <View class={COMING} style={{ left: b().x, top: b().y, width: BOX_W, height: boxHeight(b()) }} testID={`graph-coming-${b().id}`} />}
+          </Each>
+          <Each of={boxesMade()} key={(b) => b.id}>
             {(b) => (
               <NodeBox
                 box={b()}

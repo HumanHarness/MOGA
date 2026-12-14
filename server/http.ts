@@ -132,7 +132,10 @@ export function createHandler(
         const tsx = u.searchParams.get('tsx');
         if (tsx) {
           try {
-            return json(res, 200, { ...tsxPreview(project.dir, tsx, parseTsx, JSON.parse(u.searchParams.get('tune') || 'null')), sheets: packSheets() });
+            return json(res, 200, {
+              ...tsxPreview(project.dir, tsx, parseTsx, JSON.parse(u.searchParams.get('tune') || 'null')),
+              sheets: packSheets(project.dir),
+            });
           } catch (e) {
             return json(res, 404, { error: (e as Error).message });
           }
@@ -147,7 +150,11 @@ export function createHandler(
         } catch (e) {
           return json(res, 404, { error: (e as Error).message });
         }
-        return json(res, 200, { ...enginePreview(project.dir, composition, compiled, theme, tune), sheets: packSheets(), pickable: pickable(compiled) });
+        return json(res, 200, {
+          ...enginePreview(project.dir, composition, compiled, theme, tune),
+          sheets: packSheets(project.dir),
+          pickable: pickable(compiled),
+        });
       }
       if (u.pathname === '/api/pages' && req.method === 'POST') {
         const chunks: Buffer[] = [];
