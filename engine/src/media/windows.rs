@@ -21,18 +21,26 @@
 use super::{Backend, Decoder, Error, Layout, Picture, Pool, Timing, YuvMatrix, err, timing_of};
 use crate::colour::{Primaries, Source, Transfer};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::OnceLock;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use windows::Win32::Foundation::HMODULE;
+use windows::Win32::Foundation::{CloseHandle, HANDLE};
 use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_HARDWARE;
 use windows::Win32::Graphics::Direct3D11::{
-    D3D11_BIND_DECODER, D3D11_CPU_ACCESS_READ, D3D11_CREATE_DEVICE_BGRA_SUPPORT,
-    D3D11_CREATE_DEVICE_VIDEO_SUPPORT, D3D11_MAP_FLAG_DO_NOT_WAIT, D3D11_MAP_READ,
-    D3D11_MAPPED_SUBRESOURCE, D3D11_SDK_VERSION, D3D11_TEXTURE2D_DESC, D3D11_USAGE_STAGING,
-    D3D11CreateDevice, ID3D11Device, ID3D11DeviceContext, ID3D11Multithread, ID3D11Texture2D,
+    D3D11_ASYNC_GETDATA_DONOTFLUSH, D3D11_BIND_DECODER, D3D11_BIND_SHADER_RESOURCE, D3D11_BOX,
+    D3D11_CPU_ACCESS_READ, D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_CREATE_DEVICE_VIDEO_SUPPORT,
+    D3D11_MAP_FLAG_DO_NOT_WAIT, D3D11_MAP_READ, D3D11_MAPPED_SUBRESOURCE, D3D11_QUERY_DESC,
+    D3D11_QUERY_EVENT, D3D11_RESOURCE_MISC_SHARED, D3D11_RESOURCE_MISC_SHARED_NTHANDLE,
+    D3D11_SDK_VERSION, D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT, D3D11_USAGE_STAGING,
+    D3D11CreateDevice, ID3D11Device, ID3D11DeviceContext, ID3D11Multithread, ID3D11Query,
+    ID3D11Texture2D,
 };
-use windows::Win32::Graphics::Dxgi::Common::DXGI_SAMPLE_DESC;
-use windows::Win32::Graphics::Dxgi::DXGI_ERROR_WAS_STILL_DRAWING;
+use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT, DXGI_FORMAT_NV12, DXGI_SAMPLE_DESC};
+use windows::Win32::Graphics::Dxgi::{
+    DXGI_ERROR_WAS_STILL_DRAWING, DXGI_SHARED_RESOURCE_READ, DXGI_SHARED_RESOURCE_WRITE,
+    IDXGIDevice, IDXGIResource1,
+};
 use windows::Win32::Media::MediaFoundation::{
     IMF2DBuffer, IMF2DBuffer2, IMFAttributes, IMFDXGIBuffer, IMFDXGIDeviceManager, IMFMediaBuffer,
     IMFMediaType, IMFSample, IMFSourceReader, MF_E_INVALID_POSITION, MF_E_TOPO_CODEC_NOT_FOUND,
@@ -48,7 +56,7 @@ use windows::Win32::Media::MediaFoundation::{
 };
 use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
-use windows::core::{GUID, HSTRING, Interface};
+use windows::core::{BOOL, GUID, HSTRING, Interface};
 
 /// Frames this far ahead of the last one are reached by decoding forward; farther, by seeking.
 const AHEAD: usize = 48;
@@ -155,6 +163,140 @@ fn gpu() -> Option<&'static Gpu> {
     })
     .as_ref()
 }
+
+/// Whether a frame decoded on the GPU is handed to the renderer where it lies ([`Shared`]): set by the renderer once it
+/// knows it can sample this device's textures ([`allow_sharing`]); until then, and with `MOGA_ZERO_COPY=off`, frames
+/// are copied back into memory as before.
+static SHARING: AtomicBool = AtomicBool::new(false);
+
+/// The LUID of the GPU clips decode on (its DXGI adapter's): a renderer on another GPU cannot open its textures.
+pub fn decoder_luid() -> Option<i64> {
+    let g = gpu()?;
+    unsafe {
+        let desc = g
+            .device
+            .cast::<IDXGIDevice>()
+            .ok()?
+            .GetAdapter()
+            .ok()?
+            .GetDesc()
+            .ok()?;
+        Some(((desc.AdapterLuid.HighPart as i64) << 32) | desc.AdapterLuid.LowPart as i64)
+    }
+}
+
+/// Lets clips hand their frames over on the GPU: called by a renderer whose device is on the decoders' GPU and opens
+/// shared NV12 textures (`crate::windows_surface`).
+pub fn allow_sharing() {
+    let off = std::env::var("MOGA_ZERO_COPY")
+        .is_ok_and(|v| matches!(v.to_ascii_lowercase().as_str(), "off" | "none" | "0" | "no"));
+    SHARING.store(!off, Ordering::Release);
+}
+
+/// A decoded frame left on the GPU: an NV12 texture of the frame's size that the decoder's frame was copied into on the
+/// GPU, shared through an NT handle with the renderer's device (Vulkan or D3D12), which opens it once and samples its
+/// two planes (`crate::windows_surface`). Each clip keeps a few ([`RING`]) and reuses one no picture holds any more.
+pub struct Shared {
+    /// unique in the process: what the renderer keeps its opened texture by
+    pub key: u64,
+    pub handle: HANDLE,
+    pub width: u32,
+    pub height: u32,
+    pub format: DXGI_FORMAT,
+    texture: ID3D11Texture2D,
+}
+
+// the texture is on the multithread-protected device, and the handle is only read
+unsafe impl Send for Shared {}
+unsafe impl Sync for Shared {}
+
+impl Drop for Shared {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = CloseHandle(self.handle);
+        }
+    }
+}
+
+impl Shared {
+    fn new(
+        device: &ID3D11Device,
+        width: u32,
+        height: u32,
+        format: DXGI_FORMAT,
+    ) -> Result<Self, Error> {
+        static KEY: AtomicU64 = AtomicU64::new(1);
+        let d = D3D11_TEXTURE2D_DESC {
+            Width: width,
+            Height: height,
+            MipLevels: 1,
+            ArraySize: 1,
+            Format: format,
+            SampleDesc: DXGI_SAMPLE_DESC {
+                Count: 1,
+                Quality: 0,
+            },
+            Usage: D3D11_USAGE_DEFAULT,
+            BindFlags: D3D11_BIND_SHADER_RESOURCE.0 as u32,
+            CPUAccessFlags: 0,
+            MiscFlags: (D3D11_RESOURCE_MISC_SHARED.0 | D3D11_RESOURCE_MISC_SHARED_NTHANDLE.0)
+                as u32,
+        };
+        unsafe {
+            let mut texture = None;
+            device
+                .CreateTexture2D(&d, None, Some(&mut texture))
+                .map_err(mf)?;
+            let texture = texture.ok_or_else(|| err("Media Foundation: no shared texture"))?;
+            let handle = texture
+                .cast::<IDXGIResource1>()
+                .map_err(mf)?
+                .CreateSharedHandle(
+                    None,
+                    (DXGI_SHARED_RESOURCE_READ | DXGI_SHARED_RESOURCE_WRITE).0,
+                    windows::core::PCWSTR::null(),
+                )
+                .map_err(mf)?;
+            Ok(Self {
+                key: KEY.fetch_add(1, Ordering::Relaxed),
+                handle,
+                width,
+                height,
+                format,
+                texture,
+            })
+        }
+    }
+
+    /// Its planes copied back into memory, packed as [`Layout::Nv12`] lays them out for a `w` × `h` picture: for what
+    /// needs bytes (a still read by the CPU, a renderer that cannot open it).
+    pub fn packed(&self, w: u32, h: u32) -> Vec<u8> {
+        let (w, h) = (w as usize, h as usize);
+        let mut out = vec![0u8; Layout::Nv12(YuvMatrix::Bt709).bytes(w as u32, h as u32)];
+        let Some(g) = gpu() else { return out };
+        let mut staging = None;
+        let Ok(m) = (unsafe { map_copy(&g.device, &self.texture, 0, &mut staging) }) else {
+            return out;
+        };
+        let (cw, ch) = (w.div_ceil(2) * 2, h.div_ceil(2));
+        unsafe {
+            for y in 0..h {
+                out[y * w..(y + 1) * w]
+                    .copy_from_slice(std::slice::from_raw_parts(m.base.add(y * m.pitch), w));
+            }
+            let chroma = m.base.add(m.rows * m.pitch);
+            for y in 0..ch {
+                out[w * h + y * cw..w * h + (y + 1) * cw]
+                    .copy_from_slice(std::slice::from_raw_parts(chroma.add(y * m.pitch), cw));
+            }
+        }
+        out
+    }
+}
+
+/// Frames each clip keeps on the GPU for the renderer: the frame drawn, the two frames the renderer keeps a texture
+/// for after it stops drawing one, and those decoded ahead.
+const RING: usize = 8;
 
 static ON_GPU: AtomicUsize = AtomicUsize::new(0);
 
@@ -674,6 +816,8 @@ fn open(path: &Path, on_gpu: bool) -> Result<Box<dyn Decoder>, Error> {
         colour: decode.colour,
         seat: decode.seat,
         staging: None,
+        ring: Vec::new(),
+        query: None,
     }))
 }
 
@@ -697,6 +841,10 @@ struct Clip {
     seat: Option<Seat>,
     /// the texture a frame decoded on the GPU is copied into for the CPU to read, and how it was made
     staging: Option<(ID3D11Texture2D, D3D11_TEXTURE2D_DESC)>,
+    /// the textures frames are handed to the renderer in, on the GPU ([`Shared`]), and the query a copy into one is
+    /// waited on with
+    ring: Vec<Arc<Shared>>,
+    query: Option<ID3D11Query>,
 }
 
 /// Which frame a presentation time is: the nearest one.
@@ -820,71 +968,98 @@ impl Clip {
         }
     }
 
-    /// The GPU's NV12 or P010 texture behind a sample, copied into one the CPU reads and mapped: its first row, pitch
-    /// and luma rows. None for a sample in memory. Media Foundation's own way, locking the sample's buffer, took
-    /// 7 ms a 1080p frame on BEAR-PC; this 0.8 ms.
+    /// The GPU's NV12 or P010 texture behind a sample, copied into one the CPU reads and mapped ([`map_copy`]). None
+    /// for a sample in memory.
     fn map_texture(&mut self, sample: &IMFSample) -> Result<Option<Mapped>, Error> {
         let Some((tex, slice)) = texture_of(sample) else {
             return Ok(None);
         };
-        unsafe {
-            let mut desc = D3D11_TEXTURE2D_DESC::default();
-            tex.GetDesc(&mut desc);
-            let device = tex.GetDevice().map_err(mf)?;
-            // the decoder's textures are an array, a frame a slice; the copy is one slice of the same size
-            let made = self.staging.as_ref().is_some_and(|(_, d)| {
-                (d.Width, d.Height, d.Format) == (desc.Width, desc.Height, desc.Format)
-            });
-            if !made {
-                let d = D3D11_TEXTURE2D_DESC {
-                    Width: desc.Width,
-                    Height: desc.Height,
-                    MipLevels: 1,
-                    ArraySize: 1,
-                    Format: desc.Format,
-                    SampleDesc: DXGI_SAMPLE_DESC {
-                        Count: 1,
-                        Quality: 0,
-                    },
-                    Usage: D3D11_USAGE_STAGING,
-                    BindFlags: 0,
-                    CPUAccessFlags: D3D11_CPU_ACCESS_READ.0 as u32,
-                    MiscFlags: 0,
-                };
-                let mut staging = None;
-                device
-                    .CreateTexture2D(&d, None, Some(&mut staging))
-                    .map_err(mf)?;
-                let staging = staging
-                    .ok_or_else(|| err("Media Foundation: no texture to copy a frame into"))?;
-                self.staging = Some((staging, d));
+        let device = unsafe { tex.GetDevice() }.map_err(mf)?;
+        unsafe { map_copy(&device, &tex, slice, &mut self.staging) }.map(Some)
+    }
+
+    /// The decoded NV12 frame behind a sample, handed to the renderer on the GPU: copied (on the GPU, the shown size
+    /// only) into one of the clip's [`Shared`] textures no picture holds, once the copy is done. None when sharing is
+    /// off, the sample is in memory, or every texture is held (then it is copied back into memory as before).
+    fn share(&mut self, sample: &IMFSample, layout: Layout) -> Result<Option<Picture>, Error> {
+        if !SHARING.load(Ordering::Acquire) {
+            return Ok(None);
+        }
+        let Some((tex, slice)) = texture_of(sample) else {
+            return Ok(None);
+        };
+        // NV12 is laid out in pairs of rows and columns
+        let (w, h) = (self.size.0.div_ceil(2) * 2, self.size.1.div_ceil(2) * 2);
+        let mut desc = D3D11_TEXTURE2D_DESC::default();
+        unsafe { tex.GetDesc(&mut desc) };
+        if desc.Format != DXGI_FORMAT_NV12 || desc.Width < w || desc.Height < h {
+            return Ok(None);
+        }
+        self.ring.retain(|s| (s.width, s.height) == (w, h));
+        let free = self
+            .ring
+            .iter()
+            .find(|s| Arc::strong_count(s) == 1)
+            .cloned();
+        let device = unsafe { tex.GetDevice() }.map_err(mf)?;
+        let shared = match free {
+            Some(s) => s,
+            None if self.ring.len() < RING => {
+                let s = Arc::new(Shared::new(&device, w, h, DXGI_FORMAT_NV12)?);
+                self.ring.push(s.clone());
+                s
             }
-            let staging = self.staging.as_ref().map(|s| s.0.clone()).unwrap();
+            None => return Ok(None),
+        };
+        unsafe {
             let context = device.GetImmediateContext().map_err(mf)?;
-            context.CopySubresourceRegion(&staging, 0, 0, 0, 0, &tex, slice, None);
+            if self.query.is_none() {
+                let mut q = None;
+                device
+                    .CreateQuery(
+                        &D3D11_QUERY_DESC {
+                            Query: D3D11_QUERY_EVENT,
+                            MiscFlags: 0,
+                        },
+                        Some(&mut q),
+                    )
+                    .map_err(mf)?;
+                self.query = q;
+            }
+            let query = self.query.as_ref().unwrap();
+            let area = D3D11_BOX {
+                left: 0,
+                top: 0,
+                front: 0,
+                right: w,
+                bottom: h,
+                back: 1,
+            };
+            context.CopySubresourceRegion(&shared.texture, 0, 0, 0, 0, &tex, slice, Some(&area));
+            context.End(query);
             context.Flush();
-            // wait for the copy without holding the device, which the other clips' decoders share
-            let mut m = D3D11_MAPPED_SUBRESOURCE::default();
-            loop {
-                match context.Map(
-                    &staging,
-                    0,
-                    D3D11_MAP_READ,
-                    D3D11_MAP_FLAG_DO_NOT_WAIT.0 as u32,
-                    Some(&mut m),
-                ) {
-                    Ok(()) => break,
-                    Err(e) if e.code() == DXGI_ERROR_WAS_STILL_DRAWING => std::thread::yield_now(),
-                    Err(e) => return Err(mf(e)),
+            // the renderer's device sees the texture only once this device has written it: waited for here, on the
+            // clip's own thread, without holding the device the other clips' decoders share
+            // (an event query writes TRUE once done: GetData's S_FALSE, not yet, reads as Ok here)
+            let mut done = BOOL(0);
+            while !done.as_bool() {
+                context
+                    .GetData(
+                        query,
+                        Some(&mut done as *mut BOOL as *mut _),
+                        std::mem::size_of::<BOOL>() as u32,
+                        D3D11_ASYNC_GETDATA_DONOTFLUSH.0 as u32,
+                    )
+                    .map_err(mf)?;
+                if !done.as_bool() {
+                    std::thread::yield_now();
                 }
             }
-            Ok(Some(Mapped {
-                base: m.pData as *const u8,
-                pitch: m.RowPitch as usize,
-                rows: desc.Height as usize,
-                unmap: Unmap::Texture(context, staging),
-            }))
         }
+        let mut p = Picture::new(self.size.0, self.size.1, layout, Vec::new(), self.turn);
+        p.shared = Some(shared);
+        p.opaque = true;
+        Ok(Some(p))
     }
 
     /// A 4:2:0 sample's planes (`b` bytes a sample), readable while the result is held: from the GPU's texture or the
@@ -907,8 +1082,11 @@ impl Clip {
     /// An NV12 sample's planes, packed: its Y′ rows, then its CbCr rows, which start after the rows the decoder
     /// allocated (often more than shown: 1088 for 1080).
     fn copy_out_nv12(&mut self, sample: &IMFSample, matrix: YuvMatrix) -> Result<Picture, Error> {
-        let (w, h) = (self.size.0 as usize, self.size.1 as usize);
         let layout = Layout::Nv12(matrix);
+        if let Some(p) = self.share(sample, layout)? {
+            return Ok(p);
+        }
+        let (w, h) = (self.size.0 as usize, self.size.1 as usize);
         let mut pixels = self.pool.take(layout.bytes(w as u32, h as u32));
         let (cw, ch) = (w.div_ceil(2) * 2, h.div_ceil(2));
         let m = self.planes(sample, 1)?;
@@ -992,6 +1170,74 @@ impl Clip {
         p.opaque = true;
         p.pool = Some(self.pool.clone());
         Ok(p)
+    }
+}
+
+/// `tex`'s slice `slice` copied into a texture the CPU reads (`staging`, made or remade to match) and mapped: its first
+/// row, pitch and luma rows. Media Foundation's own way, locking the sample's buffer, took 7 ms a 1080p frame on
+/// BEAR-PC; this 0.8 ms.
+unsafe fn map_copy(
+    device: &ID3D11Device,
+    tex: &ID3D11Texture2D,
+    slice: u32,
+    staging: &mut Option<(ID3D11Texture2D, D3D11_TEXTURE2D_DESC)>,
+) -> Result<Mapped, Error> {
+    unsafe {
+        let mut desc = D3D11_TEXTURE2D_DESC::default();
+        tex.GetDesc(&mut desc);
+        // the decoder's textures are an array, a frame a slice; the copy is one slice of the same size
+        let made = staging.as_ref().is_some_and(|(_, d)| {
+            (d.Width, d.Height, d.Format) == (desc.Width, desc.Height, desc.Format)
+        });
+        if !made {
+            let d = D3D11_TEXTURE2D_DESC {
+                Width: desc.Width,
+                Height: desc.Height,
+                MipLevels: 1,
+                ArraySize: 1,
+                Format: desc.Format,
+                SampleDesc: DXGI_SAMPLE_DESC {
+                    Count: 1,
+                    Quality: 0,
+                },
+                Usage: D3D11_USAGE_STAGING,
+                BindFlags: 0,
+                CPUAccessFlags: D3D11_CPU_ACCESS_READ.0 as u32,
+                MiscFlags: 0,
+            };
+            let mut made = None;
+            device
+                .CreateTexture2D(&d, None, Some(&mut made))
+                .map_err(mf)?;
+            let made =
+                made.ok_or_else(|| err("Media Foundation: no texture to copy a frame into"))?;
+            *staging = Some((made, d));
+        }
+        let staging = staging.as_ref().map(|s| s.0.clone()).unwrap();
+        let context = device.GetImmediateContext().map_err(mf)?;
+        context.CopySubresourceRegion(&staging, 0, 0, 0, 0, tex, slice, None);
+        context.Flush();
+        // wait for the copy without holding the device, which the other clips' decoders share
+        let mut m = D3D11_MAPPED_SUBRESOURCE::default();
+        loop {
+            match context.Map(
+                &staging,
+                0,
+                D3D11_MAP_READ,
+                D3D11_MAP_FLAG_DO_NOT_WAIT.0 as u32,
+                Some(&mut m),
+            ) {
+                Ok(()) => break,
+                Err(e) if e.code() == DXGI_ERROR_WAS_STILL_DRAWING => std::thread::yield_now(),
+                Err(e) => return Err(mf(e)),
+            }
+        }
+        Ok(Mapped {
+            base: m.pData as *const u8,
+            pitch: m.RowPitch as usize,
+            rows: desc.Height as usize,
+            unmap: Unmap::Texture(context, staging),
+        })
     }
 }
 

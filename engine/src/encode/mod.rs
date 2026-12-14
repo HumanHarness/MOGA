@@ -1,7 +1,7 @@
 //! Export: the engine's frames into a video file with the platform's own encoder, the frames never leaving the GPU.
 //!
-//! One seam, a backend per platform. The engine draws a frame into a [`crate::gpu::Renderer::target`] texture in the
-//! export's colour space ([`Settings::colour`]: 8-bit sRGB for BT.709 SDR, RGBA16F for Display P3 and HDR),
+//! One seam, a backend per platform. [`crate::gpu::Renderer::draw_working`] stops at the linear premultiplied
+//! RGBA16F frame. With the same output transform as the screen and no intermediate RGB quantisation,
 //! [`Encoder::frame`] converts it on the GPU into Y′CbCr planes the backend lends ([`Backend::planes`]) and hands them to
 //! the backend ([`Backend::submit`]), which encodes and muxes them. The planes are NV12 (8-bit 4:2:0), P010 (10-bit
 //! 4:2:0) or P210 (10-bit 4:2:2, ProRes), with the matrix of the colour space (BT.709, or BT.2020 for HDR), limited
@@ -32,6 +32,8 @@ pub mod light;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod readback;
 pub mod sound;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests;
 #[cfg(target_vendor = "apple")]
 mod timecode;
 #[cfg(windows)]
@@ -82,6 +84,33 @@ impl Layout {
         match self {
             Self::Nv12 => (F::R8Unorm, F::Rg8Unorm),
             Self::P010 | Self::P210 => (F::R16Unorm, F::Rg16Unorm),
+        }
+    }
+
+    /// Only native adapters can advertise storage writes beyond WebGPU's guaranteed formats.
+    /// Both planes must support them for the whole block to be written in one dispatch.
+    pub fn plane_usage(
+        self,
+        adapter: &wgpu::Adapter,
+        device: &wgpu::Device,
+    ) -> wgpu::TextureUsages {
+        use wgpu::TextureUsages as U;
+        let (y, uv) = self.formats();
+        if device
+            .features()
+            .contains(wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES)
+            && device.limits().max_storage_textures_per_shader_stage >= 2
+            && [y, uv].into_iter().all(|format| {
+                let caps = adapter.get_texture_format_features(format);
+                caps.allowed_usages.contains(U::STORAGE_BINDING)
+                    && caps
+                        .flags
+                        .contains(wgpu::TextureFormatFeatureFlags::STORAGE_WRITE_ONLY)
+            })
+        {
+            U::STORAGE_BINDING
+        } else {
+            U::RENDER_ATTACHMENT
         }
     }
 
@@ -229,6 +258,7 @@ pub trait Backend {
 
 /// Opens a backend for `s`, the hardware one when the platform has it and `prefer` allows it.
 pub fn open(
+    adapter: &wgpu::Adapter,
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     s: &Settings,
@@ -249,21 +279,22 @@ pub fn open(
     {
         return Err("10-bit video needs 16-bit textures, which this GPU does not offer".into());
     }
+    let usage = layout.plane_usage(adapter, device);
     if prefer != Prefer::Ffmpeg {
         #[cfg(target_vendor = "apple")]
-        match apple::VideoToolbox::open(device, s) {
+        match apple::VideoToolbox::open(device, s, usage) {
             Ok(b) => return Ok(Box::new(b)),
             Err(e) if prefer == Prefer::Hardware => return Err(e),
             Err(e) => eprintln!("moga-gpu: no hardware encoder ({e}); encoding with ffmpeg"),
         }
         #[cfg(windows)]
-        match windows::MediaFoundation::open(device, queue, s) {
+        match windows::MediaFoundation::open(device, queue, s, usage) {
             Ok(b) => return Ok(Box::new(b)),
             Err(e) if prefer == Prefer::Hardware => return Err(e),
             Err(e) => eprintln!("moga-gpu: no hardware encoder ({e}); encoding with ffmpeg"),
         }
         #[cfg(target_os = "linux")]
-        match ffmpeg::Ffmpeg::hardware(device, queue, s) {
+        match ffmpeg::Ffmpeg::hardware(device, queue, s, usage) {
             Ok(b) => return Ok(Box::new(b)),
             Err(e) if prefer == Prefer::Hardware => return Err(e),
             Err(e) => eprintln!("moga-gpu: no hardware encoder ({e}); encoding in software"),
@@ -274,44 +305,34 @@ pub fn open(
         }
     }
     #[cfg(not(target_arch = "wasm32"))]
-    return Ok(Box::new(ffmpeg::Ffmpeg::open(device, queue, s)?));
+    return Ok(Box::new(ffmpeg::Ffmpeg::open(device, queue, s, usage)?));
     #[cfg(target_arch = "wasm32")]
-    let _ = (device, queue);
+    let _ = (queue, usage);
     #[cfg(target_arch = "wasm32")]
     Err("the browser exports with WebCodecs, not this module".into())
 }
 
-/// The pass that turns a drawn frame (a [`crate::gpu::Renderer::target`] texture, in the export's colour space) into
-/// the two Y′CbCr planes of a [`Layout`]: what every backend is fed, and what the protocol's `planes` reads back for a
-/// host that encodes the frames itself (the browser's WebCodecs, `runtime/engine-export.ts`).
+/// Converts a linear premultiplied working frame into the planes lent by the encoder or read by WebCodecs.
+/// Select the pipeline from the actual textures. Shared surfaces may support fewer uses than the adapter.
 pub struct Convert {
-    y: wgpu::RenderPipeline,
-    uv: wgpu::RenderPipeline,
-    layout: wgpu::BindGroupLayout,
-    /// what the pass reads besides the frame: the matrix, the bit depth, 4:2:2 or 4:2:0 (nv12.wgsl `Yuv`)
+    compute: std::sync::OnceLock<wgpu::ComputePipeline>,
+    fragments: std::sync::OnceLock<[wgpu::RenderPipeline; 2]>,
     params: wgpu::Buffer,
-    /// the planes it writes
     pub planes: Layout,
 }
 
 impl Convert {
-    /// The pass for frames in `colour`, into `planes`.
     pub fn new(device: &wgpu::Device, colour: Output, planes: Layout) -> Self {
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("moga-gpu nv12"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("nv12.wgsl").into()),
-        });
         let (kr, kb) = colour.primaries().luma();
-        let params: [f32; 8] = [
+        // nv12.wgsl Yuv. The meter reads just the OutputColour prefix.
+        let mut params = [0.0f32; 20];
+        params[..16].copy_from_slice(&colour.uniform());
+        params[16..].copy_from_slice(&[
             kr as f32,
             kb as f32,
             planes.bits() as f32,
-            0.0,
             if planes == Layout::P210 { 1.0 } else { 0.0 },
-            0.0,
-            0.0,
-            0.0,
-        ];
+        ]);
         let params = wgpu::util::DeviceExt::create_buffer_init(
             device,
             &wgpu::util::BufferInitDescriptor {
@@ -320,40 +341,40 @@ impl Convert {
                 usage: wgpu::BufferUsages::UNIFORM,
             },
         );
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("moga-gpu nv12"),
-            entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                    count: None,
-                },
-            ],
-        });
-        let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: None,
-            bind_group_layouts: &[Some(&layout)],
-            immediate_size: 0,
-        });
+        Self {
+            compute: Default::default(),
+            fragments: Default::default(),
+            params,
+            planes,
+        }
+    }
+
+    fn shader(&self, device: &wgpu::Device, storage: bool) -> wgpu::ShaderModule {
+        let mut source = crate::colour::wgsl();
+        source.push_str(include_str!("nv12.wgsl"));
+        if storage {
+            let (y, uv) = match self.planes {
+                Layout::Nv12 => ("r8unorm", "rg8unorm"),
+                Layout::P010 | Layout::P210 => ("r16unorm", "rg16unorm"),
+            };
+            source.push_str(
+                &include_str!("planes.wgsl")
+                    .replace("Y_FORMAT", y)
+                    .replace("UV_FORMAT", uv),
+            );
+        }
+        device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("moga-gpu planes"),
+            source: wgpu::ShaderSource::Wgsl(source.into()),
+        })
+    }
+
+    fn fragments(&self, device: &wgpu::Device) -> [wgpu::RenderPipeline; 2] {
+        let shader = self.shader(device, false);
         let pipeline = |fs: &str, format| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(fs),
-                layout: Some(&pl),
+                layout: None,
                 vertex: wgpu::VertexState {
                     module: &shader,
                     entry_point: Some("full_vs"),
@@ -377,17 +398,10 @@ impl Convert {
                 cache: None,
             })
         };
-        let (yf, uvf) = planes.formats();
-        Self {
-            y: pipeline("y_fs", yf),
-            uv: pipeline("uv_fs", uvf),
-            layout,
-            params,
-            planes,
-        }
+        let (yf, uvf) = self.planes.formats();
+        [pipeline("y_fs", yf), pipeline("uv_fs", uvf)]
     }
 
-    /// Records the conversion of `frame` into `planes` on `enc`.
     pub fn record(
         &self,
         device: &wgpu::Device,
@@ -395,22 +409,57 @@ impl Convert {
         frame: &wgpu::Texture,
         planes: &Planes,
     ) {
-        let view = frame.create_view(&wgpu::TextureViewDescriptor::default());
-        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: None,
-            layout: &self.layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: self.params.as_entire_binding(),
-                },
-            ],
-        });
-        for (target, pipeline) in [(&planes.y, &self.y), (&planes.uv, &self.uv)] {
+        debug_assert_eq!(frame.format(), crate::gpu::WORK);
+        let view = frame.create_view(&Default::default());
+        let texture = |binding, view| wgpu::BindGroupEntry {
+            binding,
+            resource: wgpu::BindingResource::TextureView(view),
+        };
+        let input = texture(0, &view);
+        let params = wgpu::BindGroupEntry {
+            binding: 1,
+            resource: self.params.as_entire_binding(),
+        };
+        let targets = [&planes.y, &planes.uv];
+        if targets.iter().all(|v| {
+            v.texture()
+                .usage()
+                .contains(wgpu::TextureUsages::STORAGE_BINDING)
+        }) {
+            let pipeline = self.compute.get_or_init(|| {
+                device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                    label: Some("moga-gpu planes"),
+                    layout: None,
+                    module: &self.shader(device, true),
+                    entry_point: Some("planes"),
+                    compilation_options: Default::default(),
+                    cache: None,
+                })
+            });
+            let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: None,
+                layout: &pipeline.get_bind_group_layout(0),
+                entries: &[input, params, texture(2, &planes.y), texture(3, &planes.uv)],
+            });
+            let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                label: Some("moga-gpu planes"),
+                timestamp_writes: None,
+            });
+            pass.set_pipeline(pipeline);
+            pass.set_bind_group(0, &group, &[]);
+            let size = planes.uv.texture().size();
+            pass.dispatch_workgroups(size.width.div_ceil(8), size.height.div_ceil(8), 1);
+            return;
+        }
+
+        let inputs = [input, params];
+        let pipelines = self.fragments.get_or_init(|| self.fragments(device));
+        for (target, pipeline) in targets.into_iter().zip(pipelines) {
+            let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: None,
+                layout: &pipeline.get_bind_group_layout(0),
+                entries: &inputs,
+            });
             let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: None,
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -461,8 +510,7 @@ impl Encoder {
         self.backend.name()
     }
 
-    /// Encodes `frame` (a drawn [`crate::gpu::Renderer::target`] texture, in the export's colour space) as frame `n`. Waits for the conversion on the GPU, not
-    /// for the encoder.
+    /// Encodes the working texture returned by [`crate::gpu::Renderer::draw_working`] as frame `n`.
     pub fn frame(
         &mut self,
         device: &wgpu::Device,
@@ -479,7 +527,14 @@ impl Encoder {
         if let Some((meter, _)) = &self.light {
             let size = frame.size();
             let view = frame.create_view(&wgpu::TextureViewDescriptor::default());
-            meter.frame(device, &mut enc, &view, size.width, size.height);
+            meter.frame(
+                device,
+                &mut enc,
+                &view,
+                &self.convert.params,
+                size.width,
+                size.height,
+            );
         }
         let index = queue.submit([enc.finish()]);
         // an encoder that reads the planes in place reads them once this returns; a GPU that never finishes fails the

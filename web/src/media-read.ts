@@ -42,7 +42,7 @@ export function inputOf(f: string): Input {
 }
 
 /** A file in the tab's file system as mediabunny reads it: its size, then the byte ranges it asks for. */
-function fileSource(f: string) {
+export function fileSource(f: string) {
   return new CustomSource({
     getSize: () => fs.statSync(f).size,
     read: (start, end) => {

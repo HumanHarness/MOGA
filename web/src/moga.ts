@@ -3,7 +3,8 @@
 import path from 'node:path';
 import fs from './node/fs.ts';
 import { Project, REPO } from '../../ops/project.ts';
-import { Renderer } from '../../ops/render.ts';
+// web/src/engine-draw.ts in the bundle (vite.config.ts tabModules)
+import { EngineRenderer } from '../../ops/engine-draw.ts';
 import { Chats } from '../../agent/chat.ts';
 import { registry } from '../../ops/registry.ts';
 import { idOf, listProjects, onClosed, openProject } from '../../ops/projects.ts';
@@ -80,7 +81,8 @@ export function contextOf(dir: string): Context {
     const project = new Project(dir);
     c = {
       project,
-      renderer: new Renderer(project),
+      // a TSX composition's stills and videos drawn by MOGA's engine in the tab, the rest by the stage
+      renderer: new EngineRenderer(project),
       chats: new Chats(project, REPO),
       outDir: path.join(dir, 'out'),
       surface: 'http',

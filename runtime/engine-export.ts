@@ -26,6 +26,8 @@ export type FilmExport = {
   sounds?: FilmSound[];
   /** a sound's file decoded to stereo 32-bit floats at 48 kHz, interleaved (null: no sound track, as a video's may lack) */
   decodeSound?: (src: string) => Promise<Float32Array | null>;
+  /** the film's size when not the composition's (a render's scale): each frame's planes resized to it, even sides */
+  size?: { width: number; height: number };
   /** the sound's bits a second, 192 kbps (the desktop's) unless set */
   audioBitrate?: number;
   signal?: AbortSignal;
@@ -95,7 +97,9 @@ export async function exportFilm(ask: (req: Ask, bytes?: Uint8Array) => Promise<
     };
     if (answer.error) throw new Error(answer.error);
     if (!a.bytes || answer.layout !== 'nv12') throw new Error(`frame ${frame}: no planes read back`);
-    return { width: answer.width, height: answer.height, bytes: a.bytes };
+    const size = o.size;
+    if (!size || (size.width === answer.width && size.height === answer.height)) return { width: answer.width, height: answer.height, bytes: a.bytes };
+    return { ...size, bytes: resizeNv12(a.bytes, answer.width, answer.height, size.width, size.height) };
   };
   const first = await read(o.from);
   const { width, height } = first;
@@ -169,6 +173,63 @@ export async function exportFilm(ask: (req: Ask, bytes?: Uint8Array) => Promise<
     rate,
     seconds: (performance.now() - began) / 1000,
   };
+}
+
+/** NV12 planes resized: Y′ at the new size and CbCr at half of it, each with a triangle filter as wide as the step
+ * (bilinear going up, every pixel covered weighed in going down, as ffmpeg's and Pillow's area-aware filters do), in
+ * the planes' own values, so the colours stay the engine's BT.709 exactly. */
+export function resizeNv12(src: Uint8Array, sw: number, sh: number, dw: number, dh: number): Uint8Array {
+  if (dw % 2 || dh % 2) throw new Error(`a film's sides are even: ${dw}×${dh}`);
+  const out = new Uint8Array(dw * dh + dw * (dh / 2));
+  resizePlane(src.subarray(0, sw * sh), sw, sh, 1, out.subarray(0, dw * dh), dw, dh);
+  resizePlane(src.subarray(sw * sh), sw / 2, sh / 2, 2, out.subarray(dw * dh), dw / 2, dh / 2);
+  return out;
+}
+
+/** Each output sample's taps along one axis: the input samples it weighs and how much. */
+function taps(from: number, to: number): { first: Int32Array; count: Int32Array; weights: Float32Array; width: number } {
+  const scale = from / to;
+  const support = Math.max(1, scale);
+  const width = Math.ceil(support) * 2 + 1;
+  const first = new Int32Array(to);
+  const count = new Int32Array(to);
+  const weights = new Float32Array(to * width);
+  for (let j = 0; j < to; j++) {
+    const centre = (j + 0.5) * scale - 0.5;
+    const lo = Math.max(0, Math.ceil(centre - support));
+    const hi = Math.min(from - 1, Math.floor(centre + support));
+    let sum = 0;
+    let n = 0;
+    for (let i = lo; i <= hi && n < width; i++, n++) {
+      const w = Math.max(0, 1 - Math.abs(i - centre) / support);
+      weights[j * width + n] = w;
+      sum += w;
+    }
+    first[j] = lo;
+    count[j] = n;
+    for (let k = 0; k < n; k++) weights[j * width + k] /= sum || 1;
+  }
+  return { first, count, weights, width };
+}
+
+/** One plane of `channels` interleaved samples a pixel resized, rows then columns. */
+function resizePlane(src: Uint8Array, sw: number, sh: number, channels: number, out: Uint8Array, dw: number, dh: number) {
+  const x = taps(sw, dw);
+  const y = taps(sh, dh);
+  const rows = new Float32Array(dw * channels * sh);
+  for (let r = 0; r < sh; r++)
+    for (let j = 0; j < dw; j++)
+      for (let c = 0; c < channels; c++) {
+        let v = 0;
+        for (let k = 0; k < x.count[j]!; k++) v += src[(r * sw + x.first[j]! + k) * channels + c]! * x.weights[j * x.width + k]!;
+        rows[(r * dw + j) * channels + c] = v;
+      }
+  for (let r = 0; r < dh; r++)
+    for (let j = 0; j < dw * channels; j++) {
+      let v = 0;
+      for (let k = 0; k < y.count[r]!; k++) v += rows[(y.first[r]! + k) * dw * channels + j]! * y.weights[r * y.width + k]!;
+      out[r * dw * channels + j] = Math.max(0, Math.min(255, Math.round(v)));
+    }
 }
 
 /** The engine's mix of `sounds` over the film's seconds [from, from + len), stereo floats at 48 kHz, interleaved; null

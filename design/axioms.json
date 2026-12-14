@@ -325,6 +325,7 @@
         "ops/render.ts",
         "ops/engine-render.ts",
         "ops/engine-draw.ts",
+        "ops/tsx-target.ts",
         "ops/cef.ts",
         "ops/engine-preview.ts",
         "ops/tsx-compile.ts",
