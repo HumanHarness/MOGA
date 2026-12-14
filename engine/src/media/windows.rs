@@ -946,6 +946,8 @@ impl Clip {
         }
         drop(m);
         let mut p = Picture::new(self.size.0, self.size.1, Layout::Rgba16, pixels, self.turn);
+        // from Y′CbCr, which has no alpha
+        p.opaque = true;
         p.colour = self.colour;
         p.pool = Some(self.pool.clone());
         Ok(p)
@@ -987,6 +989,7 @@ impl Clip {
             px[3] = 255;
         }
         let mut p = Picture::new(self.size.0, self.size.1, Layout::Bgra8, pixels, self.turn);
+        p.opaque = true;
         p.pool = Some(self.pool.clone());
         Ok(p)
     }

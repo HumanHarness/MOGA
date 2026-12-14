@@ -34,16 +34,23 @@ fn picture_fs(in: Out) -> @location(0) vec4<f32> {
   let texels = uv * vec2f(textureDimensions(picture_tex));
   let span = max(length(dpdx(texels)), length(dpdy(texels)));
   let level = max(log2(max(span, 1e-6)) - 1.0, 0.0);
+  // a picture texture holds premultiplied values (gpu.rs Renderer::uploaded), so the filter and the mips average
+  // colour weighed by how opaque it is: a transparent texel, whatever its RGB, adds nothing to its neighbours' edge
   var c = textureSampleLevel(picture_tex, picture_sampler, uv, level);
   // into the working space from the picture's own colour (uv_t.zw: its transfer and primaries, colour.rs
-  // Source::ids); an sRGB one is linearised
+  // Source::ids); an sRGB one is linearised. The curves are of straight values: unpremultiplied first, and
+  // premultiplied again in linear light below
   let src = b.uv_t.zw;
-  if (src.x > 0.5 || src.y > 0.5) {
-    c = vec4(source_to_working(c.rgb, src), c.a);
-  } else {
-    c = vec4(to_linear(c.rgb), c.a);
+  var rgb = vec3(0.0);
+  if (c.a > 0.0) {
+    rgb = c.rgb / c.a;
   }
-  let pic = vec4(c.rgb * c.a, c.a) * inner * dest;
+  if (src.x > 0.5 || src.y > 0.5) {
+    rgb = source_to_working(rgb, src);
+  } else {
+    rgb = to_linear(rgb);
+  }
+  let pic = vec4(rgb * c.a, c.a) * inner * dest;
   var color = pic + b.fill * inner * (1.0 - pic.a);
   if (border > 0.0) {
     let ring = max(outer - inner, 0.0);

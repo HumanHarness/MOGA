@@ -14,7 +14,7 @@ use std::rc::Rc;
 
 /// A page's pixels as handed in.
 enum Pixels {
-    /// RGBA, sRGB-encoded, straight alpha, row by row
+    /// RGBA, sRGB-encoded, premultiplied (as handed in, straight, times alpha), row by row
     Rgba(Vec<u8>),
     /// a browser's picture (HTML-in-Canvas, or a frame the page decoded): copied on the GPU, no read back
     #[cfg(target_arch = "wasm32")]
@@ -69,20 +69,29 @@ pub struct Handed {
 }
 
 impl Handed {
-    /// A page's frame, handed in for `key` (as [`Wanted::key`]): RGBA, `width × height`, straight alpha.
+    /// A page's frame, handed in for `key` (as [`Wanted::key`]): RGBA, `width × height`, straight alpha. It is kept
+    /// premultiplied, as every picture texture is (pictures.wgsl).
     pub fn hand(
         &mut self,
         key: &str,
         frame: i64,
         width: u32,
         height: u32,
-        rgba: Vec<u8>,
+        mut rgba: Vec<u8>,
     ) -> Result<(), String> {
         if rgba.len() != (width as usize) * (height as usize) * 4 {
             return Err(format!(
                 "outside {key}: {} bytes for {width}×{height} RGBA",
                 rgba.len()
             ));
+        }
+        for p in rgba.as_chunks_mut::<4>().0 {
+            let a = p[3] as u32;
+            if a < 255 {
+                for c in &mut p[..3] {
+                    *c = ((*c as u32 * a + 127) / 255) as u8;
+                }
+            }
         }
         self.held.insert(
             key.to_owned(),
@@ -176,7 +185,7 @@ impl OutsideRenderer for HandedRenderer {
                                 origin: wgpu::Origin3d::ZERO,
                                 aspect: wgpu::TextureAspect::All,
                                 color_space: wgpu::PredefinedColorSpace::Srgb,
-                                premultiplied_alpha: false,
+                                premultiplied_alpha: true,
                             },
                             size,
                         ),

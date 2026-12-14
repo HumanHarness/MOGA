@@ -473,12 +473,7 @@ impl Renderer {
         let blur = pipeline(&with_layer, "layer_vs", "blur_fs", WORK, None);
         let presents = [output, FORMAT]
             .into_iter()
-            .map(|f| {
-                (
-                    f,
-                    pipeline(&with_layer, "present_vs", "present_fs", f, None),
-                )
-            })
+            .map(|f| (f, present_pipeline(&device, &shader, &with_layer, f)))
             .collect();
         Self {
             device,
@@ -531,33 +526,7 @@ impl Renderer {
         if self.presents.contains_key(&format) {
             return;
         }
-        let p = self
-            .device
-            .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("present_fs"),
-                layout: Some(&self.with_layer),
-                vertex: wgpu::VertexState {
-                    module: &self.shader,
-                    entry_point: Some("present_vs"),
-                    buffers: &[],
-                    compilation_options: Default::default(),
-                },
-                fragment: Some(wgpu::FragmentState {
-                    module: &self.shader,
-                    entry_point: Some("present_fs"),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format,
-                        blend: None,
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                    compilation_options: Default::default(),
-                }),
-                primitive: wgpu::PrimitiveState::default(),
-                depth_stencil: None,
-                multisample: wgpu::MultisampleState::default(),
-                multiview_mask: None,
-                cache: None,
-            });
+        let p = present_pipeline(&self.device, &self.shader, &self.with_layer, format);
         self.presents.insert(format, p);
     }
 
@@ -1345,7 +1314,7 @@ impl Renderer {
                     mip_level_count: 1,
                     sample_count: 1,
                     dimension: wgpu::TextureDimension::D2,
-                    // a page's picture: sRGB-encoded, straight alpha
+                    // a page's picture: sRGB-encoded, premultiplied, as every picture texture is
                     format: wgpu::TextureFormat::Rgba8Unorm,
                     usage: wgpu::TextureUsages::TEXTURE_BINDING
                         | wgpu::TextureUsages::RENDER_ATTACHMENT
@@ -1444,7 +1413,7 @@ impl Renderer {
                     mip_level_count: 1,
                     sample_count: 1,
                     dimension: wgpu::TextureDimension::D2,
-                    // what the shader writes (premultiplied, as a WebGL canvas holds it), sRGB-encoded and unpremultiplied: a picture
+                    // what the shader writes (premultiplied, as a WebGL canvas holds it), sRGB-encoded: a picture
                     format: wgpu::TextureFormat::Rgba8Unorm,
                     usage: wgpu::TextureUsages::TEXTURE_BINDING
                         | wgpu::TextureUsages::RENDER_ATTACHMENT,
@@ -1795,15 +1764,15 @@ impl Renderer {
                 mip_level_count: 1,
                 sample_count: 1,
                 dimension: wgpu::TextureDimension::D2,
-                // the values as they are, encoded as the picture's colour says: sampled as a browser does, and converted
-                // into the working space by the picture shader
+                // the values encoded as the picture's colour says, premultiplied (Picture::premultiplied): sampled as a
+                // browser does, and converted into the working space by the picture shader
                 format,
                 usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
                 view_formats: &[],
             }),
         };
         if pic.width > 0 && pic.height > 0 {
-            let packed = pic.packed();
+            let packed = pic.premultiplied();
             let bytes: std::borrow::Cow<[u8]> = if format == wgpu::TextureFormat::Rgba16Float {
                 packed
                     .as_chunks::<2>()
@@ -1934,6 +1903,54 @@ fn texels_per_pixel(b: &PicturePrim, width: u32, height: u32) -> f64 {
 
 /// Pictures (not shaders' or pages') the frame draws at under half their size somewhere: they are sampled from a mip
 /// chain, as a browser samples a picture it shrinks, rather than shimmering as every other texel is skipped.
+/// The present pass into a target in `format`, dithered at the target's own depth (shaders.wgsl present_dither): an
+/// 8-bit one bands dark gradients without it, a float one needs none.
+fn present_pipeline(
+    device: &wgpu::Device,
+    shader: &wgpu::ShaderModule,
+    layout: &wgpu::PipelineLayout,
+    format: wgpu::TextureFormat,
+) -> wgpu::RenderPipeline {
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("present_fs"),
+        layout: Some(layout),
+        vertex: wgpu::VertexState {
+            module: shader,
+            entry_point: Some("present_vs"),
+            buffers: &[],
+            compilation_options: Default::default(),
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: shader,
+            entry_point: Some("present_fs"),
+            targets: &[Some(wgpu::ColorTargetState {
+                format,
+                blend: None,
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+            compilation_options: wgpu::PipelineCompilationOptions {
+                constants: &[("PRESENT_CODE", present_code(format))],
+                ..Default::default()
+            },
+        }),
+        primitive: wgpu::PrimitiveState::default(),
+        depth_stencil: None,
+        multisample: wgpu::MultisampleState::default(),
+        multiview_mask: None,
+        cache: None,
+    })
+}
+
+/// One code of a present target's (shaders.wgsl `PRESENT_CODE`): what its dither is scaled to; 0 for a float target.
+fn present_code(format: wgpu::TextureFormat) -> f64 {
+    use wgpu::TextureFormat as F;
+    match format {
+        F::Rgba8Unorm | F::Bgra8Unorm => 1.0 / 255.0,
+        F::Rgb10a2Unorm => 1.0 / 1023.0,
+        _ => 0.0,
+    }
+}
+
 fn small_pictures(prims: &Prims) -> std::collections::BTreeSet<u64> {
     prims
         .ops
@@ -1971,6 +1988,11 @@ mod tests {
 
     /// `pic` drawn into a `size` × `size` frame, scaled by `scale`, read back as 8-bit RGBA.
     fn drawn(pic: crate::media::Picture, scale: f64, size: u32) -> Vec<u8> {
+        drawn_on(pic, scale, size, [0.0, 0.0, 0.0, 1.0])
+    }
+
+    /// As [`drawn`], over `ground` (premultiplied sRGB).
+    fn drawn_on(pic: crate::media::Picture, scale: f64, size: u32, ground: [f32; 4]) -> Vec<u8> {
         let instance = wgpu::Instance::default();
         let (_, device, queue) = pollster::block_on(device(&instance, None)).unwrap();
         let mut r = Renderer::new(device, queue);
@@ -1978,7 +2000,7 @@ mod tests {
         let prims = Prims {
             width: size,
             height: size,
-            ground: [0.0, 0.0, 0.0, 1.0],
+            ground,
             ops: vec![Op::Picture(PicturePrim {
                 transform: Affine::scale(scale),
                 size: [w, h],
@@ -2071,6 +2093,53 @@ mod tests {
             got.chunks(4).all(|p| p[0].abs_diff(128) <= 2),
             "half-size stripes are not the bilinear mean"
         );
+    }
+
+    #[test]
+    fn a_transparent_edge_scaled_up_never_darkens() {
+        // orange on the left, transparent black on the right (as most PNGs store transparency), over white: both
+        // have full red, so every pixel between them must too. Filtered straight, the black bled in (red down to 202).
+        let pixels = (0..4 * 4)
+            .flat_map(|i| {
+                if i % 4 < 2 {
+                    [255, 140, 0, 255]
+                } else {
+                    [0, 0, 0, 0]
+                }
+            })
+            .collect();
+        let pic = crate::media::Picture::new(4, 4, crate::media::Layout::Rgba8, pixels, 0);
+        let got = drawn_on(pic, 16.0, 64, [1.0, 1.0, 1.0, 1.0]);
+        let reds: Vec<u8> = got.chunks(4).take(64).map(|p| p[0]).collect();
+        assert!(reds.iter().all(|r| *r >= 254), "a dark edge: {reds:?}");
+        // and the edge still runs from orange to white
+        let greens: Vec<u8> = got.chunks(4).take(64).map(|p| p[1]).collect();
+        assert!(greens.windows(2).all(|w| w[1] >= w[0]), "{greens:?}");
+        assert_eq!((greens[0], greens[63]), (140, 255));
+    }
+
+    #[test]
+    fn a_dark_ramp_on_an_8_bit_target_is_dithered_not_banded() {
+        // two 16-bit texels, codes 10 and 14 of 255, stretched over 256 pixels: five flat bands when rounded, a ramp
+        // in each column's mean when dithered
+        let code = |c: f64| ((c / 255.0 * 65535.0).round() as u16).to_le_bytes();
+        let texel = |c: f64| [code(c), code(c), code(c), 65535u16.to_le_bytes()].concat();
+        let pixels = [texel(10.0), texel(14.0)].concat();
+        let pic = crate::media::Picture::new(2, 1, crate::media::Layout::Rgba16, pixels, 0);
+        let size = 256;
+        let got = drawn(pic, 128.0, size);
+        // the picture is 256 × 128: the rows it covers
+        let mean = |x: usize| {
+            (0..128)
+                .map(|y| got[(y * size as usize + x) * 4] as f64)
+                .sum::<f64>()
+                / 128.0
+        };
+        // inside the ramp (the texels' centres at 64 and 192), where bilinear runs linearly from 10 to 14
+        let worst = (72..184)
+            .map(|x| (mean(x) - (10.0 + 4.0 * (x as f64 + 0.5 - 64.0) / 128.0)).abs())
+            .fold(0.0, f64::max);
+        assert!(worst < 0.2, "columns stray {worst:.2} codes from the ramp");
     }
 
     #[test]
