@@ -21,7 +21,7 @@ export const TSX_OPERATIONS: Operation[] = [
     name: 'read_tsx',
     fr: 'FR4',
     description:
-      "A composition written in TSX (compositions/<name>.tsx) as its tree: each element by id with its tag, its attributes as source text and its children; a <Layer>'s children are its nodes, wired by in/of/map refs. With no path, the project's TSX compositions by path. Read-only.",
+      "A composition written in TSX (compositions/<name>.tsx) as its tree: each element by id with its tag, its attributes as source text and its children; a <Layer>'s children are its nodes, wired by in/of/map refs. With it, which lines write each element (lines) and where the graph view draws its nodes (places, from compositions/<name>.graph.json; null when it has none). With no path, the project's TSX compositions by path. Read-only.",
     input: { type: 'object', properties: { path: { type: 'string', description: 'compositions/<name>.tsx' } } },
     positional: ['path'],
     run: (ctx, i) => (i.path ? readTsx(ctx.project.dir, i.path) : { compositions: tsxCompositions(ctx.project.dir) }),
