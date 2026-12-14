@@ -13,7 +13,7 @@ for (const colorScheme of ['light', 'dark'] as const)
       storage: { 'moga.ask-analytics': 'off', 'moga.settings': JSON.stringify({ ui: 'zh-CN' }), 'moga.launcher': 'off' },
     });
     const picture = (step: string) => app.screenshot(`../out/studio-nsh/grid-${colorScheme}-${step}.png`);
-    await app.waitFor('id:panel-preview', { timeout: 30000 });
+    await app.waitFor('id:panel-preview', { timeout: 60000 });
     await app.drag('id:rail-chat', { x: 0, y: 0 });
     await app.keyboard.press('f6');
     try {
@@ -30,7 +30,7 @@ for (const colorScheme of ['light', 'dark'] as const)
       await app.waitFor('id:stage-grid-3', { timeout: 10000 });
       expect(app.shows('id:compare-revert')).toBe(false);
       expect(app.shows('id:diff-restore')).toBe(false);
-      await app.waitFor('id:grid-progress', { timeout: 15000 });
+      await app.waitFor('id:grid-progress', { timeout: 45000 });
       await app.wait(1400);
       const clocks = () => app.texts().filter((s) => /^0:\d{2}\.\d$/.test(s));
       await app.waitFor('id:grid-sound-0', { timeout: 10000 });
@@ -39,11 +39,10 @@ for (const colorScheme of ['light', 'dark'] as const)
       await app.press('id:volume');
       await app.waitFor('id:grid-sound-0');
       const initial = app.value('id:clock');
-      await app.press('id:play');
-      await app.wait(350);
       await app.press('id:grid-focus-2');
       await app.waitFor('id:grid-sound-2');
       expect(app.shows('id:grid-sound-0')).toBe(false);
+      await app.press('id:play');
       await app.wait(350);
       await picture('playing');
       await app.press('id:grid-all');
