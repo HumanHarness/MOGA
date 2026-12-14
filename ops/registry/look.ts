@@ -3,8 +3,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
-import { ffmpeg } from '../ffmpeg.ts';
+import { stillOf } from '../media-read.ts';
 import { operation, type In, type Operation } from '../operation.ts';
 import type { Context } from '../context.ts';
 import { MG } from '../project.ts';
@@ -62,20 +61,15 @@ export async function look(ctx: Context, i: In): Promise<{ file: string; frames:
   if (media && !fs.existsSync(path.join(ctx.project.dir, media))) throw new Error(`no media file "${media}" (search kind media)`);
   const ref: string | undefined =
     (i.reference && filePath(ctx.project.dir, String(i.reference))) ?? (media && mediaKind(media) === 'video' ? media : undefined) ?? e?.reference;
-  const tab = tabStill(ctx);
   let files: Still[];
   let name: string;
   if (media && !ref) {
     if (mediaKind(media) !== 'image') throw new Error(`look shows pictures and videos; "${media}" is ${mediaKind(media) ?? 'neither'}`);
     name = path.basename(media);
     const file = path.join(ctx.outDir, 'tmp', 'look', `${name}.png`);
-    if (tab) files = [{ frame: 0, t: 0, file: await tab(path.join(ctx.project.dir, media), file) }];
-    else {
-      fs.mkdirSync(path.dirname(file), { recursive: true });
-      const r = spawnSync(ffmpeg(), ['-y', '-v', 'error', '-i', path.join(ctx.project.dir, media), '-frames:v', '1', file]);
-      if (r.status) throw new Error(r.stderr.toString());
-      files = [{ frame: 0, t: 0, file }];
-    }
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, await stillOf({ file: path.join(ctx.project.dir, media) }, { format: 'png' }));
+    files = [{ frame: 0, t: 0, file }];
   } else if (ref) {
     // a reference: its own seconds (or frames), at t, across from/to, or across all of it
     const r = probeReference(ctx.project.dir, ref);

@@ -6,7 +6,8 @@
 //! process for every seek (150 ms on an i7-11800H, 400 to 550 ms with CUDA or VA-API, which set up their device in
 //! every process). Hardware decoding goes through one device a process (`hw_device_ctx`), set up once and shared by
 //! every clip: CUDA on a machine with NVIDIA's driver, VA-API elsewhere; a clip whose codec, profile or format the
-//! device cannot take, or that fails on it, decodes in software. Frames are downloaded as NV12 and uploaded as before.
+//! device cannot take, or that fails on it, decodes in software. Frames are downloaded as NV12 and uploaded as before,
+//! except NVDEC's on Linux while a renderer takes them on the GPU ([`CudaFrame`], `crate::linux_surface`).
 //!
 //! Frame times are read as `ops/references.ts` reads them (the packets' times from the stream's start), and each frame
 //! decoded is placed by its own time, so a decoder that drops or repeats a frame never shifts the ones after it.
@@ -17,6 +18,8 @@ use std::ffi::{CStr, CString, c_int};
 use std::os::unix::ffi::OsStringExt;
 use std::path::Path;
 use std::ptr;
+#[cfg(target_os = "linux")]
+use std::sync::Arc;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -29,6 +32,10 @@ const SWS_BICUBIC: c_int = 4;
 /// Clips decoding on the hardware device at once; past it, in software. A film rarely shows more clips than this at
 /// once.
 const HW_SESSIONS: usize = 6;
+/// NVDEC frames a clip leaves on the GPU at once ([`CudaFrame`]); past it they come down to memory. The renderer and the
+/// reader ahead hold a few each: 8 at 4K is about 100 MB of video memory a clip.
+#[cfg(target_os = "linux")]
+const HELD: usize = 8;
 
 /// How a clip may decode: on the hardware device when it can, or only in software.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -204,6 +211,9 @@ struct Clip {
     /// the demuxer reached its end and the decoder was asked to drain
     drained: bool,
     pool: Pool,
+    /// its frames left on the GPU now ([`CudaFrame`])
+    #[cfg(target_os = "linux")]
+    held: Arc<AtomicUsize>,
 }
 
 // every pointer is owned by the clip and used from one thread at a time
@@ -250,6 +260,8 @@ impl Clip {
             next: None,
             drained: false,
             pool: Pool::default(),
+            #[cfg(target_os = "linux")]
+            held: Arc::default(),
         };
         unsafe {
             let r =
@@ -325,13 +337,12 @@ impl Clip {
                 ff::av_packet_side_data_get((*par).coded_side_data, (*par).nb_coded_side_data, kind)
             };
             let cll = side(ff::AVPacketSideDataType::AV_PKT_DATA_CONTENT_LIGHT_LEVEL);
-            let cll = (!cll.is_null()
-                && (*cll).size >= std::mem::size_of::<ff::AVContentLightMetadata>())
-            .then(|| (*((*cll).data as *const ff::AVContentLightMetadata)).MaxCLL as f64);
+            let cll = (!cll.is_null() && (*cll).size >= std::mem::size_of::<ContentLight>())
+                .then(|| (*((*cll).data as *const ContentLight)).MaxCLL as f64);
             let md = side(ff::AVPacketSideDataType::AV_PKT_DATA_MASTERING_DISPLAY_METADATA);
             let mastering = (!md.is_null()
-                && (*md).size >= std::mem::size_of::<ff::AVMasteringDisplayMetadata>())
-            .then(|| &*((*md).data as *const ff::AVMasteringDisplayMetadata))
+                && (*md).size >= std::mem::size_of::<MasteringDisplay>())
+            .then(|| &*((*md).data as *const MasteringDisplay))
             .filter(|m| m.has_luminance != 0 && m.max_luminance.den != 0)
             .map(|m| m.max_luminance.num as f64 / m.max_luminance.den as f64);
             clip.colour = clip.colour.with_light(cll, mastering);
@@ -561,6 +572,10 @@ impl Clip {
 
     /// `self.frame` as a picture in the clip's layout and size.
     unsafe fn picture(&mut self) -> Result<Picture, Error> {
+        #[cfg(target_os = "linux")]
+        if let Some(p) = self.on_gpu() {
+            return Ok(p);
+        }
         unsafe {
             // a hardware frame comes down to memory first (NV12 for 8-bit 4:2:0)
             let src = if self
@@ -626,6 +641,42 @@ impl Clip {
             p.pool = Some(self.pool.clone());
             Ok(p)
         }
+    }
+
+    /// `self.frame` left where NVDEC decoded it, for the renderer to copy on the GPU (`crate::linux_surface`): an 8-bit
+    /// 4:2:0 frame of the clip's size, while a renderer takes them and the clip holds fewer than [`HELD`]. None for any
+    /// other frame, which comes down to memory.
+    #[cfg(target_os = "linux")]
+    fn on_gpu(&mut self) -> Option<Picture> {
+        let (w, h) = self.size;
+        let layout = self.layout();
+        // SAFETY: the frame is the decoder's last, alive until the next receive
+        let f = unsafe { &*self.frame };
+        if !crate::linux_surface::sharing()
+            || f.format != ff::AVPixelFormat::AV_PIX_FMT_CUDA as c_int
+            || !matches!(layout, Layout::Nv12(_))
+            || (f.width as u32, f.height as u32) != (w, h)
+            || w % 2 + h % 2 != 0
+            || f.hw_frames_ctx.is_null()
+        {
+            return None;
+        }
+        // SAFETY: a hardware frame's `hw_frames_ctx` holds an AVHWFramesContext
+        let frames = unsafe { &*((*f.hw_frames_ctx).data as *const ff::AVHWFramesContext) };
+        if frames.sw_format != ff::AVPixelFormat::AV_PIX_FMT_NV12 {
+            return None;
+        }
+        let held = Held::take(&self.held)?;
+        // SAFETY: a new reference to the same CUDA buffers, freed by the CudaFrame
+        let frame = unsafe { ff::av_frame_clone(self.frame) };
+        if frame.is_null() {
+            return None;
+        }
+        let mut p = Picture::new(w, h, layout, Vec::new(), self.turn);
+        p.cuda = Some(Arc::new(CudaFrame { frame, _held: held }));
+        p.opaque = true;
+        p.colour = self.colour;
+        Some(p)
     }
 
     /// Any other frame through swscale, into the layout at the clip's size (bicubic, as the ffmpeg process scaled).
@@ -709,6 +760,114 @@ unsafe fn copy_plane(src: *const u8, stride: c_int, width: usize, rows: usize, o
     for y in 0..rows {
         let row = unsafe { std::slice::from_raw_parts(src.add(y * stride as usize), width) };
         out[y * width..(y + 1) * width].copy_from_slice(row);
+    }
+}
+
+/// libavutil's `AVContentLightMetadata` (mastering_display_metadata.h), which FFmpeg's bindings leave out.
+#[repr(C)]
+#[allow(non_snake_case)]
+struct ContentLight {
+    MaxCLL: std::ffi::c_uint,
+    MaxFALL: std::ffi::c_uint,
+}
+
+/// libavutil's `AVMasteringDisplayMetadata` (mastering_display_metadata.h), which FFmpeg's bindings leave out.
+#[repr(C)]
+struct MasteringDisplay {
+    display_primaries: [[ff::AVRational; 2]; 3],
+    white_point: [ff::AVRational; 2],
+    min_luminance: ff::AVRational,
+    max_luminance: ff::AVRational,
+    has_primaries: c_int,
+    has_luminance: c_int,
+}
+
+/// An NVDEC frame left in CUDA memory, as NV12 (Y′ rows, then CbCr rows, each at its own pitch), held until the picture
+/// goes. libav's NVDEC hands out a copy of its decoder surface by default (`AV_HWACCEL_FLAG_UNSAFE_OUTPUT` unset), from
+/// a pool that grows, so a frame held never starves the decoder.
+#[cfg(target_os = "linux")]
+pub struct CudaFrame {
+    frame: *mut ff::AVFrame,
+    _held: Held,
+}
+
+// the frame is only read, and its buffers are reference counted for use from any thread
+#[cfg(target_os = "linux")]
+unsafe impl Send for CudaFrame {}
+#[cfg(target_os = "linux")]
+unsafe impl Sync for CudaFrame {}
+
+#[cfg(target_os = "linux")]
+impl Drop for CudaFrame {
+    fn drop(&mut self) {
+        unsafe { ff::av_frame_free(&mut self.frame) };
+    }
+}
+
+/// libavutil's `AVCUDADeviceContext` (hwcontext_cuda.h), which FFmpeg's bindings leave out: the device's CUDA context
+/// and the stream its frames are written on.
+#[repr(C)]
+#[cfg(target_os = "linux")]
+struct CudaDevice {
+    ctx: *mut std::ffi::c_void,
+    stream: *mut std::ffi::c_void,
+}
+
+#[cfg(target_os = "linux")]
+impl CudaFrame {
+    /// The CUDA context its memory is in, and the stream NVDEC wrote it on (a copy queued there follows the write).
+    pub fn context(&self) -> (*mut std::ffi::c_void, *mut std::ffi::c_void) {
+        // SAFETY: a CUDA frame's frames context is on a CUDA device, whose hwctx is an AVCUDADeviceContext
+        unsafe {
+            let frames = &*((*(*self.frame).hw_frames_ctx).data as *const ff::AVHWFramesContext);
+            let device = &*((*frames.device_ctx).hwctx as *const CudaDevice);
+            (device.ctx, device.stream)
+        }
+    }
+
+    /// Its two planes in CUDA memory: Y′, then CbCr, each as its address and the bytes from one row to the next.
+    pub fn planes(&self) -> [(u64, usize); 2] {
+        let f = unsafe { &*self.frame };
+        [0, 1].map(|i| (f.data[i] as u64, f.linesize[i] as usize))
+    }
+
+    /// Its rows, packed as `Layout::Nv12` lays them out (`w`×`h`, both even): downloaded, for a reader off the GPU.
+    pub fn packed(&self, w: u32, h: u32) -> Vec<u8> {
+        let (w, h) = (w as usize, h as usize);
+        let mut out = vec![0; w * h * 3 / 2];
+        unsafe {
+            let mut soft = ff::av_frame_alloc();
+            if ff::av_hwframe_transfer_data(soft, self.frame, 0) >= 0 {
+                let s = &*soft;
+                copy_plane(s.data[0], s.linesize[0], w, h, &mut out);
+                copy_plane(s.data[1], s.linesize[1], w, h / 2, &mut out[w * h..]);
+            }
+            ff::av_frame_free(&mut soft);
+        }
+        out
+    }
+}
+
+/// A place among a clip's frames left on the GPU ([`HELD`]), given back when the frame goes.
+#[cfg(target_os = "linux")]
+struct Held(Arc<AtomicUsize>);
+
+#[cfg(target_os = "linux")]
+impl Held {
+    fn take(count: &Arc<AtomicUsize>) -> Option<Self> {
+        count
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |n| {
+                (n < HELD).then_some(n + 1)
+            })
+            .ok()
+            .map(|_| Held(count.clone()))
+    }
+}
+
+#[cfg(target_os = "linux")]
+impl Drop for Held {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::AcqRel);
     }
 }
 

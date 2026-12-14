@@ -598,8 +598,8 @@ test('a card carries a blurred placeholder for each cover, worked out when it is
   entries['preview/dark.png'] = solidPng(320, 180, [20, 20, 30]);
   await hubPublish(zipSync(entries));
   let [card] = (await run(user, 'hub_search', { query: 'blur-tag' })).packages;
-  assert.equal(card.placeholders.light, placeholderOf(entries['preview/light.png']));
-  assert.equal(card.placeholders.dark, placeholderOf(entries['preview/dark.png']));
+  assert.equal(card.placeholders.light, await placeholderOf(entries['preview/light.png']));
+  assert.equal(card.placeholders.dark, await placeholderOf(entries['preview/dark.png']));
   // it decodes to the cover's shape (16:9) and colour
   const light = thumbHashToRGBA(Buffer.from(card.placeholders.light, 'base64'));
   assert.ok(Math.abs(light.w / light.h - 16 / 9) < 0.2, `${light.w}x${light.h}`);
@@ -611,11 +611,11 @@ test('a card carries a blurred placeholder for each cover, worked out when it is
   fs.writeFileSync(banner, solidPng(160, 90, [200, 30, 30]));
   await run(ctx, 'hub_cover', { name: 'blur-tag', image: 'banner.png' });
   [card] = (await run(user, 'hub_search', { query: 'blur-tag' })).packages;
-  assert.equal(card.placeholders.light, placeholderOf(fs.readFileSync(banner)));
+  assert.equal(card.placeholders.light, await placeholderOf(fs.readFileSync(banner)));
   assert.equal(card.placeholders.dark, card.placeholders.light);
   await run(ctx, 'hub_cover', { name: 'blur-tag', reset: true });
   card = await run(user, 'hub_info', { name: 'blur-tag' });
-  assert.equal(card.placeholders.light, placeholderOf(entries['preview/light.png']));
+  assert.equal(card.placeholders.light, await placeholderOf(entries['preview/light.png']));
 
   // what is not a placeholder is not kept
   const cover = await fetch(`${base}/v1/packages/blur-tag/cover`, {
@@ -645,9 +645,9 @@ test('the backfill gives packages published before placeholders theirs', async (
   const covers = (await env.DB.prepare(MISSING.covers).all<CoverRow>()).results;
   assert.ok(versions.some((v) => v.name === 'old-tag'));
   for (const sql of await backfill(base, versions, covers)) await env.DB.prepare(sql).run();
-  assert.equal((await run(user, 'hub_info', { name: 'old-tag' })).placeholders.light, placeholderOf(blue));
+  assert.equal((await run(user, 'hub_info', { name: 'old-tag' })).placeholders.light, await placeholderOf(blue));
   await run(ctx, 'hub_cover', { name: 'old-tag', reset: true });
-  assert.equal((await run(user, 'hub_info', { name: 'old-tag' })).placeholders.light, placeholderOf(entries['preview/light.png']));
+  assert.equal((await run(user, 'hub_info', { name: 'old-tag' })).placeholders.light, await placeholderOf(entries['preview/light.png']));
   // run again: nothing left to do for it
   assert.ok(!(await env.DB.prepare(MISSING.versions).all<VersionRow>()).results.some((v) => v.name === 'old-tag'));
 });

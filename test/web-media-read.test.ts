@@ -1,0 +1,215 @@
+// The web version reads pictures, videos and sounds without ffmpeg (#1264, docs/decisions/web.md row 15): the tab's
+// reader (web/src/media-read.ts, the browser's own decoders) answers what the desktop's (ops/media-read.ts, ffprobe and
+// ffmpeg) does for the same files: the same facts, stills and strips that look the same, the same waveform, and a
+// sound clip of the length asked for. Then the operations that use it work in the tab: look at a picture, and the
+// library's placeholders for a picture and a video.
+// Builds the tab like web-boot.test.ts (MOGA_WEB_DIST reuses one). It needs ffmpeg for the desktop's side, so it is a render
+// test (Chromium and ffmpeg), not a web one.
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { build, preview } from 'vite';
+import { chromium, type Page, type Worker } from 'playwright';
+import { probeMedia, samplesOf, soundClip, stillOf, stripOf } from '../ops/media-read.ts';
+
+const repo = path.resolve(import.meta.dirname, '..');
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-web-media-read-'));
+const real = process.env.MOGA_WEB_DIST;
+const dist = real ? path.resolve(real) : path.join(tmp, 'dist');
+if (!real) {
+  const app = path.join(tmp, 'studio', 'stand-in');
+  fs.mkdirSync(app, { recursive: true });
+  fs.writeFileSync(
+    path.join(app, 'index.html'),
+    '<!doctype html><html lang="en"><head><title>stand-in</title></head><body><script type="module" src="nsh-start.0123456789abcdef.js"></script></body></html>',
+  );
+  fs.writeFileSync(path.join(app, 'nsh-start.0123456789abcdef.js'), '');
+  process.env.MOGA_WEB_STUDIO = path.join(tmp, 'studio');
+  await build({ configFile: path.join(repo, 'web/vite.config.ts'), logLevel: 'error', build: { outDir: dist } });
+}
+const server = await preview({
+  configFile: path.join(repo, 'web/vite.config.ts'),
+  logLevel: 'error',
+  build: { outDir: dist },
+  preview: { port: 0, host: '127.0.0.1' },
+});
+const base = server.resolvedUrls!.local[0]!;
+after(async () => {
+  await server.close();
+  fs.rmSync(tmp, { recursive: true, force: true });
+});
+
+// CHROMIUM=<path> picks the browser (one Playwright did not install)
+const browser = await chromium.launch(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : {});
+after(() => browser.close());
+
+// the files: a picture, a video with sound (VP9 and Opus, which every Chromium decodes) and a sound; the video counts its
+// frames on screen, so a wrong frame is a different picture
+const media = path.join(tmp, 'media');
+fs.mkdirSync(media, { recursive: true });
+const ff = (...args: string[]) => {
+  const r = spawnSync('ffmpeg', ['-v', 'error', '-y', ...args]);
+  assert.equal(r.status, 0, r.stderr?.toString());
+};
+ff('-f', 'lavfi', '-i', 'testsrc2=size=1280x720:rate=25', '-frames:v', '1', '-q:v', '2', path.join(media, 'pic.jpg'));
+// prettier-ignore
+ff('-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=25', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000', '-t', '4', '-c:v', 'libvpx-vp9', '-b:v', '800k', '-pix_fmt', 'yuv420p', '-c:a', 'libopus', path.join(media, 'clip.webm'));
+// a sound whose loudness rises and falls, so its waveform has a shape to compare
+// prettier-ignore
+ff('-f', 'lavfi', '-i', "aevalsrc='0.8*sin(2*PI*220*t)*abs(sin(PI*t/3))|0.4*sin(2*PI*330*t)':s=44100:d=6", '-c:a', 'pcm_s16le', path.join(media, 'tone.wav'));
+const FILES = ['pic.jpg', 'clip.webm', 'tone.wav'];
+
+/** Raw RGB of an encoded picture, with its size. */
+function rgb(bytes: Uint8Array): { w: number; h: number; data: Buffer } {
+  const f = path.join(tmp, `pic-${Math.random().toString(36).slice(2)}`);
+  fs.writeFileSync(f, bytes);
+  const p = probeMedia(f).video!;
+  const r = spawnSync('ffmpeg', ['-v', 'error', '-i', f, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { maxBuffer: 1 << 28 });
+  return { w: p.width, h: p.height, data: r.stdout };
+}
+/** How alike two pictures are, in dB, over 4 × 4 blocks' mean colours: what they show and in which colours, not how
+ * each scaler draws a hard edge (ffmpeg's bicubic and the browser's differ there by a level or two on a test chart). */
+function psnr(a: Uint8Array, b: Uint8Array): number {
+  const A = rgb(a),
+    B = rgb(b);
+  assert.deepEqual([A.w, A.h], [B.w, B.h], 'the same size');
+  const K = 4;
+  let se = 0,
+    n = 0;
+  for (let by = 0; by + K <= A.h; by += K)
+    for (let bx = 0; bx + K <= A.w; bx += K)
+      for (let c = 0; c < 3; c++) {
+        let sa = 0,
+          sb = 0;
+        for (let y = by; y < by + K; y++)
+          for (let x = bx; x < bx + K; x++) {
+            sa += A.data[(y * A.w + x) * 3 + c];
+            sb += B.data[(y * B.w + x) * 3 + c];
+          }
+        se += ((sa - sb) / (K * K)) ** 2;
+        n++;
+      }
+  const mse = se / n;
+  return mse === 0 ? Infinity : 10 * Math.log10((255 * 255) / mse);
+}
+
+type Reader = Record<string, (...a: unknown[]) => Promise<unknown> | unknown>;
+async function inTab(w: Worker, name: string, ...args: unknown[]): Promise<Uint8Array | unknown> {
+  const r = await w.evaluate(
+    async ([name, args]) => {
+      const m = (globalThis as unknown as { mogaMediaRead: Reader }).mogaMediaRead;
+      const out = await m[name as string](...(args as unknown[]));
+      if (out instanceof Uint8Array || out instanceof Int16Array) {
+        const b = new Uint8Array(out.buffer, out.byteOffset, out.byteLength);
+        let bin = '';
+        for (let i = 0; i < b.length; i += 0x8000) bin += String.fromCharCode(...b.subarray(i, i + 0x8000));
+        return { bytes: btoa(bin), int16: out instanceof Int16Array };
+      }
+      return { value: out };
+    },
+    [name, args] as const,
+  );
+  if ('value' in r) return r.value;
+  const b = new Uint8Array(Buffer.from(r.bytes, 'base64'));
+  return r.int16 ? new Int16Array(b.buffer, 0, b.length / 2) : b;
+}
+
+const op = (page: Page, name: string, body: object) =>
+  page.evaluate(
+    async ([name, body]) =>
+      (await fetch(`/api/ops/${name}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })).json(),
+    [name, body] as const,
+  );
+
+test('the tab reads pictures, videos and sounds as the desktop does, and its operations use that', { timeout: 300_000 }, async () => {
+  const page = await browser.newPage();
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto(base);
+  await page.waitForFunction(() => (globalThis as { mogaInPage?: boolean }).mogaInPage === true, null, { timeout: 90_000 });
+  for (const name of FILES) {
+    const r = await op(page, 'import_file', { name, data: fs.readFileSync(path.join(media, name)).toString('base64') });
+    assert.ok(r.ok, JSON.stringify(r));
+  }
+  const w = page.workers().find((x) => /engine-worker/.test(x.url()))!;
+  const at = (name: string) => `/moga/project/media/${name}`;
+  for (const name of FILES) await inTab(w, 'readFacts', at(name));
+
+  // facts: the same size, frame rate and length (to a frame)
+  for (const name of FILES) {
+    const desk = probeMedia(path.join(media, name));
+    const tab = (await inTab(w, 'probeMedia', at(name))) as typeof desk;
+    assert.deepEqual(
+      { w: tab.video?.width, h: tab.video?.height, fps: tab.video?.fps, sound: !!tab.audio },
+      { w: desk.video?.width, h: desk.video?.height, fps: desk.video?.fps, sound: !!desk.audio },
+      name,
+    );
+    assert.ok(Math.abs((tab.duration ?? 0) - (desk.duration ?? 0)) <= 0.05, `${name}: ${tab.duration} s here, ${desk.duration} s on the desktop`);
+  }
+
+  // stills: a picture made smaller, a video's frame at 1.5 s (frame 37 on its counter), fitted in a box
+  const stills: [string, object][] = [
+    ['pic.jpg', { width: 320, format: 'png' }],
+    ['clip.webm', { at: 1.5, width: 320, format: 'png' }],
+    ['clip.webm', { at: 1.5, box: 100, format: 'png' }],
+    ['pic.jpg', { width: 640, format: 'jpeg' }],
+  ];
+  const seen: Record<string, number> = {};
+  for (const [name, o] of stills) {
+    const desk = await stillOf({ file: path.join(media, name) }, o as never);
+    const tab = (await inTab(w, 'stillOf', { file: at(name) }, o)) as Uint8Array;
+    const db = psnr(tab, desk);
+    seen[`${name} ${JSON.stringify(o)}`] = +db.toFixed(1);
+    assert.ok(db >= 35, `${name} ${JSON.stringify(o)}: ${db.toFixed(1)} dB from the desktop's`);
+  }
+  // a frame off is another picture: the frame before 1.5 s is far from the desktop's frame at 1.5 s
+  const off = (await inTab(w, 'stillOf', { file: at('clip.webm') }, { at: 1.46, width: 320, format: 'png' })) as Uint8Array;
+  const offDb = psnr(off, await stillOf({ file: path.join(media, 'clip.webm') }, { at: 1.5, width: 320, format: 'png' }));
+  assert.ok(offDb < seen['clip.webm {"at":1.5,"width":320,"format":"png"}'] - 10, `a frame off is ${offDb.toFixed(1)} dB`);
+
+  // a strip of ten frames
+  const sprite = { frames: 10, width: 96, duration: 4 };
+  const stripTab = (await inTab(w, 'stripOf', at('clip.webm'), sprite)) as Uint8Array;
+  const stripDesk = await stripOf(path.join(media, 'clip.webm'), sprite);
+  const stripDb = psnr(stripTab, stripDesk);
+  assert.ok(stripDb >= 30, `strip: ${stripDb.toFixed(1)} dB`);
+
+  // the waveform's samples: mono at 8 kHz, as long, and the same shape
+  const desk = await samplesOf(path.join(media, 'tone.wav'), { rate: 8000, channels: 1 });
+  const tab = (await inTab(w, 'samplesOf', at('tone.wav'), { rate: 8000, channels: 1 })) as Int16Array;
+  assert.ok(Math.abs(tab.length - desk.length) <= 8, `${tab.length} samples here, ${desk.length} on the desktop`);
+  const env = (x: Int16Array) =>
+    Array.from({ length: 60 }, (_, k) => Math.max(...x.subarray(Math.floor((k * x.length) / 60), Math.floor(((k + 1) * x.length) / 60)).map(Math.abs)));
+  const [a, b] = [env(tab), env(desk)];
+  const worst = Math.max(...a.map((v, k) => Math.abs(v - b[k]) / 32768));
+  assert.ok(worst < 0.03, `the waveforms' peaks differ by ${worst.toFixed(3)} at most`);
+
+  // a sound clip to hear: 2 s from 1 s, which the browser plays
+  const clip = (await inTab(w, 'soundClip', at('tone.wav'), { from: 1, seconds: 2 })) as Uint8Array;
+  fs.writeFileSync(path.join(tmp, 'clip.m4a'), clip);
+  const heard = probeMedia(path.join(tmp, 'clip.m4a'));
+  assert.ok(heard.audio && Math.abs((heard.duration ?? 0) - 2) < 0.1, JSON.stringify(heard));
+
+  // the operations: look at a picture, and the library's placeholders
+  const looked = await op(page, 'look', { media: 'media/pic.jpg' });
+  assert.ok(looked.ok, JSON.stringify(looked).slice(0, 400));
+  const listed = await op(page, 'browse', {});
+  assert.ok(listed.ok, JSON.stringify(listed).slice(0, 400));
+  const items = (listed.result.items ?? []) as { name: string; placeholder?: string }[];
+  for (const name of ['pic.jpg', 'clip.webm'])
+    assert.ok(
+      items.find((i) => i.name.endsWith(name))?.placeholder,
+      `${name} has a placeholder: ${JSON.stringify(items.map((i) => [i.name, !!i.placeholder]))}`,
+    );
+  assert.deepEqual(errors, []);
+  console.log(JSON.stringify({ stills: seen, offFrame: +offDb.toFixed(1), strip: +stripDb.toFixed(1), peaks: +worst.toFixed(4) }));
+});
+
+test('the desktop makes a sound clip of the length asked for', async () => {
+  fs.writeFileSync(path.join(tmp, 'desk.m4a'), await soundClip(path.join(media, 'tone.wav'), { from: 1, seconds: 2 }));
+  const p = probeMedia(path.join(tmp, 'desk.m4a'));
+  assert.ok(p.audio && Math.abs((p.duration ?? 0) - 2) < 0.1, JSON.stringify(p));
+});

@@ -233,7 +233,11 @@ export type BundleSource = { folder?: string; items?: Item[] };
 
 /** Packs a library folder, or the items picked, into one bundle (its bytes, manifest and what it left out), checked as
  * an import checks it. Picked items have no folder of their own: an import files them in one named after the package. */
-export function packFolder(p: Project, from: string | BundleSource, o: BundleOptions): { bytes: Uint8Array; manifest: BundleManifest; skipped: Skipped[] } {
+export async function packFolder(
+  p: Project,
+  from: string | BundleSource,
+  o: BundleOptions,
+): Promise<{ bytes: Uint8Array; manifest: BundleManifest; skipped: Skipped[] }> {
   const src = typeof from === 'string' ? { folder: from } : from;
   const at = src.items ? null : folderPath(src.folder ?? '');
   if (!src.items && !at) throw new Error('name the folder to bundle');
@@ -269,14 +273,16 @@ export function packFolder(p: Project, from: string | BundleSource, o: BundleOpt
   const { items: tagged, tags: shared } = bundleTags(p, items);
   const tags = o.tags !== undefined ? normaliseTags(o.tags) : shared;
   // a media item says what it is, so the Marketplace lists it with the media of its type; without ffmpeg, it does not
-  const described = tagged.map((i) => {
-    if (i.kind !== 'media') return i;
-    try {
-      return { ...mediaItem(p, i.name), ...(i.tags ? { tags: i.tags } : {}), ...(i.described ? { described: i.described } : {}) };
-    } catch {
-      return i;
-    }
-  });
+  const described = await Promise.all(
+    tagged.map(async (i) => {
+      if (i.kind !== 'media') return i;
+      try {
+        return { ...(await mediaItem(p, i.name)), ...(i.tags ? { tags: i.tags } : {}), ...(i.described ? { described: i.described } : {}) };
+      } catch {
+        return i;
+      }
+    }),
+  );
   const manifest: BundleManifest = {
     format: 1,
     kind: 'bundle',

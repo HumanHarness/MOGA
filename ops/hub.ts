@@ -626,9 +626,7 @@ export async function publish(packed: Uint8Array, o: { request?: boolean; privat
   // the covers' placeholders go with them, so a card shows a blurred one at once
   const previews = readAny(bytes).previews;
   const placeholders = Object.fromEntries(
-    Object.entries(previews)
-      .map(([file, b]) => [file.replace(/\.png$/, ''), placeholderOf(b)] as const)
-      .filter(([, p]) => p),
+    (await Promise.all(Object.entries(previews).map(async ([file, b]) => [file.replace(/\.png$/, ''), await placeholderOf(b)] as const))).filter(([, p]) => p),
   );
   return call<Published>('/v1/packages', {
     method: 'POST',

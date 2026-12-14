@@ -189,7 +189,9 @@ export function Surface(props: {
     <View
       class="flex-1 overflow-hidden"
       style={{ cursor: cutting() ? 'crosshair' : panning() ? dragCursor(gestureNow() === 'panning') : 'default' }}
-      onLayout={(e) => ctl.setSize({ width: e.bounds.size.width, height: e.bounds.size.height })}
+      // a hidden graph (the properties panel on its rows, display: none) lays out at 0×0, which nearView reads as
+      // everything in view: it keeps the last real size, so a hidden graph makes no more boxes than it showed
+      onLayout={(e) => e.bounds.size.width > 0 && e.bounds.size.height > 0 && ctl.setSize({ width: e.bounds.size.width, height: e.bounds.size.height })}
       onWheel={(e: WheelEvent) => {
         const k = e.deltaMode === 'lines' ? 24 : 1;
         if (e.modifiers.control || e.modifiers.platform) ctl.setZoom(ctl.zoom() * Math.exp(-(e.delta.y || e.delta.x) * k * 0.01));

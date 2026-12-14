@@ -19,7 +19,7 @@ import { NumberField } from '../ui/scrub';
 import { Switch } from '../ui/switch';
 import { Segmented } from '../ui/tabs';
 import { holdTsx, setTsx, tsxDraft, type TsxValueAt } from './held-tsx';
-import { iconsOnly, propsLayout } from './tab-layout';
+import { iconsOnly } from './tab-layout';
 import { TsxCode, tsxView, type TsxView } from './tsx-code-panel';
 import { editTsx, tsxState } from './tsx-open';
 import { layersOf } from './tsx-keys';
@@ -27,8 +27,7 @@ import { shownPhase } from './tsx-phase';
 import { layersPick, pickedLayer, pickedLayers, pickedNode } from './tsx-pick';
 import { howOf, nextSel } from './graph-gesture';
 import { LayersHeader } from './tsx-layers-header';
-import { PROPERTIES, PropsSwitch } from './tsx-props-switch';
-import { isShown } from '../panels';
+import { propsInPanel, PropsSwitch } from './tsx-props-switch';
 import { pickTsx, tsxPick } from './tsx-picked';
 import { valuesAt } from './stage-values';
 import { keyAt, keyedAt, sourceOf, valueAt, valueOf, type Value } from '../../core/tsx-values.ts';
@@ -48,9 +47,9 @@ export function reveal(layer: string, node?: string) {
   opened.set(next);
 }
 
-/** The column's part shows with a TSX tab in front, the column wide enough for names, and layout A on (in B the rows are
- * in the properties panel, tsx-props.tsx, while it is open). */
-export const tsxShown = () => activeTab()?.kind === 'tsx' && !iconsOnly() && (propsLayout() === 'A' || !isShown(PROPERTIES));
+/** The column's part shows with a TSX tab in front, the column wide enough for names, and the rows not in the properties
+ * panel (layout B with the panel open on its 属性 state, tsx-props.tsx). */
+export const tsxShown = () => activeTab()?.kind === 'tsx' && !iconsOnly() && !propsInPanel();
 
 /** A node's row with the gap under it, before it is measured (an open one is taller). */
 const ROW_H = 34;

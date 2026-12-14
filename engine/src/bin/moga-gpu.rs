@@ -380,14 +380,12 @@ fn run() -> Result<(), String> {
         list[0].frame.width.round() as u32,
         list[0].frame.height.round() as u32,
     );
-    let target = gpu.target(w, h);
-    let view = target.create_view(&wgpu::TextureViewDescriptor::default());
     if let Some(path) = &export.path {
         let done = export.run(
             path,
             &mut painter,
             &mut gpu,
-            &target,
+            &adapter,
             list.iter().map(|l| (l.n, &l.frame)),
             w,
             h,
@@ -395,6 +393,8 @@ fn run() -> Result<(), String> {
         );
         return done.and_then(|()| outside_done(&mut gpu));
     }
+    let target = gpu.target(w, h);
+    let view = target.create_view(&wgpu::TextureViewDescriptor::default());
     if let Some(dir) = &out {
         std::fs::create_dir_all(dir).map_err(|e| format!("{dir}: {e}"))?;
     }
@@ -638,7 +638,7 @@ impl Export {
         path: &str,
         painter: &mut Painter,
         gpu: &mut Renderer,
-        target: &wgpu::Texture,
+        adapter: &wgpu::Adapter,
         frames: impl ExactSizeIterator<Item = (u64, &'a Frame)>,
         w: u32,
         h: u32,
@@ -658,9 +658,8 @@ impl Export {
         s.ten_bit = self.ten_bit;
         s.sound = self.sound.as_ref().map(Into::into);
         let prefer = encode::Prefer::parse(self.prefer.as_deref().unwrap_or("auto"))?;
-        let view = target.create_view(&wgpu::TextureViewDescriptor::default());
         let t0 = Instant::now();
-        let backend = encode::open(&gpu.device, &gpu.queue, &s, prefer)?;
+        let backend = encode::open(adapter, &gpu.device, &gpu.queue, &s, prefer)?;
         let mut encoder = encode::Encoder::new(&gpu.device, backend, &s);
         let open_ms = t0.elapsed().as_secs_f64() * 1e3;
         let frames: Vec<_> = frames.collect();
@@ -680,9 +679,9 @@ impl Export {
                 painter.preroll(soon);
             }
             let b = Instant::now();
-            gpu.draw(&prims, &view);
+            let working = gpu.draw_working(&prims);
             times.push(((b - a).as_secs_f64() * 1e3, b.elapsed().as_secs_f64() * 1e3));
-            encoder.frame(&gpu.device, &gpu.queue, target, n - base)?;
+            encoder.frame(&gpu.device, &gpu.queue, &working, n - base)?;
         }
         // where an export's time goes, per stage: total, median and 95th percentile milliseconds a frame
         let stage = |v: Vec<f64>| {
