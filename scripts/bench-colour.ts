@@ -30,7 +30,11 @@ const backend = arg('backend', 'native');
 const machine = os.hostname().split('.')[0]!.toLowerCase();
 const outFile = path.resolve(arg('out', path.join(REPO, 'bench/colour', `${machine}.json`)));
 const gpu = process.env.MOGA_GPU ?? path.join(REPO, 'engine/target/release/moga-gpu' + (process.platform === 'win32' ? '.exe' : ''));
-const work = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-bench-colour-'));
+// on the repo's drive: the films import engine/library by a relative path, and on Windows a temporary folder on
+// another drive has none (path.relative gives D:/…, which the engine refuses as an import)
+const tmp = path.parse(os.tmpdir()).root === path.parse(REPO).root ? os.tmpdir() : path.join(REPO, 'out');
+fs.mkdirSync(tmp, { recursive: true });
+const work = fs.mkdtempSync(path.join(tmp, 'moga-bench-colour-'));
 
 // film.tsx at each size: its elements in a group scaled from the top left corner, so 4K draws the same picture
 const film = path.join(REPO, 'engine/fixture/source/film.tsx');
@@ -129,7 +133,7 @@ for (let r = 0; r < runs; r++)
     const e = await measured(['--source', films.get(c.size)!, ...colour, '--codec', c.codec, '--encoder', encoder, '--to', last, '--encode', v, '--json']);
     const said = e.ok ? JSON.parse(e.out.trim().split('\n').at(-1)!) : undefined;
     if (!said || said.summary.frames !== frames) {
-      res.errors.push(`export: ${e.err.trim().split('\n').at(-1) ?? `${said?.summary.frames} frames`}`);
+      res.errors.push(`export: ${e.err.trim().split('\n').at(-1) || e.out.trim().slice(0, 300) || `${said?.summary.frames} frames`}`);
       continue;
     }
     res.export.push({ fps: said.framesPerSecond, peakMB: e.peakMB });
@@ -163,7 +167,7 @@ for (let r = 0; r < runs; r++)
     ]);
     const got = f.ok ? JSON.parse(f.out.trim().split('\n').at(-1)!) : undefined;
     if (!got || got.summary.frames !== frames) {
-      res.errors.push(`footage: ${f.err.trim().split('\n').at(-1) ?? `${got?.summary.frames} frames`}`);
+      res.errors.push(`footage: ${f.err.trim().split('\n').at(-1) || f.out.trim().slice(0, 300) || `${got?.summary.frames} frames`}`);
       continue;
     }
     res.footage.push({ fps: got.framesPerSecond, peakMB: f.peakMB });
