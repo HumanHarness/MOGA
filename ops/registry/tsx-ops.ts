@@ -25,6 +25,7 @@ import { tsxEditElements } from './tsx-edit-elements.ts';
 import { tsxAddElements } from './tsx-add.ts';
 import { tsxNestElements } from './tsx-nest.ts';
 import { tsxTransformElements } from './tsx-transform.ts';
+import { tsxSetLayers } from './tsx-layers.ts';
 import { byName, tsxDeleteComposition, tsxGetComposition, tsxRenameComposition, tsxSetFormat } from './tsx-compositions.ts';
 import { tsxAddAdjustment, tsxAddCode, tsxAddSound } from './tsx-add-more.ts';
 import { newTsxOf, putTsxOf, tsxNewComposition, tsxPutComposition } from './tsx-new.ts';
@@ -63,6 +64,7 @@ const ROUTES: Routes = {
   paste_keyframes: { run: tsxPasteKeyframes },
   slip_elements: { run: tsxSlipElements },
   transform_elements: { run: tsxTransformElements },
+  set_layers: { run: tsxSetLayers },
   // element edits (step 4, batch 2)
   set_param: { run: tsxSetParam },
   // the composition (step 4, batch 3)
