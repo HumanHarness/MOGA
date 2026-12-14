@@ -222,8 +222,11 @@ const FIELDS: Record<string, { kinds: 'all' | Kind[]; set: (l: Layer) => void }>
 /** The ease forms core reads (core/types.ts Ease), one of each. */
 export const EASES: Record<string, Ease> = {
   token: '{md.sys.motion.spring.expressive.spatial.default}',
-  spring: { stiffness: 300, damping: 18 },
+  spring: { stiffness: 170, damping: 0.6 },
   felt: { bounce: 0.3, dur: 0.6 },
+  // core reads any spring; these are past what the TSX format accepts (a damping ratio of 18, a negative bounce)
+  overdamped: { stiffness: 300, damping: 18 },
+  'felt-under': { bounce: -0.3, dur: 0.6 },
   linear: { linear: 0.5 },
   bezier: { bezier: [0.3, 0, 0.2, 1], dur: 0.5 },
   named: 'outBack(1.4)',

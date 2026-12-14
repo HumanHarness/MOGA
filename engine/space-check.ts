@@ -209,7 +209,8 @@ export async function check(batches: { ctx: Context; cases: Case[] }[], o: { kee
   const work = async () => {
     while (at < named.length) {
       const b = named[at++]!;
-      const out = path.join(dir, 'out/space', b.name);
+      // a folder named compositions: the engine's compiler reads a composition only from one
+      const out = path.join(dir, 'out/space', b.name, 'compositions');
       const r = await run([CONVERT, dir, b.name, '--out', out, '--live-components', '--theme', b.ctx.theme]);
       if (r.code) {
         failed.push({
@@ -219,6 +220,12 @@ export async function check(batches: { ctx: Context; cases: Case[] }[], o: { kee
         continue;
       }
       const file = path.join(out, `${b.ctx.holder === 'nested' ? `${b.name}-in` : b.name}.tsx`);
+      // the output must compile in the engine: an error there is a failure of the conversion, whatever it drew
+      const { compileTsx } = await import('../ops/tsx-compile.ts');
+      for (const f of fs.readdirSync(out).filter((f) => f.endsWith('.tsx'))) {
+        const errs = (await compileTsx(dir, path.relative(dir, path.join(out, f)))).diagnostics.filter((d) => d.severity === 'error');
+        for (const d of errs.slice(0, 3)) failed.push({ batch: b.name, error: `${f}:${d.line}:${d.column} ${d.message}` });
+      }
       const got = blocks(fs.readFileSync(file, 'utf8'));
       const report = JSON.parse(fs.readFileSync(path.join(out, 'convert.json'), 'utf8')).missing as { id: string; why: string }[];
       const missing = (id: string) =>
