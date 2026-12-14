@@ -336,6 +336,10 @@ test('a clip taller than 720p plays from a 720p proxy with its own frames; still
     assert.equal(ix.proxy, true);
     assert.equal(ix.height, 720);
     assert.equal(ix.samples.length, own!.samples.length);
+    const timing = await fetch(at + '/footage?src=' + encodeURIComponent(src) + '&proxy&timing').then((r) => r.json());
+    assert.equal(timing.times.length, own!.samples.length);
+    assert.equal(timing.times[30], 1);
+    assert.equal(timing.end, 4);
     assert.deepEqual(ix.frames, own!.frames);
     const bytes = await fetch(`${at}/footage?src=${encodeURIComponent(src)}&fps=30&bytes&proxy`, { headers: { range: 'bytes=0-99' } });
     assert.equal(bytes.status, 206);
@@ -352,6 +356,24 @@ test('a clip taller than 720p plays from a 720p proxy with its own frames; still
     assert.equal((await fetch(`${at}/footage?src=media%2Fsmall.mp4&fps=30&bytes&proxy`)).status, 404);
   } finally {
     server.close();
+  }
+});
+
+test('import prepares a tall clip before the first preview, linked or copied', async () => {
+  const { readyProxy } = await import('../ops/proxy.ts');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-import-proxy-'));
+  for (const copy of [false, true]) {
+    const file = path.join(dir, copy ? 'copied.mp4' : 'linked.mp4');
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=900x1500:rate=24:duration=0.5', '-c:v', 'libx264', file]);
+    const { path: src } = await run('import_file', { path: file, copy });
+    const until = Date.now() + 30000;
+    while (!readyProxy(ctx.project.dir, src) && Date.now() < until) await new Promise((resolve) => setTimeout(resolve, 50));
+    const proxy = readyProxy(ctx.project.dir, src);
+    assert.ok(proxy, src);
+    const { times, end, encoder } = JSON.parse(fs.readFileSync(path.join(path.dirname(proxy), 'done'), 'utf8'));
+    assert.equal(times.length, 12);
+    assert.equal(end, 0.5);
+    assert.ok(encoder);
   }
 });
 
@@ -386,4 +408,36 @@ test('a clip the stage cannot decode (ProRes) plays from its proxy instead of st
   } finally {
     server.close();
   }
+});
+
+test('switching local preview copies keeps byte ranges on their own version and exports on the original', async (t) => {
+  const dir = tmpProject();
+  const own = { ...createContext(dir), surface: 'http' as const };
+  t.after(() => own.renderer.close());
+  const src = 'media/portrait.mp4';
+  fs.mkdirSync(path.join(dir, 'media'), { recursive: true });
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=900x1500:rate=24:duration=0.5', '-c:v', 'libx264', path.join(dir, src)]);
+  const { readyProxy, playIndexAsync } = await import('../ops/proxy.ts');
+  const op = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, own);
+  await op('proxy_settings', { mode: 'proxy', size: 540 });
+  const first = await op('create_proxy', { src });
+  assert.equal((await op('jobs', { job: first.id, wait: true })).status, 'done');
+  const low = await playIndexAsync(dir, src, 24);
+  assert.equal(low?.width, 540);
+  assert.ok(low?.variant);
+  const bytes = readyProxy(dir, src, low.variant);
+  assert.ok(bytes);
+  await op('proxy_settings', { size: 720 });
+  const second = await op('create_proxy', { src });
+  assert.equal((await op('jobs', { job: second.id, wait: true })).status, 'done');
+  const high = await playIndexAsync(dir, src, 24);
+  assert.equal(high?.width, 720);
+  assert.notEqual(high?.variant, low.variant);
+  assert.deepEqual(high?.frames, low.frames);
+  await op('proxy_settings', { mode: 'original' });
+  assert.equal((await playIndexAsync(dir, src, 24))?.width, 900);
+  assert.equal(readyProxy(dir, src), null);
+  assert.equal(readyProxy(dir, src, low.variant), bytes);
+  assert.equal(readyProxy(dir, src, '../bad'), null);
+  assert.equal((await op('jobs', {})).length, 2);
 });

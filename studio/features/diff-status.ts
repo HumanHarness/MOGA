@@ -2,11 +2,16 @@
 // History diff the tab already loaded (review.tsx changes), never a diff of its own. The element list colours its rows
 // by it and compare mode's outlines draw in the same colour: changed amber, added green, removed red.
 import type { Unit } from '../api';
-import { activeTab } from '../store';
+import { active, activeTab, tabs } from '../store';
 import { scopedComputed } from '../scope';
 import type { Label } from '../ui/labels';
 import { changes } from './review';
 
+/** The tab in front back to itself, out of compare mode. */
+export function endDiff() {
+  const i = active();
+  tabs.set(tabs().map((t, k) => (k === i ? { ...t, compare: undefined } : t)));
+}
 /** The tab in front is in compare mode: a change on its composition, or its own element or composition against a version. */
 export const comparing = () => !!activeTab()?.compare;
 // these read straight off the tab, not kept in computeds of their own: one made from activeTab could keep the tab it

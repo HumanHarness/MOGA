@@ -255,3 +255,36 @@ test('an edit answers an outside agent with ok and what it needs next, never the
     await client.close();
   }
 });
+
+test('the CLI and MCP read the same project vocabulary and an agent can only suggest new tags', async () => {
+  const dir = tmpProject();
+  const cli = (...args: string[]) =>
+    JSON.parse(execFileSync(process.execPath, [path.join(REPO, 'cli/moga.ts'), ...args, '--json', '--project', dir], { encoding: 'utf8' }));
+  const n = cli('add_note', '--composition', 'teaser', '--t', '1', '--text', 'Earlier');
+  assert.equal(n.author, 'agent');
+  cli('tag_note', '--composition', 'teaser', '--id', n.id, '--tag', 'Keep  Space');
+  assert.deepEqual(cli('list_feedback_tags'), ['Keep  Space']);
+  const client = new Client({ name: 'moga-test', version: '0' });
+  await client.connect(
+    new StdioClientTransport({
+      command: process.execPath,
+      args: [path.join(REPO, 'cli/moga.ts'), 'mcp', '--project', dir],
+      env: { ...(process.env as Record<string, string>) },
+    }),
+  );
+  try {
+    const call = (name: string, input: Record<string, unknown>) => client.callTool({ name: 'run', arguments: { name, input } });
+    const tags = await call('list_feedback_tags', {});
+    assert.deepEqual(JSON.parse((tags.content as { text: string }[])[0].text), ['Keep  Space']);
+    const ref = { composition: 'teaser', id: n.id };
+    assert.equal((await call('tag_note', { ...ref, tag: '👍' })).isError, true);
+    assert.equal((await call('note', { composition: 'teaser', t: 1, text: 'New', tags: ['👍'] })).isError, true);
+    assert.equal((await call('note', { ...ref, text: 'Suggested tag: faster' })).isError, undefined);
+    const [read] = cli('list_notes', '--tag', 'Keep  Space');
+    assert.equal(read.thread.at(-1).by.kind, 'agent');
+    assert.deepEqual(read.tags, ['Keep  Space']);
+    assert.equal(read.verdict, undefined);
+  } finally {
+    await client.close();
+  }
+});

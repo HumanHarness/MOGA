@@ -7,6 +7,7 @@ import { cannotCollapse } from '../../core/collapse.ts';
 import { PLACEMENT_PROPS } from '../../core/placement.ts';
 import { propsOf, type PropType } from '../../core/props.ts';
 import type { Doc, Layer } from '../../core/types.ts';
+import { applyPatch, type PatchOp } from '../patch-json.ts';
 import { DOMAIN, KINDS, valuesFor } from './domain.ts';
 import * as fixture from './fixture.ts';
 import { ASSET } from './asset-ops.ts';
@@ -264,15 +265,18 @@ const format = (s: Scope, r: Rand): Step => {
   const size = other(r, SIZES, [s.doc.meta!.width, s.doc.meta!.height]) as number[];
   return { op: 'set_format', input: { composition: s.name, width: size[0], height: size[1], fps: other(r, FPS, s.doc.meta!.fps) } };
 };
-/** Another duration or background, through patch_composition. */
+/** Another duration or background, through put_composition. */
 const meta = (s: Scope, r: Rand): Step => {
   const prop = pick(r, ['duration', 'background'] as const);
   const value = other(r, prop === 'duration' ? DURATIONS : BACKGROUNDS, s.doc.meta![prop]);
-  return { op: 'patch_composition', input: { name: s.name, patch: [{ op: 'add', path: `/meta/${prop}`, value }] } };
+  return patch(s, [{ op: 'add', path: `/meta/${prop}`, value }]);
 };
 
-/** A patch_composition step. */
-export const patch = (s: Scope, ops: unknown[]): Step => ({ op: 'patch_composition', input: { name: s.name, patch: ops } });
+/** The composition with a JSON Patch applied, written whole with put_composition. */
+export const patch = (s: Scope, ops: unknown[]): Step => ({
+  op: 'put_composition',
+  input: { name: s.name, composition: applyPatch(s.doc, ops as PatchOp[]) },
+});
 /** The list an element is in (the document's, or its group's). */
 const parentOf = (d: Doc, e: Layer): { list: Layer[]; group?: Layer } => {
   const top = (d.elements ?? []) as Layer[];
@@ -625,7 +629,7 @@ export const OPERATIONS: readonly Operation[] = [
     make: (s, _, r) => {
       const prop = pick(r, ['theme', 'seed', 'variant'] as const);
       const value = other(r, prop === 'theme' ? ['light', 'dark'] : prop === 'seed' ? SEEDS : VARIANTS, s.doc.meta![prop]);
-      return { op: 'patch_composition', input: { name: s.name, patch: [{ op: 'add', path: `/meta/${prop}`, value }] } };
+      return patch(s, [{ op: 'add', path: `/meta/${prop}`, value }]);
     },
   },
   {

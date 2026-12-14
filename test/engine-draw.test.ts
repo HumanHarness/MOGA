@@ -125,6 +125,28 @@ test('still, look, preview and render of a TSX composition go to the engine', as
   assert.match(calls, /--from 0 --to 29 --encode/);
 });
 
+test('render sends the HEVC speed hint only on request and keeps the chosen colour and rate', async () => {
+  const { ctx } = project();
+  const tools = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-gpu-'));
+  await withGpu(fake(tools), async () => {
+    const range = { composition: 'film', to: '2f' };
+    await registry.run('render', { ...range, quality: 'draft', encode: { codec: 'h265', preset: 'ultrafast' } }, ctx);
+    await registry.run('render', { ...range, encode: { codec: 'h265', colour: 'pq', bitrate: 16000, prioritizeSpeed: true } }, ctx);
+    await registry.run('render', { ...range, encode: { codec: 'h264', prioritizeSpeed: true } }, ctx);
+  });
+  const calls = fs
+    .readFileSync(path.join(tools, 'calls'), 'utf8')
+    .split('\n')
+    .filter((line) => line.includes('--encode'));
+  assert.equal(calls.length, 3);
+  assert.doesNotMatch(calls[0], /--prioritize-speed/);
+  assert.match(calls[0], /--crf 26/);
+  assert.match(calls[1], /--codec h265 --colour pq/);
+  assert.match(calls[1], /--bitrate 16000/);
+  assert.match(calls[1], /--prioritize-speed/);
+  assert.doesNotMatch(calls[2], /--prioritize-speed/);
+});
+
 const real = process.env.MOGA_GPU ?? path.join(REPO, 'engine/target/release/moga-gpu');
 test('the engine draws a TSX composition’s frame', { skip: !fs.existsSync(real) && 'moga-gpu is not built' }, async () => {
   const { dir, ctx } = project();

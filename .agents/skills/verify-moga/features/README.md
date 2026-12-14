@@ -8,13 +8,15 @@ One file per user-facing feature. Each has four sections: `Sub-features`, `How t
 | HTML deck: browser slides that play an existing composition | CLI, Web Studio, browser playback | no | [presentation-deck.md](presentation-deck.md) |
 | Lint and project CI with golden frames | CLI, HTTP, MCP | no | [lint-and-ci.md](lint-and-ci.md) |
 | Feedback: notes, trail, fixes and verdicts | CLI, HTTP, MCP, Studio | no | [feedback.md](feedback.md) |
+| Compare project branches and use a reviewed version | CLI, HTTP, MCP, Studio | no | [branches.md](branches.md) |
+| Replay four branch versions from a saved reply | HTTP, MCP | no | [branch-review.md](branch-review.md) |
 | One registry, every surface (CLI, HTTP, MCP parity) | CLI, HTTP, MCP | no | [surfaces.md](surfaces.md) |
 | Agent conversation in the Studio | HTTP, Studio | yes | [agent-conversation.md](agent-conversation.md) |
 | Descriptions: find media by what it shows | CLI, HTTP, MCP | no | [descriptions.md](descriptions.md) |
 | Motion components: title, strap, list, quote, end card, subtitles (@moga/motion) | CLI, HTTP, MCP | no | [motion-components.md](motion-components.md) |
 | Kinetic type: headline effects, typewriter, decode, word swap, keyword captions (@moga/kinetic-type) | CLI, HTTP, MCP | no | [kinetic-type.md](kinetic-type.md) |
 | Eases between keyframes: speed curves, volume curves, code params | CLI, HTTP, MCP, Studio | no | [keyframe-curves.md](keyframe-curves.md) |
-| Recorded input as editable keyframes | CLI, HTTP, MCP | no | [performance-keys.md](performance-keys.md) |
+| Recorded input as editable keyframes | CLI, HTTP, MCP, Studio | yes | [performance-keys.md](performance-keys.md) |
 | Grading: adjustment elements (exposure, contrast, curve, LUT) | CLI, HTTP, MCP, Studio | no | [grading.md](grading.md) |
 | Depth space: elements at a z, a camera with a lens (element "@camera"), focus pulls, shared nested compositions | CLI, HTTP, MCP, Studio | no | [depth-space.md](depth-space.md) |
 | Downloads from MOGA Hub: progress, resume, retries, integrity, cancel | CLI, HTTP, MCP, Studio | no | [hub-downloads.md](hub-downloads.md) |
@@ -35,4 +37,4 @@ One file per user-facing feature. Each has four sections: `Sub-features`, `How t
 | Crop and trim a composition element: a region of it in its box, its stretch from its ends; small parts at their own size | CLI, HTTP, MCP, Studio | no | [crop-and-trim.md](crop-and-trim.md) |
 | Tags: on library items, from the agent, in packages | CLI, HTTP, MCP, Studio | no | [tags.md](tags.md) |
 | What a version changed: the element list's change colours and the matching outlines in a compare tab | Studio | no | [compare-element-list.md](compare-element-list.md) |
-| Compare two to four versions of one composition on a shared playhead | Studio | no | [version-grid.md](version-grid.md) |
+| Compare two to four compositions or versions together or independently | CLI, HTTP, MCP, Studio | no | [version-grid.md](version-grid.md) |

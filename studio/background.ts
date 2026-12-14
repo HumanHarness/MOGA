@@ -50,15 +50,23 @@ const page: Listens = (() => {
   } catch {}
   return globalThis as Listens;
 })();
+const inputStarts = new Set<() => void>();
+/** Notify background queues once per burst of activity, even before their next timer tick. */
+export function onInputStart(f: () => void) {
+  inputStarts.add(f);
+  return () => inputStarts.delete(f);
+}
 const worked = () => {
+  const starting = !working();
   lastInput = Date.now();
   quietSince = lastInput;
+  if (starting) queueMicrotask(() => untracked(() => inputStarts.forEach((f) => f())));
 };
 page.addEventListener?.(
   'pointerdown',
   (e) => {
-    pressed.add(e.pointerId ?? 0);
     worked();
+    pressed.add(e.pointerId ?? 0);
     stopRunning?.();
   },
   true,
@@ -67,8 +75,8 @@ for (const end of ['pointerup', 'pointercancel'])
   page.addEventListener?.(
     end,
     (e) => {
-      pressed.delete(e.pointerId ?? 0);
       worked();
+      pressed.delete(e.pointerId ?? 0);
     },
     true,
   );

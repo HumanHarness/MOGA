@@ -30,6 +30,9 @@ function tsxIn(p: Project, composition: string) {
 /** Open: something to do about it. A mark said nothing of it: a bad one is open until a rule guards it. */
 export const statusOf = (e: Example): 'open' | 'resolved' => e.status ?? (e.verdict === 'bad' && !e.guard ? 'open' : 'resolved');
 
+// A fix still waiting for approval has no close reason. A closure from before reasons meant resolved.
+export const reasonOf = (e: Example) => (statusOf(e) === 'resolved' && e.review !== 'waiting' ? (e.closeReason ?? 'resolved') : undefined);
+
 /** A feedback record as a review note; `look` lets a record from before name a track's elements and their clocks. */
 export function asNote(e: Example, look?: Look): Note & { mark?: boolean } {
   const t = e.t ?? e.from ?? 0;
@@ -43,6 +46,8 @@ export function asNote(e: Example, look?: Look): Note & { mark?: boolean } {
     ...(e.on ? { on: e.on } : {}),
     ...(e.by ? { by: e.by } : {}),
     status: statusOf(e),
+    ...(reasonOf(e) ? { closeReason: reasonOf(e) } : {}),
+    ...(e.tags?.length ? { tags: e.tags } : {}),
     ...(e.resolution ? { resolution: e.resolution } : {}),
     ...(e.layer ? { layer: e.layer } : {}),
     ...(e.layers?.length ? { layers: e.layers } : {}),

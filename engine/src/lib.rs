@@ -301,7 +301,7 @@ pub struct Painter {
     room: (usize, usize),
     /// the first still of each cut found ahead, by clip and the still the cut would show at time 0; none for one
     /// already on screen when found ([`Painter::preroll_from`])
-    cuts: HashMap<(String, i64), Option<i64>>,
+    cuts: HashMap<(String, String, i64), Option<i64>>,
     /// `<Shader>`s read, by source
     shaders: shader::Cache,
 }
@@ -368,10 +368,14 @@ impl Painter {
         let Some(m) = &mut self.media else { return };
         for item in &soon.items {
             if let Item::Video {
-                src, still, fps, ..
+                src,
+                id,
+                still,
+                fps,
+                ..
             } = item
             {
-                m.preroll(src, *still, *fps);
+                m.preroll_for(src, id, *still, *fps);
             }
         }
     }
@@ -392,41 +396,45 @@ impl Painter {
         if self.media.is_none() {
             return;
         }
-        let videos = |f: &Frame| -> Vec<(String, i64, f64)> {
+        let videos = |f: &Frame| -> Vec<(String, String, i64, f64)> {
             f.items
                 .iter()
                 .filter_map(|i| match i {
                     Item::Video {
-                        src, still, fps, ..
-                    } => Some((src.clone(), *still, *fps)),
+                        src,
+                        id,
+                        still,
+                        fps,
+                        ..
+                    } => Some((src.clone(), id.clone(), *still, *fps)),
                     _ => None,
                 })
                 .collect()
         };
         // the still a cut to src would show at time 0, so any of its frames name it
         let base = |still: i64, t: f64, fps: f64| still - (t * fps).floor() as i64;
-        let shows = |f: &Frame, src: &str, b: i64, t: f64| {
+        let shows = |f: &Frame, src: &str, id: &str, b: i64, t: f64| {
             videos(f)
                 .iter()
-                .any(|(s, k, fps)| s == src && (base(*k, t, *fps) - b).abs() <= 1)
+                .any(|(s, e, k, fps)| s == src && e == id && (base(*k, t, *fps) - b).abs() <= 1)
         };
-        for (src, still, fps) in videos(frame) {
+        for (src, id, still, fps) in videos(frame) {
             let b = base(still, soon, fps);
-            let key = (src.clone(), b);
+            let key = (src.clone(), id.clone(), b);
             let first = match self.cuts.get(&key) {
                 Some(&k) => k.unwrap_or(still),
                 None => {
                     // a cut found in the frames between: the earliest time it shows, to within a few milliseconds
                     let (mut lo, mut hi) = (if soon < now { 0.0 } else { now }, soon);
                     let mut at = sample(self, lo);
-                    let on_screen = soon >= now && shows(&at, &src, b, lo);
-                    if shows(&at, &src, b, lo) {
+                    let on_screen = soon >= now && shows(&at, &src, &id, b, lo);
+                    if shows(&at, &src, &id, b, lo) {
                         hi = lo;
                     } else {
                         while hi - lo > 0.25 / fps.max(1.0) {
                             let mid = (lo + hi) / 2.0;
                             at = sample(self, mid);
-                            if shows(&at, &src, b, mid) {
+                            if shows(&at, &src, &id, b, mid) {
                                 hi = mid;
                             } else {
                                 lo = mid;
@@ -438,8 +446,10 @@ impl Painter {
                     } else {
                         videos(&sample(self, hi))
                             .into_iter()
-                            .find(|(s, k, f)| *s == src && (base(*k, hi, *f) - b).abs() <= 1)
-                            .map_or(still, |(_, k, _)| k)
+                            .find(|(s, e, k, f)| {
+                                *s == src && *e == id && (base(*k, hi, *f) - b).abs() <= 1
+                            })
+                            .map_or(still, |(_, _, k, _)| k)
                     };
                     if self.cuts.len() > 256 {
                         self.cuts.clear();
@@ -450,7 +460,7 @@ impl Painter {
                 }
             };
             if let Some(m) = &mut self.media {
-                m.preroll(&src, first, fps);
+                m.preroll_for(&src, &id, first, fps);
             }
         }
     }
@@ -469,13 +479,17 @@ impl Painter {
         if self.media.is_none() {
             return true;
         }
-        let videos = |f: &Frame| -> Vec<(String, i64, f64)> {
+        let videos = |f: &Frame| -> Vec<(String, String, i64, f64)> {
             f.items
                 .iter()
                 .filter_map(|i| match i {
                     Item::Video {
-                        src, still, fps, ..
-                    } => Some((src.clone(), *still, *fps)),
+                        src,
+                        id,
+                        still,
+                        fps,
+                        ..
+                    } => Some((src.clone(), id.clone(), *still, *fps)),
                     _ => None,
                 })
                 .collect()
@@ -484,18 +498,22 @@ impl Painter {
         let soon_frame = sample(self, t + ahead);
         let soon = videos(&soon_frame);
         let m = self.media.as_mut().unwrap();
-        for (src, ..) in here.iter().chain(&soon) {
-            let _ = m.open(src);
+        for (src, id, ..) in &here {
+            m.cue_open(src, id);
         }
-        // the cuts in the window, then the frames at t (a clip on screen at t plays on from there)
+        for (src, id, ..) in here.iter().chain(&soon) {
+            let _ = m.open_for(src, id);
+        }
+        // Pin the playhead first. Sampling a clip already on screen must not send
+        // its reader half a second ahead and immediately seek back to the start.
+        for (src, id, still, fps) in &here {
+            m.cue_at(src, id, *still, *fps);
+        }
         self.preroll_from(t, t + ahead, &soon_frame, &mut sample);
         let m = self.media.as_mut().unwrap();
-        for (src, still, fps) in &here {
-            m.preroll(src, *still, *fps);
-        }
         let mut all = true;
-        for (src, ..) in here.iter().chain(&soon) {
-            all &= m.settle(src, until);
+        for (src, id, ..) in here.iter().chain(&soon) {
+            all &= m.settle_for(src, id, until);
         }
         all
     }
@@ -1052,7 +1070,9 @@ impl Painter {
                     }
                     let got = match (&mut self.media, item) {
                         (None, _) => Err(media::Error("no media to draw from".into())),
-                        (Some(m), Item::Video { still, fps, .. }) => m.still(src, *still, *fps),
+                        (Some(m), Item::Video { id, still, fps, .. }) => {
+                            m.still_for(src, id, *still, *fps)
+                        }
                         (Some(m), _) => m.picture(src),
                     };
                     let (fill, stroke) = (

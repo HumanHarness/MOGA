@@ -110,6 +110,37 @@ We compared three ways ([prototype](https://claude.ai/artifact/D5JLEoAbaxtLayrny
 
 Enforced by: `test/nest-elements.test.ts` (the frames before and after are the same, keyframes kept, the new composition nested elsewhere is used in both, what cannot move is refused and nothing is half done), `test/format.test.ts` and `test/used-in.test.ts` (`in`, `rate`, `loop` and the time taken back).
 
+## A project branch starts at an explicit recorded version
+
+<a id="project-branches"></a>
+_New in #1422._
+
+`fork_branch` starts a project branch at a full project commit. Its head initially names that commit.
+`set_branch_attr` changes one tracked TSX composition under the project lock, provided the expected head still matches.
+Each version after the base is the hash of its predecessor, path and replacement hash.
+`read_branch` resolves a composition and its relative TSX imports at the requested version. Missing or corrupt
+objects fail the read. Imports outside the tracked compositions and components are unsupported.
+
+### Why branches travel separately from history
+
+A second copy may have none of the first copy's commits. Each branch therefore carries the base settings and tracked
+TSX sources it needs. A root record names the branch, original commit and source hashes. Each later record names
+its parent record and one replacement. Identical sources share storage across branches. The record hash identifies
+the line of work, while the version in a chat stays the same as before this change.
+
+Two copies can extend the same head offline. Keeping both child records lets each copy discover both directions.
+One keeps the original name, the other gets a suffix derived from the split. A saved name and version can still
+resolve the earlier picture. Editing or adopting requires the current head of the chosen branch.
+See [sync](sync.md#project-branches) for transfer, migration and privacy.
+
+### Comparing and using project branches
+
+A comparison references two to four sources. Each branch source names the composition, branch and exact version on that branch. Two branches can have the same version after identical edits, so a version alone cannot identify a branch. A missing version is resolved at display time. A saved reply can replay only explicitly pinned inputs because it retains the call, not its result. Loading a pinned source never falls back to working files.
+
+`list_branches` can filter by a composition, including edits to its tracked imports. The preview shows sources in pick order. Choosing a picture asks for confirmation with the branch name. Studio sends `adopt_branch` with the reviewed head. Under the project lock it validates the sources and their base, compiles the result and replaces one changed TSX file atomically. A later edit on the branch, changes to the relevant working files or edits across multiple files stop adoption. One undo restores the prior file. Neither choice nor undo deletes alternatives, changes ratings or adds a library item.
+
+Enforced by [the branch tests](../../test/branches.test.ts).
+
 ## Anchor point and placement
 
 A drawn element places its local anchor point at `x`, `y` in the coordinate system of the composition holding it. `anchorX` and `anchorY` are independent pixel offsets from the top-left of its displayed box, after fitting a referenced composition or its crop into that box. Omit either axis to follow the midpoint of that dimension on every frame. Existing documents therefore keep their centered rotation and scale, including text whose size comes from its contents.

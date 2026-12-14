@@ -116,6 +116,8 @@ pub enum Request {
         hidden: Vec<String>,
     },
     Draw {
+        #[serde(default)]
+        preview: bool,
         at: At,
     },
     Pixels {
@@ -144,11 +146,15 @@ pub enum Request {
         wants: Vec<Want>,
     },
     Clip {
+        #[serde(default)]
+        preview: String,
         src: String,
         times: Vec<f64>,
         end: f64,
     },
     Frame {
+        #[serde(default)]
+        preview: String,
         src: String,
         index: usize,
         width: u32,
@@ -272,6 +278,12 @@ impl Session {
 
     /// Answers a request that needs no GPU, or hands back the frame one asks to draw.
     pub fn answer(&mut self, req: Request, bytes: Option<&[u8]>) -> Result<Step, String> {
+        // The draw and its readbacks never share decoded frames. Asynchronous host
+        // replies carry the element they were requested for, regardless of the current draw.
+        if let Some(media) = &mut self.painter.media {
+            media.host_preview =
+                matches!(req, Request::Draw { preview: true, .. }) && media.host_decodes();
+        }
         Ok(Step::Done(match req {
             Request::Font {
                 family,
@@ -315,7 +327,7 @@ impl Session {
                 self.hidden = hidden;
                 json!({})
             }
-            Request::Draw { at } => return Ok(Step::Show(self.frame_at(at)?)),
+            Request::Draw { at, .. } => return Ok(Step::Show(self.frame_at(at)?)),
             Request::Pixels { at } => return Ok(Step::Read(self.frame_at(at)?)),
             Request::Planes { at } => return Ok(Step::Planes(self.frame_at(at)?)),
             Request::DrawList { frame } => return Ok(Step::Show(frame)),
@@ -337,11 +349,18 @@ impl Session {
                     |item: &crate::scene::Item, span| painter.borrow_mut().laid(item, span, None);
                 json!(comp.hit(t, x, y, Some(&measure)))
             }
-            Request::Clip { src, times, end } => {
-                self.media().feed(&src, crate::media::Timing { times, end });
+            Request::Clip {
+                src,
+                times,
+                end,
+                preview,
+            } => {
+                self.media()
+                    .feed_for(&src, preview, crate::media::Timing { times, end });
                 json!({})
             }
             Request::Frame {
+                preview,
                 src,
                 index,
                 width,
@@ -358,7 +377,7 @@ impl Session {
                 };
                 let picture = pixels(bytes, width, height, layout, turn)?;
                 self.media()
-                    .put_frame(&src, index, picture)
+                    .put_frame_for(&src, preview, index, picture)
                     .map_err(|e| e.0)?;
                 json!({})
             }

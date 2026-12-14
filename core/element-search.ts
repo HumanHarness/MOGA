@@ -22,7 +22,7 @@ export type ElementHit = {
   shows?: string;
   /** A group (an inline composition): its own colour label and icon, when it has them. */
   group?: { label?: string; icon?: string };
-  /** Its JSON Patch path in the composition (what patch_composition and edit_elements take). */
+  /** Its JSON Patch path in the composition (what edit_elements takes). */
   path: string;
   /** The nested composition it is in, when it is in one. */
   in?: string;

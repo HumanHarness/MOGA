@@ -52,6 +52,10 @@ export const renderInputs = {
           crf: { type: 'number', minimum: 0, maximum: 51 },
           bitrate: { type: 'number', minimum: 100, maximum: 200000 },
           preset: { enum: [...PRESETS] },
+          prioritizeSpeed: {
+            type: 'boolean',
+            description: 'Ask Apple’s hardware H.265 encoder to favour speed. This can reduce picture quality. Off by default. Other encoders ignore the hint.',
+          },
           keyframe: { type: 'number', minimum: 0.1, maximum: 60 },
           audio: { type: 'number', minimum: 32, maximum: 512 },
           colour: { enum: [...COLOURS] },
@@ -99,6 +103,8 @@ export type Job = {
   kind: string;
   input: unknown;
   status: JobStatus;
+  stage?: 'queued' | 'probing' | 'encoding' | 'validating';
+  reason?: string;
   done: number;
   total: number;
   started: string;

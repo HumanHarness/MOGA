@@ -10,6 +10,7 @@ import path from 'node:path';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { tmpProject } from './helpers.ts';
+import { patchJson } from './patch-json.ts';
 
 process.env.MOGA_HOME ??= fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
 type Tok = { ref: string; type: string; value: unknown; dark?: unknown; own?: boolean; uses?: number };
@@ -33,7 +34,7 @@ test('a token is made, used, changed, listed with its uses, and taken back by un
   assert.equal(JSON.parse(fs.readFileSync(path.join(ctx.project.dir, 'moga.json'), 'utf8')).tokens, 'tokens.json');
 
   await run('new_composition', { name: 'promo' });
-  await run('patch_composition', {
+  await patchJson(run, {
     name: 'promo',
     patch: [{ op: 'add', path: '/elements/-', value: { id: 'title', type: 'text', props: { text: 'Hi', color: '{brand.red}' } } }],
   });
@@ -48,11 +49,11 @@ test('a token is made, used, changed, listed with its uses, and taken back by un
   assert.equal(primary.own, true);
 
   // the project's value of a kit token, used, goes back to the kit's and the use keeps it
-  await run('patch_composition', { name: 'promo', patch: [{ op: 'replace', path: '/elements/0/props/color', value: '{md.sys.color.primary}' }] });
+  await patchJson(run, { name: 'promo', patch: [{ op: 'replace', path: '/elements/0/props/color', value: '{md.sys.color.primary}' }] });
   await run('delete_token', { ref: '{md.sys.color.primary}' });
   assert.notEqual((await find('{md.sys.color.primary}'))!.value, '#123456');
   assert.equal((await find('{md.sys.color.primary}'))!.own, false);
-  await run('patch_composition', { name: 'promo', patch: [{ op: 'replace', path: '/elements/0/props/color', value: '{brand.red}' }] });
+  await patchJson(run, { name: 'promo', patch: [{ op: 'replace', path: '/elements/0/props/color', value: '{brand.red}' }] });
 
   // changed, then undone
   await run('put_token', { ref: '{brand.red}', value: '#ff0000' });
@@ -67,7 +68,7 @@ test('a token in use is deleted only with another put in its place; a kit token 
   await run('put_token', { ref: '{brand.red}', type: 'color', value: '#d93025' });
   await run('put_token', { ref: '{brand.blue}', type: 'color', value: '#1a73e8' });
   await run('new_composition', { name: 'promo' });
-  await run('patch_composition', {
+  await patchJson(run, {
     name: 'promo',
     patch: [{ op: 'add', path: '/elements/-', value: { id: 'title', type: 'text', props: { text: 'Hi', color: '{brand.red}' } } }],
   });
@@ -104,7 +105,7 @@ test('lint names the token a raw size already is, the project’s own first', as
   await run('put_token', { ref: '{size.title}', type: 'dimension', value: 96 });
   await run('new_composition', { name: 'promo' });
   const text = (id: string, fontSize: number) => ({ op: 'add', path: '/elements/-', value: { id, type: 'text', props: { text: 'Hi', fontSize } } });
-  await run('patch_composition', { name: 'promo', patch: [text('a', 48), text('b', 96), text('c', 51)] });
+  await patchJson(run, { name: 'promo', patch: [text('a', 48), text('b', 96), text('c', 51)] });
   const raw = ((await run('lint', { composition: 'promo', render: false })).issues as { rule: string; message: string }[])
     .filter((x) => x.rule === 'token/raw-size')
     .map((x) => x.message);

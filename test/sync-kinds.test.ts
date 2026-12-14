@@ -9,6 +9,7 @@ import { REPO, tmpProject } from './helpers.ts';
 import { syncKind, syncedBytes, syncedNow } from '../ops/sync-kinds.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
+import { patchJson } from './patch-json.ts';
 
 function files(dir: string, rel = ''): string[] {
   return fs.readdirSync(path.join(dir, rel), { withFileTypes: true }).flatMap((e) => {
@@ -31,7 +32,7 @@ test('every file operations write is named by a row', async () => {
   const ctx = createContext(dir);
   const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
   await registry.run('import_file', { name: 'dot.png', data: png }, ctx);
-  await registry.run('patch_composition', { name: 'teaser', patch: [{ op: 'replace', path: '/meta/title', value: 'Synced' }] }, ctx);
+  await patchJson((o, i, c) => registry.run(o, i, c), { name: 'teaser', patch: [{ op: 'replace', path: '/meta/title', value: 'Synced' }] }, ctx);
   assert.deepEqual(unnamed(dir), []);
 });
 
@@ -44,4 +45,14 @@ test('documents sync now; renders, caches and the lock never', () => {
   assert.equal(syncKind('history/commits.jsonl')?.when, 'local', "each copy keeps its own history; another device's change is a synced commit");
   assert.ok(syncedNow('chats/c1.json'), 'conversations sync');
   assert.equal(syncKind('chats/c1.context')?.when, 'local', "an API conversation's context stays where it ran");
+});
+
+test('only content-addressed branch files go live, including records as exact text', () => {
+  const hash = 'a'.repeat(64);
+  for (const rel of [`.branches/records/${hash}.json`, `.branches/objects/${hash}.txt`]) {
+    assert.ok(syncedNow(rel), rel);
+    assert.equal(syncKind(rel)?.read, 'text');
+  }
+  for (const rel of ['.branches/records/current.json', '.branches/private.txt', `.branches/objects/${hash}.txt.tmp`, `history/branches/${hash}.json`])
+    assert.equal(syncKind(rel)?.when, 'local', rel);
 });

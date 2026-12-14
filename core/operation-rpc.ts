@@ -35,7 +35,9 @@ import { libraryInputs, type LibraryResults } from './library-rpc.ts';
 // JSON operations shared by the registry and the Studio's Hono client. Runtime validation stays in registry.run.
 import type { ProjectEntry, ProjectInfo } from './project-info.ts';
 import { missingMediaInputs, type MissingMediaResults } from './missing-media-rpc.ts';
+import { applyTakeInput, type AppliedTake } from './performance-rpc.ts';
 import { curvePresetInputs, type CurvePresetResults } from './curve-preset-rpc.ts';
+import { proxyInputs, type ProxyResults } from './proxy-rpc.ts';
 import { renderInputs, type RenderResults } from './render-rpc.ts';
 import { accountInputs, type AccountResults } from './account-rpc.ts';
 import { betaInputs, type BetaResults } from './beta-rpc.ts';
@@ -105,11 +107,28 @@ export const OPEN_PACK_INPUT = {
 } as const;
 
 export const rpcInputs = {
+  list_branches: {
+    type: 'object',
+    additionalProperties: false,
+    properties: { composition: { type: 'string', minLength: 1, description: 'Limit results to edits affecting this TSX composition.' } },
+  },
+  adopt_branch: {
+    type: 'object',
+    additionalProperties: false,
+    required: ['branch', 'expected', 'composition'],
+    properties: {
+      branch: { type: 'string', minLength: 1, maxLength: 120 },
+      expected: { type: 'string', minLength: 1, description: 'Full branch version the person just reviewed.' },
+      composition: { type: 'string', minLength: 1 },
+    },
+  },
   ...projectCoverInputs,
   ...fileImportInputs,
   ...downloadInputs,
+  apply_take: applyTakeInput,
   ...curvePresetInputs,
   ...renderInputs,
+  ...proxyInputs,
   ...accountInputs,
   ...betaInputs,
   ...cloudInputs,
@@ -344,6 +363,7 @@ export const rpcInputs = {
 export type RpcResults = CurvePresetResults &
   TimelineEditResults &
   RenderResults &
+  ProxyResults &
   AccountResults &
   BetaResults &
   CloudResults &
@@ -381,6 +401,8 @@ export type RpcResults = CurvePresetResults &
     set_cover: ProjectCover;
     import_file: ImportedFile;
     upload_part: { upload: string; bytes: number };
+    list_branches: { branches: { branch: string; base: string; head: string; paths: string[] }[] };
+    adopt_branch: { branch: string; head: string; paths: string[] };
     history: ListedCommit[];
     snapshot: Commit;
     undo: Pick<Commit, 'id' | 'message' | 'undoes'>;
@@ -394,6 +416,7 @@ export type RpcResults = CurvePresetResults &
     timeline: TimelineResult;
     used_in: CompositionUse[];
     elements_at: VisibleFrame | VisibleFrame[] | VisibleStretch;
+    apply_take: AppliedTake;
     element_params: ElementParams;
     /** a TSX composition: the file written, the element and the values set */
     set_param: (Doc & { fitted?: number; missed_by?: number }) | { path: string; element: string; names: string[] };
@@ -401,6 +424,7 @@ export type RpcResults = CurvePresetResults &
     downloads: Download[] | Download;
     media_state: MediaState[];
     info: ProjectInfo;
+    list_feedback_tags: string[];
     list_notes: ListedNote[];
     add_note: Note;
     feedback_state: { waiting: { client?: string }[]; read: string[] };
@@ -459,8 +483,10 @@ type Inputs = {
           | 'relink_media'
           | 'link_codebase'
           | 'add_site'
+          | 'apply_take'
           | 'set_param'
           | 'restore'
+          | 'adopt_branch'
           | 'add_note'
           | keyof typeof exampleInputs
           | NoteThreadOperation

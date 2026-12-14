@@ -8,6 +8,7 @@ import type { TimelineRows } from '../../core/timeline-edit-rpc.ts';
 import { here, scoped } from '../scope';
 
 export const rows = scoped<TimelineRows | null>(null);
+export const rowsOf = scoped('');
 
 /** How a layer is open: every value it can animate (its chevron), or those with keyframes (its keyframe chip). */
 export type Opened = 'all' | 'keyed';
@@ -24,7 +25,11 @@ export async function loadRows(name: string, current: () => boolean, w = here())
     name ? rpc('timeline_rows', { composition: name }, w).catch(() => null) : null,
     name && ids.length ? loadKeys(name, ids, w) : null,
   ]);
-  if (current()) w.run(() => rows.set(r));
+  if (current())
+    w.run(() => {
+      rowsOf.set(name);
+      rows.set(r);
+    });
 }
 
 /** Reads the values of layers `ids` of composition `name` (after the rows are read, and when one is opened). */

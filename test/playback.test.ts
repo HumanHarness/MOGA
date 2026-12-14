@@ -395,3 +395,71 @@ test('a clip the page cannot decode plays from its proxy, and every frame painte
   );
   await page.close();
 });
+
+test('the engine page decodes previews by element, reopens after a cut and reads full-sized pixels for export', async () => {
+  const { makeProxy } = await import('../ops/proxy.ts');
+  const src = 'media/portrait.mp4';
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=900x1500:rate=24:duration=0.5', '-c:v', 'libx264', path.join(dir, src)]);
+  assert.ok(await makeProxy(dir, src));
+  const page = await browser.newPage();
+  try {
+    await page.goto('http://127.0.0.1:' + (server.address() as { port: number }).port + '/runtime/stage.html');
+    // Studio also runs the engine inside a srcdoc frame, with its media served from the project's base URL.
+    await page.evaluate(
+      () =>
+        new Promise<void>((done) => {
+          const frame = document.createElement('iframe');
+          frame.onload = () => done();
+          frame.srcdoc = '<base href="' + document.baseURI + '">';
+          document.body.append(frame);
+        }),
+    );
+    const studio = page.frames().find((frame) => frame.url() === 'about:srcdoc');
+    assert.ok(studio);
+    const decode = async (src: string) => {
+      const { mediaDriver } = (await import('/runtime/engine-media.ts' as string)) as typeof import('../runtime/engine-media.ts');
+      const received: { op: string; preview?: string; height?: number; times?: number[] }[] = [];
+      const errors: string[] = [];
+      const driver = mediaDriver(
+        async (req) => {
+          received.push(req);
+          return { answer: {} };
+        },
+        (file) => new URL('/' + file, document.baseURI).href,
+        () => {},
+        { planes: false, unplayable: (_, error) => errors.push(error) },
+      );
+      async function send(open: boolean, preview?: string) {
+        const n = received.length;
+        driver.want([{ src, preview, open, waited: true, frames: open ? [] : [4] }]);
+        const end = performance.now() + 10000;
+        while (!errors.length && received.length === n && performance.now() < end) await new Promise((r) => setTimeout(r, 10));
+        if (!received[n]) throw new Error(errors.join(', ') || 'the engine received no ' + (open ? 'timing' : 'frame'));
+      }
+      await send(true, 'a');
+      await send(false, 'a');
+      await send(true, 'b');
+      await send(false, 'b');
+      // Exactly two drawings without a, then a new open for a on the third.
+      await send(true, 'a');
+      await send(false, 'a');
+      await send(true);
+      await send(false);
+      return received.map((r) => [r.preview ?? 'original', r.times?.length ?? r.height]);
+    };
+    const expected = [
+      ['a', 12],
+      ['a', 1200],
+      ['b', 12],
+      ['b', 1200],
+      ['a', 12],
+      ['a', 1200],
+      ['original', 12],
+      ['original', 1500],
+    ];
+    assert.deepEqual(await page.evaluate(decode, src), expected);
+    assert.deepEqual(await studio.evaluate(decode, src), expected);
+  } finally {
+    await page.close();
+  }
+});

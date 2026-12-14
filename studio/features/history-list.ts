@@ -3,6 +3,8 @@
 // nothing to compare in the preview, so the list leaves it out unless asked: importing a package, or a component's
 // files changed outside MOGA, would otherwise fill it with rows that all read the same.
 
+import type { ListedCommit } from '../../core/history.ts';
+
 /** A version as the list reads it (studio/api.ts Commit). */
 export type Listed = {
   op: string;
@@ -16,12 +18,33 @@ const QUIET = /^(components\/.+|moga\.json)$/;
 /** A version with nothing to look at: no snapshot, and every file it changed is code or a record (or none at all). */
 export const quiet = (c: Listed) => !c.snapshot && c.op !== 'start' && c.changes.every((x) => QUIET.test(x.path));
 
+/** A composition in either format, excluding the graph layout kept beside a TSX file. */
+export const compositionOf = (file: string) => (!file.endsWith('.graph.json') ? /^compositions\/(.+)\.(?:json|tsx)$/.exec(file)?.[1] : undefined);
+
+/** The composition the tab is showing, by name in either format. */
+export function tabComposition(tab: { kind: string; name: string } | null) {
+  if (tab?.kind === 'tsx') return compositionOf(tab.name);
+  if (tab?.kind === 'composition') return tab.name;
+}
+
+/** A conversion may have changed both files in one version. Follow the listed changes back from
+ * the project's current format to choose the page for each side, including a since-deleted file. */
+export function tsxAt(name: string, version: string, current: boolean, versions: readonly Pick<ListedCommit, 'id' | 'changes'>[]) {
+  if (version === 'now') return current;
+  const file = 'compositions/' + name + '.tsx';
+  for (const c of versions) {
+    const change = c.changes.find((x) => x.path === file);
+    if (c.id === version) return change ? !!change.after : current;
+    if (change) current = !!change.before;
+  }
+  return current;
+}
+
 /** The compositions a version changed, by name, in the order it lists them. */
-export const compositionsOf = (c: Listed) => [...new Set(c.changes.flatMap((x) => /^compositions\/(.+)\.json$/.exec(x.path)?.[1] ?? []))];
+export const compositionsOf = (c: Listed) => [...new Set(c.changes.flatMap((x) => compositionOf(x.path) ?? []))];
 
 /** The files a version changed other than its compositions (which its chips name), by name. */
-export const otherFiles = (c: Listed) =>
-  c.changes.filter((x) => !/^compositions\/.+\.json$/.test(x.path)).map((x) => x.path.replace(/^.*\//, '').replace(/\.json$/, ''));
+export const otherFiles = (c: Listed) => c.changes.filter((x) => !compositionOf(x.path)).map((x) => x.path.replace(/^.*\//, '').replace(/\.json$/, ''));
 
 /** The versions the list shows: every one that is not quiet, and any quiet one `keep` holds (one still waiting for a
  * look), unless `all` asks for every one. */

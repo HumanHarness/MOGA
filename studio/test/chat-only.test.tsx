@@ -3,7 +3,6 @@
 // and not twice. Dropping files is in chat-only-drop.test.tsx (drops run on the desktop targets).
 // nsh test --target web test/chat-only.test.tsx, against a freshly seeded demo (node scripts/studio-seed.ts, on 8790).
 import { open, test } from 'nsh/test';
-import { compareSetting } from './place';
 
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
@@ -35,9 +34,6 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.waitFor('id:stage-after', { timeout: 10000 });
     await app.wait(3000);
     await app.screenshot(out(`chat-only-history-${colorScheme}`));
-    await compareSetting(app, 'look-wipe');
-    await app.wait(2500);
-    await app.screenshot(out(`chat-only-history-wipe-${colorScheme}`));
     // the preview opened: the frames are drawn there, not twice
     await app.press('id:rail-preview');
     await app.waitFor('id:panel-preview', { timeout: 10000 });

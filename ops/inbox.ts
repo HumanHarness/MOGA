@@ -15,7 +15,7 @@ import path from 'node:path';
 import type { NoteReply, Who } from '../core/types.ts';
 import { thisDevice } from './device.ts';
 import { session } from './hub.ts';
-import { asNote, hiddenFrom, lookIn, notesOf, notesOn, placed, readerKind, statusOf, worldIn } from './feedback.ts';
+import { asNote, hiddenFrom, lookIn, notesOf, notesOn, placed, readerKind, reasonOf, statusOf, worldIn } from './feedback.ts';
 import type { Look } from '../core/feedback-targets.ts';
 import type { World } from '../core/feedback-place.ts';
 import { Library, type Example } from './library.ts';
@@ -52,7 +52,15 @@ export function readerOf(w: Who): string {
 }
 
 /** One message on a note: its opening, or a reply. */
-export type Message = { at: string; kind: 'person' | 'agent'; by?: Who; text: string; status?: NoteReply['status']; opening?: true };
+export type Message = {
+  at: string;
+  kind: 'person' | 'agent';
+  by?: Who;
+  text: string;
+  status?: NoteReply['status'];
+  closeReason?: NoteReply['closeReason'];
+  opening?: true;
+};
 
 /** A note's messages, the opening first. A record written before `by` was kept says only its side. */
 export function messagesOf(e: Example): Message[] {
@@ -64,6 +72,7 @@ export function messagesOf(e: Example): Message[] {
       kind: r.by?.kind ?? r.author,
       ...(r.by ? { by: r.by } : {}),
       text: r.text,
+      ...(r.closeReason ? { closeReason: r.closeReason } : {}),
       ...(r.status ? { status: r.status } : {}),
     })),
   ];
@@ -153,7 +162,14 @@ export const whoWords = (w: Who) => [w.kind, w.kind === 'agent' ? w.client : w.u
 /** A message as a reader is shown it: when, which side, who exactly in a few words, what it said. */
 function said(m: Message) {
   const who = m.by ? [m.by.kind === 'agent' ? m.by.client : m.by.user?.name, m.by.device?.name].filter(Boolean).join(' · ') : '';
-  return { at: m.at, from: m.kind, ...(who ? { who } : {}), text: m.text, ...(m.status ? { status: m.status } : {}) };
+  return {
+    at: m.at,
+    from: m.kind,
+    ...(who ? { who } : {}),
+    text: m.text,
+    ...(m.closeReason ? { closeReason: m.closeReason } : {}),
+    ...(m.status ? { status: m.status } : {}),
+  };
 }
 
 /** Every piece of feedback in the project (or on one composition, or one library item `on`): comments and good or bad
@@ -167,6 +183,12 @@ function notesIn(p: Project, at: string | { composition?: string; on?: string } 
     );
 }
 
+/** Project-wide completion without reading the compositions or marking discussions read. */
+export function listFeedbackTags(ctx: Caller): string[] {
+  const tags = notesIn(ctx.project, undefined, whoOf(ctx)).flatMap((e) => e.tags ?? []);
+  return [...new Set(tags)].sort();
+}
+
 /** The notes whose words (the note, its replies, who wrote them, what it is on) hold every one of q's, by the search
  * index (ops/search-index.ts). */
 async function holding(p: Project, notes: Example[], q: string): Promise<Example[]> {
@@ -176,6 +198,7 @@ async function holding(p: Project, notes: Example[], q: string): Promise<Example
     key: e.id,
     fields: [
       e.note,
+      ...(e.tags ?? []),
       ...(e.thread ?? []).map((r) => r.text),
       e.author,
       e.by?.user?.name ?? '',
@@ -199,6 +222,8 @@ export type NoteQuery = {
   /** Only the comments on this library item (kind:name). */
   on?: string;
   status?: 'open' | 'resolved';
+  reason?: Example['closeReason'];
+  tag?: string;
   q?: string;
   unread?: boolean;
   awaiting?: 'person' | 'agent';
@@ -209,6 +234,8 @@ export async function listNotes(ctx: Caller, i: NoteQuery) {
   const me = whoOf(ctx);
   const reads = readsOf(ctx.project);
   let notes = notesIn(ctx.project, i, me);
+  if (i.reason) notes = notes.filter((e) => reasonOf(e) === i.reason);
+  if (i.tag !== undefined) notes = notes.filter((e) => e.tags?.includes(i.tag!.trim()));
   // each composition looked at once: its elements now, to read old records by and to place every note on it
   const at = new Map<string, { look: Look; world: World }>();
   const placedIn = (composition: string, e: Example) => {
@@ -264,6 +291,8 @@ export async function inbox(ctx: Caller, i: { composition?: string; on?: string;
       where: whereOfNote(ctx.project, e),
       note: said(all[0]!),
       status: statusOf(e),
+      ...(reasonOf(e) ? { closeReason: reasonOf(e) } : {}),
+      ...(e.tags?.length ? { tags: e.tags } : {}),
       ...(e.review ? { review: e.review } : {}),
       awaiting: awaitingOf(e),
       // what is new; the past inbox gives the whole thread

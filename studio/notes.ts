@@ -1,7 +1,7 @@
 // Comments as the Studio writes and answers them, on whatever the tab in front shows: its composition, or the library
 // item it is on (noteOn: an asset, a reference video, a picture or sound, a rule, skill or code file). Split from store.ts.
 import { rpc, type Region } from './api';
-import { composition, extras, noteAt, noteOn, refer, refresh, type Rating } from './store';
+import { extras, noteAt, noteComposition, noteOn, refer, refresh, type Rating } from './store';
 import { here } from './scope';
 
 /** A comment on a moment, or on a stretch from t to `to`, optionally about one layer. */
@@ -21,7 +21,7 @@ export async function addNote(
   text: string,
   rating: Rating = {},
 ) {
-  const [w, on, item] = [here(), composition(), noteOn()];
+  const [w, on, item] = [here(), noteComposition(), noteOn()];
   // on anything else the tab shows, the item itself: its own seconds (none for what has no time) and pixels, no elements
   const n = await rpc(
     'add_note',
@@ -61,9 +61,14 @@ export async function resolveNote(id: string) {
   await w.run(refresh);
 }
 /** A person marks feedback (a note or a good / bad mark) handled, or open again. */
-export async function settleNote(id: string, status: 'open' | 'resolved') {
+export async function settleNote(id: string, status: 'open' | 'resolved', reason?: 'resolved' | 'not_planned') {
   const w = here();
-  await rpc('set_note_status', { ...threadTarget(), id, status }, w);
+  await rpc('set_note_status', { ...threadTarget(), id, status, ...(reason ? { reason } : {}) }, w);
+  await w.run(refresh);
+}
+export async function tagNote(id: string, tag: string, remove = false) {
+  const w = here();
+  await rpc('tag_note', { ...threadTarget(), id, tag, remove }, w);
   await w.run(refresh);
 }
 /** The person opened feedback about an element made again (docs/decisions/feedback.md §6): its rebuilt mark goes. */

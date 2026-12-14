@@ -7,6 +7,7 @@ import path from 'node:path';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { tmpProject } from './helpers.ts';
+import { patchJson } from './patch-json.ts';
 
 const ctx = createContext(tmpProject());
 const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
@@ -15,7 +16,7 @@ const placed = async (id: string) => (await run('timeline', { composition: 'teas
 test('a note follows the composition it is in when that moves', async () => {
   const n = await run('add_note', { composition: 'teaser', t: 9.2, layer: 'logo', text: 'logo 太小' });
   assert.equal((await placed(n.id)).t, 9.2);
-  await run('patch_composition', {
+  await patchJson(run, {
     name: 'teaser',
     patch: [
       { op: 'replace', path: '/elements/2/end', value: 9 },
@@ -38,7 +39,7 @@ test('a note whose element is gone is lost, not left at a wrong place', async ()
   const n = await run('add_note', { composition: 'teaser', t: 0.5, layer: 'sub', text: '副标题不清楚' });
   const doc = await run('get_composition', { name: 'teaser' });
   const k = doc.elements[0].elements.findIndex((l: any) => l.id === 'sub');
-  await run('patch_composition', { name: 'teaser', patch: [{ op: 'remove', path: `/elements/0/elements/${k}` }] });
+  await patchJson(run, { name: 'teaser', patch: [{ op: 'remove', path: `/elements/0/elements/${k}` }] });
   assert.equal((await placed(n.id)).lost, true);
 });
 
@@ -50,7 +51,7 @@ test('a note can be about a sound under the composition, and follows it when it 
   assert.equal((await placed(n.id)).t, 3);
   const doc = await run('get_composition', { name: 'teaser' });
   const k = doc.elements.findIndex((l: any) => l.id === 'beat');
-  await run('patch_composition', {
+  await patchJson(run, {
     name: 'teaser',
     patch: [
       { op: 'replace', path: `/elements/${k}/start`, value: 4 },

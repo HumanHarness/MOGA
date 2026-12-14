@@ -3,7 +3,7 @@
 import { refLook } from './labels';
 import { computed, signal, Text, View } from 'nsh';
 import { Button as Press, TextView } from 'nsh/base';
-import { ReplyText } from './reply-mentions';
+import { ReplyComparisons, ReplyText } from './reply-mentions';
 import { Button, Hint, IconButton } from '../ui/button';
 import { BrandIcon } from '../ui/brand';
 import { Chip } from '../ui/chip';
@@ -33,6 +33,9 @@ import {
 import { quoteLabel } from './describe';
 import { aboutOf, Calls, iconOf, toolName, type Call } from './calls';
 import { TurnChanges } from './review';
+import { openComparison } from './version-grid';
+import { comparisonsOf } from './call-touches';
+import { clock } from './compare-words';
 import { showTurn, TurnFrames } from './turn-compare';
 import { isOpen, PREVIEW } from '../panels';
 import { refIcon } from './draft';
@@ -272,24 +275,46 @@ export function partsOf(m: Message) {
 export function Reply(props: { m: Message }) {
   // worked out once per change of the message, and read by the parts that follow it
   const parts = computed(() => partsOf(props.m));
+  const comparisons = computed(() => (props.m.status === 'done' ? comparisonsOf(props.m.tools ?? []) : []));
   const running = () => props.m.status === 'running';
   return (
     <View class="gap-(--space-4)">
-      <If when={parts().work.length}>
-        <Work m={props.m} steps={parts().work} />
-      </If>
-      <If when={running() && !props.m.text && !props.m.tools?.length && !props.m.thinking?.length}>
-        <Text class={`${ANSWER} text-muted-foreground`}>{tr('chat.thinking')}</Text>
-      </If>
-      <Each of={parts().answer} key="index">
-        {(step, k) => (
-          <ReplyText
-            markdown={step().kind === 'text' ? (step() as Extract<Step, { kind: 'text' }>).text : ''}
-            options={{ streaming: running() && k() === parts().answer.length - 1 }}
-            class={`${ANSWER} text-foreground`}
-            classes={MD}
-            codeBlockActions={CODE_ACTIONS}
-          />
+      <ReplyComparisons.Provider value={comparisons}>
+        <If when={parts().work.length}>
+          <Work m={props.m} steps={parts().work} />
+        </If>
+        <If when={running() && !props.m.text && !props.m.tools?.length && !props.m.thinking?.length}>
+          <Text class={`${ANSWER} text-muted-foreground`}>{tr('chat.thinking')}</Text>
+        </If>
+        <Each of={parts().answer} key="index">
+          {(step, k) => (
+            <ReplyText
+              markdown={step().kind === 'text' ? (step() as Extract<Step, { kind: 'text' }>).text : ''}
+              options={{ streaming: running() && k() === parts().answer.length - 1 }}
+              class={`${ANSWER} text-foreground`}
+              classes={MD}
+              codeBlockActions={CODE_ACTIONS}
+            />
+          )}
+        </Each>
+      </ReplyComparisons.Provider>
+      <Each of={comparisons()} key="index">
+        {(item, i) => (
+          <View class="flex-row">
+            <Chip
+              icon="layout-grid"
+              tone="primary"
+              label={[
+                tr('review.compare'),
+                item()
+                  .compare.map((s) => s.title ?? s.branch ?? `${s.composition} (${s.version.slice(-6)})`)
+                  .join(tr('common.list_sep')),
+                clock(item().t ?? 0),
+              ].join(' · ')}
+              onPress={() => openComparison(item().compare, item().t)}
+              testID={`reply-compare-${props.m.id}-${i()}`}
+            />
+          </View>
         )}
       </Each>
     </View>

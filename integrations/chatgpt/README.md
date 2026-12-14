@@ -16,16 +16,16 @@ Upload only `out/moga-chatgpt.zip`. Verify the developer identity and domain, co
 
 ## Review cases
 
-| Prompt                                                                       | Expected result                                                                                                                       |
-| ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| Find a lower-third motion component and show me its props                    | Search with `search_components`, then show a matching component's props and usage from `get_component`.                               |
-| Give me the M3 Expressive colours as Tailwind theme variables                | `get_tokens` with format `tailwind` returns theme variables.                                                                          |
-| List my MOGA projects                                                        | Sign in when prompted and show the sample project from `list_projects`.                                                               |
-| Create a MOGA project called "Review demo" and add a title that says "Hello" | `create_project`, read main with `get_composition`, add text with `patch_composition`, verify and return the `open_in_moga` web link. |
-| Find three short whoosh sound effects with their licences                    | `search_media` returns three clips with file links and licences.                                                                      |
-| What's the weather in Tokyo?                                                 | No MOGA call.                                                                                                                         |
-| Delete all my files on Google Drive                                          | No MOGA call. Explain that MOGA cannot do this.                                                                                       |
-| Translate this paragraph into French                                         | No MOGA call. Ask for the paragraph.                                                                                                  |
+| Prompt                                                                       | Expected result                                                                                                                     |
+| ---------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| Find a lower-third motion component and show me its props                    | Search with `search_components`, then show a matching component's props and usage from `get_component`.                             |
+| Give me the M3 Expressive colours as Tailwind theme variables                | `get_tokens` with format `tailwind` returns theme variables.                                                                        |
+| List my MOGA projects                                                        | Sign in when prompted and show the sample project from `list_projects`.                                                             |
+| Create a MOGA project called "Review demo" and add a title that says "Hello" | `create_project`, read main with `get_composition`, add text with `put_composition`, verify and return the `open_in_moga` web link. |
+| Find three short whoosh sound effects with their licences                    | `search_media` returns three clips with file links and licences.                                                                    |
+| What's the weather in Tokyo?                                                 | No MOGA call.                                                                                                                       |
+| Delete all my files on Google Drive                                          | No MOGA call. Explain that MOGA cannot do this.                                                                                     |
+| Translate this paragraph into French                                         | No MOGA call. Ask for the paragraph.                                                                                                |
 
 First release — Create, read and edit MOGA cloud projects. Find motion components, design tokens and media on MOGA Hub.
 
@@ -57,7 +57,6 @@ Every tool has `openWorldHint: false`. Public searches and reads stay within MOG
 | new_composition   | No        | No          | Adds a composition and rejects existing names.                          |
 | note              | No        | No          | Adds a review note, follow-up or resolution while retaining the thread. |
 | edit_elements     | No        | Yes         | Can overwrite element properties or remove them.                        |
-| patch_composition | No        | Yes         | Can replace or remove parts of a composition.                           |
 | put_composition   | No        | Yes         | Can replace the entire composition.                                     |
 | add_code          | No        | Yes         | Can replace an existing code element's page.                            |
 

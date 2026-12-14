@@ -13,6 +13,7 @@ import { keysOf, paramsOf, segmentsOf, splitBezier, splitStop, stopsOf, withStop
 import { bezier, keyedAt, mixValue } from '../core/core.ts';
 import type { CompiledSegment } from '../core/types.ts';
 import { compositionNow } from '../agent/composition-index.ts';
+import { patchJson } from './patch-json.ts';
 
 process.env.MOGA_HOME ??= fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
 
@@ -93,7 +94,7 @@ test('element_params answers each component param with its group', async () => {
   };
   await run('put_component', { tag: 'x-title', code, schema: { title: 'Title', description: 'A title', properties } });
   await run('new_composition', { name: 'c' });
-  await run('patch_composition', {
+  await patchJson(run, {
     name: 'c',
     patch: [{ op: 'add', path: '/elements/-', value: { id: 't', type: 'component', props: { tag: 'x-title', x: 0, y: 0, w: 400, h: 200 } } }],
   });
