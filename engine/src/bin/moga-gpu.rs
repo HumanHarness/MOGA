@@ -799,6 +799,7 @@ fn serve(device_fonts: bool) -> Result<(), String> {
             .and_then(|req| session.answer(req, (!bytes.is_empty()).then_some(&bytes[..])))
             .and_then(|step| match step {
                 Step::Done(v) => Ok((v, vec![])),
+                Step::Data(v, bytes) => Ok((v, bytes)),
                 Step::Show(frame) => {
                     let (prims, tally) = session.painter.paint(&frame);
                     let target = gpu.target(prims.width.max(1), prims.height.max(1));

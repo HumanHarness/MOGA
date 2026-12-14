@@ -23,6 +23,11 @@
 //!                                              with `nv12: "bt709" | "bt601"` the decoder's own Y′CbCr planes in that
 //!                                              matrix (limited range), turned into RGB by the engine as natively
 //!   { op: "picture", src, width, height } + RGBA bytes → {}: a picture file the host decoded
+//!   { op: "sound", src } + samples → {}: a sound file the host decoded, stereo 32-bit floats at 48 kHz, interleaved,
+//!                                              little-endian (none for a video with no sound of its own)
+//!   { op: "mix", sounds: [Sound, …], from, len } → { frames } + the mix of those sounds over the film's seconds
+//!                                              [from, from + len), as `sound` takes them (crate::mix); frames 0 and no
+//!                                              bytes when nothing plays there
 //!
 //! `draw` and `pixels` also answer `wants: [{ src, frames: [index, …], waited }]` when a fed clip asked for frames (the
 //! one a drawing waits on first, then those it shows next): a host decodes them and hands them in with `frame`.
@@ -155,6 +160,15 @@ pub enum Request {
     },
     /// A page's frame drawn by the host for an `<Html>` element the engine wanted (a drawn frame's `pages`): RGBA,
     /// `width × height`, sRGB-encoded, straight alpha, in the bytes. The engine shows it until the next is handed in.
+    Sound {
+        src: String,
+    },
+    Mix {
+        sounds: Vec<crate::mix::Sound>,
+        #[serde(default)]
+        from: f64,
+        len: f64,
+    },
     Outside {
         key: String,
         frame: i64,
@@ -167,6 +181,8 @@ pub enum Request {
 /// as an export's planes ([`planes`]).
 pub enum Step {
     Done(Value),
+    /// answered, with bytes beside the answer (a mix's samples)
+    Data(Value, Vec<u8>),
     Show(Frame),
     Read(Frame),
     Planes(Frame),
@@ -180,6 +196,8 @@ pub struct Session {
     comp: Option<Comp>,
     solo: Vec<String>,
     hidden: Vec<String>,
+    /// sounds the host decoded (`sound`), by src: interleaved stereo at crate::mix::RATE
+    sounds: HashMap<String, Vec<f32>>,
 }
 
 /// Pixels handed in, rows packed, as a picture.
@@ -218,6 +236,7 @@ impl Session {
             comp: None,
             solo: vec![],
             hidden: vec![],
+            sounds: HashMap::new(),
         }
     }
 
@@ -325,6 +344,34 @@ impl Session {
                 let picture = pixels(bytes, width, height, crate::media::Layout::Rgba8, 0)?;
                 self.media().insert(&src, -1, picture);
                 json!({})
+            }
+            Request::Sound { src } => {
+                let bytes = bytes.unwrap_or_default();
+                if bytes.len() % (4 * crate::mix::CHANNELS) != 0 {
+                    return Err(format!("{src}: samples come as stereo 32-bit floats"));
+                }
+                let samples = bytes
+                    .chunks_exact(4)
+                    .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+                    .collect();
+                self.sounds.insert(src, samples);
+                json!({})
+            }
+            Request::Mix { sounds, from, len } => {
+                let mixed = crate::mix::mix(
+                    &sounds,
+                    |src| self.sounds.get(src).map(Vec::as_slice),
+                    from,
+                    len,
+                )?;
+                let Some(m) = mixed else {
+                    return Ok(Step::Done(json!({ "frames": 0 })));
+                };
+                let frames = m.len() / crate::mix::CHANNELS;
+                return Ok(Step::Data(
+                    json!({ "frames": frames }),
+                    m.iter().flat_map(|v| v.to_le_bytes()).collect(),
+                ));
             }
             Request::File { src } => {
                 let bytes = bytes.ok_or("a file comes with its bytes")?;
@@ -699,6 +746,27 @@ mod tests {
         assert_eq!(again["wants"][0]["waited"], json!(false), "{again}");
         assert_eq!(again["wants"][0]["frames"][0], json!(1));
         assert!(again["items"].as_u64().unwrap() >= 1);
+    }
+
+    #[test]
+    fn sounds_handed_in_are_mixed_as_asked() {
+        let mut s = Session::new(false);
+        let tone: Vec<u8> = std::iter::repeat_n(0.5f32, 2 * 48_000)
+            .flat_map(f32::to_le_bytes)
+            .collect();
+        let req: Request =
+            serde_json::from_value(json!({ "op": "sound", "src": "a.wav" })).unwrap();
+        assert!(matches!(s.answer(req, Some(&tone)), Ok(Step::Done(_))));
+        let req: Request = serde_json::from_value(
+            json!({ "op": "mix", "sounds": [{ "src": "a.wav", "at": 0.5, "volume": 2 }], "from": 0, "len": 1 }),
+        )
+        .unwrap();
+        let Ok(Step::Data(v, bytes)) = s.answer(req, None) else {
+            panic!("a mix")
+        };
+        assert_eq!(v["frames"], 48_000);
+        let at = |i: usize| f32::from_le_bytes(bytes[i * 8..i * 8 + 4].try_into().unwrap());
+        assert_eq!((at(0), at(36_000)), (0.0, 1.0));
     }
 
     #[test]

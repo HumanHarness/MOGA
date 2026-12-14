@@ -164,6 +164,10 @@ impl WebEngine {
         let req: Request = serde_json::from_str(request).map_err(|e| format!("request: {e}"))?;
         match self.session.answer(req, bytes)? {
             Step::Done(v) => Ok(answer(v)),
+            Step::Data(v, bytes) => Ok(Answer {
+                json: v.to_string(),
+                bytes: Some(bytes),
+            }),
             Step::Show(frame) => self.show(&frame).map(answer),
             Step::Read(frame) => {
                 let (w, h, px) =

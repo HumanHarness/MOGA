@@ -14,6 +14,7 @@ pub mod baked;
 pub use moga_format::boxes;
 pub mod colour;
 pub mod encode;
+pub mod mix;
 pub use moga_format::eval;
 pub mod clock;
 pub mod files;
