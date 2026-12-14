@@ -10,14 +10,15 @@
 //       writes the source and the public key into studio/nsh.json "updater".
 //   node scripts/studio-release.ts package [--sign "<Developer ID Application: …>"] [--notary-profile <profile>]
 //       On each OS (macOS, then Windows and Linux): packages the Studio for this machine into out/release/ as the
-//       archive the updater downloads (MOGA-<version>-<os>-<arch>.tar.gz / .zip; macOS gets one for Apple silicon and one for Intel). With --sign and
+//       archive the updater downloads (MOGA-<version>-<os>-<arch>.tar.gz / .zip; macOS gets one for Apple silicon and one for Intel). Windows
+//       also gets the installer, MOGA-<version>-windows-x86_64-setup.exe (needs Inno Setup 6); the zip is the portable copy. With --sign and
 //       --notary-profile (`xcrun notarytool store-credentials`) the macOS app is signed, notarized, stapled and
 //       archived again.
 //   node scripts/studio-release.ts upload
-//       Uploads this machine's archives to the GitHub release v<version> (made if missing, as a draft until publish).
+//       Uploads this machine's archives (and installer) to the GitHub release v<version> (made if missing, as a draft until publish).
 //   node scripts/studio-release.ts publish [--bucket <r2 bucket>] [--notes <CHANGES.md> [--notes en=<CHANGES.en.md>]]
 //       Once every OS has uploaded: downloads the release's archives, writes latest.json signed with the update key,
-//       puts the archives and notes on R2, then releases.json, then latest.json last (so no app or page sees a
+//       puts the archives, installer and notes on R2, then releases.json, then latest.json last (so no app or page sees a
 //       version whose files are missing), and publishes the GitHub release. Without --notes, the notes are this
 //       version's entry in studio/changelog.json, in Chinese and English, and the GitHub release's body is
 //       that entry in English first, then Chinese (`release-notes`).
@@ -74,33 +75,49 @@ function archives(version: string) {
     .map((f) => path.join(OUT, f));
 }
 
+/** The Windows installer of this version in out/release, as `package` renames it from `nsh package`'s <name>-setup.exe.
+ * The website offers it; the updater keeps taking the zip. */
+function installers(version: string) {
+  if (!fs.existsSync(OUT)) return [];
+  const re = new RegExp(`-${version.replace(/\./g, '\\.')}-windows-[^.]+-setup\\.exe$`);
+  return fs
+    .readdirSync(OUT)
+    .filter((f) => re.test(f))
+    .map((f) => path.join(OUT, f));
+}
+
 /** The GitHub repository whose release v<version> collects every OS's archives and carries the notes. */
 function repoOf(a: NshJson) {
   return a.updater?.github ?? 'HumanHarness/MOGA';
 }
 
 type Download = { url: string; size: number; sha256: string };
-/** The website's key for an archive: macos-arm64, macos-x64, windows-x64, linux-x64; a universal Mac file would be both. */
-function platformsOf(file: string): string[] {
-  const m = /-(macos|windows|linux)-([a-z0-9_]+)\.(?:tar\.gz|zip)$/.exec(file);
+/** The website's key for a download: macos-arm64, macos-x64, windows-x64, linux-x64; a universal Mac file would be both.
+ * With a Windows installer, the installer is windows-x64 and the zip windows-x64-portable. */
+function platformsOf(file: string, installer: boolean): string[] {
+  const m = /-(macos|windows|linux)-([a-z0-9_]+)(-setup\.exe|\.tar\.gz|\.zip)$/.exec(file);
   if (!m) return [];
   const arch = m[2] === 'universal' ? ['arm64', 'x64'] : [m[2] === 'aarch64' ? 'arm64' : m[2] === 'x86_64' ? 'x64' : m[2]];
-  return arch.map((x) => `${m[1]}-${x}`);
+  const portable = m[1] === 'windows' && m[3] === '.zip' && installer ? '-portable' : '';
+  return arch.map((x) => `${m[1]}-${x}${portable}`);
 }
+const contentType = (name: string) =>
+  name.endsWith('.zip') ? 'application/zip' : name.endsWith('.exe') ? 'application/vnd.microsoft.portable-executable' : 'application/gzip';
 function r2Put(bucket: string, key: string, file: string, type: string, cache: string) {
   run('npx', ['wrangler', 'r2', 'object', 'put', `${bucket}/${key}`, '--remote', '--file', file, '--content-type', type, '--cache-control', cache]);
 }
-/** Puts this version on R2: its archives and notes under v<version>/, then releases.json with this version on top
+/** Puts this version on R2: its archives, installers and notes under v<version>/, then releases.json with this version on top
  * (older versions kept), then the updater's latest.json and its signature, last. */
-function toR2(version: string, bucket: string, archives: string[], written: string[]) {
+function toR2(version: string, bucket: string, downloads: string[], written: string[]) {
   const forever = 'public, max-age=31536000, immutable';
   const platforms: Record<string, Download> = {};
-  for (const f of archives) {
+  const installer = downloads.some((f) => f.endsWith('-setup.exe'));
+  for (const f of downloads) {
     const name = path.basename(f);
-    r2Put(bucket, `v${version}/${name}`, f, name.endsWith('.zip') ? 'application/zip' : 'application/gzip', forever);
+    r2Put(bucket, `v${version}/${name}`, f, contentType(name), forever);
     const bytes = fs.readFileSync(f);
     const d = { url: `${DOWNLOADS}/v${version}/${name}`, size: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') };
-    for (const p of platformsOf(name)) platforms[p] = d;
+    for (const p of platformsOf(name, installer)) platforms[p] = d;
   }
   for (const f of written.filter((x) => x.startsWith('notes.'))) r2Put(bucket, `v${version}/${f}`, path.join(OUT, f), 'text/markdown; charset=utf-8', forever);
   type Listing = { latest: string; versions: { version: string; date: string; notes: string; platforms: Record<string, Download> }[] };
@@ -166,7 +183,7 @@ if (command === 'keys') {
   const profile = flag('notary-profile');
   fs.mkdirSync(OUT, { recursive: true });
   // an earlier package of this version (another arch, an unsigned try) would be taken for this one, then uploaded
-  for (const f of archives(a.version).filter((f) => f.includes(`-${target}-`))) fs.rmSync(f);
+  for (const f of [...archives(a.version), ...installers(a.version)].filter((f) => f.includes(`-${target}-`))) fs.rmSync(f);
   // a Mac download each for Apple silicon and Intel (smaller than one universal app); one build elsewhere
   // nsh takes arm64 | x86_64 and names the archives aarch64 | x86_64
   const builds =
@@ -182,6 +199,15 @@ if (command === 'keys') {
     run('nsh', ['package', '--target', target, '-o', OUT, ...(arch ? ['--arch', arch] : []), ...(sign ? ['--sign', sign] : [])], STUDIO);
     const archive = archives(a.version).find((f) => f.includes(`-${target}-${file}`));
     if (!archive) fail(`nsh package wrote no update archive for ${target}${arch ? ` ${arch}` : ''} in ${OUT}`);
+    if (target === 'windows') {
+      // nsh names the installer <name>-setup.exe whatever the version; the release keeps every version's under v<version>/
+      const setup = path.join(OUT, `${a.name}-setup.exe`);
+      if (!fs.existsSync(setup))
+        fail(`nsh package wrote no installer (${setup}): install Inno Setup 6 (\`winget install JRSoftware.InnoSetup\`) and package again`);
+      const named = archive.replace(/\.zip$/, '-setup.exe');
+      fs.renameSync(setup, named);
+      console.log(`ready: ${named}`);
+    }
     if (target === 'macos' && profile) {
       if (!sign) fail('notarizing needs a Developer ID: give --sign too');
       const bundle = `${a.name}.app`;
@@ -206,8 +232,8 @@ if (command === 'keys') {
   const a = app();
   const repo = repoOf(a);
   const tag = `v${a.version}`;
-  const files = archives(a.version);
-  if (!files.length) fail(`no archives of ${a.version} in ${OUT}: run \`package\` first`);
+  const files = [...archives(a.version), ...installers(a.version)];
+  if (!archives(a.version).length) fail(`no archives of ${a.version} in ${OUT}: run \`package\` first`);
   try {
     execFileSync('gh', ['release', 'view', tag, '-R', repo], { stdio: 'ignore' });
   } catch {
@@ -231,6 +257,10 @@ if (command === 'keys') {
   run('gh', ['release', 'download', tag, '-R', repo, '--dir', OUT, '--clobber', '--pattern', `*-${a.version}-*`]);
   const files = archives(a.version);
   if (!files.length) fail(`release ${tag} has no archives: run \`upload\` on each OS first`);
+  // the updater installs from the archives; the installer is only for the website's download button
+  const setups = installers(a.version);
+  if (files.some((f) => f.includes('-windows-')) && !setups.length)
+    fail(`release ${tag} has a Windows zip but no installer: run \`package\` and \`upload\` on Windows with Inno Setup 6`);
   run('nsh', [
     'update-manifest',
     '--entry',
@@ -246,7 +276,7 @@ if (command === 'keys') {
     ...files,
   ]);
   const written = fs.readdirSync(OUT).filter((f) => f === 'latest.json' || f === 'latest.json.sig' || /^notes\..+\.md$/.test(f));
-  toR2(a.version, flag('bucket') ?? BUCKET, files, written);
+  toR2(a.version, flag('bucket') ?? BUCKET, [...files, ...setups], written);
   run('gh', ['release', 'upload', tag, '-R', repo, '--clobber', ...written.map((f) => path.join(OUT, f))]);
   run('gh', [
     'release',
