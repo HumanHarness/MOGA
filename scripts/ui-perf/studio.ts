@@ -54,6 +54,8 @@ export type Studio = {
   errors: string[];
   crashed: () => boolean;
   sample: () => Promise<Sample>;
+  /** Chromium's DevTools session on the page (null in WebKit) */
+  cdp: CDPSession | null;
   close: () => Promise<void>;
 };
 
@@ -388,6 +390,7 @@ export async function openStudio(
       return out;
     },
     sample,
+    cdp,
     close: () => context.close(),
   };
 }

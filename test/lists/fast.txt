@@ -215,6 +215,7 @@ test/params-sync.test.ts
 test/params.test.ts
 test/path.test.ts
 test/perf-lint.test.ts
+test/performance-keys.test.ts
 test/place-link.test.ts
 test/plays.test.ts
 test/pr-evidence.test.ts
@@ -336,6 +337,7 @@ test/tune-values.test.ts
 test/turn-lock.test.ts
 test/turn-stretches.test.ts
 test/uat-deploy.test.ts
+test/ui-nodes-model.test.ts
 test/ui-perf-machine.test.ts
 test/undo.test.ts
 test/usage.test.ts

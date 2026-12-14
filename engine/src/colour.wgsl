@@ -60,7 +60,7 @@ fn source_to_working(c: vec3<f32>, src: vec2<f32>) -> vec3<f32> {
   }
   // HDR footage in an SDR film: its highlights rolled off under reference white instead of clipped there
   if (src.x > 1.5 && view.out.x < 0.5) {
-    l = tone_map(l);
+    l = tone_map(l, source_peak(src.x));
   }
   if (src.y > 1.5) {
     return BT2020_TO_WORKING * l;
@@ -71,20 +71,29 @@ fn source_to_working(c: vec3<f32>, src: vec2<f32>) -> vec3<f32> {
   return l;
 }
 
+// The peak a clip's tone mapping starts from (colour.rs Source::peak): a PQ clip's own rides in its transfer id's
+// fraction (2 + peak / 25 000); one that does not say, and HLG, HDR_PEAK.
+fn source_peak(transfer: f32) -> f32 {
+  if (transfer > 2.001 && transfer < 2.5) {
+    return (transfer - 2.0) * 25000.0;
+  }
+  return HDR_PEAK;
+}
+
 fn pq1(nits: f32) -> f32 {
   return pq_inverse_eotf(vec3(nits)).x;
 }
 
-// HDR footage in an SDR output (colour.rs tone_map): BT.2390's EETF, a Hermite roll-off in PQ from the source's peak
-// (HDR_PEAK) to reference white, on the brightest channel, the others scaled with it so a colour keeps its hue and
+// HDR footage in an SDR output (colour.rs tone_map): BT.2390's EETF, a Hermite roll-off in PQ from the source's `peak`
+// to reference white, on the brightest channel, the others scaled with it so a colour keeps its hue and
 // none of them clips. Below the knee (about 88 cd/m²) nothing changes. `l` is display light, 1.0 at reference white.
-fn tone_map(l: vec3<f32>) -> vec3<f32> {
+fn tone_map(l: vec3<f32>, peak: f32) -> vec3<f32> {
   let m = max(l.r, max(l.g, l.b)) * REFERENCE_WHITE;
   if (m <= 0.0) {
     return l;
   }
-  let top = pq1(HDR_PEAK);
-  let e1 = pq1(min(m, HDR_PEAK)) / top;
+  let top = pq1(peak);
+  let e1 = pq1(min(m, peak)) / top;
   let max_lum = pq1(REFERENCE_WHITE) / top;
   let ks = 1.5 * max_lum - 0.5;
   var e2 = e1;

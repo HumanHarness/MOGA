@@ -319,6 +319,22 @@ impl Clip {
             let transfer = name(ff::av_color_transfer_name((*par).color_trc));
             clip.colour =
                 crate::colour::Source::from_ffmpeg(primaries.as_deref(), transfer.as_deref());
+            // a PQ clip's own light, where its tone mapping into SDR starts: HDR10's MaxCLL, else its mastering
+            // display's peak, as its index says them (the ffmpeg process also reads an HEVC stream's first SEI)
+            let side = |kind| {
+                ff::av_packet_side_data_get((*par).coded_side_data, (*par).nb_coded_side_data, kind)
+            };
+            let cll = side(ff::AVPacketSideDataType::AV_PKT_DATA_CONTENT_LIGHT_LEVEL);
+            let cll = (!cll.is_null()
+                && (*cll).size >= std::mem::size_of::<ff::AVContentLightMetadata>())
+            .then(|| (*((*cll).data as *const ff::AVContentLightMetadata)).MaxCLL as f64);
+            let md = side(ff::AVPacketSideDataType::AV_PKT_DATA_MASTERING_DISPLAY_METADATA);
+            let mastering = (!md.is_null()
+                && (*md).size >= std::mem::size_of::<ff::AVMasteringDisplayMetadata>())
+            .then(|| &*((*md).data as *const ff::AVMasteringDisplayMetadata))
+            .filter(|m| m.has_luminance != 0 && m.max_luminance.den != 0)
+            .map(|m| m.max_luminance.num as f64 / m.max_luminance.den as f64);
+            clip.colour = clip.colour.with_light(cll, mastering);
             // as the ffmpeg process: 8-bit 4:2:0 in limited range as NV12, its matrix as tagged, untagged BT.601
             let space = name(ff::av_color_space_name((*par).color_space));
             let matrix = match space.as_deref() {

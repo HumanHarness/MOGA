@@ -28,9 +28,12 @@ pub mod apple;
 pub mod faststart;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod ffmpeg;
+pub mod light;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod readback;
 pub mod sound;
+#[cfg(target_vendor = "apple")]
+mod timecode;
 #[cfg(windows)]
 pub mod windows;
 
@@ -286,6 +289,8 @@ pub struct Encoder {
     layout: wgpu::BindGroupLayout,
     /// what the pass reads besides the frame: the matrix, the bit depth, 4:2:2 or 4:2:0 (nv12.wgsl `Yuv`)
     params: wgpu::Buffer,
+    /// a PQ film's content light levels, measured as it is drawn and stamped into the file once it is finished
+    light: Option<(light::Meter, PathBuf)>,
     frames: u64,
     /// per frame, milliseconds: waiting on the GPU's conversion, then in the backend's submit
     pub times: Vec<(f64, f64)>,
@@ -382,6 +387,7 @@ impl Encoder {
             layout,
             params,
             backend,
+            light: (s.colour == Output::Pq).then(|| (light::Meter::new(device), s.path.clone())),
             frames: 0,
             times: Vec::new(),
         }
@@ -441,6 +447,10 @@ impl Encoder {
             pass.set_bind_group(0, &group, &[]);
             pass.draw(0..3, 0..1);
         }
+        if let Some((meter, _)) = &self.light {
+            let size = frame.size();
+            meter.frame(device, &mut enc, &view, size.width, size.height);
+        }
         let index = queue.submit([enc.finish()]);
         // an encoder that reads the planes in place reads them once this returns; a GPU that never finishes fails the
         // export instead of hanging it
@@ -462,7 +472,27 @@ impl Encoder {
         Ok(())
     }
 
-    pub fn finish(self) -> Result<Summary, String> {
-        self.backend.finish()
+    /// Flushes every frame and closes the file; a PQ film's content light levels, measured, are put in it.
+    pub fn finish(
+        self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+    ) -> Result<(Summary, Option<light::Light>), String> {
+        let measured = match &self.light {
+            Some((meter, path)) => Some((meter.light(device, queue)?, path.clone())),
+            None => None,
+        };
+        let mut summary = self.backend.finish()?;
+        if let Some((light, path)) = measured {
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                light::stamp(&path, light)?;
+                summary.bytes = std::fs::metadata(&path).map_or(summary.bytes, |m| m.len());
+            }
+            #[cfg(target_arch = "wasm32")]
+            let _ = (&path, &mut summary);
+            return Ok((summary, Some(light)));
+        }
+        Ok((summary, None))
     }
 }

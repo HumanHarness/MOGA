@@ -1116,11 +1116,24 @@ impl OutsideRenderer for Cef {
             do_message_loop_work();
             let mut waiting = false;
             for page in self.pages.values_mut() {
-                let (pending, last, paints) = PAGES.with_borrow(|p| {
+                let (pending, loading, last, paints) = PAGES.with_borrow(|p| {
                     p.get(&page.id)
-                        .map(|s| (s.want.is_some() && !s.done, s.last_paint, s.paints))
-                        .unwrap_or((false, None, 0))
+                        .map(|s| {
+                            (
+                                s.want.is_some() && !s.done,
+                                !s.loaded && s.failed.is_none(),
+                                s.last_paint,
+                                s.paints,
+                            )
+                        })
+                        .unwrap_or((false, false, None, 0))
                 });
+                // a page still loading has no frame asked of it yet, but loads only while CEF is pumped: it is waited
+                // on too (on Linux a page pumped once an ask never finished loading)
+                if loading {
+                    waiting = true;
+                    continue;
+                }
                 if !pending {
                     continue;
                 }

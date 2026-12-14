@@ -55,7 +55,7 @@ impl Backend for Ffmpeg {
         };
         let stream = probe(&[
             "-show_entries",
-            "stream=width,height,time_base,start_time,color_primaries,color_transfer,color_space,color_range,pix_fmt:stream_side_data=rotation",
+            "stream=width,height,time_base,start_time,color_primaries,color_transfer,color_space,color_range,pix_fmt:stream_side_data=rotation,max_content,max_luminance",
         ])?;
         let s = &stream["streams"][0];
         let (w, h) = (
@@ -99,6 +99,43 @@ impl Backend for Ffmpeg {
             s["color_primaries"].as_str(),
             s["color_transfer"].as_str(),
         );
+        // a PQ clip's own light (HDR10's MaxCLL, else its mastering display's peak), where its tone mapping into SDR
+        // starts: from its index, else from its first frame (an HEVC stream's SEI, which the index need not repeat)
+        let colour = if colour.transfer == crate::colour::Transfer::Pq {
+            let light = |list: &serde_json::Value| {
+                let list = list.as_array().into_iter().flatten();
+                let ratio = |v: &serde_json::Value| match v {
+                    serde_json::Value::String(r) => {
+                        r.split_once('/').map_or(r.parse().ok(), |(a, b)| {
+                            Some(a.parse::<f64>().ok()? / b.parse::<f64>().ok()?)
+                        })
+                    }
+                    v => v.as_f64(),
+                };
+                let (mut cll, mut mastering) = (None, None);
+                for d in list {
+                    cll = cll.or(d.get("max_content").and_then(ratio));
+                    mastering = mastering.or(d.get("max_luminance").and_then(ratio));
+                }
+                (cll, mastering)
+            };
+            let (cll, mastering) = match light(&s["side_data_list"]) {
+                (None, None) => {
+                    let first = probe(&[
+                        "-read_intervals",
+                        "%+#1",
+                        "-show_frames",
+                        "-show_entries",
+                        "frame=side_data_list",
+                    ])?;
+                    light(&first["frames"][0]["side_data_list"])
+                }
+                said => said,
+            };
+            colour.with_light(cll, mastering)
+        } else {
+            colour
+        };
         // 8-bit 4:2:0 video in limited range comes as NV12, turned into RGB on the GPU: half the bytes down the pipe, and
         // no conversion here. Its matrix as tagged; untagged, BT.601, as ffmpeg's own conversion to RGB took it (the
         // pictures stay what they were)
@@ -182,14 +219,16 @@ impl Clip {
 }
 
 impl Clip {
-    /// An ffmpeg sending frames from `index` on: it seeks to halfway between that frame and the one before it, so the
-    /// first frame it keeps is that one.
+    /// An ffmpeg sending frames from `index` on: it seeks to three quarters of the way from the frame before to that
+    /// one, so the first frame it keeps is that one. Not halfway: in a file timed in whole frames (VideoToolbox's, at a
+    /// time scale of the frame rate) ffmpeg rounds the seek to the nearest tick, and 0.983333 s at 30 fps is 29.49999,
+    /// frame 29.
     fn start(&mut self, index: usize) -> Result<Run, Error> {
         let t = &self.timing.times;
         let at = if index == 0 {
             0.0
         } else {
-            (t[index - 1] + t[index]) / 2.0
+            t[index - 1] + (t[index] - t[index - 1]) * 0.75
         };
         let (w, h) = self.size;
         let mut child = Command::new(&self.ffmpeg)
@@ -270,5 +309,40 @@ mod tests {
             assert_eq!((p.width, p.height), (1440, 880), "frame {i}");
             assert_eq!(p.packed().len(), p.layout.bytes(1440, 880), "frame {i}");
         }
+    }
+
+    /// A clip timed in whole frames (time scale 30 at 30 fps, as VideoToolbox's files are) seeks to the frame asked for,
+    /// not the one before: each frame's Y′ is 6 × its number.
+    #[test]
+    fn a_clip_timed_in_whole_frames_seeks_to_its_own_frame() {
+        let dir = std::env::temp_dir().join(format!("moga-whole-frames-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("frames.mp4");
+        let ok = Command::new("ffmpeg")
+            .args(["-v", "error", "-y", "-f", "lavfi", "-i"])
+            .arg("nullsrc=s=64x64:r=30:d=1.4,geq=lum=N*6:cb=128:cr=128,format=yuv420p")
+            .args(["-c:v", "libx264", "-qp", "0", "-color_primaries", "bt709"])
+            .args([
+                "-color_trc",
+                "bt709",
+                "-colorspace",
+                "bt709",
+                "-video_track_timescale",
+                "30",
+            ])
+            .arg(&path)
+            .status()
+            .unwrap()
+            .success();
+        assert!(ok, "ffmpeg could not write the clip");
+        let mut clip = Ffmpeg::default().open_clip(&path).unwrap();
+        for i in [30, 10, 31] {
+            let y = clip.frame(i).unwrap().packed()[0];
+            assert!(
+                y.abs_diff(i as u8 * 6) <= 1,
+                "frame {i} came back as Y′ {y}"
+            );
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
