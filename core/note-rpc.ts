@@ -66,6 +66,7 @@ export const noteInputs = {
       to: { type: 'string', enum: ['agents', 'chat'], description: 'agents (default): every agent; chat: the built-in agent only, in its chat' },
     },
   },
+  list_feedback_tags: { type: 'object', properties: {} },
   list_notes: {
     type: 'object',
     properties: {
@@ -144,7 +145,7 @@ export const noteInputs = {
         properties: { x: { type: 'number' }, y: { type: 'number' }, w: { type: 'number', minimum: 0 }, h: { type: 'number', minimum: 0 } },
         description: "A region drawn on the frame it is about (composition pixels; with on, the picture's or video's own pixels)",
       },
-      author: { type: 'string', default: 'human', description: 'Who wrote it' },
+      author: { type: 'string', description: 'Who wrote it (defaults to the caller)' },
       held: { type: 'boolean', description: "A person's note kept for a batch: no agent sees it until hand_feedback hands the batch over" },
       refines: { type: 'string', description: 'The id of a vaguer note or example this one makes precise (an agent naming the asset a person meant)' },
       about: { type: 'string', description: 'The id of the change (commit) this feedback is about: a person writing on a step of the history' },

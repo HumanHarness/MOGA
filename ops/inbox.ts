@@ -183,6 +183,12 @@ function notesIn(p: Project, at: string | { composition?: string; on?: string } 
     );
 }
 
+/** Project-wide completion without reading the compositions or marking discussions read. */
+export function listFeedbackTags(ctx: Caller): string[] {
+  const tags = notesIn(ctx.project, undefined, whoOf(ctx)).flatMap((e) => e.tags ?? []);
+  return [...new Set(tags)].sort();
+}
+
 /** The notes whose words (the note, its replies, who wrote them, what it is on) hold every one of q's, by the search
  * index (ops/search-index.ts). */
 async function holding(p: Project, notes: Example[], q: string): Promise<Example[]> {

@@ -476,6 +476,9 @@ Why a discussion ended, either resolved (已解决) or not planned (暂不处理
 **Feedback tag** (批注标签):
 A person's own words or symbols attached to feedback. A tag can be used to find the feedback again and carries no verdict or choice.
 
+**Favorite feedback tag** (常用批注标签):
+A feedback tag a person keeps close at hand across projects on this device. Removing a favorite leaves every discussion and its tags intact.
+
 **Target** (指向):
 One thing a piece of feedback is about: an element, a node, some keyframes of one value, or a region of the frame. A piece of feedback has none or several, and its time follows the one it was said about.
 _Avoid_: anchor (for the thing), attachment, link

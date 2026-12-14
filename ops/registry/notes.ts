@@ -10,7 +10,7 @@ import { checkShape, feedbackShape, pathOf, type FeedbackShape, type FeedbackTim
 import type { Context } from '../context.ts';
 import { asNote, fixOf, lookIn, onFeedback, readerKind, statusOf, trackElements, worldIn } from '../feedback.ts';
 import * as history from '../history.ts';
-import { feedbackState, inbox, listNotes, markRead, reply, waitFeedback, whoOf, withIds } from '../inbox.ts';
+import { feedbackState, inbox, listFeedbackTags, listNotes, markRead, reply, waitFeedback, whoOf, withIds } from '../inbox.ts';
 import { Library, type Example } from '../library.ts';
 import { rpcOperation, type Operation } from '../operation.ts';
 import { checkOn, oneSubject } from '../note-on.ts';
@@ -47,13 +47,12 @@ const opNamed = (name: string) => [...NOTE_OPERATIONS, ...NOTE_THREAD_OPERATIONS
 
 /** add_note on a library item that is not a composition (ops/note-on.ts): on its own clock and in its own pixels, with
  * no elements, tracks or anchor (an item has no versions of its own to place it by). */
-function noteOnItem(ctx: Context, item: string, i: RpcInput<'add_note'>): Note {
+function noteOnItem(ctx: Context, item: string, i: RpcInput<'add_note'>, me: ReturnType<typeof whoOf>): Note {
   const on = checkOn(ctx.project, item);
   if (i.element || i.elements?.length || i.track)
     throw new Error('a note on a library item takes no element or track: it is about the item, its moment or its region');
   const t = i.t !== undefined ? +i.t.toFixed(3) : undefined;
   const to = t !== undefined && i.to !== undefined && i.to > t ? +i.to.toFixed(3) : undefined;
-  const me = whoOf(ctx);
   const e: Example = {
     id: 'n' + Date.now().toString(36) + crypto.randomBytes(1).toString('hex'),
     scope: to !== undefined ? 'range' : 'frame',
@@ -105,6 +104,12 @@ function clockOf(
 
 /** Reading feedback and leaving it. */
 export const NOTE_OPERATIONS: Operation[] = [
+  rpcOperation('list_feedback_tags', {
+    fr: 'FR7',
+    description:
+      'Distinct feedback tags visible to you in this project, including closed discussions and library items. Suggest new wording in your own message. Only a person applies it.',
+    run: (ctx) => listFeedbackTags(ctx),
+  }),
   rpcOperation('list_notes', {
     fr: 'FR7',
     description:
@@ -217,13 +222,18 @@ export const NOTE_OPERATIONS: Operation[] = [
     mutates: true,
     run: (ctx, i) => {
       oneSubject(i);
-      if (i.on) return noteOnItem(ctx, i.on, i);
+      const me = whoOf(ctx);
+      // The documented CLI --verdict is an explicit personal action like tag_note. Ordinary CLI
+      // messages keep their agent attribution. An author string never grants a different role.
+      if (i.verdict && ctx.surface === 'cli' && !ctx.by && !i.author) me.kind = 'person';
+      if ((i.tags?.length || i.verdict || (i.author && i.author !== 'agent')) && (ctx.by || me.kind === 'agent'))
+        throw new Error('only a person can tag, judge or name a human author when leaving feedback');
+      if (i.on) return noteOnItem(ctx, i.on, i, me);
       if (!i.composition || i.t === undefined) throw new Error('a note on a composition takes t: the moment it is about');
       const elements: string[] = [...new Set(i.elements ?? [])];
       const on = clockOf(ctx, i.composition, i.element, elements, i.track, i.t);
       const t = +i.t.toFixed(3);
       const to = i.to !== undefined && i.to > i.t ? +i.to.toFixed(3) : undefined;
-      const me = whoOf(ctx);
       // where it sits is the composition's it is in, not the film's: it follows that composition when it moves, and
       // knows the version it was said about, so a later change shows it may be out of date
       const e: Example = {
@@ -337,7 +347,7 @@ export const NOTE_THREAD_OPERATIONS: Operation[] = [
     name: 'note',
     fr: 'FR7',
     description:
-      "Write on a review note. Without id: leave a new note at a moment t of a composition, or on a stretch t to `to`, optionally about an element, several elements or a track, with a verdict (good: keep doing this; bad: never again). With id: add text to that note's thread (a follow-up, a question, why something was done); with resolve, mark it fixed, text saying what was changed (it joins the thread with the change that made the fix, commit; default the latest), and the note waits for the person's review. search kind note lists notes; trail reads their threads.",
+      "Leave feedback at a moment t or over a stretch ending at `to`, optionally about elements or a track. Only a person adds tags or a verdict. Agents can suggest tags in their own message. Give id to reply in the discussion. With resolve, describe the fix and optionally name its commit (default latest) for the person's review. Use search kind note to find feedback and trail to read discussions.",
     mutates: true,
     input: {
       type: 'object',
@@ -366,6 +376,7 @@ export const NOTE_THREAD_OPERATIONS: Operation[] = [
     },
     run: (ctx, i) => {
       oneSubject(i);
+      if (i.id && (i.tags?.length || i.verdict)) throw new Error('suggest tags in the reply text, only a person can tag or judge feedback');
       if (i.id && i.resolve) return opNamed('resolve_note').run(ctx, { ...subjectOf(i), id: i.id, resolution: i.text, commit: i.commit });
       if (i.id) {
         if (!i.text) throw new Error('give text: the reply');

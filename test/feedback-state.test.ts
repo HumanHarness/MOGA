@@ -96,3 +96,65 @@ test('old closures on library items remain resolved and explicit verdicts surviv
   assert.equal(tagged.status, 'resolved');
   assert.equal(lib.example(n.id).closeReason, undefined);
 });
+
+test('project feedback tags span closed discussions and library items, and follow reader visibility', async () => {
+  const { ctx, run } = project();
+  const n = await run('add_note', { ...at, tags: [' Keep  Space ', '节奏'] });
+  const ref = { composition: at.composition, id: n.id };
+  await run('set_note_status', { ...ref, status: 'resolved', reason: 'not_planned' });
+  await run('add_note', { on: 'asset:title', text: 'Cover', tags: ['节奏', '👎'] });
+  const held = await run('add_note', { ...at, held: true, tags: ['Private'] });
+  assert.deepEqual(await project().run('list_feedback_tags', {}), []);
+  assert.deepEqual(await run('list_feedback_tags', {}, true), ['Keep  Space', '节奏', '👎']);
+  assert.deepEqual(await run('list_feedback_tags', {}), ['Keep  Space', 'Private', '节奏', '👎']);
+  await run('hand_feedback', { ids: [held.id], to: 'chat' });
+  assert.deepEqual(await registry.run('list_feedback_tags', {}, { ...ctx, surface: 'cli' }), ['Keep  Space', '节奏', '👎']);
+  assert.deepEqual(await registry.run('list_feedback_tags', {}, { ...ctx, surface: 'mcp', by: { chat: 'built-in', message: 'read' } }), [
+    'Keep  Space',
+    'Private',
+    '节奏',
+    '👎',
+  ]);
+  await run('tag_note', { ...ref, tag: 'Keep  Space', remove: true });
+  assert.deepEqual(await run('list_feedback_tags', {}, true), ['节奏', '👎']);
+  const [after] = await run('list_notes', { reason: 'not_planned' });
+  assert.equal(after.id, n.id);
+  assert.equal(after.thread.length, 1);
+  assert.equal(after.verdict, undefined);
+  assert.equal(after.selection, undefined);
+});
+
+test('a suggestion from an agent stays attributed to the agent and outside the project tags and Taste', async () => {
+  const { ctx, run } = project();
+  const taste = path.join(ctx.project.dir, 'TASTE.md');
+  const readTaste = () => (fs.existsSync(taste) ? fs.readFileSync(taste, 'utf8') : undefined);
+  const before = readTaste();
+  const n = await run('note', { ...at, text: 'Suggested tag: faster' }, true);
+  assert.equal(n.by.kind, 'agent');
+  assert.equal(n.author, 'agent');
+  for (const input of [at, { on: 'asset:title', text: 'Cover' }]) {
+    for (const fields of [{ author: 'human' }, { author: 'agent', verdict: 'good' }, { tags: ['👍'] }]) {
+      await assert.rejects(registry.run('add_note', { ...input, ...fields }, { ...ctx, surface: 'cli' }), /only a person/);
+    }
+    await assert.rejects(run('add_note', { ...input, author: 'human' }, true), /only a person/);
+    await assert.rejects(run('note', { ...input, verdict: 'good' }, true), /only a person/);
+    await assert.rejects(run('add_note', { ...input, tags: ['faster'] }, true), /only a person/);
+  }
+  await assert.rejects(run('tag_note', { composition: at.composition, id: n.id, tag: '👍' }, true), /only a person/);
+  assert.deepEqual(await run('list_feedback_tags', {}), []);
+  assert.equal((await run('list_notes', {})).length, 1);
+  assert.equal(readTaste(), before);
+});
+
+test('an explicit CLI verdict is personal, and a chat cannot give one through a CLI context', async () => {
+  const { ctx } = project();
+  const cli = { ...ctx, surface: 'cli' as const };
+  for (const input of [at, { on: 'asset:title', text: 'Cover' }]) {
+    const judged = { ...input, verdict: 'bad' };
+    await assert.rejects(registry.run('add_note', judged, { ...cli, by: { chat: 'agent', message: 'reply' } }), /only a person/);
+    const n = (await registry.run('add_note', judged, cli)) as { author: string; by: { kind: string }; verdict: string };
+    assert.equal(n.author, 'human');
+    assert.equal(n.by.kind, 'person');
+    assert.equal(n.verdict, 'bad');
+  }
+});
