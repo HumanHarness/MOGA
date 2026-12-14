@@ -127,13 +127,15 @@
     moga.duration = +s.duration || 0;
     moga.mode = s.mode === 'preview' ? 'preview' : 'export';
   };
+  // videos that have seeked once (see `fin` below)
+  const warm = new WeakSet();
   // each media element at the page's time: paused there, and loaded
   const media = () => {
     const t = now / 1000,
       out = [];
     for (const m of document.querySelectorAll('video, audio')) {
       if (!m.paused) m.pause();
-      if (m.readyState >= 1 && Math.abs(m.currentTime - t) < 0.0005 && !m.seeking) {
+      if (m.readyState >= 1 && Math.abs(m.currentTime - t) < 0.0005 && !m.seeking && (m.tagName !== 'VIDEO' || warm.has(m))) {
         if (m.readyState < 2) out.push(new Promise((r) => m.addEventListener('loadeddata', r, { once: true })));
         continue;
       }
@@ -144,8 +146,17 @@
             // seek stays on the picture already shown and none comes, a moment)
             let seeked = false,
               shown = m.tagName !== 'VIDEO' || !m.requestVideoFrameCallback;
+            let done = false;
             const fin = () => {
-              if (seeked && shown) r();
+              if (done || !seeked || !shown) return;
+              done = true;
+              // a video's first seek is presented but can miss the page's paint (a page just loaded, or loaded again to go
+              // back in time: under load the frame showing the marker showed no video); from its second on, the
+              // picture comes with the paint. So a video seeks twice the first time.
+              if (m.tagName === 'VIDEO' && !warm.has(m)) {
+                warm.add(m);
+                go();
+              } else r();
             };
             // a picture presented before the seek is done (one the page played to as it loaded) is not the one asked for
             const presented = (_, md) => {
