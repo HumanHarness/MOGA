@@ -18,7 +18,7 @@ export type At = { frame: number; rate: Rate };
  * the end, and a clip or picture this browser cannot open or decode, or an `<Html>` page it cannot draw (`html`), drawn
  * without it. */
 export type PlayEvent =
-  | { moga: 'time'; frame: number; boxes?: unknown }
+  | { moga: 'time'; frame: number; boxes?: unknown; decodedSamples?: number; decodeLate?: number }
   | { moga: 'ended'; frame: number }
   | { moga: 'unplayable'; src: string; error: string; html?: boolean };
 /** The composition loaded, as `meta` answers it. */
@@ -218,6 +218,8 @@ export async function serveEngine(
   let shown = 0;
   // frames came that a drawing waited for: draw it again, unless playing draws on anyway
   let again = false;
+  let decodedSamples = 0,
+    decodeLate = 0;
   const media = mediaDriver(
     ask,
     mediaUrl,
@@ -238,6 +240,12 @@ export async function serveEngine(
     const a = await ask({ op: 'draw', at, preview: playingNow && !opts.opfs });
     const answer = a.answer as { wants?: Wanted[]; pages?: PageWanted[] } | null;
     media.want(answer?.wants);
+    if (playingNow)
+      for (const w of answer?.wants ?? [])
+        if (w.preview) {
+          decodedSamples++;
+          if (w.waited) decodeLate++;
+        }
     const pages = answer?.pages;
     if (pages && playingNow) {
       if (counted !== at.frame) {
@@ -278,7 +286,7 @@ export async function serveEngine(
           }
           const boxes = follow.length ? (await ask({ op: 'boxes', at, ids: follow })).answer : undefined;
           if (run !== playing) return;
-          emit(boxes ? { moga: 'time', frame, boxes } : { moga: 'time', frame });
+          emit({ moga: 'time', frame, ...(boxes ? { boxes } : {}), decodedSamples, decodeLate });
         }
         later(() => void tick());
       };
@@ -292,6 +300,10 @@ export async function serveEngine(
   };
   return {
     ask: async (req, bytes) => {
+      if (req.op === 'proxy-settings') {
+        media.refreshProxy();
+        return { answer: {} };
+      }
       if (req.op === 'draw' && typeof (req.at as At | undefined)?.frame === 'number') {
         shown = (req.at as At).frame;
         return draw(req.at as At);

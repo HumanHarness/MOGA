@@ -154,8 +154,11 @@ export function serveStage(project: Project, req: IncomingMessage, res: Res, u: 
     const proxy = u.searchParams.has('proxy');
     if (u.searchParams.has('bytes'))
       return (
-        sendFile(res, proxy ? (readyProxy(project.dir, src) ?? '') : referenceFile(project.dir, src), req.headers.range) ||
-        (res.writeHead(404).end('no proxy'), true)
+        sendFile(
+          res,
+          proxy ? (readyProxy(project.dir, src, u.searchParams.get('variant') || undefined) ?? '') : referenceFile(project.dir, src),
+          req.headers.range,
+        ) || (res.writeHead(404).end('no proxy'), true)
       );
     // decoding a clip into stills takes seconds: answered when it is done, while the server goes on answering others
     const fail = (e: Error) => json(res, 500, { ok: false, error: e.message });

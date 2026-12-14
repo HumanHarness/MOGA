@@ -261,7 +261,7 @@ A file of footage, sound, pictures or fonts the project keeps or links.
 _Avoid_: asset (for files), resource
 
 **Proxy** (代理):
-A small copy of a large video (720p H.264) made where the video was added and kept in the cloud beside it, so another device can look, trim and keyframe before the original arrives, or when it never will. Never rendered or exported from.
+A lighter copy of a video for preview. A device can prepare local copies at several sizes or in different formats. The cloud copy stays 720p H.264 so another device can look, trim and keyframe before the original arrives. Stills and exports use the original.
 _Avoid_: preview file, low-res, thumbnail (a still)
 
 **Only on A** (只在 A 上):

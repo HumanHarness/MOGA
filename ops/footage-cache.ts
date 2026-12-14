@@ -7,6 +7,7 @@
 // folder (the Studio, each agent's MCP server, the CLI), so before letting any go a sweep counts the folder again from
 // the disk, and a clip another process used lately (its folder's time) stays; what a killed process was writing goes.
 import fs from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { footageBudget, IN_USE_MS, leftBehind } from './disk-budget.ts';
 
@@ -24,6 +25,47 @@ const roots = new Map<string, Map<string, Clip>>();
 let onGone: (out: string) => void = () => {};
 export function onClipGone(fn: (out: string) => void) {
   onGone = fn;
+}
+
+/** A writer or sweep publishes its owner in one rename. An abandoned owner can only be
+ * unlinked by its unique name, and rmdir never removes a new (nonempty) claim. */
+export function claimProxy(out: string): (() => void) | null {
+  const lock = out + '.writer';
+  const token = `.part-${process.pid}.${randomUUID()}`;
+  const candidate = path.join(path.dirname(out), token);
+  if (fs.existsSync(lock)) {
+    try {
+      for (const name of fs.readdirSync(lock)) {
+        if (!leftBehind(name, Date.now())) return null;
+        fs.unlinkSync(path.join(lock, name));
+      }
+      fs.rmdirSync(lock);
+    } catch {
+      return null;
+    }
+  }
+  fs.mkdirSync(candidate);
+  try {
+    fs.writeFileSync(path.join(candidate, token), '');
+    fs.renameSync(candidate, lock);
+  } catch (e) {
+    fs.rmSync(candidate, { force: true, recursive: true });
+    if (fs.existsSync(lock)) return null;
+    throw e;
+  }
+  return () => {
+    fs.rmSync(path.join(lock, token), { force: true });
+    try {
+      fs.rmdirSync(lock);
+    } catch {
+      // Another claimant may already have taken the empty directory.
+    }
+  };
+}
+
+/** A native decoder may keep a proxy open for longer than IN_USE_MS without opening it again. */
+export function proxyInUse(out: string) {
+  return fs.readdirSync(out).some((name) => /^\.part-\d+\.reader-/.test(name) && !leftBehind(name, Date.now()));
 }
 
 /** A clip folder's bytes; a temporary file or stretch no process is finishing goes (leftBehind). */
@@ -48,6 +90,10 @@ function clipsOf(root: string): Map<string, Clip> {
     if (!e.isDirectory()) continue;
     const d = path.join(root, e.name);
     try {
+      if (e.name.endsWith('.proxy.writer') || e.name.startsWith('.part-')) {
+        if (leftBehind(e.name, Date.now())) fs.rmSync(d, { recursive: true, force: true });
+        continue;
+      }
       m.set(d, { bytes: sizeOf(d), used: fs.statSync(d).mtimeMs });
     } catch {}
   }
@@ -93,7 +139,14 @@ export function sweep(root: string, now = Date.now(), budget = footageBudget(roo
     if (total <= budget * DOWN_TO) break;
     if (now - c.used < IN_USE_MS) continue;
     try {
-      fs.rmSync(d, { recursive: true, force: true });
+      const release = d.endsWith('.proxy') ? claimProxy(d) : () => {};
+      if (!release) continue;
+      try {
+        if (d.endsWith('.proxy') && proxyInUse(d)) continue;
+        fs.rmSync(d, { recursive: true, force: true });
+      } finally {
+        release();
+      }
     } catch {
       continue;
     }

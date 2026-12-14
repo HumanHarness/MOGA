@@ -1,0 +1,247 @@
+// One admission queue for every project's proxies in this process. A job owns its slot until its last
+// subprocess has closed and temporary files are gone. A fallback waiting for software gives its slot back.
+import fs from 'node:fs';
+import os from 'node:os';
+import { Effect, Exit } from 'effect';
+import { log, logError } from '../core/log.ts';
+import { MIB } from './disk-budget.ts';
+import { holdProxyMemory } from './memory-lease.ts';
+import type { ProxyControl, ProxyDemand, ProxyWork } from './proxy-work.ts';
+import { RenderError, type JobRunner, type Job, type JobProgress, type QueueReason } from './render-jobs.ts';
+import { rendering } from './render-outputs.ts';
+
+type Request = {
+  id: string;
+  owner: JobRunner;
+  work: ProxyWork;
+  since: number;
+  software: boolean;
+  ready?: () => void;
+  release?: () => void;
+  report?: JobProgress;
+  reason?: QueueReason;
+};
+const requests = new Map<string, Request>();
+const stopped = new Set<string>();
+const windows = new Map<string, { dir: string; demand: ProxyDemand; updated: number }>();
+let seq = 0;
+
+/** Only a window's latest demand counts. Don't start or stop work on each playhead update. */
+export function proxyDemand(dir: string, demand: ProxyDemand): void {
+  windows.set(JSON.stringify([dir, demand.window]), { dir, demand, updated: Date.now() });
+  if (requests.size) wake();
+}
+
+function priorities(now: number) {
+  // Busy windows report once a second. A closed window can't keep blocking work; a paused one can
+  // still tell us what will play next without a heartbeat.
+  let busy = rendering();
+  let playing = false;
+  const wanted = new Map<string, Map<string, number>>();
+  for (const [window, { dir, demand, updated }] of windows) {
+    const age = now - updated;
+    if (age > 120_000) {
+      windows.delete(window);
+      continue;
+    }
+    const fresh = age < 3000;
+    playing ||= fresh && demand.playing;
+    busy ||= fresh && (demand.busy || demand.late);
+    if (fresh && demand.busy) continue;
+    const clips = wanted.get(dir) ?? new Map<string, number>();
+    wanted.set(dir, clips);
+    for (const { src, at, missing } of demand.clips) {
+      // No reliable duration estimate before probing: use first need, then order of arrival.
+      const rank = at <= 0 && missing ? 0 : at <= 0 && fresh && demand.late ? 1 : 2 + at;
+      clips.set(src, Math.min(clips.get(src) ?? Infinity, rank));
+    }
+  }
+  const rank = ({ work, since }: Request) => {
+    if (work.manual) return 0;
+    const order = wanted.get(work.dir)?.get(work.src) ?? Infinity;
+    // After a minute even an import gets a turn alongside the current frame, oldest first.
+    return now - since >= 60_000 ? Math.min(2, order) : order;
+  };
+  return { busy, playing, rank };
+}
+
+let scheduled = false;
+let retry: NodeJS.Timeout | undefined;
+function wake() {
+  if (scheduled) return;
+  scheduled = true;
+  setImmediate(admit);
+}
+
+function admit() {
+  scheduled = false;
+  clearTimeout(retry);
+  const waiting = [...requests.values()].filter((r) => r.ready);
+  if (!waiting.length) return;
+  const running = [...requests.values()].filter((r) => r.release);
+  const { busy, playing, rank } = priorities(Date.now());
+  const cpus = os.availableParallelism();
+  const disk = new Map<string, number>();
+  let memoryFull = false;
+  const reason = (request: Request): QueueReason | undefined => {
+    if (running.length >= 2) return 'capacity';
+    if (request.software && running.some((r) => r.software)) return 'software';
+    if (busy && (rank(request) > 1 || running.length)) return 'foreground';
+    if (playing && running.length) return 'foreground';
+    // Leave CPU time for the Studio and the OS alongside two decode/filter threads per job.
+    if (cpus < 4 && running.length) return 'cpu';
+    const { dir } = request.work;
+    if (!disk.has(dir)) {
+      try {
+        const { bavail, bsize } = fs.statfsSync(dir);
+        disk.set(dir, bavail * bsize);
+      } catch {
+        // An unreadable project will fail the probe with the filesystem's own reason.
+      }
+    }
+    // Keep 256 MiB free per writer even for a short proxy. The footage cache sets the long-term cap.
+    if ((disk.get(dir) ?? Infinity) < (running.length + 1) * 256 * MIB) return 'disk';
+    if (!memoryFull) request.release = holdProxyMemory();
+    if (!request.release) {
+      memoryFull = true;
+      return 'memory';
+    }
+  };
+  let blocked = false;
+  if (running.length < 2) waiting.sort((a, b) => rank(a) - rank(b) || a.since - b.since);
+  for (const request of waiting) {
+    const why = reason(request);
+    if (why) {
+      blocked = true;
+      if (request.reason !== why) request.report?.(0, 0, 'queued', why);
+      request.reason = why;
+      continue;
+    }
+    running.push(request);
+    request.reason = undefined;
+    const ready = request.ready!;
+    request.ready = undefined;
+    ready();
+  }
+  // Full slots wake the queue when released. Device pressure and a vanished window need a recheck.
+  if (blocked && running.length < 2) retry = setTimeout(wake, 1000);
+}
+
+function waitForSlot(request: Request, signal: AbortSignal) {
+  signal.throwIfAborted();
+  return new Promise<void>((resolve, reject) => {
+    const stop = () => {
+      request.ready = undefined;
+      reject(signal.reason);
+    };
+    signal.addEventListener('abort', stop, { once: true });
+    request.ready = () => {
+      signal.removeEventListener('abort', stop);
+      resolve();
+    };
+    wake();
+  });
+}
+
+async function execute(request: Request, signal: AbortSignal) {
+  await waitForSlot(request, signal);
+  signal.throwIfAborted();
+  let stage = '';
+  let last = -Infinity;
+  let timer: NodeJS.Timeout | undefined;
+  let frames = 0,
+    count = 0;
+  const progress: ProxyControl['progress'] = (next, done = frames, total = count) => {
+    clearTimeout(timer);
+    if (signal.aborted) return;
+    frames = done;
+    count = total;
+    const send = () => {
+      if (signal.aborted) return;
+      last = performance.now();
+      stage = next;
+      request.report!(frames, count, next);
+    };
+    const delay = 250 - (performance.now() - last);
+    if (stage === next && delay > 0) timer = setTimeout(send, delay);
+    else send();
+  };
+  progress('probing');
+  try {
+    return await request.work.run({
+      signal,
+      progress,
+      software: async (run) => {
+        clearTimeout(timer);
+        request.release?.();
+        request.release = undefined;
+        request.software = true;
+        await waitForSlot(request, signal);
+        signal.throwIfAborted();
+        stage = '';
+        progress('encoding', 0, count);
+        return run();
+      },
+    });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function program(request: Request, report: JobProgress) {
+  return Effect.scoped(
+    Effect.gen(function* () {
+      const running = yield* Effect.acquireRelease(
+        Effect.sync(() => {
+          const controller = new AbortController();
+          request.report = report;
+          const result = execute(request, controller.signal);
+          return { controller, result };
+        }),
+        ({ controller, result }, exit) =>
+          Effect.promise(async () => {
+            if (!Exit.isSuccess(exit)) controller.abort();
+            await result.catch(() => {});
+            request.release?.();
+            request.release = undefined;
+            wake();
+          }),
+      );
+      return yield* Effect.tryPromise({
+        try: () => running.result,
+        catch: (error) => {
+          const ref = logError('proxy.failed', error, { data: { job: request.id } });
+          return new RenderError({ message: `${error instanceof Error ? error.message : error} (${ref})` });
+        },
+      });
+    }),
+  );
+}
+
+/** Manual creation retries even a previously cancelled or failed version. Ordinary prefetch leaves it alone. */
+export function queueProxy(runner: JobRunner, work: ProxyWork): Job | undefined {
+  const shared = requests.get(work.key);
+  if (shared) {
+    if (work.manual && !shared.work.manual) {
+      shared.work.manual = true;
+      wake();
+    }
+    return runner.follow(shared.owner, shared.id);
+  }
+  if (!work.manual && stopped.has(work.key)) return;
+  const id = `proxy-${++seq}`;
+  const request: Request = { id, owner: runner, work, since: Date.now(), software: false };
+  requests.set(work.key, request);
+  const input = { src: work.src, size: work.size, format: work.format };
+  log('info', 'proxy.queued', { data: { job: id, ...input } });
+  return runner.start('proxy', input, (report) => program(request, report), {
+    id,
+    stage: 'queued',
+    end: (status, explicitlyCancelled) => {
+      requests.delete(work.key);
+      if (status === 'failed' || (status === 'cancelled' && explicitlyCancelled)) stopped.add(work.key);
+      else stopped.delete(work.key);
+      log('info', 'proxy.ended', { data: { job: id, status } });
+    },
+  });
+}

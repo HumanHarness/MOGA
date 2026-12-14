@@ -171,23 +171,8 @@ impl Reader {
                     backend.open_clip(file)
                 }
             };
-            let proxy = project
-                .as_deref()
-                .and_then(|root| super::proxy::ready(root, &path))
-                .and_then(|(file, timing)| {
-                    let decoder = open(&file).ok()?;
-                    (decoder.timing().times.len() == timing.times.len())
-                        .then_some((decoder, timing))
-                });
-            let decoded = match proxy {
-                Some(pair) => Ok(pair),
-                None => open(&path).map(|d| {
-                    let timing = d.timing().clone();
-                    (d, timing)
-                }),
-            };
-            match decoded {
-                Ok((mut d, timing)) => {
+            match super::proxy::select(project.as_deref(), &path, open) {
+                Ok((mut d, timing, _reader)) => {
                     if project.is_some() {
                         d.start_preview();
                     }

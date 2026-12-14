@@ -19,7 +19,9 @@ import type { Download } from '../../core/library.ts';
 import { downloadHeard } from './imports';
 import { mediaDownloadHeard, mediaHeard } from './media-state';
 import { cloudStatusNow } from './cloud-sync';
-import { joinPresence, presence, type Participant } from './presence';
+import { joinPresence, myPresenceId, presence, type Participant } from './presence';
+import { followProxies, heardProxy, restoreProxies } from './proxy';
+import type { Job } from '../../core/render-rpc.ts';
 import { heardBake, type BakeProgress } from './bake-status';
 import { givesUp, retryWait } from './live-retry.ts';
 import { keepMessages } from './chat-keep';
@@ -164,6 +166,7 @@ export function followProject() {
           const r = await fetch(url, { signal: stop.signal });
           if (!r.ok || !r.body) throw new Error(`events: ${r.status}`);
           opened = true;
+          w.run(restoreProxies);
           // what was deleted while the stream was not listening (live sync catching up as a cloud project opens on
           // the web, another device's or a cloud agent's change while it reconnected) closes its tabs and pins now
           w.run(() => void (kept().pruned = dropMissing()));
@@ -184,7 +187,11 @@ export function followProject() {
                 .map((l) => l.slice(6))
                 .join('\n');
               if (!data) continue;
-              const e = JSON.parse(data) as { file?: string; show?: Show; download?: Download; presence?: Participant[]; bake?: BakeProgress };
+              const e = JSON.parse(data) as { file?: string; show?: Show; download?: Download; presence?: Participant[]; bake?: BakeProgress; job?: Job };
+              if (e.job) {
+                w.run(() => heardProxy(e.job!));
+                continue;
+              }
               if (e.presence) {
                 w.run(() => presence.set(e.presence!));
                 continue;
@@ -219,8 +226,10 @@ export function followProject() {
     void listen();
     // this window is on the project as long as it listens (presence.tsx)
     const leave = joinPresence();
+    const stopDemand = followProxies(myPresenceId());
     return () => {
       stop.abort();
+      stopDemand();
       leave();
     };
   });

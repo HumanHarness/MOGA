@@ -41,6 +41,7 @@ export type Stage = {
    */
   load(doc: Doc, tokens: TokenTree, opts?: LoadOptions): Promise<void>;
   /** Reads the baked index again; with keys (bake_status's, runtime/baked.ts) takes them, null drops them. */
+  refreshProxy(): void;
   refreshBake(keys?: import('./baked.ts').HandedKeys | null): void;
   frameParts(parts: import('../core/preview-frames.ts').PreviewFrames[] | null, replace?: boolean): void;
   /** Updates layer geometry for a pick on a frame the preview showed from a baked segment. */

@@ -307,26 +307,31 @@ type Packet = { pts: number; pos: string; size: string; flags: string; duration?
 const packetsOf = new Map<string, Promise<{ s: Stream | undefined; packets: Packet[] }>>();
 // kept beside the clip's stills, so a clip opened again (another day, another composition) needs no probe
 const probeFile = (out: string) => out.replace(/@[^@]*$/, '') + '.probe.json';
-function probedAsync(f: string, cache: string) {
+function probedAsync(f: string, cache: string, signal?: AbortSignal) {
   const st = fs.statSync(f);
-  const key = `${f}-${st.size}-${Math.round(st.mtimeMs)}`;
-  let p = packetsOf.get(key);
+  const key = JSON.stringify([f, st.size, st.mtimeMs, st.ctimeMs]);
+  let p = signal ? undefined : packetsOf.get(key);
   if (!p) {
     p = (async () => {
       try {
         const j = JSON.parse(fs.readFileSync(cache, 'utf8'));
+        if (j.key !== key) throw new Error('Stale probe');
         return { s: j.s, packets: j.p.map(([pts, pos, size, flags, duration]: any[]) => ({ pts, pos, size, flags, duration })) };
       } catch {}
-      const probe = async (args: string[]) => JSON.parse(await run('ffprobe', probeArgs(f, args)));
-      const [s, packets] = await Promise.all([probe(STREAM).then((j) => j.streams?.[0]), probe(PACKETS).then((j) => j.packets ?? [])]);
+      const probe = async (args: string[]) => JSON.parse(await runFfmpeg('ffprobe', probeArgs(f, args), { signal, background: !!signal }));
+      const s = (await probe(STREAM)).streams?.[0];
+      const packets = (await probe(PACKETS)).packets ?? [];
+      signal?.throwIfAborted();
       fs.mkdirSync(path.dirname(cache), { recursive: true });
-      const tmp = `${cache}.${process.pid}`;
-      fs.writeFileSync(tmp, JSON.stringify({ s, p: packets.map((x: Packet) => [x.pts, x.pos, x.size, x.flags, x.duration]) }));
+      const tmp = `${cache}.${process.pid}.${crypto.randomUUID()}`;
+      fs.writeFileSync(tmp, JSON.stringify({ key, s, p: packets.map((x: Packet) => [x.pts, x.pos, x.size, x.flags, x.duration]) }));
       fs.renameSync(tmp, cache);
       return { s, packets };
     })();
-    p.catch(() => packetsOf.delete(key));
-    packetsOf.set(key, p);
+    if (!signal) {
+      p.catch(() => packetsOf.delete(key));
+      packetsOf.set(key, p);
+    }
   }
   return p;
 }
@@ -416,12 +421,53 @@ export async function sourceTiming(f: string, cache: string) {
   const { units, endUnits, tb } = timesOf(s, packets);
   return { times: units.map((u) => (u * tb.num) / tb.den), end: (endUnits * tb.num) / tb.den };
 }
+/** Probe in the job's scope. The original may have B frames, the proxy must already be in presentation order. */
+export async function proxyProbe(f: string, cache: string, signal: AbortSignal, original: boolean) {
+  const { s, packets } = await probedAsync(f, cache, signal);
+  if (!s || !packets.length) throw new Error('No video frames');
+  const { units, endUnits, tb } = timesOf(s, packets);
+  const start = Math.round((Number(s.start_time || 0) * tb.den) / tb.num);
+  const seconds = (u: number) => (u * tb.num) / tb.den;
+  const [w, h] = (s.sample_aspect_ratio ?? '1:1').split(':').map(Number);
+  return {
+    times: original ? units.map(seconds) : packets.map((p) => seconds(p.pts - start)),
+    end: seconds(endUnits),
+    width: s.width,
+    height: s.height,
+    codec: s.codec_name ?? '',
+    pixFmt: s.pix_fmt ?? '',
+    tag: s.codec_tag_string,
+    profile: s.profile,
+    rotation: s.side_data_list?.find((d) => d.rotation)?.rotation,
+    sar: w / h || 1,
+    hasBFrames: s.has_b_frames,
+    decodable: decodable(s),
+    keyframes: original ? undefined : packets.filter((p) => p.flags.startsWith('K')).map((p) => seconds(p.pts - start)),
+  };
+}
 /** The probe cache of a clip at `src` (its packets, kept beside its stills). */
 export const clipProbe = (dir: string, src: string) => `${clipFolder(dir, src)}.probe.json`;
 const probeArgs = (f: string, args: string[]) => ['-v', 'error', '-select_streams', 'v:0', ...args, '-of', 'json', f];
-const STREAM = ['-show_entries', 'stream=codec_name,codec_tag_string,width,height,time_base,start_time,extradata', '-show_data'];
+const STREAM = [
+  '-show_entries',
+  'stream=codec_name,codec_tag_string,width,height,time_base,start_time,extradata,pix_fmt,profile,has_b_frames,sample_aspect_ratio:stream_side_data=rotation',
+  '-show_data',
+];
 const PACKETS = ['-show_entries', 'packet=pts,pos,size,flags,duration'];
-type Stream = { codec_name?: string; codec_tag_string?: string; width: number; height: number; time_base: string; start_time?: string; extradata?: string };
+type Stream = {
+  pix_fmt?: string;
+  profile?: string;
+  has_b_frames?: number;
+  sample_aspect_ratio?: string;
+  side_data_list?: { rotation?: number }[];
+  codec_name?: string;
+  codec_tag_string?: string;
+  width: number;
+  height: number;
+  time_base: string;
+  start_time?: string;
+  extradata?: string;
+};
 const extradata = (s: Stream | undefined) =>
   Buffer.from(
     String(s?.extradata ?? '')

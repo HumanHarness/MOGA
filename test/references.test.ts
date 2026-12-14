@@ -364,7 +364,7 @@ test('import prepares a tall clip before the first preview, linked or copied', a
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-import-proxy-'));
   for (const copy of [false, true]) {
     const file = path.join(dir, copy ? 'copied.mp4' : 'linked.mp4');
-    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=480x800:rate=24:duration=0.5', '-c:v', 'libx264', file]);
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=900x1500:rate=24:duration=0.5', '-c:v', 'libx264', file]);
     const { path: src } = await run('import_file', { path: file, copy });
     const until = Date.now() + 30000;
     while (!readyProxy(ctx.project.dir, src) && Date.now() < until) await new Promise((resolve) => setTimeout(resolve, 50));

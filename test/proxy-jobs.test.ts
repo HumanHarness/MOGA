@@ -1,0 +1,255 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import { test } from 'node:test';
+import { setImmediate as tick, setTimeout as sleep } from 'node:timers/promises';
+import { setMemoryCap } from '../ops/memory.ts';
+import { holdPages, poolState } from '../ops/memory-lease.ts';
+import { queueProxy, proxyDemand } from '../ops/proxy-jobs.ts';
+import type { ProxyDemand, ProxyWork } from '../ops/proxy-work.ts';
+import { JobRunner, type Job } from '../ops/render-jobs.ts';
+import { claimOutputs } from '../ops/render-outputs.ts';
+import { Renderer } from '../ops/render.ts';
+import { Project } from '../ops/project.ts';
+import { tmpProject } from './helpers.ts';
+
+class Window extends JobRunner {
+  close() {
+    return this.stopJobs();
+  }
+}
+
+const dir = os.tmpdir();
+const work = (src: string, run: ProxyWork['run'] = async () => true): ProxyWork => ({
+  dir,
+  src,
+  key: dir + '/' + src,
+  size: 720,
+  format: 'h264',
+  manual: false,
+  run,
+});
+const demand = (change: Partial<ProxyDemand>) => proxyDemand(dir, { window: 'window', busy: false, playing: false, late: false, clips: [], ...change });
+async function until(ready: () => boolean) {
+  const limit = Date.now() + 5000;
+  while (!ready()) {
+    assert.ok(Date.now() < limit, 'job never reached the expected state');
+    await tick();
+  }
+}
+
+test('a folder drop shares two slots across projects, reorders at the next opening, and runs each proxy once', async (t) => {
+  t.mock.method(os, 'availableParallelism', () => 8);
+  setMemoryCap(4);
+  const a = new Window();
+  const b = new Window();
+  const started: number[] = [];
+  const release: (() => void)[] = [];
+  let active = 0,
+    peak = 0;
+  const jobs = Array.from({ length: 100 }, (_, i) => {
+    const runner = i % 2 ? b : a;
+    const task = work(i + '.mp4', async () => {
+      started.push(i);
+      peak = Math.max(peak, ++active);
+      if (i < 2) await new Promise<void>((resolve) => release.push(resolve));
+      await tick();
+      active--;
+    });
+    if (runner === b) task.dir = process.cwd();
+    const job = queueProxy(runner, task)!;
+    assert.equal(job.stage, 'queued');
+    assert.equal(queueProxy(runner, task)!.id, job.id);
+    return runner.wait(job.id);
+  });
+  await until(() => started.length >= 2);
+  assert.deepEqual(started, [0, 1]);
+  demand({ clips: [{ src: '90.mp4', at: 0 }] });
+  demand({ busy: true, clips: [{ src: '54.mp4', at: 0 }] });
+  release[0]();
+  await until(() => a.list().some((j) => j.reason === 'foreground'));
+  assert.deepEqual(started, [0, 1]);
+  demand({
+    clips: [
+      { src: '16.mp4', at: 4 },
+      { src: '42.mp4', at: 1 },
+    ],
+  });
+  await until(() => started.length >= 3);
+  assert.equal(started[2], 42);
+  release[1]();
+  assert.ok((await Promise.all(jobs)).every((job) => job.status === 'done'));
+  assert.equal(peak, 2);
+  assert.equal(started.length, 100);
+  assert.equal(new Set(started).size, 100);
+  assert.equal(poolState().held, 0);
+  demand({});
+});
+
+test('software fallback yields a slot and only one software encoder runs across windows', async (t) => {
+  t.mock.method(os, 'availableParallelism', () => 8);
+  const a = new Window();
+  const b = new Window();
+  let release!: () => void;
+  const slow = new Promise<void>((resolve) => (release = resolve));
+  let active = 0,
+    peak = 0;
+  const run: ProxyWork['run'] = ({ software }) =>
+    software(async () => {
+      peak = Math.max(peak, ++active);
+      await slow;
+      active--;
+    });
+  const first = queueProxy(a, work('one', run))!;
+  const second = queueProxy(b, work('two', run))!;
+  await until(() => b.describe(second.id).reason === 'software');
+  const third = queueProxy(a, work('hardware'))!;
+  assert.equal((await a.wait(third.id)).status, 'done');
+  release();
+  assert.equal((await a.wait(first.id)).status, 'done');
+  assert.equal((await b.wait(second.id)).status, 'done');
+  assert.equal(peak, 1);
+  assert.equal(poolState().held, 0);
+});
+
+test('a shared job survives closing a window and cancellation awaits cleanup before its sole terminal event', async () => {
+  const a = new Window();
+  const b = new Window();
+  let cleaned = false;
+  const events: Job[] = [];
+  b.on('job', (job) => events.push(job));
+  const task = work('shared', async ({ signal, progress }) => {
+    progress('encoding', 1, 20);
+    await new Promise<void>((resolve) => signal.addEventListener('abort', () => resolve(), { once: true }));
+    await tick();
+    cleaned = true;
+  });
+  const job = queueProxy(a, task)!;
+  assert.equal(queueProxy(b, task)!.id, job.id);
+  await until(() => b.describe(job.id).stage === 'encoding');
+  await a.close();
+  assert.equal(b.describe(job.id).status, 'running');
+  assert.equal((await b.cancel(job.id)).status, 'cancelled');
+  assert.equal(cleaned, true);
+  assert.equal(poolState().held, 0);
+  assert.equal((await a.wait(job.id)).status, 'cancelled');
+  assert.equal(queueProxy(b, task), undefined);
+  assert.equal(events.filter((job) => job.status !== 'running').length, 1);
+  assert.ok(events.every((job) => !('fiber' in job)));
+  const retry = queueProxy(b, { ...work('shared'), manual: true })!;
+  assert.notEqual(retry.id, job.id);
+  assert.equal((await b.wait(retry.id)).status, 'done');
+});
+
+test('memory, disk and render pressure can each admit zero jobs, then give way to current demand', async (t) => {
+  setMemoryCap(2);
+  const held = holdPages('page', 3);
+  const a = new Window();
+  let starts = 0;
+  const task = work('later', async () => starts++);
+  const job = queueProxy(a, task)!;
+  await until(() => a.describe(job.id).reason === 'memory');
+  assert.equal(starts, 0);
+  held.release();
+  const disk = t.mock.method(fs, 'statfsSync', () => ({ bavail: 0, bsize: 4096 }));
+  demand({});
+  await until(() => a.describe(job.id).reason === 'disk');
+  assert.equal(starts, 0);
+  disk.mock.restore();
+  const finish = claimOutputs(['out.mp4'], 'test');
+  demand({});
+  await until(() => a.describe(job.id).reason === 'foreground');
+  assert.equal(starts, 0);
+  const cancelled = queueProxy(
+    a,
+    work('cancelled', async () => starts++),
+  )!;
+  assert.equal((await a.cancel(cancelled.id)).status, 'cancelled');
+  assert.equal(queueProxy(a, work('cancelled')), undefined);
+  finish();
+  demand({ late: true, clips: [{ src: 'later', at: 0, missing: true }] });
+  assert.equal((await a.wait(job.id)).status, 'done');
+  assert.equal(starts, 1);
+  demand({});
+  setMemoryCap(4);
+});
+
+test('failure stays visible until manual retry and rapid progress cannot delay stage changes', async () => {
+  const a = new Window();
+  const task = work('bad', async () => {
+    throw new Error('encoder unavailable');
+  });
+  const failed = await a.wait(queueProxy(a, task)!.id);
+  assert.equal(failed.status, 'failed');
+  assert.match(failed.error!, /encoder unavailable/);
+  assert.equal(queueProxy(a, task), undefined);
+  const stages: Job['stage'][] = [];
+  a.on('job', (job) => {
+    if (job.status === 'running') stages.push(job.stage);
+  });
+  const retry = queueProxy(a, {
+    ...task,
+    manual: true,
+    run: async ({ progress }) => {
+      for (let i = 1; i <= 100; i++) progress('encoding', i, 100);
+      await sleep(300);
+      progress('validating', 100, 100);
+      return 'ready';
+    },
+  })!;
+  const done = await a.wait(retry.id);
+  assert.equal(done.result, 'ready');
+  assert.equal(done.done, 100);
+  assert.deepEqual(stages, ['queued', 'probing', 'encoding', 'encoding', 'validating']);
+  assert.equal(poolState().held, 0);
+});
+
+test('closing the renderer stops running and queued work without suppressing a later automatic request', async () => {
+  const project = new Project(tmpProject());
+  const renderer = new Renderer(project);
+  let cleaned = false;
+  let started = false;
+  demand({ playing: true });
+  const running = queueProxy(
+    renderer,
+    work('running', async ({ signal }) => {
+      await new Promise<void>((resolve) => signal.addEventListener('abort', () => resolve(), { once: true }));
+      await tick();
+      cleaned = true;
+    }),
+  )!;
+  const waiting = queueProxy(
+    renderer,
+    work('waiting', async () => (started = true)),
+  )!;
+  await until(() => renderer.describe(waiting.id).reason === 'foreground');
+  await renderer.close();
+  assert.equal(cleaned, true);
+  assert.equal(started, false);
+  assert.equal(renderer.describe(running.id).status, 'cancelled');
+  assert.equal(renderer.describe(waiting.id).status, 'cancelled');
+  assert.equal(poolState().held, 0);
+  demand({});
+  const reopened = new Renderer(project);
+  const next = queueProxy(reopened, work('running'))!;
+  assert.equal((await reopened.wait(next.id)).status, 'done');
+  await reopened.close();
+});
+
+test('manual creation promotes an automatic request even during probing', async () => {
+  const a = new Window();
+  demand({ busy: true });
+  let release!: () => void;
+  const task: ProxyWork = work('promoted', async () => {
+    await new Promise<void>((resolve) => (release = resolve));
+    return task.manual;
+  });
+  const job = queueProxy(a, task)!;
+  await until(() => a.describe(job.id).reason === 'foreground');
+  demand({});
+  await until(() => a.describe(job.id).stage === 'probing');
+  const same = queueProxy(a, { ...work('promoted'), manual: true })!;
+  assert.equal(same.id, job.id);
+  release();
+  assert.equal((await a.wait(job.id)).result, true);
+});

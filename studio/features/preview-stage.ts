@@ -1,6 +1,5 @@
-// The preview's bridge to its stage page: loading it (with a trace of each step, retry, and a diagnosis to copy),
-// restarting a page that never says hello, the messages it sends back (hover, picks, boxes), keeping it on the
-// composition, theme and time the app shows, playback, and asking it what is in a region. Split from preview.tsx.
+// The preview's bridge to its stage page: loading, playback, diagnostics and picking.
+import { proxyFeedback } from './proxy-demand';
 import { Clipboard, platform, untracked, type WebViewRef } from 'nsh';
 import type { Region } from '../api';
 import type { PreviewCamera } from '../../runtime/protocol.ts';
@@ -472,6 +471,7 @@ export function onMessage(data: string) {
     return;
   }
   st().heardAt = now();
+  if (m.seq === undefined || m.seq === st().loadSeq) proxyFeedback(m);
   if (previewCacheMessage(m) || unplayable(m)) return;
   if (m.type === 'hello') {
     st().helloAt = now();

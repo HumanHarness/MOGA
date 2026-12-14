@@ -9,7 +9,7 @@
 // - The pool follows the budget: a cap changed in Settings resizes it at the next lease.
 // Only this layer uses Effect: holdPages is the same lease for code outside it (an object with release).
 import { Effect, Exit, Scope, Semaphore } from 'effect';
-import { COST, memoryBudget, UI_GIB, type PageKind } from './memory.ts';
+import { availableGiB, COST, memoryBudget, reserveGiB, UI_GIB, type PageKind } from './memory.ts';
 
 const MIB_PER_GIB = 1024;
 const mib = (gib: number) => Math.max(0, Math.round(gib * MIB_PER_GIB));
@@ -31,6 +31,21 @@ let held = 0;
 /** Takes `n` MiB if the pool has them now; the Effect answers whether it did. */
 const tryTake = (sem: Semaphore.Semaphore, n: number) =>
   n === 0 ? Effect.succeed(true) : Effect.map(Semaphore.takeIfAvailable(sem, n), (ok) => (ok && (held += n), ok));
+
+/** A proxy's 4K decode surfaces and filters share the pool with drawing. Allow half a GiB (about 40 YUV420
+ * frames at 4K) and never borrow past either the cap or the device reserve, even for the first proxy. */
+export function holdProxyMemory(): (() => void) | undefined {
+  const cost = 0.5;
+  const free = availableGiB();
+  if (free !== undefined && free < reserveGiB() + cost) return;
+  const { sem } = current();
+  const n = mib(cost);
+  if (!Effect.runSync(tryTake(sem, n))) return;
+  return () => {
+    held -= n;
+    Effect.runSync(Semaphore.release(sem, n));
+  };
+}
 
 /** Up to `want` pages (or views) of `kind`: how many it may run, at least one, held until the scope closes. */
 export const leasePages = (kind: PageKind, want: number, budget?: number): Effect.Effect<number, never, Scope.Scope> =>

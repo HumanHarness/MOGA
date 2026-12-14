@@ -90,9 +90,22 @@ and Linux allow one overlapping hardware session per interval. When all are occu
 after outgoing readers have had a chance to return their sessions. The DOM stage keys WebCodecs readers by element,
 shares a 512 MiB cache target and falls back to stills on a decoder error.
 
-Importing or linking a video queues a preview copy for footage taller than 720 pixels or unsupported by the stage.
-Two jobs can encode H.264 using VideoToolbox, NVENC or VA-API. Software fallback runs one job at a time. The cache
-publishes a completion marker with original timestamps only after the frame counts agree. Native live playback
+Import and playback share proxy jobs across windows in a process. The renderer owns each job, including its
+probes, encoder, temporary files and memory lease. A window reports the next visible sources and whether it is
+busy. The next free slot chooses from current demand. Scrubbing does not restart a long encode. The process can
+run two jobs, one of them in software. A failed or cancelled source version waits for an explicit retry.
+A process that exits leaves no committed result for an unfinished copy. A future request can start again.
+
+Device preferences choose automatic playback, originals or proxies independently of bake resolution. Automatic
+playback starts with 720p H.264 for material outside a 1280 by 720 box in either orientation or unsupported by
+the stage. ProRes Proxy and DNxHR LB require an explicit native selection and an encode and seek check.
+Sustained measured decode misses can step down to 540p. Stepping up to 1080p requires a larger visible area and
+longer stable playback. Stills and exports always open originals. Pausing does not change the preference.
+
+The v2 cache separates canonical source paths, file versions, sizes and formats. A writer holds a lock across
+encoding and verification and publishes the completion marker last. It includes the original timestamps.
+Older entries without a verifiable source identity are misses. Old readers ignore the new folders. A reader
+keeps its selected version for byte ranges, even if the preferred size changes. Native live playback
 and the engine page use these times to choose a frame, then decode that index in the proxy. The page tags preview
 requests and replies by element so even a late reply cannot replace a source frame for a still or export.
 A missing or invalid cache entry leaves playback on the original.

@@ -250,6 +250,9 @@ test/project-settings-rpc.test.ts
 test/projects.test.ts
 test/provider-setup.test.ts
 test/providers.test.ts
+test/proxy-jobs.test.ts
+test/proxy-settings.test.ts
+test/proxy-variants.test.ts
 test/publish-pick.test.ts
 test/publish-rpc.test.ts
 test/quiet-menu.test.ts

@@ -25,6 +25,11 @@ export type MediaEntry = { path: string; bytes: number; hash: string; info?: Med
 type Table = Record<string, MediaEntry>;
 
 /** "media:<id>": a file by its id. */
+/** Use the same source name in a timeline row as its import and preview job. */
+export function videoPath(dir: string, src: string) {
+  const id = MEDIA_REF.exec(src);
+  return id ? (pathOf(dir, id[1]) ?? src) : src.replace(/^\/(media\/)/, '$1');
+}
 export const MEDIA_REF = /^media:([\p{L}\p{N}_-]{1,48})$/u;
 /** An id alone (not a path). */
 export const MEDIA_ID = /^[\p{L}\p{N}_-]{1,48}$/u;

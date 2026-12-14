@@ -465,6 +465,7 @@ function playVideo(from: number) {
   });
 }
 async function handle(m: Msg) {
+  if (m.type === 'proxy-settings') return window.MOGA.refreshProxy();
   if (m.type === 'volume' && typeof m.volume === 'number') return setVolume(m.volume);
   if (m.type === 'frame-parts' && m.parts !== undefined) return window.MOGA.frameParts(m.parts, m.replace);
   if (m.type === 'baked') {

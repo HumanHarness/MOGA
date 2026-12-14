@@ -399,7 +399,7 @@ test('a clip the page cannot decode plays from its proxy, and every frame painte
 test('the engine page decodes previews by element, reopens after a cut and reads full-sized pixels for export', async () => {
   const { makeProxy } = await import('../ops/proxy.ts');
   const src = 'media/portrait.mp4';
-  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=480x800:rate=24:duration=0.5', '-c:v', 'libx264', path.join(dir, src)]);
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=900x1500:rate=24:duration=0.5', '-c:v', 'libx264', path.join(dir, src)]);
   assert.ok(await makeProxy(dir, src));
   const page = await browser.newPage();
   try {
@@ -437,13 +437,13 @@ test('the engine page decodes previews by element, reopens after a cut and reads
     }, src);
     assert.deepEqual(result, [
       ['a', 12],
-      ['a', 720],
+      ['a', 1200],
       ['b', 12],
-      ['b', 720],
+      ['b', 1200],
       ['a', 12],
-      ['a', 720],
+      ['a', 1200],
       ['original', 12],
-      ['original', 800],
+      ['original', 1500],
     ]);
   } finally {
     await page.close();

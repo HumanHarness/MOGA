@@ -1,4 +1,5 @@
 // The timeline's operations (docs/decisions/timeline.md §5), each one commit keeping §3; inputs: core/timeline-edit-rpc.ts.
+import { videoPath } from '../media-ids.ts';
 import { elementOf, mutateComposition, paramTarget } from './editing.ts';
 import { elementParams, paramSegments, splitStop, type ElementParams, type Stop } from '../../core/params.ts';
 import { mixValue } from '../../core/core.ts';
@@ -48,8 +49,6 @@ export const timeOf = (frames: number, fps: number): Time => {
 };
 
 const SOURCE_KINDS = new Set(['video', 'audio', 'composition']);
-/** Whether an element can be heard, so its row has a sound switch: a video, a sound, a composition it shows, or a
- * composition nested inline that holds one of those. */
 /** An element's keyframes from its anim, as the keyframe chip counts them: a value per prop, a keyframe per frame a
  * stop sits on (one segment alone is its one stop; each segment of a run ends on the next). */
 function keyCount(el: Layer, frame: (t: Time) => number): { values: number; frames: number } | null {
@@ -191,6 +190,7 @@ export const TIMELINE_EDIT_OPERATIONS: Operation[] = [
           type: el.type ?? (el.use ? 'asset' : 'shape'),
           ...(el.label ? { label: el.label } : {}),
           ...(typeof shows === 'string' && !MG.isGroup(el) ? { composition: shows } : {}),
+          ...(el.type === 'video' && typeof el.props?.src === 'string' ? { src: videoPath(ctx.project.dir, el.props.src) } : {}),
           ...(heard(el) ? { sound: true } : {}),
           ...(el.muted ? { muted: true } : {}),
           start: p.from / fps,
