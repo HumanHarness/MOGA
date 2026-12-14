@@ -234,7 +234,7 @@ and existing components are rewritten into it, by AI, in bulk.
   between layers, nodes in the same graph.
 - **Browser content through an outside renderer.** See [Browser content](#browser-content).
 
-## Browser content: an outside renderer (accepted 2026-12-13; baked export built, live export on macOS and Linux built)
+## Browser content: an outside renderer (accepted 2026-12-13; baked export built, live export on macOS, Linux and Windows built)
 
 <a id="web-content-the-chromium-plugin"></a>
 <a id="browser-content"></a>
@@ -345,7 +345,6 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
       size, so a page that must fill it exactly sizes itself by them (`fixture/outside/size.tsx`). Making the
       viewport itself the element's size with DevTools' `Emulation.setDeviceMetricsOverride` stops CEF painting
       the marker below it (#1236);
-    - Windows' shared D3D textures (#1232): Windows paints in software until then;
     - old projects' components hosted live instead of baked.
 - **Built third: the live preview in moga-play** (`moga-play --outside cef`). Each frame the player asks every page
   for its frame with no wait (`Mode::Preview`), lets them draw together for half the frame interval
@@ -410,12 +409,22 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
 - **Built: Linux** (#1234). CEF paints in software (`on_paint`) on Chromium's headless platform, with no display or
   GPU, and each frame's pixels are uploaded into a texture, then go through the same pass as an IOSurface. The fixtures
   export the same bytes twice. CI's `cef` job builds `--features cef` (the code macOS shares) and runs `outside_cef`.
-  Windows takes the same software path for now (#1232): `on_paint`, with no shared D3D texture yet.
+  Windows takes the same software path (#1232): `on_paint`, with no shared D3D texture. Measured on BEAR-PC (RTX 3090,
+  120 Hz, Vulkan) with moga-play `--outside cef --vsync`, a 1920×1080 film with one full-frame page, 10 s a run:
+  - at 30 fps, 97–98% of page frames fresh (293/7, 294/6), median 8.3 ms, p95 16–19 ms;
+  - at 60 fps, 87–97% fresh (580/17, 521/76, 581/16), median 8.4 ms, p95 16 ms;
+  - no frame went unpresented, and no page errors.
+
+  Software is enough for 1.0. The shared D3D11 texture (opened on wgpu's DX12 device) would save the CPU upload, and
+  is left until a measurement needs it. The fixtures export the same bytes twice there as well, pixel for pixel equal
+  to Chromium 158 with the font pinned. Windows' generic `sans-serif` is Arial in CEF but Segoe UI in Chrome, so a page
+  names its font.
   Two fixes came from it, and both platforms take them:
   - a paint that comes after a reload (going back in time) and before the new document loads is of the old document,
     and is not taken;
   - CSS animations run on the page's thread (`--disable-threaded-animation`). On the compositor's, one could still move
     between the shim's pause and the paint: under load, frame 0 of the fixture drew its spinner turned 3°.
+
 - **Tried: old projects' own components drawn live instead of baked** (`engine/convert.ts --live-components`; the
   default stays baked). The converter writes `components/<tag>/index.html` beside the film. The page holds the
   component's module and `runtime/component-host.ts`, which calls `renderAt(t, props, ctx)` as the stage does. Each
