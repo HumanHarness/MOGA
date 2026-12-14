@@ -71,11 +71,7 @@ pub async fn create_engine(target: JsValue) -> Result<WebEngine, JsValue> {
         .map_err(|e| js(format!("surface: {e}")))?;
     let (adapter, device, queue) = gpu::device(&instance, surface.as_ref()).await.map_err(js)?;
     let Some(surface) = surface else {
-        return Ok(WebEngine {
-            shown: None,
-            session: Session::new(false),
-            gpu: Renderer::new(device, queue),
-        });
+        return Ok(WebEngine::new(None, Renderer::new(device, queue)));
     };
     let caps = surface.get_capabilities(&adapter);
     // the canvas's preferred format comes first (bgra8unorm on most), so the browser composites it without a copy;
@@ -111,11 +107,10 @@ pub async fn create_engine(target: JsValue) -> Result<WebEngine, JsValue> {
     };
     surface.configure(&device, &config);
     // a browser page names its fonts itself (op `font`); the device's are not reachable from Wasm
-    Ok(WebEngine {
-        shown: Some(Shown { surface, config }),
-        session: Session::new(false),
-        gpu: Renderer::with_output(device, queue, format),
-    })
+    Ok(WebEngine::new(
+        Some(Shown { surface, config }),
+        Renderer::with_output(device, queue, format),
+    ))
 }
 
 fn js(e: impl std::fmt::Display) -> JsValue {
@@ -132,9 +127,30 @@ impl WebEngine {
             Err(e) => answer(serde_json::json!({ "error": e })),
         }
     }
+
+    /// The protocol's `outside` with a browser picture in place of bytes: a page's frame for `key` (a drawn frame's
+    /// `pages`), copied to its texture on the GPU, transferred, never read back.
+    #[wasm_bindgen(js_name = handPage)]
+    pub fn hand_page(&mut self, key: &str, frame: f64, bitmap: web_sys::ImageBitmap) {
+        self.session
+            .handed
+            .borrow_mut()
+            .hand_bitmap(key, frame as i64, bitmap);
+    }
 }
 
 impl WebEngine {
+    /// An engine whose `<Html>` pages are the frames the page hands in (`outside`): a browser runs no outside renderer.
+    fn new(shown: Option<Shown>, mut gpu: Renderer) -> Self {
+        let session = Session::new(false);
+        session.attach(&mut gpu);
+        WebEngine {
+            shown,
+            session,
+            gpu,
+        }
+    }
+
     async fn step(&mut self, request: &str, bytes: Option<&[u8]>) -> Result<Answer, String> {
         let req: Request = serde_json::from_str(request).map_err(|e| format!("request: {e}"))?;
         match self.session.answer(req, bytes)? {

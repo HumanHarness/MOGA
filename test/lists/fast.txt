@@ -201,6 +201,7 @@ test/orchestrate.test.ts
 test/org-life.test.ts
 test/org-rpc.test.ts
 test/packages.test.ts
+test/pages-relay.test.ts
 test/param-looks.test.ts
 test/params-sync.test.ts
 test/params.test.ts
@@ -300,11 +301,14 @@ test/tsx-compositions.test.ts
 test/tsx-edit-elements.test.ts
 test/tsx-edits.test.ts
 test/tsx-elements.test.ts
+test/tsx-exchange.test.ts
 test/tsx-history.test.ts
 test/tsx-keys.test.ts
 test/tsx-nest.test.ts
+test/tsx-new.test.ts
 test/tsx-nodes.test.ts
 test/tsx-open.test.ts
+test/tsx-ops-monkey.test.ts
 test/tsx-paste.test.ts
 test/tsx-read.test.ts
 test/tsx-sync-monkey.test.ts
