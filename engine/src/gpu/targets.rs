@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 // WebGPU's portable dynamic uniform alignment. Each binding exposes just one view.
 pub(super) const VIEW_STRIDE: u32 = 256;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize)]
 pub(super) struct Slot {
     depth: usize,
     pub size: [u32; 2],
@@ -160,6 +160,9 @@ impl Renderer {
         layout(targets);
         let live: HashSet<_> = targets.iter().map(|t| t.slot).collect();
         self.stack.retain(|slot, _| live.contains(slot));
+        if let Some(o) = self.observation.as_deref_mut() {
+            o.layers(targets, passes, &live, self.stack.len());
+        }
         for slot in live {
             if !self.stack.contains_key(&slot) {
                 self.stack.insert(slot, self.surface(slot.size));
@@ -234,6 +237,8 @@ mod tests {
         let instance = wgpu::Instance::default();
         let (_, device, queue) = pollster::block_on(device(&instance, None)).unwrap();
         let mut gpu = Renderer::new(device, queue);
+        gpu.observe(true);
+        assert!(gpu.observation().is_none());
         let target = gpu.target(prims.width, prims.height);
         gpu.draw_target(&prims, &target.create_view(&Default::default()));
         let mut sizes: Vec<_> = gpu.stack.keys().map(|s| s.size).collect();
@@ -242,6 +247,28 @@ mod tests {
         assert_eq!(
             sizes,
             [[256, 128], [256, 128], [256, 192], [256, 192], [3840, 2160]]
+        );
+        let o = gpu.observation().unwrap();
+        let frame = 3840 * 2160;
+        let card = 256 * 128;
+        let blur = 256 * 192;
+        assert_eq!((o.texture_count, o.allocations, o.reuses), (5, 5, 0));
+        assert_eq!(o.texture_bytes, (frame + 2 * card + 2 * blur) * 8);
+        assert_eq!(o.passes, 101);
+        assert_eq!(o.clear_pixels, 30 * card + 10 * 3 * blur);
+        assert_eq!(o.load_pixels, 30 * frame + 10 * blur);
+        assert_eq!(o.store_pixels, frame + o.clear_pixels + o.load_pixels);
+        let report = serde_json::to_value(o).unwrap();
+        assert_eq!(report["clearPixels"], o.clear_pixels);
+        let slots = report["slots"].as_array().unwrap();
+        assert_eq!(slots.len(), o.texture_count);
+        assert!(slots.contains(
+            &json!({"depth":0,"scratch":false,"size":[3840,2160],"clears":1,"loads":30})
+        ));
+        assert!(
+            slots.contains(
+                &json!({"depth":0,"scratch":true,"size":[256,192],"clears":10,"loads":0})
+            )
         );
     }
 
