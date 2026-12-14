@@ -71,6 +71,16 @@ panel.graph:
   de: 'Knoten'
   fr: 'Nœuds'
   pt: 'Nós'
+panel.properties:
+  en: 'Properties'
+  zh: '属性'
+  zh-Hant: '屬性'
+  ja: 'プロパティ'
+  ko: '속성'
+  es: 'Valores'
+  de: 'Werte'
+  fr: 'Propriétés'
+  pt: 'Valores'
 panel.history:
   en: 'History'
   zh: '历史'

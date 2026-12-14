@@ -97,6 +97,8 @@ import { opensProject } from '../core/place-link.ts';
 import { launcherReady, launchWindow, reloaded } from './launch';
 import { Splash, splashReady } from './features/splash';
 import { GraphPane } from './features/graph-view';
+import { PropsPane } from './features/tsx-props';
+import { PROPERTIES } from './features/tsx-props-switch';
 import { ensureEngine } from './features/engine';
 import { PhoneApp } from './features/phone';
 import { InAppMoga } from './features/in-app-view';
@@ -174,6 +176,18 @@ onScope(() => {
     place: 'sub',
     order: 10,
     render: () => <GraphPane />,
+  });
+  // layout B of the parameter panel: a TSX composition's layers, nodes and values in a column of their own
+  // (features/tsx-props.tsx; in layout A they are under the preview's tabs)
+  registerPanel({
+    id: PROPERTIES,
+    get title() {
+      return tr('panel.properties');
+    },
+    icon: 'sliders-horizontal',
+    place: 'sub',
+    order: 15,
+    render: () => <PropsPane />,
   });
 });
 

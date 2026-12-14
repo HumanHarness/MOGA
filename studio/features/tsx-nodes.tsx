@@ -17,13 +17,15 @@ import { Icon } from '../ui/icon';
 import { NumberField } from '../ui/scrub';
 import { Switch } from '../ui/switch';
 import { holdTsx, setTsx, tsxDraft, type TsxValueAt } from './held-tsx';
-import { iconsOnly } from './tab-layout';
+import { iconsOnly, propsLayout } from './tab-layout';
 import { editTsx, tsxState } from './tsx-open';
 import { layersOf } from './tsx-keys';
 import { shownPhase } from './tsx-phase';
 import { layersPick, pickedLayer, pickedLayers, pickedNode } from './tsx-pick';
 import { howOf, nextSel } from './graph-gesture';
 import { LayersHeader } from './tsx-layers-header';
+import { PROPERTIES, PropsSwitch } from './tsx-props-switch';
+import { isShown } from '../panels';
 import { pickTsx, tsxPick } from './tsx-picked';
 import { valuesAt } from './stage-values';
 import { keyAt, keyedAt, sourceOf, valueAt, valueOf, type Value } from './tsx-values';
@@ -43,8 +45,9 @@ export function reveal(layer: string, node?: string) {
   opened.set(next);
 }
 
-/** The part shows with a TSX tab in front and the column wide enough for names. */
-export const tsxShown = () => activeTab()?.kind === 'tsx' && !iconsOnly();
+/** The column's part shows with a TSX tab in front, the column wide enough for names, and layout A on (in B the rows are
+ * in the properties panel, tsx-props.tsx, while it is open). */
+export const tsxShown = () => activeTab()?.kind === 'tsx' && !iconsOnly() && (propsLayout() === 'A' || !isShown(PROPERTIES));
 
 const LABEL = 'text-(length:--type-label-medium) leading-(--type-label-medium-line)';
 const SMALL = 'text-(length:--type-body-small) leading-(--type-body-small-line)';
@@ -86,14 +89,32 @@ function engineValue(node: string, attr: string): unknown {
   return e.values[`${node}/${attr}`] ?? null;
 }
 
+/** The column's part (layout A): the rows, with the switch that moves them to the properties panel. */
 export function TsxNodes() {
+  return (
+    <If when={tsxShown()}>
+      <TsxRows />
+    </If>
+  );
+}
+
+/** The layers, their nodes and their values, the same in the column (A) and the properties panel (B). */
+export function TsxRows() {
   const s = () => tsxState();
   const phase = () => shownPhase(s());
   return (
-    <If when={tsxShown()}>
+    <If
+      when={activeTab()?.kind === 'tsx'}
+      else={
+        <Text class={`px-(--space-3) ${SMALL} text-muted-foreground`} testID="tsx-props-none">
+          {tr('graph.props_none')}
+        </Text>
+      }
+    >
       <View class="min-h-0 flex-1 gap-(--space-1)" testID="tsx-nodes">
         <View class="h-8 flex-row items-center gap-(--space-2) px-(--space-3)">
           <Text class={`flex-1 ${LABEL} font-medium text-muted-foreground`}>{tr('preview.tsx_layers')}</Text>
+          <PropsSwitch />
           <Text class={`${SMALL} text-muted-foreground`} testID={`tsx-phase-${phase()}`}>
             {tr(`preview.tsx_phase.${phase()}`)}
           </Text>

@@ -13,6 +13,9 @@ export const tabsPlace = signal<TabsPlace>(DEFAULT_PLACE);
 export const elementsOpen = signal(true);
 /** The column's list of the values an element's own tab tunes (features/params.tsx) is open. */
 export const paramsOpen = signal(true);
+/** Where a composition in TSX's layers, nodes and values are tuned (docs/decisions/nodes.md TB14): under the column's
+ * tabs (layout A, the default), or in the properties panel, a column of its own (B; features/tsx-props.tsx). */
+export const propsLayout = signal<'A' | 'B'>('A');
 /** The person picked the column's side themselves (its side button, a tab's menu, Settings), so it is kept. */
 let chosen = false;
 
@@ -38,13 +41,31 @@ const clamp = (w: number) => Math.round(Math.max(TAB_MIN, Math.min(TAB_MAX, w)))
 const save = () =>
   void Storage.setItem(
     'moga.tabs',
-    JSON.stringify({ place: tabsPlace(), chosen, width: tabWidth(), unfolded, share: tabsShare(), elements: elementsOpen(), params: paramsOpen() }),
+    JSON.stringify({
+      place: tabsPlace(),
+      chosen,
+      width: tabWidth(),
+      unfolded,
+      share: tabsShare(),
+      elements: elementsOpen(),
+      params: paramsOpen(),
+      props: propsLayout(),
+    }),
   ).catch(() => {});
 
 void Storage.getItem('moga.tabs')
   .then((v) => {
     if (!v) return;
-    const s = JSON.parse(v) as { place?: string; chosen?: boolean; width?: number; unfolded?: number; share?: number; elements?: boolean; params?: boolean };
+    const s = JSON.parse(v) as {
+      place?: string;
+      chosen?: boolean;
+      width?: number;
+      unfolded?: number;
+      share?: number;
+      elements?: boolean;
+      params?: boolean;
+      props?: string;
+    };
     chosen = s.chosen === true && (s.place === 'left' || s.place === 'right');
     tabsPlace.set(chosen ? (s.place as TabsPlace) : DEFAULT_PLACE);
     if (typeof s.width === 'number') tabWidth.set(clamp(s.width));
@@ -52,12 +73,13 @@ void Storage.getItem('moga.tabs')
     if (typeof s.share === 'number') tabsShare.set(Math.max(0.1, Math.min(0.9, s.share)));
     elementsOpen.set(s.elements !== false);
     paramsOpen.set(s.params !== false);
+    propsLayout.set(s.props === 'B' ? 'B' : 'A');
     // a strip along the header (`top`), or a side saved before it was chosen, is the default side from now on
     if (s.place !== undefined && s.place !== tabsPlace()) save();
   })
   .catch(() => {});
 
-export function setTabs(s: { place?: TabsPlace; width?: number; share?: number; elements?: boolean; params?: boolean }) {
+export function setTabs(s: { place?: TabsPlace; width?: number; share?: number; elements?: boolean; params?: boolean; props?: 'A' | 'B' }) {
   if (s.place !== undefined) {
     tabsPlace.set(s.place);
     chosen = true;
@@ -66,6 +88,7 @@ export function setTabs(s: { place?: TabsPlace; width?: number; share?: number; 
   if (s.share !== undefined) tabsShare.set(Math.max(0.1, Math.min(0.9, s.share)));
   if (s.elements !== undefined) elementsOpen.set(s.elements);
   if (s.params !== undefined) paramsOpen.set(s.params);
+  if (s.props !== undefined) propsLayout.set(s.props);
   save();
 }
 /** A click on the column's handle: folds the column to its narrowest, or opens a folded one back to the width it was

@@ -104,6 +104,11 @@ Decided 2026-12-14 by VeReach from the [prototype](https://claude.ai/artifact/7e
   only the transform they all write as a plain number (x, y, rotate, scale, opacity), 混合 where they differ. A drag
   adds the same amount to each and a number typed sets each to it; either is one `set_tsx_attrs`, so the layers move
   in one write and one undo.
+- Two layouts (issue 1244, nodes.md TB14). In layout A, the default, a composition in TSX's layers, nodes and values
+  are under the preview's tabs. The switch at the head of those rows moves them to layout B: the properties panel (属性),
+  a column of its own at the right with the same rows, the several-layers header included, and the tab column keeps
+  only its tabs. The choice is kept on the device (`moga.tabs`). With B on and the panel closed, the rows go back under
+  the tabs, so they are never nowhere.
 
 - Laying out (L) never moves a box into or out of a group. With nothing picked, each group's boxes are laid out
   inside it first, then each group is one block laid out with the boxes outside groups. With a group picked, only its
