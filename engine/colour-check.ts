@@ -222,7 +222,7 @@ for (const [file, space] of videos) {
     '-f',
     'lavfi',
     '-i',
-    'nullsrc=s=640x360:r=30:d=2,format=yuv420p10le,geq=lum=64+876*(X/W)*(0.4+0.6*N/40):cb=512:cr=512',
+    'nullsrc=s=640x360:r=30:d=2,format=yuv420p10le,geq=lum=64+876*(X/W)*(0.4+0.6*N/40):cb=512:cr=512,setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc',
     '-c:v',
     'libx265',
     '-x265-params',

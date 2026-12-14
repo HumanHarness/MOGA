@@ -97,7 +97,10 @@ whose sample entry has no `clli` (ffmpeg's muxer: x265 puts its metadata only in
 is given `mdcv` and `clli` boxes there, so ffmpeg's ProRes PQ now carries its mastering display too. Checked by
 `engine/colour-check.ts`: a PQ film of a clip rising past 9000 cd/m² under an SDR card says, in its index and its
 stream, the levels computed from the engine's own 16-bit frames (HEVC and ProRes, within 1 %), and by `light.rs`'s own
-tests. Not yet run on the Mac mini (VideoToolbox's placeholder) or on Windows.
+tests. On the Mac mini (`--encoder auto`) the same, 9026/1026 cd/m² on every frame, no placeholder left:
+VideoToolbox writes the levels and the mastering display only in the sample entry's boxes (`clli`, `mdcv`), never as
+SEI in the HEVC stream, so a player or remux that reads only the stream (to .ts, say) does not see them; x265's files
+carry both. Not yet run on Windows.
 
 **The preview window.** `moga-play --hdr` asks for an RGBA16F surface and presents the working space as it is
 (`extended-linear`); on macOS the layer is told it holds extended linear sRGB with EDR on, so wide-gamut colours and
