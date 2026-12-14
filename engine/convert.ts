@@ -618,6 +618,8 @@ function group(w: Writer, g: CompiledGroup, depth: number) {
     let held: number | null = lens(n0);
     for (let n = n0; n <= n1 && held !== null; n++) if (lens(n) !== held) held = null;
     const eye = (n: number) => (Number(p(n).z) || 0) + lens(n);
+    // how far in front of the lens it focuses: never behind it (the engine takes no distance below 0)
+    const focusAt = (n: number) => Math.max(0, eye(n) - (Number(p(n).focus) || 0));
     const zKeys =
       held === null
         ? null
@@ -633,11 +635,18 @@ function group(w: Writer, g: CompiledGroup, depth: number) {
       C('zoom', 1, (n) => (p(n).zoom === undefined ? 1 : Number(p(n).zoom))),
       C('roll', 0, (n) => Number(p(n).roll) || 0),
       C('aperture', 0, (n) => Number(p(n).aperture) || 0),
-      attr('focusDistance', (n) => eye(n) - (Number(p(n).focus) || 0), n0, n1, fps, g.start, held ?? undefined, null),
+      attr('focusDistance', focusAt, n0, n1, fps, g.start, held ?? undefined, null),
     ].filter(Boolean);
+    // a focus at or behind the lens: the stage blurs everything as far as it blurs (core/depth.ts lensBlur), which no
+    // distance the engine takes says
+    for (let n = n0; n <= n1; n++)
+      if (Number(p(n).aperture) > 0 && eye(n) - (Number(p(n).focus) || 0) <= 0) {
+        w.missing.push({ id: cam.id, why: 'a focus at or behind the lens, where the stage blurs everything' });
+        break;
+      }
     const shutter = Number(p(n0).motionBlur) || 0;
     if (shutter) a.push(`shutter={${num(shutter)}}`);
-    const live = liveFocus(c, cam, g, n0, n1, eye, (n) => eye(n) - (Number(p(n).focus) || 0));
+    const live = liveFocus(c, cam, g, n0, n1, eye, focusAt);
     const at = w.lines.length;
     w.line(depth, `<Camera id="camera" ${a.join(' ')} />`);
     if (live) {
@@ -786,6 +795,16 @@ function transitioned(w: Writer, g: CompiledGroup, sub: CompiledGroup, depth: nu
   const outType = next?.transition && next.transition.type !== 'cut' ? next.transition.type : null;
   const inType = sub.transition && sub.transition.type !== 'cut' && i > 0 ? sub.transition.type : null;
   const end = outType ? next!.start + (next!.transition!.dur || 0) : sub.end;
+  // the next scene's transition is over before this one starts (it starts earlier): the stage never shows this one
+  // (groupsAt), and neither does this, saying so for each of its elements
+  if (end <= sub.start) {
+    const all = (x: CompiledGroup): string[] => [
+      ...x.layers.map((l) => l.id),
+      ...x.children.flatMap((k) => (k.group ? all(c.groups.find((y) => y.id === k.group)!) : [])),
+    ];
+    for (const id of [sub.id, ...all(sub)]) w.missing.push({ id, why: 'its scene never shows: the next scene comes in before it starts, as on the stage' });
+    return;
+  }
   // an element that ends with the scene stays on under the next one's transition, as the stage keeps it
   if (end > sub.end) playsOn.set(sub.id, end - sub.end);
   const z = outType === 'uncover' ? ' z={1}' : '';
