@@ -683,6 +683,7 @@ impl Export {
             times.push(((b - a).as_secs_f64() * 1e3, b.elapsed().as_secs_f64() * 1e3));
             encoder.frame(&gpu.device, &gpu.queue, &working, n - base)?;
         }
+        encoder.drain(&gpu.device)?;
         // where an export's time goes, per stage: total, median and 95th percentile milliseconds a frame
         let stage = |v: Vec<f64>| {
             let total: f64 = v.iter().sum();
