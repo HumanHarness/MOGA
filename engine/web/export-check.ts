@@ -50,7 +50,9 @@ const { files } = sourceFiles(path.join(sources, source));
 writeFaces(path.join(dir, 'fonts'), Object.values(files).join(''));
 
 // the desktop's exports of frames [from, to): lossless (its planes as they are) and at the quality asked
-const gpuBin = values['moga-gpu'] ?? ['release', 'debug'].map((p) => path.join(engine, 'target', p, 'moga-gpu')).find((p) => fs.existsSync(p));
+const gpuBin =
+  values['moga-gpu'] ??
+  ['release', 'debug'].map((p) => path.join(engine, 'target', p, process.platform === 'win32' ? 'moga-gpu.exe' : 'moga-gpu')).find((p) => fs.existsSync(p));
 if (!gpuBin) throw new Error('no moga-gpu: cargo build --release --bin moga-gpu');
 const native = (file: string, q: number) => {
   const run = spawnSync(
