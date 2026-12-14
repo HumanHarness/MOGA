@@ -225,7 +225,7 @@ impl Prefer {
 }
 
 /// The two planes of the frame being encoded, on the engine's device, in [`Settings::layout`]'s formats and sizes: `y`
-/// at the frame's size, `uv` at half its width (and half its height, but for 4:2:2). Both are render attachments.
+/// at the frame's size, `uv` at half its width (and half its height, but for 4:2:2). Both support storage writes or both are render attachments.
 pub struct Planes {
     pub y: wgpu::TextureView,
     pub uv: wgpu::TextureView,
@@ -512,7 +512,7 @@ impl Encoder {
         self.backend.name()
     }
 
-    /// Encodes the working texture returned by [`crate::gpu::Renderer::draw_working`] as frame `n`.
+    /// Queues the working texture returned by [`crate::gpu::Renderer::draw_working`] as frame `n`.
     pub fn frame(
         &mut self,
         device: &wgpu::Device,
@@ -550,7 +550,8 @@ impl Encoder {
         }
     }
 
-    /// Submit any last in-place frame before reading the complete stage timings.
+    /// Submit any pending in-place frame before reading the complete stage timings.
+    /// Calling finish also drains the last frame, even for a single-frame export.
     pub fn drain(&mut self, device: &wgpu::Device) -> Result<(), String> {
         let Some((index, n, recorded)) = self.pending.take() else {
             return Ok(());

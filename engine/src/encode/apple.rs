@@ -860,8 +860,8 @@ impl Drop for Sound {
 pub(super) mod tests {
     use super::super::{Codec, Encoder, Prefer, Settings, open};
 
-    /// Ten frames of one colour at `fps` through VideoToolbox into `path`.
-    fn export(codec: Codec, fps: f64, path: &std::path::Path) {
+    /// Each frame is brighter than its predecessor, so reuse or reordering shows up on decode.
+    fn export(codec: Codec, fps: f64, frames: u64, path: &std::path::Path) {
         let instance = wgpu::Instance::default();
         let (adapter, device, queue) =
             pollster::block_on(crate::gpu::device(&instance, None)).unwrap();
@@ -877,21 +877,38 @@ pub(super) mod tests {
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: crate::gpu::WORK,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            usage: wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
         });
         let mut s = Settings::new(path, w, h, fps);
         s.codec = codec;
         let backend = open(&adapter, &device, &queue, &s, Prefer::Hardware).unwrap();
         let mut encoder = Encoder::new(&device, backend, &s);
-        for n in 0..10 {
+        for n in 0..frames {
+            // Monotone half-float greys from 0.125 upwards, opaque.
+            let g = 0x3000u16 + n as u16 * 0x100;
+            let pixels = vec![[g, g, g, 0x3c00]; (w * h) as usize];
+            queue.write_texture(
+                frame.as_image_copy(),
+                bytemuck::cast_slice(&pixels),
+                wgpu::TexelCopyBufferLayout {
+                    bytes_per_row: Some(w * 8),
+                    ..Default::default()
+                },
+                frame.size(),
+            );
             encoder.frame(&device, &queue, &frame, n).unwrap();
+        }
+        // Exercise both the CLI's explicit drain for timing and finish alone on a single frame.
+        if frames > 1 {
+            encoder.drain(&device).unwrap();
+            assert_eq!(encoder.times.len(), frames as usize);
         }
         eprintln!(
             "{codec:?} IOSurface compute: {}",
             encoder.convert.compute.get().is_some()
         );
-        assert_eq!(encoder.finish(&device, &queue).unwrap().0.frames, 10);
+        assert_eq!(encoder.finish(&device, &queue).unwrap().0.frames, frames);
     }
 
     /// The file's timecode streams, as ffprobe reads them: (codec tag, timecode).
@@ -928,19 +945,33 @@ pub(super) mod tests {
         let dir = std::env::temp_dir().join(format!("moga-timecode-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         for (codec, ext) in [(Codec::H264, "mp4"), (Codec::ProRes, "mov")] {
-            for (fps, want) in [(29.97, "00:00:00;00"), (30.0, "00:00:00:00")] {
-                let path = dir.join(format!("{fps}.{ext}"));
-                export(codec, fps, &path);
+            for (fps, want, frames) in [
+                (29.97, "00:00:00;00", 10),
+                (30.0, "00:00:00:00", 10),
+                (30.0, "00:00:00:00", 1),
+            ] {
+                let path = dir.join(format!("{fps}-{frames}.{ext}"));
+                export(codec, fps, frames, &path);
                 assert_eq!(
                     timecodes(&path),
                     [("tmcd".to_string(), want.to_string())],
                     "{codec:?} at {fps}"
                 );
-                // and the file still reads whole
+                // Decode one luma value per frame. The longer films exceed the ring's capacity.
                 let decode = std::process::Command::new("ffmpeg")
                     .args(["-v", "error", "-i"])
                     .arg(&path)
-                    .args(["-f", "null", "-"])
+                    .args([
+                        "-vf",
+                        "scale=1:1",
+                        "-pix_fmt",
+                        "gray",
+                        "-fps_mode",
+                        "passthrough",
+                        "-f",
+                        "rawvideo",
+                        "-",
+                    ])
                     .output()
                     .unwrap();
                 assert!(
@@ -948,6 +979,8 @@ pub(super) mod tests {
                     "{}",
                     String::from_utf8_lossy(&decode.stderr)
                 );
+                assert_eq!(decode.stdout.len(), frames as usize);
+                assert!(decode.stdout.windows(2).all(|pair| pair[0] < pair[1]));
             }
         }
         std::fs::remove_dir_all(&dir).unwrap();
