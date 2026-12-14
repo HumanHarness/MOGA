@@ -1,11 +1,14 @@
 //! Checks a media backend against what renders show: for each still of a clip at a frame rate, the frame the backend
 //! decodes (engine/src/media) beside the still ffmpeg's fps filter makes (what `moga still` and renders paint).
 //!
-//!   moga-media <clip> [--fps 30] [--backend native|ffmpeg|avfoundation|mediafoundation] [--stills N] [--shuffle] [--out dir]
+//!   moga-media <clip> [--fps 30] [--backend native|ffmpeg|avfoundation|mediafoundation] [--against <backend>]
+//!              [--stills N] [--shuffle] [--out dir]
 //!
 //! For each still it finds which of the reference stills around it the decoded frame looks most like: that must be
-//! the still itself, or the backend shows the wrong frame. PSNR says how alike they are (a backend that converts
-//! colour its own way, AVFoundation's BT.709, is not bit-exact to ffmpeg's). `--shuffle` asks for the stills in a
+//! the still itself, or the backend shows the wrong frame. PSNR says how alike they are: ffmpeg's stills turn Y′CbCr
+//! into RGB with swscale's chroma filter, the engine with its own (`crate::yuv`), about 30 dB apart on sharp coloured
+//! edges. `--against ffmpeg` takes the reference stills from that backend instead, turned into RGB as the engine
+//! turns them, so the PSNR is only what the two backends decode differently. `--shuffle` asks for the stills in a
 //! scrambled order, so seeking is checked as well as playing forward. Prints a JSON summary; exits 1 on a wrong frame.
 
 use std::io::Read;
@@ -31,6 +34,7 @@ fn run() -> Result<(), String> {
         false,
         None::<String>,
     );
+    let mut against = None::<String>;
     while let Some(a) = args.next() {
         match a.as_str() {
             "--fps" => {
@@ -40,6 +44,7 @@ fn run() -> Result<(), String> {
                     .ok_or("--fps <rate>")?
             }
             "--backend" => backend = args.next().ok_or("--backend <name>")?,
+            "--against" => against = Some(args.next().ok_or("--against <backend>")?),
             "--stills" => stills = args.next().and_then(|v| v.parse().ok()),
             "--shuffle" => shuffle = true,
             "--out" => out = args.next(),
@@ -63,7 +68,20 @@ fn run() -> Result<(), String> {
     // the reference: ffmpeg's fps filter, the stills a render paints
     let first = m.still(&src, 0, fps).map_err(|e| e.to_string())?;
     let (w, h) = first.shown();
-    let reference = reference(&path, fps, w, h, n)?;
+    let layout = format!("{:?}", first.layout);
+    let reference = match &against {
+        None => reference(&path, fps, w, h, n)?,
+        Some(b) => {
+            let mut r = Media::new(media::backend(b).map_err(|e| e.to_string())?, "/");
+            (0..n)
+                .map(|k| {
+                    r.still(&src, k as i64, fps)
+                        .map(|p| upright_rgb(&p))
+                        .map_err(|e| format!("{b} still {k}: {e}"))
+                })
+                .collect::<Result<Vec<_>, _>>()?
+        }
+    };
 
     let mut order: Vec<usize> = (0..n).collect();
     if shuffle {
@@ -119,7 +137,9 @@ fn run() -> Result<(), String> {
         serde_json::to_string_pretty(&serde_json::json!({
             "clip": clip,
             "backend": m.clip_backend(&src).map_err(|e| e.to_string())?,
+            "against": against.as_deref().unwrap_or("ffmpeg stills"),
             "fps": fps,
+            "layout": layout,
             "size": [w, h],
             "frames": timing.times.len(),
             "stills": n,
@@ -228,10 +248,7 @@ fn nv12_rgb(px: &[u8], w: usize, h: usize, m: media::YuvMatrix, x: usize, y: usi
         let bottom = at(x0, y0 + 1.0, k) * (1.0 - tx) + at(x0 + 1.0, y0 + 1.0, k) * tx;
         top * (1.0 - ty) + bottom * ty
     };
-    let (kr, kb) = match m {
-        media::YuvMatrix::Bt709 => (0.2126, 0.0722),
-        media::YuvMatrix::Bt601 => (0.299, 0.114),
-    };
+    let (kr, kb) = m.k();
     let luma = (px[y * w + x] as f64 - 16.0) / 219.0;
     let (cb, cr) = ((c(0) - 128.0) / 224.0, (c(1) - 128.0) / 224.0);
     let r = luma + 2.0 * (1.0 - kr) * cr;
