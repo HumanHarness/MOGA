@@ -1,4 +1,4 @@
-// FR6.2. A channel transforms a normalized input. Only these data operators run on the input path.
+// FR6.3. A channel transforms a normalized input. Only these data operators run on the input path.
 import { bezier } from './core.ts';
 
 export type Transform =

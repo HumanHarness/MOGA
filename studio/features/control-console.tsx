@@ -3,6 +3,7 @@ import { t as tr } from 'nsh/i18n';
 import {
   consoleLayout,
   consolePlan,
+  replacedKeys,
   consolePaths,
   consolePreview,
   originOf,
@@ -38,7 +39,8 @@ const label = 'text-foreground font-medium text-(length:--type-body-medium) lead
 
 // The same attribute stays armed when the rows move between the two layouts.
 const armedTrack = scoped<{ path: string; name: string } | null>(null);
-export function ConsoleControl() {
+export function ConsoleControl(props: { inset?: boolean }) {
+  const replaced = signal(0);
   const w = here(),
     hand = held(w);
   const wide = signal(false),
@@ -175,7 +177,10 @@ export function ConsoleControl() {
         session = undefined;
         stopDevices();
         if (elapsed() <= 0) return cancel();
-        if (!replay) edit = { ...data, takes: recording!.finish() };
+        if (!replay) {
+          edit = { ...data, takes: recording!.finish() };
+          replaced.set(replacedKeys(current, edit.takes));
+        }
         phase.set('take');
       },
       cancel,
@@ -348,7 +353,7 @@ export function ConsoleControl() {
     <If when={plan()} else={<Text class={hint}>{tr('toolpad.invalidConsole')}</Text>}>
       {(current) => (
         <View
-          class="px-(--space-3) gap-(--space-3)"
+          class={props.inset ? 'gap-(--space-3)' : 'px-(--space-3) gap-(--space-3)'}
           testID="console"
           onLayout={(e) => wide.set(e.bounds.size.width >= 320)}
           ref={(r) => (root = r)}
@@ -401,11 +406,18 @@ export function ConsoleControl() {
             </If>
             <Text
               class={`flex-1 truncate text-right tabular-nums ${hint}`}
-              testID={running() ? 'console-running' : phase() === 'take' ? 'console-take' : 'console-time'}
+              testID={
+                running() ? 'console-running' : phase() === 'take' ? 'console-take' : message() === tr('toolpad.saved') ? 'console-saved' : 'console-time'
+              }
             >
               {((phase() === 'idle' ? current().recordMs : elapsed()) / 1000).toFixed(2)} s
             </Text>
           </View>
+          <If when={phase() === 'take' && replaced() > 0}>
+            <Text class={hint + ' tabular-nums'} testID="console-overwrite">
+              {tr('toolpad.overwrite', { n: replaced() })}
+            </Text>
+          </If>
           <If when={phase() === 'take' || phase() === 'preparing'}>
             <View class="flex-row gap-(--space-2)">
               <Button testID="console-cancel" variant="tonal" size="sm" label={tr('toolpad.cancel')} onPress={cancel} />
@@ -414,8 +426,8 @@ export function ConsoleControl() {
               </If>
             </View>
           </If>
-          <If when={message()}>
-            <Text class={hint} testID={message() === tr('toolpad.saved') ? 'console-saved' : 'console-status'}>
+          <If when={message() && message() !== tr('toolpad.saved')}>
+            <Text class={hint} testID="console-status">
               {message()}
             </Text>
           </If>

@@ -1,4 +1,4 @@
-// FR6.2. A console owns one playback window. Retaking a track narrows the outputs before any inputs are opened.
+// FR6.3. A console owns one playback window. Retaking a track narrows the outputs before any inputs are opened.
 import { controls, numericTarget, axisKey } from './tool-bindings.ts';
 import { inlineControls, gesturePath, inlineTarget, preview, mappedTime, type PadTarget } from './tool-panel.ts';
 import { axes, timed, clockPoint, clockTake, type Sources } from './tool-sources.ts';
@@ -35,6 +35,7 @@ export function controlSections(path: string, tree: TsxTree) {
         if ('why' in found) return '';
         if (found.el.tag === 'Layer') layers.add(found.el.id);
         else if (found.parent === 'Layer') layers.add(found.path.at(-2)!);
+        else if (found.path.length >= 2) layers.add(found.path[1]!);
         else return '';
       }
     }
@@ -167,6 +168,20 @@ export function consolePaths(plan: ConsolePlan, takes: ConsoleTake[]) {
   });
 }
 
+function outside(o: Output, endMs: number, k: Stop) {
+  return k.at < o.start - 1e-6 || k.at > o.start + endMs / 1000 + 1e-6;
+}
+
+// Count using the same sampled endpoint, local clock and inclusive bounds as the write.
+export function replacedKeys(plan: ConsolePlan, takes: ConsoleTake[]) {
+  const paths = consolePaths(plan, takes);
+  let count = 0;
+  plan.members.forEach((m, i) => {
+    for (const o of m.outputs) for (const stop of o.stops) if (!outside(o, paths[i]!.at(-1)!.ms, stop)) count++;
+  });
+  return count;
+}
+
 // Simplify each output independently. Even a stationary recorded channel can deliberately replace old motion.
 export function consoleSets(plan: ConsolePlan, takes: ConsoleTake[]) {
   const paths = consolePaths(plan, takes);
@@ -176,8 +191,7 @@ export function consoleSets(plan: ConsolePlan, takes: ConsoleTake[]) {
     return m.outputs.map((o) => {
       const values = poses.map((p) => ({ value: p[o.key]! }));
       if (values.some((p) => !Number.isFinite(p.value))) throw Error('Invalid output ' + o.name);
-      const last = o.start + path.at(-1)!.ms / 1000;
-      const stops = o.stops.filter((k) => k.at < o.start - 1e-6 || k.at > last + 1e-6);
+      const stops = o.stops.filter((k) => outside(o, path.at(-1)!.ms, k));
       for (const j of keyIndices(path, values)) {
         const at = mappedTime(o.start + path[j]!.ms / 1000);
         stops.push({ at, value: values[j]!.value, ...(o.hold ? { ease: 'hold' } : {}) });

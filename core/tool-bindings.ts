@@ -1,4 +1,4 @@
-// FR6.2. A declaration can select existing numeric attributes, never create one or overwrite an expression.
+// FR6.3. A declaration can select existing numeric attributes, never create one or overwrite an expression.
 import { remap, transforms } from './tool-functions.ts';
 import { exactFps } from './rate.ts';
 import { findElement } from './tsx-attr.ts';
@@ -62,6 +62,12 @@ function destination(tree: TsxTree, element: string) {
   }
   const tune = 'why' in findElement(tree, el.id) ? found.path.join('/') : el.id;
   return { el, span, tune, imported, signature: [found.path, el.tag, imported?.src, span] };
+}
+
+// Placement runs on the parent clock. Imported parameters run inside the instance.
+export function attributeOffset(tree: TsxTree, element: string, attr: string) {
+  const target = destination(tree, element);
+  return target ? (target.imported && !placement.has(attr) ? target.span.start : target.span.parentStart) : 0;
 }
 
 export const axisKey = (a: Axis) => (a.element === undefined ? a.attr : a.element + '/' + a.attr);

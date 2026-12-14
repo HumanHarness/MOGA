@@ -229,3 +229,13 @@ toolpad.layerControls:
   de: Ebenenregler
   fr: Contrôles du calque
   pt: Controles da camada
+toolpad.overwrite:
+  en: Applying replaces %{n} existing keyframes in this interval.
+  zh: 应用将替换录制区间内的 %{n} 个关键帧。
+  zh-Hant: 套用將取代錄製區間內的 %{n} 個關鍵影格。
+  ja: 適用すると録画区間のキーフレーム %{n} 個が置き換わります。
+  ko: 적용하면 녹화 구간의 키프레임 %{n}개가 교체됩니다.
+  es: Se sustituirán %{n} fotogramas clave en este intervalo.
+  de: Beim Anwenden werden %{n} Keyframes in diesem Zeitraum ersetzt.
+  fr: Appliquer remplacera %{n} images clés dans cet intervalle.
+  pt: Aplicar substituirá %{n} quadros-chave neste intervalo.

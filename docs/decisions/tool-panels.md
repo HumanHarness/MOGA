@@ -366,19 +366,24 @@ _New in #1408._
 
 The composition declares controls in its metadata. The attributes that
 receive their values still belong to the targeted elements. Studio looks up
-every output by its resolved path. If they all belong to one Layer or its
-nodes, the control appears inside that layer under Layer controls. A
-top-level camera, a directly placed component and controls linking several
-layers appear under Composition controls. The same rule applies to a
-console as a whole, so arming one track never moves the console.
+every output by its resolved path. If they belong to one element, that element owns
+the control. An explicit Layer also owns controls on its nodes. A camera
+or a directly placed component owns its own controls. Only a binding
+across elements appears at composition level. Classify the entire console
+before arming a track so it stays in place during a retake.
 
-These groups open on demand. The layer, node, attribute and keyframe rows
-keep their order and remain available with both groups closed. Studio uses
-the same rows under the tabs (A, the initial layout) or in the separate
-properties panel (B, while it shows properties). The user's layout choice
-stays on the device. Moving the rows keeps the group expansion and armed
-track for that composition. Finish or discard a take before moving its
-controls, as unmounting a live control cancels its draft.
+The preview tab column owns the hierarchy. A row selects an element and
+seeks to its start if it is outside the current frame. The Properties
+panel follows that selection. Selecting the composition tab again clears
+it. Closing Properties puts the editor inline. The graph has its own
+panel, and the preview header opens the authored TSX. Finish or discard
+a take before moving its controls. Unmounting cancels the draft.
+
+The console writes ordinary attribute keyframes on Apply. Existing keys
+inside the recorded interval, including both endpoints, are replaced on
+every armed output, even a stationary one. The take displays the number
+of affected keys before Apply. Other keys keep their times and values.
+Interpolation into or out of a changed boundary can still change.
 
 Use the shared Studio Slider for scalar controls. An explicit device
 binding can drive the handle without accepting pointer edits. A pad shows

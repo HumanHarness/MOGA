@@ -1,4 +1,4 @@
-// FR6.2. An input only chooses normalized samples. It cannot write attributes or open a device.
+// FR6.3. An input only chooses normalized samples. It cannot write attributes or open a device.
 import { isClock, windowOf } from './tsx-time.ts';
 import type { TsxTree } from './tsx-tree.ts';
 import { valueOf } from './tsx-values.ts';

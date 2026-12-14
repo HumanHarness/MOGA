@@ -550,7 +550,8 @@ export function ParameterControl(props: { read: () => ControlPick | null }) {
       >
         {recording()
           ? (take() ? '▶  ' : '●  ') + (elapsed() / 1000).toFixed(2) + ' s'
-          : status() || (active() ? (at()?.recordMs ?? 0) / 1000 + ' s' : span() / 1000 + ' s · ' + tr('toolpad.replace'))}
+          : (status() === tr('toolpad.saved') ? '' : status()) ||
+            (active() ? (at()?.recordMs ?? 0) / 1000 + ' s' : span() / 1000 + ' s · ' + tr('toolpad.replace'))}
       </Text>
       <View class="flex-row gap-(--space-2)">
         <Button

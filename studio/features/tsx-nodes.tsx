@@ -1,9 +1,8 @@
-// The tab column's part for a composition written in TSX (docs/decisions/nodes.md TB7, layout A of the mock-up): its
-// layers, a layer's row opening its nodes under it and a node's row its values, each value one row with its field by
-// kind (tsx-values.ts) and, for a number, its ◇ (keyframes started at the playhead) or ◆ (a keyframe set there). What the
-// file is doing is always said: reading, ready, writing, could not be read (and why), and why the last edit was refused
-// (tsx-phase.ts). A number or a colour is held under the hand (held-tsx.ts): tuned on the stage as it moves, written
-// once as it is let go, and kept on the stage until the stage has loaded what was written.
+// The preview owns navigation. Exactly one editor follows the pick, inline or in Properties.
+import { seek } from './feedback';
+import { onFrame, previewTime } from './time-source';
+import { TRANSFORM } from './tsx-layers';
+import { attributeOffset } from '../../core/tool-bindings.ts';
 import { Picker } from '../ui/select';
 import { findElement } from '../../core/tsx-attr.ts';
 import { windowOf } from '../../core/tsx-time.ts';
@@ -15,7 +14,6 @@ import { ParameterControl } from './camera-pad';
 import { viewOnlyNow } from './read-only';
 import { computed, List, Scroll, signal, Text, untracked, View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
-import { graphOf, statesOf } from '../../core/node-edits.ts';
 import type { TsxEl } from '../../core/tsx-tree.ts';
 import { activeTab, playhead } from '../store';
 import { scoped, scopedComputed } from '../scope';
@@ -26,17 +24,15 @@ import { Icon, type IconName, type Tone } from '../ui/icon';
 import { nodeIcon, nodeLabel } from './node-look';
 import { NumberField, Slider } from '../ui/scrub';
 import { Switch } from '../ui/switch';
-import { Segmented } from '../ui/tabs';
 import { holdTsx, setTsx, tsxDraft, type TsxValueAt } from './held-tsx';
 import { iconsOnly } from './tab-layout';
-import { TsxCode, tsxView, type TsxView } from './tsx-code-panel';
-import { editTsx, tsxState, tsxOpen } from './tsx-open';
+import { editTsx, tsxState, tsxOpen, tsxFormat } from './tsx-open';
 import { layersOf } from './tsx-keys';
 import { shownPhase } from './tsx-phase';
-import { layersPick, pickedLayer, pickedLayers, pickedNode } from './tsx-pick';
+import { findLayer, layersPick, pickedLayer, pickedLayers, pickedNode } from './tsx-pick';
 import { howOf, nextSel } from './graph-gesture';
 import { LayersHeader } from './tsx-layers-header';
-import { propsInPanel, PropsSwitch } from './tsx-props-switch';
+import { propsInPanel } from './tsx-props-switch';
 import { pickTsx, tsxPick } from './tsx-picked';
 import { valuesAt } from './stage-values';
 import { keyAt, keyedAt, sourceOf, valueAt, valueOf, type Value } from '../../core/tsx-values.ts';
@@ -56,9 +52,7 @@ export function reveal(layer: string, node?: string) {
   opened.set(next);
 }
 
-/** The column's part shows with a TSX tab in front, the column wide enough for names, and the rows not in the properties
- * panel (layout B with the panel open on its 属性 state, tsx-props.tsx). */
-export const tsxShown = () => activeTab()?.kind === 'tsx' && !iconsOnly() && !propsInPanel();
+export const tsxShown = () => activeTab()?.kind === 'tsx' && !iconsOnly();
 
 /** A node's row with the gap under it, before it is measured (an open one is taller). */
 const ROW_H = 34;
@@ -102,7 +96,6 @@ function engineValue(node: string, attr: string): unknown {
   return e.values[`${node}/${attr}`] ?? null;
 }
 
-/** The column's part (layout A): the rows, with the switch that moves them to the properties panel. */
 export function TsxNodes() {
   return (
     <If when={tsxShown()}>
@@ -115,48 +108,29 @@ const sections = scopedComputed(() => {
   const file = tsxOpen();
   return file && !viewOnlyNow() ? controlSections(file.path, file.tree) : null;
 });
-const expandedControls = scoped<ReadonlySet<string>>(new Set());
-function InlineControls(props: { layer?: string }) {
+function InlineControls(props: { layer?: string; inset?: boolean }) {
   const layer = () => props.layer ?? '';
   const controls = () => sections()?.groups.get(layer()) ?? [];
   const consoleHere = () => sections()?.consoleLayer === layer();
   const key = () => JSON.stringify([tsxOpen()?.path, layer()]);
-  const expanded = () => expandedControls().has(key());
-  function toggleSection() {
-    const next = new Set(expandedControls());
-    if (!next.delete(key())) next.add(key());
-    expandedControls.set(next);
-  }
   return (
     <If when={consoleHere() || controls().length > 0}>
-      <Row
-        icon="sliders-horizontal"
-        title={tr(props.layer ? 'toolpad.layerControls' : 'toolpad.compositionControls')}
-        detail=""
-        depth={props.layer ? 1 : 0}
-        open={expanded()}
-        picked={false}
-        onPress={toggleSection}
-        testID={props.layer ? 'tsx-controls-' + props.layer : 'tsx-controls'}
-      />
-      <If when={expanded()}>
-        <Each of={[key()]} key={(k) => k}>
-          {() => (
-            <View class="gap-(--space-2) pb-(--space-2)">
-              <If when={consoleHere()}>
-                <ConsoleControl />
-              </If>
-              <If when={controls().length > 0}>
-                <SingleControl layer={layer()} />
-              </If>
-            </View>
-          )}
-        </Each>
-      </If>
+      <Each of={[key()]} key={(k) => k}>
+        {() => (
+          <View class="gap-(--space-2) pb-(--space-2)">
+            <If when={consoleHere()}>
+              <ConsoleControl inset={props.inset} />
+            </If>
+            <If when={controls().length > 0}>
+              <SingleControl inset={props.inset} layer={layer()} />
+            </If>
+          </View>
+        )}
+      </Each>
     </If>
   );
 }
-function SingleControl(props: { layer: string }) {
+function SingleControl(props: { layer: string; inset?: boolean }) {
   const selection = signal<{ path: string; index: number } | null>(null);
   const all = () => sections()?.groups.get(props.layer) ?? [];
   const options = computed(() => {
@@ -174,7 +148,7 @@ function SingleControl(props: { layer: string }) {
   return (
     <If when={pick()}>
       {(current) => (
-        <View class="px-(--space-3) gap-(--space-1)">
+        <View class={props.inset ? 'gap-(--space-1)' : 'px-(--space-3) gap-(--space-1)'}>
           <If when={options().length > 1}>
             <Picker
               label={tr('preview.tsx_layers')}
@@ -214,78 +188,134 @@ function SingleControl(props: { layer: string }) {
     </If>
   );
 }
-/** The layers, their nodes and their values, the same in the column (A) and the properties panel (B). */
-export function TsxRows() {
+function elements() {
+  const tree = tsxOpen()?.tree;
+  const direct = tree?.root[0]?.children ?? [];
+  return [...new Set([...direct, ...layersOf(direct)])];
+}
+
+function locate(id: string) {
+  const tree = tsxOpen()?.tree;
+  if (!tree) return;
+  const at = findElement(tree, id);
+  if ('why' in at) return;
+  const span = windowOf(tree, at.path);
+  if (!('why' in span) && (playhead() < span.start || playhead() >= span.end)) seek(onFrame(span.start, previewTime.length(), previewTime.fps()));
+}
+
+function TsxRows() {
   const s = () => tsxState();
-  const phase = () => shownPhase(s());
   return (
-    <If
-      when={activeTab()?.kind === 'tsx'}
-      else={
-        <Text class={`px-(--space-3) ${SMALL} text-muted-foreground`} testID="tsx-props-none">
-          {tr('graph.props_none')}
-        </Text>
-      }
-    >
-      <View class="min-h-0 flex-1 gap-(--space-1)" testID="tsx-nodes">
-        <View class="h-8 flex-row items-center gap-(--space-1) px-(--space-2)">
-          <Text class={`flex-1 truncate ${LABEL} font-medium text-muted-foreground`}>
-            {tr(tsxView() === 'code' ? 'preview.tsx_code' : 'preview.tsx_layers')}
-          </Text>
-          <PropsSwitch />
-          <Segmented
-            value={tsxView()}
-            items={[
-              { value: 'nodes', label: tr('preview.tsx_view.nodes'), icon: 'layers' },
-              { value: 'code', label: tr('preview.tsx_view.code'), icon: 'file-code' },
-            ]}
-            onChange={(v: TsxView) => tsxView.set(v)}
-            testID="tsx-view"
-          />
-          <Text class={`${SMALL} text-muted-foreground`} testID={`tsx-phase-${phase()}`}>
-            {tr(`preview.tsx_phase.${phase()}`)}
-          </Text>
-        </View>
+    <View class="min-h-0 flex-1 gap-(--space-1)" testID="tsx-nodes">
+      <View class="min-h-0 flex-1" testID={`tsx-phase-${shownPhase(s())}`}>
         <If when={s().phase === 'failed'}>
-          <Text class={`px-(--space-3) ${SMALL} text-destructive`} testID="tsx-why">
+          <Text class={SMALL + ' text-destructive'} testID="tsx-why">
             {s().why ?? ''}
           </Text>
         </If>
         <If when={s().refused}>
-          <View class="mx-(--space-2) rounded-(--radius-lg) bg-surface-container-low px-(--space-3) py-(--space-2)" testID="tsx-refused">
-            <Text class={`${SMALL} text-destructive`}>{tr('preview.tsx_refused', { why: s().refused ?? '' })}</Text>
-          </View>
-        </If>
-        {/* a file read with no <Layer> (elements drawn straight in the composition) says so: its rows are not nodes */}
-        <If
-          when={
-            tsxView() === 'nodes' &&
-            s().phase === 'ready' &&
-            !layersOf(s().tree?.root ?? []).length &&
-            !sections()?.groups.size &&
-            sections()?.consoleLayer == null
-          }
-        >
-          <Text class={`px-(--space-3) ${SMALL} text-muted-foreground`} testID="tsx-no-layers">
-            {tr('preview.tsx_no_layers')}
+          <Text class={SMALL + ' text-destructive'} testID="tsx-refused">
+            {tr('preview.tsx_refused', { why: s().refused ?? '' })}
           </Text>
         </If>
-        <If when={tsxView() === 'code'}>
-          <TsxCode />
+        <If when={!propsInPanel() && tsxPick().kind === 'layers'}>
+          <LayersHeader reveal={reveal} />
         </If>
-        <If when={tsxView() === 'nodes'}>
-          <If when={tsxPick().kind === 'layers'}>
-            <LayersHeader reveal={reveal} />
-          </If>
-          <Scroll class="min-h-0 flex-1" contentClass="gap-(--space-1) pb-(--space-2)" testID="tsx-rows">
+        <Scroll class="min-h-0 flex-1" contentClass="gap-(--space-1) pb-(--space-2)" testID="tsx-rows">
+          <Each of={elements()} key={(l: TsxEl) => tsxOpen()?.path + '/' + l.id}>
+            {(l: () => TsxEl) => <LayerRow layer={l()} />}
+          </Each>
+          <If when={!propsInPanel() && tsxPick().kind === 'none'}>
             <InlineControls />
-            <Each of={layersOf(s().tree?.root ?? [])} key={(l: TsxEl) => l.id}>
-              {(l: () => TsxEl) => <LayerRow layer={l()} />}
-            </Each>
-          </Scroll>
-        </If>
+          </If>
+        </Scroll>
       </View>
+    </View>
+  );
+}
+
+export function TsxInspector() {
+  const layer = () => findLayer(tsxOpen()?.tree, pickedLayer(tsxPick()) ?? '');
+  const node = () => layer()?.children.find((n) => n.id === pickedNode(tsxPick()));
+  const title = () =>
+    node()?.id ??
+    layer()?.id ??
+    tsxOpen()
+      ?.path.split('/')
+      .pop()
+      ?.replace(/\.tsx$/, '') ??
+    '';
+  return (
+    <If
+      when={tsxOpen()}
+      else={
+        <Text class={SMALL + ' text-muted-foreground'} testID="tsx-props-none">
+          {tr('graph.props_none')}
+        </Text>
+      }
+    >
+      <Scroll class="min-h-0 flex-1" contentClass="gap-(--space-3) pb-(--space-3)" testID="tsx-inspector">
+        <If
+          when={tsxPick().kind === 'layers'}
+          else={
+            <View class="gap-(--space-3)">
+              <View class="flex-row items-center gap-(--space-1)">
+                <If when={layer()}>
+                  <IconButton
+                    icon="arrow-left"
+                    size="sm"
+                    label={node() ? layer()!.id : tr('toolpad.compositionControls')}
+                    onPress={() => pickTsx(node() ? { kind: 'layer', layer: layer()!.id } : { kind: 'none' })}
+                    testID="tsx-parent"
+                  />
+                </If>
+                <Text class="flex-1 truncate font-medium text-foreground text-(length:--type-body-medium)" testID="tsx-selection">
+                  {title()}
+                </Text>
+              </View>
+              <If
+                when={layer()}
+                else={
+                  <View class="gap-(--space-3)" testID="tsx-global">
+                    <If when={tsxFormat()}>
+                      {(f) => (
+                        <Text class={SMALL + ' tabular-nums text-muted-foreground'}>
+                          {f().width} × {f().height} · {f().fps} fps · {f().duration} s
+                        </Text>
+                      )}
+                    </If>
+                    <InlineControls inset />
+                  </View>
+                }
+              >
+                <Each of={[layer()!]} key={(l) => tsxOpen()?.path + '/' + l.id}>
+                  {(l) => (
+                    <If when={node()} else={<LayerValues layer={l()} inset />}>
+                      {(n) => (
+                        <Each of={[n()]} key={(it) => it.id}>
+                          {(it) => <NodeValues layer={l().id} node={it()} inset />}
+                        </Each>
+                      )}
+                    </If>
+                  )}
+                </Each>
+              </If>
+            </View>
+          }
+        >
+          <LayersHeader reveal={reveal} />
+        </If>
+      </Scroll>
     </If>
+  );
+}
+
+function LayerValues(props: { layer: TsxEl; inset?: boolean }) {
+  return (
+    <View class="gap-(--space-2)" testID={'tsx-properties-' + props.layer.id}>
+      <InlineControls layer={props.layer.id} inset={props.inset} />
+      <NodeValues layer="" node={props.layer} inset={props.inset} />
+    </View>
   );
 }
 
@@ -296,7 +326,8 @@ function Row(props: {
   open: boolean;
   picked: boolean;
   title: string;
-  detail: string;
+  count?: number;
+  leaf?: boolean;
   depth: number;
   onPress: (e?: { modifiers?: { shift?: boolean; platform?: boolean; control?: boolean } }) => void;
   testID: string;
@@ -305,35 +336,41 @@ function Row(props: {
     <View
       role="button"
       onPress={props.onPress}
-      accessibilityLabel={`${props.title} ${props.detail}`}
+      accessibilityLabel={props.count ? props.title + ' ' + tr('preview.tsx_nodes', { n: props.count }) : props.title}
       accessibilityState={{ selected: props.picked }}
       class={`h-8 flex-row items-center gap-(--space-2) rounded-(--radius-full) px-(--space-3) ${props.picked ? 'bg-secondary-container' : 'hover:bg-accent'} ${props.depth ? 'ml-(--space-4)' : ''}`}
       testID={props.testID}
     >
-      <Icon name={props.open ? 'chevron-down' : 'chevron-right'} size={16} tone="muted-foreground" />
+      <If when={!props.leaf}>
+        <Icon name={props.open ? 'chevron-down' : 'chevron-right'} size={16} tone="muted-foreground" />
+      </If>
       <Icon name={props.icon} size={14} tone={props.tone ?? 'muted-foreground'} />
       <Text class={`flex-1 truncate ${LABEL} text-foreground`}>{props.title}</Text>
-      <Text class={`${SMALL} text-muted-foreground`}>{props.detail}</Text>
+      <If when={props.count}>
+        <View
+          class="flex-row items-center gap-(--space-1) bg-surface-container-high rounded-(--radius-full) px-(--space-2) py-(--space-1)"
+          testID={props.testID + '-count'}
+        >
+          <Icon name="workflow" size={14} tone="muted-foreground" />
+          <Text class={SMALL + ' tabular-nums text-muted-foreground'}>{props.count}</Text>
+        </View>
+      </If>
     </View>
   );
 }
 
-/** A node's state, said beside it: Draw and Output have none. */
-const stateWord = (s: 'drawn' | 'taken' | 'unused' | null) => (s ? tr(`preview.tsx_state.${s}`) : '');
-
 function LayerRow(props: { layer: TsxEl }) {
   const open = () => opened().has(props.layer.id);
-  // its nodes, Draw and Output among them, in the file's order; a node's state is said beside it, never only drawn
-  const graph = computed(() => graphOf(props.layer));
-  const states = computed(() => statesOf(graph()));
+  const nodes = () => (props.layer.tag === 'Layer' ? props.layer.children : []);
   return (
     <View class="gap-(--space-1)">
       <Row
-        icon="layers"
+        icon={props.layer.tag === 'Layer' ? 'layers' : nodeIcon(props.layer)}
+        leaf={propsInPanel() && !nodes().length}
         open={open()}
         picked={(tsxPick().kind === 'layer' && pickedLayer(tsxPick()) === props.layer.id) || pickedLayers(tsxPick()).includes(props.layer.id)}
         title={props.layer.id}
-        detail={tr('preview.tsx_nodes', { n: props.layer.children.length })}
+        count={nodes().length}
         depth={0}
         onPress={(e) => {
           // Shift adds the layer to those picked, ⌘/Ctrl takes it in or out: several layers, their shared values above
@@ -343,18 +380,24 @@ function LayerRow(props: { layer: TsxEl }) {
             const was = p.kind === 'layers' ? p.layers : pickedLayer(p) ? [pickedLayer(p)!] : [];
             return pickTsx(layersPick(nextSel(was, props.layer.id, how)));
           }
-          toggle(props.layer.id);
-          pickTsx({ kind: 'layer', layer: props.layer.id });
+          const close = open() && tsxPick().kind === 'layer' && pickedLayer(tsxPick()) === props.layer.id;
+          if (close) toggle(props.layer.id);
+          else {
+            reveal(props.layer.id);
+            locate(props.layer.id);
+          }
+          pickTsx(close ? { kind: 'none' } : { kind: 'layer', layer: props.layer.id });
         }}
         testID={`tsx-layer-${props.layer.id}`}
       />
       <If when={open()}>
-        <InlineControls layer={props.layer.id} />
+        <If when={!propsInPanel() && tsxPick().kind === 'layer' && pickedLayer(tsxPick()) === props.layer.id}>
+          <LayerValues layer={props.layer} />
+        </If>
         {/* a layer of hundreds of nodes: only the rows near the column's view are made, as the column scrolls */}
-        <List viewport="parent" each={props.layer.children} keyExtractor={(n: TsxEl) => n.id} estimatedItemSize={ROW_H} contentClass="gap-(--space-1)">
+        <List viewport="parent" each={nodes()} keyExtractor={(n: TsxEl) => n.id} estimatedItemSize={ROW_H} contentClass="gap-(--space-1)">
           {(n: () => TsxEl) => {
             const key = () => `${props.layer.id}/${n().id}`;
-            const state = () => states().get(n().id) ?? null;
             return (
               <View class="gap-(--space-1)">
                 <Row
@@ -362,16 +405,19 @@ function LayerRow(props: { layer: TsxEl }) {
                   tone={nodeLabel(n()) ? `label-${nodeLabel(n())!}` : undefined}
                   open={opened().has(key())}
                   picked={pickedLayer(tsxPick()) === props.layer.id && pickedNode(tsxPick()) === n().id}
-                  title={`${n().tag} · ${n().id}`}
-                  detail={stateWord(state())}
+                  title={n().id}
+                  leaf={propsInPanel()}
                   depth={1}
                   onPress={() => {
-                    toggle(key());
-                    pickTsx({ kind: 'node', layer: props.layer.id, node: n().id });
+                    const close = !propsInPanel() && opened().has(key());
+                    if (close) toggle(key());
+                    else reveal(props.layer.id, n().id);
+                    locate(props.layer.id);
+                    pickTsx(close ? { kind: 'layer', layer: props.layer.id } : { kind: 'node', layer: props.layer.id, node: n().id });
                   }}
                   testID={`tsx-node-${n().id}`}
                 />
-                <If when={opened().has(key())}>
+                <If when={!propsInPanel() && opened().has(key())}>
                   <NodeValues layer={props.layer.id} node={n()} />
                 </If>
               </View>
@@ -383,19 +429,29 @@ function LayerRow(props: { layer: TsxEl }) {
   );
 }
 
-function NodeValues(props: { layer: string; node: TsxEl }) {
+function NodeValues(props: { layer: string; node: TsxEl; inset?: boolean }) {
   // A name, the key button and the numeric field need 80 + 32 + 64 pt, plus gaps and insets.
   const compact = signal(false);
-  const names = () => Object.keys(props.node.attrs).filter((a) => a !== 'id');
+  const names = () => {
+    const attrs = Object.keys(props.node.attrs).filter((a) => a !== 'id');
+    if (props.layer) return attrs;
+    if (props.node.tag === 'Layer') return [...new Set([...TRANSFORM, ...attrs.filter((a) => !['start', 'duration', 'end', 'fps', 'time'].includes(a))])];
+    return attrs.filter((a) => !['start', 'duration', 'end', 'fps', 'time', 'src', 'target'].includes(a));
+  };
+  const initial = (name: string) => props.node.attrs[name] ?? (name === 'opacity' || name === 'scale' ? '{1}' : '{0}');
   return (
     <View
-      class="ml-(--space-8) gap-(--space-1) rounded-(--radius-lg) bg-surface-container-low px-(--space-2) py-(--space-2)"
+      class={
+        props.inset
+          ? 'gap-(--space-2)'
+          : `${props.layer ? 'ml-(--space-8)' : 'ml-(--space-3)'} gap-(--space-1) rounded-(--radius-lg) bg-surface-container-low px-(--space-2) py-(--space-2)`
+      }
       onLayout={(e) => compact.set(e.bounds.size.width < 216)}
       testID={`tsx-values-${props.node.id}`}
     >
       <If when={names().length > 0} else={<Text class={`px-(--space-2) ${SMALL} text-muted-foreground`}>{tr('preview.tsx_no_values')}</Text>}>
         {/* a row is made again when its source changes: its field is the kind the new source is */}
-        <Each of={names().map((name) => ({ name, src: props.node.attrs[name] ?? '' }))} key={(x: { name: string; src: string }) => `${x.name}=${x.src}`}>
+        <Each of={names().map((name) => ({ name, src: initial(name) }))} key={(x: { name: string; src: string }) => `${x.name}=${x.src}`}>
           {(x: () => { name: string; src: string }) => <ValueRow compact={compact()} layer={props.layer} node={props.node.id} name={x().name} src={x().src} />}
         </Each>
       </If>
@@ -411,11 +467,16 @@ function ValueRow(props: { compact: boolean; layer: string; node: string; name: 
     const tree = tsxState().tree,
       value = v();
     if (!tree || !(value.kind === 'number' || (value.kind === 'keys' && value.numeric))) return null;
-    return sliderOf(tree, props.layer + '/' + props.node, props.name);
+    return sliderOf(tree, props.layer ? props.layer + '/' + props.node : props.node, props.name);
   });
   const stack = () => props.compact || !!slider();
   /** Source written as typed (an expression, keyframes of text): no draft, nothing on the stage. */
-  const source = (src: string) => void editTsx({ layer: props.layer, edit: { edit: 'value', node: props.node, attr: props.name, value: src } });
+  const source = (src: string) =>
+    void editTsx(
+      !props.layer
+        ? { set: { element: props.node, attr: props.name, value: src } }
+        : { layer: props.layer, edit: { edit: 'value', node: props.node, attr: props.name, value: src } },
+    );
   return (
     <View class={stack() ? 'gap-(--space-1) px-(--space-1)' : 'min-h-8 flex-row items-center gap-(--space-2) px-(--space-1)'} testID={id()}>
       <Text class={`${stack() ? '' : 'w-20'} truncate ${SMALL} text-muted-foreground`}>{props.name}</Text>
@@ -463,7 +524,7 @@ function Field(props: {
     const tree = untracked(tsxState).tree;
     const layer = tree && findElement(tree, props.at.layer);
     const span = tree && layer && 'path' in layer && windowOf(tree, layer.path);
-    const offset = span && !('why' in span) ? span.start : 0;
+    const offset = !props.at.layer && tree ? attributeOffset(tree, props.at.node, name) : span && !('why' in span) ? span.start : 0;
     const local = () => Math.max(0, playhead() - offset);
     const held = numberAt(props.at, v, offset);
     const keys = v.kind === 'keys' ? v.stops : null;
@@ -561,12 +622,14 @@ function Field(props: {
   };
   return (
     <>
-      <Typed
-        initial={v.kind === 'text' ? v.text : sourceOf(v)}
-        name={name}
-        id={props.id}
-        done={(t) => props.source(v.kind === 'text' ? sourceOf({ kind: 'text', text: t }) : t)}
-      />
+      <View class="min-w-0 flex-1">
+        <Typed
+          initial={v.kind === 'text' ? v.text : sourceOf(v)}
+          name={name}
+          id={props.id}
+          done={(t) => props.source(v.kind === 'text' ? sourceOf({ kind: 'text', text: t }) : t)}
+        />
+      </View>
       <If when={worked()}>
         <Text class={`${SMALL} tabular-nums text-muted-foreground`} testID={`${props.id}-now`}>
           {worked()}

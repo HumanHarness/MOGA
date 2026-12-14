@@ -4,6 +4,7 @@
 // the row does to one (set_param's input: a keyframe set, moved, eased, taken away, added where the value already is)
 // is worked out here on its keyframe list, into the source write_tsx_nodes writes, or refused with why: nothing is
 // silently left out. Pure.
+import { attributeOffset } from '../../core/tool-bindings.ts';
 import { findElement } from '../../core/tsx-attr.ts';
 import { inlineControls } from '../../core/tool-panel.ts';
 import { keysOf } from '../../core/params.ts';
@@ -62,28 +63,35 @@ export function tsxParams(path: string, tree: TsxTree): Params {
       });
     }
   }
-  for (const l of layersOf(tree.root))
-    for (const n of l.children)
-      for (const [attr, src] of Object.entries(n.attrs)) {
-        const v = valueOf(src);
-        if (v.kind !== 'keys') continue;
-        const node: NodeAt = { layer: l.id, node: n.id, attr };
-        if (bound.get(n)?.has(attr)) continue;
-        params.push({
-          name: nameOf(node),
-          prop: attr,
-          label: `${n.id} · ${attr}`,
-          type: v.numeric ? 'number' : v.stops.every((s) => COLOR.test(String(s.value))) ? 'color' : 'text',
-          value: v.stops[0]!.value,
-          keyable: true,
-          stops: v.stops.map((s) => ({
-            t: s.at,
-            v: s.value,
-            ...(s.ease !== undefined ? { ease: s.ease } : {}),
-          })),
-          node,
-        });
-      }
+  const layers = layersOf(tree.root);
+  const rows = new Map<TsxEl, string>();
+  for (const n of tree.root[0]?.children ?? []) rows.set(n, '');
+  for (const l of layers) {
+    rows.set(l, '');
+    for (const n of l.children) rows.set(n, l.id);
+  }
+  for (const [n, layer] of rows)
+    for (const [attr, src] of Object.entries(n.attrs)) {
+      const v = valueOf(src);
+      if (v.kind !== 'keys') continue;
+      const offset = layer ? 0 : attributeOffset(tree, n.id, attr);
+      const node: NodeAt = layer ? { layer, node: n.id, attr } : { element: n.id, node: n.id, attr, offset };
+      if (bound.get(n)?.has(attr)) continue;
+      params.push({
+        name: nameOf(node),
+        prop: attr,
+        label: `${n.id} · ${attr}`,
+        type: v.numeric ? 'number' : v.stops.every((s) => COLOR.test(String(s.value))) ? 'color' : 'text',
+        value: v.stops[0]!.value,
+        keyable: true,
+        stops: v.stops.map((s) => ({
+          t: s.at + offset,
+          v: s.value,
+          ...(s.ease !== undefined ? { ease: s.ease } : {}),
+        })),
+        node,
+      });
+    }
   return {
     element: path,
     type: 'tsx',

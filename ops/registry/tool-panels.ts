@@ -152,7 +152,7 @@ const snapshot = (file: string, text: string, track?: string) =>
 export const TOOL_PANELS: Operation[] = [
   {
     name: 'tool_console_target',
-    fr: 'FR6.2',
+    fr: 'FR6.3',
     description:
       'Read the shared TSX recording window and output tracks. Declare meta.console as {"title":"Show","controls":["move","light"]} referencing unique id fields of meta.controls. Optional from and to are composition seconds. Choose track to retake just one output. With sample:true return synchronized takes for apply_tool_console, using declared clock sources, optional MIDI CC events and idle manual inputs. Replace manual points with performed values.',
     input: { type: 'object', required: ['path'], properties: { path: pathInput, track: trackInput, sample: { type: 'boolean' }, midi: midiList } },
@@ -188,7 +188,7 @@ export const TOOL_PANELS: Operation[] = [
   },
   {
     name: 'apply_tool_console',
-    fr: 'FR6.2',
+    fr: 'FR6.3',
     mutates: true,
     description:
       'Apply one console recording as independent numeric keyframes with one undo. Copy path, before and optional track from tool_console_target. Include exactly one {id,points} take per active control. All start at ms 0, end at the same ms and use normalized x and y. A single track retake leaves all other attributes untouched.',
@@ -221,7 +221,7 @@ export const TOOL_PANELS: Operation[] = [
   },
   {
     name: 'put_tool_panel',
-    fr: 'FR6.2',
+    fr: 'FR6.3',
     writes: true,
     description:
       'Replace the project tool panel with one native gesture pad. Tool TSX runs once in isolated QuickJS with no imports or host calls. Example: function panel() { return <GesturePad version={1} title="Orbit" mapping="position" /> }. Use turn for rotation and scale or dolly for a perspective Camera. Use orbit for a Camera aimed at a constant target={[x,y,z]} at a fixed height without a parent or pan/tilt offsets. X orbits up to 180 degrees each way and Y changes radius between half and double, tracking focus. A relative mapping can link up to six channels, for example mapping={{target:"Camera", channels:[{attr:"z",input:"y",by:1200},{attr:"focusDistance",input:"y",by:1200}]}}. X and Y inputs are x or y. Camera supports x, y, z, focusDistance, roll, zoom, rotateX, rotateY. Layer supports x, y, z, rotate, scale, opacity. Each by is signed travel from centre to edge. Keep source separately. Only validated data persists. A failed replacement keeps the last working panel.',
@@ -239,14 +239,14 @@ export const TOOL_PANELS: Operation[] = [
   },
   {
     name: 'tool_panel',
-    fr: 'FR6.2',
+    fr: 'FR6.3',
     description: 'Read the current project tool panel and revision, or null when absent. No tool code runs.',
     input: { type: 'object', properties: {} },
     run: ({ project }) => current(project.dir),
   },
   {
     name: 'remove_tool_panel',
-    fr: 'FR6.2',
+    fr: 'FR6.3',
     writes: true,
     destructive: true,
     description: 'Remove this revision of the project tool panel, preserving all composition edits.',
@@ -262,7 +262,7 @@ export const TOOL_PANELS: Operation[] = [
   },
   {
     name: 'apply_tool_gesture',
-    fr: 'FR6.2',
+    fr: 'FR6.3',
     mutates: true,
     description:
       'Write mapped numeric keys across TSX elements in one undoable edit. Copy path, element, revision, control (when returned) and before from tool_gesture_target. Points are normalized, ordered and start at 0 ms. For orbit, dolly and custom mappings start at x=0.5, y=0.5. Use points="pullBack" for an eased camera move away from the scene. Orbit writes x, z and focusDistance together. Linked or transformed takes start when all targets are active and preserve keys outside the take. Threshold channels switch with hold keys.',
@@ -304,7 +304,7 @@ export const TOOL_PANELS: Operation[] = [
   },
   {
     name: 'tool_gesture_target',
-    fr: 'FR6.2',
+    fr: 'FR6.3',
     description:
       'Read a TSX element and its axes for apply_tool_gesture. Optional control source is "mouse", "trackpad", "wasd", {"type":"audio","element":"music","gain":2} (RMS of project Audio), {"type":"beat","bpm":120,"offset":0,"decay":0.18} (seconds), {"type":"midi","channel":1,"cc":74} or {"x":"trackpad","y":{"type":"beat","bpm":100}}. For timed inputs set sample:true to receive points ready for apply_tool_gesture with recorded:true. MIDI CC events can be supplied as midi:[{ms,channel,cc,value}]. Manual axes start at home. With inline:true use an element id or path in meta.controls. Use type pad or slider with 1-6 channels on existing numeric attributes including imported component parameters or Html param:speed. E.g. {"element":"meter/bar","type":"pad","channels":[{"attr":"w","input":"x","by":40},{"attr":"opacity","input":"y","by":0.5,"min":0,"max":1}]}. A slider uses x only. A channel can override element to link another node. Use by for relative gain or to:[low,high] for an absolute range. map takes one step or an ordered array of "reverse", "smoothstep", {"power":2}, {"threshold":0.7}, {"curve":[[0,0],[0.5,0.3],[1,1]]} or {"bezier":[0.42,0,0.58,1]}. Each step transforms normalized 0..1 input. All destinations must overlap in time. For a camera, use a positive constant lens. Relative bindings accept literal numbers or numeric keys. For an inline camera use inline:true with JSON export const meta = {"controls":[{"element":"rig","type":"orbit"}]}. Use dolly or pad with channels such as [{"attr":"roll","input":"x","by":30}] for explicit camera bindings. To change a numeric node field use {"element":"badge/ring","attr":"w","type":"slider","min":0,"max":400,"step":1} in controls.',
     input: {

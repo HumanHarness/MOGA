@@ -97,7 +97,8 @@ import { opensProject } from '../core/place-link.ts';
 import { launcherReady, launchWindow, reloaded } from './launch';
 import { Splash, splashReady } from './features/splash';
 import { PropsPane } from './features/tsx-props';
-import { PROPERTIES, PropsViewSwitch } from './features/tsx-props-switch';
+import { GraphPane } from './features/graph-view';
+import { PROPERTIES } from './features/tsx-props-switch';
 import { ensureEngine } from './features/engine';
 import { PhoneApp } from './features/phone';
 import { InAppMoga } from './features/in-app-view';
@@ -165,8 +166,6 @@ onScope(() => {
     chrome: false,
     render: () => <PreviewPane />,
   });
-  // the properties panel: a TSX composition's layers, nodes and values (layout B of the parameter panel; in layout A
-  // they are under the preview's tabs), and its other state, the picked layer's node graph (features/tsx-props.tsx)
   registerPanel({
     id: PROPERTIES,
     get title() {
@@ -176,8 +175,16 @@ onScope(() => {
     place: 'sub',
     order: 15,
     render: () => <PropsPane />,
-    // its two states: the rows and the node graph (issue 1394)
-    actions: () => <PropsViewSwitch />,
+  });
+  registerPanel({
+    id: 'graph',
+    get title() {
+      return tr('panel.graph');
+    },
+    icon: 'workflow',
+    place: 'sub',
+    order: 16,
+    render: () => <GraphPane />,
   });
 });
 

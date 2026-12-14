@@ -498,9 +498,9 @@
       "dependsOn": ["DP1", "DP2", "DP3", "DP4", "DP5", "DP8", "DP10", "DP11", "DP12", "DP13", "DP15", "DP16", "DP17"],
       "children": [
         {
-          "id": "FR6.2",
+          "id": "FR6.3",
           "fr": "Let people and agents create controls whose edits stay within the chosen project, selection and permission.",
-          "dp": "DP6.2 Tool panels: an isolated evaluator returns only a validated control description. The host owns input and checks the panel revision and selection before a single edit."
+          "dp": "DP6.3 Tool panels: an isolated evaluator returns only a validated control description. The host owns input and checks the panel revision and selection before a single edit."
         },
         {
           "id": "FR6.1",

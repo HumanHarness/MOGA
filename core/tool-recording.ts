@@ -1,4 +1,4 @@
-// FR6.2. A take follows playback, including stationary frames. The host owns the clock.
+// FR6.3. A take follows playback, including stationary frames. The host owns the clock.
 export type Sample = { ms: number; x: number; y: number };
 
 export const MAX_RECORD_MS = 120_000;

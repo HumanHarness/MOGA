@@ -9,8 +9,8 @@
 ## How to get to it (user POV)
 
 Open [inline.tsx](../../../../examples/camera-pad/inline.tsx) as a composition.
-In the rows under the preview tabs expand Composition controls, press Record, drag diagonally while the picture moves,
-stop, replay and apply. Close Composition controls and open badge. Expand Layer controls for its recording slider. Collapse it and open ring to see the w slider and its keyframe button.
+In the rows under the preview tabs open rig, press Record, drag diagonally while the picture moves,
+stop, replay and apply. Close rig and open badge for its recording slider. Open ring to see the w slider and its keyframe button.
 Try Cancel and Undo. See the [examples](../../../../docs/decisions/tool-panels.md#inline).
 
 ## Driving it with verify-moga
@@ -64,10 +64,11 @@ music or control 1 with meter/bar and MIDI events. Pass the returned points
 to apply_tool_gesture with recorded true. Read through MCP and undo once.
 
 For the control console, open console.tsx with the same pulse.tsx and
-media/beat.wav. Check that Composition controls starts closed and meter is visible. Expand the group and move the rows to the properties panel. Check the track selector, two automatic levels and the Balance slider. Record all tracks. Drag Motion, scroll vertically and hold
+media/beat.wav. Check that meter is visible above the console. Open Properties from the rail. Check the hierarchy stays under the tabs.
+Select meter and bar, check the matching attributes, then press the composition tab to restore the console. Open the source from the preview header. Confirm the graph opens independently from the rail. Check the track selector, two automatic levels and the Balance slider. Record all tracks. Drag Motion, scroll vertically and hold
 A or D. Stop and replay before applying. Check for six independent tracks.
-Choose pulse/radius and record another drag. Compare the TSX excluding
-radius with the first recording. Move the rows back under the tabs and check that only the selected track is armed. Undo once for that first recording, again
+Choose pulse/radius and record another drag. Check the replacement count before Apply. Compare the TSX excluding
+radius with the first recording. Close Properties and check that only the selected track is armed. Undo once for that first recording, again
 for the untouched file. The native test covers the mouse drag, automation,
 replay, both writes and undo. For headless verification use
 tool_console_target with sample true and apply_tool_console, first with

@@ -20,7 +20,6 @@ import { here, onScope, scoped, scopedComputed } from './scope';
 import type { IconName } from './ui/icon';
 import { chatOpen, openPhonePreview, phone, phonePreviewOpen, phoneSectionId, showSection } from './features/phone-mode';
 import { settingsOpen } from './features/settings-open';
-import { propsView } from './features/tab-layout';
 import { t as tr } from 'nsh/i18n';
 
 export type PanelDef = {
@@ -211,24 +210,6 @@ const KEY = 'moga.layout.v2';
  * now the start screen. The timeline came back as a panel of tracks (features/timeline-panel.tsx). A place left naming only one of them is an empty place that keeps its
  * room: closing the panel beside it left the column standing, blank. */
 const RETIRED = ['marks', 'history', 'projects'];
-/** Panels that became a state of another (issue 1394): the node graph is the properties panel's 节点图. A saved layout
- * naming it shows that panel where it was, or only where it already is when the layout has both. */
-const FOLDED: Record<string, string> = { graph: 'properties' };
-const has = (n: Node | null, id: string): boolean => (!n ? false : n.t === 'stack' ? n.tabs.includes(id) : n.kids.some((k) => has(k, id)));
-function fold(n: Node | null): Node | null {
-  for (const [from, to] of Object.entries(FOLDED)) {
-    if (!has(n, from)) continue;
-    if (has(n, to)) n = without(n, from);
-    else {
-      n = rename(n, from, to);
-      // where the node graph was, the properties panel shows it; not saved here, so it lasts until `moga.tabs` is next
-      // written (any change to the tab column), and from then on is the panel's state wherever the layout goes
-      if (from === 'graph') propsView.set('graph');
-    }
-  }
-  return n;
-}
-const folded = (id: string) => FOLDED[id] ?? id;
 /** Where a window keeps its layout: the first window as it always has, a project's own window under its project. */
 const keyOf = (w = here()) => (w.win === 'main' ? KEY : `${KEY}@${projectId.of(w)()}`);
 /** Reads the window's layout: its own, else the one last saved in the first window (a project's window starts as the
@@ -255,26 +236,12 @@ function restore(v: string | null, borrowed = false) {
     };
     // a panel MOGA no longer has leaves the layout, and its place goes with it, so no empty place is left behind
     const gone = (id: string) => RETIRED.includes(id);
-    if (l.layout !== undefined) layout.set(tidy(fold(RETIRED.reduce(without, l.layout))));
-    if (l.fronts)
-      fronts.set(
-        Object.fromEntries(
-          Object.entries(l.fronts)
-            .filter(([, id]) => !gone(id))
-            .map(([s, id]) => [s, folded(id)]),
-        ),
-      );
+    if (l.layout !== undefined) layout.set(tidy(RETIRED.reduce(without, l.layout)));
+    if (l.fronts) fronts.set(Object.fromEntries(Object.entries(l.fronts).filter(([, id]) => !gone(id))));
     if (l.sizes) sizes.set(l.sizes);
-    if (l.homes)
-      homes.set(
-        Object.fromEntries(
-          Object.entries(l.homes)
-            .filter(([id, to]) => !gone(id) && !('near' in to && gone(to.near)) && !(id in FOLDED && FOLDED[id]! in l.homes!))
-            .map(([id, to]) => [folded(id), 'near' in to ? { ...to, near: folded(to.near) } : to] as const),
-        ),
-      );
+    if (l.homes) homes.set(Object.fromEntries(Object.entries(l.homes).filter(([id, to]) => !gone(id) && !('near' in to && gone(to.near)))));
     // the panels another window popped out stay with it
-    if (l.floating && !WEB && !borrowed) floating.set([...new Set(l.floating.filter((id) => id !== PREVIEW && !gone(id)).map(folded))]);
+    if (l.floating && !WEB && !borrowed) floating.set([...new Set(l.floating.filter((id) => id !== PREVIEW && !gone(id)))]);
   } catch {
     /* an older layout: the default */
   }
@@ -465,6 +432,7 @@ export function place(id: string, to: Target) {
  * a column at the right); a sub panel under the preview; the preview on the right. */
 function firstPlace(id: string): Target {
   const p = def(id);
+  if (id === 'properties') return { edge: 'right' };
   if (p?.place === 'sub') return isShown(PREVIEW) ? { near: PREVIEW, where: 'bottom' } : { edge: 'bottom' };
   if (id === PREVIEW) return { edge: 'right' };
   const side = stacks(layout()).find((s) => s.tabs.some((x) => def(x)?.place === 'side' && def(x)?.chrome !== false));

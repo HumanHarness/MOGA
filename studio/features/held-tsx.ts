@@ -31,6 +31,11 @@ export function tsxHeld(at: TsxValueAt): Adapter {
     key: `tsx:${key}`,
     // the value as the file has it: letting go at it writes nothing
     doc: () => {
+      if (!at.layer) {
+        const tree = untracked(tsxState).tree;
+        const found = tree && findElement(tree, at.node);
+        return at.read(found && 'el' in found ? found.el.attrs[at.attr] : undefined);
+      }
       const find = (els: NonNullable<ReturnType<typeof tsxState>['tree']>['root']): string | undefined => {
         for (const e of els) {
           if (e.tag === 'Layer' && e.id === at.layer) return e.children.find((c) => c.id === at.node)?.attrs[at.attr];
@@ -45,7 +50,12 @@ export function tsxHeld(at: TsxValueAt): Adapter {
       tsxDrafts.update((d) => ({ ...d, [key]: v }));
       tune(tuneId, at.attr, v);
     },
-    write: (v) => editTsx({ layer: at.layer, edit: { edit: 'value', node: at.node, attr: at.attr, value: at.source(v) } }),
+    write: (v) =>
+      editTsx(
+        !at.layer
+          ? { set: { element: at.node, attr: at.attr, value: at.source(v) } }
+          : { layer: at.layer, edit: { edit: 'value', node: at.node, attr: at.attr, value: at.source(v) } },
+      ),
     settle: (written) => untune(written),
     drop: (v) => {
       if (untracked(tsxDrafts)[key] === v) forget();

@@ -10,7 +10,7 @@ import { readTsx } from '../ops/tsx-nodes.ts';
 import { tsxProps } from '../ops/tsx-compile.ts';
 import { findElement } from '../core/tsx-attr.ts';
 import { stopsOf } from '../core/tsx-values.ts';
-import { controlSections, captureConsole, consolePlan, consolePreview, originOf, type ConsoleEdit } from '../core/tool-console.ts';
+import { replacedKeys, controlSections, captureConsole, consolePlan, consolePreview, originOf, type ConsoleEdit } from '../core/tool-console.ts';
 import type { MidiEvent } from '../core/tool-sources.ts';
 
 const rel = 'compositions/console.tsx';
@@ -67,6 +67,7 @@ test('one clock captures manual and timed inputs despite dropped frames, one out
   const targets = consolePreview(p, end);
   assert.equal(targets.pulse!.radius, 218);
   const takes = capture.finish();
+  assert.equal(replacedKeys(p, takes), 0);
   assert.ok(takes[1]!.points.length > 80);
   await f.apply({ ...full, takes });
   const first = f.read();
@@ -88,6 +89,20 @@ test('one clock captures manual and timed inputs despite dropped frames, one out
     assert.equal(props.find((p) => p.name === 'opacity')?.value, value);
   }
   const solo = await f.sample('pulse/radius');
+  const oldKeys = f.keys('pulse', 'radius');
+  assert.equal(replacedKeys(f.plan(solo.track), solo.takes), oldKeys.length);
+  assert.equal(
+    replacedKeys(f.plan(solo.track), [
+      {
+        id: solo.takes[0]!.id,
+        points: [
+          { ms: 0, x: 0.5, y: 0.5 },
+          { ms: 1000, x: 0.5, y: 0.5 },
+        ],
+      },
+    ]),
+    oldKeys.filter((k) => k.at <= 1).length,
+  );
   assert.deepEqual(
     solo.takes.map((t) => t.id),
     ['motion'],
@@ -201,8 +216,9 @@ test('the same properties tree separates camera controls from a layer slider and
   }
   const inline = sections(example('inline'));
   assert.equal(inline.consoleLayer, null);
+  assert.equal(inline.groups.has(''), false);
   assert.deepEqual(
-    inline.groups.get('')?.map((it) => it.element),
+    inline.groups.get('rig')?.map((it) => it.element),
     ['rig'],
   );
   assert.deepEqual(
@@ -223,6 +239,33 @@ test('the same properties tree separates camera controls from a layer slider and
   assert.equal(local.consoleLayer, 'meter');
   assert.deepEqual(
     local.groups.get('')?.map((it) => it.element),
-    ['pulse', 'pulse'],
+    ['pulse'],
   );
+  assert.deepEqual(
+    local.groups.get('pulse')?.map((it) => it.element),
+    ['pulse'],
+  );
+});
+
+test('a stationary retake replaces the inclusive interval only and Undo restores its original bytes', async () => {
+  const text = source
+    .replace('"title":"Live set"', '"from":1,"to":2')
+    .replace('radius={128}', 'radius={[{at:0,value:110},{at:1,value:128},{at:1.5,value:178},{at:2,value:190},{at:2.5,value:150}]}');
+  const f = fixture(text);
+  const edit = await f.sample('pulse/radius');
+  assert.equal(replacedKeys(f.plan(edit.track), edit.takes), 3);
+  assert.equal(f.read(), text);
+  await f.apply(edit);
+  const keys = f.keys('pulse', 'radius');
+  assert.deepEqual(
+    keys.map((k) => [k.at, k.value]),
+    [
+      [0, 110],
+      [1, 128],
+      [2, 128],
+      [2.5, 150],
+    ],
+  );
+  await f.undo();
+  assert.equal(f.read(), text);
 });
