@@ -4,6 +4,8 @@
 // against before the reply), which also gives the elements a call that rewrote a whole composition, or edited by a
 // script, changed without naming them. Nothing here reaches the model: the chips are the Studio's own reading.
 // What it reads of a call and of the change list's units (api.ts ToolCall, Unit): kept here so the tests run it in Node.
+import type { ComparisonSource } from '../../core/history.ts';
+
 export type ToolCall = { name: string; input?: unknown; ok?: boolean };
 export type Unit = { kind: string; composition?: string; layer?: string; status: 'added' | 'removed' | 'changed' };
 
@@ -43,7 +45,33 @@ export function callsOf(c: ToolCall): ToolCall[] {
   if (opName(c.name) !== 'run') return [c];
   const i = rec(c.input);
   const list = Array.isArray(i.calls) ? i.calls : i.name ? [i] : [];
-  return list.map((x) => ({ name: str(rec(x).name), input: rec(x).input ?? {}, ok: c.ok }));
+  return list.map((x) => ({ name: str(rec(x).name), input: rec(x).input ?? {}, ok: rec(x).ok === false ? false : c.ok }));
+}
+
+/** A reply keeps tool inputs, not their results. Only explicitly pinned sources can be reopened:
+ * omitted versions and "now" would show different work later. A failed batch may have stopped early. */
+export function comparisonsOf(tools: ToolCall[]) {
+  const out: { compare: ComparisonSource[]; t?: number }[] = [];
+  for (const c of tools.flatMap(callsOf)) {
+    if (c.ok !== true || opName(c.name) !== 'show_in_studio') continue;
+    const input = rec(c.input);
+    const { compare, t } = input;
+    if (['composition', 'asset', 'guide', 'element', 'task', 'auto'].some((key) => key in input)) continue;
+    if (!Array.isArray(compare) || compare.length < 2 || compare.length > 4) continue;
+    if (t !== undefined && (typeof t !== 'number' || !Number.isFinite(t) || t < 0)) continue;
+    const sources: ComparisonSource[] = [];
+    for (const source of compare) {
+      const item = rec(source);
+      const composition = str(item.composition);
+      const version = str(item.version);
+      const title = str(item.title);
+      if (!composition.trim() || !version || version !== version.trim() || version === 'now' || (item.title !== undefined && !title.trim())) break;
+      if (sources.some((s) => s.composition === composition && s.version === version)) break;
+      sources.push({ composition, version, ...(title ? { title } : {}) });
+    }
+    if (sources.length === compare.length) out.push({ compare: sources, ...(t === undefined ? {} : { t }) });
+  }
+  return out;
 }
 
 /** The composition a call works on. */
