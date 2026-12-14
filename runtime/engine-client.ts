@@ -2,7 +2,8 @@
 // (runtime/engine-worker.ts) with the page's canvas handed over as an OffscreenCanvas, and speaks the engine protocol
 // (engine/src/protocol.rs) to it. Where a web view cannot hand a canvas to a worker, the same engine runs on the page
 // (runtime/engine-serve.ts), behind the same calls.
-import { serveEngine, type Answered, type Ask, type EngineOptions, type EngineServer, type PlayEvent } from './engine-serve.ts';
+import { serveEngine, type Answered, type Ask, type DrawPages, type EngineOptions, type EngineServer, type PlayEvent } from './engine-serve.ts';
+import { drawsPages, pageDrawer, pageUrl, type PageWanted } from './engine-pages.ts';
 
 export type { At, Meta, PlayEvent, Rate } from './engine-serve.ts';
 
@@ -29,6 +30,11 @@ export async function openEngine(
   opts: { page?: boolean } & EngineOptions = {},
 ): Promise<EngineClient> {
   const { page: _page, ...engineOpts } = opts;
+  // pages drawn here, with HTML-in-Canvas: where the browser has none, nobody draws them and the engine says so
+  if (engineOpts.pages === 'canvas' && !drawsPages()) engineOpts.pages = 'none';
+  let drawer: ReturnType<typeof pageDrawer> | null = null;
+  const drawPages: DrawPages = (pages, budget, shim) => (drawer ??= pageDrawer(pageUrl(engineOpts.pageBase), shim)).draw(pages, budget);
+  let shim = '';
   if (!opts.page && typeof Worker === 'function' && 'transferControlToOffscreen' in canvas) {
     const worker = new Worker(new URL('./engine-worker.ts', import.meta.url), {
       type: 'module',
@@ -49,6 +55,16 @@ export async function openEngine(
         if (m.moga === 'opened') return resolve();
         if (m.moga === 'failed') return reject(new Error(m.error));
         if (m.moga === 'paused') return paused?.(m.frame!);
+        if (m.moga === 'draw-pages') {
+          const d = m as unknown as { id: number; pages: PageWanted[]; budget: number; shim?: string };
+          shim ||= d.shim ?? '';
+          return void drawPages(d.pages, d.budget, shim).then((r) =>
+            worker.postMessage(
+              { moga: 'pages-drawn', id: d.id, ...r },
+              r.drawn.map((p) => p.bitmap),
+            ),
+          );
+        }
         if (m.moga === 'time' || m.moga === 'ended' || m.moga === 'unplayable') return onPlay(m as unknown as PlayEvent);
         if (typeof m.id === 'number') {
           waiting.get(m.id)?.(m);
@@ -79,7 +95,7 @@ export async function openEngine(
         }),
     };
   }
-  const s: EngineServer = await serveEngine(canvas, onPlay, engineOpts);
+  const s: EngineServer = await serveEngine(canvas, onPlay, engineOpts, drawPages);
   return {
     where: 'page',
     ask: (req, bytes) =>

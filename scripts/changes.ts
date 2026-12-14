@@ -94,7 +94,7 @@ export const reachesCi = (files: string[] | null) => reaches(files, [/^docs\/(?!
 // its client, the toolchain, and what runs the job.
 const ENGINE = [
   /^engine\//,
-  /^runtime\/engine-(?:serve|worker|client|media)\.ts$/,
+  /^runtime\/engine-(?:serve|worker|client|media|pages)\.ts$/,
   /^rust-toolchain\.toml$/,
   /^\.github\/workflows\/ci\.yml$/,
   /^scripts\/changes\.ts$/,

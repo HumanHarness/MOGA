@@ -118,7 +118,7 @@ const timesOf = (m: Msg) => (typeof m.t !== 'number' ? [t] : typeof m.to === 'nu
 /** What the engine says unasked: each frame playing drew, then the end; and a clip or picture this browser cannot
  * decode (`unplayable`, drawn without it), which the Studio tells the user of. */
 function onPlay(e: PlayEvent) {
-  if (e.moga === 'unplayable') return reply({ type: 'unplayable', src: e.src, message: e.error });
+  if (e.moga === 'unplayable') return reply({ type: 'unplayable', src: e.src, message: e.error, ...(e.html ? { html: true } : {}) });
   if (!running) return;
   if (e.moga === 'ended') {
     running = false;

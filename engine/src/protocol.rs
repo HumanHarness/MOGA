@@ -368,6 +368,11 @@ impl Session {
         if let Some(wants) = self.wants() {
             v["wants"] = wants;
         }
+        // a read back waits for its pages as for its clips' frames: the host hands them in and reads again
+        let pages = self.handed.borrow_mut().take_wanted();
+        if !pages.is_empty() {
+            v["pages"] = json!(pages);
+        }
         v
     }
 

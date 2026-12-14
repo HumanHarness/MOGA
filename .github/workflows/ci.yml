@@ -129,6 +129,10 @@ jobs:
         run: |
           node engine/web/media-check.ts engine/fixture/source/media/testsrc.webm --stills 20
           node engine/web/media-check.ts engine/fixture/source/media/phone.mp4 --stills 20 --shuffle
+      # <Html> on the web (web.md section 7a): a page drawn by the browser with HTML-in-Canvas and handed to the engine
+      # worker, beside the same page screenshotted on its own with the same clock, frames read going on and going back
+      - name: the browser draws an Html page as the page alone shows it
+        run: node engine/web/pages-check.ts --min-psnr 50
   # The TSX format in Rust (engine/format): the crate's fmt, clippy and tests, and its Wasm built again to the bytes
   # committed in engine/format/dist (what ops/tsx-parse.ts runs). Rust comes from engine/format/rust-toolchain.toml
   # (rustup is on the runner); wasm-bindgen-cli is a prebuilt binary at the crate's wasm-bindgen version.

@@ -46,6 +46,12 @@ fn answer(json: serde_json::Value) -> Answer {
     }
 }
 
+/// The clock shim a page drawn by HTML-in-Canvas runs before its own scripts, as CEF runs it (engine/src/outside/shim.js).
+#[wasm_bindgen(js_name = pageShim)]
+pub fn page_shim() -> String {
+    crate::outside::SHIM.to_owned()
+}
+
 /// Opens WebGPU and builds the renderer's pipelines, drawing to `target`: an `OffscreenCanvas` (in the engine
 /// worker), an `HTMLCanvasElement` (on a page), or undefined for no surface. Fails where the browser has no WebGPU.
 #[wasm_bindgen(js_name = createEngine)]
