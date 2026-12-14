@@ -88,8 +88,13 @@ export function viewRect(ctl: ViewCtl) {
   const z = ctl.zoom();
   return { left: ctl.pan().x / z, top: ctl.pan().y / z, width: ctl.size().width / z, height: ctl.size().height / z };
 }
-/** Whether a rect lies within a view's width or height of the view `v`; everything does while the view has no size. */
+/** How far past the view's edges boxes are made, in views: far enough that a pan finds them made, near enough that
+ * opening a big graph makes few (each box is dozens of views). */
+const NEAR = 0.5;
+/** Whether a rect lies within NEAR of a view's width or height of the view `v`; everything does while it has no size. */
 export function nearView(v: ReturnType<typeof viewRect>, x: number, y: number, w: number, h: number) {
   if (!v.width || !v.height) return true;
-  return x + w >= v.left - v.width && x <= v.left + 2 * v.width && y + h >= v.top - v.height && y <= v.top + 2 * v.height;
+  const mx = v.width * NEAR;
+  const my = v.height * NEAR;
+  return x + w >= v.left - mx && x <= v.left + v.width + mx && y + h >= v.top - my && y <= v.top + v.height + my;
 }

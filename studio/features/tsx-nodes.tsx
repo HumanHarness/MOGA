@@ -4,7 +4,7 @@
 // file is doing is always said: reading, ready, writing, could not be read (and why), and why the last edit was refused
 // (tsx-phase.ts). A number or a colour is held under the hand (held-tsx.ts): tuned on the stage as it moves, written
 // once as it is let go, and kept on the stage until the stage has loaded what was written.
-import { computed, Scroll, signal, Text, untracked, View } from 'nsh';
+import { computed, List, Scroll, signal, Text, untracked, View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { graphOf, statesOf } from '../../core/node-edits.ts';
 import type { TsxEl } from '../../core/tsx-tree.ts';
@@ -52,6 +52,8 @@ export function reveal(layer: string, node?: string) {
  * in the properties panel, tsx-props.tsx, while it is open). */
 export const tsxShown = () => activeTab()?.kind === 'tsx' && !iconsOnly() && (propsLayout() === 'A' || !isShown(PROPERTIES));
 
+/** A node's row with the gap under it, before it is measured (an open one is taller). */
+const ROW_H = 34;
 const LABEL = 'text-(length:--type-label-medium) leading-(--type-label-medium-line)';
 const SMALL = 'text-(length:--type-body-small) leading-(--type-body-small-line)';
 
@@ -225,7 +227,8 @@ function LayerRow(props: { layer: TsxEl }) {
         testID={`tsx-layer-${props.layer.id}`}
       />
       <If when={open()}>
-        <Each of={props.layer.children} key={(n: TsxEl) => n.id}>
+        {/* a layer of hundreds of nodes: only the rows near the column's view are made, as the column scrolls */}
+        <List viewport="parent" each={props.layer.children} keyExtractor={(n: TsxEl) => n.id} estimatedItemSize={ROW_H} contentClass="gap-(--space-1)">
           {(n: () => TsxEl) => {
             const key = () => `${props.layer.id}/${n().id}`;
             const state = () => states().get(n().id) ?? null;
@@ -251,7 +254,7 @@ function LayerRow(props: { layer: TsxEl }) {
               </View>
             );
           }}
-        </Each>
+        </List>
       </If>
     </View>
   );
