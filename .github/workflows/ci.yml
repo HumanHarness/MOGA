@@ -146,6 +146,10 @@ jobs:
       # worker, beside the same page screenshotted on its own with the same clock, frames read going on and going back
       - name: the browser draws an Html page as the page alone shows it
         run: node engine/web/pages-check.ts --min-psnr 50
+      # export in the browser (web.md section 10 row 8): the engine's planes handed to WebCodecs and muxed by Mediabunny,
+      # against the desktop's export through x264; the planes before any encoder, and the two films at CRF 18
+      - name: the browser exports the frames the desktop exports
+        run: node engine/web/export-check.ts --frames 0,12 --min-psnr 60 --min-film-psnr 48
   # The TSX format in Rust (engine/format): the crate's fmt, clippy and tests, and its Wasm built again to the bytes
   # committed in engine/format/dist (what ops/tsx-parse.ts runs). Rust comes from engine/format/rust-toolchain.toml
   # (rustup is on the runner); wasm-bindgen-cli is a prebuilt binary at the crate's wasm-bindgen version.

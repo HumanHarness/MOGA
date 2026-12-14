@@ -21,7 +21,8 @@ export type Answered = { answer: any; bytes?: Uint8Array };
 type Mb = typeof import('mediabunny');
 const MEDIABUNNY = '/node_modules/mediabunny/dist/bundles/mediabunny.min.mjs';
 let mb: Promise<Mb> | null = null;
-const load = () => (mb ??= import(MEDIABUNNY as string) as Promise<Mb>);
+/** Mediabunny, loaded the first time it is needed, from where the stage serves it. */
+export const load = () => (mb ??= import(MEDIABUNNY as string) as Promise<Mb>);
 
 type Clip = { input: Input; sink: VideoSampleSink; times: number[]; tagged: VideoColorSpaceInit; turn: number; next: number[]; busy: boolean };
 

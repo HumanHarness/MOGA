@@ -271,7 +271,7 @@ export async function serveEngine(
         shown = (req.at as At).frame;
         return draw(req.at as At);
       }
-      if (req.op === 'pixels') return exactly(req);
+      if (req.op === 'pixels' || req.op === 'planes') return exactly(req);
       return ask(req, bytes);
     },
     play,

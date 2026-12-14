@@ -271,28 +271,27 @@ pub fn open(
     Err("the browser exports with WebCodecs, not this module".into())
 }
 
-/// A backend plus the pass that turns the engine's frames into its planes.
-pub struct Encoder {
-    backend: Box<dyn Backend>,
+/// The pass that turns a drawn frame (a [`crate::gpu::Renderer::target`] texture, in the export's colour space) into
+/// the two Y′CbCr planes of a [`Layout`]: what every backend is fed, and what the protocol's `planes` reads back for a
+/// host that encodes the frames itself (the browser's WebCodecs, `runtime/engine-export.ts`).
+pub struct Convert {
     y: wgpu::RenderPipeline,
     uv: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,
     /// what the pass reads besides the frame: the matrix, the bit depth, 4:2:2 or 4:2:0 (nv12.wgsl `Yuv`)
     params: wgpu::Buffer,
-    frames: u64,
-    /// per frame, milliseconds: waiting on the GPU's conversion, then in the backend's submit
-    pub times: Vec<(f64, f64)>,
+    /// the planes it writes
+    pub planes: Layout,
 }
 
-impl Encoder {
-    /// The pass for `s`'s colour space and layout ([`Settings::layout`], checked by [`open`]).
-    pub fn new(device: &wgpu::Device, backend: Box<dyn Backend>, s: &Settings) -> Self {
-        let planes = s.layout().unwrap_or(Layout::Nv12);
+impl Convert {
+    /// The pass for frames in `colour`, into `planes`.
+    pub fn new(device: &wgpu::Device, colour: Output, planes: Layout) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("moga-gpu nv12"),
             source: wgpu::ShaderSource::Wgsl(include_str!("nv12.wgsl").into()),
         });
-        let (kr, kb) = s.colour.primaries().luma();
+        let (kr, kb) = colour.primaries().luma();
         let params: [f32; 8] = [
             kr as f32,
             kb as f32,
@@ -374,27 +373,18 @@ impl Encoder {
             uv: pipeline("uv_fs", uvf),
             layout,
             params,
-            backend,
-            frames: 0,
-            times: Vec::new(),
+            planes,
         }
     }
 
-    pub fn name(&self) -> String {
-        self.backend.name()
-    }
-
-    /// Encodes `frame` (a drawn [`crate::gpu::Renderer::target`] texture, in the export's colour space) as frame `n`. Waits for the conversion on the GPU, not
-    /// for the encoder.
-    pub fn frame(
-        &mut self,
+    /// Records the conversion of `frame` into `planes` on `enc`.
+    pub fn record(
+        &self,
         device: &wgpu::Device,
-        queue: &wgpu::Queue,
+        enc: &mut wgpu::CommandEncoder,
         frame: &wgpu::Texture,
-        n: u64,
-    ) -> Result<(), String> {
-        let start = std::time::Instant::now();
-        let planes = self.backend.planes()?;
+        planes: &Planes,
+    ) {
         let view = frame.create_view(&wgpu::TextureViewDescriptor::default());
         let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: None,
@@ -409,9 +399,6 @@ impl Encoder {
                     resource: self.params.as_entire_binding(),
                 },
             ],
-        });
-        let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("moga-gpu nv12"),
         });
         for (target, pipeline) in [(&planes.y, &self.y), (&planes.uv, &self.uv)] {
             let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -434,6 +421,48 @@ impl Encoder {
             pass.set_bind_group(0, &group, &[]);
             pass.draw(0..3, 0..1);
         }
+    }
+}
+
+/// A backend plus the pass that turns the engine's frames into its planes.
+pub struct Encoder {
+    backend: Box<dyn Backend>,
+    convert: Convert,
+    frames: u64,
+    /// per frame, milliseconds: waiting on the GPU's conversion, then in the backend's submit
+    pub times: Vec<(f64, f64)>,
+}
+
+impl Encoder {
+    /// The pass for `s`'s colour space and layout ([`Settings::layout`], checked by [`open`]).
+    pub fn new(device: &wgpu::Device, backend: Box<dyn Backend>, s: &Settings) -> Self {
+        Self {
+            convert: Convert::new(device, s.colour, s.layout().unwrap_or(Layout::Nv12)),
+            backend,
+            frames: 0,
+            times: Vec::new(),
+        }
+    }
+
+    pub fn name(&self) -> String {
+        self.backend.name()
+    }
+
+    /// Encodes `frame` (a drawn [`crate::gpu::Renderer::target`] texture, in the export's colour space) as frame `n`. Waits for the conversion on the GPU, not
+    /// for the encoder.
+    pub fn frame(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        frame: &wgpu::Texture,
+        n: u64,
+    ) -> Result<(), String> {
+        let start = std::time::Instant::now();
+        let planes = self.backend.planes()?;
+        let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("moga-gpu nv12"),
+        });
+        self.convert.record(device, &mut enc, frame, &planes);
         let index = queue.submit([enc.finish()]);
         // an encoder that reads the planes in place reads them once this returns; a GPU that never finishes fails the
         // export instead of hanging it
