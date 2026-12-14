@@ -303,6 +303,8 @@ pub fn native() -> Box<dyn Backend> {
     #[cfg(target_vendor = "apple")]
     return Box::new(apple::AvFoundation);
     #[cfg(windows)]
+    windows::warm();
+    #[cfg(windows)]
     return Box::new(windows::MediaFoundation);
     #[cfg(all(
         not(target_vendor = "apple"),
