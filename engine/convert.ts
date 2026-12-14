@@ -980,7 +980,9 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
       const fill = fillA ? ' ' + fillA : '',
         stroke = strokeA ? ' ' + strokeA : '';
       const draw = [A('drawStart', 'trimStart', 0), A('draw', 'trimEnd', 1)].filter(Boolean);
-      if (Array.isArray(p0.points) && p0.points.length >= 2) {
+      // a line through points is drawn only where a camera films in depth (runtime/depth.ts placeInDepth); in a flat
+      // composition the stage draws the shape's kind, path or box and leaves its points out, as here
+      if (Array.isArray(p0.points) && p0.points.length >= 2 && deep(w, g)) {
         // a line through points, which may lie in depth
         if (varies('points')) why('points change over time (kept at their first)');
         // core draws it as a Catmull-Rom curve through them (core/depth.ts smooth): the points along that curve are written

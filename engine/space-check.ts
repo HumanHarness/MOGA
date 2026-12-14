@@ -534,17 +534,14 @@ if (import.meta.main) {
   let drops = r.drops,
     inert: Drop[] = [];
   if (values.stage) {
-    // one per prop (however it moves) and kind, the one with the fewest other features, checked on the stage
-    const first = new Map<string, Drop>();
-    for (const d of drops) {
-      const key = knownKey(d);
-      if (!first.has(key) || d.with.length < first.get(key)!.with.length) first.set(key, d);
-    }
-    const s = await onStage([...first.values()], {
-      keep: values.keep && path.resolve(values.keep),
-    });
+    // per prop (however it moves) and kind, the three with the fewest other features, checked on the stage: shown when
+    // any of them shows (one of them alone can hide it: a clip box elsewhere, no opacity)
+    const by = new Map<string, Drop[]>();
+    for (const d of drops) by.set(knownKey(d), [...(by.get(knownKey(d)) ?? []), d]);
+    const picked = [...by.values()].flatMap((ds) => ds.sort((a, b) => a.with.length - b.with.length).slice(0, 3));
+    const s = await onStage(picked, { keep: values.keep && path.resolve(values.keep) });
     const real = new Set(s.shown.map(knownKey));
-    inert = s.inert;
+    inert = s.inert.filter((d) => !real.has(knownKey(d)));
     drops = drops.filter((d) => real.has(knownKey(d)));
   }
   const grouped = byFeature(drops);
