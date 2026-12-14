@@ -10,7 +10,7 @@ import { checkShape, feedbackShape, pathOf, type FeedbackShape, type FeedbackTim
 import type { Context } from '../context.ts';
 import { asNote, fixOf, lookIn, onFeedback, readerKind, statusOf, trackElements, worldIn } from '../feedback.ts';
 import * as history from '../history.ts';
-import { feedbackState, inbox, listNotes, markRead, reply, waitFeedback, whoOf, withIds } from '../inbox.ts';
+import { feedbackState, inbox, listFeedbackTags, listNotes, markRead, reply, waitFeedback, whoOf, withIds } from '../inbox.ts';
 import { Library, type Example } from '../library.ts';
 import { rpcOperation, type Operation } from '../operation.ts';
 import { checkOn, oneSubject } from '../note-on.ts';
@@ -29,7 +29,7 @@ function onNote(ctx: Context, at: { composition?: string; on?: string }, id: str
   return n;
 }
 function personOnly(ctx: Context) {
-  if (ctx.surface === 'mcp' || ctx.by) throw new Error('only a person can settle or tag feedback');
+  if (ctx.surface === 'mcp' || ctx.by) throw new Error('only a person can settle, judge or tag feedback or name a human author');
 }
 
 function tagText(value: string) {
@@ -105,6 +105,12 @@ function clockOf(
 
 /** Reading feedback and leaving it. */
 export const NOTE_OPERATIONS: Operation[] = [
+  rpcOperation('list_feedback_tags', {
+    fr: 'FR7',
+    description:
+      'Distinct feedback tags visible to you in this project, including closed discussions and library items. Suggest new wording in your own message. Only a person applies it.',
+    run: (ctx) => listFeedbackTags(ctx),
+  }),
   rpcOperation('list_notes', {
     fr: 'FR7',
     description:
@@ -217,6 +223,7 @@ export const NOTE_OPERATIONS: Operation[] = [
     mutates: true,
     run: (ctx, i) => {
       oneSubject(i);
+      if (i.tags?.length || i.verdict || (i.author && i.author !== 'agent')) personOnly(ctx);
       if (i.on) return noteOnItem(ctx, i.on, i);
       if (!i.composition || i.t === undefined) throw new Error('a note on a composition takes t: the moment it is about');
       const elements: string[] = [...new Set(i.elements ?? [])];
@@ -337,7 +344,7 @@ export const NOTE_THREAD_OPERATIONS: Operation[] = [
     name: 'note',
     fr: 'FR7',
     description:
-      "Write on a review note. Without id: leave a new note at a moment t of a composition, or on a stretch t to `to`, optionally about an element, several elements or a track, with a verdict (good: keep doing this; bad: never again). With id: add text to that note's thread (a follow-up, a question, why something was done); with resolve, mark it fixed, text saying what was changed (it joins the thread with the change that made the fix, commit; default the latest), and the note waits for the person's review. search kind note lists notes; trail reads their threads.",
+      "Write on a review note. Without id: leave a new note at a moment t of a composition, or on a stretch t to `to`, optionally about an element, several elements or a track, with optional tags and verdict for a person only. Agents suggest tags in their own words. With id: add text to that note's thread (a follow-up, a question, why something was done); with resolve, mark it fixed, text saying what was changed (it joins the thread with the change that made the fix, commit; default the latest), and the note waits for the person's review. search kind note lists notes; trail reads their threads.",
     mutates: true,
     input: {
       type: 'object',
@@ -366,6 +373,7 @@ export const NOTE_THREAD_OPERATIONS: Operation[] = [
     },
     run: (ctx, i) => {
       oneSubject(i);
+      if (i.id && (i.tags?.length || i.verdict)) throw new Error('suggest tags in the reply text, only a person can tag or judge feedback');
       if (i.id && i.resolve) return opNamed('resolve_note').run(ctx, { ...subjectOf(i), id: i.id, resolution: i.text, commit: i.commit });
       if (i.id) {
         if (!i.text) throw new Error('give text: the reply');

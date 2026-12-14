@@ -92,6 +92,7 @@ test/export-rpc.test.ts
 test/feedback-carry.test.ts
 test/feedback-events.test.ts
 test/feedback-export.test.ts
+test/feedback-favorites.test.ts
 test/feedback-filter.test.ts
 test/feedback-place.test.ts
 test/feedback-share.test.ts

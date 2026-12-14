@@ -66,6 +66,7 @@ export const noteInputs = {
       to: { type: 'string', enum: ['agents', 'chat'], description: 'agents (default): every agent; chat: the built-in agent only, in its chat' },
     },
   },
+  list_feedback_tags: { type: 'object', properties: {} },
   list_notes: {
     type: 'object',
     properties: {

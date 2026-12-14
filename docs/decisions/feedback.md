@@ -269,7 +269,14 @@ the discussion, including earlier reasons and accepted changes.
 
 Feedback tags belong to the feedback record, alongside its targets and version. They keep their original spelling,
 internal spaces and symbols. Editing tags never takes a turn in the discussion or changes a verdict, a version
-choice or Taste. The Studio keeps shortcuts on the device. Removing a shortcut leaves past feedback intact.
+choice or Taste. The project's feedback tags are the distinct tags on feedback the reader can see, including closed
+discussions and library items. Removing the last occurrence removes the suggestion. A separate index would have
+to follow undo, visibility and sync. `list_feedback_tags` uses the same reader rules as `list_notes`.
+
+The Studio keeps personal favorites on the device, separate from the project. Only a person can star a tag.
+The old per-project shortcuts included automatically saved words, so they stay local to that project. Its hidden
+defaults stay hidden until explicitly restored. Removing a favorite never edits feedback. An agent can suggest
+wording in its own message. Only a person can apply it or give a verdict.
 
 ## Migration
 

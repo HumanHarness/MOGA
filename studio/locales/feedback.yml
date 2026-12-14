@@ -342,7 +342,7 @@ feedback.tag_add:
   fr: 'Ajouter un tag'
   pt: 'Adicionar tag'
 feedback.tag_manage:
-  en: 'Manage tag shortcuts'
+  en: 'Manage favorite tags'
   zh: '管理常用标签'
   zh-Hant: '管理常用標籤'
   ja: 'よく使うタグを管理'
@@ -352,7 +352,7 @@ feedback.tag_manage:
   fr: 'Gérer les tags fréquents'
   pt: 'Gerenciar tags frequentes'
 feedback.tag_restore:
-  en: 'Restore default shortcuts'
+  en: 'Restore default favorites'
   zh: '恢复默认常用标签'
   zh-Hant: '恢復預設常用標籤'
   ja: '既定のタグに戻す'
@@ -361,3 +361,14 @@ feedback.tag_restore:
   de: 'Standardkürzel wiederherstellen'
   fr: 'Rétablir les raccourcis'
   pt: 'Restaurar atalhos'
+
+feedback.tag_favorites:
+  en: 'Star tags to use them across projects on this device.'
+  zh: '点亮星标，在本机所有工程中使用。'
+  zh-Hant: '點亮星號，在此裝置的所有工程中使用。'
+  ja: '星を付けたタグは、この端末の全プロジェクトで使えます。'
+  ko: '별표를 표시한 태그는 이 기기의 모든 프로젝트에서 사용할 수 있습니다.'
+  es: 'Usa las etiquetas con estrella en todos los proyectos de este dispositivo.'
+  de: 'Markierte Tags sind auf diesem Gerät in allen Projekten verfügbar.'
+  fr: 'Les tags favoris sont disponibles dans tous les projets sur cet appareil.'
+  pt: 'Use as tags favoritas em todos os projetos neste dispositivo.'
