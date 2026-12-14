@@ -968,6 +968,29 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
   }
   const id = str(l.id);
   const opened = w.lines.length;
+  // an anchor off the box's centre: x and y place the anchor, and the element turns and scales about it (runtime/props.ts
+  // anchorOffset: the box drawn at w/2 − anchorX, h/2 − anchorY from it). The engine places an element by its centre,
+  // so a group takes the element's place at the anchor and the element is drawn that far from it, unturned
+  const anchored = [...Array(n1 - n0 + 1).keys()].some((k) => P(n0 + k).anchorX != null || P(n0 + k).anchorY != null);
+  // a box the stage measures (a text or a page with no size) has no centre known here
+  // (a text's height is always measured: the stage lays its lines out)
+  const measured = (k: 'w' | 'h') =>
+    [...Array(n1 - n0 + 1).keys()].some(
+      (i) => (!(Number(P(n0 + i)[k]) > 0) || (k === 'h' && l.type === 'text')) && P(n0 + i)[k === 'w' ? 'anchorX' : 'anchorY'] != null,
+    );
+  const unknown = anchored && (measured('w') || measured('h'));
+  // each axis set is left out with why (one axis alone would place it wrong too)
+  if (unknown)
+    for (const a of ['anchorX', 'anchorY'] as const)
+      if ([...Array(n1 - n0 + 1).keys()].some((k) => P(n0 + k)[a] != null)) why(`${a} on a box the stage measures`);
+  if (anchored && !unknown) {
+    const off = (k: 'w' | 'h', a: 'anchorX' | 'anchorY') => (n: number) => (P(n)[a] == null ? 0 : (Number(P(n)[k]) || 0) / 2 - Number(P(n)[a]));
+    w.line(depth, `<Group id=${attr_(l.id + '@anchor')} ${place.join(' ')}>`);
+    depth++;
+    place.length = 0;
+    place.push(...some([attr('x', off('w', 'anchorX'), n0, n1, fps, t0, 0), attr('y', off('h', 'anchorY'), n0, n1, fps, t0, 0)]));
+  }
+  const inner = w.lines.length;
   switch (l.type) {
     case 'rect':
     case 'shape': {
@@ -1205,6 +1228,11 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
     }
     default:
       why(`${l.type} element`);
+  }
+  if (anchored && inner > opened) {
+    if (w.lines.length === inner) w.lines.length = opened;
+    else w.line(depth - 1, '</Group>');
+    depth--;
   }
   // nothing drawn (an element the engine does not draw yet): no mask either
   if (clip && w.lines.length === opened) {
