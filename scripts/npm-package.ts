@@ -75,10 +75,30 @@ function packageJson(imports: Set<string>) {
   };
 }
 
+/**
+ * The C the engine links (zstd, through zstd-sys) is compiled for wasm32 by cc-rs, which needs a clang that targets
+ * wasm32 and an `ar` that indexes wasm objects. Apple's `ar` writes an archive with no symbol index, and rust-lld then
+ * stops on undefined ZSTD_* symbols, so on macOS this takes Homebrew's LLVM (`brew install llvm`) unless
+ * AR_wasm32_unknown_unknown is already set.
+ */
+function wasmToolchain(): Record<string, string> {
+  if (process.platform !== 'darwin' || process.env.AR_wasm32_unknown_unknown) return {};
+  const bin = ['/opt/homebrew/opt/llvm/bin', '/usr/local/opt/llvm/bin'].find((d) => fs.existsSync(path.join(d, 'llvm-ar')));
+  if (!bin)
+    throw new Error(
+      'the Wasm build needs LLVM on macOS (Apple ar cannot index wasm objects): run `brew install llvm`, or set AR_wasm32_unknown_unknown and CC_wasm32_unknown_unknown',
+    );
+  return { AR_wasm32_unknown_unknown: path.join(bin, 'llvm-ar'), CC_wasm32_unknown_unknown: path.join(bin, 'clang') };
+}
+
 /** The engine's Wasm build into engine/pkg, as CI's engine job makes it: the Studio's preview imports
  * /engine/pkg/moga_gpu.js from the stage server (ops/stage-server.ts). Needs wasm-bindgen at the crate's version. */
 function buildWasm() {
-  run('cargo', ['build', '--release', '--lib', '--target', 'wasm32-unknown-unknown', '--manifest-path', path.join(ROOT, 'engine', 'Cargo.toml')]);
+  execFileSync('cargo', ['build', '--release', '--lib', '--target', 'wasm32-unknown-unknown', '--manifest-path', path.join(ROOT, 'engine', 'Cargo.toml')], {
+    cwd: ROOT,
+    stdio: 'inherit',
+    env: { ...process.env, ...wasmToolchain() },
+  });
   run('wasm-bindgen', [
     '--target',
     'web',
