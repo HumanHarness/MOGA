@@ -303,16 +303,17 @@ fn framed(json: &serde_json::Value, bytes: &[u8]) -> Vec<u8> {
     out
 }
 
-fn read_framed(r: &mut impl std::io::Read) -> (serde_json::Value, Vec<u8>) {
-    let mut part = || {
+/// The next answer, or None when the server closed its end (it ended).
+fn read_framed(r: &mut impl std::io::Read) -> Option<(serde_json::Value, Vec<u8>)> {
+    let mut part = || -> std::io::Result<Vec<u8>> {
         let mut len = [0u8; 4];
-        r.read_exact(&mut len).expect("an answer");
+        r.read_exact(&mut len)?;
         let mut buf = vec![0u8; u32::from_le_bytes(len) as usize];
-        r.read_exact(&mut buf).expect("the whole answer");
-        buf
+        r.read_exact(&mut buf)?;
+        Ok(buf)
     };
-    let json = part();
-    (serde_json::from_slice(&json).unwrap(), part())
+    let json = part().ok()?;
+    Some((serde_json::from_slice(&json).unwrap(), part().ok()?))
 }
 
 #[test]
@@ -323,13 +324,15 @@ fn the_page_server_hands_back_a_page_at_its_frame() {
     use std::io::Write;
     use std::process::Stdio;
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixture/outside");
+    // its stderr in a file (Chromium logs plenty: a pipe nobody reads would fill), told when the server ends early
+    let log = std::env::temp_dir().join(format!("moga-pages-{}.log", std::process::id()));
     let mut child = Command::new(env!("CARGO_BIN_EXE_moga-gpu"))
         .arg("--pages")
         .arg(&dir)
         .current_dir(&dir)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
+        .stderr(std::fs::File::create(&log).unwrap())
         .spawn()
         .expect("moga-gpu --pages runs");
     let (mut stdin, mut stdout) = (child.stdin.take().unwrap(), child.stdout.take().unwrap());
@@ -341,7 +344,22 @@ fn the_page_server_hands_back_a_page_at_its_frame() {
     for _ in 0..150 {
         stdin.write_all(&framed(&ask, &[])).unwrap();
         stdin.flush().unwrap();
-        let (json, bytes) = read_framed(&mut stdout);
+        let Some((json, bytes)) = read_framed(&mut stdout) else {
+            let status = child.wait().unwrap();
+            let said = std::fs::read_to_string(&log).unwrap_or_default();
+            let tail: Vec<&str> = said
+                .lines()
+                .rev()
+                .take(40)
+                .collect::<Vec<_>>()
+                .into_iter()
+                .rev()
+                .collect();
+            panic!(
+                "the page server ended ({status}) before answering; its stderr:\n{}",
+                tail.join("\n")
+            );
+        };
         assert_eq!(json["errors"], serde_json::json!([]), "{json}");
         if let Some(p) = json["pages"].as_array().and_then(|p| p.first())
             && p["frame"] == 3
@@ -352,6 +370,7 @@ fn the_page_server_hands_back_a_page_at_its_frame() {
     }
     drop(stdin);
     let _ = child.wait();
+    let _ = std::fs::remove_file(&log);
     let (page, bytes) = got.expect("frame 3 of the page within 150 asks");
     assert_eq!(
         (page["width"].as_u64(), page["height"].as_u64()),
