@@ -48,6 +48,7 @@
     "verify:bake-cache": "node formal/bake-cache/check.mjs",
     "verify:frame-preview": "node formal/frame-preview/check.mjs",
     "verify:frame-plan": "node formal/frame-plan/check.mjs",
+    "verify:gpu-slots": "node formal/gpu-slots/check.mjs",
     "verify:keys": "node formal/keys/check.mjs",
     "verify:held": "node formal/held/check.mjs",
     "verify:graph-held": "node formal/graph-held/check.mjs",
