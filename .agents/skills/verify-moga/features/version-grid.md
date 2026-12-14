@@ -18,3 +18,9 @@ Run `nsh test --target web test/version-grid.test.tsx` from `studio/` against a 
 - This compares pictures. Like the original before and after, the stages follow the playhead silently.
 - Only versions that changed the open composition and its starting version appear. A version without that composition reports it missing.
 - The group has no single change to accept, restore or undo. Its frames and element list have no before-and-after marks.
+
+## TSX compositions in the Studio served by MOGA
+
+Use a disposable project with the engine Wasm build available. Write the same composition twice with `put_composition` and its `tsx` field. Give the two versions visibly different colours and durations. Open its TSX tab and select both versions in History. Check the colours, each end time and the order. Select the starting version from before this composition existed and check for a missing picture there. Open a single History row and check the same two colours side by side.
+
+Run `node --test test/history-list.test.ts test/engine-history.test.ts` to check the file names, deleted and missing sources, nested imports and source package hashes. The hosted web version and phone app cannot load a TSX comparison from the desktop engine server.

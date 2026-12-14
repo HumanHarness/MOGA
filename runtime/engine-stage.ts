@@ -224,7 +224,10 @@ async function source(e: EngineClient, gen: () => boolean): Promise<{ pickable?:
   // An older server can ignore the requested version and hand back the working file.
   if (s.version !== undefined && got.version !== s.version) throw new Error('version not found: ' + s.version);
   await addFonts(e, got.sheets ?? []);
+  // A later version can finish loading while this one still waits for its fonts.
+  if (!gen()) return false;
   const editable = await compile(e, got.entry, got.files);
+  if (!gen()) return false;
   untuned = s.tune ? null : { entry: got.entry, files: got.files, editable };
   return got;
 }
@@ -257,6 +260,7 @@ async function load(m: Msg) {
   const gen = ++loadGen;
   const e = await boot();
   await stop(e);
+  if (gen !== loadGen) return;
   shown = {
     composition: m.composition ?? '',
     tsx: m.tsx,
@@ -267,16 +271,19 @@ async function load(m: Msg) {
   const got = await source(e, () => gen === loadGen);
   if (!got) return;
   const meta = (await e.ask<Meta>({ op: 'meta' })).answer;
+  if (gen !== loadGen) return;
   width = meta.width;
   height = meta.height;
   rate = meta.rate;
   owners = got.pickable ?? {};
   duration = meta.duration;
   await draw(e);
+  if (gen !== loadGen) return;
   const fps = rate.num / rate.den;
   reply({
     type: 'loaded',
     engine: true,
+    version: m.version,
     duration,
     fps,
     width,
@@ -291,7 +298,7 @@ async function load(m: Msg) {
  * frame shown staying until it lands, and tunes that come meanwhile are taken together once it does. */
 let tuning = false;
 async function tune(over: Tune | null) {
-  if (!shown || !ready) return;
+  if (!shown || !ready || shown.version !== undefined) return;
   const e = ready;
   shown = { ...shown, tune: over };
   if (tuning) return;

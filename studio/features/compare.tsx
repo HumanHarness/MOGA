@@ -166,8 +166,8 @@ const sideLabel = (side: 'before' | 'after') => {
   return at;
 };
 
-/** NSH sets up its reply channel for a page it is handed as HTML. Load each page once per window,
- * including the engine page only while comparing TSX. */
+/** NSH sets up its reply channel for a page it is handed as HTML. Each window shares one copy
+ * of each page across all the frames in its comparison. */
 const html = scoped('');
 const engineHtml = scoped('');
 const stageSrc = () => inAppStage(base());
@@ -295,7 +295,7 @@ function Stage(props: { composition?: string; version: string; side: 'before' | 
   });
   const message = (data: string) => {
     if (disposed) return;
-    let m: { type: string; seq?: number; fps?: number; duration?: number; message?: string; boxes?: Mark[] };
+    let m: { type: string; version?: string; seq?: number; fps?: number; duration?: number; message?: string; boxes?: Mark[] };
     try {
       m = JSON.parse(data);
     } catch {
@@ -305,6 +305,8 @@ function Stage(props: { composition?: string; version: string; side: 'before' | 
     if (m.type === 'hello') load();
     else if (m.type === 'loaded') {
       clearTimeout(timeout);
+      // An older engine page might have loaded the working file instead of this version.
+      if (tsx() && props.version !== 'now' && m.version !== props.version) return why.set('failed');
       fps = m.fps && m.fps > 0 ? m.fps : 30;
       length.set(m.duration && m.duration > 0 ? m.duration : Infinity);
       ready.set(true);
