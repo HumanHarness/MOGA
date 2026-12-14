@@ -37,6 +37,7 @@
     "bench:describe": "node scripts/bench-describe.ts",
     "bench:search": "node scripts/bench-search.ts",
     "evidence:publish": "node scripts/pr-evidence.ts",
+    "search:gpu": "node engine/ax/search.ts",
     "verify:gpu": "node engine/ax/verify.ts",
     "verify:opfs": "node formal/opfs/check.mjs",
     "verify:stage": "node formal/stage/check.mjs",
