@@ -1,0 +1,326 @@
+// ops/media-read.ts in the browser: what ffprobe and ffmpeg read on the desktop, read with the browser's own decoders
+// (mediabunny over WebCodecs, createImageBitmap for pictures) and answered in the same shapes. Probing is synchronous
+// where MOGA asks (a reference's length while listing), so a file's facts are read ahead: before a request is handled,
+// every picture, video and sound under media/ is read once (readAhead, from media.ts ready), and probeMedia answers
+// from what was read. Stills, strips, samples and sound clips are asynchronous, as on the desktop.
+import fs from 'node:fs';
+import path from 'node:path';
+import {
+  ALL_FORMATS,
+  AudioSampleSink,
+  BufferTarget,
+  Conversion,
+  CustomSource,
+  Input,
+  Mp4OutputFormat,
+  Output,
+  VideoSample,
+  VideoSampleSink,
+  canEncodeAudio,
+  type InputVideoTrack,
+} from 'mediabunny';
+import { footageFps } from '../../core/rate.ts';
+import type { MediaProbe, StillOptions } from '../../ops/media-read.ts';
+
+export type { MediaProbe, StillOptions };
+
+/** The browser reads files itself: always. */
+export const readable = () => true;
+
+const PICTURE = /\.(png|jpe?g|webp|gif|avif|bmp)$/i;
+const inputs = new Map<string, { mtime: number; input: Input }>();
+
+/** A file in the tab's file system as mediabunny reads it, kept open while it stays the same. */
+export function inputOf(f: string): Input {
+  const mtime = fs.statSync(f).mtimeMs;
+  const hit = inputs.get(f);
+  if (hit && hit.mtime === mtime) return hit.input;
+  // read in place, a range at a time (mediabunny keeps a few MB of it): never a second copy of the whole file
+  const input = new Input({ source: fileSource(f), formats: ALL_FORMATS });
+  inputs.set(f, { mtime, input });
+  return input;
+}
+
+/** A file in the tab's file system as mediabunny reads it: its size, then the byte ranges it asks for. */
+function fileSource(f: string) {
+  return new CustomSource({
+    getSize: () => fs.statSync(f).size,
+    read: (start, end) => {
+      const out = new Uint8Array(end - start);
+      const fd = fs.openSync(f, 'r');
+      try {
+        fs.readSync(fd, out, 0, end - start, start);
+      } finally {
+        fs.closeSync(fd);
+      }
+      return out;
+    },
+    prefetchProfile: 'fileSystem',
+  });
+}
+
+const probed = new Map<string, { mtime: number; probe: MediaProbe | null }>();
+
+/** Reads one file's facts (a video the tab just exported, which readAhead never saw); null when it cannot be read. */
+export async function readFacts(f: string): Promise<MediaProbe | null> {
+  const mtime = fs.statSync(f).mtimeMs;
+  const hit = probed.get(f);
+  if (hit?.mtime === mtime) return hit.probe;
+  let probe: MediaProbe | null;
+  try {
+    probe = PICTURE.test(f) ? await pictureFacts(f) : await streamFacts(f);
+  } catch {
+    probe = null;
+  }
+  probed.set(f, { mtime, probe });
+  return probe;
+}
+
+async function pictureFacts(f: string): Promise<MediaProbe> {
+  const pic = await createImageBitmap(new Blob([fs.readFileSync(f) as Uint8Array<ArrayBuffer>]));
+  const out = { video: { width: pic.width, height: pic.height } };
+  pic.close();
+  return out;
+}
+
+async function streamFacts(f: string): Promise<MediaProbe> {
+  const input = inputOf(f);
+  const v = await input.getPrimaryVideoTrack();
+  const a = await input.getPrimaryAudioTrack();
+  const d = await input.computeDuration();
+  // the frames' average rate, snapped to the standard rate it is within 0.5 % of, as ffprobe's avg_frame_rate is
+  const rate = v ? (await v.computePacketStats(120)).averagePacketRate : 0;
+  const fps = footageFps(`${Math.round(rate * 1000)}/1000`);
+  return {
+    ...(Number.isFinite(d) && d > 0 ? { duration: +d.toFixed(3) } : {}),
+    ...(v ? { video: { width: v.displayWidth, height: v.displayHeight, ...(fps ? { fps } : {}), ...(v.codec ? { codec: v.codec } : {}) } } : {}),
+    ...(a ? { audio: a.codec ? { codec: a.codec } : {} } : {}),
+  };
+}
+
+/** Reads every file of these not read yet (media.ts ready: what is under media/). */
+export const readAhead = (files: string[]) => Promise.all(files.map(readFacts));
+
+/** What the file holds, from what the tab read ahead. Throws when it was not read or cannot be read. */
+export function probeMedia(file: string): MediaProbe {
+  const f = path.resolve(file);
+  const hit = probed.get(f);
+  if (!hit || hit.mtime !== fs.statSync(f).mtimeMs) throw new Error(`${path.basename(f)} has not been read in this tab`);
+  if (!hit.probe) throw new Error(`${path.basename(f)}: this browser cannot read it`);
+  return hit.probe;
+}
+
+/** The size a still is drawn at: its own, made smaller to fit the width or the box asked for (never bigger). */
+function fitted(w: number, h: number, o: StillOptions): [number, number] {
+  if (o.box) {
+    const k = Math.min(1, o.box / w, o.box / h);
+    return [Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k))];
+  }
+  if (o.width && w > o.width) return [o.width, even((h * o.width) / w)];
+  return [w, h];
+}
+/** A height ffmpeg's scale=…:-2 gives: the nearest even number. */
+const even = (x: number) => Math.max(2, Math.round(x / 2) * 2);
+
+async function encode(c: OffscreenCanvas, format: 'png' | 'jpeg', quality = 0.85): Promise<Uint8Array> {
+  const blob = await c.convertToBlob(format === 'png' ? { type: 'image/png' } : { type: 'image/jpeg', quality });
+  return new Uint8Array(await blob.arrayBuffer());
+}
+
+/** A picture to draw: its size, and how to draw it into a box. */
+export type Shown = {
+  width: number;
+  height: number;
+  draw(g: OffscreenCanvasRenderingContext2D, x: number, y: number, w: number, h: number): void;
+  close(): void;
+};
+
+/** A decoded picture (createImageBitmap) to draw. */
+function pictureShown(pic: ImageBitmap): Shown {
+  return { width: pic.width, height: pic.height, draw: (g, x, y, w, h) => g.drawImage(pic, x, y, w, h), close: () => pic.close() };
+}
+
+/** Whether a video's frames are BT.601 though the browser would draw them as BT.709: the file tags no matrix, and
+ * ffmpeg and the engine take such a frame as BT.601 (runtime/engine-media.ts). */
+export const untagged = async (v: InputVideoTrack) => !(await v.getColorSpace()).matrix;
+
+/** A decoded frame to draw, turned as the file says; an untagged one tagged BT.601 first (untagged). The frame stays
+ * the caller's to close. */
+export async function frameShown(sample: VideoSample, bt601: boolean): Promise<Shown> {
+  let shown = sample;
+  if (bt601) {
+    const f = sample.toVideoFrame();
+    try {
+      // its visible pixels only, which is what a frame made from bytes holds
+      const rect = f.visibleRect!;
+      const bytes = new Uint8Array(f.allocationSize({ rect }));
+      const layout = await f.copyTo(bytes, { rect });
+      const retagged = new VideoFrame(bytes, {
+        format: f.format!,
+        codedWidth: rect.width,
+        codedHeight: rect.height,
+        displayWidth: f.displayWidth,
+        displayHeight: f.displayHeight,
+        timestamp: f.timestamp,
+        layout,
+        colorSpace: { ...f.colorSpace.toJSON(), matrix: 'smpte170m' },
+      });
+      shown = new VideoSample(retagged, { rotation: sample.rotation });
+    } finally {
+      f.close();
+    }
+  }
+  return {
+    width: shown.displayWidth,
+    height: shown.displayHeight,
+    draw: (g, x, y, w, h) => shown.draw(g, x, y, w, h),
+    close: () => shown !== sample && shown.close(),
+  };
+}
+
+/** The frame a video shows at t (its first at 0, its last past its end). */
+async function frameAt(v: InputVideoTrack, t: number): Promise<Shown> {
+  const first = await v.getFirstTimestamp();
+  const end = await v.computeDuration();
+  const at = Math.min(Math.max(first, t), Math.max(first, end - 1e-3));
+  const sample = await new VideoSampleSink(v).getSample(at);
+  if (!sample) throw new Error(`no frame at ${t}s`);
+  const s = await frameShown(sample, await untagged(v));
+  return {
+    ...s,
+    close: () => {
+      s.close();
+      sample.close();
+    },
+  };
+}
+
+/** One picture of a file (a picture's own, a video's frame at `at`), as a PNG or a JPEG. */
+export async function stillOf(input: { file: string } | { bytes: Uint8Array }, o: StillOptions): Promise<Uint8Array> {
+  const file = 'file' in input ? input.file : undefined;
+  const v = file && !PICTURE.test(file) ? await inputOf(file).getPrimaryVideoTrack() : null;
+  const src = v
+    ? await frameAt(v, o.at ?? 0)
+    : pictureShown(await createImageBitmap(new Blob([(file ? fs.readFileSync(file) : (input as { bytes: Uint8Array }).bytes) as Uint8Array<ArrayBuffer>])));
+  try {
+    const [w, h] = fitted(src.width, src.height, o);
+    const c = new OffscreenCanvas(w, h);
+    const g = c.getContext('2d')!;
+    g.imageSmoothingQuality = 'high';
+    src.draw(g, 0, 0, w, h);
+    return await encode(c, o.format);
+  } finally {
+    src.close();
+  }
+}
+
+/** A video's `frames` frames side by side, each `width` wide, one from each equal stretch of it: a JPEG. Each is the
+ * frame shown just before the middle of its stretch, the one ffmpeg's fps filter picks for it. */
+export async function stripOf(file: string, o: { frames: number; width: number; duration: number }): Promise<Uint8Array> {
+  const v = await inputOf(file).getPrimaryVideoTrack();
+  if (!v) throw new Error(`${path.basename(file)} has no video`);
+  const d = o.duration > 0 ? o.duration : 1;
+  const h = even((v.displayHeight * o.width) / v.displayWidth);
+  const strip = new OffscreenCanvas(o.width * o.frames, h);
+  const g = strip.getContext('2d')!;
+  g.imageSmoothingQuality = 'high';
+  for (let k = 0; k < o.frames; k++) {
+    const f = await frameAt(v, ((k + 0.5) * d) / o.frames - 1e-3);
+    f.draw(g, k * o.width, 0, o.width, h);
+    f.close();
+  }
+  // ffmpeg's -q:v 5 is about the browser's 0.75
+  return encode(strip, 'jpeg', 0.75);
+}
+
+/** The file's sound as 16-bit samples at `rate`, its channels mixed to `channels` (interleaved). */
+export async function samplesOf(file: string, o: { rate: number; channels: number }): Promise<Int16Array> {
+  const a = await inputOf(file).getPrimaryAudioTrack();
+  if (!a) throw new Error(`${path.basename(file)} has no sound`);
+  const parts: Float32Array[] = [];
+  let srcRate = a.sampleRate;
+  // each decoded stretch mixed to the channels asked for, at the track's own rate
+  for await (const s of new AudioSampleSink(a).samples()) {
+    srcRate = s.sampleRate;
+    const n = s.numberOfFrames;
+    const ch = s.numberOfChannels;
+    const planes = Array.from({ length: ch }, (_, i) => {
+      const p = new Float32Array(n);
+      s.copyTo(p, { planeIndex: i, format: 'f32-planar' });
+      return p;
+    });
+    const mixed = new Float32Array(n * o.channels);
+    for (let j = 0; j < n; j++)
+      for (let c = 0; c < o.channels; c++) {
+        // one channel: the mean of all (ffmpeg's -ac 1); more: each from its own, the last repeated
+        if (o.channels === 1) {
+          let sum = 0;
+          for (let i = 0; i < ch; i++) sum += planes[i][j];
+          mixed[j] = sum / ch;
+        } else mixed[j * o.channels + c] = planes[Math.min(c, ch - 1)][j];
+      }
+    parts.push(mixed);
+    s.close();
+  }
+  const total = parts.reduce((n, p) => n + p.length, 0);
+  const all = new Float32Array(total);
+  let at = 0;
+  for (const p of parts) {
+    all.set(p, at);
+    at += p.length;
+  }
+  return toInt16(resample(all, o.channels, srcRate, o.rate));
+}
+
+/** Samples at another rate: each output frame the mean of the input frames it covers when slower (so a quieter rate
+ * keeps no aliasing of what it cannot hold), the line between the two nearest when faster. */
+function resample(x: Float32Array, channels: number, from: number, to: number): Float32Array {
+  if (from === to) return x;
+  const inFrames = Math.floor(x.length / channels);
+  const outFrames = Math.floor((inFrames * to) / from);
+  const y = new Float32Array(outFrames * channels);
+  const step = from / to;
+  for (let j = 0; j < outFrames; j++)
+    for (let c = 0; c < channels; c++) {
+      if (step > 1) {
+        const a = Math.floor(j * step);
+        const b = Math.min(inFrames, Math.max(a + 1, Math.floor((j + 1) * step)));
+        let sum = 0;
+        for (let i = a; i < b; i++) sum += x[i * channels + c];
+        y[j * channels + c] = sum / (b - a);
+      } else {
+        const p = j * step;
+        const i = Math.floor(p);
+        const f = p - i;
+        const n = Math.min(inFrames - 1, i + 1);
+        y[j * channels + c] = x[i * channels + c] * (1 - f) + x[n * channels + c] * f;
+      }
+    }
+  return y;
+}
+
+const toInt16 = (x: Float32Array) => Int16Array.from(x, (v) => Math.max(-32768, Math.min(32767, Math.round(v * 32768))));
+
+/** `seconds` of the file's sound from `from`, to hear: stereo AAC in an .m4a (Opus where this browser cannot make AAC). */
+export async function soundClip(file: string, o: { from: number; seconds: number }): Promise<Uint8Array> {
+  const input = inputOf(file);
+  const end = Math.min(await input.computeDuration(), o.from + o.seconds);
+  const codec = (await canEncodeAudio('aac', { numberOfChannels: 2, sampleRate: 44100, bitrate: 96000 })) ? 'aac' : 'opus';
+  const target = new BufferTarget();
+  const output = new Output({ format: new Mp4OutputFormat({ fastStart: 'in-memory' }), target });
+  const conversion = await Conversion.init({
+    input,
+    output,
+    video: { discard: true },
+    // Opus is made at 48 kHz only
+    audio: { numberOfChannels: 2, sampleRate: codec === 'aac' ? 44100 : 48000, codec, bitrate: 96000 },
+    trim: { start: o.from, end },
+    showWarnings: false,
+  });
+  if (!conversion.isValid) throw new Error(`${path.basename(file)}: this browser cannot make a sound clip of it`);
+  await conversion.execute();
+  return new Uint8Array(target.buffer!);
+}
+
+// for test/web-media-read.test.ts: the reader as the tab has it, to compare with the desktop's
+(globalThis as { mogaMediaRead?: unknown }).mogaMediaRead = { readFacts, probeMedia, stillOf, stripOf, samplesOf, soundClip };

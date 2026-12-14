@@ -418,6 +418,19 @@ project-fonts.tsx`: a face the project carries draws byte for byte as the same f
 draws it 79.2 dB from native (at most 1 off), and a family the project lacks falls back to sans on both. Still to do:
 a shipped colour emoji face.
 
+Row 15: what a file is and what it looks like are read by one module, `ops/media-read.ts`: its facts (`probeMedia`), a
+still (`stillOf`), a video's strip (`stripOf`), its sound as samples (`samplesOf`) and a stretch to hear (`soundClip`).
+The desktop's runs ffprobe and ffmpeg; the tab's (`web/src/media-read.ts`, swapped in by the web build) reads with
+mediabunny over WebCodecs and createImageBitmap, and answers facts from what it read ahead of each request, since
+listing references asks synchronously. Measuring media for the Marketplace (its waveform, cover, strip and sound
+preview), placeholders, thumbnails, look at a picture, a project cover from a file, a sound's length and the
+library's sort use it, so none runs a program on the web. Both give the frame shown at t, as a render shows it: ffmpeg
+seeks a frame's length before t (it gives the first frame at or after where it seeks), and the tab tags an untagged
+frame BT.601 before drawing it (a browser draws it BT.709), as the engine does; the web's footage stills do too.
+`test/web-media-read.test.ts`: the same facts; stills 39–45 dB from the desktop's (a frame off is 21 dB); the strip
+34.7 dB; the waveform's peaks within 0.3 %. Proxies are not made on the web: the tab plays a clip's own bytes through
+WebCodecs, and the web preview moves to the engine (rows 17 and 18), which decodes them itself.
+
 The web's own part (rows 1–3, 5–11, 13–16, 19, 20, without the shared 1.0 items) is about 15.5 weeks of one person's work.
 Rows 5, 8, 9 and 16 can run beside each other; rows 2 and 3 come first, since every other row speaks the protocol
 through the worker.
