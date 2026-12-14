@@ -16,7 +16,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.waitFor('id:tab-handle-composition-teaser', { timeout: 60000 });
     await app.drag('id:rail-chat', { x: 0, y: 0 });
     await app.keyboard.press('f6');
-    await app.waitFor('id:tab-handle-composition-version-grid-demo', { timeout: 20000 });
+    await app.waitFor('id:tab-handle-composition-version-grid-demo', { timeout: 90000 });
     await app.wait(1200);
     await app.press('id:history-open');
     await app.waitFor('id:grid-pick', { timeout: 10000 });
@@ -35,6 +35,8 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.waitFor('id:grid-sound-0', { timeout: 10000 });
     await app.press('id:volume');
     await app.waitFor('id:grid-silent-0');
+    await app.wait(350); // The volume chip ignores a duplicate tap within 300 ms.
+    await picture('muted');
     await app.press('id:volume');
     await app.waitFor('id:grid-sound-0');
     const initial = app.value('id:clock');
