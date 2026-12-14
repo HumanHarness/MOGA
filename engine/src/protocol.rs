@@ -133,6 +133,9 @@ pub enum Request {
         width: u32,
         height: u32,
         nv12: Option<String>,
+        /// quarter turns clockwise it is shown with (a phone video stored on its side)
+        #[serde(default)]
+        turn: u8,
     },
     Picture {
         src: String,
@@ -162,6 +165,7 @@ fn pixels(
     width: u32,
     height: u32,
     layout: crate::media::Layout,
+    turn: u8,
 ) -> Result<crate::media::Picture, String> {
     let bytes = bytes.ok_or("a picture comes with its pixels")?;
     if bytes.len() != layout.bytes(width, height) {
@@ -176,7 +180,7 @@ fn pixels(
         height,
         layout,
         bytes.to_vec(),
-        0,
+        turn,
     ))
 }
 
@@ -268,6 +272,7 @@ impl Session {
                 width,
                 height,
                 nv12,
+                turn,
             } => {
                 use crate::media::{Layout, YuvMatrix};
                 let layout = match nv12.as_deref() {
@@ -276,14 +281,14 @@ impl Session {
                     Some("bt601") => Layout::Nv12(YuvMatrix::Bt601),
                     Some(m) => return Err(format!("no NV12 matrix {m}: bt709 or bt601")),
                 };
-                let picture = pixels(bytes, width, height, layout)?;
+                let picture = pixels(bytes, width, height, layout, turn)?;
                 self.media()
                     .put_frame(&src, index, picture)
                     .map_err(|e| e.0)?;
                 json!({})
             }
             Request::Picture { src, width, height } => {
-                let picture = pixels(bytes, width, height, crate::media::Layout::Rgba8)?;
+                let picture = pixels(bytes, width, height, crate::media::Layout::Rgba8, 0)?;
                 self.media().insert(&src, -1, picture);
                 json!({})
             }

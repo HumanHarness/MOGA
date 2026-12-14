@@ -22,7 +22,7 @@ const MEDIABUNNY = '/node_modules/mediabunny/dist/bundles/mediabunny.min.mjs';
 let mb: Promise<Mb> | null = null;
 const load = () => (mb ??= import(MEDIABUNNY as string) as Promise<Mb>);
 
-type Clip = { input: Input; sink: VideoSampleSink; times: number[]; tagged: VideoColorSpaceInit; next: number[]; busy: boolean };
+type Clip = { input: Input; sink: VideoSampleSink; times: number[]; tagged: VideoColorSpaceInit; turn: number; next: number[]; busy: boolean };
 
 const PICTURE = /\.(png|jpe?g|webp|gif|avif|bmp|svg)$/i;
 
@@ -99,7 +99,10 @@ export function mediaDriver(
       times.sort((a, b) => a - b);
       const end = Math.max(await track.computeDuration(), times.length ? times[times.length - 1]! : 0);
       await ask({ op: 'clip', src, times, end });
-      return { input, sink: new m.VideoSampleSink(track), times, tagged: await track.getColorSpace(), next: [], busy: false };
+      // quarter turns clockwise it is shown with (a phone video recorded upright is stored on its side): the engine
+      // turns the frames, which are handed in as stored
+      const turn = Math.round(track.rotation / 90) & 3;
+      return { input, sink: new m.VideoSampleSink(track), times, tagged: await track.getColorSpace(), turn, next: [], busy: false };
     })();
     const kept = got.catch((e: unknown) => {
       console.error(`engine media: ${e instanceof Error ? e.message : String(e)}`);
@@ -141,13 +144,16 @@ export function mediaDriver(
           frame?.close();
           if (yuv) {
             sample.close();
-            await ask({ op: 'frame', src, index, width: yuv.w, height: yuv.h, nv12: yuv.matrix }, yuv.bytes);
+            await ask({ op: 'frame', src, index, width: yuv.w, height: yuv.h, nv12: yuv.matrix, turn: clip.turn }, yuv.bytes);
           } else {
-            const w = sample.displayWidth,
-              h = sample.displayHeight;
-            const px = rgba((ctx) => sample.draw(ctx, 0, 0), w, h);
+            // as stored, not turned: the engine turns it
+            const vf = sample.toVideoFrame();
+            const w = vf.displayWidth,
+              h = vf.displayHeight;
+            const px = rgba((ctx) => ctx.drawImage(vf, 0, 0), w, h);
+            vf.close();
             sample.close();
-            await ask({ op: 'frame', src, index, width: w, height: h }, px);
+            await ask({ op: 'frame', src, index, width: w, height: h, turn: clip.turn }, px);
           }
           if (k === 1) changed();
           // a newer ask came: the rest of this run is no longer what is wanted next
