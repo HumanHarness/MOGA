@@ -75,29 +75,35 @@ function pickStep(r: () => number, text: string): Step {
     () => ({ op: 'delete_elements', input: { elements: [pick(top)?.path ?? name] } }),
     () => {
       const e = pick(keyed.length ? keyed : all);
-      const k = e.keys[0];
-      return { op: 'move_keyframes', input: { keys: [{ element: e.path, value: k?.attr ?? 'x', t: k?.at.at(-1) ?? 0 }], by: Math.round(r() * 20 - 10) } };
+      const k = e?.keys[0];
+      return {
+        op: 'move_keyframes',
+        input: { keys: [{ element: e?.path ?? name, value: k?.attr ?? 'x', t: k?.at.at(-1) ?? 0 }], by: Math.round(r() * 20 - 10) },
+      };
     },
     () => {
       const e = pick(keyed.length ? keyed : all);
-      const k = e.keys[0];
-      return { op: 'ease_keyframes', input: { keys: [{ element: e.path, value: k?.attr ?? 'x', t: k?.at[0] ?? 0 }], ease: pick(['linear', 'smooth', 'out']) } };
+      const k = e?.keys[0];
+      return {
+        op: 'ease_keyframes',
+        input: { keys: [{ element: e?.path ?? name, value: k?.attr ?? 'x', t: k?.at[0] ?? 0 }], ease: pick(['linear', 'smooth', 'out']) },
+      };
     },
     () => {
       const e = pick(keyed.length ? keyed : all);
-      const k = e.keys[0];
-      return { op: 'delete_keyframes', input: { keys: [{ element: e.path, value: k?.attr ?? 'x', t: k?.at[0] ?? 0 }] } };
+      const k = e?.keys[0];
+      return { op: 'delete_keyframes', input: { keys: [{ element: e?.path ?? name, value: k?.attr ?? 'x', t: k?.at[0] ?? 0 }] } };
     },
     () => ({
       op: 'set_param',
       input: {
-        element: pick(drawn.length ? drawn : all).path,
+        element: pick(drawn.length ? drawn : all)?.path ?? name,
         name: pick(['x', 'y', 'opacity']),
         value: Math.round(r() * 600),
         ...(r() < 0.5 ? { t: +(r() * 2).toFixed(2) } : {}),
       },
     }),
-    () => ({ op: 'set_props', input: { element: pick(drawn.length ? drawn : all).path, props: { opacity: +r().toFixed(2) } } }),
+    () => ({ op: 'set_props', input: { element: pick(drawn.length ? drawn : all)?.path ?? name, props: { opacity: +r().toFixed(2) } } }),
     () => ({ op: 'edit_elements', input: { elements: [{ element: name, start: +(r() * 3).toFixed(2), end: +(3 + r() * 4).toFixed(2) }] } }),
     () => ({ op: 'edit_elements', input: { elements: [{ element: name, order: pick(['front', 'back', 'forward', 'backward']) }] } }),
     () => ({ op: 'move_element', input: { element: name, into: '' } }),
@@ -105,19 +111,21 @@ function pickStep(r: () => number, text: string): Step {
     () => ({ op: 'ungroup_elements', input: { group: pick(all.filter((e) => e.el.tag === 'Group'))?.path ?? name } }),
     () => ({
       op: 'set_keyframe',
-      input: { element: pick(drawn.length ? drawn : all).path, prop: 'scale', to: +(0.5 + r()).toFixed(2), at: +(r() * 2).toFixed(2) },
+      input: { element: pick(drawn.length ? drawn : all)?.path ?? name, prop: 'scale', to: +(0.5 + r()).toFixed(2), at: +(r() * 2).toFixed(2) },
     }),
     () => ({ op: 'add_elements', input: { start: +(r() * 5).toFixed(2), items: [{ kind: pick(['text', 'shape']) }] } }),
     () => ({ op: 'paste_elements', input: { elements: [pick(top)?.path ?? name], at: +(r() * 4).toFixed(2) } }),
     () => ({
       op: 'paste_keyframes',
-      input: { at: +(r() * 4).toFixed(2), keys: [{ element: pick(drawn.length ? drawn : all).path, value: 'opacity', t: 0, v: +r().toFixed(2) }] },
+      input: { at: +(r() * 4).toFixed(2), keys: [{ element: pick(drawn.length ? drawn : all)?.path ?? name, value: 'opacity', t: 0, v: +r().toFixed(2) }] },
     }),
     () => ({
       op: 'transform_elements',
-      input: { elements: [pick(drawn.length ? drawn : all).path], at: +(r() * 6).toFixed(2), move: { x: Math.round(r() * 40 - 20), y: 0 } },
+      input: { elements: [pick(drawn.length ? drawn : all)?.path ?? name], at: +(r() * 6).toFixed(2), move: { x: Math.round(r() * 40 - 20), y: 0 } },
     }),
     () => ({ op: 'set_format', input: { width: pick([1280, 1080, 1920]), height: pick([720, 1080, 1920]) } }),
+    () => ({ op: 'put_composition', input: { name: 'film', tsx: text.replace(/duration=\{[\d.]+\}/, `duration={${pick([4, 6, 8, 10])}}`) } }),
+    () => ({ op: 'new_composition', input: { name: `part-${Math.floor(r() * 4)}`, tsx: true, duration: pick([1, 2]) } }),
   ];
   return pick(steps)();
 }
