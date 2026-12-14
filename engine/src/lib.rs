@@ -934,9 +934,13 @@ impl Painter {
                         continue;
                     }
                     let transform = parent * placed(place, *w, *h);
-                    // the page at as many device pixels per CSS pixel as the element covers in the frame (at least 1)
+                    // the page at a whole number of device pixels per CSS pixel, the nearest to what the element covers in
+                    // the frame (1 to 4): text is laid out on the device pixel grid, so a page at 1.0086 sets its lines
+                    // up to a pixel off from the stage, which lays out at 1 and scales the picture (kumomado frame 1898)
                     let k = transform.as_coeffs();
-                    let scale = ((k[0] * k[3] - k[1] * k[2]).abs().sqrt()).clamp(1.0, 4.0) as f32;
+                    let scale = ((k[0] * k[3] - k[1] * k[2]).abs().sqrt())
+                        .round()
+                        .clamp(1.0, 4.0) as f32;
                     let css = [
                         (w.round() as u32).clamp(1, 4096),
                         (h.round() as u32).clamp(1, 4096),
@@ -968,7 +972,15 @@ impl Painter {
                         stroke: [0.0; 4],
                         opacity: place.opacity.min(1.0) as f32,
                         picture: OUTSIDE_PICTURE | (out.outside.len() - 1) as u32,
-                        uv: [(1.0 / w) as f32, 0.0, 0.0, (1.0 / h) as f32, 0.0, 0.0],
+                        // the page fills css × scale device pixels of its texture, which is that rounded up or down
+                        uv: [
+                            (css[0] as f64 * scale as f64 / size[0] as f64 / w) as f32,
+                            0.0,
+                            0.0,
+                            (css[1] as f64 * scale as f64 / size[1] as f64 / h) as f32,
+                            0.0,
+                            0.0,
+                        ],
                         dest: [0.0, 0.0, *w as f32, *h as f32],
                     }));
                 }
