@@ -235,6 +235,9 @@ fn a_page_with_seek_goes_back_in_time_without_a_reload() {
         !said.contains("pages loaded again to go back in time: 0"),
         "a page without seek must load again: {said}"
     );
+    // a reloaded page that draws its first frame late: Chromium shows the old document's last picture until then (#1433)
+    let (ok, said) = run("slow.tsx", &["--unexact"]);
+    assert!(ok, "{said}");
 }
 
 #[test]
