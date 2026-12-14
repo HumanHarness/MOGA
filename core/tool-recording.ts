@@ -108,7 +108,9 @@ export function framePoints(points: Sample[], start: number, fps: number) {
     const a = points[j - 1]!,
       b = points[j]!,
       f = (ms - a.ms) / (b.ms - a.ms);
-    result.push({ ms, x: a.x + f * (b.x - a.x), y: a.y + f * (b.y - a.y) });
+    if (Math.abs(ms - a.ms) <= 0.5) result.push({ ...a, ms });
+    else if (Math.abs(ms - b.ms) <= 0.5) result.push({ ...b, ms });
+    else result.push({ ms, x: a.x + f * (b.x - a.x), y: a.y + f * (b.y - a.y) });
   }
   result.push(end);
   return result;

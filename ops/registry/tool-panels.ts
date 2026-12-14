@@ -1,3 +1,5 @@
+import { musicOf, sourcePoints, type MidiEvent, type AudioSamples } from '../../core/tool-sources.ts';
+import { samplesOf } from '../media-read.ts';
 import { MAX_RECORD_MS, MAX_RECORD_POINTS } from '../../core/tool-recording.ts';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -62,6 +64,30 @@ function current(dir: string): ToolPanel | null {
   const data = JSON.parse(text);
   if (!data || typeof data.id !== 'string' || Object.keys(data).length !== 2) throw Error('Invalid tool panel file');
   return { ...control(data.control), revision: createHash('sha256').update(dir).update('\0').update(text).digest('hex') };
+}
+
+async function inputPoints(dir: string, at: PadTarget, events: MidiEvent[]) {
+  const s = at.sources;
+  if (!s) throw Error('Declare a source in meta.controls to sample it');
+  const audio = musicOf(s);
+  let samples: AudioSamples | undefined;
+  if (audio) {
+    const start = Math.max(at.start, audio.start);
+    const end = Math.min(at.start + at.recordMs / 1000, audio.end);
+    if (end <= start) throw Error('Audio must overlap the recording window');
+    let file = dir;
+    for (const part of audio.file.split('/')) {
+      file = path.join(file, part);
+      if (fs.lstatSync(file).isSymbolicLink()) throw Error('Use a project audio file without symbolic links');
+    }
+    if (!fs.statSync(file).isFile()) throw Error('Expected a project audio file');
+    const rate = 16000,
+      from = audio.offset + start - audio.start;
+    const pcm = await samplesOf(file, { rate, channels: 1, from, seconds: end - start + 0.02 });
+    if (!pcm.length) throw Error('No sound in this part of the audio element');
+    samples = { pcm, rate, start };
+  }
+  return sourcePoints(s, at.start, at.recordMs, at.binding?.fps ?? 60, at.binding?.home ?? 0.5, events, samples);
 }
 
 const revision = { type: 'string', pattern: '^[a-f0-9]{64}$' };
@@ -176,13 +202,35 @@ export const TOOL_PANELS: Operation[] = [
     name: 'tool_gesture_target',
     fr: 'FR6.2',
     description:
-      'Read a TSX element and its axes for apply_tool_gesture. With inline:true use an element id or path in meta.controls. Use type pad or slider with 1-6 channels on existing numeric attributes including imported component parameters or Html param:speed. E.g. {"element":"meter/bar","type":"pad","channels":[{"attr":"w","input":"x","by":40},{"attr":"opacity","input":"y","by":0.5,"min":0,"max":1}]}. A slider uses x only. A channel can override element to link another node. Use by for relative gain or to:[low,high] for an absolute range. map takes one step or an ordered array of "reverse", "smoothstep", {"power":2}, {"threshold":0.7}, {"curve":[[0,0],[0.5,0.3],[1,1]]} or {"bezier":[0.42,0,0.58,1]}. Each step transforms normalized 0..1 input. All destinations must overlap in time. For a camera, use a positive constant lens. Relative bindings accept literal numbers or numeric keys. For an inline camera use inline:true with JSON export const meta = {"controls":[{"element":"rig","type":"orbit"}]}. Use dolly or pad with channels such as [{"attr":"roll","input":"x","by":30}] for explicit camera bindings. To change a numeric node field use {"element":"badge/ring","attr":"w","type":"slider","min":0,"max":400,"step":1} in controls.',
+      'Read a TSX element and its axes for apply_tool_gesture. Optional control source is "mouse", "trackpad", "wasd", {"type":"audio","element":"music","gain":2} (RMS of project Audio), {"type":"beat","bpm":120,"offset":0,"decay":0.18} (seconds), {"type":"midi","channel":1,"cc":74} or {"x":"trackpad","y":{"type":"beat","bpm":100}}. For timed inputs set sample:true to receive points ready for apply_tool_gesture with recorded:true. MIDI CC events can be supplied as midi:[{ms,channel,cc,value}]. Manual axes start at home. With inline:true use an element id or path in meta.controls. Use type pad or slider with 1-6 channels on existing numeric attributes including imported component parameters or Html param:speed. E.g. {"element":"meter/bar","type":"pad","channels":[{"attr":"w","input":"x","by":40},{"attr":"opacity","input":"y","by":0.5,"min":0,"max":1}]}. A slider uses x only. A channel can override element to link another node. Use by for relative gain or to:[low,high] for an absolute range. map takes one step or an ordered array of "reverse", "smoothstep", {"power":2}, {"threshold":0.7}, {"curve":[[0,0],[0.5,0.3],[1,1]]} or {"bezier":[0.42,0,0.58,1]}. Each step transforms normalized 0..1 input. All destinations must overlap in time. For a camera, use a positive constant lens. Relative bindings accept literal numbers or numeric keys. For an inline camera use inline:true with JSON export const meta = {"controls":[{"element":"rig","type":"orbit"}]}. Use dolly or pad with channels such as [{"attr":"roll","input":"x","by":30}] for explicit camera bindings. To change a numeric node field use {"element":"badge/ring","attr":"w","type":"slider","min":0,"max":400,"step":1} in controls.',
     input: {
       type: 'object',
       required: ['path', 'element'],
-      properties: { control: controlIndex, inline: { type: 'boolean' }, path: pathInput, element: { type: 'string', minLength: 1 } },
+      properties: {
+        control: controlIndex,
+        inline: { type: 'boolean' },
+        path: pathInput,
+        element: { type: 'string', minLength: 1 },
+        sample: { type: 'boolean' },
+        midi: {
+          type: 'array',
+          maxItems: MAX_RECORD_POINTS,
+          items: {
+            type: 'object',
+            additionalProperties: false,
+            required: ['ms', 'channel', 'cc', 'value'],
+            properties: {
+              ms: { type: 'integer', minimum: 0, maximum: MAX_RECORD_MS },
+              channel: { type: 'integer', minimum: 1, maximum: 16 },
+              cc: { type: 'integer', minimum: 0, maximum: 127 },
+              value: { type: 'integer', minimum: 0, maximum: 127 },
+            },
+          },
+        },
+      },
     },
-    run: ({ project }, i) => {
+    run: async ({ project }, i) => {
+      if (i.midi && !i.sample) throw Error('MIDI events require sample:true');
       const panel = i.inline ? null : current(project.dir);
       if (!panel && !i.inline) throw Error('No tool panel');
       const tree = readTsx(project.dir, i.path).tree;
@@ -193,6 +241,8 @@ export const TOOL_PANELS: Operation[] = [
         element: i.element,
         path: i.path,
         axes: at.axes,
+        ...(at.sources ? { sources: at.sources } : {}),
+        ...(i.sample ? { points: await inputPoints(project.dir, at, i.midi ?? []) } : {}),
         ...(at.controlIndex !== undefined ? { control: at.controlIndex } : {}),
         ...(at.binding ? { homeX: at.binding.home, type: at.binding.slider ? 'slider' : 'pad', start: at.start, maxMs: at.maxMs } : {}),
         recordMs: at.recordMs,

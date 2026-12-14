@@ -50,3 +50,15 @@ for the take. Compare the restored composition byte for byte. For the operation
 round trip, use inline element pulse with control 0, start at (0.5,0.5) and
 finish at (0.85,0.25). Check pulse radius and spread, meter/bar w and lamp
 opacity, including hold keys on the lamp.
+
+For input sources, copy inputs.tsx and pulse.tsx and supply a changing
+media/beat.wav. Pick Music + beat. Preview and stop, then key the position.
+Record, wait through several beats, stop and apply. Check radius, spread, bar
+width and the lamp's hold keys. Undo twice to restore the source. The native
+test generates a changing tone and checks both edits. On macOS with a MIDI
+input, select MIDI · CC 74, press + MIDI and move CC 74 on channel 1. The
+opacities move in opposite directions. Record and apply, then undo. Changing
+channel or CC should leave the values alone. For headless verification use
+tool_gesture_target inline and sample true, control 0 with element pulse for
+music or control 1 with meter/bar and MIDI events. Pass the returned points
+to apply_tool_gesture with recorded true. Read through MCP and undo once.

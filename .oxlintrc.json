@@ -40,10 +40,12 @@
         "examples/camera-pad/inline.tsx",
         "examples/camera-pad/parameters.tsx",
         "examples/camera-pad/pulse.tsx",
-        "examples/camera-pad/linked.tsx"
+        "examples/camera-pad/linked.tsx",
+        "examples/camera-pad/inputs.tsx"
       ],
       "globals": {
         "Composition": "readonly",
+        "Audio": "readonly",
         "Camera": "readonly",
         "Rect": "readonly",
         "Ellipse": "readonly",

@@ -1,3 +1,4 @@
+import { musicOf } from '../../core/tool-sources.ts';
 import { lifecycle } from 'nsh';
 
 import type { PadTarget } from '../../core/tool-panel.ts';
@@ -22,7 +23,7 @@ export function recordInput(
     w = here();
   if (!file || !ready() || playing() || own.record) return;
 
-  const music = monitorMusic(file.tree, at.start, at.start + limit / 1000, failed);
+  const music = monitorMusic(file.tree, at.start, at.start + limit / 1000, failed, at.sources ? musicOf(at.sources)?.element : undefined);
   // A test window may start inactive. Cancel on loss of activity, or whenever hidden.
   let active = lifecycle() === 'active';
   let ms = 0;

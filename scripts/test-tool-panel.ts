@@ -30,9 +30,19 @@ const handler = createHandler(ctx.project, { registry, ctx });
 let writes = 0;
 try {
   fs.mkdirSync(path.join(dir, 'media'), { recursive: true });
-  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'anullsrc=r=16000:cl=mono:d=40', path.join(dir, 'media', 'beat.wav')]);
+  execFileSync('ffmpeg', [
+    '-v',
+    'error',
+    '-f',
+    'lavfi',
+    '-i',
+    'aevalsrc=0.35*sin(2*PI*220*t)*(1+sin(2*PI*2*t)):s=16000:d=40',
+    path.join(dir, 'media', 'beat.wav'),
+  ]);
   const parameters = 'compositions/linked.tsx';
   const example = (name: string) => fs.readFileSync(path.join(REPO, 'examples/camera-pad', name + '.tsx'), 'utf8');
+  const inputs = 'compositions/inputs.tsx';
+  fs.writeFileSync(path.join(dir, inputs), example('inputs'));
   fs.writeFileSync(path.join(dir, parameters), example('linked'));
   fs.writeFileSync(path.join(dir, 'compositions/pulse.tsx'), example('pulse'));
   fs.writeFileSync(path.join(dir, inline), source);
@@ -53,6 +63,14 @@ try {
     });
     const [code] = await once(app, 'exit');
     assert.equal(code, 0);
+    const music = () => fs.readFileSync(path.join(dir, inputs), 'utf8');
+    assert.ok((await compileTsx(dir, inputs)).composition);
+    assert.match(music(), /radius=\{\[.*?at: .*?at: /);
+    assert.match(music(), /id="lamp"[^>]*ease: 'hold'/);
+    await registry.run('undo', {}, ctx);
+    assert.match(music(), /radius=\{\[/);
+    await registry.run('undo', {}, ctx);
+    assert.equal(music(), example('inputs'));
     const bound = () => fs.readFileSync(path.join(dir, parameters), 'utf8');
     assert.match(bound(), /radius=\{\[/);
     assert.match(bound(), /spread=\{\[/);
@@ -68,7 +86,7 @@ try {
     assert.match(bound(), /radius=\{\[/);
     await registry.run('undo', {}, ctx);
     assert.equal(bound(), example('linked'));
-    assert.equal(writes, 6);
+    assert.equal(writes, 8);
     assert.ok(heard, 'Music requested from the project during the take');
     const text = () => fs.readFileSync(path.join(dir, inline), 'utf8');
     assert.match(text(), /id="ring"[^>]*w=\{\[/);
@@ -93,7 +111,7 @@ try {
     assert.notEqual(read(), original);
     await registry.run('undo', {}, ctx);
     assert.equal(read(), original);
-    console.log('Two recorded gestures, linked keys, two live replacements, seven undos. Original TSX restored.');
+    console.log('Three recorded gestures, linked keys, two live replacements, nine undos. Original TSX restored.');
   } finally {
     server.closeAllConnections();
     server.close();

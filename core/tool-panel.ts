@@ -1,6 +1,7 @@
+import { sourcesOf, clockPoint, timed, type Sources } from './tool-sources.ts';
 import { remap } from './tool-functions.ts';
 import { axisKey, controls, numericTarget, rangeOf, type Binding } from './tool-bindings.ts';
-import { MAX_RECORD_MS, MAX_RECORD_POINTS, keyIndices, smoothTake, framePoints, type Sample } from './tool-recording.ts';
+import { MAX_RECORD_MS, MAX_RECORD_POINTS, keyIndices, smoothTake, nearestPoint, framePoints, type Sample } from './tool-recording.ts';
 import { performanceKeys, type PerformanceInput } from './performance-keys.ts';
 import { orbitOf, orbitPose, mappedAxes, usesCamera, validMapping, type Axis, type Mapping } from './tool-mapping.ts';
 import { keyAt, sourceOf, stopsOf, type Stop } from './tsx-values.ts';
@@ -72,7 +73,7 @@ export function target(path: string, tree: TsxTree, element: string, mapping: To
   return { axes, before, relative, start, maxMs, recordMs, camera, orbit };
 }
 
-export type PadTarget = NonNullable<ReturnType<typeof target>> & { binding?: Binding; controlIndex?: number };
+export type PadTarget = NonNullable<ReturnType<typeof target>> & { sources?: Sources; binding?: Binding; controlIndex?: number };
 function sample(axis: Axis, p: Sample) {
   const u = axis.map ? remap(p[axis.input], axis.map) : p[axis.input];
   const value = axis.low + u * (axis.high - axis.low);
@@ -93,11 +94,16 @@ export function previewTargets(at: PadTarget, element: string, p: Sample) {
 }
 
 function mapped(at: PadTarget) {
-  return at.binding && (at.binding.linked || at.axes.some((a) => a.map));
+  return at.binding && (at.binding.linked || at.sources || at.axes.some((a) => a.map));
 }
 
 export function gesturePath(at: PadTarget, raw: Sample[], recorded: boolean) {
-  const points = recorded ? smoothTake(raw) : raw;
+  let points = recorded ? smoothTake(raw) : raw;
+  const s = at.sources;
+  if (recorded && s && timed(s)) {
+    // Keep the beat attack and envelope. Only the performed axes need smoothing.
+    points = raw.map((p) => clockPoint(s, nearestPoint(points, p.ms), p));
+  }
   if (at.binding && mapped(at)) return framePoints(points, at.start, at.binding.fps);
   return !recorded && at.orbit ? arcSamples(points) : points;
 }
@@ -180,7 +186,8 @@ export function gestureSets(at: PadTarget, g: Gesture) {
   )
     throw Error('Use ordered points within the gesture or recording limit');
   if (last.ms > (g.recorded ? at.recordMs : at.maxMs)) throw Error('Stroke exceeds the available shot');
-  if (at.relative && (g.points[0]!.x !== 0.5 || g.points[0]!.y !== 0.5)) throw Error('Relative mappings start at the centre');
+  const centered = (axis: 'x' | 'y') => typeof at.sources?.[axis] === 'object' || g.points[0]![axis] === 0.5;
+  if (at.relative && (!centered('x') || !centered('y'))) throw Error('Relative mappings start at the centre');
   const points = gesturePath(at, g.points, !!g.recorded);
   const poses = points.map((p) => preview(at, p));
   const isMapped = mapped(at);
@@ -195,7 +202,7 @@ export function gestureSets(at: PadTarget, g: Gesture) {
     const values = poses.map((v) => v[key]!);
     const low = Math.min(...values),
       high = Math.max(...values);
-    if (at.relative && low === high && !(track?.absolute && track.base !== low) && !(isMapped && track?.stops.length)) {
+    if (at.relative && low === high && !(track && (track.absolute || at.sources) && track.base !== low) && !(isMapped && track?.stops.length)) {
       if (at.orbit) sets.push({ element, attr, value: sourceOf({ kind: 'number', n: low }) });
       continue;
     }
@@ -250,7 +257,7 @@ function arcSamples(points: Sample[]) {
 // Presentation hints in a composition are data, checked on read and again at write time.
 export function sliderOf(tree: TsxTree, element: string, attr: string) {
   for (const c of controls(tree)) {
-    if (c.type !== 'slider' || c.element !== element || c.attr !== attr || c.map !== undefined || c.channels !== undefined) continue;
+    if (c.type !== 'slider' || c.element !== element || c.attr !== attr || c.source !== undefined || c.map !== undefined || c.channels !== undefined) continue;
     const range = rangeOf(c);
     if (range) return range;
   }
@@ -258,9 +265,18 @@ export function sliderOf(tree: TsxTree, element: string, attr: string) {
 }
 
 function resolve(path: string, tree: TsxTree, element: string, index: number, c: Record<string, unknown>): PadTarget | null {
+  const at = resolveTarget(path, tree, element, index, c);
+  if (!at || c.source === undefined) return at;
+  const sources = sourcesOf(tree, c.source, !!at.binding?.slider);
+  if (!sources) return null;
+  if (!at.orbit && at.axes.some((axis) => !sources[axis.input])) return null;
+  return { ...at, sources, before: JSON.stringify([at.before, sources]) };
+}
+
+function resolveTarget(path: string, tree: TsxTree, element: string, index: number, c: Record<string, unknown>): PadTarget | null {
   if (c.element !== element || c.map !== undefined) return null;
   const mapping = c.type === 'pad' ? { target: 'Camera', channels: c.channels } : c.type;
-  if ((c.type === 'pad' || c.type === 'orbit' || c.type === 'dolly') && validMapping(mapping)) {
+  if (((c.type === 'pad' && c.source === undefined) || c.type === 'orbit' || c.type === 'dolly') && validMapping(mapping)) {
     const at = target(path, tree, element, mapping);
     if (at) return { ...at, controlIndex: index, before: JSON.stringify([index, mapping, at.before]) };
   }

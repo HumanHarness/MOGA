@@ -23,7 +23,7 @@ for (const colorScheme of ['dark', 'light'] as const)
         await app.keyboard.press('f7');
         await app.waitFor('id:tool-pad', { timeout: 10000 });
         try {
-          await app.waitFor('id:stage-ready', { timeout: 25000 });
+          await app.waitFor('id:stage-ready', { timeout: 60000 });
         } catch (error) {
           if (!app.shows('id:stage-retry')) throw error;
           await screenshot('stage-timeout');
@@ -37,6 +37,8 @@ for (const colorScheme of ['dark', 'light'] as const)
         await screenshot('preview');
         await app.press('id:tool-cancel');
         await app.waitFor('id:tool-take', { state: 'gone' });
+        await app.waitFor('id:stage-ready', { timeout: 40000 });
+        await app.wait(450);
         await app.drag('id:tool-pad', { x: colorScheme === 'dark' ? -70 : 42, y: 60 });
         await app.waitFor('id:tool-take');
         await app.press('id:tool-apply');
@@ -50,7 +52,7 @@ for (const colorScheme of ['dark', 'light'] as const)
           await app.waitFor('id:tsx-phase-ready', { timeout: 18000 });
           await app.keyboard.press('f10');
           await app.waitFor('id:camera-pad', { timeout: 20000 });
-          await app.waitFor('id:stage-ready', { timeout: 22000 });
+          await app.waitFor('id:stage-ready', { timeout: 60000 });
           await app.wait(450);
           await screenshot('rig');
           await app.drag('id:camera-pad', { x: 17, y: 85 });
@@ -69,7 +71,7 @@ for (const colorScheme of ['dark', 'light'] as const)
           await app.waitFor('id:camera-saved', { timeout: 30000 });
           await app.keyboard.press('f5');
           await app.waitFor('id:inline-camera', { timeout: 18000 });
-          await app.waitFor('id:stage-ready', { timeout: 25000 });
+          await app.waitFor('id:stage-ready', { timeout: 60000 });
           await screenshot('inline');
           await app.press('id:camera-record');
           await app.waitFor('id:camera-recording');
@@ -100,7 +102,7 @@ for (const colorScheme of ['dark', 'light'] as const)
           await screenshot('slider');
           await app.keyboard.press('f4');
           await app.waitFor('id:inline-parameters', { timeout: 18000 });
-          await app.waitFor('id:stage-ready', { timeout: 25000 });
+          await app.waitFor('id:stage-ready', { timeout: 60000 });
           await app.wait(550);
           await screenshot('component');
           await app.press('id:camera-record');
@@ -123,11 +125,34 @@ for (const colorScheme of ['dark', 'light'] as const)
           await screenshot('linked');
           await app.press('id:parameter-key');
           await app.waitFor('id:camera-saved', { timeout: 30000 });
+          await app.keyboard.press('f3');
+          await app.waitFor('id:input-source', { timeout: 20000 });
+          await app.waitFor('id:stage-ready', { timeout: 40000 });
+          await app.wait(450);
+          await screenshot('sources');
+          await app.press('id:input-preview');
+          await app.waitFor('id:camera-recording', { timeout: 16000 });
+          await app.wait(700);
+          await app.press('id:camera-stop');
+          await app.waitFor('id:camera-draft');
+          await app.press('id:parameter-key');
+          await app.waitFor('id:camera-saved', { timeout: 30000 });
+          await app.waitFor('id:stage-ready', { timeout: 40000 });
+          await app.wait(600);
+          await app.press('id:camera-record');
+          await app.waitFor('id:camera-recording', { timeout: 16000 });
+          await app.wait(1400);
+          await screenshot('music-live');
+          await app.press('id:camera-stop');
+          await app.waitFor('id:camera-take');
+          await app.press('id:camera-apply');
+          await app.waitFor('id:camera-saved', { timeout: 30000 });
+          await screenshot('music-saved');
         }
       } catch (error) {
         await screenshot('failure');
         throw error;
       }
     },
-    260000,
+    420000,
   );

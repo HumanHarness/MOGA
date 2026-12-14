@@ -149,3 +149,33 @@ toolpad.replay:
   de: Abspielen
   fr: Rejouer
   pt: Repetir
+toolpad.mouse:
+  en: Mouse
+  zh: 鼠标
+  zh-Hant: 滑鼠
+  ja: マウス
+  ko: 마우스
+  es: Ratón
+  de: Maus
+  fr: Souris
+  pt: Mouse
+toolpad.trackpad:
+  en: Trackpad
+  zh: 触控板
+  zh-Hant: 觸控板
+  ja: トラックパッド
+  ko: 트랙패드
+  es: Panel táctil
+  de: Trackpad
+  fr: Pavé tactile
+  pt: Trackpad
+toolpad.unavailable:
+  en: Check the input device or audio file.
+  zh: 请检查输入设备或音频文件。
+  zh-Hant: 請檢查輸入裝置或音訊檔案。
+  ja: 入力デバイスまたは音声ファイルを確認してください。
+  ko: 입력 장치 또는 오디오 파일을 확인하세요.
+  es: Comprueba el dispositivo o el audio.
+  de: Eingabegerät oder Audiodatei prüfen.
+  fr: Vérifiez le périphérique ou le fichier audio.
+  pt: Verifique o dispositivo ou o áudio.

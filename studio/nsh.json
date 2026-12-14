@@ -30,7 +30,7 @@
     "application": true,
     "homeDir": true,
     "process": {
-      "execute": ["tar", "/bin/zsh", "/bin/bash", "powershell"]
+      "execute": ["tar", "/bin/zsh", "/bin/bash", "/usr/bin/swift", "powershell"]
     },
     "fs": {
       "read": ["${dataDir}"],

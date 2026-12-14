@@ -8,6 +8,10 @@ import '../App';
 
 keymap.bind(
   {
+    f3: () => {
+      hide(TOOL_ID);
+      openTab({ kind: 'tsx', name: 'compositions/inputs.tsx' });
+    },
     f4: () => {
       hide(TOOL_ID);
       openTab({ kind: 'tsx', name: 'compositions/linked.tsx' });

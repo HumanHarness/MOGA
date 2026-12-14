@@ -132,8 +132,10 @@ export async function stripOf(file: string, o: { frames: number; width: number; 
 }
 
 /** The file's sound as 16-bit samples at `rate`, its channels mixed to `channels` (interleaved). */
-export async function samplesOf(file: string, o: { rate: number; channels: number }): Promise<Int16Array> {
-  const b = ffmpegOut(['-i', file, '-vn', '-ac', String(o.channels), '-ar', String(o.rate), '-f', 's16le', '-']);
+export async function samplesOf(file: string, o: { rate: number; channels: number; from?: number; seconds?: number }): Promise<Int16Array> {
+  const seek = o.from === undefined ? [] : ['-protocol_whitelist', 'file,pipe', '-format_whitelist', 'wav,mp3,aac,mov,ogg,flac,aiff', '-ss', String(o.from)];
+  const duration = o.seconds === undefined ? [] : ['-t', String(o.seconds)];
+  const b = ffmpegOut([...seek, '-i', file, ...duration, '-vn', '-ac', String(o.channels), '-ar', String(o.rate), '-f', 's16le', '-']);
   // copied: the buffer Node gives may start at an odd byte
   return new Int16Array(b.slice().buffer, 0, Math.floor(b.length / 2));
 }

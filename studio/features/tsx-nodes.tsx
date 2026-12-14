@@ -146,10 +146,20 @@ function InlineControls() {
               testID="inline-picker"
             />
           </If>
-          <Each of={[current()]} key={(item) => JSON.stringify([item.path, item.index, item.element, item.at.binding?.slider])}>
+          <Each of={[current()]} key={(item) => JSON.stringify([item.path, item.index, item.element, item.at.binding?.slider, item.at.sources])}>
             {() => (
               <View
-                style={{ height: pick()?.at.binding?.slider ? 232 : pick()?.at.binding ? 405 : 508 }}
+                style={{
+                  height: pick()?.at.sources
+                    ? pick()?.at.binding?.slider && pick()?.at.sources?.x !== 'wasd' && pick()?.at.sources?.x !== 'trackpad'
+                      ? 285
+                      : 410
+                    : pick()?.at.binding?.slider
+                      ? 232
+                      : pick()?.at.binding
+                        ? 405
+                        : 508,
+                }}
                 testID={pick()?.at.camera ? 'inline-camera' : 'inline-parameters'}
               >
                 <ParameterControl read={pick} />

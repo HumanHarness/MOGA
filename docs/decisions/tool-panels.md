@@ -246,3 +246,68 @@ track's clock, preserving existing keys outside the linked or transformed take.
 A diamond writes all values at the playhead in one edit. Undo restores them
 together. The results are ordinary keys. Editing one output later does not
 recalculate the others, and removing the declaration leaves playback intact.
+
+## 7. An input source drives an axis on the playback clock
+
+<a id="control-inputs"></a>
+_New in #1408._
+
+A control may declare `source` in `meta.controls`. Without it the existing
+pad accepts dragging, scrolling and WASD and the existing slider accepts a
+drag. One manual source on a pad drives both axes. A scalar source drives x.
+A pad can instead use `{"x":sourceX,"y":sourceY}`. Declare a source for every
+axis read by a channel. A slider uses x only. Invalid declarations leave the
+ordinary fields available.
+
+```tsx
+export const meta = {"controls":[
+  {"title":"Follow the beat","element":"pulse","type":"pad",
+   "source":{"x":"trackpad","y":{"type":"beat","bpm":120,"decay":0.25}},
+   "channels":[
+     {"attr":"spread","input":"x","to":[60,340]},
+     {"element":"lamp","attr":"opacity","input":"y","to":[0.1,1],"map":{"power":2}}
+   ]}
+]};
+```
+
+| Source | Normalized value |
+| --- | --- |
+| `"mouse"` | A drag in the control. A trackpad click and drag can also deliver a pointer gesture. |
+| `"trackpad"` | Horizontal and vertical scroll deltas. A wheel can send the same events. |
+| `"wasd"` | Focus the pad, then hold A/D for x and W/S for y. Speed ramps up and down. The on-screen buttons use the same motion. |
+| `{"type":"audio","element":"music","gain":3}` | RMS of 20 ms of mono samples from the named Audio element, multiplied by its volume and gain, clamped to 0–1. Gain defaults to 1, range 0.01–100. |
+| `{"type":"beat","bpm":120,"offset":0,"decay":0.18}` | Zero before the offset in composition seconds. At each beat the value jumps to 1 then falls linearly to zero over decay seconds. BPM is specified by the author (1–600). |
+| `{"type":"midi","channel":1,"cc":74}` | Last matching MIDI Control Change value divided by 127. Channels 1–16 (default 1), CC 0–127. |
+
+See [inputs.tsx](../../examples/camera-pad/inputs.tsx) and pulse.tsx. Supply
+media/beat.wav in the project. Audio reads a top-level Audio element with a
+literal project file, volume and offset. Its time group is respected. Both
+axes can use the same track with different gain. One track is monitored. This
+version does not follow loops or speed changes. No microphone is used.
+
+Preview and Record prepare the clock inputs before playback. Stop preview to
+keep the current values. The diamond on numeric controls samples the playhead.
+Record takes the shared window from the start, up to 120 seconds. Clock inputs
+are sampled at the composition rate up to 60 Hz. Manual axes are smoothed on
+replay. Timing of the beat and the audio envelope is retained even if the
+preview skips pictures. Apply commits the mapped numeric keys in one edit.
+The saved composition plays with no connected device.
+
+Press + MIDI to listen explicitly. The macOS prototype uses the system Swift
+toolchain and CoreMIDI. A host exposing Web MIDI can request access without
+SysEx. Choose the channel and CC in TSX. Matching devices share that input.
+Disconnect before changing devices and reconnect afterwards. Cancel, finishing
+a recording or leaving the control releases its listener. The project can
+supply numbers only. The host owns the receiver code.
+
+For an agent, call `tool_gesture_target` with path, element, control,
+`inline:true` and `sample:true`. Supply optional ordered `midi` events such as
+`[{"ms":0,"channel":1,"cc":74,"value":0},{"ms":600,"channel":1,"cc":74,"value":127}]`.
+Copy path, element, control, before, revision and points to `apply_tool_gesture`
+with `recorded:true`. Replace the manual axes of the points with the performance
+if needed. For one key, pass a single point at ms 0 and keyTime in composition
+seconds. A read without sample returns the source description without decoding.
+
+The split lets a person perform one axis while the other stays on the beat.
+Only the resulting keys affect rendering. Device access and playback timing
+stay with Studio. See test/tool-bindings.test.ts and studio/test/tool-panel.test.tsx.

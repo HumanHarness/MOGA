@@ -45,7 +45,15 @@ function fixture(source = example('parameters')) {
   };
   const apply = (args: object) => registry.run('apply_tool_gesture', args, ctx);
   const undo = () => registry.run('undo', {}, ctx);
-  return { dir, file, tree, read, keys, pick, apply, undo };
+  const sample = async (element: string, control: number, midi?: MidiEvent[]) => {
+    const snapshot = (await registry.run('tool_gesture_target', { path: rel, inline: true, element, control, sample: true, midi }, ctx)) as {
+      points: Sample[];
+      before: string;
+      revision: string;
+    };
+    return { path: rel, element, control, revision: snapshot.revision, before: snapshot.before, points: snapshot.points };
+  };
+  return { dir, file, tree, read, keys, pick, apply, undo, sample };
 }
 
 test('recorded Code layer parameters drive the compiled instance on its local clock and undo together', async () => {
@@ -378,4 +386,113 @@ test('an invalid result on a secondary Code layer rejects the whole edit', async
   const { pick, apply, read } = fixture(s);
   await assert.rejects(apply({ ...(await pick('meter/bar', 1)), keyTime: 1, points: [{ ...home, x: 1 }] }), /radius/);
   assert.equal(read(), s);
+});
+
+import { execFileSync } from 'node:child_process';
+import { clockTake, manualPoint, sourcePoints, midiPoint, type MidiEvent } from '../core/tool-sources.ts';
+import type { Sample } from '../core/tool-recording.ts';
+
+test('manual routing admits only the declared device on each axis and leaves legacy controls free', () => {
+  const t = parseTsx(example('inputs'));
+  assert.equal(inlineControls(rel, t).length, 6);
+  const p = { x: 1, y: 0, ms: 0 };
+  const pad = inlineTarget(rel, t, 'pulse', 2)!;
+  assert.deepEqual(manualPoint(pad.sources, 'mouse', home, p), home);
+  assert.deepEqual(manualPoint(pad.sources, 'trackpad', home, p), p);
+  assert.deepEqual(manualPoint(undefined, 'mouse', home, p), p);
+  const mix = inlineTarget(rel, t, 'pulse', 3)!;
+  assert.deepEqual(manualPoint(mix.sources, 'wasd', home, p), { ...home, x: 1 });
+  assert.deepEqual(manualPoint(mix.sources, 'trackpad', home, p), home);
+  assert.deepEqual(manualPoint(inlineTarget(rel, t, 'pulse', 4)!.sources, 'mouse', home, p), { ...home, x: 1 });
+  assert.deepEqual(manualPoint(inlineTarget(rel, t, 'pulse', 5)!.sources, 'wasd', home, p), p);
+});
+
+test('a beat in composition time survives skipped pictures, an offset and a late control', () => {
+  const s = { x: 'trackpad', y: { type: 'beat', bpm: 120, offset: 0.25, decay: 0.25 } } as const;
+  const path = sourcePoints(s, 1, 1000, 60, 0.5, []);
+  const merged = clockTake(s, path, [home, { x: 1, y: 1, ms: 1000 }]);
+  assert.deepEqual(
+    merged.find((p) => p.ms === 250),
+    { ms: 250, x: 0.625, y: 1 },
+  );
+  assert.equal(merged.find((p) => p.ms === 500)!.y, 0);
+  assert.equal(merged.find((p) => p.ms === 750)!.y, 1);
+  assert.equal(sourcePoints(s, 0, 1000, 60, 0.5, [])[0]!.y, 0);
+});
+
+test('MIDI CC filters by channel and controller, holds values, records two tracks and undoes once', async () => {
+  const original = example('inputs');
+  const { tree, sample, apply, undo, keys, read } = fixture(original);
+  const s = inlineTarget(rel, tree(), 'meter/bar', 1)!.sources!;
+  const event = { ms: 0, cc: 74, channel: 1, value: 127 };
+  assert.equal(midiPoint(s, home, { ...event, channel: 2 }), home);
+  assert.equal(midiPoint(s, home, { ...event, cc: 7 }), home);
+  const target = await sample('meter/bar', 1, [
+    { ...event, value: 0 },
+    { ...event, ms: 500 },
+    { ...event, ms: 750, channel: 2, value: 1 },
+  ]);
+  assert.equal(target.points[0]!.x, 0);
+  assert.equal(target.points.find((p) => p.ms === 500)?.x, 1);
+  assert.equal(target.points.at(-1)!.x, 1);
+  await apply({ ...target, recorded: true });
+  assert.equal(keys('bar', 'opacity').at(-1)!.value, 0.9);
+  assert.equal(keys('pulse', 'opacity').at(-1)!.value, 0.2);
+  await undo();
+  assert.equal(read(), original);
+  await assert.rejects(sample('meter/bar', 1, [{ ...event, ms: 100 }, event]));
+  await assert.rejects(sample('meter/bar', 1, [{ ...event, value: 128 }]));
+});
+
+test('Audio RMS and BPM drive preview, one diamond, a compiled take and a single undo', async () => {
+  const original = example('inputs').replace('duration={30}', 'duration={2}');
+  const { dir, tree, sample, apply, read, undo, keys } = fixture(original);
+  fs.mkdirSync(path.join(dir, 'media'), { recursive: true });
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'aevalsrc=0.2*sin(2*PI*200*t)*lt(t\\,1):s=16000:d=2', path.join(dir, 'media/beat.wav')]);
+  const target = await sample('pulse', 0);
+  const first = target.points[0]!;
+  assert.ok(Math.abs(first.x - 0.42426) < 0.001);
+  assert.equal(first.y, 1);
+  assert.equal(target.points.find((p) => p.ms === 1500)?.x, 0);
+  assert.equal(target.points.find((p) => p.ms === 1500)?.y, 1);
+  assert.equal(preview(inlineTarget(rel, tree(), 'pulse', 0)!, first)['lamp/opacity'], 1);
+  await apply({ ...target, points: [first], keyTime: 0.5 });
+  assert.equal(keys('lamp', 'opacity')[0]?.value, 1);
+  await undo();
+  assert.equal(read(), original);
+  await apply({ ...target, recorded: true });
+  for (const [t, expected] of [
+    [0, 1],
+    [0.4, 0.12],
+    [0.5, 1],
+    [1.5, 1],
+  ] as const) {
+    const props = await tsxProps(dir, rel, 'lamp', t);
+    assert.ok(Array.isArray(props));
+    assert.equal(props.find((p) => p.name === 'opacity')?.value, expected);
+  }
+  assert.equal(keys('pulse', 'radius').at(-1)!.value, 80);
+  assert.equal(keys('bar', 'w').at(-1)!.value, 960);
+  await undo();
+  assert.equal(read(), original);
+});
+
+test('invalid sources cannot silently fall back to unrestricted gestures', () => {
+  for (const source of [
+    'keyboard',
+    { type: 'midi', cc: 128 },
+    { type: 'midi', channel: 0, cc: 1 },
+    { type: 'beat', bpm: 0 },
+    { type: 'beat', bpm: 80, decay: -1 },
+    { type: 'audio', element: 'missing' },
+    { type: 'audio', element: 'beat', file: '/tmp/a.wav' },
+    { x: 'mouse', y: 'wasd' },
+    { type: 'audio', element: 'beat' },
+  ]) {
+    const s = composition(
+      [{ element: 'bar', source, type: 'slider', channels: [ch] }],
+      '<Rect id="bar" w={90} h={20}/><Audio id="beat" src="media/../external.wav"/>',
+    );
+    assert.equal(inlineTarget(rel, parseTsx(s), 'bar'), null);
+  }
 });

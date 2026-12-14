@@ -1,3 +1,5 @@
+import { controlInput, sourceLabel } from './control-input';
+import { clockPoint, clockTake } from '../../core/tool-sources.ts';
 import { recordInput } from './record-input';
 import { ready } from './preview-stage';
 import { playing, playhead } from '../store';
@@ -17,7 +19,7 @@ import { toolHeld } from './held-tool';
 import { editTsx, tsxState } from './tsx-open';
 import { viewOnlyNow } from './read-only';
 
-type ControlPick = { at: PadTarget; element: string; panel: { revision: string } };
+type ControlPick = { path?: string; at: PadTarget; element: string; panel: { revision: string } };
 const metric = 'tabular-nums text-foreground text-(length:--type-body-medium) leading-(--type-body-medium-line)';
 const hint = 'text-muted-foreground text-(length:--type-body-small) leading-(--type-body-small-line)';
 
@@ -36,20 +38,31 @@ export function ParameterControl(props: { read: () => ControlPick | null }) {
     musicFailed = signal(false),
     status = signal('');
   const at = () => props.read()?.at;
+  const input = controlInput(props.read, pos, adjust, () => {
+    cancel();
+    status.set(tr('toolpad.unavailable'));
+  });
+  const simple = () => at()?.binding?.slider && (!input.sources() || input.accepts('mouse'));
+  const active = () => input.needsMidi() || input.clock();
+  const pending = () => input.loading() || input.midi() === 'opening';
+  const sampled = signal(false);
   const orbit = () => at()?.orbit;
   const span = () => Math.min(Number(seconds()) * 1000, at()?.maxMs ?? 0);
   let session: ReturnType<typeof recordInput>;
   const drive = steering();
-  const moved = () => !!take() || pos().x !== home().x || pos().y !== 0.5;
+  const moved = () => sampled() || !!take() || pos().x !== home().x || pos().y !== 0.5;
   const key = JSON.stringify(['control', props.read()!.panel.revision, props.read()!.element, at()?.binding?.index]);
   let keyTime: number | undefined;
   const canKey = () => {
     const t = at();
     return (
       !!t?.binding &&
-      (moved() || !Array.from(t.binding.tracks.values()).some((track) => track.stops.length)) &&
+      !pending() &&
+      (!input.needsMidi() || sampled()) &&
+      (input.clock() || moved() || !Array.from(t.binding.tracks.values()).some((track) => track.stops.length)) &&
       playhead() >= t.start &&
       playhead() < t.start + t.binding.duration &&
+      (!input.clock() || playhead() <= t.start + t.recordMs / 1000) &&
       !playing() &&
       !saving()
     );
@@ -60,6 +73,8 @@ export function ParameterControl(props: { read: () => ControlPick | null }) {
   let drag: { origin: Sample; x: number; y: number } | null = null;
   const live = () => !viewOnlyNow() && !tsxState().flight && !tsxState().queue.length;
   function reset() {
+    input.cancel();
+    sampled.set(false);
     session?.stop();
     session = undefined;
     recording.set(false);
@@ -110,7 +125,8 @@ export function ParameterControl(props: { read: () => ControlPick | null }) {
       status.set(tr('toolpad.stale'));
       return;
     }
-    if (!recording() && p.x === home().x && p.y === 0.5) {
+    if (active()) sampled.set(true);
+    if (!active() && !recording() && p.x === home().x && p.y === 0.5) {
       const heldDrag = drag;
       cancel();
       drag = heldDrag;
@@ -130,12 +146,20 @@ export function ParameterControl(props: { read: () => ControlPick | null }) {
   }
   function keyHere() {
     if (!canKey() || take() || recording()) return;
-    if (!pin) {
-      pin = props.read();
-      show(home());
-    }
-    keyTime = playhead();
-    apply();
+    const current = props.read(),
+      time = playhead();
+    if (!current) return;
+    input.prepare(current, (path) => {
+      if (!canKey() || time !== playhead() || !live()) return;
+      pin ??= current;
+      if (current.at.sources && path.length) {
+        const ms = (time - current.at.start) * 1000;
+        if (ms > current.at.recordMs) return cancel();
+        show(clockPoint(current.at.sources, pos(), nearestPoint(path, ms)));
+      } else if (hand.holding() !== key) show(pos());
+      keyTime = time;
+      apply();
+    });
   }
   function apply() {
     if (!valid() || hand.holding() !== key || (!moved() && keyTime === undefined)) {
@@ -149,7 +173,7 @@ export function ParameterControl(props: { read: () => ControlPick | null }) {
     void hand.commit(key).finally(() => w.run(() => saving.set(false)));
   }
 
-  function record() {
+  function record(audition = false) {
     if (session) return session.finish();
     const current = props.read();
     if (!current || !live() || saving() || playing()) return;
@@ -177,17 +201,24 @@ export function ParameterControl(props: { read: () => ControlPick | null }) {
       if (session) {
         recording.set(true);
         elapsed.set(0);
-        show(home());
+        show(path[0]!);
       }
       return;
     }
-    if (moved()) return;
-    const raw = takeFrom(home(), current.at.recordMs);
+    if (moved() && !active()) return;
+    input.prepare(current, (path) => begin(current, path, audition));
+  }
+  function begin(current: ControlPick, path: Sample[], audition: boolean) {
+    if (!live() || saving() || playing() || current.at.before !== at()?.before) return cancel();
+    const s = current.at.sources;
+    const origin = input.needsMidi() ? pos() : home();
+    const first = path.length && s ? clockPoint(s, origin, path[0]!) : origin;
+    const raw = takeFrom(first, current.at.recordMs);
     blur();
     recording.set(true);
     elapsed.set(0);
     status.set('');
-    adjust(home());
+    adjust(first);
     view?.focus();
     session = recordInput(
       current.at,
@@ -195,14 +226,18 @@ export function ParameterControl(props: { read: () => ControlPick | null }) {
       valid,
       (ms, last) => {
         elapsed.set(ms);
-        raw.sample(ms, pos(), last);
+        const p = path.length && s ? clockPoint(s, pos(), nearestPoint(path, ms)) : pos();
+        if (path.length) show(p);
+        raw.sample(ms, p, last);
       },
       () => {
-        const points = raw.points;
+        const points = path.length && s && raw.points.length > 1 ? clockTake(s, path, raw.points) : raw.points;
         session = undefined;
         recording.set(false);
         blur();
         drag = null;
+        if (audition) return;
+        input.cancel();
         if (points.length < 2 || !points.some((p) => p.x !== home().x || p.y !== 0.5)) {
           cancel();
           return;
@@ -232,7 +267,7 @@ export function ParameterControl(props: { read: () => ControlPick | null }) {
     const now = performance.now();
     const p = drive.advance(pos(), now - last);
     last = now;
-    if (p.x !== pos().x || p.y !== pos().y) adjust(p);
+    if (p.x !== pos().x || p.y !== pos().y) input.manual('wasd', p);
     if (drive.active()) schedule();
   }
   function schedule() {
@@ -241,7 +276,7 @@ export function ParameterControl(props: { read: () => ControlPick | null }) {
     setTimeout(() => w.run(animate), 16);
   }
   function press(k: Direction) {
-    if (take() || saving() || started.has(k)) return;
+    if (pending() || !input.accepts('wasd') || take() || saving() || started.has(k)) return;
     if (!drive.active()) last = performance.now();
     started.set(k, performance.now());
     drive.press(k);
@@ -252,7 +287,7 @@ export function ParameterControl(props: { read: () => ControlPick | null }) {
     if (at === undefined) return;
     started.delete(k);
     drive.release(k);
-    if (performance.now() - at < 16 && !drive.active()) adjust(cameraKey(pos(), k));
+    if (performance.now() - at < 16 && !drive.active()) input.manual('wasd', cameraKey(pos(), k));
   }
   function hardware(e: KeyEvent, down: boolean) {
     if (e.cancelled) return blur();
@@ -277,7 +312,7 @@ export function ParameterControl(props: { read: () => ControlPick | null }) {
   function move(e: GestureResponderEvent) {
     if (!drag) return;
     const p = inContent(e);
-    adjust(cameraWheel(drag.origin, { delta: { x: p.pageX - drag.x, y: p.pageY - drag.y }, deltaMode: 'points' }, width(), height()));
+    input.manual('mouse', cameraWheel(drag.origin, { delta: { x: p.pageX - drag.x, y: p.pageY - drag.y }, deltaMode: 'points' }, width(), height()));
   }
   const readout = computed(() => {
     const target = at();
@@ -308,7 +343,7 @@ export function ParameterControl(props: { read: () => ControlPick | null }) {
         onPressUp={() => release(k)}
         onPress={() => {
           view?.focus();
-          if (!pressed) adjust(cameraKey(pos(), k));
+          if (!pressed) input.manual('wasd', cameraKey(pos(), k));
           pressed = false;
         }}
       />
@@ -324,11 +359,20 @@ export function ParameterControl(props: { read: () => ControlPick | null }) {
           {readout()}
         </Text>
       </View>
+      <If when={input.sources()}>
+        {(sources) => (
+          <Text class={hint} testID="input-source">
+            {sourceLabel(sources())}
+          </Text>
+        )}
+      </If>
       <If
-        when={at()?.binding?.slider}
+        when={simple()}
         else={
           <>
-            <Text class={hint}>{orbit() ? tr('toolpad.orbit') : tr('toolpad.camera')}</Text>
+            <If when={!input.sources()}>
+              <Text class={hint}>{orbit() ? tr('toolpad.orbit') : tr('toolpad.camera')}</Text>
+            </If>
             <View
               class="flex-1 overflow-hidden bg-surface-container-high rounded-(--radius-lg)"
               testID="camera-pad"
@@ -344,12 +388,13 @@ export function ParameterControl(props: { read: () => ControlPick | null }) {
                 height.set(e.bounds.size.height);
               }}
               onWheel={bind((e: WheelEvent) => {
-                if (!e.modifiers.control && !e.modifiers.platform) adjust(cameraWheel(pos(), e, width(), height()));
+                if (!e.modifiers.control && !e.modifiers.platform) input.manual('trackpad', cameraWheel(pos(), e, width(), height()));
               })}
               onStartShouldSetResponder={() => !saving()}
               onResponderGrant={(e) => {
                 view?.focus();
                 const p = inContent(e);
+                if (!input.accepts('mouse')) return;
                 drag = { origin: pos(), x: p.pageX, y: p.pageY };
               }}
               onResponderMove={move}
@@ -382,15 +427,17 @@ export function ParameterControl(props: { read: () => ControlPick | null }) {
                 }}
               />
             </View>
-            <View class="items-center gap-(--space-1)">
-              <If when={!at()?.binding}>{direction('w')}</If>
-              <View class="flex-row gap-(--space-1)">
-                {direction('a')}
-                <If when={!!at()?.binding}>{direction('w')}</If>
-                {direction('s')}
-                {direction('d')}
+            <If when={input.accepts('wasd')}>
+              <View class="items-center gap-(--space-1)">
+                <If when={!at()?.binding}>{direction('w')}</If>
+                <View class="flex-row gap-(--space-1)">
+                  {direction('a')}
+                  <If when={!!at()?.binding}>{direction('w')}</If>
+                  {direction('s')}
+                  {direction('d')}
+                </View>
               </View>
-            </View>
+            </If>
           </>
         }
       >
@@ -401,14 +448,34 @@ export function ParameterControl(props: { read: () => ControlPick | null }) {
             max={1}
             value={pos().x}
             step={at()?.binding?.step ?? 0.001}
-            onChange={(x) => adjust({ ...HOME, x })}
-            onEnd={(x) => adjust({ ...HOME, x })}
+            onChange={(x) => input.manual('mouse', { ...HOME, x })}
+            onEnd={(x) => input.manual('mouse', { ...HOME, x })}
             testID="parameter-slider"
           />
         </View>
       </If>
       <View class="flex-row items-center justify-between">
-        <If when={!recording() && !take()}>
+        <If when={!recording() && !take() && input.needsMidi()}>
+          <Button
+            testID="input-midi"
+            size="sm"
+            variant="tonal"
+            onPress={input.connect}
+            disabled={pending()}
+            label={input.midi() === 'ready' ? 'MIDI ✓' : input.midi() === 'opening' ? 'MIDI …' : '+ MIDI'}
+          />
+        </If>
+        <If when={!recording() && !take() && input.clock()}>
+          <Button
+            testID="input-preview"
+            size="sm"
+            variant="tonal"
+            onPress={() => record(true)}
+            disabled={pending() || !ready() || playing() || saving() || (input.needsMidi() && input.midi() !== 'ready')}
+            label={pending() ? '…' : tr('panel.preview')}
+          />
+        </If>
+        <If when={!recording() && !take() && !active()}>
           <Segmented
             value={seconds()}
             items={['1', '2', '3'].map((value) => ({ value, label: value + ' s' }))}
@@ -421,7 +488,7 @@ export function ParameterControl(props: { read: () => ControlPick | null }) {
         <If when={!recording() && !take() && !!at()?.binding}>
           <IconButton icon="diamond-plus" label={tr('preview.tsx_key_here')} size="sm" disabled={!canKey()} onPress={keyHere} testID="parameter-key" />
         </If>
-        <If when={!recording() && !take() && !!at() && canPull(at()!)}>
+        <If when={!active() && !recording() && !take() && !!at() && canPull(at()!)}>
           <Button size="sm" variant="outlined" label={tr('toolpad.pull')} testID="camera-pull" onPress={() => adjust({ ...HOME, y: 1 })} />
         </If>
         <Button
@@ -429,8 +496,11 @@ export function ParameterControl(props: { read: () => ControlPick | null }) {
           testID={recording() ? 'camera-stop' : take() ? 'camera-replay' : 'camera-record'}
           label={recording() ? tr('toolpad.stop') : take() ? tr('toolpad.replay') : tr('toolpad.record')}
           variant={recording() ? 'danger' : 'tonal'}
-          onPress={record}
-          disabled={!recording() && (!ready() || playing() || (moved() && !take()) || saving())}
+          onPress={() => record()}
+          disabled={
+            !recording() &&
+            (!ready() || playing() || pending() || (!take() && input.needsMidi() && input.midi() !== 'ready') || (moved() && !take() && !active()) || saving())
+          }
         />
       </View>
       <If when={musicFailed()}>
@@ -450,11 +520,19 @@ export function ParameterControl(props: { read: () => ControlPick | null }) {
         }
         class={`tabular-nums ${hint}`}
       >
-        {recording() ? (take() ? '▶  ' : '●  ') + (elapsed() / 1000).toFixed(2) + ' s' : status() || span() / 1000 + ' s · ' + tr('toolpad.replace')}
+        {recording()
+          ? (take() ? '▶  ' : '●  ') + (elapsed() / 1000).toFixed(2) + ' s'
+          : status() || (active() ? (at()?.recordMs ?? 0) / 1000 + ' s' : span() / 1000 + ' s · ' + tr('toolpad.replace'))}
       </Text>
       <View class="flex-row gap-(--space-2)">
-        <Button variant="tonal" label={tr('toolpad.cancel')} onPress={cancel} disabled={(!moved() && !recording()) || saving()} testID="camera-cancel" />
-        <Button label={tr('toolpad.apply')} onPress={apply} disabled={!moved() || recording() || saving()} testID="camera-apply" />
+        <Button
+          variant="tonal"
+          label={tr('toolpad.cancel')}
+          onPress={cancel}
+          disabled={(!moved() && !recording() && !pending() && input.midi() === 'off') || saving()}
+          testID="camera-cancel"
+        />
+        <Button label={tr('toolpad.apply')} onPress={apply} disabled={!moved() || recording() || saving() || (active() && !take())} testID="camera-apply" />
       </View>
     </View>
   );

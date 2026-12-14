@@ -6,11 +6,11 @@ import type { TsxTree } from '../../core/tsx-tree.ts';
 import { valueOf } from '../../core/tsx-values.ts';
 
 // The TSX engine reports picture time. Monitor a project music track on that clock.
-export function monitorMusic(tree: TsxTree, start: number, end: number, failed: () => void) {
+export function monitorMusic(tree: TsxTree, start: number, end: number, failed: () => void, element?: string) {
   const root = tree.root[0]!;
   for (const item of root.children) {
     const el = isClock(item) ? item.children[0]! : item;
-    if (el.tag !== 'Audio') continue;
+    if (el.tag !== 'Audio' || (element !== undefined && el.id !== element)) continue;
     const src = valueOf(el.attrs.src ?? '');
     if (src.kind !== 'text' || !/^\/?media\//.test(src.text) || /[\\?#%]|(?:^|\/)\.\.?(?:\/|$)/.test(src.text)) continue;
     const span = windowOf(tree, [root.id, item.id]);

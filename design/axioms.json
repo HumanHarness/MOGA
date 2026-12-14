@@ -460,6 +460,7 @@
         "core/tool-recording.ts",
         "core/tool-bindings.ts",
         "core/tool-functions.ts",
+        "core/tool-sources.ts",
         "core/settings-rpc.ts",
         "core/bake-rpc.ts",
         "core/note-rpc.ts",
