@@ -105,6 +105,9 @@ import { checkClaims } from '../agent/chat.ts';
 import { mayWrite, readOnlyWhy } from './live-sync.ts';
 import { checkChangeRefs } from './registry/change-refs.ts';
 import { workingFolders, workingIn } from '../agent/working.ts';
+import { convertOnOpen } from './registry/convert-project.ts';
+import { sameBytes, sizeOf } from './registry/file-bytes.ts';
+import { tsxHit, tsxNames, tsxSummary } from './tsx-list.ts';
 import { logError, log, newCallId, scope as currentScope, withScope } from '../core/log.ts';
 import { TRANSITIONS, type Compiled, type Doc, type Note } from '../core/types.ts';
 import { collectText, type Where } from '../core/i18n.ts';
@@ -154,7 +157,6 @@ const ALL_SEARCH_KINDS = [...new Set([...SEARCH_KINDS, 'feedback', 'element', ..
 
 // Every judged case: review notes with a verdict, and the library's marks on a composition (one store for judgements).
 // A mark becomes a note-shaped case: its element, or its only circled element; with none it is judged on what is on screen.
-/** Whether two files hold the same bytes, read a megabyte at a time. */
 /** One kind of search, listed by the operation that lists it: words go to its own query when it has one, else every
  * word must match somewhere in an item; filter is checked against that operation's input. */
 async function listKind(ctx: Context, kind: string, i: In): Promise<unknown[]> {
@@ -204,32 +206,11 @@ async function listKind(ctx: Context, kind: string, i: In): Promise<unknown[]> {
   return limited.map((row) => ({ ...row, kind, ...(row.kind !== undefined && row.kind !== kind && row.type === undefined ? { type: row.kind } : {}) }));
 }
 
-function sameBytes(a: string, b: string) {
-  if (fs.statSync(a).size !== fs.statSync(b).size) return false;
-  const [fa, fb] = [fs.openSync(a, 'r'), fs.openSync(b, 'r')];
-  try {
-    const [x, y] = [Buffer.alloc(1 << 20), Buffer.alloc(1 << 20)];
-    for (let at = 0; ;) {
-      const n = fs.readSync(fa, x, 0, x.length, at);
-      if (n === 0) return true;
-      if (fs.readSync(fb, y, 0, n, at) !== n || !x.subarray(0, n).equals(y.subarray(0, n))) return false;
-      at += n;
-    }
-  } finally {
-    fs.closeSync(fa);
-    fs.closeSync(fb);
-  }
-}
 function allCases(ctx: Context): Case[] {
   // the cases are what was said at an element with a verdict: comments, findings and good/bad marks alike
   return ctx.project.list('compositions').flatMap((n) => casesOf(ctx.project.compiled({ composition: n }), n, notesOf(ctx.project, n)));
 }
 
-/** Bytes under a file or folder. */
-const sizeOf = (f: string): number => {
-  const st = fs.statSync(f);
-  return st.isDirectory() ? fs.readdirSync(f).reduce((n, x) => n + sizeOf(path.join(f, x)), 0) : st.size;
-};
 // ---- a mark on a stretch keeps the stretch as a clip: rendered after the mark is saved, so marking stays instant
 const clipping = new Set<Promise<void>>();
 /** Resolves when every clip being kept has been written (tests, and a CLI run that should not exit early). */
@@ -400,22 +381,25 @@ export const OPERATIONS: Operation[] = tsxRouted([
       id: projects.idOf(ctx.project.dir),
       name: ctx.project.name,
       dir: ctx.project.dir,
-      compositions: ctx.project.list('compositions').map((n) => {
-        const c = ctx.project.compiled({ composition: n });
-        return {
-          name: n,
-          title: c.meta.title || n,
-          ...labelsOf(c.meta),
-          duration: MG.duration(c),
-          elements: MG.layersOf(c).length,
-          nested: c.groups.length - 1,
-          width: c.meta.width,
-          height: c.meta.height,
-          fps: c.meta.fps,
-          nests: MG.nestedNames(c.doc),
-          openNotes: notesOf(ctx.project, n).filter((x) => x.status !== 'resolved' && !(x as { mark?: boolean }).mark).length,
-        };
-      }),
+      compositions: ctx.project
+        .list('compositions')
+        .map((n) => {
+          const c = ctx.project.compiled({ composition: n });
+          return {
+            name: n,
+            title: c.meta.title || n,
+            ...labelsOf(c.meta),
+            duration: MG.duration(c),
+            elements: MG.layersOf(c).length,
+            nested: c.groups.length - 1,
+            width: c.meta.width,
+            height: c.meta.height,
+            fps: c.meta.fps,
+            nests: MG.nestedNames(c.doc),
+            openNotes: notesOf(ctx.project, n).filter((x) => x.status !== 'resolved' && !(x as { mark?: boolean }).mark).length,
+          };
+        })
+        .concat(tsxNames(ctx.project).map((n) => tsxSummary(ctx.project, n))),
       assets: ctx.project.list('assets'),
       langs: ctx.project.langs(),
       tokens: Object.keys(MG.flattenTokens(ctx.project.tokens())).length,
@@ -726,7 +710,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
     name: 'list_features',
     fr: 'FR3',
     description:
-      'Turn vague feedback into something measurable. Lists the colour and layout features (what each measures, its unit, how to make variants that differ in it alone); with words (the person\'s feedback, e.g. "颜色有点土", "太挤了"), also the features those words point at, strongest first, so the agent can ask which one the person means, make two or three variants that change only that, record the pick with pick_variant, and after a few picks propose the rule distill finds. With composition (and element), each listed feature carries its current values there.',
+      'Turn vague feedback into something measurable. Lists the colour and layout features (what each measures, its unit, how to make variants that differ in it alone); with words (the person\'s feedback, e.g. "颜色有点土", "太挤了"), also the features those words point at, strongest first, so the agent can ask which one the person means, make two or three variants that change only that, mark the one picked good and the others bad (mark_example), and after a few picks propose the rule distill finds. With composition (and element), each listed feature carries its current values there.',
     input: {
       type: 'object',
       properties: {
@@ -1188,6 +1172,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
           });
           return { kind: 'composition', id: n, title: d.meta?.title ?? n, address: n, ...(ds.line ? { detail: ds.line } : {}), words: [...ds.words, ...own] };
         }),
+        ...tsxNames(ctx.project).map((n) => tsxHit(ctx.project, n, said_(`composition:${n}`))),
         ...Object.entries(ctx.project.assets()).map(([n, a]) => {
           const ds = said_(`asset:${n}`);
           return { kind: 'asset', id: n, title: n, address: `asset:${n}`, detail: `${a.type} · ${ds.line || (a.description ?? '')}`, words: ds.words };
@@ -1774,13 +1759,9 @@ export const OPERATIONS: Operation[] = tsxRouted([
         good: ex.filter((e) => on(e) && e.verdict === 'good').length,
         bad: ex.filter((e) => on(e) && e.verdict === 'bad').length,
       });
-      for (const c of (await registry.run('list_compositions', {}, ctx)) as {
-        name: string;
-        title?: string;
-        duration: number;
-        elements: number;
-        nested: number;
-      }[]) {
+      type Listed = { name: string; title?: string; duration: number; elements: number; nested: number };
+      for (const c of (await registry.run('list_compositions', {}, ctx)) as Listed[]) {
+        if ('format' in c) continue; // a TSX composition: a row of tsxRows below
         rows.push({
           kind: 'composition',
           name: c.name,
@@ -3080,7 +3061,7 @@ export function renamedArgs(i: In, schema?: { properties?: Record<string, any> }
     delete out[old];
     changed = true;
   }
-  // a list of { layer, … } (set_props, set_motion)
+  // a list of { layer, … } (set_props)
   if (props.elements?.items?.properties?.element && Array.isArray(out.elements))
     out.elements = out.elements.map((x: unknown) => {
       if (!x || typeof x !== 'object' || !('layer' in x) || 'element' in x) return x;
@@ -3088,7 +3069,7 @@ export function renamedArgs(i: In, schema?: { properties?: Record<string, any> }
       const { layer, ...rest } = x as { layer: unknown };
       return { element: layer, ...rest };
     });
-  // a scope named after what it judged (mark_example, pick_variant), a kind of item (read_item)
+  // a scope named after what it judged (mark_example), a kind of item (read_item)
   for (const key of ['scope', 'kind'])
     if ((out[key] === 'layer' || out[key] === 'scene') && props[key]?.enum?.includes('element') && !props[key].enum.includes(out[key])) {
       out[key] = 'element';
@@ -3158,6 +3139,11 @@ export const registry = {
       // an agent says where it is while it calls (ops/presence-agent.ts); a call never fails for it
       const ended = parent ? () => {} : callStarts(ctx, name, input, mutates);
       try {
+        await convertOnOpen(
+          ctx,
+          (n, i, c) => registry.runOp(n, i, c),
+          (m) => log('info', 'project.open', { data: { message: m } }),
+        );
         const r = await registry.runOp(name, input, ctx);
         // a change is a step a person would look for; a read is kept only in memory, for an export
         log(mutates ? 'info' : 'debug', `op.${name}`, { ok: true, ms: Math.round(performance.now() - t0), ...(mutates ? { data: { input } } : {}) });

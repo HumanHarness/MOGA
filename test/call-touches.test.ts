@@ -43,7 +43,7 @@ test('a call names what it read, added, edited and removed', () => {
 test('a failed call touched nothing, and run is the calls it ran', () => {
   const got = touchesOf([
     call('set_props', { composition: 'teaser', element: 'cta' }, false),
-    call('run', { calls: [{ name: 'set_motion', input: { composition: 'teaser', elements: ['a', 'b'] } }] }),
+    call('run', { calls: [{ name: 'set_props', input: { composition: 'teaser', elements: ['a', 'b'] } }] }),
   ]);
   assert.deepEqual(got, [
     [],

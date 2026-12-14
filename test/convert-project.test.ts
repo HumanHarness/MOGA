@@ -8,6 +8,9 @@ import { tmpProject } from './helpers.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { compileTsx } from '../ops/tsx-compile.ts';
+import { projectNow } from '../agent/project-now.ts';
+import { compositionNow } from '../agent/composition-index.ts';
+import { overview } from '../mcp/server.ts';
 import type { Converted } from '../ops/registry/convert-project.ts';
 
 const ls = (dir: string, sub: string) => (fs.existsSync(path.join(dir, sub)) ? fs.readdirSync(path.join(dir, sub)).sort() : []);
@@ -39,6 +42,23 @@ test('a JSON project becomes TSX: the library as packages, the JSON kept aside, 
     [],
   );
   assert.ok(s.composition);
+  // listed where compositions are, with the title it had
+  const listed = (await registry.run('list_compositions', {}, ctx)) as { name: string; title: string; format?: string; fps: number }[];
+  assert.deepEqual(
+    listed.find((c) => c.name === 'showcase'),
+    { ...listed.find((c) => c.name === 'showcase'), title: 'Launch', format: 'tsx', fps: 30 },
+  );
+  const found = (await registry.run('search', { q: 'logo-el', kind: 'composition' }, ctx)) as { id: string }[];
+  assert.deepEqual(
+    found.map((h) => h.id),
+    ['showcase'],
+  );
+  // what an agent is told of the project names it, and its index is its source
+  assert.match(projectNow(ctx.project), /\n- showcase "Launch" [\d.]+s \d+x\d+ \(compositions\/showcase\.tsx\)\n/);
+  const now = compositionNow(ctx.project, 'showcase');
+  assert.match(now, /^<composition-now name="showcase" format="tsx" file="compositions\/showcase\.tsx" size="\d+x\d+" fps="30"/);
+  assert.ok(now.includes(fs.readFileSync(path.join(dir, 'compositions', 'showcase.tsx'), 'utf8').trimEnd()));
+  assert.ok(overview(ctx).includes(now));
   // the note names the element by its path in the TSX, and is still on it, at the same time
   const [note] = (await registry.run('list_notes', { composition: 'showcase' }, ctx)) as {
     targets: { element?: string }[];
@@ -79,4 +99,18 @@ test('a composition with a TSX file of its name stays in JSON; one that would no
   assert.deepEqual(ls(bad, 'compositions'), before);
   assert.equal(fs.readFileSync(path.join(bad, 'moga.json'), 'utf8'), config);
   assert.deepEqual(ls(bad, 'archive/json/compositions'), []);
+});
+
+test('a project a program opens is converted before its first operation; a test or a script opening it is not', async () => {
+  const dir = tmpProject('launch');
+  await registry.run('read_tsx', {}, createContext(dir));
+  assert.ok(fs.existsSync(path.join(dir, 'compositions/showcase.json')));
+  const opened = createContext(dir, { opened: true });
+  // two calls at once wait for one conversion
+  const [a, b] = (await Promise.all([registry.run('read_tsx', {}, opened), registry.run('read_tsx', {}, opened)])) as { compositions: string[] }[];
+  assert.deepEqual(a, b);
+  assert.ok(a!.compositions.includes('compositions/showcase.tsx'));
+  assert.ok(!fs.existsSync(path.join(dir, 'compositions/showcase.json')));
+  const log = (await registry.run('history', {}, opened)) as { message: string }[] | { commits: { message: string }[] };
+  assert.match(JSON.stringify(log), /convert_project/);
 });

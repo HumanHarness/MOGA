@@ -29,11 +29,20 @@ export type Context = {
   progress?: (p: { done: number; total: number | null; message: string }) => void;
   /** Stops the operation's slow step when the caller goes away (an MCP request cancelled). */
   signal?: AbortSignal;
+  /** Opened by a person's or an agent's program (the CLI, MCP, the Studio's server), not by a test or a script: a
+   * project still in JSON is converted to TSX before its first operation (ops/registry/convert-project.ts). */
+  opened?: boolean;
 };
 
-export function createContext(dir?: string, { baseUrl }: { baseUrl?: string } = {}): Context {
+export function createContext(dir?: string, { baseUrl, opened }: { baseUrl?: string; opened?: boolean } = {}): Context {
   const root = dir ? path.resolve(dir) : findProject();
   if (!root) throw new Error('no moga.json found here or above; pass --project <dir>');
   const project = new Project(root);
-  return { project, renderer: new EngineRenderer(project, { baseUrl }), chats: new Chats(project, REPO), outDir: path.join(project.dir, 'out') };
+  return {
+    project,
+    renderer: new EngineRenderer(project, { baseUrl }),
+    chats: new Chats(project, REPO),
+    outDir: path.join(project.dir, 'out'),
+    ...(opened ? { opened } : {}),
+  };
 }

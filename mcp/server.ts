@@ -18,6 +18,7 @@ import { APP_ONLY, CORE, LOAD, REPLACED, RUN, STUDIO_ONLY, catalog } from '../ag
 import { MODE_TOOLS, modeFunction, modeOf } from '../agent/modes.ts';
 import type { Operation } from '../ops/registry.ts';
 import { compositionNow, pickLists } from '../agent/composition-index.ts';
+import { compositionNames } from '../ops/tsx-list.ts';
 import { compactEdit } from './compact.ts';
 import { unreadCount } from '../ops/inbox.ts';
 import { commitsAfter, exclusive, head } from '../ops/history.ts';
@@ -216,7 +217,7 @@ export function createMcpServer(start: Context | null, options: { by?: Context['
                 text: JSON.stringify({
                   name: ctx.project.name,
                   dir: ctx.project.dir,
-                  compositions: ctx.project.list('compositions'),
+                  compositions: compositionNames(ctx.project),
                   note: 'already the project in use',
                 }),
               },
@@ -233,7 +234,7 @@ export function createMcpServer(start: Context | null, options: { by?: Context['
         // the project as JSON, then what an agent reads before working on it (as the instructions give the first one)
         return {
           content: [
-            { type: 'text', text: JSON.stringify({ ...entry, compositions: c.project.list('compositions') }) },
+            { type: 'text', text: JSON.stringify({ ...entry, compositions: compositionNames(c.project) }) },
             { type: 'text', text: overview(c) },
           ],
         };
@@ -355,7 +356,7 @@ const OVERVIEW_MAX = 6_000;
  * (a tree as an editor's timeline shows it, with the assets and token values it uses) while they fit, the rest by
  * name, then the motion presets to pick from. A client puts it in its system prompt. */
 export function overview(ctx: Context): string {
-  const names = ctx.project.list('compositions');
+  const names = compositionNames(ctx.project);
   const parts = [
     guide(),
     `MOGA project "${ctx.project.name}" is open. Read the index below instead of get_composition; read a part in full with get_composition { name, element }, and where things are on screen with timeline { composition, t }.`,

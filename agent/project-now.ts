@@ -8,6 +8,7 @@ import path from 'node:path';
 import type { Project } from '../ops/project.ts';
 import { MAIN_COMPOSITION } from '../ops/projects.ts';
 import { mediaKind } from '../ops/references.ts';
+import { compositionNames, tsxSource, tsxSummary } from '../ops/tsx-list.ts';
 
 /** How many compositions a message names; the rest are counted. */
 const NAMED = 20;
@@ -37,7 +38,7 @@ function emptyMain(project: Project): { meta?: { title?: string } } | null {
 /** <project-now>: the project's compositions (name, length, size), how many assets and media files it has, and for an
  * empty one that there is nothing to read yet and where to start. */
 export function projectNow(project: Project): string {
-  const comps = project.list('compositions');
+  const comps = compositionNames(project);
   const assets = project.list('assets').length;
   const media = mediaCount(project.dir);
   const head = `<project-now compositions="${comps.length}" assets="${assets}" media="${media}">`;
@@ -54,6 +55,10 @@ This project is new and empty: no composition, asset, media file or frame yet, s
 Answer a greeting or a question in words. To make something, ask what is open (ask_person) or start it: new_composition, then add its elements with patch_composition.
 </project-now>`;
   const lines = comps.slice(0, NAMED).map((name) => {
+    if (tsxSource(project, name) !== null) {
+      const t = tsxSummary(project, name);
+      return `- ${name}${t.title !== name ? ` "${t.title}"` : ''}${t.duration ? ` ${t.duration}s` : ''}${t.width ? ` ${t.width}x${t.height}` : ''} (compositions/${name}.tsx)`;
+    }
     try {
       const m = (project.get('compositions', name) as { meta?: { duration?: number; width?: number; height?: number; title?: string } }).meta ?? {};
       return `- ${name}${m.title && m.title !== name ? ` "${m.title}"` : ''}${m.duration ? ` ${m.duration}s` : ''}${m.width ? ` ${m.width}x${m.height}` : ''}`;

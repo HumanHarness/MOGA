@@ -154,7 +154,12 @@ export const TIMELINE: readonly Operation[] = [
       const others = placedKeys(e!, Number(s.doc.meta!.fps))
         .filter((o) => o.value === k.value && o.t !== k.t)
         .map((o) => Math.round(o.t * fps));
-      const ok = [-3, -1, 1, 2, 5].filter((by) => (by > 0 || Math.round(k.t * fps) + by >= 0) && !others.includes(Math.round(k.t * fps) + by));
+      // a segment to a value with no length of its own (a spring) ends where its curve settles, a stop placedKeys
+      // cannot see: its start moves only earlier
+      const open = (e!.anim ?? []).some((g) => g.prop === k.value && g.from === undefined && typeof g.dur !== 'number' && onFrame(Number(g.at), fps) === k.t);
+      const ok = [-3, -1, 1, 2, 5].filter(
+        (by) => (by > 0 || Math.round(k.t * fps) + by >= 0) && !(open && by > 0) && !others.includes(Math.round(k.t * fps) + by),
+      );
       // now and then copied instead (Alt+drag): the one dragged from stays, so by 0 would land on it; or copied and
       // pasted that many frames over (paste_keyframes), its value and ease with it, over any keyframe there
       const how = pick(r, ['move', 'paste', 'copy'] as const);
