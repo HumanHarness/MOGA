@@ -267,7 +267,7 @@ fn a_page_sized_by_moga_height_fills_its_element_exactly() {
 }
 
 #[test]
-#[ignore = "needs CEF and a Mac"]
+#[ignore = "needs CEF"]
 fn a_source_named_from_its_own_folder_finds_its_pages() {
     // `--source size.tsx` from the fixture's folder: the project's folder is the working folder
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixture/outside");
@@ -280,6 +280,11 @@ fn a_source_named_from_its_own_folder_finds_its_pages() {
         .expect("moga-gpu runs");
     let err = String::from_utf8_lossy(&said.stderr);
     assert!(said.status.success(), "{err}");
-    assert!(!err.contains("No such file"), "{err}");
+    // the engine's own lines: Chromium's logs on Linux name a missing D-Bus socket "No such file" too
+    assert!(
+        !err.lines()
+            .any(|l| l.starts_with("moga-gpu") && l.contains("No such file")),
+        "{err}"
+    );
     let _ = std::fs::remove_dir_all(out);
 }
