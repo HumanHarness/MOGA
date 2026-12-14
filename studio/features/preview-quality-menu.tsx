@@ -18,6 +18,7 @@ import {
   type Resolution,
   previewMotion,
   previewResolution,
+  previewScale,
   RESOLUTIONS,
   setPreviewMotion,
   setPreviewResolution,
@@ -40,7 +41,7 @@ export function PreviewQuality(props: { compact?: boolean }) {
   const changed = () => previewMotion() !== 'full' || previewResolution() !== 'full' || (proxySettings()?.mode ?? 'auto') !== 'auto';
   const details = () => (BAKES ? bakeDetails() : null);
   const size = () => `${details()!.width} × ${details()!.height}`;
-  const result = () => tr('preview.bake_dimensions', { size: size(), scale: percent(details()!.scale) });
+  const result = () => tr('preview.bake_dimensions', { size: size(), scale: percent(details()!.scale), resolution: percent(previewScale()) });
   const hint = () => [tr('preview.quality'), details() && result(), proxyStatus()].filter(Boolean).join(' · ');
   return (
     <Popover
