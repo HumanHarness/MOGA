@@ -14,6 +14,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       ci: ${{ steps.paths.outputs.ci }}
+      engine: ${{ steps.paths.outputs.engine }}
       ui: ${{ steps.paths.outputs.ui }}
       formal: ${{ steps.paths.outputs.formal }}
       cef: ${{ steps.paths.outputs.cef }}
@@ -72,6 +73,55 @@ jobs:
           key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
       - run: pnpm exec playwright install --only-shell chromium
       - run: pnpm test:web
+  # The engine (docs/decisions/web.md, section 10 row 1): its tests, the native build, the browser build (wasm32, with
+  # wasm-bindgen at Cargo.lock's version), and the same frames drawn by both, the browser's in the engine worker over
+  # SwiftShader against native's over lavapipe, so a native-only call breaks the PR that adds it. The toolchain is
+  # rust-toolchain.toml's.
+  engine:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.engine == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: engine
+      - run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends mesa-vulkan-drivers ffmpeg libfontconfig1-dev pkg-config
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen@0.2.130
+      # the tests read the stage's faces, which the packages bring
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with: { node-version: 26, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: cargo test --release --lib --manifest-path engine/Cargo.toml
+      - run: cargo build --release --bin moga-gpu --manifest-path engine/Cargo.toml
+      - run: cargo build --release --lib --target wasm32-unknown-unknown --manifest-path engine/Cargo.toml
+      - run: wasm-bindgen --target web --out-dir engine/pkg engine/target/wasm32-unknown-unknown/release/moga_gpu.wasm
+      - id: pw
+        run: echo "version=$(node -p "require('playwright/package.json').version")" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
+      - run: pnpm exec playwright install --only-shell chromium
+      - name: the same frames, native and in the browser's engine worker
+        run: |
+          node -e "import('./engine/fonts.ts').then((m) => m.writeFaces('engine/out/fonts', require('fs').readFileSync('engine/fixture/source/layers.tsx', 'utf8')))"
+          engine/target/release/moga-gpu --source engine/fixture/source/layers.tsx --faces engine/out/fonts/faces.json --no-device-fonts --from 20 --to 60 --step 40 --out engine/out/gpu
+          node engine/web/check.ts --source layers.tsx --out engine/out --frames 20,60 --min-psnr 60
+          node engine/web/check.ts --source layers.tsx --out engine/out --frames 60 --page --min-psnr 60
+      # a clip and a picture: natively decoded by ffmpeg, in the browser by the engine worker's driver (mediabunny and
+      # WebCodecs, NV12 into the engine's shader); the clip is made here, not kept in the repository
+      - name: the same clip, decoded natively and by the engine worker's WebCodecs driver
+        run: |
+          ffmpeg -loglevel error -y -f lavfi -i testsrc2=size=640x360:rate=30 -t 3 -c:v libvpx-vp9 -b:v 1M -pix_fmt yuv420p engine/fixture/source/media/testsrc.webm
+          engine/target/release/moga-gpu --source engine/fixture/source/webcodecs.tsx --media engine/fixture/source --no-device-fonts --from 0 --to 45 --step 45 --out engine/out/clip/gpu
+          mkdir -p engine/out/clip/fonts && echo '[]' > engine/out/clip/fonts/faces.json
+          node engine/web/check.ts --source webcodecs.tsx --out engine/out/clip --frames 0,45 --min-psnr 55
   # The TSX format in Rust (engine/format): the crate's fmt, clippy and tests, and its Wasm built again to the bytes
   # committed in engine/format/dist (what ops/tsx-parse.ts runs). Rust comes from engine/format/rust-toolchain.toml
   # (rustup is on the runner); wasm-bindgen-cli is a prebuilt binary at the crate's wasm-bindgen version.

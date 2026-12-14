@@ -1,16 +1,18 @@
 // The engine answering the engine protocol (engine/src/protocol.rs) in a browser: its Wasm build drawing over WebGPU
 // to the canvas it is given (an OffscreenCanvas in the engine worker, runtime/engine-worker.ts; a page's canvas where
 // a web view has no worker that can draw), one request at a time. On top of the protocol it keeps the one thing a
-// host needs a clock for, playing: from a frame, drawing each frame as its time comes and saying which it drew.
-// docs/decisions/web.md, sections 1 and 2.
+// host needs a clock for, playing: from a frame, drawing each frame as its time comes and saying which it drew. Clips
+// and pictures the engine asks for are opened and decoded by runtime/engine-media.ts: a drawing that waited on a frame
+// is drawn again when it comes, and `pixels` (what an export and a check read) waits until every frame it shows is
+// there. docs/decisions/web.md, sections 1, 2 and 4.
+import { mediaDriver, type Answered, type Ask, type Wanted } from './engine-media.ts';
+
+export type { Answered, Ask };
 
 /** Frames a second as a fraction: 29.97 is 30000/1001. */
 export type Rate = { num: number; den: number };
 /** Frame `frame` of a film at `rate`: how every time is said to the engine. */
 export type At = { frame: number; rate: Rate };
-/** A request of the protocol, tagged by `op`. */
-export type Ask = { op: string } & Record<string, unknown>;
-export type Answered = { answer: any; bytes?: Uint8Array };
 /** What playing says: each frame it drew (with the boxes of the elements followed), and that it reached the end. */
 export type PlayEvent = { moga: 'time'; frame: number; boxes?: unknown } | { moga: 'ended'; frame: number };
 /** The composition loaded, as `meta` answers it. */
@@ -37,8 +39,19 @@ export type EngineServer = {
   pause(): number;
 };
 
+/** Where a clip or picture of the composition is read from: the stage's own routes (/media/…), on its origin. */
+const mediaUrl = (src: string) => (/^(https?|blob|data):/.test(src) ? src : new URL(src.replace(/^\.?\//, ''), new URL('/', location.href)).href);
+
 /** Opens the engine on `target` (none: headless, frames only read back). Throws where there is no WebGPU. */
-export async function serveEngine(target: OffscreenCanvas | HTMLCanvasElement | undefined, emit: (e: PlayEvent) => void): Promise<EngineServer> {
+/** `browserRgb`: clips' frames in the browser's own conversion to RGB, not the engine's from their planes (the A/B of
+ * web.md, section 4). */
+export type EngineOptions = { browserRgb?: boolean };
+
+export async function serveEngine(
+  target: OffscreenCanvas | HTMLCanvasElement | undefined,
+  emit: (e: PlayEvent) => void,
+  opts: EngineOptions = {},
+): Promise<EngineServer> {
   if (!('gpu' in navigator)) throw new Error('this browser has no WebGPU');
   const pkg = (await import('/engine/pkg/moga_gpu.js' as string)) as Wasm;
   await pkg.default();
@@ -60,7 +73,7 @@ export async function serveEngine(target: OffscreenCanvas | HTMLCanvasElement | 
   // <Html> pages: a drawn frame names the pages it wanted (`pages`); those still owed a frame are drawn by the page
   // server (server/pages.ts, CEF in a process of its own) and handed back (`outside`). Never waited for: playing
   // draws its next frame with what has come, and a still frame is drawn again when its pages land.
-  type Wanted = { key: string; owed: boolean };
+  type PageWanted = { key: string; owed: boolean };
   let paging = false;
   let noPages = '';
   let lastAt: At | null = null;
@@ -71,12 +84,12 @@ export async function serveEngine(target: OffscreenCanvas | HTMLCanvasElement | 
   (globalThis as { mogaPages?: typeof stats }).mogaPages = stats;
   let counted = -1;
   let onTimeAt = -1;
-  const ahead = (p: Wanted) => {
-    const w = p as Wanted & { t: number; fps: number; frame: number };
+  const ahead = (p: PageWanted) => {
+    const w = p as PageWanted & { t: number; fps: number; frame: number };
     return { ...w, t: w.t + 1 / w.fps, frame: w.frame + 1 };
   };
   let tries = 0;
-  const askPages = async (pages: Wanted[], at: At) => {
+  const askPages = async (pages: PageWanted[], at: At) => {
     if (paging || noPages || (!playingNow && !pages.some((p) => p.owed))) return;
     paging = true;
     try {
@@ -112,7 +125,7 @@ export async function serveEngine(target: OffscreenCanvas | HTMLCanvasElement | 
       // the frame still shown is drawn again with its pages: a still one with whatever came, a playing one when a page
       // came at its time (an older picture waits for the next frame)
       const came = head.pages ?? [];
-      if (lastAt === at && (isPlaying() ? came.some((p) => p.frame === at.frame) : came.length > 0)) await drawPaged(at);
+      if (lastAt === at && (isPlaying() ? came.some((p) => p.frame === at.frame) : came.length > 0)) await draw(at);
       // a still frame whose pages have not come yet (a page still loading) asks again, a while
       if (!playingNow && lastAt === at && !came.some((p) => p.frame === at.frame) && tries < 100) {
         tries++;
@@ -124,11 +137,33 @@ export async function serveEngine(target: OffscreenCanvas | HTMLCanvasElement | 
       paging = false;
     }
   };
-  const drawPaged = async (at: At) => {
+  let playing = 0;
+  let playingNow = false;
+  const isPlaying = () => playingNow;
+  let shown = 0;
+  // frames came that a drawing waited for: draw it again, unless playing draws on anyway
+  let again = false;
+  const media = mediaDriver(
+    ask,
+    mediaUrl,
+    () => {
+      if (playingNow || !lastAt || again) return;
+      again = true;
+      queueMicrotask(() => {
+        again = false;
+        if (lastAt) void draw(lastAt);
+      });
+    },
+    { planes: !opts.browserRgb },
+  );
+  /** Draws a frame and takes up what it wants: clip frames to decode, pages to draw. */
+  const draw = async (at: At) => {
     if (lastAt?.frame !== at.frame) tries = 0;
     lastAt = at;
     const a = await ask({ op: 'draw', at });
-    const pages = (a.answer as { pages?: Wanted[] } | null)?.pages;
+    const answer = a.answer as { wants?: Wanted[]; pages?: PageWanted[] } | null;
+    media.want(answer?.wants);
+    const pages = answer?.pages;
     if (pages && playingNow) {
       if (counted !== at.frame) {
         counted = at.frame;
@@ -142,11 +177,6 @@ export async function serveEngine(target: OffscreenCanvas | HTMLCanvasElement | 
     if (pages) void askPages(pages, at);
     return a;
   };
-
-  let playing = 0;
-  let playingNow = false;
-  const isPlaying = () => playingNow;
-  let shown = 0;
   const later = (f: () => void) => (typeof requestAnimationFrame === 'function' ? requestAnimationFrame(f) : setTimeout(f, 1000 / 60));
   const play = (from: number, follow: string[]) => {
     const run = ++playing;
@@ -164,7 +194,7 @@ export async function serveEngine(target: OffscreenCanvas | HTMLCanvasElement | 
         if (frame !== drawn) {
           drawn = shown = frame;
           const at: At = { frame, rate };
-          await drawPaged(at);
+          await draw(at);
           if (run !== playing) return;
           if (frame >= last) {
             playing++;
@@ -189,8 +219,9 @@ export async function serveEngine(target: OffscreenCanvas | HTMLCanvasElement | 
     ask: async (req, bytes) => {
       if (req.op === 'draw' && typeof (req.at as At | undefined)?.frame === 'number') {
         shown = (req.at as At).frame;
-        return drawPaged(req.at as At);
+        return draw(req.at as At);
       }
+      if (req.op === 'pixels') return media.exact(req);
       return ask(req, bytes);
     },
     play,

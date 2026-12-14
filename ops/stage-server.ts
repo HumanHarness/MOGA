@@ -43,8 +43,9 @@ const MIME: Record<string, string> = {
   '.woff': 'font/woff',
   '.wasm': 'application/wasm',
 };
-// the engine's Wasm build (engine/pkg) and the packs' faces, for the preview through the engine
-const STATIC = ['/runtime/', '/core/', '/node_modules/@fontsource/', '/node_modules/three/', '/engine/pkg/', '/engine/library/'];
+// the engine's Wasm build (engine/pkg), the packs' faces and mediabunny (the engine worker's decoder,
+// runtime/engine-media.ts), for the preview through the engine
+const STATIC = ['/runtime/', '/core/', '/node_modules/@fontsource/', '/node_modules/three/', '/node_modules/mediabunny/', '/engine/pkg/', '/engine/library/'];
 
 // The stage page loads core/ and runtime/ TypeScript as ES modules; types are stripped on the way out
 // (no build step). Cached by mtime.

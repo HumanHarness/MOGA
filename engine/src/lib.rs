@@ -514,7 +514,17 @@ impl Painter {
         // the matrices pushed so far, innermost last, and whether each opened a layer to close with it
         let mut stack: Vec<(Affine, bool)> = vec![(Affine::IDENTITY, false)];
         let locale = frame.lang.as_deref();
+        // inside a push at no opacity: nothing up to its pop can show, so none of it is drawn (it would cost a layer)
+        let mut unseen = 0usize;
         for item in &frame.items {
+            if unseen > 0 {
+                match item {
+                    Item::Push { .. } => unseen += 1,
+                    Item::Pop => unseen -= 1,
+                    _ => {}
+                }
+                continue;
+            }
             let parent = stack.last().unwrap().0;
             match item {
                 Item::Push {
@@ -531,6 +541,10 @@ impl Painter {
                     filter,
                     displace,
                 } => {
+                    if *opacity <= 0.0 {
+                        unseen = 1;
+                        continue;
+                    }
                     let m = parent * Affine::new(*matrix);
                     // in screen pixels, turned and scaled as the layer is (its length along each axis)
                     let displace = displace.map_or([0.0; 2], |[x, y]| {
@@ -2381,6 +2395,43 @@ mod tests {
             let f = clip_band(&mut segs, f, m, 20.0, 30.0);
             assert!(area(&segs[f.0 as usize..]).abs() < 1e-3 * k);
         }
+    }
+}
+
+#[cfg(test)]
+mod unseen_tests {
+    use super::*;
+
+    #[test]
+    fn a_group_at_no_opacity_draws_nothing_and_costs_no_layer() {
+        let ops = |o: f64| {
+            let boxed = |x: f64| serde_json::json!({"kind": "box", "place": {"x": x, "y": 10.0}, "w": 10.0, "h": 10.0, "fill": "#ff0000"});
+            let push = |o: f64| serde_json::json!({"kind": "push", "matrix": [1.0, 0.0, 0.0, 1.0, 0.0, 0.0], "opacity": o});
+            let pop = serde_json::json!({"kind": "pop"});
+            // a group at `o` holding a box and a half-seen group with a box of its own, then a box beside it
+            let items = vec![
+                push(o),
+                boxed(10.0),
+                push(0.5),
+                boxed(20.0),
+                pop.clone(),
+                pop,
+                boxed(40.0),
+            ];
+            let frame: Frame = serde_json::from_value(
+                serde_json::json!({"width": 64.0, "height": 64.0, "items": items}),
+            )
+            .unwrap();
+            Painter::new(false).paint(&frame).0.ops
+        };
+        let count = |ops: &[Op]| {
+            let pushes = ops.iter().filter(|o| matches!(o, Op::Push { .. })).count();
+            let pops = ops.iter().filter(|o| matches!(o, Op::Pop)).count();
+            (pushes, pops, ops.len() - pushes - pops)
+        };
+        assert_eq!(count(&ops(0.5)), (2, 2, 3));
+        // only the box beside the group is left
+        assert_eq!(count(&ops(0.0)), (0, 0, 1));
     }
 }
 

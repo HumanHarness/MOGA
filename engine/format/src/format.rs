@@ -3628,6 +3628,16 @@ pub fn compile(source: &str) -> Output {
     })
 }
 
+/// A file named on the command line, as `compile_files` takes it: imports are resolved by `/`, so Windows' backslash becomes
+/// `/` (which Windows reads as well).
+pub fn entry_path(path: &str) -> String {
+    if cfg!(windows) {
+        path.replace('\\', "/")
+    } else {
+        path.to_string()
+    }
+}
+
 /// Compiles the file at `entry` and every component it imports, reading each through `read` (a path in, its text out,
 /// None when there is no such file). Imports are static: relative (`import Badge from "./badge.tsx"`), or of a package
 /// of the project by its name (`import Card from "@moga/motion/title-card.tsx"`, the project's copy in

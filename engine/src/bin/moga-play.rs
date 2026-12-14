@@ -540,7 +540,7 @@ fn run() -> Result<(), String> {
     };
     let source = match (&frames, source) {
         (Some(_), _) => "baked.tsx".to_owned(),
-        (None, Some(s)) => s,
+        (None, Some(s)) => format::entry_path(&s),
         (None, None) => {
             return Err("--source <file.tsx> or --baked <frames.txt> is required".into());
         }

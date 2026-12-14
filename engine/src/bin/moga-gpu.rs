@@ -143,7 +143,9 @@ fn run() -> Result<(), String> {
     let mut pending = None;
     let mut list: Vec<Line> = if let Some(src) = &source {
         let t = Instant::now();
-        let compiled = format::compile_files(src, &|p| std::fs::read_to_string(p).ok());
+        let compiled = format::compile_files(&format::entry_path(src), &|p| {
+            std::fs::read_to_string(p).ok()
+        });
         compile_ms = Some(t.elapsed().as_secs_f64() * 1e3);
         if summary {
             // what the read operations see of a composition, before anything is painted
@@ -797,12 +799,12 @@ fn serve(device_fonts: bool) -> Result<(), String> {
                         &prims,
                         &target.create_view(&wgpu::TextureViewDescriptor::default()),
                     );
-                    Ok((session.shown(tally), vec![]))
+                    Ok((session.drawn(tally), vec![]))
                 }
                 Step::Read(frame) => {
                     let (w, h, px) =
                         pollster::block_on(protocol::read(&mut session.painter, &mut gpu, &frame))?;
-                    Ok((serde_json::json!({ "width": w, "height": h }), px))
+                    Ok((session.read_back(w, h), px))
                 }
             });
         match answered {
