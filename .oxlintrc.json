@@ -35,8 +35,16 @@
   },
   "overrides": [
     {
-      "files": ["examples/camera-pad/shot.tsx"],
-      "globals": { "Composition": "readonly", "Camera": "readonly", "Rect": "readonly", "Ellipse": "readonly" }
+      "files": ["examples/camera-pad/shot.tsx", "examples/camera-pad/inline.tsx"],
+      "globals": {
+        "Composition": "readonly",
+        "Camera": "readonly",
+        "Rect": "readonly",
+        "Ellipse": "readonly",
+        "Layer": "readonly",
+        "Draw": "readonly",
+        "Output": "readonly"
+      }
     },
     {
       "files": ["examples/camera-pad/panel.tsx", "examples/camera-pad/orbit.tsx"],

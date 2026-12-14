@@ -1,7 +1,8 @@
+import { MAX_RECORD_MS, MAX_RECORD_POINTS } from '../../core/tool-recording.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
-import { control, gestureSets, PANEL_FILE, pullBack, target, type Gesture, type ToolPanel } from '../../core/tool-panel.ts';
+import { control, inlineTarget, gestureSets, PANEL_FILE, pullBack, target, type Gesture, type ToolPanel } from '../../core/tool-panel.ts';
 import { exclusive } from '../history.ts';
 import { heard, mayWrite } from '../live-sync.ts';
 import { readTsx, writeTsxAttrs } from '../tsx-nodes.ts';
@@ -118,20 +119,25 @@ export const TOOL_PANELS: Operation[] = [
       properties: {
         path: pathInput,
         element: { type: 'string', minLength: 1 },
-        revision,
+        revision: { anyOf: [revision, { type: 'string', const: 'inline' }] },
         before: { type: 'string' },
+        recorded: {
+          type: 'boolean',
+          description:
+            'Smooth a performance sampled on the playback clock and simplify synchronized keyframes. Up to 8192 samples through recordMs (120 s maximum). Replaces mapped curves from the element start.',
+        },
         points: {
           anyOf: [
             { const: 'pullBack', type: 'string' },
             {
               type: 'array',
               minItems: 2,
-              maxItems: 1024,
+              maxItems: MAX_RECORD_POINTS,
               items: {
                 type: 'object',
                 required: ['ms', 'x', 'y'],
                 additionalProperties: false,
-                properties: { ms: { type: 'integer', minimum: 0, maximum: 3000 }, x: unit, y: unit },
+                properties: { ms: { type: 'integer', minimum: 0, maximum: MAX_RECORD_MS }, x: unit, y: unit },
               },
             },
           ],
@@ -139,10 +145,12 @@ export const TOOL_PANELS: Operation[] = [
       },
     },
     run: ({ project }, i) => {
-      const panel = current(project.dir);
-      if (!panel || panel.revision !== i.revision) throw Error('Tool panel changed');
-      const at = target(i.path, readTsx(project.dir, i.path).tree, i.element, panel.mapping);
+      const panel = i.revision === 'inline' ? null : current(project.dir);
+      if (i.revision !== 'inline' && panel?.revision !== i.revision) throw Error('Tool panel changed');
+      const tree = readTsx(project.dir, i.path).tree;
+      const at = panel ? target(i.path, tree, i.element, panel.mapping) : inlineTarget(i.path, tree, i.element);
       if (!at || at.before !== i.before) throw Error('Gesture target changed');
+      if (i.recorded && i.points === 'pullBack') throw Error('A recording requires timed points');
       return writeTsxAttrs(project.dir, i.path, gestureSets(at, { ...i, points: i.points === 'pullBack' ? pullBack(at) : i.points } as Gesture));
     },
   },
@@ -150,18 +158,24 @@ export const TOOL_PANELS: Operation[] = [
     name: 'tool_gesture_target',
     fr: 'FR6.2',
     description:
-      'Read a top-level Layer or Camera and its axes for apply_tool_gesture. For a camera, use a positive constant lens. Relative bindings accept literal numbers or numeric keys.',
-    input: { type: 'object', required: ['path', 'element'], properties: { path: pathInput, element: { type: 'string', minLength: 1 } } },
+      'Read a top-level Layer or Camera and its axes for apply_tool_gesture. For a camera, use a positive constant lens. Relative bindings accept literal numbers or numeric keys. For an inline camera use inline:true with JSON export const meta = {"controls":[{"element":"rig","type":"orbit"}]}. Use dolly or pad with channels such as [{"attr":"roll","input":"x","by":30}] for explicit camera bindings. To change a numeric node field use {"element":"badge/ring","attr":"w","type":"slider","min":0,"max":400,"step":1} in controls.',
+    input: {
+      type: 'object',
+      required: ['path', 'element'],
+      properties: { inline: { type: 'boolean' }, path: pathInput, element: { type: 'string', minLength: 1 } },
+    },
     run: ({ project }, i) => {
-      const panel = current(project.dir);
-      if (!panel) throw Error('No tool panel');
-      const at = target(i.path, readTsx(project.dir, i.path).tree, i.element, panel.mapping);
+      const panel = i.inline ? null : current(project.dir);
+      if (!panel && !i.inline) throw Error('No tool panel');
+      const tree = readTsx(project.dir, i.path).tree;
+      const at = panel ? target(i.path, tree, i.element, panel.mapping) : inlineTarget(i.path, tree, i.element);
       if (!at) throw Error('Pick a compatible top-level Layer or perspective Camera with numeric channels');
       return {
-        revision: panel.revision,
+        revision: panel?.revision ?? 'inline',
         element: i.element,
         path: i.path,
         axes: at.axes,
+        recordMs: at.recordMs,
         ...(at.orbit ? { orbit: at.orbit } : {}),
         before: at.before,
         ...(at.relative ? { relative: true, maxMs: at.maxMs, start: at.start } : {}),

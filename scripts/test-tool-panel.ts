@@ -1,5 +1,5 @@
 // Run from the repository root after building engine/pkg. A busy port must fail before launching the Studio.
-import { spawn } from 'node:child_process';
+import { spawn, execFileSync } from 'node:child_process';
 import { once } from 'node:events';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -18,16 +18,26 @@ process.env.MOGA_HOME = home;
 const ctx = createContext(dir);
 const original = fs.readFileSync(path.join(REPO, 'engine/fixture/source/layers.tsx'), 'utf8');
 const read = () => fs.readFileSync(path.join(dir, file), 'utf8');
+const inline = 'compositions/inline.tsx';
+const source = fs
+  .readFileSync(path.join(REPO, 'examples/camera-pad/inline.tsx'), 'utf8')
+  .replace('duration={12}', 'duration={40}')
+  .replace('</Composition>', '<Audio id="music" src="media/beat.wav" /></Composition>');
+let heard = false;
 const shot = 'compositions/shot.tsx';
 const camera = fs.readFileSync(path.join(REPO, 'examples/camera-pad/shot.tsx'), 'utf8');
 const handler = createHandler(ctx.project, { registry, ctx });
 let writes = 0;
 try {
+  fs.mkdirSync(path.join(dir, 'media'), { recursive: true });
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'anullsrc=r=16000:cl=mono:d=40', path.join(dir, 'media', 'beat.wav')]);
+  fs.writeFileSync(path.join(dir, inline), source);
   fs.writeFileSync(path.join(dir, file), original);
   fs.writeFileSync(path.join(dir, shot), camera);
   fs.mkdirSync(path.join(REPO, 'out/studio-nsh'), { recursive: true });
   await registry.run('put_tool_panel', { toolSource: 'function panel(){return <GesturePad version={1} title="Orbit" mapping="position" />}' }, ctx);
   const server = await listen((req, res) => {
+    if (req.url?.endsWith('/media/beat.wav')) heard = true;
     if (req.url === '/api/ops/apply_tool_gesture') writes++;
     return handler(req, res);
   }, 8790);
@@ -39,7 +49,17 @@ try {
     });
     const [code] = await once(app, 'exit');
     assert.equal(code, 0);
-    assert.equal(writes, 3);
+    assert.equal(writes, 4);
+    assert.ok(heard, 'Music requested from the project during the take');
+    const text = () => fs.readFileSync(path.join(dir, inline), 'utf8');
+    assert.match(text(), /id="ring"[^>]*w=\{\[/);
+    await registry.run('undo', {}, ctx);
+    assert.doesNotMatch(text(), /id="ring"[^>]*w=\{\[/);
+    const recorded = await compileTsx(dir, inline);
+    assert.ok(recorded.composition, JSON.stringify(recorded.diagnostics));
+    assert.match(fs.readFileSync(path.join(dir, inline), 'utf8'), /focusDistance=\{\[/);
+    await registry.run('undo', {}, ctx);
+    assert.equal(fs.readFileSync(path.join(dir, inline), 'utf8'), source);
     assert.equal(((await registry.run('tool_panel', {}, ctx)) as { mapping: string }).mapping, 'orbit');
     const dolly = await compileTsx(dir, shot);
     assert.ok(dolly.composition, JSON.stringify(dolly.diagnostics));
@@ -54,7 +74,7 @@ try {
     assert.notEqual(read(), original);
     await registry.run('undo', {}, ctx);
     assert.equal(read(), original);
-    console.log('Three applied gestures, two live replacements, three undos. Original TSX restored.');
+    console.log('Four applied gestures including an inline recording, two live replacements, one manual keyframe, five undos. Original TSX restored.');
   } finally {
     server.closeAllConnections();
     server.close();

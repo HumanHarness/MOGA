@@ -109,3 +109,43 @@ toolpad.replace:
   de: Ersetzt die Kamerakurven ab Beginn der Aufnahme.
   fr: Remplace les courbes de caméra depuis le début du plan.
   pt: Substitui as curvas da câmera desde o início da cena.
+toolpad.record:
+  en: Record
+  zh: 录制
+  zh-Hant: 錄製
+  ja: 記録
+  ko: 녹화
+  es: Grabar
+  de: Aufnehmen
+  fr: Enregistrer
+  pt: Gravar
+toolpad.stop:
+  en: Stop
+  zh: 停止
+  zh-Hant: 停止
+  ja: 停止
+  ko: 정지
+  es: Parar
+  de: Stopp
+  fr: Arrêter
+  pt: Parar
+toolpad.audio:
+  en: Music unavailable
+  zh: 音乐播放失败
+  zh-Hant: 音樂播放失敗
+  ja: 音楽を再生できません
+  ko: 음악 재생 실패
+  es: Sin música
+  de: Musik nicht verfügbar
+  fr: Musique indisponible
+  pt: Música indisponível
+toolpad.replay:
+  en: Replay
+  zh: 回放
+  zh-Hant: 重播
+  ja: 再生
+  ko: 다시 재생
+  es: Repetir
+  de: Abspielen
+  fr: Rejouer
+  pt: Repetir

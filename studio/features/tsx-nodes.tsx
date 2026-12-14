@@ -4,6 +4,10 @@
 // file is doing is always said: reading, ready, writing, could not be read (and why), and why the last edit was refused
 // (tsx-phase.ts). A number or a colour is held under the hand (held-tsx.ts): tuned on the stage as it moves, written
 // once as it is let go, and kept on the stage until the stage has loaded what was written.
+import { inlineTarget, sliderOf } from '../../core/tool-panel.ts';
+import { cameraAt } from '../../core/tool-mapping.ts';
+import { CameraPad } from './camera-pad';
+import { viewOnlyNow } from './read-only';
 import { computed, List, Scroll, signal, Text, untracked, View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { graphOf, statesOf } from '../../core/node-edits.ts';
@@ -15,13 +19,13 @@ import { ColorValue } from '../ui/color';
 import { TextField } from '../ui/field';
 import { Icon, type IconName, type Tone } from '../ui/icon';
 import { nodeIcon, nodeLabel } from './node-look';
-import { NumberField } from '../ui/scrub';
+import { NumberField, Slider } from '../ui/scrub';
 import { Switch } from '../ui/switch';
 import { Segmented } from '../ui/tabs';
 import { holdTsx, setTsx, tsxDraft, type TsxValueAt } from './held-tsx';
 import { iconsOnly } from './tab-layout';
 import { TsxCode, tsxView, type TsxView } from './tsx-code-panel';
-import { editTsx, tsxState } from './tsx-open';
+import { editTsx, tsxState, tsxOpen } from './tsx-open';
 import { layersOf } from './tsx-keys';
 import { shownPhase } from './tsx-phase';
 import { layersPick, pickedLayer, pickedLayers, pickedNode } from './tsx-pick';
@@ -102,6 +106,32 @@ export function TsxNodes() {
   );
 }
 
+function InlineCamera() {
+  const camera = computed(() => {
+    const file = tsxOpen();
+    return file?.tree.tops.some((top) => top.id === 'export:meta') ? cameraAt(file.tree, playhead()) : null;
+  });
+  const pick = computed(() => {
+    const file = tsxOpen(),
+      element = camera();
+    if (!file || !element || viewOnlyNow()) return null;
+    const at = inlineTarget(file.path, file.tree, element);
+    return at ? { at, element, panel: { revision: 'inline' }, path: file.path } : null;
+  });
+  return (
+    <If when={pick()}>
+      {(current) => (
+        <Each of={[current()]} key={(item) => JSON.stringify([item.element, item.path])}>
+          {() => (
+            <View class="px-(--space-3)" style={{ height: 508 }} testID="inline-camera">
+              <CameraPad read={pick} />
+            </View>
+          )}
+        </Each>
+      )}
+    </If>
+  );
+}
 /** The layers, their nodes and their values, the same in the column (A) and the properties panel (B). */
 export function TsxRows() {
   const s = () => tsxState();
@@ -156,6 +186,7 @@ export function TsxRows() {
             <LayersHeader reveal={reveal} />
           </If>
           <Scroll class="min-h-0 flex-1" contentClass="gap-(--space-1) pb-(--space-2)" testID="tsx-rows">
+            <InlineCamera />
             <Each of={layersOf(s().tree?.root ?? [])} key={(l: TsxEl) => l.id}>
               {(l: () => TsxEl) => <LayerRow layer={l()} />}
             </Each>
@@ -280,13 +311,19 @@ function ValueRow(props: { layer: string; node: string; name: string; src: strin
   const v = () => valueOf(props.src);
   const id = () => `tsx-value-${props.node}-${props.name}`;
   const at = { layer: props.layer, node: props.node, attr: props.name };
+  const slider = computed(() => {
+    const tree = tsxState().tree,
+      value = v();
+    if (!tree || !(value.kind === 'number' || (value.kind === 'keys' && value.numeric))) return null;
+    return sliderOf(tree, props.layer + '/' + props.node, props.name);
+  });
   /** Source written as typed (an expression, keyframes of text): no draft, nothing on the stage. */
   const source = (src: string) => void editTsx({ layer: props.layer, edit: { edit: 'value', node: props.node, attr: props.name, value: src } });
   return (
-    <View class="min-h-8 flex-row items-center gap-(--space-2) px-(--space-1)" testID={id()}>
+    <View class={slider() ? 'gap-(--space-1) px-(--space-1)' : 'min-h-8 flex-row items-center gap-(--space-2) px-(--space-1)'} testID={id()}>
       <Text class={`w-20 truncate ${SMALL} text-muted-foreground`}>{props.name}</Text>
-      <View class="flex-1 flex-row items-center gap-(--space-1)">
-        <Field v={v()} at={at} id={id()} source={source} />
+      <View class={`${slider() ? '' : 'flex-1'} flex-row items-center gap-(--space-1)`}>
+        <Field slider={slider} v={v()} at={at} id={id()} source={source} />
       </View>
     </View>
   );
@@ -313,7 +350,13 @@ const colorAt = (at: Pick<TsxValueAt, 'layer' | 'node' | 'attr'>): TsxValueAt =>
   source: (c) => sourceOf({ kind: 'color', color: c as string }),
 });
 
-function Field(props: { v: Value; at: Pick<TsxValueAt, 'layer' | 'node' | 'attr'>; id: string; source: (src: string) => void }) {
+function Field(props: {
+  slider: () => ReturnType<typeof sliderOf>;
+  v: Value;
+  at: Pick<TsxValueAt, 'layer' | 'node' | 'attr'>;
+  id: string;
+  source: (src: string) => void;
+}) {
   const v = props.v;
   const name = props.at.attr;
   if (v.kind === 'number' || (v.kind === 'keys' && v.numeric)) {
@@ -347,16 +390,37 @@ function Field(props: { v: Value; at: Pick<TsxValueAt, 'layer' | 'node' | 'attr'
             testID={`${props.id}-key`}
           />
         </If>
-        <NumberField
-          value={now()}
-          min={-1e6}
-          max={1e6}
-          step={0.01}
-          onChange={(n) => holdTsx(held, n)}
-          onEnd={(n) => void setTsx(held, n)}
-          label={name}
-          testID={`${props.id}-field`}
-        />
+        <If
+          when={props.slider()}
+          else={
+            <NumberField
+              value={now()}
+              min={-1e6}
+              max={1e6}
+              step={0.01}
+              onChange={(n) => holdTsx(held, n)}
+              onEnd={(n) => void setTsx(held, n)}
+              label={name}
+              testID={`${props.id}-field`}
+            />
+          }
+        >
+          {(range) => (
+            <View class="flex-1">
+              <Slider
+                label={name}
+                size="sm"
+                value={now()}
+                min={range().min}
+                max={range().max}
+                step={range().step}
+                onChange={(n) => holdTsx(held, n)}
+                onEnd={(n) => void setTsx(held, n)}
+                testID={props.id + '-slider'}
+              />
+            </View>
+          )}
+        </If>
       </>
     );
   }

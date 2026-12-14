@@ -88,11 +88,11 @@ export const st = perScope(() => ({
   headAt: 0,
   headT: -1,
   lastT: -1,
+  record: null as null | ((t: number, ended: boolean) => boolean),
   /** The stall last noted from the stage's heartbeat (its phase), so one stall is one log entry. */
   stalled: '',
 }));
-/** How long the stage may stay starting to play (opening clips, first frame, sounds), and its running clock go without
- * drawing, before the Studio notes it stalled (ms; #679). */
+/** Stage start and playback stall thresholds in ms (#679). */
 const START_STALL_MS = 3000;
 const DRAW_STALL_MS = 1500;
 /** How often the Studio's playhead follows the playing stage, ms. */
@@ -527,6 +527,7 @@ export function onMessage(data: string) {
       if (dt >= 0.5 && at - own.headAt >= HEAD_MS) playbackFps.set(+(own.playFrames / dt).toFixed(1));
     }
     const t = (m as unknown as { t: number }).t;
+    if (own.record?.(t, false)) return;
     // a layer's tab plays its element's stretch over and over
     const span = layerSpan();
     if (span && t >= span.to - 1e-6) {
@@ -536,8 +537,7 @@ export function onMessage(data: string) {
     }
     const b = (m as { boxes?: FollowedBox[] }).boxes;
     if (b) onBoxes(b);
-    // the stage plays on its own clock; the Studio's playhead follows it 15 times a second, not on every frame, which
-    // keeps a long film's playback from redrawing the Studio (and churning its memory) on every frame
+    // Sample the take before throttling Studio redraws.
     own.lastT = t;
     if (at - own.headAt < HEAD_MS) return;
     own.headAt = at;
@@ -560,7 +560,7 @@ export function onMessage(data: string) {
     stageTally(m as unknown as StageSecond & { t: number });
   } else if (m.type === 'boxes') onBoxes((m as { boxes?: FollowedBox[] }).boxes ?? []);
   else if (m.type === 'ended') {
-    // a layer's tab plays its element's stretch over and over, and with the loop on, so does the whole composition
+    if (st().record?.(duration(), true)) return;
     const from = layerSpan()?.from ?? (looping() ? 0 : null);
     if (from === null) {
       // it stops on the last frame, where the next play starts it again from the beginning

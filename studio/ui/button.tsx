@@ -52,6 +52,8 @@ export function Button(props: {
   split?: boolean | 'end';
   disabled?: boolean;
   onPress?: () => void;
+  onPressDown?: () => void;
+  onPressUp?: () => void;
   /** The key that presses it, drawn on it after the label (ui/keycap.tsx), instead of words about it elsewhere. */
   shortcut?: string;
   testID?: string;
@@ -70,6 +72,8 @@ export function Button(props: {
     <BaseButton
       ref={spot(props.testID, () => (props.disabled ? undefined : props.onPress))}
       onPress={props.onPress}
+      onPressDown={props.onPressDown}
+      onPressUp={props.onPressUp}
       disabled={props.disabled}
       // it takes no press now: say so before the press
       style={props.disabled ? { cursor: DISABLED } : undefined}

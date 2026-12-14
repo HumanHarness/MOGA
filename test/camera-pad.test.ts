@@ -1,3 +1,5 @@
+import { keyIndices, smoothTake, takeFrom } from '../core/tool-recording.ts';
+import { stopsOf } from '../core/tsx-values.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -8,8 +10,8 @@ import { registry } from '../ops/registry.ts';
 import { compileTsx, tsxBoxesAt, tsxProps } from '../ops/tsx-compile.ts';
 import { readTsx } from '../ops/tsx-nodes.ts';
 import { cameraAt } from '../core/tool-mapping.ts';
-import { control, easeTo, preview, target, type ToolPanel } from '../core/tool-panel.ts';
-import { cameraWheel, cameraKey, HOME } from '../studio/features/camera-input.ts';
+import { control, easeTo, preview, target, sliderOf, type ToolPanel } from '../core/tool-panel.ts';
+import { cameraWheel, cameraKey, HOME, steering } from '../studio/features/camera-input.ts';
 import { tmpProject, REPO } from './helpers.ts';
 
 const readExample = (name: string) => fs.readFileSync(path.join(REPO, 'examples/camera-pad', name + '.tsx'), 'utf8');
@@ -155,4 +157,94 @@ test('Studio receives successful replacements and removal even if file changes a
   } finally {
     heard.delete(notify);
   }
+});
+
+test('holding two keys accelerates continuously and coasts to rest without OS repeats', () => {
+  const move = (dt: number) => {
+    const d = steering();
+    d.press('d');
+    d.press('w');
+    let p = HOME;
+    const first = d.advance(p, dt);
+    p = first;
+    for (let i = 1; i < 400 / dt; i++) p = d.advance(p, dt);
+    assert.ok((first.x - HOME.x) / dt < (p.x - HOME.x) / 400);
+    d.release('d');
+    d.release('w');
+    const coast = d.advance(p, dt);
+    assert.ok(coast.x > p.x && coast.y < p.y);
+    p = coast;
+    for (let i = 1; i < 800 / dt; i++) p = d.advance(p, dt);
+    assert.equal(d.active(), false);
+    d.press('s');
+    d.clear();
+    assert.deepEqual(d.advance(p, dt), p);
+    return p;
+  };
+  assert.ok(Math.abs(move(10).x - move(40).x) < 0.0001);
+});
+
+test('recording follows the playback clock, filters jitter and keeps both endpoints and a long rest', () => {
+  const take = takeFrom(HOME, 8000);
+  for (let i = 1; i <= 500; i++) {
+    const x = i < 125 ? 0.5 + i / 500 : i <= 375 ? 0.75 : 0.75 - (i - 375) / 500;
+    take.sample(i * 16, { ...HOME, x, y: i < 125 ? 0.5 + (i % 2 ? 1 : -1) * 0.02 : 0.5 });
+  }
+  assert.equal(take.sample(8000, HOME, true), true);
+  assert.equal(take.points.length, 501);
+  const s = smoothTake(take.points);
+  assert.deepEqual(s[0], HOME);
+  assert.deepEqual(s.at(-1), { ...HOME, ms: 8000 });
+  assert.ok(Math.abs(s[70]!.y - 0.5) < 0.003);
+  assert.equal(s[250]!.x, 0.75);
+  const keep = keyIndices(
+    s,
+    s.map((p) => ({ x: p.x, y: p.y })),
+  );
+  assert.ok(keep.length < 200);
+  assert.ok(!keep.some((i) => s[i]!.ms > 2200 && s[i]!.ms < 5800));
+  assert.equal(take.sample(100, HOME), true);
+});
+
+test('inline controls edit a long TSX take without a tool install, keep key times together and undo once', async () => {
+  const { tree, run, dir, read, props, file } = fixture(readExample('inline'));
+  const original = read();
+  assert.deepEqual(sliderOf(tree(), 'badge/ring', 'w'), { min: 80, max: 440, step: 2 });
+  assert.equal(sliderOf(tree(), 'badge/ring', 'h'), null);
+  const { revision, before, recordMs } = await run<{ revision: string; before: string; recordMs: number }>('tool_gesture_target', { ...pick, inline: true });
+  assert.equal(revision, 'inline');
+  assert.equal(recordMs, 12000);
+  const points = [HOME, { x: 0.625, y: 0.8, ms: 2100 }, { x: 0.625, y: 0.8, ms: 5200 }, { ...HOME, ms: 8000 }];
+  const input = { ...pick, revision, before, points };
+  await assert.rejects(run('apply_tool_gesture', input));
+  await run('apply_tool_gesture', { ...input, recorded: true });
+  const c = await compileTsx(dir, pick.path);
+  assert.ok(c.composition, JSON.stringify(c.diagnostics));
+  const pose = await props(4);
+  assert.ok(Math.abs(Number(pose.x) - (640 + 1200 * 2 ** 0.6 * Math.SQRT1_2)) < 1);
+  assert.equal((await props(8)).x, 640);
+  const attrs = tree().root[0]!.children[0]!.attrs;
+  const times = (name: string) => stopsOf(attrs[name]!)!.map((s) => s.at);
+  assert.deepEqual(times('x'), times('z'));
+  assert.deepEqual(times('x'), times('focusDistance'));
+  assert.ok(times('x').length < 150);
+  await run('undo');
+  assert.equal(read(), original);
+  fs.writeFileSync(file, original.replace('"orbit"', '"dolly"'));
+  await assert.rejects(run('apply_tool_gesture', { ...input, recorded: true }), /target changed/);
+  fs.writeFileSync(file, original.replace('"orbit"', '"code"').replace('"step":2', '"step":0'));
+  assert.equal(sliderOf(tree(), 'badge/ring', 'w'), null);
+  await assert.rejects(run('apply_tool_gesture', { ...input, recorded: true }));
+});
+
+test('an agent can give one camera number a pad without replacing other axes', async () => {
+  const source = readExample('inline').replace('"type":"orbit"', '"type":"pad","channels":[{"attr":"roll","by":30,"input":"x"}]');
+  const { run, tree, props, read } = fixture(source);
+  const { revision, before } = await run<{ revision: string; before: string }>('tool_gesture_target', { ...pick, inline: true });
+  const settings = { ...pick, before, revision, recorded: true };
+  await assert.rejects(run('apply_tool_gesture', { ...settings, points: [HOME, { ...HOME, y: 1, ms: 2000 }] }), /did not move/);
+  assert.equal(read(), source);
+  await run('apply_tool_gesture', { ...settings, points: [HOME, { ...HOME, x: 1, ms: 4000 }] });
+  assert.equal((await props(2)).roll, 15);
+  assert.equal(tree().root[0]!.children[0]!.attrs.z, '{1200}');
 });

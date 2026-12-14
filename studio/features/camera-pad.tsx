@@ -1,4 +1,8 @@
-import { cleanup, computed, keymap, signal, Text, View, type GestureResponderEvent, type WheelEvent, type ViewRef } from 'nsh';
+import { recordInput } from './record-input';
+import { ready } from './preview-stage';
+import { playing } from '../store';
+import { smoothTake, keyIndices, takeFrom } from '../../core/tool-recording.ts';
+import { cleanup, computed, lifecycle, type KeyEvent, signal, Text, View, type GestureResponderEvent, type WheelEvent, type ViewRef } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { canPull, easeTo, preview, type PadTarget, type Sample } from '../../core/tool-panel.ts';
 import { here, bind } from '../scope';
@@ -6,7 +10,7 @@ import { Button } from '../ui/button';
 import { Segmented } from '../ui/tabs';
 import { inContent } from '../ui/zoom';
 import { PRECISE } from '../ui/cursors';
-import { cameraKey, cameraWheel, HOME, type Direction } from './camera-input';
+import { steering, cameraKey, cameraWheel, HOME, type Direction } from './camera-input';
 import { held } from './held-param';
 import { toolHeld } from './held-tool';
 import { editTsx, tsxState } from './tsx-open';
@@ -24,19 +28,30 @@ export function CameraPad(props: { read: () => CameraPick | null }) {
     pos = signal(HOME),
     seconds = signal('2'),
     saving = signal(false),
+    recording = signal(false),
+    take = signal<Sample[] | null>(null),
+    elapsed = signal(0),
+    musicFailed = signal(false),
     status = signal('');
   const at = () => props.read()?.at;
   const orbit = () => at()?.orbit;
   const span = () => Math.min(Number(seconds()) * 1000, at()?.maxMs ?? 0);
-  const moved = () => pos().x !== 0.5 || pos().y !== 0.5;
+  let session: ReturnType<typeof recordInput>;
+  const drive = steering();
+  const moved = () => !!take() || pos().x !== 0.5 || pos().y !== 0.5;
   const key = 'camera:' + props.read()!.panel.revision;
   let view: ViewRef | undefined,
-    unbind: (() => void) | undefined,
     approved = false;
   let pin: CameraPick | null = null;
   let drag: { origin: Sample; x: number; y: number } | null = null;
   const live = () => !viewOnlyNow() && !tsxState().flight && !tsxState().queue.length;
   function reset() {
+    session?.stop();
+    session = undefined;
+    recording.set(false);
+    take.set(null);
+    musicFailed.set(false);
+    blur();
     pin = null;
     approved = false;
     drag = null;
@@ -55,19 +70,19 @@ export function CameraPad(props: { read: () => CameraPick | null }) {
   async function write() {
     if (!approved || !pin || !valid()) return false;
     const { element, at, panel } = pin;
-    const points = easeTo({ ...pos(), ms: span() });
-    const ok = await editTsx({ gesture: { element, before: at.before, revision: panel.revision, points } }, w);
+    const points = take() ?? easeTo({ ...pos(), ms: span() });
+    const ok = await editTsx({ gesture: { element, before: at.before, revision: panel.revision, points, ...(take() ? { recorded: true } : {}) } }, w);
     w.run(() => status.set(ok ? tr('toolpad.saved') : tr('toolpad.stale')));
     return ok;
   }
   function adjust(p: Sample) {
-    if (saving() || !live()) return;
+    if (saving() || take() || !live()) return;
     if (pin && !valid()) {
       cancel();
       status.set(tr('toolpad.stale'));
       return;
     }
-    if (p.x === 0.5 && p.y === 0.5) {
+    if (!recording() && p.x === 0.5 && p.y === 0.5) {
       const heldDrag = drag;
       cancel();
       drag = heldDrag;
@@ -76,6 +91,10 @@ export function CameraPad(props: { read: () => CameraPick | null }) {
     pin ??= props.read();
     if (!pin) return;
     status.set('');
+    show(p);
+  }
+  function show(p: Sample) {
+    if (!pin) return;
     hand.hold(
       toolHeld(key, pin.element, pin.at, (v) => pos.set(v), reset, write),
       p,
@@ -87,23 +106,130 @@ export function CameraPad(props: { read: () => CameraPick | null }) {
       status.set(tr('toolpad.stale'));
       return;
     }
+    blur();
     approved = true;
     saving.set(true);
     void hand.commit(key).finally(() => w.run(() => saving.set(false)));
   }
-  function step(k: Direction) {
-    adjust(cameraKey(pos(), k));
+
+  function record() {
+    if (session) return session.finish();
+    const current = props.read();
+    if (!current || !live() || saving() || playing()) return;
+    const saved = take();
+    if (saved) {
+      if (!valid()) return cancel();
+      const path = smoothTake(saved);
+      const limit = path.at(-1)!.ms;
+      session = recordInput(
+        current.at,
+        limit,
+        valid,
+        (ms) => {
+          elapsed.set(ms);
+          show(path[Math.round((ms / limit) * (path.length - 1))]!);
+        },
+        () => {
+          session = undefined;
+          recording.set(false);
+          show(path.at(-1)!);
+        },
+        cancel,
+        () => musicFailed.set(true),
+      );
+      if (session) {
+        recording.set(true);
+        elapsed.set(0);
+        show(HOME);
+      }
+      return;
+    }
+    if (moved()) return;
+    const raw = takeFrom(HOME, current.at.recordMs);
+    blur();
+    recording.set(true);
+    elapsed.set(0);
+    status.set('');
+    adjust(HOME);
+    view?.focus();
+    session = recordInput(
+      current.at,
+      current.at.recordMs,
+      valid,
+      (ms, last) => {
+        elapsed.set(ms);
+        raw.sample(ms, pos(), last);
+      },
+      () => {
+        const points = raw.points;
+        session = undefined;
+        recording.set(false);
+        blur();
+        drag = null;
+        if (points.length < 2 || !points.some((p) => p.x !== 0.5 || p.y !== 0.5)) {
+          cancel();
+          return;
+        }
+        const smooth = smoothTake(points);
+        const poses = smooth.map((p) => preview(current.at, p));
+        if (poses.every((p) => Object.keys(p).every((k) => p[k] === poses[0]![k]))) {
+          cancel();
+          return;
+        }
+        take.set(points);
+        const count = keyIndices(smooth, poses).length;
+        status.set((points.at(-1)!.ms / 1000).toFixed(2) + ' s  ·  ' + smooth.length + ' → ' + count + ' ◆');
+      },
+      cancel,
+      () => musicFailed.set(true),
+    );
+    if (!session) cancel();
+  }
+  const started = new Map<Direction, number>();
+  let last = 0,
+    scheduled = false;
+  function animate() {
+    scheduled = false;
+    if (!drive.active()) return;
+    if (w.closed || lifecycle() !== 'active') return blur();
+    const now = performance.now();
+    const p = drive.advance(pos(), now - last);
+    last = now;
+    if (p.x !== pos().x || p.y !== pos().y) adjust(p);
+    if (drive.active()) schedule();
+  }
+  function schedule() {
+    if (scheduled) return;
+    scheduled = true;
+    setTimeout(() => w.run(animate), 16);
+  }
+  function press(k: Direction) {
+    if (take() || saving() || started.has(k)) return;
+    if (!drive.active()) last = performance.now();
+    started.set(k, performance.now());
+    drive.press(k);
+    schedule();
+  }
+  function release(k: Direction) {
+    const at = started.get(k);
+    if (at === undefined) return;
+    started.delete(k);
+    drive.release(k);
+    if (performance.now() - at < 16 && !drive.active()) adjust(cameraKey(pos(), k));
+  }
+  function hardware(e: KeyEvent, down: boolean) {
+    if (e.cancelled) return blur();
+    if (down && (e.modifiers.control || e.modifiers.alt || e.modifiers.platform || e.repeat)) return;
+    const k = e.key.toLowerCase();
+    if (k === 'escape' && down) return cancel();
+    if (k === 'w' || k === 'a' || k === 's' || k === 'd') {
+      if (down) press(k);
+      else release(k);
+    }
   }
   function blur() {
-    unbind?.();
-    unbind = undefined;
-  }
-  function focus() {
-    blur();
-    unbind = keymap.bind(
-      { w: bind(() => step('w')), a: bind(() => step('a')), s: bind(() => step('s')), d: bind(() => step('d')), escape: bind(cancel) },
-      { when: 'notEditing', overFocused: true },
-    );
+    drive.clear();
+    started.clear();
   }
   cleanup(() =>
     w.run(() => {
@@ -129,15 +255,24 @@ export function CameraPad(props: { read: () => CameraPick | null }) {
   const angle = () => (orbit()?.angle ?? 0) + (pos().x - 0.5) * 2 * Math.PI;
   const distance = () => radius() * 2 ** (2 * pos().y - 2);
   function direction(k: Direction) {
+    let pressed = false;
     return (
       <Button
         variant="tonal"
         size="sm"
         label={k.toUpperCase()}
         testID={'camera-' + k}
+        disabled={!!take() || saving()}
+        onPressDown={() => {
+          pressed = true;
+          view?.focus();
+          press(k);
+        }}
+        onPressUp={() => release(k)}
         onPress={() => {
           view?.focus();
-          step(k);
+          if (!pressed) adjust(cameraKey(pos(), k));
+          pressed = false;
         }}
       />
     );
@@ -156,7 +291,9 @@ export function CameraPad(props: { read: () => CameraPick | null }) {
         testID="camera-pad"
         ref={(r) => (view = r)}
         focusable
-        onFocus={focus}
+        captureKeys={['w', 'a', 's', 'd', 'escape']}
+        onKeyDown={(e) => hardware(e, true)}
+        onKeyUp={(e) => hardware(e, false)}
         onBlur={blur}
         style={{ cursor: PRECISE }}
         onLayout={(e) => {
@@ -211,22 +348,50 @@ export function CameraPad(props: { read: () => CameraPick | null }) {
         </View>
       </View>
       <View class="flex-row items-center justify-between">
-        <Segmented
-          value={seconds()}
-          items={['1', '2', '3'].map((value) => ({ value, label: value + ' s' }))}
-          onChange={(v) => seconds.set(v)}
-          testID="camera-duration"
-        />
-        <If when={!!at() && canPull(at()!)}>
-          <Button size="sm" variant="outlined" label={tr('toolpad.pull')} testID="camera-pull" onPress={() => adjust({ ...HOME, y: 1 })} />
+        <If when={!recording() && !take()}>
+          <Segmented
+            value={seconds()}
+            items={['1', '2', '3'].map((value) => ({ value, label: value + ' s' }))}
+            onChange={(v) => seconds.set(v)}
+            testID="camera-duration"
+          />
         </If>
       </View>
-      <Text testID={status() === tr('toolpad.saved') ? 'camera-saved' : moved() ? 'camera-draft' : 'camera-status'} class={hint}>
-        {status() || span() / 1000 + ' s · ' + tr('toolpad.replace')}
+      <View class="flex-row items-center gap-(--space-2)">
+        <If when={!recording() && !take() && !!at() && canPull(at()!)}>
+          <Button size="sm" variant="outlined" label={tr('toolpad.pull')} testID="camera-pull" onPress={() => adjust({ ...HOME, y: 1 })} />
+        </If>
+        <Button
+          size="sm"
+          testID={recording() ? 'camera-stop' : take() ? 'camera-replay' : 'camera-record'}
+          label={recording() ? tr('toolpad.stop') : take() ? tr('toolpad.replay') : tr('toolpad.record')}
+          variant={recording() ? 'danger' : 'tonal'}
+          onPress={record}
+          disabled={!recording() && (!ready() || playing() || (moved() && !take()) || saving())}
+        />
+      </View>
+      <If when={musicFailed()}>
+        <Text class={hint}>{tr('toolpad.audio')}</Text>
+      </If>
+      <Text
+        testID={
+          recording()
+            ? 'camera-recording'
+            : take()
+              ? 'camera-take'
+              : status() === tr('toolpad.saved')
+                ? 'camera-saved'
+                : moved()
+                  ? 'camera-draft'
+                  : 'camera-status'
+        }
+        class={`tabular-nums ${hint}`}
+      >
+        {recording() ? (take() ? '▶  ' : '●  ') + (elapsed() / 1000).toFixed(2) + ' s' : status() || span() / 1000 + ' s · ' + tr('toolpad.replace')}
       </Text>
       <View class="flex-row gap-(--space-2)">
-        <Button variant="tonal" label={tr('toolpad.cancel')} onPress={cancel} disabled={!moved() || saving()} testID="camera-cancel" />
-        <Button label={tr('toolpad.apply')} onPress={apply} disabled={!moved() || saving()} testID="camera-apply" />
+        <Button variant="tonal" label={tr('toolpad.cancel')} onPress={cancel} disabled={(!moved() && !recording()) || saving()} testID="camera-cancel" />
+        <Button label={tr('toolpad.apply')} onPress={apply} disabled={!moved() || recording() || saving()} testID="camera-apply" />
       </View>
     </View>
   );

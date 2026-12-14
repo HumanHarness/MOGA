@@ -1,13 +1,17 @@
 import { op } from '../api';
 import { keymap } from 'nsh';
 import { openTab } from '../store';
-import { open } from '../panels';
+import { hide, open } from '../panels';
 import { TOOL_ID } from '../features/tool-panel';
 import { pickTsx } from '../features/tsx-picked';
 import '../App';
 
 keymap.bind(
   {
+    f5: () => {
+      hide(TOOL_ID);
+      openTab({ kind: 'tsx', name: 'compositions/inline.tsx' });
+    },
     f9: () => openTab({ kind: 'tsx', name: 'compositions/shot.tsx' }),
     f10: () => void op('put_tool_panel', { toolSource: 'function panel(){return <GesturePad version={1} title="Orbit" mapping="orbit" />}' }),
     f8: () => void op('put_tool_panel', { toolSource: 'function panel(){return <GesturePad version={1} title="Twist" mapping="turn" />}' }),

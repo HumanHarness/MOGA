@@ -1,0 +1,29 @@
+# Inline controls and native tool panels
+
+## Sub-features
+
+- A native pad in the properties of a TSX composition or a replaceable project tool.
+- A numeric value shown as a slider that keeps its keyframe button.
+- Recording on the playback clock with a single undo for all mapped channels.
+
+## How to get to it (user POV)
+
+Open [inline.tsx](../../../../examples/camera-pad/inline.tsx) as a composition.
+In the rows under the preview tabs press Record, drag diagonally while the picture moves,
+stop, replay and apply. Open badge then ring to see the slider for w and the diamond.
+Try Cancel and Undo. See the [examples](../../../../docs/decisions/tool-panels.md#inline).
+
+## Driving it with verify-moga
+
+Launch an isolated project. Put the example under compositions/inline.tsx.
+Call CLI `tool-gesture-target` with path compositions/inline.tsx, element rig and inline true.
+Use its path, element, revision and before in HTTP `apply_tool_gesture` with recorded true and
+points `[{"ms":0,"x":0.5,"y":0.5},{"ms":4000,"x":0.6,"y":0.8}]`. Read the file with
+MCP `read_tsx` and check x, z and focusDistance have keys. Undo once.
+Run `node scripts/test-tool-panel.ts` from the root with engine/pkg built, ffmpeg and NSH.
+Inspect the recording, take and slider screenshots under out/studio-nsh.
+
+## Gotchas
+
+A test drag proves pointer capture. Try two real fingers and a held key separately.
+An empty recording must leave the file alone. Applying replaces curves from the shot start.

@@ -1,3 +1,5 @@
+import { metaOf } from './tsx-meta.ts';
+import { MAX_RECORD_MS, MAX_RECORD_POINTS, keyIndices, smoothTake, type Sample } from './tool-recording.ts';
 import { performanceKeys, type PerformanceInput } from './performance-keys.ts';
 import { orbitOf, orbitPose, mappedAxes, usesCamera, validMapping, type Axis, type Mapping } from './tool-mapping.ts';
 import { sourceOf, stopsOf } from './tsx-values.ts';
@@ -6,8 +8,8 @@ import { findElement } from './tsx-attr.ts';
 import { formatOf, type TsxTree } from './tsx-tree.ts';
 
 export type ToolPanel = { version: 1; title: string; mapping: Mapping; revision: string };
-export type Sample = { ms: number; x: number; y: number };
-export type Gesture = { revision: string; element: string; before: string; points: Sample[] };
+export type { Sample };
+export type Gesture = { revision: string; element: string; before: string; points: Sample[]; recorded?: boolean };
 export const PANEL_FILE = 'tool-panel.json';
 
 export function control(raw: unknown): Omit<ToolPanel, 'revision'> {
@@ -45,7 +47,8 @@ export function target(path: string, tree: TsxTree, element: string, mapping: To
   const span = windowOf(tree, found.path);
   if ('why' in span || span.start < 0 || span.end <= span.start) return null;
   const start = camera ? span.start : 0;
-  const maxMs = Math.min(3000, Math.floor(1000 * (span.end - span.start) + 1e-6));
+  const recordMs = Math.min(MAX_RECORD_MS, Math.floor(1000 * (span.end - span.start) + 1e-6));
+  const maxMs = Math.min(3000, recordMs);
   if (maxMs < 1) return null;
   const axes = mappedAxes(found.el, mapping, format.width, format.height, start);
   if (!axes) return null;
@@ -65,7 +68,7 @@ export function target(path: string, tree: TsxTree, element: string, mapping: To
     ...axes.map((a) => attrs[a.attr]),
   ]);
   const relative = camera || typeof mapping === 'object';
-  return { axes, before, relative, start, maxMs, camera, orbit };
+  return { axes, before, relative, start, maxMs, recordMs, camera, orbit };
 }
 
 export type PadTarget = NonNullable<ReturnType<typeof target>>;
@@ -115,19 +118,24 @@ export function gestureSets(at: PadTarget, g: Gesture) {
     !last ||
     last.ms <= 0 ||
     g.points.length < 2 ||
-    g.points.length > 1024 ||
+    g.points.length > (g.recorded ? MAX_RECORD_POINTS : 1024) ||
     g.points[0]?.ms !== 0 ||
     g.points.some(
       (p, i) =>
-        !Number.isInteger(p.ms) || p.ms > 3000 || (i > 0 && p.ms <= g.points[i - 1]!.ms) || ![p.x, p.y].every((n) => Number.isFinite(n) && n >= 0 && n <= 1),
+        !Number.isInteger(p.ms) ||
+        p.ms > (g.recorded ? MAX_RECORD_MS : 3000) ||
+        (i > 0 && p.ms <= g.points[i - 1]!.ms) ||
+        ![p.x, p.y].every((n) => Number.isFinite(n) && n >= 0 && n <= 1),
     )
   )
-    throw Error('Record an ordered stroke of up to three seconds');
-  if (last.ms > at.maxMs) throw Error('Stroke exceeds the available shot');
+    throw Error('Use ordered points within the gesture or recording limit');
+  if (last.ms > (g.recorded ? at.recordMs : at.maxMs)) throw Error('Stroke exceeds the available shot');
   if (at.relative && (g.points[0]!.x !== 0.5 || g.points[0]!.y !== 0.5)) throw Error('Relative mappings start at the centre');
   // Sample sparse orbit input along the arc. Joining two eye positions directly would cut through the subject.
-  const points = at.orbit ? arcSamples(g.points) : g.points;
+  const points = g.recorded ? smoothTake(g.points) : at.orbit ? arcSamples(g.points) : g.points;
   const poses = points.map((p) => preview(at, p));
+  const indices = g.recorded ? keyIndices(points, poses) : null;
+  if (g.recorded && poses.every((p) => Object.keys(p).every((k) => p[k] === poses[0]![k]))) throw Error('The recording did not move any mapped parameter');
   const sets = [];
   for (const attr of Object.keys(poses[0]!)) {
     const values = poses.map((v) => v[attr]!);
@@ -135,6 +143,11 @@ export function gestureSets(at: PadTarget, g: Gesture) {
       high = Math.max(...values);
     if (at.relative && low === high) {
       if (at.orbit) sets.push({ element: g.element, attr, value: sourceOf({ kind: 'number', n: low }) });
+      continue;
+    }
+    if (indices) {
+      const stops = indices.map((i) => ({ at: at.start + points[i]!.ms / 1000, value: values[i]! }));
+      sets.push({ element: g.element, attr, value: sourceOf({ kind: 'keys', numeric: true, stops }) });
       continue;
     }
     const takes: PerformanceInput['takes'] = [
@@ -169,4 +182,44 @@ function arcSamples(points: Sample[]) {
     out.push(b);
   }
   return out;
+}
+
+// Presentation hints in a composition are data, checked on read and again at write time.
+function controls(tree: TsxTree): unknown[] {
+  const list = metaOf(tree).controls;
+  return Array.isArray(list) && list.length <= 64 ? list : [];
+}
+export function sliderOf(tree: TsxTree, element: string, attr: string) {
+  for (const v of controls(tree)) {
+    if (!v || typeof v !== 'object') continue;
+    const c = v as Record<string, unknown>;
+    const { min, max, step } = c;
+    if (
+      c.type === 'slider' &&
+      c.element === element &&
+      c.attr === attr &&
+      typeof min === 'number' &&
+      typeof max === 'number' &&
+      typeof step === 'number' &&
+      min >= -1e6 &&
+      max <= 1e6 &&
+      max > min &&
+      step >= 0.000001 &&
+      step <= max - min
+    )
+      return { min, max, step };
+  }
+  return null;
+}
+export function inlineTarget(path: string, tree: TsxTree, element: string) {
+  for (const v of controls(tree)) {
+    if (!v || typeof v !== 'object') continue;
+    const c = v as Record<string, unknown>;
+    if (c.element !== element) continue;
+    const mapping = c.type === 'pad' ? { target: 'Camera', channels: c.channels } : c.type;
+    if ((c.type !== 'pad' && c.type !== 'orbit' && c.type !== 'dolly') || !validMapping(mapping)) continue;
+    const at = target(path, tree, element, mapping);
+    if (at) return { ...at, before: JSON.stringify([mapping, at.before]) };
+  }
+  return null;
 }
