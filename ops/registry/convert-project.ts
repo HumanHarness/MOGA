@@ -5,16 +5,17 @@
 // packages/), the pages of the project's own components in pages/<tag>/, and the files it names as project paths. The
 // JSON files are kept aside in archive/json/, and the whole is one change of the history, so undo puts it back. A
 // composition the result would not compile for changes nothing: the error says which and why.
-import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { Context } from '../context.ts';
-import type { Operation } from '../operation.ts';
+import { runOperation, type Operation } from '../operation.ts';
 import { REPO } from '../project.ts';
 import { packSource, importSource } from '../source-packages.ts';
 import { compileTsx } from '../tsx-compile.ts';
-import { converter } from '../engine-render.ts';
+import { convertComposition, type Bake } from '../../engine/convert-core.ts';
+import { nodeHost } from '../../engine/convert-host.ts';
+import { createContext } from '../context.ts';
 import { feedbackShape, idOfPath, pathOf, type FeedbackShape, type Look } from '../../core/feedback-targets.ts';
 import { printTree, type TsxEl } from '../../core/tsx-tree.ts';
 import { withMeta } from '../tsx-meta.ts';
@@ -101,6 +102,31 @@ function placed(text: string, from: string, dir: string, packs: Set<string>, pag
   );
 }
 
+/** Draws a part the engine does not draw yet as frames (engine/convert-core.ts Bake): its composition, in a project
+ * of its own beside this one, through the stage, into the folder it names, with `done` written last. */
+async function bakeFrames(dir: string, b: Bake) {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-bake-'));
+  const c = createContext(tmp, {});
+  try {
+    for (const e of fs.readdirSync(dir)) if (e !== 'compositions' && e !== 'out' && e !== 'history') fs.symlinkSync(path.resolve(dir, e), path.join(tmp, e));
+    fs.mkdirSync(path.join(tmp, 'compositions'));
+    fs.writeFileSync(path.join(tmp, 'compositions', 'bake.json'), JSON.stringify(b.composition));
+    fs.mkdirSync(b.into, { recursive: true });
+    for (let a = 0; a < b.frames; a += 500) {
+      const t = Array.from({ length: Math.min(500, b.frames - a) }, (_, k) => `${a + k}f`);
+      await runOperation('still', { composition: 'bake', t }, c);
+    }
+    for (let n = 0; n < b.frames; n++) {
+      const f = `f${String(n).padStart(5, '0')}.png`;
+      fs.renameSync(path.join(tmp, 'out/stills/bake', f), path.join(b.into, f));
+    }
+    fs.writeFileSync(path.join(b.into, 'done'), '');
+  } finally {
+    await c.renderer.close();
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
 /** The project's JSON compositions as TSX (see the top of this file). */
 export async function convertProject(ctx: Context, i: { theme?: 'light' | 'dark' }): Promise<Converted> {
   const dir = ctx.project.dir;
@@ -111,7 +137,6 @@ export async function convertProject(ctx: Context, i: { theme?: 'light' | 'dark'
     return false;
   });
   if (!names.length) return out;
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-convert-'));
   // every file written here, with what it held before (null: it was not there), to put back if anything fails
   const before = new Map<string, Buffer | null>();
   const write = (rel: string, data: string | Buffer) => {
@@ -136,39 +161,45 @@ export async function convertProject(ctx: Context, i: { theme?: 'light' | 'dark'
     const pages = new Set<string>();
     const files = new Map<string, { text: string; owner: string }>();
     for (const name of names) {
-      const into = path.join(tmp, name);
-      const r = spawnSync(process.execPath, [converter(), dir, name, '--out', into, '--live-components', ...(i.theme ? ['--theme', i.theme] : [])], {
-        encoding: 'utf8',
-        maxBuffer: 1 << 28,
+      // written for the project's own folder, so the paths in it are project paths: its pages (pages/<composition>-<id>/)
+      // and baked frames (out/baked/) where they are named; a component's page goes to pages/<tag>/
+      const r = await convertComposition({
+        compiled: ctx.project.compiled({ composition: name }),
+        composition: name,
+        dir: posix(dir),
+        out: posix(dir),
+        repo: posix(REPO),
+        cwd: posix(dir),
+        from: name,
+        config: ctx.project.config as Record<string, unknown>,
+        host: nodeHost(dir, REPO),
+        live: true,
+        ...(i.theme ? { theme: i.theme } : {}),
+      }).catch((e: unknown) => {
+        throw new Error(`${name} could not be converted: ${e instanceof Error ? e.message : String(e)}`);
       });
-      if (r.status)
-        throw new Error(
-          `${name} could not be converted: ${
-            (r.stderr || r.stdout)
-              .trim()
-              .split('\n')
-              .find((l) => /Error/.test(l)) ?? `exit ${r.status}`
-          }`,
-        );
-      const report = JSON.parse(fs.readFileSync(path.join(into, 'convert.json'), 'utf8')) as { missing: { why: string }[] | Record<string, unknown> };
-      const missing = Array.isArray(report.missing) ? [...new Set(report.missing.map((m) => m.why))] : Object.keys(report.missing);
+      for (const b of r.bakes) await bakeFrames(dir, b);
       const made: string[] = [];
-      for (const f of fs.readdirSync(into).filter((f) => f.endsWith('.tsx'))) {
-        let text = placed(fs.readFileSync(path.join(into, f), 'utf8'), into, dir, packs, pages);
-        // its title, label, icon and description, as the library shows them, in its meta
-        if (f === `${name}.tsx`) {
-          const m = (ctx.project.get('compositions', name) as { meta?: Record<string, unknown> }).meta ?? {};
-          const keep = Object.fromEntries(['title', 'label', 'icon', 'description'].filter((k) => typeof m[k] === 'string' && m[k]).map((k) => [k, m[k]]));
-          if (Object.keys(keep).length) text = printTree(withMeta(parseTsx(text), keep));
-        }
-        // a nested composition converted with each film that holds it: its own conversion's copy wins
-        const had = files.get(f);
-        if (!had || f === `${name}.tsx`) files.set(f, { text, owner: name });
-        made.push(`compositions/${f}`);
+      for (const [file, data] of r.files) {
+        const rel = posix(path.relative(dir, path.resolve(file)));
+        const page = /^components\/([^/]+)\/(.+)$/.exec(rel);
+        if (/^[^/]+\.tsx$/.test(rel)) {
+          let text = placed(typeof data === 'string' ? data : new TextDecoder().decode(data), dir, dir, packs, pages);
+          // its title, label, icon and description, as the library shows them, in its meta
+          if (rel === `${name}.tsx`) {
+            const m = (ctx.project.get('compositions', name) as { meta?: Record<string, unknown> }).meta ?? {};
+            const keep = Object.fromEntries(['title', 'label', 'icon', 'description'].filter((k) => typeof m[k] === 'string' && m[k]).map((k) => [k, m[k]]));
+            if (Object.keys(keep).length) text = printTree(withMeta(parseTsx(text), keep));
+          }
+          // a nested composition converted with each film that holds it: its own conversion's copy wins
+          if (!files.has(rel) || rel === `${name}.tsx`) files.set(rel, { text, owner: name });
+          made.push(`compositions/${rel}`);
+        } else if (page) {
+          pages.add(page[1]!);
+          write(`pages/${page[1]}/${page[2]}`, typeof data === 'string' ? data : Buffer.from(data));
+        } else write(rel, typeof data === 'string' ? data : Buffer.from(data));
       }
-      for (const tag of fs.existsSync(path.join(into, 'components')) ? fs.readdirSync(path.join(into, 'components')) : [])
-        for (const f of fs.readdirSync(path.join(into, 'components', tag))) write(`pages/${tag}/${f}`, fs.readFileSync(path.join(into, 'components', tag, f)));
-      out.converted.push({ composition: name, files: made, missing });
+      out.converted.push({ composition: name, files: made, missing: [...new Set(r.missing.map((m) => m.why))] });
     }
     // the notes on them, read while they are in JSON and anchored by path in the TSX (#1231)
     const notesDir = path.join(dir, 'library/examples');
@@ -223,8 +254,6 @@ export async function convertProject(ctx: Context, i: { theme?: 'light' | 'dark'
   } catch (e) {
     undo();
     throw e;
-  } finally {
-    fs.rmSync(tmp, { recursive: true, force: true });
   }
 }
 
