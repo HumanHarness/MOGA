@@ -554,6 +554,20 @@ edits ship as functions over the TSX tree with their monkey, and the panels foll
 collection, the graph view's DOM nodes and listeners, and each step's time at 200 nodes in a layer, for thousands of
 steps per run in CI's nightly job.
 
+As built: `node scripts/ui-fuzz.ts --nodes` walks `scripts/ui-perf/nodes-model.ts` (the library opening a TSX
+composition; layouts A and B; the layers' rows and the code's lines picked; the graph view's composition and one
+layer's boxes picked, dragged, scrubbed, zoomed and marqueed) on a copy of examples/tobs with the layers fixture and a
+200-node layer (`scripts/ui-perf/nodes-project.ts`). On top of the fuzzer's own checks (the heap after a forced
+collection, the page's memory, frames held, idle work), each checkpoint holds the graph view's elements and event
+listeners to a base plus a share per box shown, and each press to its time (bench/ui-perf.json `nodes`). The nightly
+job (`.github/workflows/ui-fuzz.yml`, `nodes`) runs 2000 steps; `pnpm ui:check` (the pre-push check when a change
+reaches the Studio) runs 60 with the graph view shut, until a pick at 200 boxes answers within a frame: the first
+runs held frames 1.4 to 2.1 s on a pick, a drag or a scrub at 200 boxes, and the page's memory past 2 GB while
+switching between TSX tabs with the graph open. `test/ui-nodes-model.test.ts` checks, without a browser, that the
+layer compiles with no finding and that every testID the model presses is one the Studio writes. The monkey also
+found that the web version read a TSX file before its reader had loaded in a project that syncs nothing: the
+operations now load it first (web/src/moga.ts).
+
 Quality of life, each in the step whose panel it belongs to: Delete and ⌘D on boxes and rows; ⌘G draws a frame around
 the picked boxes; F frames the pick in the graph view; Tab on a picked box opens the add menu with its output as the
 input; a wire dropped on empty space opens that menu too, filtered to the nodes that take it; a value scrubbed with

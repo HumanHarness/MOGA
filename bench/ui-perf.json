@@ -36,6 +36,23 @@
     "chromium-desktop": { "serverMB": 3000, "serverGrowthMB": 1000 },
     "ipad-desktop": { "serverMB": 3000, "serverGrowthMB": 1000 }
   },
+  "nodes": {
+    "$comment": "ui-fuzz --nodes (docs/decisions/nodes.md §9, TB15): the graph view's elements and event listeners at most base + perBox × the boxes it shows (measured 2026-12-14: 42 elements and 40 listeners with none, 6461 and 498 with 200), and the time a press or link of each action may take (a link within 100 ms).",
+    "chromium": {
+      "graphDomBase": 400,
+      "graphDomPerBox": 40,
+      "graphListenersBase": 200,
+      "graphListenersPerBox": 4,
+      "actionMs": { "tsx-row": 100, "code-line": 100, "graph-box": 100, "graph-zoom": 100, "graph-crumb": 100 }
+    },
+    "ipad": {
+      "graphDomBase": 400,
+      "graphDomPerBox": 40,
+      "graphListenersBase": 200,
+      "graphListenersPerBox": 4,
+      "actionMs": { "tsx-row": 400, "code-line": 400, "graph-box": 400, "graph-zoom": 400, "graph-crumb": 400 }
+    }
+  },
   "heavy": {
     "$comment": "scripts/ui-heavy.ts: a generated motion poster of about 1,350 animated m3e-shape elements. On a CI runner a frame drawn on the stage takes about 120 ms in Chromium (about 210 ms when m3e-shape rebuilt its SVG every frame) and about 630 ms in Linux WebKit; play is still about 2 fps, so these hold the line while the poster is made faster, and are lowered as it is. play.stageFps counts the frames the stage itself painted: about 9 in the cloud before its shapes drew into one canvas while playing (docs/decisions/studio.md#batched-shapes), about 13 after.",
     "chromium": {
