@@ -1,4 +1,4 @@
-# Local project branches
+# Project branches
 
 ## Sub-features
 
@@ -23,7 +23,7 @@ Use the CLI with `--project "$RUN/project" --json` and HTTP at `POST /api/ops/<n
 
 ## Gotchas
 
-The head after an edit is local to branch history. Use it with `read_branch`. Untracked imports cannot be filled in from the open project. The open project keeps its own history. Cloud saves and live sync omit local branches.
+The head after an edit is local to branch history. Use it with `read_branch`. Untracked imports cannot be filled in from the open project. The open project keeps its own history. Cloud saves and live sync take the branch sources and versions with them. Public links and Marketplace packages leave them out.
 
 
 ## Compare and use a version in Studio

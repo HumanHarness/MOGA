@@ -19,6 +19,7 @@ test/beta-rpc.test.ts
 test/beta.test.ts
 test/billing-rpc.test.ts
 test/blur-steps.test.ts
+test/branch-sync.test.ts
 test/branches.test.ts
 test/bundles.test.ts
 test/cache-bar.test.ts
@@ -82,6 +83,7 @@ test/encode.test.ts
 test/engine-build.test.ts
 test/engine-draw.test.ts
 test/engine-history.test.ts
+test/engine-media.test.ts
 test/engine-preview.test.ts
 test/engine-render.test.ts
 test/engine-tune.test.ts

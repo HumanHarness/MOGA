@@ -112,3 +112,18 @@ export function volumeEnvelope(
   }
   return out;
 }
+
+/** A sound of a TSX composition as the engine places it on the film's clock (engine/format/src/sounds.rs `Sound`): `dur`
+ * runs to where its group or the composition ends. */
+export type PlacedSound = Sound & { id: string; at: number; dur: number };
+
+/** The sounds, each for as long as it is heard: until its group or the composition ends, or its file does, whichever
+ * is first, so a fade out ends where it stops. `length` answers a sound's file's seconds. */
+export async function heardFor(sounds: PlacedSound[], length: (src: string) => Promise<number>): Promise<PlacedSound[]> {
+  const out: PlacedSound[] = [];
+  for (const s of sounds) {
+    const dur = Math.min(s.dur, (await length(s.src)) - (s.in ?? 0));
+    if (dur > 0) out.push({ ...s, dur });
+  }
+  return out;
+}

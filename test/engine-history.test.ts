@@ -142,7 +142,7 @@ export default (<Composition id="main" width={1280} height={720} fps={30} durati
   assert.equal(fs.readFileSync(path.join(dir, child), 'utf8'), source);
   assert.equal(log(), original);
   // A working import may still exist when the recorded branch object is lost.
-  const objects = path.join(dir, 'history/branches/objects');
+  const objects = path.join(dir, '.branches/objects');
   const missing = fs.readdirSync(objects).find((name) => fs.readFileSync(path.join(objects, name), 'utf8').includes('radius={11}'))!;
   fs.unlinkSync(path.join(objects, missing));
   await assert.rejects(show(mixed), /Missing branch object/);

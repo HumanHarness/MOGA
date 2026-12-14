@@ -230,7 +230,7 @@ pub(super) fn completion_marker(
     use wgpu::hal::api::Metal;
 
     let mut marker = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-        label: Some("moga-gpu ProRes completion"),
+        label: Some("moga-gpu plane completion"),
     });
     let (tx, rx) = std::sync::mpsc::channel();
     // SAFETY: Metal copies the block, which owns only this submission's sender. The borrowed
@@ -701,7 +701,7 @@ impl Backend for VideoToolbox {
         let i = self.lent.take().ok_or("submit without planes")?;
         let pb = &self.ring[i].0;
         self.encoded.lock()?.busy[i] = true;
-        // SAFETY: the GPU finished writing the buffer (Encoder::frame waited); VideoToolbox retains it while encoding
+        // SAFETY: the GPU finished writing the buffer (Encoder::drain waited); VideoToolbox retains it while encoding
         let status = unsafe {
             self.session.encode_frame(
                 pb,
@@ -993,14 +993,13 @@ pub(super) mod tests {
                 frame.size(),
             );
             encoder.frame(&device, &queue, &frame, n).unwrap();
-        }
-        // A long-GOP frame is still submitted before frame() returns.
-        if codec == Codec::H264 {
-            assert_eq!(encoder.times.len(), frames as usize);
+            assert_eq!(encoder.times.len(), n as usize);
+            assert_eq!(encoder.pending.as_ref().map(|p| p.n), Some(n));
         }
         // Exercise both the CLI's explicit drain for timing and finish alone on a single frame.
         if frames > 1 {
             encoder.drain(&device).unwrap();
+            assert!(encoder.pending.is_none());
             assert_eq!(encoder.times.len(), frames as usize);
         }
         eprintln!(
@@ -1045,6 +1044,7 @@ pub(super) mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         for (codec, ext, prioritize_speed) in [
             (Codec::H264, "mp4", false),
+            (Codec::Hevc, "mp4", false),
             (Codec::Hevc, "mp4", true),
             (Codec::ProRes, "mov", false),
         ] {

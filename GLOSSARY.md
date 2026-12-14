@@ -11,7 +11,7 @@ A folder that holds compositions, assets, media, a taste and a library.
 _Avoid_: workspace, repo
 
 **Project branch** (工程分支):
-An independent line of work that begins at a recorded project version (its base). Its latest version is its head. Changes on a branch leave the open project and other branches alone.
+An independent line of work that begins at a recorded project version (its base). Its latest version is its head. Changes on a branch leave the open project and other branches alone. Copies of a cloud project share its branches. A saved comparison names both the branch and the exact version it showed.
 
 **About** (简介):
 A project's own few lines on what it is for and who it is for, set in its settings (工程设置, `project_settings`) and kept in `moga.json`. Publishing the project as a project package starts its description from them.

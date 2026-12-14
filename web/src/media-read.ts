@@ -235,6 +235,12 @@ export async function stripOf(file: string, o: { frames: number; width: number; 
 
 /** The file's sound as 16-bit samples at `rate`, its channels mixed to `channels` (interleaved). */
 export async function samplesOf(file: string, o: { rate: number; channels: number }): Promise<Int16Array> {
+  return toInt16(await floatSamplesOf(file, o));
+}
+
+/** A file's sound as 32-bit floats at `rate`, `channels` interleaved, as samplesOf reads it before it is made 16-bit:
+ * what the engine's mixer takes (engine/src/mix.rs, at 48 kHz stereo). */
+export async function floatSamplesOf(file: string, o: { rate: number; channels: number }): Promise<Float32Array> {
   const a = await inputOf(file).getPrimaryAudioTrack();
   if (!a) throw new Error(`${path.basename(file)} has no sound`);
   const parts: Float32Array[] = [];
@@ -269,7 +275,7 @@ export async function samplesOf(file: string, o: { rate: number; channels: numbe
     all.set(p, at);
     at += p.length;
   }
-  return toInt16(resample(all, o.channels, srcRate, o.rate));
+  return resample(all, o.channels, srcRate, o.rate);
 }
 
 /** Samples at another rate: each output frame the mean of the input frames it covers when slower (so a quieter rate

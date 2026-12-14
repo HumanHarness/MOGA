@@ -120,6 +120,21 @@ Everything but the first row is a feature of the engine to write (clips, masks a
 and split text are glyph ranges; video is an imported texture, IOSurface natively and WebCodecs `VideoFrame` on the
 web). The first row is the real question.
 
+## Sharing a pass between sibling layers (#1483)
+
+Each return to the parent can reload the whole parent attachment. When a leaf closes, the renderer already
+knows its composite bounds including the transparent fringe. Consecutive normal opacity layers with equal
+opacity can share a clear and a return when each new rectangle misses the whole preceding batch. Keep the
+original composite quads in order. A parent draw, nested pass, effect, mask, clip, backdrop or picture breaks
+the run. Only boxes and paths qualify. Moving a sampled picture can change which neighbouring pixels supply
+its derivatives.
+
+Limit a run to four layers, half the frame on either axis after rounding, and a bounding area at most three
+times the sum of the composite areas. These limits bound the empty space we clear between shapes. Give the
+shared surface its own size budget at this depth. Count the original sizes in the ordinary budget without
+allocating them so an unrelated picture or filter keeps the same origin and texture size.
+[Compare both paths](../ax/gpu.md#compare-sibling-batching) on the same composition.
+
 ## Pictures and video
 
 Decoding is a seam with a backend per platform (`engine/src/media`), so the phone needs no ffmpeg process: AVFoundation
@@ -265,7 +280,8 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
   source does, driven by the engine's time.
   - Preview: each frame comes back as a GPU texture with no CPU copy: IOSurface on macOS, a shared D3D handle on
     Windows. Linux paints in software, headless, and each frame's pixels are uploaded.
-  - Export: the same page at the same `t`, waited for. It may be kept as lossless baked frames (MOG2) by content hash.
+  - Export: the same page at the same `t`, waited for. Its frames are kept as lossless frames (MOG2) by content
+    hash ([Html frames kept](#html-frames-kept)).
 - **Preview and export show the same pixels** because MOGA takes the page to `t`, using ADR 0010's seek, adapter and
   clock:
   - `requestAnimationFrame`, timers, `performance.now` and `Date` are virtual;
@@ -295,6 +311,33 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
   of the element's own time as a picture, placed, faded and filmed in depth like any other. A kiko-agent the
   converter cannot draw whole (a rounded cube or an antenna) is baked too. 云窗 kumomado-launch: 94 components,
   about 25 min and 580 MB to bake on Linux; frames 518/1208/1898 go from 13.6/14.9/14.6 to 37.7/33.3/32.5 dB.
+- <a id="html-frames-kept"></a>**Html frames kept** (Vain, 2026-12-14; built for desktop exports and the desktop's
+  preview). A page is footage the engine cannot make cheaply: an export from the web version on an RTX 3090 (Chrome 159,
+  2026-12-14) took 25–27 ms a 1080p frame with no page and 60–66 with one HTML-in-Canvas page, past a 33 ms frame
+  at 30 fps.
+  So every frame a page gives exactly is kept on disk, and the same frame asked again is read back instead of drawn.
+  - **One element's frames, on their own**, as a clip's frames are, not baked into the film's seconds: an edit to
+    anything else in the composition keeps them.
+  - **Named by what decides the pixels**: every file in the page's folder (by content; hidden files, `node_modules`
+    and `out/` left out), its src, CSS size, scale, frame rate, frame, length, its `param:` values at that frame, the
+    clock shim, and the mode. A page's files edited name new frames; the old ones are never shown again and age out.
+    A page that reads files outside its own folder is not followed there.
+  - **A preview takes an export's frame** of the same size (the same frame, waited for), never the other way round:
+    a page may draw less in a preview (`moga.mode`).
+  - **Not kept**: pages on the web (an http(s) src: they change without MOGA knowing); a preview's late frames (only
+    the frame asked for, `Got::Fresh`); a run of `--unexact`, which draws each frame twice to compare them.
+  - **Where**: `out/baked/pages/<XXH3-128>.rgba.z`, MOG2 (`engine/src/baked.rs`), written off the drawing thread and
+    renamed into place. At most 1 GiB (`PAGE_FRAME_BUDGET`, ops/disk-budget.ts), beside the rest of out/baked/;
+    past it the frames used longest ago go first, down to four fifths. A frame read back counts as used.
+  - **Built in** `engine/src/outside/cache.rs`, around any outside renderer: `moga-gpu --outside cef --page-cache`
+    (exports and stills) and `moga-gpu --pages … --page-cache` (the desktop's preview, server/pages.ts). An export
+    fills it for the preview and for the next export.
+  - **Measured** (2026-12-14, Linux, CEF painting in software, llvmpipe; engine/fixture/outside/film.tsx, 60 frames
+    at 1280×720): drawn 72 ms a frame, read back 51–56 ms, the same bytes; 80 KiB a frame on disk. CEF still starts
+    when every frame is kept. `outside_cef.rs` checks a second export reads all 30 frames back and an edit draws
+    them again.
+  - **Next**: the web version keeps them in OPFS, under its tab budget; the preview bakes ahead of the playhead the
+    stretches whose pages cannot keep up live (live or bake, [studio.md](studio.md)), as it bakes slow seconds.
 - **The first experiment, on the Mac (2026-12-13; M2 Pro, 1920×1080):**
   - **Setup.** CEF 158 (Chromium 158), windowless, with shared textures and external begin-frames. A shim makes
     `requestAnimationFrame`, `performance.now`, `Date` and `Math.random` virtual, and each begin-frame advances exactly

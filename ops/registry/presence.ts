@@ -106,7 +106,7 @@ export const PRESENCE_OPERATIONS: Operation[] = [
                 type: 'string',
                 pattern: '^\\S(?:.*\\S)?$',
                 maxLength: 120,
-                description: 'Local TSX project branch from fork_branch. Give its version from read_branch, or omit version to pin its head.',
+                description: 'TSX project branch from fork_branch. Give its version from read_branch, or omit version to pin its head.',
               },
               version: {
                 type: 'string',

@@ -1,12 +1,13 @@
-# Compare four local branches from chat and external MCP
+# Compare four project branches from chat and external MCP
 
 ## Automated proof
 
-Run `node scripts/verify-branch-review.ts` from the repository root. It makes its own temporary MOGA home and one TSX project, starts two servers on free loopback ports and cleans up on exit. No credentials or running Studio are required.
+Run `node scripts/verify-branch-review.ts` from the repository root. It makes its own temporary MOGA home and disposable TSX projects, starts servers on free loopback ports and cleans up on exit. No credentials or running Studio are required.
 
 - Studio's HTTP client starts a chat. A scripted model asks the built-in agent to fork four branches, change the box position on each and read each result. It requests comparison in reverse order at 1.5 seconds. The script checks the request received by the project.
 - A separate stdio MCP client discovers the tools in the default catalog and does the same on four new branches. It checks that the agent cannot adopt a branch, advances one original branch and checks that an invalid pairing of branch and version fails without replacing the last successful comparison.
 - The script reads the saved reply through `get_chat`, extracts its comparison with the same function as Studio and requests all four original TSX sources from the preview server. Their positions must still match the earlier review. Both the working file and the project history must be byte-identical to their values at the start of the chat.
+- A new copy opened from the local Hub and a separate copy joining a live room must replay the same saved chat at 1.5 seconds. Advance a branch via MCP and choose another in Studio. Check the original copy receives the choice while the old chat keeps the original four pictures.
 
 This checks tool execution, stored references and source selection. Check model planning, drawing and interaction separately.
 
