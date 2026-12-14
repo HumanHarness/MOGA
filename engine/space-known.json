@@ -4,18 +4,11 @@
   "dropped": [
     "crop on composition",
     "d on star",
-    "fill on video",
     "fit on composition",
     "h on composition",
     "points on path",
     "radius on composition",
-    "shadow on image",
-    "shadow on video",
     "sides on line",
-    "stroke on image",
-    "stroke on video",
-    "strokeWidth on image",
-    "strokeWidth on video",
     "w on composition",
     "w on path"
   ],

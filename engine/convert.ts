@@ -895,6 +895,24 @@ function transitioned(w: Writer, g: CompiledGroup, sub: CompiledGroup, depth: nu
 /** How long a scene plays on past its end, under the next one's transition (`transitioned`), by its id. */
 const playsOn = new Map<string, number>();
 
+/** An element's shadow, as the stage's box-shadow draws it (runtime/runtime.ts): two soft boxes, each moved down,
+ * shrunk by its spread and blurred (a CSS shadow blur of B is a Gaussian of B / 2), shown only outside the element's box
+ * as CSS draws an outer shadow, so a box that is clear or partly clear does not show it through; the element's opacity
+ * over it and the element together. `N` reads the element's props at a frame. */
+function boxShadow(w: Writer, depth: number, N: (k: string) => Track, n0: number, n1: number, fps: number, t0: number) {
+  const box = (q: string, less = 0) => attr(q, (n) => Math.max(0, N(q)(n) - less), n0, n1, fps, t0, 0);
+  w.line(depth, '<Group id="shadow" mask="inverse">');
+  w.line(depth + 1, `<Rect id="box" ${[box('w'), box('h'), box('radius')].filter(Boolean).join(' ')} fill="#fff" />`);
+  for (const [k, dy, b, spread, alpha] of [
+    [1, 30, 80, 30, 0.35],
+    [2, 8, 24, 12, 0.18],
+  ] as const) {
+    const at = [box('w', 2 * spread), box('h', 2 * spread), box('radius', spread)].filter(Boolean).join(' ');
+    w.line(depth + 1, `<Rect id="shadow${k}" y={${dy}} ${at} fill="rgba(15, 17, 21, ${alpha})" blur={${b / 2}} />`);
+  }
+  w.line(depth, '</Group>');
+}
+
 /** One element: its window as a group's time range when it is not the whole composition's, then the element. */
 function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
   const c = w.c,
@@ -1062,18 +1080,8 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
         if (!p0.shadow) w.line(depth, `<Rect id=${id} ${place.join(' ')} ${box} />`);
         else {
           if (varies('shadow')) why('its shadow turns on or off over time (kept as at first)');
-          // its shadow, as the stage's box-shadow draws it (runtime/runtime.ts): two soft boxes under it, each moved
-          // down, shrunk by its spread and blurred (a CSS shadow blur of B is a Gaussian of B / 2), the element's
-          // opacity over all three together
           w.line(depth, `<Group id=${id} ${place.join(' ')}>`);
-          for (const [k, dy, b, spread, alpha] of [
-            [1, 30, 80, 30, 0.35],
-            [2, 8, 24, 12, 0.18],
-          ] as const) {
-            const less = (q: string) => attr(q, (n) => Math.max(0, N(q)(n) - (q === 'radius' ? spread : 2 * spread)), n0, n1, fps, t0, 0);
-            const at = [less('w'), less('h'), less('radius')].filter(Boolean).join(' ');
-            w.line(depth + 1, `<Rect id="shadow${k}" y={${dy}} ${at} fill="rgba(15, 17, 21, ${alpha})" blur={${b / 2}} />`);
-          }
+          boxShadow(w, depth + 1, N, n0, n1, fps, t0);
           w.line(depth + 1, `<Rect id="box" ${box} />`);
           w.line(depth, '</Group>');
         }
@@ -1165,7 +1173,33 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
       ];
       if (l.type === 'video')
         a.push(`start={${sec(Number(p0.start) || 0)}}`, `offset={${sec(Number(p0.in) || 0)}}`, `speed={${num(p0.rate === undefined ? 1 : Number(p0.rate))}}`);
-      w.line(depth, `<${l.type === 'image' ? 'Image' : 'Video'} id=${id} ${[...place, ...a].filter(Boolean).join(' ')} />`);
+      const tag = l.type === 'image' ? 'Image' : 'Video';
+      // the stage draws a picture as a box (runtime/runtime.ts): its fill is the ground under the picture, its stroke a
+      // border inside the box that the picture fits within, its shadow the box's; a group draws them in that order
+      const colour = (k: string) => (n: number) => {
+        const v = P(n)[k];
+        return v === undefined || v === null || v === '' ? undefined : String(resolve(v, c.tokens, theme) ?? v);
+      };
+      const fillA = colorAttr('fill', colour('fill'), n0, n1, fps, t0, layerToken(l, 'fill', c)),
+        strokeA = colorAttr('stroke', colour('stroke'), n0, n1, fps, t0, layerToken(l, 'stroke', c));
+      if (!fillA && !strokeA && !p0.shadow) {
+        w.line(depth, `<${tag} id=${id} ${[...place, ...a].filter(Boolean).join(' ')} />`);
+        break;
+      }
+      if (p0.shadow && varies('shadow')) why('its shadow turns on or off over time (kept as at first)');
+      const sw = strokeA ? N('strokeWidth', 2) : () => 0;
+      const inset = (k: 'w' | 'h' | 'radius', by: number) => attr(k, (n) => Math.max(0, N(k)(n) - by * sw(n)), n0, n1, fps, t0, 0);
+      w.line(depth, `<Group id=${id} ${place.join(' ')}>`);
+      if (p0.shadow) boxShadow(w, depth + 1, N, n0, n1, fps, t0);
+      if (fillA) w.line(depth + 1, `<Rect id="ground" ${[A('w'), A('h'), A('radius'), fillA].filter(Boolean).join(' ')} />`);
+      a.splice(0, 3, inset('w', 2), inset('h', 2), inset('radius', 1));
+      w.line(depth + 1, `<${tag} id="picture" ${a.filter(Boolean).join(' ')} />`);
+      if (strokeA)
+        w.line(
+          depth + 1,
+          `<Rect id="border" ${[inset('w', 1), inset('h', 1), inset('radius', 0.5), strokeA, attr('strokeWidth', sw, n0, n1, fps, t0)].filter(Boolean).join(' ')} />`,
+        );
+      w.line(depth, '</Group>');
       break;
     }
     case 'audio':
