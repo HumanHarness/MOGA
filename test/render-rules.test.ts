@@ -11,6 +11,7 @@ import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { REPO, tmpProject } from './helpers.ts';
 import * as history from '../ops/history.ts';
+import { patchJson } from './patch-json.ts';
 
 const ctx = createContext(tmpProject());
 // results are checked by value here, so they are typed loosely
@@ -47,7 +48,7 @@ test('render rules catch low contrast; the token fixes it', async () => {
 test('layers at rest may not collide; a stated reason opts out', async () => {
   const lint = async () => (await run('lint', { composition: 'teaser-slash' })).issues.filter((x: any) => x.rule === 'layout/collision');
   const menu = '/elements/1/elements/2';
-  await run('patch_composition', {
+  await patchJson(run, {
     name: 'teaser-slash',
     patch: [
       { op: 'test', path: `${menu}/id`, value: 'menu' },
@@ -57,9 +58,9 @@ test('layers at rest may not collide; a stated reason opts out', async () => {
   const hit = await lint();
   assert.equal(hit.length, 1);
   assert.match(hit[0].message, /overlaps "field"/);
-  await run('patch_composition', { name: 'teaser-slash', patch: [{ op: 'add', path: `${menu}/allow`, value: { overlap: 'the menu opens over the field' } }] });
+  await patchJson(run, { name: 'teaser-slash', patch: [{ op: 'add', path: `${menu}/allow`, value: { overlap: 'the menu opens over the field' } }] });
   assert.equal((await lint()).length, 0);
-  await run('patch_composition', {
+  await patchJson(run, {
     name: 'teaser-slash',
     patch: [
       { op: 'remove', path: `${menu}/allow` },
@@ -104,7 +105,7 @@ test('component text is read too: size floor, text laid on a component, contrast
   const slash = '/elements/1';
   const original = structuredClone(await run('get_composition', { name: 'teaser-slash' }));
   // a text field at its native size: its 12 px label is unreadable in a 1080p frame
-  await run('patch_composition', {
+  await patchJson(run, {
     name: 'teaser-slash',
     patch: [
       { op: 'test', path: `${slash}/elements/1/id`, value: 'field' },
@@ -112,15 +113,15 @@ test('component text is read too: size floor, text laid on a component, contrast
     ],
   });
   assert.ok((await issues()).some((x: any) => x.rule === 'text/too-small' && x.element === 'field' && x.severity === 'error'));
-  await run('patch_composition', { name: 'teaser-slash', patch: [{ op: 'replace', path: `${slash}/elements/1/props/scale`, value: 2 }] });
+  await patchJson(run, { name: 'teaser-slash', patch: [{ op: 'replace', path: `${slash}/elements/1/props/scale`, value: 2 }] });
   // a caption dropped inside the menu's box, on top of its rows
-  await run('patch_composition', {
+  await patchJson(run, {
     name: 'teaser-slash',
     patch: [{ op: 'add', path: `${slash}/elements/-`, value: { id: 'caption', use: 'subtitle', props: { text: '挑一个', x: 700, y: 630 } } }],
   });
   assert.ok((await issues()).some((x: any) => x.rule === 'layout/collision' && x.element === 'caption' && /own text/.test(x.message)));
   // an assist chip has no surface of its own: on a dark ground its dark label disappears
-  await run('patch_composition', {
+  await patchJson(run, {
     name: 'teaser-slash',
     patch: [
       { op: 'remove', path: `${slash}/elements/3` },
@@ -146,7 +147,7 @@ test('a pointer presses inside its target; a badge stays on its avatar; an empty
   const issues = async (rule: string) => (await run('lint', { composition: 'teaser' })).issues.filter((x: any) => x.rule === rule);
   const action = '/elements/2';
   // the press lands 300 px left of the button
-  await run('patch_composition', {
+  await patchJson(run, {
     name: 'teaser',
     patch: [
       { op: 'test', path: `${action}/elements/1/id`, value: 'cta' },
@@ -161,12 +162,12 @@ test('a pointer presses inside its target; a badge stays on its avatar; an empty
   assert.equal(miss.length, 1);
   assert.match(miss[0].message, /outside "cta"/);
   // its tip on the button: no miss, and resting on the button is not a collision
-  await run('patch_composition', { name: 'teaser', patch: [{ op: 'replace', path: `${action}/elements/2/props/x`, value: 972 }] });
+  await patchJson(run, { name: 'teaser', patch: [{ op: 'replace', path: `${action}/elements/2/props/x`, value: 972 }] });
   assert.equal((await issues('interaction/cursor-target')).length, 0);
   assert.equal((await issues('layout/collision')).length, 0);
   // a badge on the corner of a card is fine; one hanging well off it is not
   const team = '/elements/1';
-  await run('patch_composition', {
+  await patchJson(run, {
     name: 'teaser',
     patch: [
       { op: 'test', path: `${team}/elements/0/id`, value: 'card1' },
@@ -180,7 +181,7 @@ test('a pointer presses inside its target; a badge stays on its avatar; an empty
   // botCard is 420 × 520; the badge drifts with the card (idle), as it would if it were part of it
   const c1 = original.elements[1].elements[0].props;
   const corner = { x: c1.x + 210, y: c1.y - 260 };
-  await run('patch_composition', {
+  await patchJson(run, {
     name: 'teaser',
     patch: [
       { op: 'replace', path: `${team}/elements/6/props/x`, value: corner.x },
@@ -189,7 +190,7 @@ test('a pointer presses inside its target; a badge stays on its avatar; an empty
   });
   assert.equal((await issues('layout/badge')).length, 0);
   assert.equal((await issues('layout/collision')).length, 0);
-  await run('patch_composition', { name: 'teaser', patch: [{ op: 'replace', path: `${team}/elements/6/props/x`, value: corner.x + 60 }] });
+  await patchJson(run, { name: 'teaser', patch: [{ op: 'replace', path: `${team}/elements/6/props/x`, value: corner.x + 60 }] });
   assert.equal((await issues('layout/badge')).length, 1);
   await run('put_composition', { name: 'teaser', composition: original });
   // the intro with a small headline: a mostly empty frame that every other rule passes

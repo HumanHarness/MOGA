@@ -7,10 +7,10 @@
 // Its files (frames, videos, the clips' sources) go to a folder under the system's temporary folder unless --out says.
 //
 // Needs moga-gpu built (`cargo build --release --manifest-path engine/Cargo.toml`, or MOGA_GPU), ffmpeg and ffprobe.
-import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { back, pqEotf, psnr, rgb, run, toneMapped, WHITE } from './colour-formulas.ts';
 
 const here = import.meta.dirname;
 const arg = (name: string, d: string) => {
@@ -24,97 +24,9 @@ const film = path.join(here, 'fixture/source/film.tsx');
 const FRAME = 30;
 let failed = 0;
 
-function run(cmd: string, args: string[]): Buffer {
-  const r = spawnSync(cmd, args, { maxBuffer: 1 << 30 });
-  if (r.status) throw new Error(`${cmd} ${args.join(' ')}\n${r.stderr.toString().trim()}`);
-  return r.stdout;
-}
 function check(what: string, ok: boolean, said: string) {
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}: ${said}`);
   if (!ok) failed++;
-}
-
-/** RGB of a PNG (or a video's frame FRAME, read with `matrix`), 0 to 1, as 16-bit values. */
-function rgb(file: string, matrix?: string): Float64Array {
-  const vf = matrix ? [`select=eq(n\\,${FRAME}),scale=in_color_matrix=${matrix}:in_range=tv:flags=bicubic+accurate_rnd+full_chroma_int`] : [];
-  const raw = run('ffmpeg', ['-v', 'error', '-i', file, ...(vf.length ? ['-vf', vf[0]!] : []), '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgb48le', '-']);
-  const v = new Float64Array(raw.length / 2);
-  for (let i = 0; i < v.length; i++) v[i] = raw.readUInt16LE(i * 2) / 65535;
-  return v;
-}
-const psnr = (a: Float64Array, b: Float64Array) => {
-  let se = 0;
-  for (let i = 0; i < a.length; i++) se += (a[i]! - b[i]!) ** 2;
-  return 10 * Math.log10(1 / (se / a.length));
-};
-
-// the standards' formulas, written again here rather than taken from the engine
-const srgbDec = (v: number) => Math.sign(v) * (Math.abs(v) <= 0.04045 ? Math.abs(v) / 12.92 : ((Math.abs(v) + 0.055) / 1.055) ** 2.4);
-const srgbEnc = (l: number) => (l <= 0.0031308 ? l * 12.92 : 1.055 * l ** (1 / 2.4) - 0.055);
-const [m1, m2, c1, c2, c3] = [2610 / 16384, (2523 / 4096) * 128, 3424 / 4096, (2413 / 4096) * 32, (2392 / 4096) * 32];
-const pqEotf = (v: number) => {
-  const p = Math.max(v, 0) ** (1 / m2);
-  return 10000 * (Math.max(p - c1, 0) / (c2 - c3 * p)) ** (1 / m1);
-};
-const [A, B] = [0.17883277, 1 - 4 * 0.17883277];
-const C = 0.5 - A * Math.log(4 * A);
-const hlgInv = (v: number) => (v <= 0.5 ? (v * v) / 3 : (Math.exp((v - C) / A) + B) / 12);
-// BT.2087 / EG 432-1's matrices to BT.709, derived from the primaries
-type M = number[][];
-function toXyz(p: number[][]): M {
-  const col = ([x, y]: number[]) => [x! / y!, 1, (1 - x! - y!) / y!];
-  const [r, g, b] = p.map(col) as [number[], number[], number[]];
-  const m = [0, 1, 2].map((i) => [r[i]!, g[i]!, b[i]!]);
-  const s = mulv(inv(m), col([0.3127, 0.329]));
-  return m.map((row) => row.map((v, j) => v * s[j]!));
-}
-function inv(m: M): M {
-  type Row = [number, number, number];
-  const [[a, b, c], [d, e, f], [g, h, i]] = m as [Row, Row, Row];
-  const det = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g);
-  return [
-    [(e * i - f * h) / det, (c * h - b * i) / det, (b * f - c * e) / det],
-    [(f * g - d * i) / det, (a * i - c * g) / det, (c * d - a * f) / det],
-    [(d * h - e * g) / det, (b * g - a * h) / det, (a * e - b * d) / det],
-  ];
-}
-const mul = (a: M, b: M): M => a.map((r) => [0, 1, 2].map((j) => r[0]! * b[0]![j]! + r[1]! * b[1]![j]! + r[2]! * b[2]![j]!));
-const mulv = (m: M, v: number[]) => m.map((r) => r[0]! * v[0]! + r[1]! * v[1]! + r[2]! * v[2]!);
-const BT709 = [
-  [0.64, 0.33],
-  [0.3, 0.6],
-  [0.15, 0.06],
-];
-const P3 = [
-  [0.68, 0.32],
-  [0.265, 0.69],
-  [0.15, 0.06],
-];
-const BT2020 = [
-  [0.708, 0.292],
-  [0.17, 0.797],
-  [0.131, 0.046],
-];
-const to709 = (p: number[][]) => mul(inv(toXyz(BT709)), toXyz(p));
-
-/** An encoded pixel of `space` back to sRGB-encoded, 0 to 1. */
-function back(space: string, px: number[]): number[] {
-  let lin: number[];
-  if (space === 'p3') lin = mulv(to709(P3), px.map(srgbDec));
-  else if (space === 'pq')
-    lin = mulv(
-      to709(BT2020),
-      px.map((v) => pqEotf(v) / 203),
-    );
-  else {
-    const e = px.map(hlgInv);
-    const y = 0.2627 * e[0]! + 0.678 * e[1]! + 0.0593 * e[2]!;
-    lin = mulv(
-      to709(BT2020),
-      e.map((v) => (v * 1000 * Math.max(y, 0) ** 0.2) / 203),
-    );
-  }
-  return lin.map((l) => srgbEnc(Math.min(Math.max(l, 0), 1)));
 }
 
 fs.rmSync(out, { recursive: true, force: true });
@@ -166,7 +78,7 @@ for (const [file, space, codec, matrix, tags] of videos) {
   ).streams[0];
   const got = [probe.color_primaries, probe.color_transfer, probe.color_space, probe.pix_fmt];
   check(`${file} tags`, got.join() === tags.join(), got.join(' '));
-  const db = psnr(rgb(v, matrix), rgb(png(space)));
+  const db = psnr(rgb(v, matrix, FRAME), rgb(png(space)));
   check(`${file} decoded against the engine's frame`, db >= 40, `${db.toFixed(2)} dB`);
 }
 
@@ -298,44 +210,12 @@ for (const [file, space] of videos) {
 // cd/m²) drawn into an sRGB frame lands on its own PQ frame put through BT.2390's EETF here (colour.rs tone_map, the
 // same formula) from that peak, its light brought down under reference white and its darks as they were
 {
-  const M1 = 0.1593017578125,
-    M2 = 78.84375,
-    C1 = 0.8359375,
-    C2 = 18.8515625,
-    C3 = 18.6875;
-  const pqInv = (n: number) => {
-    const y = Math.min(Math.max(n / 10000, 0), 1) ** M1;
-    return ((C1 + C2 * y) / (1 + C3 * y)) ** M2;
-  };
-  const WHITE = 203;
   const v = path.join(out, 'media', 'light.mp4');
   const said = JSON.parse(
     run('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream_side_data=max_content', '-of', 'json', v]).toString(),
   );
   const peak = Math.max(WHITE, said.streams[0].side_data_list.find((d: { max_content?: number }) => d.max_content)?.max_content ?? 1000);
-  const top = pqInv(peak),
-    maxLum = pqInv(WHITE) / top,
-    ks = 1.5 * maxLum - 0.5;
-  const toneMap = (m: number) => {
-    const e1 = pqInv(Math.min(m, peak)) / top;
-    if (e1 <= ks) return 1;
-    const t = (e1 - ks) / (1 - ks);
-    const e2 = (2 * t ** 3 - 3 * t ** 2 + 1) * ks + (t ** 3 - 2 * t ** 2 + t) * (1 - ks) + (-2 * t ** 3 + 3 * t ** 2) * maxLum;
-    return pqEotf(e2 * top) / m;
-  };
-  const m = to709(BT2020);
-  const hdr = rgb(path.join(out, 'light', `${String(FRAME).padStart(5, '0')}.png`));
-  const want = new Float64Array(hdr.length);
-  for (let i = 0; i < hdr.length; i += 3) {
-    const n = [pqEotf(hdr[i]!), pqEotf(hdr[i + 1]!), pqEotf(hdr[i + 2]!)];
-    const top = Math.max(...n);
-    const k = top > 0 ? toneMap(top) : 1;
-    const l = mulv(
-      m,
-      n.map((x) => (x * k) / WHITE),
-    );
-    for (let c = 0; c < 3; c++) want[i + c] = srgbEnc(Math.min(Math.max(l[c]!, 0), 1));
-  }
+  const want = toneMapped('pq', rgb(path.join(out, 'light', `${String(FRAME).padStart(5, '0')}.png`)), peak);
   const tsx = path.join(out, 'light-sdr.tsx');
   fs.writeFileSync(
     tsx,

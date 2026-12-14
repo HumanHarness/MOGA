@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { registry, unquoteJson } from '../ops/registry.ts';
-import { applyPatch, Project } from '../ops/project.ts';
+import { Project } from '../ops/project.ts';
 import { hexOf } from '../ops/code-rules.ts';
 
 test('a 429 or 5xx from the model service is retried before the turn fails', async (t) => {
@@ -130,22 +130,6 @@ test('a list or object sent as its JSON text is parsed; other strings stay', () 
   assert.equal(unquoteJson({ q: 'plain' }), null);
 });
 
-test('a patch path names list items by id, and a missing step says what is there', () => {
-  const doc = {
-    elements: [
-      { id: 'intro', type: 'composition', elements: [{ id: 'title', props: { x: 1 } }] },
-      { id: 'team', type: 'composition', elements: [{ id: 'card1', props: { x: 2 } }] },
-    ],
-  };
-  const out = applyPatch(doc, [{ op: 'replace', path: '/elements/team/elements/card1/props/x', value: 9 }]);
-  assert.equal(out.elements[1].elements[0].props.x, 9);
-  assert.equal(applyPatch(doc, [{ op: 'remove', path: '/elements/intro/elements/title' }]).elements[0].elements.length, 0);
-  assert.throws(
-    () => applyPatch(doc, [{ op: 'replace', path: '/elements/team/elements/card9/props/x', value: 1 }]),
-    /nothing at "card9" under \/elements\/team\/elements \(there: card1\)/,
-  );
-});
-
 test('a composition that is not there names the composition holding an element of that id, and what there is', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-missing-'));
   fs.writeFileSync(path.join(dir, 'moga.json'), '{ "name": "demo" }\n');
@@ -202,13 +186,6 @@ test('a value of the wrong type is refused naming the type wanted and what came'
   await assert.rejects(
     registry.runOp('look', { composition: 'main', max_edge: 'big' }, ctx),
     /max_edge must be integer.*max_edge came as the text "big": send an integer/,
-  );
-});
-
-test('replace of a key that is not there says to add it', () => {
-  assert.throws(
-    () => applyPatch({ props: { x: 1 } }, [{ op: 'replace', path: '/props/fontSize', value: 2 }]),
-    /there: x\); "replace" needs a value already there; "add" sets one/,
   );
 });
 

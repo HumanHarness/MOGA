@@ -1,7 +1,7 @@
 // Row 10 of the render-graph audit (docs/decisions/render-graph.md): the same change made through each edit operation
 // leaves the same project. The monkey's steps (test/monkey/catalogue.ts) run as they are; after each one that one
 // operation can say another way, it is undone and made the other way, and the compositions and the film's frame keys
-// must be what the first way left. The ways: set_props, patch_composition and set_param for an element's props, set_param
+// must be what the first way left. The ways: set_props and set_param for an element's props, set_param
 // with t for keys put on a prop that had none;
 // move_element for edit_elements' order (and back); put_composition for any change to one composition.
 import { test } from 'node:test';
@@ -26,27 +26,6 @@ function ways(step: Step, before: Doc | undefined, after: Doc | undefined, name:
     if (keys.length === 1 && keys[0] === 'props' && !String(element).includes('@')) {
       const props = change.props as Record<string, unknown>;
       out.push({ name: 'set_props', steps: [{ op: 'set_props', input: { composition: i.composition, element, props } }] });
-      out.push({
-        name: 'patch_composition',
-        steps: [
-          {
-            op: 'patch_composition',
-            input: {
-              name: i.composition,
-              // an element with no props yet gets them whole (a patch adds only under a parent that is there)
-              patch: !was?.props
-                ? [{ op: 'add', path: `/elements/${element}/props`, value: Object.fromEntries(Object.entries(props).filter(([, v]) => v !== null)) }]
-                : Object.entries(props).flatMap(([k, v]) =>
-                    v === null
-                      ? k in was.props!
-                        ? [{ op: 'remove', path: `/elements/${element}/props/${k}` }]
-                        : []
-                      : [{ op: 'add', path: `/elements/${element}/props/${k}`, value: v }],
-                  ),
-            },
-          },
-        ],
-      });
       // set_param names a prop as element_params lists it: a code element's or component's without its prefix
       if (Object.values(props).every((v) => v !== null))
         out.push({
@@ -94,7 +73,7 @@ function ways(step: Step, before: Doc | undefined, after: Doc | undefined, name:
 }
 
 /** The composition one step changes, when it names one and acts on it alone. */
-const SINGLE = new Set(['edit_elements', 'patch_composition', 'move_element', 'add_adjustment', 'add_code', 'nest_composition', 'use_template']);
+const SINGLE = new Set(['edit_elements', 'put_composition', 'move_element', 'add_adjustment', 'add_code', 'nest_composition', 'use_template']);
 
 for (const seed of [1, 2, 3]) {
   test(`monkey ${seed}: a change made another way leaves the same compositions and frame keys`, async () => {

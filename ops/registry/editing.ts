@@ -175,7 +175,7 @@ export function mutateComposition(ctx: Context, name: string, fn: (d: Doc) => Do
     const inside = have.find((n) => MG.elementIds(ctx.project.get('compositions', n) as Doc).includes(name));
     throw new Error(
       inside
-        ? `"${name}" is an element of composition "${inside}", not a composition: change it there (its elements are reached by id, or by its JSON Patch path from get_composition ${inside} --element ${name})`
+        ? `"${name}" is an element of composition "${inside}", not a composition: change it there (its elements are reached by id; get_composition ${inside} --element ${name} reads it)`
         : `no composition "${name}": there are ${have.join(', ')} (put_composition makes a new one)`,
     );
   }
@@ -265,7 +265,6 @@ export const LINT_AFTER = new Set([
   'new_composition',
   'set_format',
   'nest_composition',
-  'patch_composition',
   'move_track',
   'set_props',
   'set_keyframe',

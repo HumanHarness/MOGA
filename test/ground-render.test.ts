@@ -10,6 +10,7 @@ import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { resolve } from '../core/core.ts';
 import { tmpProject } from './helpers.ts';
+import { patchJson } from './patch-json.ts';
 
 const { PNG } = await import('pngjs');
 const ctx = createContext(tmpProject());
@@ -31,7 +32,7 @@ const hex = (rgb: number[]) => '#' + rgb.map((v) => v.toString(16).padStart(2, '
 test('a new composition is transparent; one that names no background still paints the surface', async () => {
   const made = await run('new_composition', { name: 'clear', duration: 2 });
   assert.equal(made.meta.background, 'transparent');
-  await run('patch_composition', { name: 'clear', patch: [{ op: 'add', path: '/elements/-', value: box }] });
+  await patchJson(run, { name: 'clear', patch: [{ op: 'add', path: '/elements/-', value: box }] });
   await run('put_composition', {
     name: 'old',
     composition: { version: 2, meta: { width: 1920, height: 1080, fps: 30, duration: 2, theme: 'light' }, elements: [box] },
@@ -84,16 +85,16 @@ test('an MP4 shows black where the composition is transparent; a WebM keeps the 
 
 test('contrast over a transparent ground is not judged: the backdrop is not known until it is nested or exported', async () => {
   const text = { id: 'line', type: 'text', start: 0, end: 2, props: { text: 'Hello', x: 960, y: 300, fontSize: 96, color: '#f0f0f0' } };
-  await run('patch_composition', { name: 'clear', patch: [{ op: 'add', path: '/elements/-', value: text }] });
+  await patchJson(run, { name: 'clear', patch: [{ op: 'add', path: '/elements/-', value: text }] });
   const contrast = async () => (await run('lint', { composition: 'clear' })).issues.filter((x: any) => x.rule === 'a11y/contrast' && x.element === 'line');
   // nothing opaque under it all the way up: no error and no review, whatever an export lays it over
   assert.deepEqual(await contrast(), []);
   // something opaque under it in its own composition is judged as before
   const plate = { id: 'plate', type: 'shape', start: 0, end: 2, props: { x: 960, y: 300, w: 600, h: 160, fill: '#ffffff' } };
-  await run('patch_composition', { name: 'clear', patch: [{ op: 'add', path: '/elements/0', value: plate }] });
+  await patchJson(run, { name: 'clear', patch: [{ op: 'add', path: '/elements/0', value: plate }] });
   assert.match((await contrast())[0]?.message ?? '', /on #ffffff/);
   // and so is a ground of its own
-  await run('patch_composition', {
+  await patchJson(run, {
     name: 'clear',
     patch: [
       { op: 'remove', path: '/elements/plate' },
@@ -140,7 +141,7 @@ test("a composition element's text is judged against what the composition holdin
   await host('transparent');
   assert.deepEqual(await contrast(), []);
   // the card's own ground comes first: dark under the light text, over a white parent, is fine
-  await run('patch_composition', { name: 'label', patch: [{ op: 'replace', path: '/meta/background', value: '#202020' }] });
+  await patchJson(run, { name: 'label', patch: [{ op: 'replace', path: '/meta/background', value: '#202020' }] });
   await host('#ffffff');
   assert.deepEqual(await contrast(), []);
 });

@@ -8,6 +8,8 @@ One file per user-facing feature. Each has four sections: `Sub-features`, `How t
 | HTML deck: browser slides that play an existing composition | CLI, Web Studio, browser playback | no | [presentation-deck.md](presentation-deck.md) |
 | Lint and project CI with golden frames | CLI, HTTP, MCP | no | [lint-and-ci.md](lint-and-ci.md) |
 | Feedback: notes, trail, fixes and verdicts | CLI, HTTP, MCP, Studio | no | [feedback.md](feedback.md) |
+| Compare local project branches and use a reviewed version | CLI, HTTP, MCP, Studio | no | [branches.md](branches.md) |
+| Replay four branch versions from a saved reply | HTTP, MCP | no | [branch-review.md](branch-review.md) |
 | One registry, every surface (CLI, HTTP, MCP parity) | CLI, HTTP, MCP | no | [surfaces.md](surfaces.md) |
 | Agent conversation in the Studio | HTTP, Studio | yes | [agent-conversation.md](agent-conversation.md) |
 | Descriptions: find media by what it shows | CLI, HTTP, MCP | no | [descriptions.md](descriptions.md) |
@@ -35,4 +37,4 @@ One file per user-facing feature. Each has four sections: `Sub-features`, `How t
 | Crop and trim a composition element: a region of it in its box, its stretch from its ends; small parts at their own size | CLI, HTTP, MCP, Studio | no | [crop-and-trim.md](crop-and-trim.md) |
 | Tags: on library items, from the agent, in packages | CLI, HTTP, MCP, Studio | no | [tags.md](tags.md) |
 | What a version changed: the element list's change colours and the matching outlines in a compare tab | Studio | no | [compare-element-list.md](compare-element-list.md) |
-| Compare two to four versions of one composition on a shared playhead | Studio | no | [version-grid.md](version-grid.md) |
+| Compare two to four compositions or versions together or independently | CLI, HTTP, MCP, Studio | no | [version-grid.md](version-grid.md) |

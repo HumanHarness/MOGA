@@ -6,6 +6,8 @@ import { here } from '../scope';
 import { composition, refresh, tellError, timeline } from '../store';
 import { NumberField } from '../ui/scrub';
 import { openGroup } from './layer-focus';
+import { editJsonComposition } from './json-composition';
+import { findElement } from '../../core/core.ts';
 
 type Field = 'start' | 'end' | 'position';
 type WindowProps = { element: string; start: number; end: number; sound?: boolean };
@@ -79,20 +81,25 @@ export function ElementTiming(props: WindowProps) {
     const anchor = binding();
     try {
       if (props.sound || (typeof anchor === 'string' && field !== 'end')) {
-        const id = props.element.replace(/~/g, '~0').replace(/\//g, '~1');
-        const patch: { op: 'add'; path: string; value: number | string }[] = [];
-        if (props.sound) {
-          if (field !== 'end') patch.push({ op: 'add', path: `/meta/sounds/${id}/at`, value: s / fps() });
-          patch.push({ op: 'add', path: `/meta/sounds/${id}/dur`, value: (e - s) / fps() });
-        } else {
-          const part = tl.compositions?.find((g) => g.id === anchor) ?? tl.tracks.flatMap((t) => t.parts).find((p) => p.layer === anchor);
-          if (!part) throw new Error('Missing sequence part: ' + anchor);
-          patch.push(
-            { op: 'add', path: `/elements/${id}/attach/at`, value: ticks(s + frame(origin()) - frame(part.start)) },
-            { op: 'add', path: `/elements/${id}/dur`, value: ticks(e - s) },
-          );
-        }
-        await rpc('patch_composition', { name, patch }, win);
+        const part = props.sound ? null : (tl.compositions?.find((g) => g.id === anchor) ?? tl.tracks.flatMap((t) => t.parts).find((p) => p.layer === anchor));
+        if (!props.sound && !part) throw new Error('Missing sequence part: ' + anchor);
+        await editJsonComposition(
+          name,
+          (doc) => {
+            if (props.sound) {
+              const sound = doc.meta?.sounds?.find((x) => x.id === props.element);
+              if (!sound) throw new Error('Missing sound: ' + props.element);
+              if (field !== 'end') sound.at = s / fps();
+              sound.dur = (e - s) / fps();
+            } else {
+              const el = findElement(doc, props.element)?.el;
+              if (!el?.attach) throw new Error('Missing element: ' + props.element);
+              el.attach.at = ticks(s + frame(origin()) - frame(part!.start));
+              el.dur = ticks(e - s);
+            }
+          },
+          win,
+        );
       } else {
         const timing =
           anchor !== undefined ? { dur: ticks(e - s) } : { ...(field !== 'end' ? { start: ticks(s) } : {}), ...(field !== 'start' ? { end: ticks(e) } : {}) };

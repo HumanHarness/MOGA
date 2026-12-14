@@ -106,6 +106,21 @@ export const OPEN_PACK_INPUT = {
 } as const;
 
 export const rpcInputs = {
+  list_branches: {
+    type: 'object',
+    additionalProperties: false,
+    properties: { composition: { type: 'string', minLength: 1, description: 'Limit results to edits affecting this TSX composition.' } },
+  },
+  adopt_branch: {
+    type: 'object',
+    additionalProperties: false,
+    required: ['branch', 'expected', 'composition'],
+    properties: {
+      branch: { type: 'string', minLength: 1, maxLength: 120 },
+      expected: { type: 'string', minLength: 1, description: 'Full branch version the person just reviewed.' },
+      composition: { type: 'string', minLength: 1 },
+    },
+  },
   ...projectCoverInputs,
   ...fileImportInputs,
   ...downloadInputs,
@@ -383,6 +398,8 @@ export type RpcResults = CurvePresetResults &
     set_cover: ProjectCover;
     import_file: ImportedFile;
     upload_part: { upload: string; bytes: number };
+    list_branches: { branches: { branch: string; base: string; head: string; paths: string[] }[] };
+    adopt_branch: { branch: string; head: string; paths: string[] };
     history: ListedCommit[];
     snapshot: Commit;
     undo: Pick<Commit, 'id' | 'message' | 'undoes'>;
@@ -465,6 +482,7 @@ type Inputs = {
           | 'apply_take'
           | 'set_param'
           | 'restore'
+          | 'adopt_branch'
           | 'add_note'
           | keyof typeof exampleInputs
           | NoteThreadOperation

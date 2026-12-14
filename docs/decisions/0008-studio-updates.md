@@ -42,6 +42,9 @@ which writes and signs `latest.json` and uploads it after the archives.
 - Losing the update key means shipping a new app by hand to every user; keep it in a password manager.
 - macOS: an ad-hoc signed app may be stopped by Gatekeeper on other Macs; to ship widely sign with a Developer ID
   and notarize (`package --sign … --notary-profile …`). Windows: the archive is unsigned; trust comes from the signed
-  manifest and its SHA-256, and SmartScreen may warn on the first manual download.
+  manifest and its SHA-256, and SmartScreen may warn on the first manual download. Windows ships two downloads: the
+  installer (`MOGA-<version>-windows-x86_64-setup.exe`, Inno Setup 6 on the packaging machine, per user, no admin),
+  which the website offers as `windows-x64` in `releases.json`, and the portable zip as `windows-x64-portable`; the
+  updater takes the zip either way.
 - Not used yet: code-only `.nshpkg` updates (they need a root key and release certificates, `nsh keygen` /
   `nsh certify`). They are the path for iOS, where an app cannot replace itself.

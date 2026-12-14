@@ -67,11 +67,6 @@ function cases(ctx: Context, composition: string): Case[] {
     { name: 'edit → lint', tool: 'lint', input: () => c, browser: true, edit: true },
     { name: 'edit → still', tool: 'still', input: () => ({ ...c, t: [t] }), browser: true, edit: true },
     { name: 'set_props', tool: 'set_props', input: (i) => ({ ...c, layer, props: { opacity: i % 2 ? 0.98 : 1 } }) },
-    {
-      name: 'patch_composition',
-      tool: 'patch_composition',
-      input: (i) => ({ name: composition, patch: [{ op: 'replace', path: '/meta/title', value: `bench ${i}` }] }),
-    },
     { name: 'pending_changes', tool: 'pending_changes', input: () => ({}) },
   ];
 }
