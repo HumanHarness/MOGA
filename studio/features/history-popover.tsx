@@ -132,7 +132,8 @@ export function HistoryButton() {
 }
 
 function VersionPicker(props: { scope: NonNullable<Scope>; cancel: () => void; close: () => void }) {
-  const selected = signal(target()?.grid ?? []);
+  // A comparison opened by an agent can contain several compositions at the same version.
+  const selected = signal(target()?.grid?.filter((x) => !x.composition) ?? []);
   const list = () => versionsIn(props.scope) ?? [];
   const index = (id: string) => selected().findIndex((x) => x.id === id);
   const toggle = (id: string, title: string) => {

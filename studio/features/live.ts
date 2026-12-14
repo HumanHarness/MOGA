@@ -13,7 +13,8 @@ import { post, usesStageComponent } from './preview-stage';
 import { dropMissing } from './drop-gone';
 import { pickLayer, seek } from './feedback';
 import { startGuide } from './guide';
-import { loadPending } from './review';
+import { loadPending, openComparison } from './review';
+import type { ComparisonSource } from '../../core/history.ts';
 import { reloadTokens } from './choices';
 import type { Download } from '../../core/library.ts';
 import { downloadHeard } from './imports';
@@ -24,7 +25,17 @@ import { heardBake, type BakeProgress } from './bake-status';
 import { givesUp, retryWait } from './live-retry.ts';
 import { keepMessages } from './chat-keep';
 
-type Show = { composition?: string; asset?: string; t?: number; element?: string; guide?: string; task?: string; auto?: boolean; at: string };
+type Show = {
+  compare?: ComparisonSource[];
+  composition?: string;
+  asset?: string;
+  t?: number;
+  element?: string;
+  guide?: string;
+  task?: string;
+  auto?: boolean;
+  at: string;
+};
 
 const kept = perScope(() => ({
   wait: undefined as ReturnType<typeof setTimeout> | undefined,
@@ -132,8 +143,11 @@ async function show(s: Show) {
   if (s.at === kept().seen) return;
   kept().seen = s.at;
   const w = here();
+  if (s.compare) return openComparison(s.compare, s.t);
   if (s.guide) return startGuide(s.guide, { auto: s.auto, at: s.task });
-  openTab(s.composition ? { kind: 'composition', name: s.composition } : { kind: 'asset', name: s.asset! });
+  const item = s.composition && info()?.compositions.find((c) => c.name === s.composition);
+  if (item && 'format' in item && item.format === 'tsx') openTab({ kind: 'tsx', name: `compositions/${item.name}.tsx` });
+  else openTab(s.composition ? { kind: 'composition', name: s.composition } : { kind: 'asset', name: s.asset! });
   if (s.t !== undefined) seek(s.t);
   if (!s.element) return;
   // the row the element is drawn in: its stretch on screen at t, else its first

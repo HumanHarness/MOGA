@@ -31,3 +31,6 @@ export type Commit = {
 };
 
 export type ListedCommit = Omit<Commit, 'tree'>;
+
+/** A picture in an ordered Studio comparison. The version is a full commit id, or 'now' for a live composition. */
+export type ComparisonSource = { composition: string; version: string; title?: string };
