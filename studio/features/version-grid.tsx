@@ -5,6 +5,8 @@ import { t as tr } from 'nsh/i18n';
 import { scoped, bind } from '../scope';
 import { duration, playhead, timeline } from '../store';
 import { Chip } from '../ui/chip';
+import type { ComparisonSource } from '../../core/history.ts';
+import { openCompare } from './review';
 import { target } from './diff-status';
 import { clock } from './compare-words';
 import type { Wheel } from './wheel-scrub';
@@ -22,6 +24,19 @@ export function resetGrid() {
 export function gridTime(i: number) {
   const length = gridLengths[i]!();
   return progress() && Number.isFinite(length) && duration() > 0 ? (playhead() / duration()) * length : playhead();
+}
+
+/** A comparison lives on the first composition's tab. Its sources stay in the order the agent gave them. */
+export function openComparison(sources: ComparisonSource[], t = 0) {
+  if (sources.length < 2 || sources.length > 4) return;
+  const views = sources.map(({ composition, version, title }) => ({
+    composition,
+    id: version,
+    title: [title, composition, version === 'now' ? tr('history.now') : version].filter(Boolean).join(' · '),
+  }));
+  resetGrid();
+  openCompare({ grid: views, from: views[0]!.id, to: views.at(-1)!.id, composition: views[0]!.composition, title: tr('tool.diff') });
+  playhead.set(t);
 }
 
 export function GridBar() {

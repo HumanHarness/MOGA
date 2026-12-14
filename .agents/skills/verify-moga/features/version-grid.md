@@ -1,8 +1,10 @@
-# Compare two to four versions of a composition
+# Compare two to four compositions or versions
 
 ## How to get to it
 
 Open a composition, open History in the preview header and press Compare versions. Pick two to four versions in the order they should appear, then confirm. A single History row still opens the before and after of that change.
+
+An agent can open the same grid with `show_in_studio`. Pass `compare` with two to four distinct sources in display order. Each names a composition in the project, optionally its full version id from `history` and a short title. Leave out the version to use the latest commit when it holds the current file. A file with unsaved changes or no recorded version is shown live as `now`.
 
 ## Driving it with verify-moga
 
@@ -13,8 +15,16 @@ Run `nsh test --target web test/version-grid.test.tsx` from `studio/` against a 
 - Press a picture to enlarge it, switch versions with the letters, then show all again. The playhead stays put.
 - Reopen History and remove a version. Repeat to leave two. Exit comparison to return to the composition.
 
+For the agent path, open an isolated copy of Tobs in the Studio. Check the actual connected server and project before any test writes. Run the following command, then repeat the call through HTTP and MCP with the same arguments.
+
+```sh
+node cli/moga.ts show_in_studio --project "$RUN/project" --compare '[{"composition":"teaser-slash"},{"composition":"teaser"}]' --t 2 --json
+```
+
+Check the order, the resolved versions and both clocks at two seconds. Give one source a version from History and repeat. An unknown composition, a version missing that composition or a duplicate pair must fail without replacing the previous request in `out/show.json`. Check that History is unchanged.
+
 ## Gotchas
 
 - This compares pictures. Like the original before and after, the stages follow the playhead silently.
-- Only versions that changed the open composition and its starting version appear. A version without that composition reports it missing.
+- In the History picker, only versions that changed the open composition and its starting version appear. A version without that composition reports it missing.
 - The group has no single change to accept, restore or undo. Its frames and element list have no before-and-after marks.
