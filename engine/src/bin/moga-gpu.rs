@@ -26,6 +26,7 @@
 //! `--encode` exports the frames as a video with the platform's hardware encoder (engine/src/encode), nothing read
 //! back where the platform allows it; `--encoder ffmpeg` encodes the same planes with libx264/libx265/prores_ks instead.
 //! `--codec prores` writes ProRes 422 HQ (a .mov); `--10bit` HEVC Main 10 for SDR.
+//! `--prioritize-speed` asks Apple's HEVC encoder to favour speed at a possible cost in quality.
 //!
 //! `--colour srgb|p3|pq|hlg` is the colour space frames leave in (engine/src/colour.rs): sRGB 8-bit (and BT.709 video)
 //! unless set; Display P3; BT.2100 PQ or HLG (10-bit HEVC or ProRes). PNGs in any but sRGB are 16-bit, tagged with a
@@ -666,6 +667,7 @@ struct Export {
     fps: Option<f64>,
     sound: Option<String>,
     ten_bit: bool,
+    prioritize_speed: bool,
 }
 
 impl Export {
@@ -687,6 +689,7 @@ impl Export {
             "--fps" => self.fps = Some(num(value(a)?, a)?),
             "--sound" => self.sound = Some(value(a)?),
             "--10bit" => self.ten_bit = true,
+            "--prioritize-speed" => self.prioritize_speed = true,
             _ => return Ok(false),
         }
         Ok(true)
@@ -716,6 +719,7 @@ impl Export {
         }
         s.colour = gpu.output;
         s.ten_bit = self.ten_bit;
+        s.prioritize_speed = self.prioritize_speed;
         s.sound = self.sound.as_ref().map(Into::into);
         let prefer = encode::Prefer::parse(self.prefer.as_deref().unwrap_or("auto"))?;
         let t0 = Instant::now();

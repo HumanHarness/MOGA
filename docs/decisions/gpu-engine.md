@@ -645,6 +645,11 @@ only one a phone has (iOS cannot start ffmpeg). It is one seam, `engine/src/enco
   in the browser.
 - Rate: `render`'s CRF maps to VideoToolbox's `Quality` (`apple::quality_for_crf`: Q = 1.077 − 0.021·CRF, equal VMAF with libx264; 18 → 0.70, 26 → 0.53; fitted in [media.md](media.md#backlog-in-order), item 3).
 
+- On Apple hardware, `render` with `encode: { codec: "h265", prioritizeSpeed: true }` asks VideoToolbox to favour
+  speed over picture quality (`moga-gpu --prioritize-speed`). This can lose fine detail and change file size even
+  at the same CRF or target bitrate. It stays off for every preset, including draft, unless explicitly requested.
+  An unsupported hint leaves the encoder at its default. Other codecs and backends ignore it.
+
 Measured (`node engine/encode-compare.ts`, PSNR and SSIM over RGB against the engine's own PNGs, each video decoded
 with the matrix it is tagged with), Mac mini M2 Pro, macOS 27.2, ffmpeg 9.1, 120 frames of 1080p30:
 
