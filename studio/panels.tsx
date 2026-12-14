@@ -1,6 +1,4 @@
-// Panels are registered, not hard-wired: MOGA's own (conversation, library, settings, preview) and a
-// project's plugins (plugins/<id>/plugin.json, an HTML page) go through the same registry, and a plugin with a
-// built-in's id replaces it.
+// Panels are registered, not hard-wired: MOGA's own (conversation, library, settings, preview) go through one registry.
 //
 // Where they are is a free layout, a tree as an editor's: a place (a stack of panels shown as tabs in its header, in
 // the order a person put them) or a split of places side by side (a row) or one over another (a column), nested as
@@ -31,8 +29,6 @@ export type PanelDef = {
   /** Order on the rail; lower first. */
   order: number;
   render: () => JSX.Element;
-  /** Where it comes from: MOGA itself, or a project plugin. */
-  source?: 'moga' | 'plugin';
   /** Rail only: pinned to the bottom (settings). */
   bottom?: boolean;
   /** What sits at the right end of its header (counts, a button, the library's grid/list switch): drawn with the header,
@@ -51,13 +47,13 @@ export type PanelDef = {
   chrome?: boolean;
 };
 
-/** The panels of a window: MOGA's own and its project's plugins. */
+/** The panels of a window. */
 export const panels = scoped<PanelDef[]>([]);
 
 /** Adds a panel, or replaces the one with the same id. */
 export function registerPanel(def: PanelDef) {
   // copy the descriptors, not the values: a built-in's title is a getter that follows the language
-  const own = Object.defineProperties({ source: 'moga' as const }, Object.getOwnPropertyDescriptors(def)) as PanelDef;
+  const own = Object.defineProperties({}, Object.getOwnPropertyDescriptors(def)) as PanelDef;
   panels.update((all) => [...all.filter((p) => p.id !== def.id), own].sort((a, b) => a.order - b.order));
 }
 export function unregisterPanel(id: string) {
@@ -68,7 +64,7 @@ const def = (id: string) => panels().find((p) => p.id === id);
 // ---------------------------------------------------------------- the rail's order
 // The rail lists the panels beside the conversation, then the preview and those under it; a switch dragged along the
 // rail goes in where it is let go, and that order is kept on this computer for every window. The panels pinned to the
-// bottom stay there. A panel the saved order does not name (a plugin added since) keeps its place after the one before
+// bottom stay there. A panel the saved order does not name (one added since) keeps its place after the one before
 // it in the first order.
 const RAIL_KEY = 'moga.rail-order';
 const railOrder = signal<string[]>([]);
@@ -135,7 +131,7 @@ export function moveOnRail(id: string, index: number) {
   const i = Math.max(0, Math.min(index, shown.length));
   const at = i < shown.length ? rest.indexOf(shown[i]!) : shown.length ? rest.indexOf(shown[shown.length - 1]!) + 1 : rest.length;
   rest.splice(at, 0, id);
-  // panels not here now (a plugin of another project) keep their spot after the ones saved
+  // panels not here now (one this window no longer has) keep their spot after the ones saved
   const next = [...rest, ...railOrder().filter((x) => !rest.includes(x))];
   railOrder.set(next);
   void Storage.setItem(RAIL_KEY, JSON.stringify(next));
