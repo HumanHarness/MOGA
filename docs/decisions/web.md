@@ -391,6 +391,12 @@ time when a delayed sound started the mix, and the muxer cut the sound to a frac
 mix's frames again from their count (`asetpts=N/SR/TB`). On a trimmed, delayed, faded sound plus a keyframed one, both
 give 3.000 s of AAC, 35.6 dB apart (the graph's gain stepping per 1,024 samples).
 
+Row 11: the baked reader (`engine/src/baked.rs`, Zstandard's C library built for wasm32 by clang, XXH3 in Rust) is in
+the Wasm engine, and the protocol's `baked` hands it a frame's file and answers its pixels, or a miss for a file that
+fails its checksum. `engine/web/baked-check.ts`: frames baked by `ops/preview-rgba.ts` (1920 × 1080 testsrc2 and flat,
+and the engine's 64 × 40 fixture) come back byte for byte in headless Chromium, 21–23 ms a 1080p frame through the
+worker on one thread (SwiftShader container); one flipped byte comes back as `corrupt`.
+
 The web's own part (rows 1–3, 5–11, 13–16, 19, 20, without the shared 1.0 items) is about 15.5 weeks of one person's work.
 Rows 5, 8, 9 and 16 can run beside each other; rows 2 and 3 come first, since every other row speaks the protocol
 through the worker.

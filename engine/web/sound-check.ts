@@ -1,6 +1,6 @@
 // The engine's mixer in the browser (engine/src/mix.rs through the protocol's `sound` and `mix`, the sounds decoded by
-// the browser) against the desktop's mix today (ops/sound-mix.ts: ffmpeg's atrim, afade, volume, adelay and amix),
-// before any encoder: both as 48 kHz stereo floats, compared as a signal-to-noise ratio in dB. Two tones (WAV, made
+// the browser) against an independent ffmpeg graph (atrim, afade, a per-sample gain, adelay and amix; the desktop mixed
+// with such a graph before it mixed through the engine too, ops/sound-mix.ts), before any encoder: both as 48 kHz stereo floats, compared as a signal-to-noise ratio in dB. Two tones (WAV, made
 // here with ffmpeg) are placed, trimmed, faded, set to a volume and to keyframed gain, so every part of the mix is
 // used. Then the browser's export carries the mix (AAC, or Opus where Chromium has no AAC), checked for length. Prints a JSON summary; --min-snr fails
 // (exit 1) under that, or when the film has no sound.
@@ -55,9 +55,8 @@ const sounds: S[] = [
 ];
 const [from, len] = [0, 3];
 
-// the desktop's mix: ops/sound-mix.ts's filter graph (its keyframed gain at every sample), written as floats instead of muxed under a picture, and cut by
-// `-t` rather than by its closing `atrim` (with ffmpeg 6.1 that atrim, after a sound trimmed and delayed, ends the mix
-// a quarter second in)
+// the reference: ops/sound-mix.ts's ffmpeg graph (its fallback where the engine is not built), its keyframed gain at
+// every sample, written as floats and cut by `-t`
 const inputs: string[] = [];
 const chains = sounds.map((s, i) => {
   inputs.push('-i', path.join(dir, s.src));

@@ -106,6 +106,14 @@ try {
         return btoa(bin);
       };
       window.mogaRead = async (frame) => base64((await engine.ask({ op: 'pixels', at: { frame, rate: meta.rate } })).bytes);
+      // a baked frame's file (out/baked/frames/<key>.rgba.z) decoded by the engine: its pixels, or why not, and how long it took
+      window.mogaBaked = async (src, size) => {
+        const file = new Uint8Array(await (await fetch('/source/' + src)).arrayBuffer());
+        const t0 = performance.now();
+        const a = await engine.ask({ op: 'baked', name: src.split('/').pop(), size }, file);
+        const ms = +(performance.now() - t0).toFixed(2);
+        return a.bytes?.length ? { pixels: base64(a.bytes), ms } : { miss: a.answer?.miss ?? 'none', ms };
+      };
       window.mogaPlanes = async (frame) => base64((await engine.ask({ op: 'planes', at: { frame, rate: meta.rate } })).bytes);
       // a sound file decoded by this browser, at 48 kHz stereo, interleaved (what the engine's mixer takes)
       const decodeSound = async (src) => {
