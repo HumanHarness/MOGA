@@ -8,7 +8,8 @@
 //! whose faces the stage uses and the project folder clips are opened from); `t`, the time shown while paused, in
 //! seconds; `playing`; `request`, the Studio's frame request (studio/features/frame-owed.ts). Events: `loaded`
 //! `{ width, height, fps, duration }` once a source is drawn, `error` `{ message }` when one cannot be, `shown`
-//! `{ request, t }` once a frame is drawn for a request, `time` `{ t }` each frame drawn while playing, and `ended`.
+//! `{ request, t }` once a frame is drawn for a request, `time` `{ t }` each film frame drawn while playing (at the
+//! composition's rate, not the display's), and `ended`.
 //!
 //! A source is fetched and compiled, and its faces read, on a thread of its own, so the render thread keeps drawing
 //! the frame before until it lands. The frame is drawn at the view's size in pixels, the composition fitted and
@@ -136,6 +137,9 @@ pub struct Stage {
     cued: bool,
     /// the Studio's newest frame request, answered with `shown` once a frame is drawn for it
     request: Option<i64>,
+    /// the film frame last drawn while playing, at the view's size, with what it drew: a display frame that falls in
+    /// the same film frame draws it again without sampling, painting or reading ahead, and sends no `time`
+    last: Option<(i64, (u32, u32), moga_gpu::Prims)>,
 }
 
 // SAFETY: what is not `Send` in a `Stage` is the engine's painter (its clips' decoders) and renderer (its outside
@@ -176,8 +180,9 @@ impl Stage {
             events.push(("ended", json!({})));
             return duration;
         }
-        events.push(("time", json!({ "t": t })));
-        t
+        // the frame that holds t, drawn at its start as an export draws it
+        let fps = self.shown.as_ref().map_or(30.0, |s| s.comp.fps).max(1.0);
+        (t * fps).floor() / fps
     }
 }
 
@@ -282,6 +287,22 @@ impl GpuRenderer for Stage {
             return;
         };
         let Loaded { comp, painter } = shown;
+        // nsh-gpu 0.9 asks an animating view for a frame on every display frame (144 a second on a 144 Hz display);
+        // the film changes only at its own rate. A GpuWaker (NSH main) would ask only then.
+        let film = (t * comp.fps.max(1.0)).round() as i64;
+        if self.playing {
+            if let Some((f, size, prims)) = &self.last
+                && *f == film
+                && *size == (width, height)
+            {
+                gpu.draw(prims, frame.target());
+                for (name, data) in events {
+                    frame.emit(name, data);
+                }
+                return;
+            }
+            events.push(("time", json!({ "t": t })));
+        }
         // as a player cues its playhead: the clips of the next half second opened and their first frames decoded
         if !self.cued {
             self.cued = true;
@@ -332,6 +353,7 @@ impl GpuRenderer for Stage {
         }
         // the engine submits its own work, before NSH submits the frame's encoder and shows the frame
         gpu.draw(&prims, frame.target());
+        self.last = self.playing.then_some((film, (width, height), prims));
         if let Some(request) = self.request.take() {
             events.push(("shown", json!({ "request": request, "t": t })));
         }
