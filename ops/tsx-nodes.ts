@@ -212,15 +212,20 @@ export function writeTsxAttrs(
 ): { path: string; tree: TsxTree; text: string; lines: TsxLines[]; places: GraphFile | null; placesWhy?: string } {
   if (!sets.length) throw new Error('set_tsx_attrs needs at least one attribute in sets');
   const { path: p, tree, places, placesWhy } = readTsx(dir, rel);
+  const now = withTsxAttrs(tree, sets);
+  const text = printTree(now);
+  writeFileAtomic(path.join(dir, p), text);
+  return { path: p, tree: now, text, lines: tsxLines(text), places, ...(placesWhy ? { placesWhy } : {}) };
+}
+
+export function withTsxAttrs(tree: TsxTree, sets: Parameters<typeof writeTsxAttrs>[2]) {
   let now = tree;
   for (const x of sets) {
     const w = setAttr(now, x.element, x.attr, x.value);
     if (!w.ok) throw new Error(`${x.element}.${x.attr}: ${w.why}`);
     now = w.tree;
   }
-  const text = printTree(now);
-  writeFileAtomic(path.join(dir, p), text);
-  return { path: p, tree: now, text, lines: tsxLines(text), places, ...(placesWhy ? { placesWhy } : {}) };
+  return now;
 }
 
 /** edit_tsx: one edit of the file's elements (core/tsx-edits.ts: an attribute, an element added, deleted, moved or

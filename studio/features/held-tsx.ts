@@ -1,6 +1,7 @@
 // A node's value in a composition written in TSX held under the hand in the tab column (tsx-nodes.tsx): the `tsx`
 // adapter of held-value.ts. Drawn as a draft in its row and tuned on the stage; written once, as it is let go, with
 // write_tsx_nodes (tsx-open.ts editTsx), and tuned on the stage until the stage has loaded what was written.
+import { findElement } from '../../core/tsx-attr.ts';
 import { untracked } from 'nsh';
 import { scoped } from '../scope';
 import type { Adapter } from './held-value';
@@ -19,6 +20,8 @@ const keyOf = (at: Pick<TsxValueAt, 'layer' | 'node' | 'attr'>) => `${at.layer}/
 
 export function tsxHeld(at: TsxValueAt): Adapter {
   const key = keyOf(at);
+  const tree = untracked(tsxState).tree;
+  const tuneId = tree && 'why' in findElement(tree, at.node) ? at.layer + '/' + at.node : at.node;
   const forget = () =>
     tsxDrafts.update((x) => {
       const { [key]: _, ...rest } = x;
@@ -40,7 +43,7 @@ export function tsxHeld(at: TsxValueAt): Adapter {
     },
     draw: (v) => {
       tsxDrafts.update((d) => ({ ...d, [key]: v }));
-      tune(at.node, at.attr, v);
+      tune(tuneId, at.attr, v);
     },
     write: (v) => editTsx({ layer: at.layer, edit: { edit: 'value', node: at.node, attr: at.attr, value: at.source(v) } }),
     settle: (written) => untune(written),

@@ -1,15 +1,15 @@
-import { metaOf } from './tsx-meta.ts';
+import { controls, numericTarget, rangeOf, type Binding } from './tool-bindings.ts';
 import { MAX_RECORD_MS, MAX_RECORD_POINTS, keyIndices, smoothTake, type Sample } from './tool-recording.ts';
 import { performanceKeys, type PerformanceInput } from './performance-keys.ts';
 import { orbitOf, orbitPose, mappedAxes, usesCamera, validMapping, type Axis, type Mapping } from './tool-mapping.ts';
-import { sourceOf, stopsOf } from './tsx-values.ts';
+import { keyAt, sourceOf, stopsOf } from './tsx-values.ts';
 import { windowOf } from './tsx-time.ts';
 import { findElement } from './tsx-attr.ts';
 import { formatOf, type TsxTree } from './tsx-tree.ts';
 
 export type ToolPanel = { version: 1; title: string; mapping: Mapping; revision: string };
 export type { Sample };
-export type Gesture = { revision: string; element: string; before: string; points: Sample[]; recorded?: boolean };
+export type Gesture = { revision: string; element: string; before: string; points: Sample[]; recorded?: boolean; control?: number; keyTime?: number };
 export const PANEL_FILE = 'tool-panel.json';
 
 export function control(raw: unknown): Omit<ToolPanel, 'revision'> {
@@ -71,7 +71,7 @@ export function target(path: string, tree: TsxTree, element: string, mapping: To
   return { axes, before, relative, start, maxMs, recordMs, camera, orbit };
 }
 
-export type PadTarget = NonNullable<ReturnType<typeof target>>;
+export type PadTarget = NonNullable<ReturnType<typeof target>> & { binding?: Binding; controlIndex?: number };
 function sample(axis: Axis, p: Sample) {
   const value = axis.low + p[axis.input] * (axis.high - axis.low);
   return Math.max(axis.min ?? -Infinity, Math.min(axis.max ?? Infinity, value));
@@ -91,13 +91,13 @@ export function pullBack(at: PadTarget): Sample[] {
   return easeTo({ x: 0.5, y: 1, ms: Math.min(2000, at.maxMs) });
 }
 
-export function easeTo(end: Sample) {
+export function easeTo(end: Sample, homeX = 0.5) {
   const ms = end.ms;
   const steps = Math.min(60, ms);
   return Array.from({ length: steps + 1 }, (_, i) => {
     const t = i / steps,
       f = t * t * (3 - 2 * t);
-    return { ms: Math.round(ms * t), x: 0.5 + (end.x - 0.5) * f, y: 0.5 + (end.y - 0.5) * f };
+    return { ms: Math.round(ms * t), x: homeX + (end.x - homeX) * f, y: 0.5 + (end.y - 0.5) * f };
   });
 }
 
@@ -113,6 +113,27 @@ export function projectPoint(p: Sample, lock?: Sample): Sample {
 }
 
 export function gestureSets(at: PadTarget, g: Gesture) {
+  if (g.keyTime !== undefined) {
+    const p = g.points[0];
+    if (
+      !at.binding ||
+      g.recorded ||
+      !p ||
+      g.points.length !== 1 ||
+      p.ms !== 0 ||
+      ![p.x, p.y].every((n) => Number.isFinite(n) && n >= 0 && n <= 1) ||
+      !Number.isFinite(g.keyTime) ||
+      g.keyTime < at.start ||
+      g.keyTime >= at.start + at.binding.duration
+    )
+      throw Error('A key needs one position and a playhead within the element');
+    const offset = g.keyTime - at.start;
+    return Object.entries(preview(at, p)).map(([attr, n]) => {
+      const track = at.binding!.tracks.get(attr)!;
+      const stops = keyAt(track.stops, track.start + offset, n);
+      return { element: g.element, attr, value: sourceOf({ kind: 'keys', numeric: true, stops }) };
+    });
+  }
   const last = g.points.at(-1);
   if (
     !last ||
@@ -138,6 +159,7 @@ export function gestureSets(at: PadTarget, g: Gesture) {
   if (g.recorded && poses.every((p) => Object.keys(p).every((k) => p[k] === poses[0]![k]))) throw Error('The recording did not move any mapped parameter');
   const sets = [];
   for (const attr of Object.keys(poses[0]!)) {
+    const start = at.binding?.tracks.get(attr)?.start ?? at.start;
     const values = poses.map((v) => v[attr]!);
     const low = Math.min(...values),
       high = Math.max(...values);
@@ -146,7 +168,7 @@ export function gestureSets(at: PadTarget, g: Gesture) {
       continue;
     }
     if (indices) {
-      const stops = indices.map((i) => ({ at: at.start + points[i]!.ms / 1000, value: values[i]! }));
+      const stops = indices.map((i) => ({ at: start + points[i]!.ms / 1000, value: values[i]! }));
       sets.push({ element: g.element, attr, value: sourceOf({ kind: 'keys', numeric: true, stops }) });
       continue;
     }
@@ -161,7 +183,7 @@ export function gestureSets(at: PadTarget, g: Gesture) {
       },
     ];
     const raw = performanceKeys({ takes, channel: 'x', low, high }).value;
-    const value = at.start ? sourceOf({ kind: 'keys', numeric: true, stops: stopsOf(raw)!.map((k) => ({ ...k, at: k.at + at.start })) }) : raw;
+    const value = start ? sourceOf({ kind: 'keys', numeric: true, stops: stopsOf(raw)!.map((k) => ({ ...k, at: k.at + start })) }) : raw;
     sets.push({ element: g.element, attr, value });
   }
   if (!sets.length) throw Error('The gesture did not move any mapped parameter');
@@ -185,41 +207,42 @@ function arcSamples(points: Sample[]) {
 }
 
 // Presentation hints in a composition are data, checked on read and again at write time.
-function controls(tree: TsxTree): unknown[] {
-  const list = metaOf(tree).controls;
-  return Array.isArray(list) && list.length <= 64 ? list : [];
-}
 export function sliderOf(tree: TsxTree, element: string, attr: string) {
-  for (const v of controls(tree)) {
-    if (!v || typeof v !== 'object') continue;
-    const c = v as Record<string, unknown>;
-    const { min, max, step } = c;
-    if (
-      c.type === 'slider' &&
-      c.element === element &&
-      c.attr === attr &&
-      typeof min === 'number' &&
-      typeof max === 'number' &&
-      typeof step === 'number' &&
-      min >= -1e6 &&
-      max <= 1e6 &&
-      max > min &&
-      step >= 0.000001 &&
-      step <= max - min
-    )
-      return { min, max, step };
+  for (const c of controls(tree)) {
+    if (c.type !== 'slider' || c.element !== element || c.attr !== attr || c.channels !== undefined) continue;
+    const range = rangeOf(c);
+    if (range) return range;
   }
   return null;
 }
-export function inlineTarget(path: string, tree: TsxTree, element: string) {
-  for (const v of controls(tree)) {
-    if (!v || typeof v !== 'object') continue;
-    const c = v as Record<string, unknown>;
-    if (c.element !== element) continue;
-    const mapping = c.type === 'pad' ? { target: 'Camera', channels: c.channels } : c.type;
-    if ((c.type !== 'pad' && c.type !== 'orbit' && c.type !== 'dolly') || !validMapping(mapping)) continue;
+
+function resolve(path: string, tree: TsxTree, element: string, index: number, c: Record<string, unknown>): PadTarget | null {
+  if (c.element !== element) return null;
+  const mapping = c.type === 'pad' ? { target: 'Camera', channels: c.channels } : c.type;
+  if ((c.type === 'pad' || c.type === 'orbit' || c.type === 'dolly') && validMapping(mapping)) {
     const at = target(path, tree, element, mapping);
-    if (at) return { ...at, before: JSON.stringify([mapping, at.before]) };
+    if (at) return { ...at, controlIndex: index, before: JSON.stringify([index, mapping, at.before]) };
+  }
+  const numeric = numericTarget(path, tree, element, index, c);
+  return numeric ? { ...numeric, controlIndex: index } : null;
+}
+
+export function inlineTarget(path: string, tree: TsxTree, element: string, control?: number) {
+  const list = controls(tree);
+  for (const [index, c] of list.entries()) {
+    if (control !== undefined && index !== control) continue;
+    const at = resolve(path, tree, element, index, c);
+    if (at) return at;
   }
   return null;
+}
+
+export function inlineControls(path: string, tree: TsxTree) {
+  return controls(tree).flatMap((c, index) => {
+    const element = c.element;
+    if (typeof element !== 'string') return [];
+    const at = resolve(path, tree, element, index, c);
+    if (!at) return [];
+    return [{ element, at, index, path, panel: { revision: 'inline' } }];
+  });
 }

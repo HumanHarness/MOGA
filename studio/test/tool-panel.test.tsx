@@ -96,11 +96,34 @@ for (const colorScheme of ['dark', 'light'] as const)
           await app.waitFor('id:tsx-phase-ready', { timeout: 16000 });
           await app.wait(600);
           await screenshot('slider');
+          await app.keyboard.press('f4');
+          await app.waitFor('id:inline-parameters', { timeout: 18000 });
+          await app.waitFor('id:stage-ready', { timeout: 25000 });
+          await app.wait(550);
+          await screenshot('component');
+          await app.press('id:camera-record');
+          await app.waitFor('id:camera-recording');
+          await app.drag('id:camera-pad', { x: 44, y: -52 });
+          await app.wait(500);
+          await screenshot('component-live');
+          await app.press('id:camera-stop');
+          await app.waitFor('id:camera-take');
+          await app.press('id:camera-apply');
+          await app.waitFor('id:camera-saved', { timeout: 30000 });
+          await app.press('id:inline-picker');
+          await app.press('text:meter/bar · w · opacity');
+          await app.waitFor('id:parameter-slider');
+          await app.drag('id:parameter-slider', { x: 40, y: 0 });
+          await app.waitFor('id:camera-draft');
+          await app.wait(500);
+          await screenshot('linked');
+          await app.press('id:parameter-key');
+          await app.waitFor('id:camera-saved', { timeout: 30000 });
         }
       } catch (error) {
         await screenshot('failure');
         throw error;
       }
     },
-    200000,
+    260000,
   );

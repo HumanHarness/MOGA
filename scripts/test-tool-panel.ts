@@ -31,6 +31,10 @@ let writes = 0;
 try {
   fs.mkdirSync(path.join(dir, 'media'), { recursive: true });
   execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'anullsrc=r=16000:cl=mono:d=40', path.join(dir, 'media', 'beat.wav')]);
+  const parameters = 'compositions/parameters.tsx';
+  const example = (name: string) => fs.readFileSync(path.join(REPO, 'examples/camera-pad', name + '.tsx'), 'utf8');
+  fs.writeFileSync(path.join(dir, parameters), example('parameters'));
+  fs.writeFileSync(path.join(dir, 'compositions/pulse.tsx'), example('pulse'));
   fs.writeFileSync(path.join(dir, inline), source);
   fs.writeFileSync(path.join(dir, file), original);
   fs.writeFileSync(path.join(dir, shot), camera);
@@ -49,7 +53,18 @@ try {
     });
     const [code] = await once(app, 'exit');
     assert.equal(code, 0);
-    assert.equal(writes, 4);
+    const bound = () => fs.readFileSync(path.join(dir, parameters), 'utf8');
+    assert.match(bound(), /radius=\{\[/);
+    assert.match(bound(), /spread=\{\[/);
+    assert.match(bound(), /opacity=\{\[/);
+    assert.match(bound(), / w=\{\[/);
+    assert.ok((await compileTsx(dir, parameters)).composition);
+    await registry.run('undo', {}, ctx);
+    assert.doesNotMatch(bound(), /opacity=\{\[/);
+    assert.match(bound(), /radius=\{\[/);
+    await registry.run('undo', {}, ctx);
+    assert.equal(bound(), example('parameters'));
+    assert.equal(writes, 6);
     assert.ok(heard, 'Music requested from the project during the take');
     const text = () => fs.readFileSync(path.join(dir, inline), 'utf8');
     assert.match(text(), /id="ring"[^>]*w=\{\[/);
@@ -74,7 +89,7 @@ try {
     assert.notEqual(read(), original);
     await registry.run('undo', {}, ctx);
     assert.equal(read(), original);
-    console.log('Four applied gestures including an inline recording, two live replacements, one manual keyframe, five undos. Original TSX restored.');
+    console.log('Two recorded gestures, linked keys, two live replacements, seven undos. Original TSX restored.');
   } finally {
     server.closeAllConnections();
     server.close();

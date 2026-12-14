@@ -9,7 +9,7 @@ export function toolHeld(key: string, element: string, at: PadTarget, show: (p: 
     draw: (value) => {
       const p = value as Sample;
       show(p);
-      tuneAll({ [element]: preview(at, p) });
+      tuneAll({ [at.binding?.tune ?? element]: preview(at, p) });
     },
     write,
     settle: (written) => untune(written),

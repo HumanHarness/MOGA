@@ -35,7 +35,7 @@
   },
   "overrides": [
     {
-      "files": ["examples/camera-pad/shot.tsx", "examples/camera-pad/inline.tsx"],
+      "files": ["examples/camera-pad/shot.tsx", "examples/camera-pad/inline.tsx", "examples/camera-pad/parameters.tsx", "examples/camera-pad/pulse.tsx"],
       "globals": {
         "Composition": "readonly",
         "Camera": "readonly",
@@ -43,7 +43,10 @@
         "Ellipse": "readonly",
         "Layer": "readonly",
         "Draw": "readonly",
-        "Output": "readonly"
+        "Output": "readonly",
+        "Group": "readonly",
+        "radius": "readonly",
+        "spread": "readonly"
       }
     },
     {

@@ -2,7 +2,7 @@ import { cleanup, computed, signal, Text, View, type GestureResponderEvent } fro
 import { t as tr } from 'nsh/i18n';
 import { preview, projectPoint, target, type Gesture, type Sample, type ToolPanel } from '../../core/tool-panel.ts';
 import { cameraAt, usesCamera } from '../../core/tool-mapping.ts';
-import { CameraPad } from './camera-pad';
+import { ParameterControl } from './camera-pad';
 import { playhead } from '../store';
 import { base, op } from '../api';
 import { hide, registerPanel, unregisterPanel } from '../panels';
@@ -74,7 +74,7 @@ function GesturePanel() {
       >
         {(current) => (
           <Each of={[current()]} key={(item) => JSON.stringify([item.panel.revision, item.file.path, item.element])}>
-            {() => (camera() ? <CameraPad read={selection} /> : <Pad />)}
+            {() => (camera() ? <ParameterControl read={selection} /> : <Pad />)}
           </Each>
         )}
       </If>

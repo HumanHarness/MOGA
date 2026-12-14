@@ -27,3 +27,15 @@ Inspect the recording, take and slider screenshots under out/studio-nsh.
 
 A test drag proves pointer capture. Try two real fingers and a held key separately.
 An empty recording must leave the file alone. Applying replaces curves from the shot start.
+
+## Numeric controls and Code layers
+
+Copy parameters.tsx and pulse.tsx from examples/camera-pad into the disposable
+compositions directory together. Open parameters. Record a diagonal drag on the
+first control and apply. Check the circle and both dots change in the preview.
+Pick meter/bar, move the slider and press the diamond. Check w and opacity were
+keyed together, then undo twice. The native test above covers this journey too.
+For CLI, HTTP and MCP repeat the inline round trip with element pulse, control 0,
+and check spread and radius on the instance. Changing the imported source is
+unnecessary. Run test/tool-bindings.test.ts for timing, duplicate ids and Html
+parameters. The Html test checks the engine's values independently of page drawing.

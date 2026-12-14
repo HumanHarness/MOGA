@@ -458,6 +458,7 @@
         "core/tool-panel.ts",
         "core/tool-mapping.ts",
         "core/tool-recording.ts",
+        "core/tool-bindings.ts",
         "core/settings-rpc.ts",
         "core/bake-rpc.ts",
         "core/note-rpc.ts",

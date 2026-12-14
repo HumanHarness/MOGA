@@ -2,10 +2,12 @@ import { MAX_RECORD_MS, MAX_RECORD_POINTS } from '../../core/tool-recording.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
-import { control, inlineTarget, gestureSets, PANEL_FILE, pullBack, target, type Gesture, type ToolPanel } from '../../core/tool-panel.ts';
+import { control, inlineTarget, gestureSets, PANEL_FILE, pullBack, target, type Gesture, type PadTarget, type ToolPanel } from '../../core/tool-panel.ts';
 import { exclusive } from '../history.ts';
 import { heard, mayWrite } from '../live-sync.ts';
-import { readTsx, writeTsxAttrs } from '../tsx-nodes.ts';
+import { printTree } from '../../core/tsx-tree.ts';
+import { compileTsx } from '../tsx-compile.ts';
+import { readTsx, writeTsxAttrs, withTsxAttrs } from '../tsx-nodes.ts';
 import { writeFileAtomic } from '../write-atomic.ts';
 import type { Operation } from '../operation.ts';
 
@@ -63,6 +65,7 @@ function current(dir: string): ToolPanel | null {
 }
 
 const revision = { type: 'string', pattern: '^[a-f0-9]{64}$' };
+const controlIndex = { type: 'integer', minimum: 0, maximum: 63, description: 'Zero-based index in meta.controls, for multiple bindings on the same element.' };
 const unit = { type: 'number', minimum: 0, maximum: 1 };
 const pathInput = { type: 'string', pattern: '^compositions/[^/\\\\]+\\.tsx$' };
 export const TOOL_PANELS: Operation[] = [
@@ -112,7 +115,7 @@ export const TOOL_PANELS: Operation[] = [
     fr: 'FR6.2',
     mutates: true,
     description:
-      'Replace the mapped curves on a top-level Layer or Camera from its start in one undoable edit. Copy path, element, revision and before from tool_gesture_target. Points are normalized, ordered and start at 0 ms. For orbit, dolly and custom mappings start at x=0.5, y=0.5. Use points="pullBack" for an eased camera move away from the scene. Orbit writes x, z and focusDistance together. Other relative mappings preserve unmoved channels.',
+      'Replace the mapped numeric curves on a TSX element from its start in one undoable edit. Copy path, element, revision, control (when returned) and before from tool_gesture_target. Points are normalized, ordered and start at 0 ms. For orbit, dolly and custom mappings start at x=0.5, y=0.5. Use points="pullBack" for an eased camera move away from the scene. Orbit writes x, z and focusDistance together. Other relative mappings preserve unmoved channels.',
     input: {
       type: 'object',
       required: ['path', 'element', 'revision', 'before', 'points'],
@@ -120,6 +123,13 @@ export const TOOL_PANELS: Operation[] = [
         path: pathInput,
         element: { type: 'string', minLength: 1 },
         revision: { anyOf: [revision, { type: 'string', const: 'inline' }] },
+        control: controlIndex,
+        keyTime: {
+          type: 'number',
+          minimum: 0,
+          description:
+            'For an inline numeric control, insert or replace a key on every bound channel at this composition time in seconds. Pass one position at ms=0. Other keys are preserved.',
+        },
         before: { type: 'string' },
         recorded: {
           type: 'boolean',
@@ -131,7 +141,7 @@ export const TOOL_PANELS: Operation[] = [
             { const: 'pullBack', type: 'string' },
             {
               type: 'array',
-              minItems: 2,
+              minItems: 1,
               maxItems: MAX_RECORD_POINTS,
               items: {
                 type: 'object',
@@ -144,37 +154,47 @@ export const TOOL_PANELS: Operation[] = [
         },
       },
     },
-    run: ({ project }, i) => {
+    run: async ({ project }, i) => {
       const panel = i.revision === 'inline' ? null : current(project.dir);
       if (i.revision !== 'inline' && panel?.revision !== i.revision) throw Error('Tool panel changed');
       const tree = readTsx(project.dir, i.path).tree;
-      const at = panel ? target(i.path, tree, i.element, panel.mapping) : inlineTarget(i.path, tree, i.element);
+      const at: PadTarget | null = panel ? target(i.path, tree, i.element, panel.mapping) : inlineTarget(i.path, tree, i.element, i.control);
       if (!at || at.before !== i.before) throw Error('Gesture target changed');
       if (i.recorded && i.points === 'pullBack') throw Error('A recording requires timed points');
-      return writeTsxAttrs(project.dir, i.path, gestureSets(at, { ...i, points: i.points === 'pullBack' ? pullBack(at) : i.points } as Gesture));
+      const sets = gestureSets(at, { ...i, points: i.points === 'pullBack' ? pullBack(at) : i.points } as Gesture);
+      if (at.binding) {
+        const draft = printTree(withTsxAttrs(tree, sets));
+        const checked = await compileTsx(project.dir, i.path, draft);
+        const error = checked.diagnostics.find((d) => d.severity === 'error');
+        if (!checked.composition || error) throw Error(error?.message ?? 'Cannot compile the bound attributes');
+        if (printTree(readTsx(project.dir, i.path).tree) !== printTree(tree)) throw Error('Gesture target changed');
+      }
+      return writeTsxAttrs(project.dir, i.path, sets);
     },
   },
   {
     name: 'tool_gesture_target',
     fr: 'FR6.2',
     description:
-      'Read a top-level Layer or Camera and its axes for apply_tool_gesture. For a camera, use a positive constant lens. Relative bindings accept literal numbers or numeric keys. For an inline camera use inline:true with JSON export const meta = {"controls":[{"element":"rig","type":"orbit"}]}. Use dolly or pad with channels such as [{"attr":"roll","input":"x","by":30}] for explicit camera bindings. To change a numeric node field use {"element":"badge/ring","attr":"w","type":"slider","min":0,"max":400,"step":1} in controls.',
+      'Read a TSX element and its axes for apply_tool_gesture. With inline:true use an element id or path in meta.controls. Use type pad or slider with 1-6 channels on existing numeric attributes including imported component parameters or Html param:speed. E.g. {"element":"meter/bar","type":"pad","channels":[{"attr":"w","input":"x","by":40},{"attr":"opacity","input":"y","by":0.5,"min":0,"max":1}]}. A slider uses x only. For a camera, use a positive constant lens. Relative bindings accept literal numbers or numeric keys. For an inline camera use inline:true with JSON export const meta = {"controls":[{"element":"rig","type":"orbit"}]}. Use dolly or pad with channels such as [{"attr":"roll","input":"x","by":30}] for explicit camera bindings. To change a numeric node field use {"element":"badge/ring","attr":"w","type":"slider","min":0,"max":400,"step":1} in controls.',
     input: {
       type: 'object',
       required: ['path', 'element'],
-      properties: { inline: { type: 'boolean' }, path: pathInput, element: { type: 'string', minLength: 1 } },
+      properties: { control: controlIndex, inline: { type: 'boolean' }, path: pathInput, element: { type: 'string', minLength: 1 } },
     },
     run: ({ project }, i) => {
       const panel = i.inline ? null : current(project.dir);
       if (!panel && !i.inline) throw Error('No tool panel');
       const tree = readTsx(project.dir, i.path).tree;
-      const at = panel ? target(i.path, tree, i.element, panel.mapping) : inlineTarget(i.path, tree, i.element);
-      if (!at) throw Error('Pick a compatible top-level Layer or perspective Camera with numeric channels');
+      const at: PadTarget | null = panel ? target(i.path, tree, i.element, panel.mapping) : inlineTarget(i.path, tree, i.element, i.control);
+      if (!at) throw Error('Pick a compatible Layer, Camera or inline element with numeric channels');
       return {
         revision: panel?.revision ?? 'inline',
         element: i.element,
         path: i.path,
         axes: at.axes,
+        ...(at.controlIndex !== undefined ? { control: at.controlIndex } : {}),
+        ...(at.binding ? { homeX: at.binding.home, type: at.binding.slider ? 'slider' : 'pad', start: at.start, maxMs: at.maxMs } : {}),
         recordMs: at.recordMs,
         ...(at.orbit ? { orbit: at.orbit } : {}),
         before: at.before,

@@ -52,7 +52,7 @@ Run `node --test test/tool-panel.test.ts test/camera-pad.test.ts` with the engin
 It checks isolation, invalid replacements, stale takes, layer and camera mappings, compilation after removal
 and byte-for-byte undo. Run `node scripts/test-tool-panel.ts` for the native macOS test.
 It starts a disposable project on 127.0.0.1:8790, exercises both themes and two live replacements,
-then records, replays, and keys the inline example before checking five undos. Screenshots go to `out/studio-nsh`.
+then records, replays, and keys the inline example before checking seven undos. Screenshots go to `out/studio-nsh`.
 
 ## 2. Finding a camera angle
 
@@ -143,3 +143,55 @@ during holds. The host samples a uniform path, smooths both inputs with a short
 triangular window preserving the endpoints, maps to parameter values and removes
 redundant keys together across channels. It measures error after the mapping to
 preserve curved moves and stores ordinary editable TSX keys.
+
+## 5. Controls for node and Code layer parameters
+
+<a id="parameters"></a>
+
+Put [parameters.tsx](../../examples/camera-pad/parameters.tsx) and
+[pulse.tsx](../../examples/camera-pad/pulse.tsx) side by side. Open parameters.tsx.
+The first pad changes the spread and radius on an instance of Pulse. Select the
+second control to change a Rect's width and opacity together with one slider.
+The third control edits radius alone. The imported file stays unchanged.
+
+```tsx
+export const meta = {"controls":[
+  {"element":"pulse","type":"pad","channels":[
+    {"attr":"spread","input":"x","by":160},
+    {"attr":"radius","input":"y","by":-100}
+  ]},
+  {"element":"meter/bar","type":"slider","channels":[
+    {"attr":"w","input":"x","by":330},
+    {"attr":"opacity","input":"x","by":0.45,"min":0,"max":1}
+  ]},
+  {"element":"pulse","type":"slider","attr":"radius","min":20,"max":280,"step":1}
+]};
+```
+
+- Name an element by unique id or by its path, including the layer for repeated node ids.
+  Give the instance actual numbers or numeric keys in the composition. For a Code
+  layer use the parameter names from its TSX file's `params` on the instance.
+  An Html page uses `param:size` for the parameter named size. For example, bind
+  `{"element":"page","type":"slider","attr":"param:size","min":0,"max":160,"step":1}`
+  to `<Html id="page" src="pages/test.html" w={320} h={180} param:size={80} />`.
+  Previewing the page itself requires a page renderer.
+- A pad uses x and y. A slider uses x. Each control has one to six distinct channels
+  on one element. Each `by` is signed travel from centre to edge relative to the
+  starting value. Optional min and max clamp each output. An absolute slider uses
+  attr, min, max and step instead of channels. No declaration changes the value's type.
+- A drag previews changes. Press the diamond to key all mapped values at the playhead,
+  keeping the other keys. To record, start at rest, press Record, move, stop, replay
+  and apply. Applying replaces the changing curves from the element's start.
+  The play bar shows each bound track once even when several controls share it.
+  A component instance's numeric parameters use its own clock. Its placement follows
+  its parent. The playback clock and the key times are converted in both directions.
+- A missing number, an expression, a wire, a structural attribute or a retimed
+  ancestor does not provide a binding. Invalid declarations leave ordinary fields
+  available. Before a generic gesture writes, the host checks the target again and
+  compiles the proposed TSX with its imports. A rejected channel rejects the whole edit.
+- For an agent, call `tool_gesture_target` with `inline:true`, path and element.
+  Pass `control` (zero-based index in controls) to choose between bindings. Copy
+  path, element, control, revision and before into `apply_tool_gesture`. For a
+  single key use `keyTime` in composition seconds and one point at ms zero. For
+  a take use `recorded:true` and ordered points, starting at homeX (0.5 for
+  relative controls) and y 0.5. Check the returned recordMs before sampling.

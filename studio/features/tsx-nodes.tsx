@@ -4,9 +4,12 @@
 // file is doing is always said: reading, ready, writing, could not be read (and why), and why the last edit was refused
 // (tsx-phase.ts). A number or a colour is held under the hand (held-tsx.ts): tuned on the stage as it moves, written
 // once as it is let go, and kept on the stage until the stage has loaded what was written.
-import { inlineTarget, sliderOf } from '../../core/tool-panel.ts';
+import { Picker } from '../ui/select';
+import { findElement } from '../../core/tsx-attr.ts';
+import { windowOf } from '../../core/tsx-time.ts';
+import { inlineControls, sliderOf } from '../../core/tool-panel.ts';
 import { cameraAt } from '../../core/tool-mapping.ts';
-import { CameraPad } from './camera-pad';
+import { ParameterControl } from './camera-pad';
 import { viewOnlyNow } from './read-only';
 import { computed, List, Scroll, signal, Text, untracked, View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
@@ -106,28 +109,51 @@ export function TsxNodes() {
   );
 }
 
-function InlineCamera() {
-  const camera = computed(() => {
-    const file = tsxOpen();
-    return file?.tree.tops.some((top) => top.id === 'export:meta') ? cameraAt(file.tree, playhead()) : null;
+const boundControls = () => {
+  const file = tsxOpen();
+  return file && !viewOnlyNow() ? inlineControls(file.path, file.tree) : [];
+};
+function InlineControls() {
+  const selection = signal<{ path: string; index: number } | null>(null);
+  const all = computed(boundControls);
+  const options = computed(() => {
+    const list = all(),
+      file = tsxOpen();
+    if (!file || !list.some((it) => it.at.camera)) return list;
+    const camera = cameraAt(file.tree, playhead());
+    return list.filter((it) => !it.at.camera || it.element === camera);
   });
   const pick = computed(() => {
-    const file = tsxOpen(),
-      element = camera();
-    if (!file || !element || viewOnlyNow()) return null;
-    const at = inlineTarget(file.path, file.tree, element);
-    return at ? { at, element, panel: { revision: 'inline' }, path: file.path } : null;
+    const list = options(),
+      chosen = selection();
+    return list.find((it) => chosen?.index === it.index && chosen.path === it.path) ?? list[0] ?? null;
   });
   return (
     <If when={pick()}>
       {(current) => (
-        <Each of={[current()]} key={(item) => JSON.stringify([item.element, item.path])}>
-          {() => (
-            <View class="px-(--space-3)" style={{ height: 508 }} testID="inline-camera">
-              <CameraPad read={pick} />
-            </View>
-          )}
-        </Each>
+        <View class="px-(--space-3) gap-(--space-1)">
+          <If when={options().length > 1}>
+            <Picker
+              label={tr('preview.tsx_layers')}
+              value={String(current().index)}
+              outlined
+              size="sm"
+              items={options().map((it) => ({ value: String(it.index), title: [it.element, ...it.at.axes.map((a) => a.attr)].join(' · ') }))}
+              onChange={(value) => selection.set({ path: current().path, index: Number(value) })}
+              testID="inline-picker"
+            />
+          </If>
+          <Each of={[current()]} key={(item) => JSON.stringify([item.path, item.index, item.element, item.at.binding?.slider])}>
+            {() => (
+              <View
+                style={{ height: pick()?.at.binding?.slider ? 232 : pick()?.at.binding ? 405 : 508 }}
+                testID={pick()?.at.camera ? 'inline-camera' : 'inline-parameters'}
+              >
+                <ParameterControl read={pick} />
+              </View>
+            )}
+          </Each>
+        </View>
       )}
     </If>
   );
@@ -173,7 +199,7 @@ export function TsxRows() {
           </View>
         </If>
         {/* a file read with no <Layer> (elements drawn straight in the composition) says so: its rows are not nodes */}
-        <If when={tsxView() === 'nodes' && s().phase === 'ready' && !layersOf(s().tree?.root ?? []).length}>
+        <If when={tsxView() === 'nodes' && s().phase === 'ready' && !layersOf(s().tree?.root ?? []).length && !boundControls().length}>
           <Text class={`px-(--space-3) ${SMALL} text-muted-foreground`} testID="tsx-no-layers">
             {tr('preview.tsx_no_layers')}
           </Text>
@@ -186,7 +212,7 @@ export function TsxRows() {
             <LayersHeader reveal={reveal} />
           </If>
           <Scroll class="min-h-0 flex-1" contentClass="gap-(--space-1) pb-(--space-2)" testID="tsx-rows">
-            <InlineCamera />
+            <InlineControls />
             <Each of={layersOf(s().tree?.root ?? [])} key={(l: TsxEl) => l.id}>
               {(l: () => TsxEl) => <LayerRow layer={l()} />}
             </Each>
@@ -330,15 +356,18 @@ function ValueRow(props: { layer: string; node: string; name: string; src: strin
 }
 
 /** A number's held value: written as the number, or as a keyframe at the playhead when it has keyframes. */
-function numberAt(at: Pick<TsxValueAt, 'layer' | 'node' | 'attr'>, v: Value): TsxValueAt {
+function numberAt(at: Pick<TsxValueAt, 'layer' | 'node' | 'attr'>, v: Value, offset: number): TsxValueAt {
   const keys = v.kind === 'keys' ? v.stops : null;
   return {
     ...at,
     read: (src) => {
       const now = src === undefined ? undefined : valueOf(src);
-      return now?.kind === 'number' ? now.n : now?.kind === 'keys' && now.numeric ? valueAt(now.stops, untracked(playhead)) : undefined;
+      return now?.kind === 'number' ? now.n : now?.kind === 'keys' && now.numeric ? valueAt(now.stops, Math.max(0, untracked(playhead) - offset)) : undefined;
     },
-    source: (n) => sourceOf(keys ? { kind: 'keys', stops: keyAt(keys, untracked(playhead), n as number), numeric: true } : { kind: 'number', n: n as number }),
+    source: (n) =>
+      sourceOf(
+        keys ? { kind: 'keys', stops: keyAt(keys, Math.max(0, untracked(playhead) - offset), n as number), numeric: true } : { kind: 'number', n: n as number },
+      ),
   };
 }
 const colorAt = (at: Pick<TsxValueAt, 'layer' | 'node' | 'attr'>): TsxValueAt => ({
@@ -360,13 +389,18 @@ function Field(props: {
   const v = props.v;
   const name = props.at.attr;
   if (v.kind === 'number' || (v.kind === 'keys' && v.numeric)) {
-    const held = numberAt(props.at, v);
+    const tree = untracked(tsxState).tree;
+    const layer = tree && findElement(tree, props.at.layer);
+    const span = tree && layer && 'path' in layer && windowOf(tree, layer.path);
+    const offset = span && !('why' in span) ? span.start : 0;
+    const local = () => Math.max(0, playhead() - offset);
+    const held = numberAt(props.at, v, offset);
     const keys = v.kind === 'keys' ? v.stops : null;
     const engine = () => {
       const e = keys ? engineValue(props.at.node, name) : null;
       return typeof e === 'number' ? e : null;
     };
-    const now = () => (tsxDraft(props.at) as number | undefined) ?? engine() ?? (keys ? valueAt(keys, playhead()) : (v as { n: number }).n);
+    const now = () => (tsxDraft(props.at) as number | undefined) ?? engine() ?? (keys ? valueAt(keys, local()) : (v as { n: number }).n);
     return (
       <>
         <If
@@ -376,7 +410,7 @@ function Field(props: {
               icon="diamond-plus"
               label={tr('preview.tsx_key_start')}
               size="sm"
-              onPress={() => props.source(sourceOf({ kind: 'keys', stops: [{ at: +playhead().toFixed(4), value: now() }], numeric: true }))}
+              onPress={() => props.source(sourceOf({ kind: 'keys', stops: [{ at: +local().toFixed(4), value: now() }], numeric: true }))}
               testID={`${props.id}-key`}
             />
           }
@@ -384,7 +418,7 @@ function Field(props: {
           <IconButton
             icon="diamond-filled"
             label={tr('preview.tsx_key_here')}
-            selected={!!keys && keyedAt(keys, playhead())}
+            selected={!!keys && keyedAt(keys, local())}
             size="sm"
             onPress={() => props.source(held.source(now()))}
             testID={`${props.id}-key`}

@@ -81,8 +81,8 @@ toolpad.orbit:
   pt: Deslize para orbitar ou aproximar e afastar. Clique para usar WASD.
 toolpad.camera:
   en: Drag or swipe with two fingers. Click here for WASD.
-  zh: 拖动或双指滑动调整机位。点按控制区后可用 WASD。
-  zh-Hant: 拖曳或雙指滑動調整機位。點按控制區後可用 WASD。
+  zh: 拖动或双指滑动调整参数。点按控制区后可用 WASD。
+  zh-Hant: 拖曳或雙指滑動調整參數。點按控制區後可用 WASD。
   ja: ドラッグか2本指で移動。クリックで WASD 操作。
   ko: 드래그하거나 두 손가락으로 이동합니다. 클릭하면 WASD로 조작합니다.
   es: Arrastra o desliza dos dedos. Haz clic para usar WASD.
@@ -100,15 +100,15 @@ toolpad.pull:
   fr: Reculer
   pt: Afastar
 toolpad.replace:
-  en: Apply replaces camera curves from the shot start.
-  zh: 应用后从镜头起点替换机位曲线。
-  zh-Hant: 套用後從鏡頭起點取代機位曲線。
-  ja: 適用するとショットの先頭からカメラの曲線を置換します。
-  ko: 적용하면 샷 시작부터 카메라 곡선을 대체합니다.
+  en: Apply replaces the bound curves from the start.
+  zh: 应用会从起点替换绑定的参数曲线。
+  zh-Hant: 套用會從起點取代綁定的參數曲線。
+  ja: 適用すると先頭から選択した曲線を置換します。
+  ko: 적용하면 시작부터 연결된 곡선을 대체합니다.
   es: Al aplicar se sustituyen las curvas desde el inicio de la toma.
-  de: Ersetzt die Kamerakurven ab Beginn der Aufnahme.
-  fr: Remplace les courbes de caméra depuis le début du plan.
-  pt: Substitui as curvas da câmera desde o início da cena.
+  de: Ersetzt die gebundenen Kurven ab Beginn der Aufnahme.
+  fr: Remplace les courbes liées depuis le début du plan.
+  pt: Substitui as curvas dos parâmetros desde o início da cena.
 toolpad.record:
   en: Record
   zh: 录制
