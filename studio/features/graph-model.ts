@@ -271,7 +271,7 @@ export function compLayers(tree: TsxTree): TsxEl[] {
   return open(tree.root[0]?.children ?? []);
 }
 
-export const COMP_ROW = 96;
+export const COMP_ROW = 112;
 export const COMP_COL = 240;
 
 /** The composition's graph: a box per layer, in stacking order (top first, as a layer list reads, left to right), and
@@ -318,7 +318,7 @@ export const placesFor = (f: GraphFile | null | undefined, layer: string): Layer
 
 /** A composition graph's layer box, as compGraph draws it. */
 export const COMP_W = 200;
-export const COMP_H = 56;
+export const COMP_H = 72;
 /** What is written straight in the composition for people and agents, drawn in its graph (issue 1252): each `<Note>`
  * under the first layer it is about (or in a row under the layers), each `<Section>` round the layers it holds (`of`),
  * or, holding none yet, in a row of its own under the notes. Neither has a place of its own: the composition graph's

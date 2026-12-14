@@ -12,6 +12,7 @@ import { addNode, deleteNodes, graphOf, linkNodes, setDrawn, unlinkNodes, type N
 import type { TsxEl } from '../core/tsx-tree.ts';
 import {
   COMP_ATTRS,
+  compChoices,
   compLinkAsk,
   compUnlinkAsk,
   ADD_ALONE,
@@ -170,6 +171,27 @@ test("the composition's graph: a wire between layers sets a parent or a matte, n
           else assert.ok(r.why.length > 0);
         }
   }
+});
+
+test("a layer's parent or matte chosen from its box's dropdown: 无, the others, the one now, and why not", () => {
+  const L = (id: string, attrs: Record<string, string> = {}): TsxEl => ({ id, tag: 'Layer', attrs, children: [] });
+  const layers = [L('a'), L('b', { parent: `{ref('a')}` }), L('c', { parent: `{ref("b")}` })];
+  const p = compChoices(layers, 'b', 'parent');
+  assert.deepEqual(
+    p.map((x) => [x.from, x.now]),
+    [
+      [null, false],
+      ['a', true],
+      ['c', false],
+    ],
+  );
+  // 无 takes it away; c follows b, so b following c would loop
+  assert.deepEqual(p[0]!.set, { element: 'b', attr: 'parent', value: null });
+  assert.ok(p[2]!.why && !p[2]!.set);
+  // a matte: none now, so 无 writes nothing; any other layer writes it
+  const m = compChoices(layers, 'a', 'matte');
+  assert.deepEqual(m[0], { from: null, now: true });
+  assert.deepEqual(m[1]!.set, { element: 'a', attr: 'matte', value: '{ref("b")}' });
 });
 
 test('a press picks alone, Shift adds, ⌘/Ctrl takes in or out', () => {

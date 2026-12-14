@@ -104,6 +104,10 @@ Decided 2026-12-14 by VeReach from the [prototype](https://claude.ai/artifact/7e
   only the transform they all write as a plain number (x, y, rotate, scale, opacity), 混合 where they differ. A drag
   adds the same amount to each and a number typed sets each to it; either is one `set_tsx_attrs`, so the layers move
   in one write and one undo.
+- A layer's parent and matte (VeReach, 2026-12-14) are said inside its box in the composition's graph, each a chip
+  that opens a list: 无 and every other layer, the one now checked. A layer that can't be chosen, such as a parent that
+  would make a loop, says why and is greyed out. Choosing one writes one `set_tsx_attr`. A wire drawn from a layer's dot does the
+  same. Anything set by a wire can also be set by pressing and choosing.
 - Two layouts (issue 1244, nodes.md TB14). In layout A, the default, a composition in TSX's layers, nodes and values
   are under the preview's tabs. The switch at the head of those rows moves them to layout B: the properties panel (属性),
   a column of its own at the right with the same rows, the several-layers header included, and the tab column keeps
