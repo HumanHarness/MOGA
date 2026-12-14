@@ -7,7 +7,10 @@
 //! Needs CEF (CEF_PATH), on macOS or Linux, so it is ignored by default; CI's `cef` job runs it on Linux:
 //!
 //!     CEF_PATH=… cargo test --release --features cef --test outside_cef -- --ignored --nocapture
-#![cfg(all(feature = "cef", any(target_os = "macos", target_os = "linux")))]
+#![cfg(all(
+    feature = "cef",
+    any(target_os = "macos", target_os = "linux", windows)
+))]
 
 use std::path::{Path, PathBuf};
 use std::process::Command;

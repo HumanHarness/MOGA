@@ -7,7 +7,7 @@
 import { computed, Scroll, View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { here, scoped, type Win } from '../scope';
-import { composition, playhead } from '../store';
+import { playhead, timelineComposition } from '../store';
 import { CurvePanel } from './curve-area';
 import type { CurveSource } from './curve-source';
 import { keyParams, rows } from './timeline-rows';
@@ -36,7 +36,7 @@ function laneSource(
   return {
     cur,
     target: () => {
-      const c = composition();
+      const c = timelineComposition();
       return c ? { composition: c, layer: element } : null;
     },
     tuned: () => undefined,

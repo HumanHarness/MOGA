@@ -204,6 +204,17 @@ None of them is ever drawn, and none is a node: no wire, no place in Draw's list
 - Later, by the same rule: other things said about the composition that are not drawn (a region, a comment thread's
   anchor) are elements of this kind, never side files.
 
+<a id="switches"></a>
+
+**The layer switches are attributes (2026-12-14).** The timeline's layer switches are attributes of the element they switch, written only when on, under the same names
+as a JSON layer's (`set_layers` writes them): `off={true}`, `solo={true}`, `muted={true}`, `locked={true}`, and
+`label="<colour>"`, one of the Studio's label colours (amber, blue, clay, green, pink, purple, red, teal; else
+`switch-value`). They go on any element drawn on the clock (a child of the composition or of a group, a layer itself),
+never on a layer's node, which is its layer's to switch (`switch-on-node`). The compiler reads them once the
+composition is read: an element `off` is not drawn nor heard, with all it holds; while any element is `solo`, an element
+is drawn and heard only when it is solo, is in a solo one, or holds one (so the solo one's containers still draw it);
+`muted` silences it and all it holds. `locked` (the operations refuse to change it) and `label` change nothing drawn.
+
 <a id="presets"></a>
 
 **A layer's graph is saved and shared as a preset (VeReach, 2026-12-13; [graph view](graph-view.md)).** A preset is
