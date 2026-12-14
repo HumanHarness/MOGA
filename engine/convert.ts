@@ -903,7 +903,7 @@ const playsOn = new Map<string, number>();
 function boxShadow(w: Writer, depth: number, N: (k: string) => Track, n0: number, n1: number, fps: number, t0: number) {
   const box = (q: string, less = 0) => attr(q, (n) => Math.max(0, N(q)(n) - less), n0, n1, fps, t0, 0);
   w.line(depth, '<Group id="shadow" mask="inverse">');
-  w.line(depth + 1, `<Rect id="box" ${[box('w'), box('h'), box('radius')].filter(Boolean).join(' ')} fill="#fff" />`);
+  w.line(depth + 1, `<Rect id="cut" ${[box('w'), box('h'), box('radius')].filter(Boolean).join(' ')} fill="#fff" />`);
   for (const [k, dy, b, spread, alpha] of [
     [1, 30, 80, 30, 0.35],
     [2, 8, 24, 12, 0.18],
