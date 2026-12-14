@@ -487,6 +487,15 @@ impl Convert {
     }
 }
 
+/// The sole outstanding loan for an in-place encoder.
+struct Pending {
+    index: wgpu::SubmissionIndex,
+    n: u64,
+    recorded: Duration,
+    #[cfg(target_vendor = "apple")]
+    done: Option<std::sync::mpsc::Receiver<()>>,
+}
+
 /// A backend plus the pass that turns the engine's frames into its planes.
 pub struct Encoder {
     backend: Box<dyn Backend>,
@@ -496,8 +505,7 @@ pub struct Encoder {
     /// ProRes benefits from overlapping the next draw. Keep long-GOP encoder submission
     /// synchronous: these codecs are limited by the media engine, and timing can affect output.
     overlap: bool,
-    /// The sole outstanding loan for an in-place encoder, with the time spent recording it.
-    pending: Option<(wgpu::SubmissionIndex, u64, Duration)>,
+    pending: Option<Pending>,
     /// per submitted frame, milliseconds spent recording and waiting for conversion, then submitting
     pub times: Vec<(f64, f64)>,
 }
@@ -548,9 +556,27 @@ impl Encoder {
                 size.height,
             );
         }
-        let index = queue.submit([enc.finish()]);
-        if self.backend.waits_for_planes() {
-            self.pending = Some((index, n, start.elapsed()));
+        let wait = self.backend.waits_for_planes();
+        let commands = enc.finish();
+        #[cfg(target_vendor = "apple")]
+        let (index, done) = if wait
+            && self.overlap
+            && let Some((marker, done)) = apple::completion_marker(device)
+        {
+            (queue.submit([commands, marker]), Some(done))
+        } else {
+            (queue.submit([commands]), None)
+        };
+        #[cfg(not(target_vendor = "apple"))]
+        let index = queue.submit([commands]);
+        if wait {
+            self.pending = Some(Pending {
+                index,
+                n,
+                recorded: start.elapsed(),
+                #[cfg(target_vendor = "apple")]
+                done,
+            });
             if !self.overlap {
                 self.drain(device)?;
             }
@@ -563,17 +589,28 @@ impl Encoder {
     /// Submit any pending in-place frame before reading the complete stage timings.
     /// Calling finish also drains the last frame, even for a single-frame export.
     pub fn drain(&mut self, device: &wgpu::Device) -> Result<(), String> {
-        let Some((index, n, recorded)) = self.pending.take() else {
+        let Some(pending) = self.pending.take() else {
             return Ok(());
         };
+        let n = pending.n;
         let start = Instant::now();
+        let timeout = Duration::from_secs(5);
+        // Avoid Metal's millisecond polling sleeps. The notification only wakes this thread;
+        // wgpu still checks the submission and reports any GPU error within the same budget.
+        #[cfg(target_vendor = "apple")]
+        let timeout = if let Some(done) = pending.done {
+            let _ = done.recv_timeout(timeout);
+            timeout.saturating_sub(start.elapsed())
+        } else {
+            timeout
+        };
         device
             .poll(wgpu::PollType::Wait {
-                submission_index: Some(index),
-                timeout: Some(Duration::from_secs(5)),
+                submission_index: Some(pending.index),
+                timeout: Some(timeout),
             })
             .map_err(|e| format!("frame {n}: the GPU did not finish the plane conversion: {e}"))?;
-        self.submit(n, start, recorded)
+        self.submit(n, start, pending.recorded)
     }
 
     fn submit(&mut self, n: u64, start: Instant, recorded: Duration) -> Result<(), String> {
