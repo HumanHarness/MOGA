@@ -34,12 +34,17 @@ export function bindProxyQueue(dir: string, queue: Queue, onError: (event: strin
   };
 }
 
-async function encode(v: ProxyVariant, tmp: string, control: ProxyControl, total: number): Promise<Encoder> {
+async function encode(v: ProxyVariant, tmp: string, control: ProxyControl, source: Awaited<ReturnType<typeof proxyProbe>>): Promise<Encoder> {
   const { signal, progress } = control;
+  const total = source.times.length;
   const run = async (encoder: Encoder) => {
     signal.throwIfAborted();
     progress('encoding', 0, total);
-    await runFfmpeg(ffmpeg(), proxyArgs(v.source, tmp, encoder, v.spec.size), { signal, background: true, progress: (n) => progress('encoding', n, total) });
+    await runFfmpeg(ffmpeg(), proxyArgs(v.source, tmp, source.timeBase, encoder, v.spec.size), {
+      signal,
+      background: true,
+      progress: (n) => progress('encoding', n, total),
+    });
     return encoder;
   };
   if (v.spec.format === 'h264') {
@@ -74,7 +79,7 @@ export function proxyWork(v: ProxyVariant, manual: boolean, needed = false): Pro
           return { original: true };
         }
         await writeVariant(v, signal, async (tmp) => {
-          const encoder = await encode(v, tmp, control, source.times.length);
+          const encoder = await encode(v, tmp, control, source);
           progress('validating', source.times.length, source.times.length);
           const proxy = await proxyProbe(tmp, tmp + '.probe.json', signal, false);
           if (spec.format === 'h264' && !proxy.decodable) throw new Error('Unreadable H.264 proxy');

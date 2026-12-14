@@ -42,7 +42,7 @@ function supported(format: 'prores' | 'dnxhr') {
     const file = path.join(tmp, 'test.mov');
     const opts = { timeout: 15000, windowsHide: true };
     try {
-      const args = proxyArgs('testsrc2=size=640x360:rate=24:duration=0.25', file, format === 'prores' ? 'prores_ks' : 'dnxhd');
+      const args = proxyArgs('testsrc2=size=640x360:rate=24:duration=0.25', file, '1/24', format === 'prores' ? 'prores_ks' : 'dnxhd');
       args.splice(args.indexOf('-i'), 0, '-f', 'lavfi');
       await run(ffmpeg(), args, opts);
       await run(tool, [file, '--fps', '24', '--shuffle', '--stills', '6'], opts);

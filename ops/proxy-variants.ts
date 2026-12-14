@@ -26,7 +26,7 @@ const formats = {
 const formatOf = (encoder: Encoder): ProxyFormat => (encoder === 'prores_ks' ? 'prores' : encoder === 'dnxhd' ? 'dnxhr' : 'h264');
 const sizes: ProxySize[] = [720, 540, 1080];
 
-export function proxyArgs(f: string, to: string, encoder: Encoder = 'libx264', size: ProxySize = 720): string[] {
+export function proxyArgs(f: string, to: string, timeBase: string, encoder: Encoder = 'libx264', size: ProxySize = 720): string[] {
   const format = formatOf(encoder);
   const { pixFmt, tag } = formats[format];
   const long = (size * 16) / 9;
@@ -54,8 +54,9 @@ export function proxyArgs(f: string, to: string, encoder: Encoder = 'libx264', s
     '-dn',
     '-fps_mode',
     'passthrough',
+    // Pass the stream ratio directly. FFmpeg versions disagree on the shorthand for the demuxer time base.
     '-enc_time_base',
-    '-1',
+    timeBase,
     '-vf',
     `${scale},${pixel}`,
     '-c:v',

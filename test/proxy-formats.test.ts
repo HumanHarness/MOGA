@@ -13,7 +13,9 @@ async function make(dir: string, src: string, spec: ProxySpec, encoder: Encoder)
   const signal = new AbortController().signal;
   const source = await proxyProbe(v.source, v.sourceProbe, signal, true);
   await writeVariant(v, signal, async (tmp) => {
-    execFileSync('ffmpeg', proxyArgs(v.source, tmp, encoder, spec.size));
+    const args = proxyArgs(v.source, tmp, source.timeBase, encoder, spec.size);
+    assert.match(args[args.indexOf('-enc_time_base') + 1]!, /^[1-9]\d*\/[1-9]\d*$/);
+    execFileSync('ffmpeg', args);
     const proxy = await proxyProbe(tmp, tmp + '.probe.json', signal, false);
     return { source, proxy, encoder };
   });

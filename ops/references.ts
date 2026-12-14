@@ -430,6 +430,7 @@ export async function proxyProbe(f: string, cache: string, signal: AbortSignal, 
   const seconds = (u: number) => (u * tb.num) / tb.den;
   const [w, h] = (s.sample_aspect_ratio ?? '1:1').split(':').map(Number);
   return {
+    timeBase: `${tb.num}/${tb.den}`,
     times: original ? units.map(seconds) : packets.map((p) => seconds(p.pts - start)),
     end: seconds(endUnits),
     width: s.width,
