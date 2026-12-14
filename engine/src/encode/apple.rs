@@ -919,7 +919,8 @@ pub(super) mod tests {
         let (marker, done) = super::completion_marker(&device).unwrap();
         let commands = device.create_command_encoder(&Default::default());
         queue.submit([commands.finish(), marker]);
-        done.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
+        done.recv_timeout(std::time::Duration::from_secs(5))
+            .unwrap();
     }
 
     #[test]
