@@ -164,6 +164,22 @@ apply for the same reason. Ink measured against browser blending (`ab-text-*.png
 
 Only glyphs are compensated: a shape's edge, a blur and a glow blend as light.
 
+## 4. Grades in the working space
+
+<a id="grades"></a>
+_Accepted; built (2026-12-13, #1282)._
+
+A `<Grade>` (an adjustment element) works on the working space as it is, unbounded: white balance, exposure,
+contrast (a power about 18 % grey, mirrored about 0 for a negative channel) and saturation take a highlight past
+reference white and a colour outside sRGB through unchanged in kind, where they used to be clipped to [0, 1] first, so
+a grade in an HDR film keeps its highlights (a PQ film of HDR footage under a mild grade: capped at 203 cd/m² before,
+up to 9 600 after) and an exposure push can make light past white that a blur after it spreads as light. A LUT stays
+display-referred: it takes and gives display values in [0, 1], so where it applies a highlight is brought within
+white. The grade's opacity still mixes display values (the extended sRGB curve past 1), so within [0, 1] every step is
+core/grade.ts's and an SDR film's grades are unchanged: `engine/fixture/source/layers.tsx` byte-identical frame by
+frame. The one SDR change is light pushed past white by an exposure grade: `examples/transitions`' light sweep
+(+1.1 to +1.8 stops, blurred) is a whiter band in 8 of its 196 sampled frames (at most 19 levels of 255).
+
 ## Backlog (in order)
 
 1. ~~**`render` takes the colour**~~: built (section 2, `ops/engine-render.ts`, #1280).
@@ -171,7 +187,6 @@ Only glyphs are compensated: a shape's edge, a blur and a glow blend as light.
    with its tags passed through, Media Foundation the same; checked on the Mac mini against the ffmpeg backend.
 3. **Run the Apple encoder paths** (HEVC Main 10, ProRes, PQ metadata) on the Mac mini.
 4. ~~**Tone mapping**~~: built, BT.2390's EETF (section 2, #1281).
-5. **Grades in the working space**: `<Grade>` works on sRGB display values clipped to [0, 1], so HDR highlights under
-   a grade are clipped; a LUT stays display-referred.
+5. ~~**Grades in the working space**~~: built (section 4, #1282).
 6. **Pictures' own profiles**: a PNG's cICP or iCCP and a JPEG's or HEIC's ICC profile read on decode.
 7. **Content light levels** for HDR10 (MaxCLL, MaxFALL) measured over the film as it is drawn.
