@@ -81,3 +81,35 @@ export function keyIndices(points: Sample[], poses: Record<string, number>[]) {
   visit(0, points.length - 1, 0);
   return keep;
 }
+
+// Look up a playback sample by time, including for paths clipped between two frame boundaries.
+export function nearestPoint(path: Sample[], ms: number) {
+  let a = 0,
+    b = path.length - 1;
+  while (b - a > 1) {
+    const mid = (a + b) >> 1;
+    if (path[mid]!.ms < ms) a = mid;
+    else b = mid;
+  }
+  return ms - path[a]!.ms < path[b]!.ms - ms ? path[a]! : path[b]!;
+}
+
+// Map after resampling: interpolating output endpoints would lose a curve or turn a threshold into a fade.
+export function framePoints(points: Sample[], start: number, fps: number) {
+  const end = points.at(-1)!;
+  const result = [points[0]!];
+  let j = 1;
+  const first = Math.floor(start * fps) + 1;
+  const count = Math.ceil((end.ms / 1000) * fps);
+  for (let i = 0; i < count; i++) {
+    const ms = ((first + i) / fps - start) * 1000;
+    if (ms <= 0.001 || ms >= end.ms - 0.001) continue;
+    while (points[j]!.ms < ms) j++;
+    const a = points[j - 1]!,
+      b = points[j]!,
+      f = (ms - a.ms) / (b.ms - a.ms);
+    result.push({ ms, x: a.x + f * (b.x - a.x), y: a.y + f * (b.y - a.y) });
+  }
+  result.push(end);
+  return result;
+}

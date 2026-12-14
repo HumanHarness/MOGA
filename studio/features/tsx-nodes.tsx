@@ -138,7 +138,10 @@ function InlineControls() {
               value={String(current().index)}
               outlined
               size="sm"
-              items={options().map((it) => ({ value: String(it.index), title: [it.element, ...it.at.axes.map((a) => a.attr)].join(' · ') }))}
+              items={options().map((it) => ({
+                value: String(it.index),
+                title: it.title ?? [it.element, ...it.at.axes.map((a) => (a.element ? a.element + '/' + a.attr : a.attr))].join(' · '),
+              }))}
               onChange={(value) => selection.set({ path: current().path, index: Number(value) })}
               testID="inline-picker"
             />

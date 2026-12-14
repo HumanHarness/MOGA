@@ -115,7 +115,7 @@ export const TOOL_PANELS: Operation[] = [
     fr: 'FR6.2',
     mutates: true,
     description:
-      'Replace the mapped numeric curves on a TSX element from its start in one undoable edit. Copy path, element, revision, control (when returned) and before from tool_gesture_target. Points are normalized, ordered and start at 0 ms. For orbit, dolly and custom mappings start at x=0.5, y=0.5. Use points="pullBack" for an eased camera move away from the scene. Orbit writes x, z and focusDistance together. Other relative mappings preserve unmoved channels.',
+      'Write mapped numeric keys across TSX elements in one undoable edit. Copy path, element, revision, control (when returned) and before from tool_gesture_target. Points are normalized, ordered and start at 0 ms. For orbit, dolly and custom mappings start at x=0.5, y=0.5. Use points="pullBack" for an eased camera move away from the scene. Orbit writes x, z and focusDistance together. Linked or transformed takes start when all targets are active and preserve keys outside the take. Threshold channels switch with hold keys.',
     input: {
       type: 'object',
       required: ['path', 'element', 'revision', 'before', 'points'],
@@ -134,7 +134,7 @@ export const TOOL_PANELS: Operation[] = [
         recorded: {
           type: 'boolean',
           description:
-            'Smooth a performance sampled on the playback clock and simplify synchronized keyframes. Up to 8192 samples through recordMs (120 s maximum). Replaces mapped curves from the element start.',
+            'Smooth a performance sampled on the playback clock and simplify synchronized keyframes. Up to 8192 samples through recordMs (120 s maximum). Times are relative to the returned start, shared across all targets.',
         },
         points: {
           anyOf: [
@@ -176,7 +176,7 @@ export const TOOL_PANELS: Operation[] = [
     name: 'tool_gesture_target',
     fr: 'FR6.2',
     description:
-      'Read a TSX element and its axes for apply_tool_gesture. With inline:true use an element id or path in meta.controls. Use type pad or slider with 1-6 channels on existing numeric attributes including imported component parameters or Html param:speed. E.g. {"element":"meter/bar","type":"pad","channels":[{"attr":"w","input":"x","by":40},{"attr":"opacity","input":"y","by":0.5,"min":0,"max":1}]}. A slider uses x only. For a camera, use a positive constant lens. Relative bindings accept literal numbers or numeric keys. For an inline camera use inline:true with JSON export const meta = {"controls":[{"element":"rig","type":"orbit"}]}. Use dolly or pad with channels such as [{"attr":"roll","input":"x","by":30}] for explicit camera bindings. To change a numeric node field use {"element":"badge/ring","attr":"w","type":"slider","min":0,"max":400,"step":1} in controls.',
+      'Read a TSX element and its axes for apply_tool_gesture. With inline:true use an element id or path in meta.controls. Use type pad or slider with 1-6 channels on existing numeric attributes including imported component parameters or Html param:speed. E.g. {"element":"meter/bar","type":"pad","channels":[{"attr":"w","input":"x","by":40},{"attr":"opacity","input":"y","by":0.5,"min":0,"max":1}]}. A slider uses x only. A channel can override element to link another node. Use by for relative gain or to:[low,high] for an absolute range. map takes one step or an ordered array of "reverse", "smoothstep", {"power":2}, {"threshold":0.7}, {"curve":[[0,0],[0.5,0.3],[1,1]]} or {"bezier":[0.42,0,0.58,1]}. Each step transforms normalized 0..1 input. All destinations must overlap in time. For a camera, use a positive constant lens. Relative bindings accept literal numbers or numeric keys. For an inline camera use inline:true with JSON export const meta = {"controls":[{"element":"rig","type":"orbit"}]}. Use dolly or pad with channels such as [{"attr":"roll","input":"x","by":30}] for explicit camera bindings. To change a numeric node field use {"element":"badge/ring","attr":"w","type":"slider","min":0,"max":400,"step":1} in controls.',
     input: {
       type: 'object',
       required: ['path', 'element'],

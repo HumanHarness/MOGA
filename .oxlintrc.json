@@ -35,7 +35,13 @@
   },
   "overrides": [
     {
-      "files": ["examples/camera-pad/shot.tsx", "examples/camera-pad/inline.tsx", "examples/camera-pad/parameters.tsx", "examples/camera-pad/pulse.tsx"],
+      "files": [
+        "examples/camera-pad/shot.tsx",
+        "examples/camera-pad/inline.tsx",
+        "examples/camera-pad/parameters.tsx",
+        "examples/camera-pad/pulse.tsx",
+        "examples/camera-pad/linked.tsx"
+      ],
       "globals": {
         "Composition": "readonly",
         "Camera": "readonly",

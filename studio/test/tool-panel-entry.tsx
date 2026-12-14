@@ -10,7 +10,7 @@ keymap.bind(
   {
     f4: () => {
       hide(TOOL_ID);
-      openTab({ kind: 'tsx', name: 'compositions/parameters.tsx' });
+      openTab({ kind: 'tsx', name: 'compositions/linked.tsx' });
     },
     f5: () => {
       hide(TOOL_ID);

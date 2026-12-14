@@ -176,12 +176,12 @@ export const meta = {"controls":[
   to `<Html id="page" src="pages/test.html" w={320} h={180} param:size={80} />`.
   Previewing the page itself requires a page renderer.
 - A pad uses x and y. A slider uses x. Each control has one to six distinct channels
-  on one element. Each `by` is signed travel from centre to edge relative to the
-  starting value. Optional min and max clamp each output. An absolute slider uses
+  across elements. With linear mapping, `by` is signed travel from centre to edge
+  relative to the starting value. Optional min and max clamp each output. An absolute slider uses
   attr, min, max and step instead of channels. No declaration changes the value's type.
 - A drag previews changes. Press the diamond to key all mapped values at the playhead,
   keeping the other keys. To record, start at rest, press Record, move, stop, replay
-  and apply. Applying replaces the changing curves from the element's start.
+  and apply. A take starts when all its targets are active together.
   The play bar shows each bound track once even when several controls share it.
   A component instance's numeric parameters use its own clock. Its placement follows
   its parent. The playback clock and the key times are converted in both directions.
@@ -195,3 +195,54 @@ export const meta = {"controls":[
   single key use `keyTime` in composition seconds and one point at ms zero. For
   a take use `recorded:true` and ordered points, starting at homeX (0.5 for
   relative controls) and y 0.5. Check the returned recordMs before sampling.
+
+## 6. One gesture across several elements
+
+The binding lives in the composition. The agent can give a control a title, select
+a different element on each channel and combine functions in order. The Studio
+evaluates these data declarations. There are no callbacks in a composition.
+
+```tsx
+export const meta = {"controls":[
+  {"title":"Pulse + meter","element":"pulse","type":"pad","channels":[
+    {"attr":"radius","input":"x","to":[80,272],"map":{"power":2}},
+    {"attr":"spread","input":"y","to":[70,330],"map":["reverse","smoothstep"]},
+    {"element":"meter/bar","attr":"w","input":"x","to":[160,960],"map":["reverse",{"curve":[[0,0],[0.5,0.3],[1,1]]}]},
+    {"element":"lamp","attr":"opacity","input":"x","to":[0.12,1],"map":{"threshold":0.68}}
+  ]}
+]};
+```
+
+See [linked.tsx](../../examples/camera-pad/linked.tsx) with its sibling pulse.tsx.
+At the centre, radius is 128, spread 200, bar width 400 and lamp opacity 0.12.
+Move right to increase the radius, shorten the bar and light the lamp at 0.68.
+The second control, Balance, drives the opacity of two different elements.
+
+Each channel reads the same input sample. Its optional `map` takes one step or
+an array of one to eight steps, left to right. All inputs and outputs are in [0,1].
+
+| Step | Result for input u |
+| --- | --- |
+| `"reverse"` | 1 − u |
+| `"smoothstep"` | u²(3 − 2u) |
+| `{"power":2}` | u raised to an exponent from 0.05 through 32 |
+| `{"threshold":0.68}` | 1 at or above the threshold, otherwise 0 |
+| `{"curve":[[0,0],[0.5,1],[1,0]]}` | Linear between 2–32 points. X increases strictly from 0 to 1. Y can turn back. |
+| `{"bezier":[0.42,0,0.58,1]}` | Cubic Bézier from (0,0) to (1,1), with two control points in the unit square |
+
+With F the combined function (identity if omitted), choose one output rule.
+`to:[a,b]` gives a + (b − a) F(u). `by:d` gives base + 2d (F(u) − F(0.5)),
+so the centre stays at the authored value even for an asymmetric curve. Output
+limits apply last. Use channels for mapped sliders too.
+
+The control's element and all destinations must have a common time interval in
+the same composition. A channel inherits the control's element unless it names
+another. Each destination attribute can appear only once. The host checks the
+whole snapshot again before writing. Preview updates all targets together.
+Recording smooths the input first. On linked or transformed tracks the host
+samples that input at composition frames, maps each sample and simplifies the
+outputs together. Thresholds use hold keys. The host translates times into each
+track's clock, preserving existing keys outside the linked or transformed take.
+A diamond writes all values at the playhead in one edit. Undo restores them
+together. The results are ordinary keys. Editing one output later does not
+recalculate the others, and removing the declaration leaves playback intact.

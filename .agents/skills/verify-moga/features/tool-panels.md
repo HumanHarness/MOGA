@@ -39,3 +39,14 @@ For CLI, HTTP and MCP repeat the inline round trip with element pulse, control 0
 and check spread and radius on the instance. Changing the imported source is
 unnecessary. Run test/tool-bindings.test.ts for timing, duplicate ids and Html
 parameters. The Html test checks the engine's values independently of page drawing.
+
+For cross-element mappings, copy linked.tsx and pulse.tsx together. The native
+test uses this example for its final recording and diamond. In Pulse + meter,
+record a drag up and right through x=0.68 then back to centre. The ring grows,
+the dots move apart, the bar shortens and the lamp switches on then off without
+fading. Apply and verify four tracks. Choose Balance, move the slider and key
+opacity on both the bar and pulse. Undo once for both opacity keys and again
+for the take. Compare the restored composition byte for byte. For the operation
+round trip, use inline element pulse with control 0, start at (0.5,0.5) and
+finish at (0.85,0.25). Check pulse radius and spread, meter/bar w and lamp
+opacity, including hold keys on the lamp.

@@ -1,10 +1,10 @@
 import { recordInput } from './record-input';
 import { ready } from './preview-stage';
 import { playing, playhead } from '../store';
-import { smoothTake, keyIndices, takeFrom } from '../../core/tool-recording.ts';
+import { nearestPoint, keyIndices, takeFrom } from '../../core/tool-recording.ts';
 import { cleanup, computed, lifecycle, type KeyEvent, signal, Text, View, type GestureResponderEvent, type WheelEvent, type ViewRef } from 'nsh';
 import { t as tr } from 'nsh/i18n';
-import { canPull, easeTo, preview, type PadTarget, type Sample } from '../../core/tool-panel.ts';
+import { gesturePath, canPull, easeTo, preview, type PadTarget, type Sample } from '../../core/tool-panel.ts';
 import { here, bind } from '../scope';
 import { Slider } from '../ui/scrub';
 import { Button, IconButton } from '../ui/button';
@@ -156,7 +156,7 @@ export function ParameterControl(props: { read: () => ControlPick | null }) {
     const saved = take();
     if (saved) {
       if (!valid()) return cancel();
-      const path = smoothTake(saved);
+      const path = gesturePath(current.at, saved, true);
       const limit = path.at(-1)!.ms;
       session = recordInput(
         current.at,
@@ -164,7 +164,7 @@ export function ParameterControl(props: { read: () => ControlPick | null }) {
         valid,
         (ms) => {
           elapsed.set(ms);
-          show(path[Math.round((ms / limit) * (path.length - 1))]!);
+          show(nearestPoint(path, ms));
         },
         () => {
           session = undefined;
@@ -207,7 +207,7 @@ export function ParameterControl(props: { read: () => ControlPick | null }) {
           cancel();
           return;
         }
-        const smooth = smoothTake(points);
+        const smooth = gesturePath(current.at, points, true);
         const poses = smooth.map((p) => preview(current.at, p));
         if (poses.every((p) => Object.keys(p).every((k) => p[k] === poses[0]![k]))) {
           cancel();
@@ -285,7 +285,7 @@ export function ParameterControl(props: { read: () => ControlPick | null }) {
     const values = preview(target, pos());
     if (target.orbit) return Math.round((pos().x - 0.5) * 360) + '°   ·   ' + Math.round(values.focusDistance!) + ' px';
     return Object.entries(values)
-      .map(([k, v]) => k + ' ' + Number(v.toFixed(2)))
+      .map(([k, v]) => (target.binding?.linked ? k.split('/').slice(-2).join('.') : k) + ' ' + Number(v.toFixed(2)))
       .join(target.binding ? '  ·  ' : '   ·   ');
   });
   const radius = () => Math.min(width(), height()) * 0.42;
@@ -320,7 +320,7 @@ export function ParameterControl(props: { read: () => ControlPick | null }) {
         <If when={!at()?.binding}>
           <Text class={metric}>{props.read()?.element}</Text>
         </If>
-        <Text class={metric} testID="camera-values">
+        <Text class={at()?.binding?.linked ? hint : metric} testID="camera-values">
           {readout()}
         </Text>
       </View>

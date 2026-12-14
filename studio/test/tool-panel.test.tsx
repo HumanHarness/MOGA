@@ -36,7 +36,9 @@ for (const colorScheme of ['dark', 'light'] as const)
         await app.wait(550);
         await screenshot('preview');
         await app.press('id:tool-cancel');
+        await app.waitFor('id:tool-take', { state: 'gone' });
         await app.drag('id:tool-pad', { x: colorScheme === 'dark' ? -70 : 42, y: 60 });
+        await app.waitFor('id:tool-take');
         await app.press('id:tool-apply');
         await app.waitFor('id:tool-saved', { timeout: 30000 });
         await screenshot('saved');
@@ -106,12 +108,14 @@ for (const colorScheme of ['dark', 'light'] as const)
           await app.drag('id:camera-pad', { x: 44, y: -52 });
           await app.wait(500);
           await screenshot('component-live');
+          await app.drag('id:camera-pad', { x: -42, y: 32 });
+          await app.wait(400);
           await app.press('id:camera-stop');
           await app.waitFor('id:camera-take');
           await app.press('id:camera-apply');
           await app.waitFor('id:camera-saved', { timeout: 30000 });
           await app.press('id:inline-picker');
-          await app.press('text:meter/bar · w · opacity');
+          await app.press('text:Balance');
           await app.waitFor('id:parameter-slider');
           await app.drag('id:parameter-slider', { x: 40, y: 0 });
           await app.waitFor('id:camera-draft');

@@ -35,17 +35,18 @@ export function tsxParams(path: string, tree: TsxTree): Params {
   // A parameter exposed by several controls still has just one track. The row uses
   // composition time, including for parameters evaluated inside an imported instance.
   const bound = new Map<TsxEl, Set<string>>();
-  for (const { element, at } of inlineControls(path, tree)) {
+  for (const { at } of inlineControls(path, tree)) {
     const binding = at.binding;
     if (!binding) continue;
-    const found = findElement(tree, element);
-    if ('why' in found) continue;
-    const attrs = bound.get(found.el) ?? new Set<string>();
-    bound.set(found.el, attrs);
-    for (const [attr, track] of binding.tracks) {
+    for (const track of binding.tracks.values()) {
       if (!track.stops.length) continue;
+      const { attr, element } = track;
+      const found = findElement(tree, element);
+      if ('why' in found) continue;
+      const attrs = bound.get(found.el) ?? new Set<string>();
+      bound.set(found.el, attrs);
       const offset = at.start - track.start;
-      const node: NodeAt = { element, node: binding.tune, attr, offset };
+      const node: NodeAt = { element, node: track.tune, attr, offset };
       const name = nameOf(node);
       if (attrs.has(attr)) continue;
       attrs.add(attr);

@@ -1,8 +1,9 @@
-import { controls, numericTarget, rangeOf, type Binding } from './tool-bindings.ts';
-import { MAX_RECORD_MS, MAX_RECORD_POINTS, keyIndices, smoothTake, type Sample } from './tool-recording.ts';
+import { remap } from './tool-functions.ts';
+import { axisKey, controls, numericTarget, rangeOf, type Binding } from './tool-bindings.ts';
+import { MAX_RECORD_MS, MAX_RECORD_POINTS, keyIndices, smoothTake, framePoints, type Sample } from './tool-recording.ts';
 import { performanceKeys, type PerformanceInput } from './performance-keys.ts';
 import { orbitOf, orbitPose, mappedAxes, usesCamera, validMapping, type Axis, type Mapping } from './tool-mapping.ts';
-import { keyAt, sourceOf, stopsOf } from './tsx-values.ts';
+import { keyAt, sourceOf, stopsOf, type Stop } from './tsx-values.ts';
 import { windowOf } from './tsx-time.ts';
 import { findElement } from './tsx-attr.ts';
 import { formatOf, type TsxTree } from './tsx-tree.ts';
@@ -73,12 +74,32 @@ export function target(path: string, tree: TsxTree, element: string, mapping: To
 
 export type PadTarget = NonNullable<ReturnType<typeof target>> & { binding?: Binding; controlIndex?: number };
 function sample(axis: Axis, p: Sample) {
-  const value = axis.low + p[axis.input] * (axis.high - axis.low);
+  const u = axis.map ? remap(p[axis.input], axis.map) : p[axis.input];
+  const value = axis.low + u * (axis.high - axis.low);
   return Math.max(axis.min ?? -Infinity, Math.min(axis.max ?? Infinity, value));
 }
 export function preview(at: PadTarget, p: Sample): Record<string, number> {
   if (at.orbit) return orbitPose(at.orbit, p);
-  return Object.fromEntries(at.axes.map((a) => [a.attr, sample(a, p)]));
+  return Object.fromEntries(at.axes.map((a) => [axisKey(a), sample(a, p)]));
+}
+
+// Group all outputs before sending one stage update, including repeated attr names on different nodes.
+export function previewTargets(at: PadTarget, element: string, p: Sample) {
+  const values = preview(at, p);
+  if (!at.binding) return { [element]: values };
+  const result: Record<string, Record<string, number>> = Object.create(null);
+  for (const [key, track] of at.binding.tracks) (result[track.tune] ??= {})[track.attr] = values[key]!;
+  return result;
+}
+
+function mapped(at: PadTarget) {
+  return at.binding && (at.binding.linked || at.axes.some((a) => a.map));
+}
+
+export function gesturePath(at: PadTarget, raw: Sample[], recorded: boolean) {
+  const points = recorded ? smoothTake(raw) : raw;
+  if (at.binding && mapped(at)) return framePoints(points, at.start, at.binding.fps);
+  return !recorded && at.orbit ? arcSamples(points) : points;
 }
 
 export function canPull(at: PadTarget) {
@@ -112,6 +133,9 @@ export function projectPoint(p: Sample, lock?: Sample): Sample {
   return { ms: p.ms, x: clamp(0.5 + dx * scale), y: clamp(0.5 + dy * scale) };
 }
 
+// TSX stores six decimals. A rounded-up switch would otherwise fire one picture late.
+const mappedTime = (time: number) => Math.floor(time * 1e6 + 1e-8) / 1e6;
+
 export function gestureSets(at: PadTarget, g: Gesture) {
   if (g.keyTime !== undefined) {
     const p = g.points[0];
@@ -128,10 +152,15 @@ export function gestureSets(at: PadTarget, g: Gesture) {
     )
       throw Error('A key needs one position and a playhead within the element');
     const offset = g.keyTime - at.start;
-    return Object.entries(preview(at, p)).map(([attr, n]) => {
-      const track = at.binding!.tracks.get(attr)!;
-      const stops = keyAt(track.stops, track.start + offset, n);
-      return { element: g.element, attr, value: sourceOf({ kind: 'keys', numeric: true, stops }) };
+    return Object.entries(preview(at, p)).map(([key, n]) => {
+      const track = at.binding!.tracks.get(key)!;
+      const time = track.start + offset;
+      const stops = keyAt(track.stops, time, n);
+      if (mapped(at)) {
+        const index = stops.findIndex((stop) => Math.abs(stop.at - +time.toFixed(4)) < 1 / 240);
+        stops[index] = { ...stops[index]!, at: mappedTime(time), ...(track.hold ? { ease: 'hold' } : {}) };
+      }
+      return { element: track.element, attr: track.attr, value: sourceOf({ kind: 'keys', numeric: true, stops }) };
     });
   }
   const last = g.points.at(-1);
@@ -152,24 +181,36 @@ export function gestureSets(at: PadTarget, g: Gesture) {
     throw Error('Use ordered points within the gesture or recording limit');
   if (last.ms > (g.recorded ? at.recordMs : at.maxMs)) throw Error('Stroke exceeds the available shot');
   if (at.relative && (g.points[0]!.x !== 0.5 || g.points[0]!.y !== 0.5)) throw Error('Relative mappings start at the centre');
-  // Sample sparse orbit input along the arc. Joining two eye positions directly would cut through the subject.
-  const points = g.recorded ? smoothTake(g.points) : at.orbit ? arcSamples(g.points) : g.points;
+  const points = gesturePath(at, g.points, !!g.recorded);
   const poses = points.map((p) => preview(at, p));
-  const indices = g.recorded ? keyIndices(points, poses) : null;
+  const isMapped = mapped(at);
+  const indices = g.recorded || isMapped ? keyIndices(points, poses) : null;
   if (g.recorded && poses.every((p) => Object.keys(p).every((k) => p[k] === poses[0]![k]))) throw Error('The recording did not move any mapped parameter');
   const sets = [];
-  for (const attr of Object.keys(poses[0]!)) {
-    const start = at.binding?.tracks.get(attr)?.start ?? at.start;
-    const values = poses.map((v) => v[attr]!);
+  for (const key of Object.keys(poses[0]!)) {
+    const track = at.binding?.tracks.get(key);
+    const start = track?.start ?? at.start;
+    const attr = track?.attr ?? key,
+      element = track?.element ?? g.element;
+    const values = poses.map((v) => v[key]!);
     const low = Math.min(...values),
       high = Math.max(...values);
-    if (at.relative && low === high) {
-      if (at.orbit) sets.push({ element: g.element, attr, value: sourceOf({ kind: 'number', n: low }) });
+    if (at.relative && low === high && !(track?.absolute && track.base !== low) && !(isMapped && track?.stops.length)) {
+      if (at.orbit) sets.push({ element, attr, value: sourceOf({ kind: 'number', n: low }) });
       continue;
     }
     if (indices) {
-      const stops = indices.map((i) => ({ at: start + points[i]!.ms / 1000, value: values[i]! }));
-      sets.push({ element: g.element, attr, value: sourceOf({ kind: 'keys', numeric: true, stops }) });
+      const stops: Stop[] = indices.map((i) => {
+        const raw = start + points[i]!.ms / 1000;
+        const time = isMapped ? mappedTime(raw) : raw;
+        return track?.hold ? { at: time, value: values[i]!, ease: 'hold' } : { at: time, value: values[i]! };
+      });
+      // Different clips can have different clocks. Keep keys outside the linked take.
+      if (track && isMapped) {
+        for (const old of track.stops) if (old.at < start - 1e-6 || old.at > start + last.ms / 1000 + 1e-6) stops.push(old);
+        stops.sort((a, b) => a.at - b.at);
+      }
+      sets.push({ element, attr, value: sourceOf({ kind: 'keys', numeric: true, stops }) });
       continue;
     }
     const takes: PerformanceInput['takes'] = [
@@ -184,7 +225,7 @@ export function gestureSets(at: PadTarget, g: Gesture) {
     ];
     const raw = performanceKeys({ takes, channel: 'x', low, high }).value;
     const value = start ? sourceOf({ kind: 'keys', numeric: true, stops: stopsOf(raw)!.map((k) => ({ ...k, at: k.at + start })) }) : raw;
-    sets.push({ element: g.element, attr, value });
+    sets.push({ element, attr, value });
   }
   if (!sets.length) throw Error('The gesture did not move any mapped parameter');
   return sets;
@@ -209,7 +250,7 @@ function arcSamples(points: Sample[]) {
 // Presentation hints in a composition are data, checked on read and again at write time.
 export function sliderOf(tree: TsxTree, element: string, attr: string) {
   for (const c of controls(tree)) {
-    if (c.type !== 'slider' || c.element !== element || c.attr !== attr || c.channels !== undefined) continue;
+    if (c.type !== 'slider' || c.element !== element || c.attr !== attr || c.map !== undefined || c.channels !== undefined) continue;
     const range = rangeOf(c);
     if (range) return range;
   }
@@ -217,7 +258,7 @@ export function sliderOf(tree: TsxTree, element: string, attr: string) {
 }
 
 function resolve(path: string, tree: TsxTree, element: string, index: number, c: Record<string, unknown>): PadTarget | null {
-  if (c.element !== element) return null;
+  if (c.element !== element || c.map !== undefined) return null;
   const mapping = c.type === 'pad' ? { target: 'Camera', channels: c.channels } : c.type;
   if ((c.type === 'pad' || c.type === 'orbit' || c.type === 'dolly') && validMapping(mapping)) {
     const at = target(path, tree, element, mapping);
@@ -243,6 +284,7 @@ export function inlineControls(path: string, tree: TsxTree) {
     if (typeof element !== 'string') return [];
     const at = resolve(path, tree, element, index, c);
     if (!at) return [];
-    return [{ element, at, index, path, panel: { revision: 'inline' } }];
+    const title = typeof c.title === 'string' && c.title.trim() && c.title.length <= 48 && !/[\p{Cc}\p{Cf}]/u.test(c.title) ? c.title.trim() : undefined;
+    return [{ element, at, index, path, title, panel: { revision: 'inline' } }];
   });
 }

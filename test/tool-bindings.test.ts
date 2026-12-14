@@ -12,7 +12,7 @@ import { tsxBoxesAt, tsxProps } from '../ops/tsx-compile.ts';
 import { tsxPreview } from '../ops/engine-preview.ts';
 import { findElement } from '../core/tsx-attr.ts';
 import { stopsOf } from '../core/tsx-values.ts';
-import { inlineControls, inlineTarget, preview } from '../core/tool-panel.ts';
+import { inlineControls, inlineTarget, preview, previewTargets } from '../core/tool-panel.ts';
 
 const rel = 'compositions/parameters.tsx';
 const home = { ms: 0, x: 0.5, y: 0.5 };
@@ -194,5 +194,188 @@ test('the compiler rejects one out-of-range track before either attribute is cha
   const s = example('parameters').replace('"by":-100', '"by":-400');
   const { pick, apply, read } = fixture(s);
   await assert.rejects(apply({ ...(await pick('pulse')), recorded: true, points }), /radius/);
+  assert.equal(read(), s);
+});
+
+import { transforms, remap } from '../core/tool-functions.ts';
+
+test('channel mappings are bounded data with explicit order and inclusive thresholds', () => {
+  assert.equal(remap(0.25, ['reverse', { power: 2 }]), 0.5625);
+  assert.equal(remap(0.25, [{ power: 2 }, 'reverse']), 0.9375);
+  assert.equal(remap(0.25, ['smoothstep']), 0.15625);
+  assert.equal(
+    remap(0.25, [
+      {
+        curve: [
+          [0, 0],
+          [0.5, 1],
+          [1, 0],
+        ],
+      },
+    ]),
+    0.5,
+  );
+  assert.equal(
+    remap(0.75, [
+      {
+        curve: [
+          [0, 0],
+          [0.5, 1],
+          [1, 0],
+        ],
+      },
+    ]),
+    0.5,
+  );
+  assert.equal(remap(0.75, [{ threshold: 0.75 }]), 1);
+  assert.equal(remap(0.74, [{ threshold: 0.75 }]), 0);
+  assert.ok(remap(0.25, [{ bezier: [0.42, 0, 0.58, 1] }]) < 0.2);
+  for (const map of [
+    [],
+    Array(9).fill('reverse'),
+    null,
+    'x => x',
+    { power: 0 },
+    { threshold: 1.1 },
+    { threshold: 0, power: 1 },
+    { bezier: [0, 1] },
+    {
+      curve: [
+        [0, 0],
+        [0, 1],
+        [1, 1],
+      ],
+    },
+    {
+      curve: [
+        [0, 0],
+        [0.9, 1],
+      ],
+    },
+  ]) {
+    assert.equal(transforms(map), null);
+    const t = parseTsx(composition([{ element: 'bar', type: 'slider', channels: [{ ...ch, map }] }], '<Rect id="bar" w={90} h={20} />'));
+    assert.equal(inlineTarget(rel, t, 'bar'), null);
+  }
+});
+
+for (const recorded of [false, true])
+  test('a ' + (recorded ? 'recording' : 'sparse gesture') + ' samples nonlinear outputs and switches the lamp without a fade', async () => {
+    const s = example('linked');
+    const { dir, tree, pick, apply, keys, undo, read } = fixture(s);
+    const at = inlineTarget(rel, tree(), 'pulse')!;
+    assert.deepEqual({ ...previewTargets(at, 'pulse', points[1]!) }, { pulse: { radius: 272, spread: 330 }, bar: { w: 160 }, lamp: { opacity: 1 } });
+    const source = tsxPreview(dir, rel, parseTsx, previewTargets(at, 'pulse', points[1]!));
+    assert.ok('entry' in source);
+    const live = parseTsx(source.files[source.entry]!).root[0]!.children;
+    assert.deepEqual([live[0]!.attrs.radius, live[1]!.children[0]!.attrs.w, live[2]!.attrs.opacity], ['{272}', '{160}', '{1}']);
+    assert.equal(read(), s);
+    await apply({ ...(await pick('pulse')), recorded, points });
+    const lamp = keys('lamp', 'opacity');
+    assert.ok(lamp.every((k) => k.ease === 'hold'));
+    assert.deepEqual(
+      lamp.map((k) => k.at),
+      keys('bar', 'w').map((k) => k.at),
+    );
+    assert.equal(tsxParams(rel, tree()).params.filter((p) => p.stops?.length).length, 4);
+    const boxes = await tsxBoxesAt(dir, rel, [0, 1.5, 3]);
+    assert.ok('frames' in boxes);
+    assert.deepEqual(
+      boxes.frames.map((f) => Math.round(f.find((e) => e.id === 'pulse/halo')!.w)),
+      [256, 376, 544],
+    );
+    for (const [t, value] of [
+      [0, 0.12],
+      [32 / 30, 0.12],
+      [33 / 30, 1],
+      [2, 1],
+    ] as const) {
+      const props = await tsxProps(dir, rel, 'lamp', t);
+      assert.ok(Array.isArray(props));
+      assert.equal(props.find((p) => p.name === 'opacity')?.value, value);
+    }
+    await undo();
+    assert.equal(read(), s);
+  });
+
+test('one diamond can key the same attribute on two nodes and undo together', async () => {
+  const s = example('linked');
+  const { tree, pick, apply, keys, undo, read } = fixture(s);
+  const at = inlineTarget(rel, tree(), 'meter/bar', 1)!;
+  const p = { ...home, x: 1 };
+  assert.deepEqual({ ...previewTargets(at, 'meter/bar', p) }, { bar: { opacity: 0.9 }, pulse: { opacity: 0.2 } });
+  await apply({ ...(await pick('meter/bar', 1)), keyTime: 1.5, points: [p] });
+  assert.deepEqual(keys('bar', 'opacity'), [{ at: 1.5, value: 0.9 }]);
+  assert.deepEqual(keys('pulse', 'opacity'), [{ at: 1.5, value: 0.2 }]);
+  await undo();
+  assert.equal(read(), s);
+});
+
+test('linked channels share a playback window, keep surrounding keys and reject stale secondary nodes', async () => {
+  const body =
+    '<Group id="a" start={1} duration={5}><Rect id="bar" w={[{at:0,value:80},{at:5,value:180}]} h={20} /></Group><Group id="b" start={3} duration={4}><Rect id="bar" w={200} h={20} /></Group>';
+  const control = {
+    element: 'a/bar',
+    type: 'slider',
+    channels: [
+      { ...ch, map: { power: 2 } },
+      { ...ch, element: 'b/bar', map: 'reverse' },
+    ],
+  };
+  const s = composition([control], body);
+  const { tree, pick, apply, keys, read, undo, file } = fixture(s);
+  const at = inlineTarget(rel, tree(), control.element)!;
+  assert.equal(at.start, 3);
+  assert.equal(at.recordMs, 3000);
+  assert.deepEqual({ ...previewTargets(at, control.element, home) }, { 'scene/a/bar': { w: 120 }, 'scene/b/bar': { w: 200 } });
+  const snap = await pick(control.element);
+  await assert.rejects(apply({ ...snap, keyTime: 2, points: [home] }));
+  await assert.rejects(apply({ ...snap, keyTime: 6, points: [home] }));
+  await apply({ ...snap, recorded: true, points: [home, { x: 1, y: 0.5, ms: 1000 }] });
+  assert.equal(keys('a/bar', 'w').find((k) => k.at === 3)?.value, 180);
+  assert.equal(keys('a/bar', 'w').at(-1)?.at, 5);
+  assert.equal(keys('a/bar', 'w')[0]?.at, 0);
+  assert.equal(keys('b/bar', 'w').at(-1)?.at, 1);
+  assert.equal(keys('b/bar', 'w').at(-1)?.value, 160);
+  await undo();
+  assert.equal(read(), s);
+  const changed = s.replace('w={200}', 'w={222}');
+  fs.writeFileSync(file, changed);
+  await assert.rejects(apply({ ...snap, points }), /changed/);
+  assert.equal(read(), changed);
+  for (const invalid of [
+    s.replace('b/bar', 'missing'),
+    s.replace('start={3}', 'start={6}'),
+    s.replace('start={3}', 'start={3} speed={2}'),
+    s.replace('b/bar', 'scene/a/bar'),
+  ]) {
+    assert.equal(inlineTarget(rel, parseTsx(invalid), control.element), null);
+  }
+});
+
+test('manual threshold keys switch on the requested frame in both directions', async () => {
+  const { dir, pick, apply, keys } = fixture(example('linked'));
+  for (const [frame, x] of [
+    [0, 0.5],
+    [4, 0.68],
+    [7, 0.2],
+  ] as const) {
+    await apply({ ...(await pick('pulse')), keyTime: frame / 30, points: [{ ...home, x }] });
+  }
+  assert.ok(keys('lamp', 'opacity').every((k) => k.ease === 'hold'));
+  for (const frame of [3, 4, 6, 7]) {
+    const props = await tsxProps(dir, rel, 'lamp', frame / 30);
+    assert.ok(Array.isArray(props));
+    assert.equal(props.find((p) => p.name === 'opacity')?.value, frame < 4 || frame >= 7 ? 0.12 : 1);
+  }
+});
+
+test('an invalid result on a secondary Code layer rejects the whole edit', async () => {
+  const s = example('linked').replace(
+    '"element":"pulse","attr":"opacity","input":"x","to":[0.2,1]',
+    '"element":"pulse","attr":"radius","input":"x","to":[-90,128]',
+  );
+  const { pick, apply, read } = fixture(s);
+  await assert.rejects(apply({ ...(await pick('meter/bar', 1)), keyTime: 1, points: [{ ...home, x: 1 }] }), /radius/);
   assert.equal(read(), s);
 });

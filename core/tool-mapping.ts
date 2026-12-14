@@ -1,10 +1,11 @@
+import type { Transform } from './tool-functions.ts';
 import { valueOf } from './tsx-values.ts';
 import { windowOf } from './tsx-time.ts';
 import type { TsxEl, TsxTree } from './tsx-tree.ts';
 
 type Channel = { attr: string; input: 'x' | 'y'; by: number };
 export type Mapping = 'position' | 'turn' | 'orbit' | 'dolly' | { target: 'Layer' | 'Camera'; channels: Channel[] };
-export type Axis = { attr: string; input: 'x' | 'y'; low: number; high: number; min?: number; max?: number };
+export type Axis = { attr: string; input: 'x' | 'y'; low: number; high: number; min?: number; max?: number; element?: string; map?: Transform[] };
 const attrs = { Camera: ['x', 'y', 'z', 'focusDistance', 'roll', 'zoom', 'rotateX', 'rotateY'], Layer: ['x', 'y', 'z', 'rotate', 'scale', 'opacity'] };
 
 export function validMapping(m: unknown): m is Mapping {
