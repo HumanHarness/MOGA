@@ -358,6 +358,10 @@ pub trait Backend: Send + Sync {
         false
     }
     fn open_clip(&self, path: &Path) -> Result<Box<dyn Decoder>, Error>;
+    /// The incoming element can overlap a full screen of outgoing decoders until the cut.
+    fn open_preroll(&self, path: &Path) -> Result<Box<dyn Decoder>, Error> {
+        self.open_clip(path)
+    }
     fn open_picture(&self, path: &Path) -> Result<Picture, Error> {
         decode_picture(&crate::files::read(path).map_err(err)?)
     }
@@ -624,6 +628,8 @@ pub struct Media {
     frames: HashMap<String, Arc<dyn Frames>>,
     /// clips being opened off the drawing thread for a coming cut ([`Media::preroll`]), by src
     opening: HashMap<Stream, std::sync::mpsc::Receiver<Result<ahead::Reader, Error>>>,
+    requested: HashMap<Stream, (u64, crate::clock::Instant)>,
+    retiring: Vec<std::thread::JoinHandle<()>>,
     pictures: HashMap<String, Result<Arc<Picture>, Error>>,
     /// frames drawn so far, counted by [`Media::next_frame`]
     frame: u64,
@@ -643,6 +649,9 @@ impl Drop for Media {
         for (_, opening) in self.opening.drain() {
             let _ = opening.recv();
         }
+        for worker in self.retiring.drain(..) {
+            let _ = worker.join();
+        }
     }
 }
 
@@ -655,6 +664,8 @@ impl Media {
             clips: HashMap::new(),
             frames: HashMap::new(),
             opening: HashMap::new(),
+            requested: HashMap::new(),
+            retiring: Vec::new(),
             frame: 0,
             pictures: HashMap::new(),
             given: HashMap::new(),
@@ -782,6 +793,61 @@ impl Media {
     /// than playing on.
     pub fn next_frame(&mut self) {
         self.frame += 1;
+        if self.pace != Pace::Live {
+            return;
+        }
+        self.retiring.retain(|t| !t.is_finished());
+        // The player samples half a second ahead every other draw. Keep both draws, even
+        // when one takes a long time, so a reader opening for a cut cannot expire mid-open.
+        let mut expired = Vec::new();
+        self.requested.retain(|key, (touched, when)| {
+            // cue() can pin a whole half-second before the clock starts. Protect that
+            // window even if no further samples are made before the cut.
+            let cued = self.clips.get(key).is_some_and(|c| {
+                matches!(c,
+                    Ok(Clip { last: None, decoder: Source::Ahead(r), .. }) if !r.pinned().is_empty()
+                )
+            });
+            if self.frame <= *touched + 2 || (cued && when.elapsed().as_secs_f64() < 0.5) {
+                return true;
+            }
+            if let Some(rx) = self.opening.get(key) {
+                match rx.try_recv() {
+                    Err(std::sync::mpsc::TryRecvError::Empty) => return true,
+                    Ok(Ok(mut reader)) => reader.stop(&mut self.retiring),
+                    _ => {}
+                }
+            }
+            expired.push(key.clone());
+            false
+        });
+        for key in expired {
+            self.opening.remove(&key);
+            if let Some(Ok(Clip {
+                decoder: Source::Ahead(mut reader),
+                ..
+            })) = self.clips.remove(&key)
+            {
+                reader.stop(&mut self.retiring);
+            }
+        }
+    }
+
+    /// A reader never waits for a seat on the drawing thread. Limit speculative readers
+    /// first. A visible element beyond the limit can still draw synchronously.
+    fn request(&mut self, key: &Stream) -> bool {
+        if self.pace != Pace::Live || self.frames.contains_key(&key.src) {
+            return true;
+        }
+        const READERS: usize = 16;
+        if !self.requested.contains_key(key)
+            && self.requested.len() + self.retiring.len() >= READERS
+        {
+            return false;
+        }
+        self.requested
+            .insert(key.clone(), (self.frame, crate::clock::Instant::now()));
+        true
     }
 
     /// Frames a clip will show at still `k` soon, when it comes into view after a cut: decoded ahead and kept, so the
@@ -796,6 +862,9 @@ impl Media {
         if self.given.contains_key(&(src.to_owned(), k)) {
             return;
         }
+        if !self.request(&key) {
+            return;
+        }
         let frame = self.frame;
         // a video clip not open yet is opened on a thread of its own, so the drawing thread never waits on it; its
         // frames are pinned on a later call, once it is open
@@ -808,8 +877,9 @@ impl Media {
                 None => {
                     let (done, opened) = std::sync::mpsc::channel();
                     let (backend, path) = (self.backend.clone(), self.path(src));
+                    let overlap = self.pace == Pace::Live;
                     let opening = move || {
-                        let _ = done.send(ahead::Reader::open(backend, path));
+                        let _ = done.send(ahead::Reader::open(backend, path, overlap));
                     };
                     // no thread to open it on: it opens when first drawn, as asked
                     if crate::parallel::spawn("moga-open".into(), opening).is_err() {
@@ -907,6 +977,9 @@ impl Media {
     pub(crate) fn open_for(&mut self, src: &str, element: &str) -> Result<(), Error> {
         let key = self.stream(src, element);
         if self.given.keys().any(|(s, _)| s == src) {
+            return Ok(());
+        }
+        if !self.request(&key) {
             return Ok(());
         }
         self.clip(&key).map(|_| ())
@@ -1023,7 +1096,7 @@ impl Media {
                     Some(opened) => opened
                         .recv()
                         .unwrap_or_else(|_| Err(err("the thread opening the clip ended"))),
-                    None => ahead::Reader::open(self.backend.clone(), path),
+                    None => ahead::Reader::open(self.backend.clone(), path, false),
                 }
                 .map(|r| Source::Ahead(Box::new(r))),
             }
@@ -1062,6 +1135,16 @@ impl Media {
             return Ok(p.clone());
         }
         let (pace, frame) = (self.pace, self.frame);
+        if !self.request(&key) {
+            let mut decoder = self.backend.open_clip(&self.path(src))?;
+            let frames = still_frames(decoder.timing(), rate);
+            let index = frames
+                .get(k.max(0) as usize)
+                .or_else(|| frames.last())
+                .ok_or_else(|| err(format!("{src} has no video frames")))?;
+            return decoder.frame(*index).map(Arc::new);
+        }
+        let readers = self.requested.len().max(1);
         let clip = self.clip(&key)?;
         // in view on the frame drawn before this one (or this one): playing on, not coming back after a cut
         let in_view = clip.drawn + 1 >= frame && clip.last.is_some();
@@ -1114,7 +1197,16 @@ impl Media {
             }
             Source::Ahead(r) => {
                 // as many ahead as decode at once, and never fewer than the stage reads ahead
-                let depth = AHEAD.max(r.workers);
+                let mut depth = AHEAD.max(r.workers);
+                if pace == Pace::Live
+                    && r.workers == 1
+                    && let Some((_, p)) = &clip.last
+                {
+                    // Share one GiB of read-ahead across active readers, leaving the picture
+                    // on screen and the one being decoded outside this cache.
+                    let bytes = p.layout.bytes(p.width, p.height).max(1);
+                    depth = depth.min(((1 << 30) / readers / bytes).max(1));
+                }
                 match (pace, &clip.last) {
                     // a clip coming back into view waits for its frame: the one it showed last time is from
                     // somewhere else in it, and would flash up wrong
@@ -1386,6 +1478,37 @@ mod tests {
         // frames 10..15 of each even cut are shown again by the next even cut: at most twice each
         assert!(seen.values().all(|&n| n <= 2), "{seen:?}");
         assert!(d.len() < 20 * (15 + AHEAD) + 1, "{}", d.len());
+    }
+
+    #[test]
+    fn a_live_reader_survives_preroll_but_releases_its_decoder_when_unused() {
+        let freed = Arc::new(AtomicU64::new(0));
+        let mut m = Media::new(
+            Box::new(Freed {
+                ms: 0,
+                freed: freed.clone(),
+            }),
+            "/",
+        )
+        .pace(Pace::Live);
+        for i in 0..30 {
+            m.next_frame();
+            m.still_for("c.mp4", &i.to_string(), 0, 30.0).unwrap();
+            if i % 2 == 0 {
+                m.preroll_for("c.mp4", "soon", 20, 30.0);
+            }
+            assert!(m.clips.len() <= 4);
+        }
+        assert_eq!(
+            m.still_for("c.mp4", "soon", 20, 30.0).unwrap().pixels[0],
+            20
+        );
+        for _ in 0..3 {
+            m.next_frame();
+        }
+        assert!(m.clips.is_empty());
+        drop(m);
+        assert_eq!(freed.load(Ordering::SeqCst), 31);
     }
 
     #[test]

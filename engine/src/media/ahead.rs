@@ -114,6 +114,14 @@ impl Drop for Reader {
 }
 
 impl Reader {
+    /// Release the queue and pictures now. The last decode and device teardown can finish
+    /// off the drawing thread. Media still joins every outstanding worker at shutdown.
+    pub fn stop(&mut self, retiring: &mut Vec<std::thread::JoinHandle<()>>) {
+        self.wanted.queue.lock().unwrap().stop = true;
+        self.wanted.more.notify_all();
+        retiring.append(&mut self.threads);
+    }
+
     fn new(
         wanted: Arc<Wanted>,
         read: Receiver<Read>,
@@ -142,13 +150,18 @@ impl Reader {
     }
 
     /// A video clip: one worker, which opens it.
-    pub fn open(backend: Arc<dyn Backend>, path: PathBuf) -> Result<Self, Error> {
+    pub fn open(backend: Arc<dyn Backend>, path: PathBuf, overlap: bool) -> Result<Self, Error> {
         let wanted = Arc::new(Wanted::default());
         let (put, read) = channel::<Read>();
         let (opened, open) = channel::<Result<(Timing, Option<&'static str>), Error>>();
         let w = wanted.clone();
         let thread = crate::parallel::spawn("moga-decode".into(), move || {
-            match backend.open_clip(&path) {
+            let opened_clip = if overlap {
+                backend.open_preroll(&path)
+            } else {
+                backend.open_clip(&path)
+            };
+            match opened_clip {
                 Ok(d) => {
                     let _ = opened.send(Ok((d.timing().clone(), d.backend())));
                     work(d, &w, &put);

@@ -10,21 +10,50 @@ type LayerEl = HTMLDivElement & { _still?: Still };
 export function previewClips(o: { playing(): boolean; scrubbing(): boolean; late(): void; wait(p: Promise<void>): void; repaint(): void }) {
   const paintClip = clipPainter(o.wait);
   // The node identifies this occurrence even when a composition is nested twice.
-  type Reader = { key: string; footage?: Footage | null };
+  type Reader = { key: string; seen: number; footage?: Footage | null };
+  let draw = 0;
+  const limit = 16;
+  const budget = 512 * 1024 * 1024;
+  function close(e: LayerEl, r: Reader) {
+    readers.delete(e);
+    r.footage?.close();
+  }
+  function begin() {
+    draw++;
+    for (const [e, r] of readers) if (draw > r.seen + 2) close(e, r);
+  }
   const readers = new Map<LayerEl, Reader>();
   function reader(e: LayerEl, src: string, fps: number) {
     const key = src + '@' + fps;
     const old = readers.get(e);
-    if (old?.key === key) return old.footage;
-    old?.footage?.close();
-    const current: Reader = { key };
+    if (old?.key === key) {
+      old.seen = draw;
+      return old.footage;
+    }
+    if (old) close(e, old);
+    if (readers.size >= limit) {
+      const idle = [...readers].find(([, r]) => r.seen < draw - 1);
+      if (!idle) return null;
+      close(...idle);
+    }
+    const current: Reader = { key, seen: draw };
     readers.set(e, current);
     void Footage.open(src, fps)
       .catch(() => null)
       .then((f) => {
         if (readers.get(e) !== current) return f?.close();
         current.footage = f;
-        if (f) f.onFrame = o.repaint;
+        if (f) {
+          f.onFrame = o.repaint;
+          f.onError = () => {
+            if (readers.get(e) !== current) return;
+            f.close();
+            current.footage = null;
+            o.repaint();
+          };
+          const share = budget / readers.size;
+          for (const r of readers.values()) r.footage?.limitBytes(share);
+        }
         o.repaint();
       });
     return undefined;
@@ -96,7 +125,7 @@ export function previewClips(o: { playing(): boolean; scrubbing(): boolean; late
         // after playing, the decoded picture stays up until the still for this frame is there
         const cv = e.querySelector<HTMLCanvasElement>('canvas.footage');
         if (cv && cv.style.display !== 'none') {
-          if (o.playing() || st.want !== want) next.style.display = 'none';
+          if ((o.playing() && readers.get(e)?.footage) || st.want !== want) next.style.display = 'none';
           else [cv.style.display, next.style.display] = ['none', ''];
         }
       }
@@ -107,9 +136,10 @@ export function previewClips(o: { playing(): boolean; scrubbing(): boolean; late
   }
 
   return {
+    begin,
     paint,
-    isReady: () => [...readers.values()].every((r) => r.footage !== undefined),
-    usesStills: () => [...readers.values()].some((r) => r.footage === null),
+    isReady: () => [...readers.values()].every((r) => r.seen !== draw || r.footage !== undefined),
+    usesStills: () => [...readers.values()].some((r) => r.seen === draw && r.footage === null),
     release() {
       for (const r of readers.values()) r.footage?.close();
       readers.clear();

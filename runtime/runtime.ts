@@ -689,6 +689,7 @@ type Theme = 'light' | 'dark';
     if (playing) stopClock();
     scrubbing = true;
     keep();
+    clips.begin();
     if (previewPicture(t, false)) return;
     return paintLive(t);
   }
@@ -753,6 +754,7 @@ type Theme = 'light' | 'dark';
     return false;
   }
   function previewFrame(t: number) {
+    clips.begin();
     if (previewPicture(t, playing)) return;
     return paintLive(t);
   }
