@@ -4,6 +4,8 @@
 // The tasks and checks are the editing bench's (scripts/agent-editing.ts on the props-description branch).
 //   node scripts/agent-edit-ab.ts [runs=3] [arms=design,edit] [task ids,…]     (behind a proxy: NODE_USE_ENV_PROXY=1)
 // Writes out/bench/agent-edit-ab.json and, for run 1, out/bench/edit-ab/<task>-<arm>.mp4 (960×540, draft, with sound).
+// The starting cuts are written as JSON and converted to TSX before the turn, as opening the project does; the checks
+// read compositions/main.tsx (scripts/bench-tsx.ts).
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -14,7 +16,7 @@ import { apiTurn, type Tools } from '../agent/api-chat.ts';
 import { Project } from '../ops/project.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
-import { layerProps } from '../core/core.ts';
+import { num, readComposition, type Placed, type Plain } from './bench-tsx.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
 const runs = Number(process.argv[2] || 3);
@@ -26,9 +28,9 @@ if (!key) throw new Error('set OPENCODE_GO_API_KEY');
 // OpenCode Go's list price for DeepSeek V4.1 Flash, $ per million tokens (off-peak; peak hours double it)
 const PRICE = { input: 0.15, cached: 0.003, output: 0.6 };
 
-type L = { id: string; type?: string; start: number; end: number; props: Record<string, any>; group: string };
+type L = { id: string; type?: string; start: number; end: number; props: Record<string, any>; group?: string };
 type Sound = { src: string; at?: number; in?: number; dur?: number; volume?: number; fadeIn?: number; fadeOut?: number };
-type View = { layers: L[]; sounds: Sound[]; length: number; texts: string[]; at: (t: number, id: string) => Record<string, any> | undefined };
+type View = { layers: L[]; sounds: Sound[]; length: number; texts: string[] };
 type Task = { id: string; turns: string[]; setup?: (dir: string) => void; done: (v: View) => string[] };
 
 // ---------------------------------------------------------------- the project every run starts from
@@ -379,23 +381,32 @@ ENGINES.deepseek.turn = (i, on) => {
   });
 };
 
-function view(p: Project): View {
-  const c = p.compiled({ composition: 'main' });
-  const layers = c.groups.flatMap((g) =>
-    g.layers.map((l) => ({ id: l.id, type: l.type, start: +l.start.toFixed(3), end: +l.end.toFixed(3), props: l.props as Record<string, any>, group: g.id })),
-  );
+/** The composition in TSX (scripts/bench-tsx.ts) as the checks read it: its pictures and words, its sounds. */
+async function view(dir: string): Promise<View> {
+  const { all, length } = await readComposition(dir, 'main');
+  const shown = all.filter((p) => p.tag !== 'Audio' && p.tag !== 'Group' && p.tag !== 'Composition');
+  const type = (p: Placed) => (p.component ? 'component' : p.tag.toLowerCase());
+  const layers = shown.map((p) => ({ id: p.id, type: type(p), start: p.start, end: p.end, props: p.attrs as Record<string, any>, group: p.parent }));
+  const n = (v: Plain | undefined) => (typeof v === 'number' ? v : undefined);
+  // a picture is silent in TSX: a clip's sound is an Audio of its own, from its start to its parent's end
+  const sounds = all
+    .filter((p) => p.tag === 'Audio' && !p.attrs.muted)
+    .map((p) => ({
+      src: String(p.attrs.src ?? ''),
+      at: p.start,
+      in: n(p.attrs.offset),
+      dur: +(p.end - p.start).toFixed(3),
+      // a volume keyed under the voice counts at its lowest
+      volume: num(p.attrs.volume, 'min'),
+      fadeIn: n(p.attrs.fadeIn),
+      fadeOut: n(p.attrs.fadeOut),
+    }));
   return {
-    at: (t, id) => {
-      const l = c.groups.flatMap((g) => g.layers).find((x) => x.id === id);
-      return l && layerProps(l, t - l.start, c);
-    },
     layers,
-    sounds: (c.meta.sounds ?? []) as Sound[],
-    length: c.frames / c.meta.fps,
-    // a component's words are in its attrs (a button's label)
-    texts: layers.flatMap((l) =>
-      l.type === 'text' ? [String(l.props.text ?? '')] : l.type === 'component' ? Object.values(l.props.attrs ?? {}).map(String) : [],
-    ),
+    sounds,
+    length,
+    // the words on screen: a text's, and a component's text attributes (a lower third's name)
+    texts: shown.flatMap((p) => (p.tag === 'Text' || p.component ? Object.values(p.attrs).filter((v): v is string => typeof v === 'string') : [])),
   };
 }
 
@@ -410,6 +421,8 @@ for (let run = 1; run <= runs; run++)
       fs.cpSync(fixture, dir, { recursive: true });
       task.setup?.(dir);
       await describeMedia(dir);
+      // the project in TSX, as opening it leaves it (convertOnOpen): the turns and the checks work on compositions/main.tsx
+      await registry.run('convert_project', {}, createContext(dir));
       const project = new Project(dir);
       const chats = new Chats(project, REPO);
       const chat = chats.create({ engine: 'deepseek', ...(arm === 'edit' ? { mode: 'edit' as const } : {}) }, 'main');
@@ -432,17 +445,17 @@ for (let run = 1; run <= runs; run++)
       let lintErrors = -1;
       let sheet = '';
       try {
-        fails = task.done(view(project));
+        fails = task.done(await view(dir));
         const ctx = createContext(dir);
         const issues = (await registry.run('lint', { composition: 'main' }, ctx)) as { severity: string }[] | { issues: { severity: string }[] };
         const list = Array.isArray(issues) ? issues : (issues.issues ?? []);
         lintErrors = list.filter((x) => x.severity === 'error').length;
         // a failed run keeps its document, to see what went wrong
-        if (fails.length) fs.copyFileSync(path.join(dir, 'compositions/main.json'), path.join(outDir, `${task.id}-${arm}-${run}.fail.json`));
+        if (fails.length) fs.copyFileSync(path.join(dir, 'compositions/main.tsx'), path.join(outDir, `${task.id}-${arm}-${run}.fail.tsx`));
         if (run === 1 && process.env.BENCH_RENDER !== '0') {
           sheet = path.join(outDir, `${task.id}-${arm}.mp4`);
           await registry.run('render', { composition: 'main', scale: 0.5, quality: 'draft', out: sheet }, ctx);
-          fs.copyFileSync(path.join(dir, 'compositions/main.json'), sheet.replace(/\.mp4$/, '.json'));
+          fs.copyFileSync(path.join(dir, 'compositions/main.tsx'), sheet.replace(/\.mp4$/, '.tsx'));
         }
       } catch (e) {
         fails.push(`check failed: ${(e as Error).message}`);
