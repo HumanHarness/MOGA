@@ -86,7 +86,11 @@ async function project(as: Call, space?: string) {
   return r.body.id as string;
 }
 
+const draft = `.branches/objects/${'1'.repeat(64)}.txt`;
+const record = `.branches/records/${'2'.repeat(64)}.json`;
 const FILES = {
+  [draft]: 'unreleased TSX',
+  [record]: 'private branch',
   'moga.json': JSON.stringify({ name: 'Launch film', codebases: ['/Users/ana/code/app'], references: ['/Users/ana/ref.png', 'refs/a.png'] }),
   'compositions/main.json': '{"layers":[]}',
   'media/clip.mp4': 'clip-v1',
@@ -134,6 +138,7 @@ test('a paid owner shares the project as it is now: the work always, the parts t
   const ticked = await share(ana, id, { include: ['history', 'chats'] });
   assert.deepEqual([ticked.status, ticked.body.token, ticked.body.include], [200, token, ['chats', 'history']]);
   const more = await anyone(`/v1/shares/${token}`);
+  for (const file of [draft, record]) assert.equal((await fetch(`${url}/v1/chunks/${chunk(FILES[file]!)}?share=${token}`)).status, 404);
   assert.deepEqual(Object.keys(more.body.files).sort(), ['chats/c1.json', 'compositions/main.json', 'history/commits.jsonl', 'media/clip.mp4', 'moga.json']);
   assert.equal((await fetch(`${url}/v1/chunks/${chunk('a private chat')}?share=${token}`)).status, 200);
 
@@ -180,6 +185,14 @@ test('what a room tells a viewer: only the parts its link shows, moga.json clean
       { file: 'compositions/a.json', path: ['layers'], value: [] },
       { file: 'moga.json', path: [], value: { name: 'x' } },
     ],
+  );
+  assert.deepEqual(
+    publicChanges(
+      [draft, record].map((file) => ({ file, path: [], value: FILES[file] })),
+      files,
+      ['chats', 'history', 'documents', 'feedback'],
+    ),
+    [],
   );
   assert.equal(publicChanges([{ file: 'chats/c.json', path: [], del: true }], files, ['chats']).length, 1);
 });

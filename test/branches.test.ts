@@ -1,6 +1,11 @@
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { createHash } from 'node:crypto';
+import { materializeBranches } from '../ops/branch-migrate.ts';
+import { branchSource } from '../ops/registry/branch-store.ts';
+import { atomicWrites } from '../ops/write-atomic.ts';
+import { formatFile, parseFile } from '../core/sync-patch.ts';
 import os from 'node:os';
 import path from 'node:path';
 import { registry } from '../ops/registry.ts';
@@ -9,6 +14,7 @@ import { scan } from '../ops/cloud.ts';
 import * as history from '../ops/history.ts';
 import { REPO } from './helpers.ts';
 
+const digest = (text: string) => createHash('sha256').update(text).digest('hex');
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-branches-'));
 process.env.MOGA_HOME = path.join(root, 'home');
 after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -52,13 +58,13 @@ test('two branches keep separate versions of a nested composition and share unch
   const undo = history.undoState(project);
   assert.equal((await fork('a')).head, base);
   assert.equal((await fork('b')).head, base);
-  assert.ok(!fs.existsSync(file('history/branches/objects')));
+  assert.equal(fs.readdirSync(file('.branches/objects')).length, 3, 'shared project settings and two TSX files');
   const a = await edit('a', base, 10);
   const b = await edit('b', base, 20);
   assert.notEqual(a.head, b.head);
   const a2 = await edit('a', a.head, 20);
   assert.notEqual(a2.head, b.head);
-  assert.equal(fs.readdirSync(file('history/branches/objects')).length, 2, 'same bytes stored only once');
+  assert.equal(fs.readdirSync(file('.branches/objects')).length, 5, 'same bytes stored only once');
   assert.equal((await read('a', base)).files[child], nested);
   assert.match((await read('a', a.head)).files[child], /radius=\{10\}/);
   assert.match((await read('b')).files[child], /radius=\{20\}/);
@@ -74,6 +80,7 @@ test('two branches keep separate versions of a nested composition and share unch
   assert.deepEqual(history.undoState(project), undo);
   const uploaded = scan(dir).entries.map((e) => e.rel);
   assert.ok(uploaded.includes('history/commits.jsonl'));
+  assert.equal(uploaded.filter((rel) => rel.startsWith('.branches/')).length, 10);
   assert.ok(!uploaded.some((rel) => rel.startsWith('history/branches/')));
 });
 
@@ -92,7 +99,7 @@ test('a missing import or object never falls back to the open project', async ()
   await assert.rejects(missing.read('a'), /Unknown project branch/);
   const { file, project, base, fork, read, edit } = await fixture();
   await fork('a');
-  const object = file('history/objects/' + history.get(project, base).tree[child]);
+  const object = file('.branches/objects/' + history.get(project, base).tree[child] + '.txt');
   fs.unlinkSync(object);
   await assert.rejects(read('a'), /Missing branch object/);
   await assert.rejects(edit('a', base, 12), /Missing branch object/);
@@ -106,8 +113,8 @@ test('a damaged branch object blocks that version without hiding the base or adv
   const { file, base, fork, read, edit } = await fixture();
   await fork('a');
   const { head } = await edit('a', base, 11);
-  const dir = file('history/branches/objects');
-  fs.writeFileSync(path.join(dir, fs.readdirSync(dir)[0]!), nested);
+  const edited = (await read('a')).files[child];
+  fs.writeFileSync(file('.branches/objects/' + digest(edited) + '.txt'), nested);
   await assert.rejects(read('a'), /Hash mismatch/);
   await assert.rejects(edit('a', head, 15), /Hash mismatch/);
   const prior = await read('a', base);
@@ -126,8 +133,11 @@ test('only full project commits and tracked TSX paths are accepted, with no syml
   }
   await assert.rejects(run('set_branch_attr', { branch: 'a', expected: base, path: child, element: 'bar', attr: 'id', value: '"bad"' }), /rename/);
   if (process.platform !== 'win32') {
-    fs.symlinkSync(other.dir, file('history/branches/objects'));
+    fs.renameSync(file('.branches/objects'), file('saved'));
+    fs.symlinkSync(other.dir, file('.branches/objects'));
     await assert.rejects(edit('a', base, 14), /symbolic link/);
+    fs.unlinkSync(file('.branches/objects'));
+    fs.renameSync(file('saved'), file('.branches/objects'));
   }
   assert.equal((await read('a')).head, base);
 });
@@ -219,4 +229,136 @@ test('a modified dependency, unreviewed file, invalid TSX or symbolic link block
     await assert.rejects(adopt('a', a.head), /symbolic link/);
     assert.equal(fs.readFileSync(other.file(child), 'utf8'), nested);
   }
+});
+
+type Fixture = Awaited<ReturnType<typeof fixture>>;
+const exchange = (from: Fixture, to: Fixture) => fs.cpSync(from.file('.branches'), to.file('.branches'), { recursive: true, force: false });
+
+test('a fresh copy can resolve the pinned sources and adopt after live sync canonicalizes the working files', async () => {
+  const a = await fixture();
+  fs.writeFileSync(a.file('TASTE.md'), 'not part of a branch');
+  const base = (await a.run('snapshot', { name: 'with taste' })).id;
+  await a.run('fork_branch', { branch: 'warm', base });
+  const { head } = await a.edit('warm', base, 12);
+  const b = await fixture();
+  exchange(a, b);
+  assert.throws(() => history.get(b.project, base), /not found/);
+  assert.ok(!fs.existsSync(b.file('.branches/objects/' + digest('not part of a branch') + '.txt')));
+  fs.writeFileSync(b.file('moga.json'), '{"name":"Different"}');
+  const read = branchSource(b.project, 'warm', head, entry);
+  assert.equal(read('moga.json'), '{"name":"Test"}');
+  assert.match(read(child), /radius=\{12\}/);
+  await assert.rejects(b.adopt('warm', head), /changed since/);
+  for (const rel of ['moga.json', entry, child]) {
+    const text = fs.readFileSync(a.file(rel), 'utf8');
+    fs.writeFileSync(b.file(rel), formatFile(rel, parseFile(rel, text)));
+  }
+  await b.adopt('warm', head);
+  assert.equal(fs.readFileSync(b.file(child), 'utf8'), read(child));
+});
+
+test('concurrent edits retain both original pins and distinct stable names for further edits', async () => {
+  const a = await fixture();
+  const b = await fixture();
+  await a.fork('warm');
+  exchange(a, b);
+  const left = await a.edit('warm', a.base, 18);
+  const right = await b.edit('warm', a.base, 26);
+  exchange(a, b);
+  exchange(b, a);
+  const list = async (f: Fixture): Promise<{ branch: string; head: string }[]> => (await f.run('list_branches', { composition: 'main' })).branches;
+  const branches = await list(a);
+  assert.equal(branches.length, 2);
+  assert.deepEqual(branches, await list(b));
+  assert.notEqual(branches[0]!.branch, branches[1]!.branch);
+  assert.match((await a.read('warm', right.head)).files[child], /radius=\{26\}/);
+  assert.match((await b.read('warm', left.head)).files[child], /radius=\{18\}/);
+  const duplicate = branches.find((item) => item.branch !== 'warm')!;
+  await assert.rejects(b.adopt('warm', duplicate.head), /moved/);
+  await assert.rejects(a.edit('warm', duplicate.head, 20), /moved/);
+  const next = await b.edit(duplicate.branch, duplicate.head, 32);
+  exchange(b, a);
+  assert.equal((await a.read(duplicate.branch)).head, next.head);
+  assert.equal((await a.read('warm', duplicate.head)).version, duplicate.head);
+  await assert.rejects(a.adopt(duplicate.branch, duplicate.head), /moved/);
+  const other = branches.find((item) => item.branch === 'warm')!;
+  await assert.rejects(a.read(duplicate.branch, other.head), /does not retain/);
+  const secondLeft = await a.edit(duplicate.branch, next.head, 36);
+  const secondRight = await b.edit(duplicate.branch, next.head, 39);
+  exchange(a, b);
+  exchange(b, a);
+  assert.deepEqual(await list(a), await list(b));
+  assert.equal((await list(b)).length, 3);
+  assert.match((await b.read(duplicate.branch, secondLeft.head)).files[child], /radius=\{36\}/);
+  assert.match((await a.read(duplicate.branch, secondRight.head)).files[child], /radius=\{39\}/);
+});
+
+test('independent projects reusing a branch name retain both base pins', async () => {
+  const a = await fixture();
+  const b = await fixture();
+  await a.fork('A');
+  await b.fork('A');
+  exchange(a, b);
+  exchange(b, a);
+  const list = await a.run('list_branches', {});
+  assert.deepEqual(list, await b.run('list_branches', {}));
+  assert.equal(list.branches.length, 2);
+  for (const base of [a.base, b.base]) assert.equal((await b.read('A', base)).base, base);
+});
+
+test('legacy reads stay read-only, migration can resume and publishes each immutable record only once', async () => {
+  const a = await fixture();
+  const branch = 'legacy';
+  const edited = nested.replace('radius={30}', 'radius={23}');
+  const edit = { path: child, hash: digest(edited) };
+  const head = digest(JSON.stringify([a.base, child, edit.hash]));
+  fs.mkdirSync(a.file('history/branches/objects'), { recursive: true });
+  const old = a.file('history/branches/' + digest(branch) + '.json');
+  fs.writeFileSync(old, JSON.stringify({ branch, base: a.base, edits: [edit] }));
+  const object = a.file('history/branches/objects/' + edit.hash);
+  fs.writeFileSync(object, edited);
+  assert.equal((await a.read(branch)).head, head);
+  assert.ok(!fs.existsSync(a.file('.branches')));
+  fs.unlinkSync(object);
+  assert.throws(() => materializeBranches(a.dir), /Missing branch object/);
+  assert.ok(!fs.existsSync(a.file('.branches/records')));
+  fs.writeFileSync(object, edited);
+  assert.equal((await a.read(branch, head)).files[child], edited);
+  const writes: string[] = [];
+  const listener = (file: string) => writes.push(path.relative(a.dir, file).split(path.sep).join('/'));
+  atomicWrites.add(listener);
+  try {
+    materializeBranches(a.dir);
+    materializeBranches(a.dir);
+  } finally {
+    atomicWrites.delete(listener);
+  }
+  assert.equal(writes.length, 3);
+  assert.match(writes[0]!, /^\.branches\/objects\/[a-f0-9]{64}\.txt$/);
+  for (const path of writes.slice(1)) assert.match(path, /^\.branches\/records\/[a-f0-9]{64}\.json$/);
+  const b = await fixture();
+  exchange(a, b);
+  assert.deepEqual(await b.read(branch, head), await a.read(branch, head));
+  const next = await b.edit(branch, head, 24);
+  assert.deepEqual((await b.read(branch)).versions, [a.base, head, next.head]);
+});
+
+test('a damaged record, missing parent or untracked path fails closed', async () => {
+  const a = await fixture();
+  await a.fork('A');
+  const folder = a.file('.branches/records');
+  const original = fs.readdirSync(folder)[0]!;
+  const text = fs.readFileSync(path.join(folder, original), 'utf8');
+  fs.writeFileSync(path.join(folder, original), text + ' ');
+  await assert.rejects(a.read('A'), /Hash mismatch/);
+  fs.writeFileSync(path.join(folder, original), text);
+  const step = { parent: digest(text), path: 'compositions/../moga.json', hash: digest(main) };
+  const record = JSON.stringify(step);
+  const file = path.join(folder, digest(record) + '.json');
+  fs.writeFileSync(file, record);
+  await assert.rejects(a.read('A'), /Invalid branch composition/);
+  fs.unlinkSync(file);
+  await a.edit('A', a.base, 15);
+  fs.unlinkSync(path.join(folder, original));
+  await assert.rejects(a.read('A'), /Missing project branch parent/);
 });

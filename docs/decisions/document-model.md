@@ -115,18 +115,25 @@ Enforced by: `test/nest-elements.test.ts` (the frames before and after are the s
 <a id="project-branches"></a>
 _New in #1422._
 
-`fork_branch` starts a local project branch at a full project commit. Its head initially names that commit.
+`fork_branch` starts a project branch at a full project commit. Its head initially names that commit.
 `set_branch_attr` changes one tracked TSX composition under the project lock, provided the expected head still matches.
-Each replacement is stored by SHA-256 in `history/branches/objects/`. A branch record keeps the base and ordered
-replacements. Each version after the base is the hash of its predecessor, path and replacement hash.
+Each version after the base is the hash of its predecessor, path and replacement hash.
 `read_branch` resolves a composition and its relative TSX imports at the requested version. Missing or corrupt
 objects fail the read. Imports outside the tracked compositions and components are unsupported.
 
-A checkout would expose unfinished changes to the open project, undo and other agents. Reusing the base's
-history objects avoids copying unchanged files or media. The branch record moves with the local project folder.
-Cloud saves and live sync leave the branch directory out. Only a person can bring a reviewed version back into the open project.
+### Why branches travel separately from history
 
-### Comparing and using local project branches
+A second copy may have none of the first copy's commits. Each branch therefore carries the base settings and tracked
+TSX sources it needs. A root record names the branch, original commit and source hashes. Each later record names
+its parent record and one replacement. Identical sources share storage across branches. The record hash identifies
+the line of work, while the version in a chat stays the same as before this change.
+
+Two copies can extend the same head offline. Keeping both child records lets each copy discover both directions.
+One keeps the original name, the other gets a suffix derived from the split. A saved name and version can still
+resolve the earlier picture. Editing or adopting requires the current head of the chosen branch.
+See [sync](sync.md#project-branches) for transfer, migration and privacy.
+
+### Comparing and using project branches
 
 A comparison references two to four sources. Each branch source names the composition, branch and exact version on that branch. Two branches can have the same version after identical edits, so a version alone cannot identify a branch. A missing version is resolved at display time. A saved reply can replay only explicitly pinned inputs because it retains the call, not its result. Loading a pinned source never falls back to working files.
 

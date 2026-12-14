@@ -1,5 +1,7 @@
 // What a room takes from a copy (room.ts): a change, where it came from and what it set over newer values, each checked
 // for the shape the room keeps; and, for a copy from before keyframes changed alone, changes it can apply.
+import { branchHash } from '../core/branch-file.ts';
+import { hex } from './base.ts';
 import { byProp, type Change, type Files, type Origin, type Over } from '../core/sync-patch.ts';
 
 /** A path the room keeps: relative, inside the project, no `..`. */
@@ -44,6 +46,16 @@ export function origin(v: unknown): Origin | undefined {
     .filter((c) => c && typeof c.op === 'string' && typeof c.message === 'string' && c.author && (c.author.kind === 'agent' || c.author.kind === 'person'))
     .slice(-50);
   return { device: { id: o.device.id.slice(0, 64), name: o.device.name.slice(0, 80) }, commits };
+}
+
+// Immutable branch objects can only be added whole, never edited by property, removed or put at another hash.
+export async function validChanges(changes: Change[]): Promise<boolean> {
+  if (!Array.isArray(changes) || !changes.every(valid)) return false;
+  for (const c of changes) {
+    if (!c.file.startsWith('.branches/')) continue;
+    if (c.path.length || 'del' in c || 'order' in c || typeof c.value !== 'string' || branchHash(c.file) !== (await hex(c.value))) return false;
+  }
+  return true;
 }
 
 export function valid(c: unknown): c is Change {
