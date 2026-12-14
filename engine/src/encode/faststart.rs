@@ -10,13 +10,13 @@ use std::io::{BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::Path;
 
 /// A top-level box: its type, where it starts and how long it is (header included).
-struct Top {
-    kind: [u8; 4],
-    at: u64,
-    len: u64,
+pub(super) struct Top {
+    pub kind: [u8; 4],
+    pub at: u64,
+    pub len: u64,
 }
 
-fn top_boxes(f: &mut File, size: u64) -> Result<Vec<Top>, String> {
+pub(super) fn top_boxes(f: &mut File, size: u64) -> Result<Vec<Top>, String> {
     let mut out = Vec::new();
     let mut at = 0;
     while at + 8 <= size {

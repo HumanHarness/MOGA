@@ -218,8 +218,10 @@ The proposal:
    numbers change between boots, so enumerate them; a test passes only when it confirms the hardware lane really
    engaged. Media Foundation decodes on the CPU until it is given the GPU's device (DXGI device manager), which comes
    with item 5. Zero-copy on Linux (a dmabuf imported into Vulkan) waits for the same wgpu-hal import Android needs.
-8. **Integer ticks and fractional frame rates** (section 5): done but for a timecode track on the AVAssetWriter path
-   and evaluation taking (frame, rate), which is the time evaluation work's.
+8. **Integer ticks and fractional frame rates** (section 5): done but for evaluation taking (frame, rate), which is the
+   time evaluation work's. Apple exports carry a timecode track from 00:00:00:00, drop-frame at NTSC rates, as the
+   ffmpeg path does: AVAssetWriter writes it into a .mov; into an .mp4, which it refuses one, `encode/timecode.rs` adds
+   it after the file is written, laid out as ffmpeg's muxer writes it.
 9. **Smaller fixes**: Media Foundation's
    slow open; ~~mipmaps for footage drawn much smaller than its size~~ (a picture drawn at under half its size gets a
    mip chain, area-averaged, and is sampled at the level two texels to a pixel; at half its size or more nothing

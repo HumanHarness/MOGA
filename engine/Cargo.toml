@@ -95,6 +95,7 @@ objc2-core-media = { version = "0.3", default-features = false, features = [
   "objc2",
   "objc2-core-video",
   "CMBase",
+  "CMBlockBuffer",
   "CMTime",
   "CMTimeRange",
   "CMSampleBuffer",

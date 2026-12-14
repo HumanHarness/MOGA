@@ -31,6 +31,8 @@ pub mod ffmpeg;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod readback;
 pub mod sound;
+#[cfg(target_vendor = "apple")]
+mod timecode;
 #[cfg(windows)]
 pub mod windows;
 
