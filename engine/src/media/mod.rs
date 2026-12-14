@@ -587,6 +587,22 @@ impl Source {
     }
 }
 
+/// A live video element has its own cursor, even when another element draws the same file.
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+struct Stream {
+    src: String,
+    element: String,
+}
+
+impl Stream {
+    fn file(src: &str) -> Self {
+        Self {
+            src: src.into(),
+            element: String::new(),
+        }
+    }
+}
+
 struct Clip {
     decoder: Source,
     /// still → frame, per frame rate
@@ -603,11 +619,11 @@ pub struct Media {
     pace: Pace,
     /// where a relative `src` is looked up (the project's folder)
     root: PathBuf,
-    clips: HashMap<String, Result<Clip, Error>>,
+    clips: HashMap<Stream, Result<Clip, Error>>,
     /// clips the host made of frames it named (baked preview frames), by src
     frames: HashMap<String, Arc<dyn Frames>>,
     /// clips being opened off the drawing thread for a coming cut ([`Media::preroll`]), by src
-    opening: HashMap<String, std::sync::mpsc::Receiver<Result<ahead::Reader, Error>>>,
+    opening: HashMap<Stream, std::sync::mpsc::Receiver<Result<ahead::Reader, Error>>>,
     pictures: HashMap<String, Result<Arc<Picture>, Error>>,
     /// frames drawn so far, counted by [`Media::next_frame`]
     frame: u64,
@@ -660,6 +676,14 @@ impl Media {
         self
     }
 
+    fn stream(&self, src: &str, element: &str) -> Stream {
+        let mut key = Stream::file(src);
+        if self.pace == Pace::Live && !self.frames.contains_key(src) && !self.backend.fed() {
+            key.element = element.into();
+        }
+        key
+    }
+
     fn path(&self, src: &str) -> PathBuf {
         let p = Path::new(src.strip_prefix("file://").unwrap_or(src));
         if p.is_absolute() && p.exists() {
@@ -679,7 +703,7 @@ impl Media {
     /// A clip made of frames the host names (baked preview frames), drawn wherever `src` is: by a video item with that
     /// src, or by [`Media::still`]. Replaces a clip of that name.
     pub fn insert_frames(&mut self, src: &str, frames: Arc<dyn Frames>) {
-        self.clips.remove(src);
+        self.clips.retain(|key, _| key.src != src);
         self.frames.insert(src.to_owned(), frames);
     }
 
@@ -688,8 +712,9 @@ impl Media {
     pub fn feed(&mut self, src: &str, timing: Timing) {
         self.unopened.remove(src);
         self.frames.remove(src);
+        self.clips.retain(|key, _| key.src != src);
         self.clips.insert(
-            src.to_owned(),
+            Stream::file(src),
             Ok(Clip {
                 drawn: 0,
                 decoder: Source::Fed(Fed {
@@ -706,7 +731,7 @@ impl Media {
 
     /// Frame `index` (in presentation order) of a clip the host decodes ([`Media::feed`]).
     pub fn put_frame(&mut self, src: &str, index: usize, picture: Picture) -> Result<(), Error> {
-        match self.clips.get_mut(src) {
+        match self.clips.get_mut(&Stream::file(src)) {
             Some(Ok(Clip {
                 decoder: Source::Fed(f),
                 ..
@@ -731,7 +756,7 @@ impl Media {
                     decoder: Source::Fed(f),
                     ..
                 }) if !f.wanted.is_empty() || f.waited => Some(Wanted {
-                    src: src.clone(),
+                    src: src.src.clone(),
                     frames: std::mem::take(&mut f.wanted),
                     waited: std::mem::take(&mut f.waited),
                     open: false,
@@ -762,6 +787,11 @@ impl Media {
     /// Frames a clip will show at still `k` soon, when it comes into view after a cut: decoded ahead and kept, so the
     /// cut does not wait on a seek. Asking again replaces what was asked before; a clip playing on in view needs none.
     pub fn preroll(&mut self, src: &str, k: i64, fps: f64) {
+        self.preroll_for(src, "", k, fps)
+    }
+
+    pub(crate) fn preroll_for(&mut self, src: &str, element: &str, k: i64, fps: f64) {
+        let key = self.stream(src, element);
         let rate = Rate::from_f64(fps);
         if self.given.contains_key(&(src.to_owned(), k)) {
             return;
@@ -770,11 +800,11 @@ impl Media {
         // a video clip not open yet is opened on a thread of its own, so the drawing thread never waits on it; its
         // frames are pinned on a later call, once it is open
         if self.pace != Pace::Asked
-            && !self.clips.contains_key(src)
+            && !self.clips.contains_key(&key)
             && !self.frames.contains_key(src)
         {
             use std::sync::mpsc::TryRecvError;
-            match self.opening.get(src).map(|o| o.try_recv()) {
+            match self.opening.get(&key).map(|o| o.try_recv()) {
                 None => {
                     let (done, opened) = std::sync::mpsc::channel();
                     let (backend, path) = (self.backend.clone(), self.path(src));
@@ -785,12 +815,12 @@ impl Media {
                     if crate::parallel::spawn("moga-open".into(), opening).is_err() {
                         return;
                     }
-                    self.opening.insert(src.to_owned(), opened);
+                    self.opening.insert(key, opened);
                     return;
                 }
                 Some(Err(TryRecvError::Empty)) => return,
                 Some(got) => {
-                    self.opening.remove(src);
+                    self.opening.remove(&key);
                     let got = got
                         .unwrap_or_else(|_| Err(err("the thread opening the clip ended")))
                         .map(|r| Clip {
@@ -799,11 +829,11 @@ impl Media {
                             plans: HashMap::new(),
                             last: None,
                         });
-                    self.clips.insert(src.to_owned(), got);
+                    self.clips.insert(key.clone(), got);
                 }
             }
         }
-        let Ok(clip) = self.clip(src) else { return };
+        let Ok(clip) = self.clip(&key) else { return };
         let plan = clip
             .plans
             .entry(rate)
@@ -871,16 +901,31 @@ impl Media {
     /// Opens a clip now, on this thread, if it is not open: a player cueing the playhead before its clock starts, so
     /// what [`Media::preroll`] asks for is pinned at once and not on a later call.
     pub fn open(&mut self, src: &str) -> Result<(), Error> {
+        self.open_for(src, "")
+    }
+
+    pub(crate) fn open_for(&mut self, src: &str, element: &str) -> Result<(), Error> {
+        let key = self.stream(src, element);
         if self.given.keys().any(|(s, _)| s == src) {
             return Ok(());
         }
-        self.clip(src).map(|_| ())
+        self.clip(&key).map(|_| ())
     }
 
     /// Waits until the frames [`Media::preroll`] pinned for `src` have been decoded, or until `until`. Whether they
     /// all came; a clip not read ahead has nothing to wait for.
     pub fn settle(&mut self, src: &str, until: crate::clock::Instant) -> bool {
-        match self.clips.get_mut(src) {
+        self.settle_for(src, "", until)
+    }
+
+    pub(crate) fn settle_for(
+        &mut self,
+        src: &str,
+        element: &str,
+        until: crate::clock::Instant,
+    ) -> bool {
+        let key = self.stream(src, element);
+        match self.clips.get_mut(&key) {
             Some(Ok(Clip {
                 decoder: Source::Ahead(r),
                 ..
@@ -892,7 +937,11 @@ impl Media {
     /// How long a frame of the clip takes to decode, in milliseconds (a moving average), and how many decode at once;
     /// None when it is not read ahead.
     pub fn read_ms(&self, src: &str) -> Option<(f64, usize)> {
-        match self.clips.get(src)? {
+        self.read_ms_for(src, "")
+    }
+
+    pub fn read_ms_for(&self, src: &str, element: &str) -> Option<(f64, usize)> {
+        match self.clips.get(&self.stream(src, element))? {
             Ok(Clip {
                 decoder: Source::Ahead(r),
                 ..
@@ -903,8 +952,12 @@ impl Media {
 
     /// The frame of the clip shown last (in presentation order): while a preview catches up, an earlier one than asked.
     pub fn shown(&self, src: &str) -> Option<usize> {
+        self.shown_for(src, "")
+    }
+
+    pub fn shown_for(&self, src: &str, element: &str) -> Option<usize> {
         self.clips
-            .get(src)?
+            .get(&self.stream(src, element))?
             .as_ref()
             .ok()?
             .last
@@ -931,20 +984,33 @@ impl Media {
     /// The backend that decodes a clip: this one's name, or the one it handed the clip to.
     pub fn clip_backend(&mut self, src: &str) -> Result<&'static str, Error> {
         let own = self.backend.name();
-        self.clip(src).map(|c| c.decoder.backend().unwrap_or(own))
+        self.clip(&Stream::file(src))
+            .map(|c| c.decoder.backend().unwrap_or(own))
+    }
+
+    /// The decoder actually drawing this element, without opening a reader for diagnostics.
+    pub fn backend_for(&self, src: &str, element: &str) -> Option<&'static str> {
+        let clip = self.clips.get(&self.stream(src, element))?.as_ref().ok()?;
+        Some(
+            clip.decoder
+                .backend()
+                .unwrap_or_else(|| self.backend.name()),
+        )
     }
 
     /// The clip's size and timing, opening it if it is not open.
     pub fn timing(&mut self, src: &str) -> Result<Timing, Error> {
-        self.clip(src).map(|c| c.decoder.timing().clone())
+        self.clip(&Stream::file(src))
+            .map(|c| c.decoder.timing().clone())
     }
 
-    fn clip(&mut self, src: &str) -> Result<&mut Clip, Error> {
-        if !self.clips.contains_key(src) && !self.frames.contains_key(src) && self.backend.fed() {
+    fn clip(&mut self, key: &Stream) -> Result<&mut Clip, Error> {
+        let src = key.src.as_str();
+        if !self.clips.contains_key(key) && !self.frames.contains_key(src) && self.backend.fed() {
             self.unopened.insert(src.to_owned());
             return Err(err(PENDING));
         }
-        if !self.clips.contains_key(src) {
+        if !self.clips.contains_key(key) {
             let path = self.path(src);
             let got = match (self.pace, self.frames.get(src)) {
                 (Pace::Asked, Some(f)) => Ok(Source::Asked(f.decoder())),
@@ -952,7 +1018,7 @@ impl Media {
                     ahead::Reader::frames(f.clone()).map(|r| Source::Ahead(Box::new(r)))
                 }
                 (Pace::Asked, None) => self.backend.open_clip(&path).map(Source::Asked),
-                _ => match self.opening.remove(src) {
+                _ => match self.opening.remove(key) {
                     // being opened for a coming cut: wait for it there
                     Some(opened) => opened
                         .recv()
@@ -967,9 +1033,9 @@ impl Media {
                 plans: HashMap::new(),
                 last: None,
             });
-            self.clips.insert(src.to_owned(), got);
+            self.clips.insert(key.clone(), got);
         }
-        match self.clips.get_mut(src).unwrap() {
+        match self.clips.get_mut(key).unwrap() {
             Ok(c) => Ok(c),
             Err(e) => Err(e.clone()),
         }
@@ -980,12 +1046,23 @@ impl Media {
     // on the web clips are decoded as asked only: the pace and the frames ahead go unused
     #[cfg_attr(target_arch = "wasm32", allow(unused_variables))]
     pub fn still(&mut self, src: &str, k: i64, fps: f64) -> Result<Arc<Picture>, Error> {
+        self.still_for(src, "", k, fps)
+    }
+
+    pub(crate) fn still_for(
+        &mut self,
+        src: &str,
+        element: &str,
+        k: i64,
+        fps: f64,
+    ) -> Result<Arc<Picture>, Error> {
+        let key = self.stream(src, element);
         let rate = Rate::from_f64(fps);
         if let Some(p) = self.given.get(&(src.to_owned(), k)) {
             return Ok(p.clone());
         }
         let (pace, frame) = (self.pace, self.frame);
-        let clip = self.clip(src)?;
+        let clip = self.clip(&key)?;
         // in view on the frame drawn before this one (or this one): playing on, not coming back after a cut
         let in_view = clip.drawn + 1 >= frame && clip.last.is_some();
         clip.drawn = frame;
@@ -1312,6 +1389,26 @@ mod tests {
     }
 
     #[test]
+    fn live_elements_of_one_file_keep_their_own_frames_across_a_cut() {
+        let (mut m, _) = counted(300, 0, Pace::Live);
+        m.next_frame();
+        for (id, k) in [("a", 118), ("b", 60), ("c", 120), ("d", 180)] {
+            assert_eq!(
+                m.still_for("c.mp4", id, k, 30.0).unwrap().pixels[0],
+                k as u8
+            );
+        }
+        m.next_frame();
+        assert_eq!(
+            m.still_for("c.mp4", "next", 39, 30.0).unwrap().pixels[0],
+            39
+        );
+        assert_eq!(m.shown_for("c.mp4", "a"), Some(118));
+        assert_eq!(m.shown_for("c.mp4", "b"), Some(60));
+        assert_eq!(m.shown_for("c.mp4", "next"), Some(39));
+    }
+
+    #[test]
     fn a_late_preview_keeps_decoding_forward_even_when_the_clock_runs_away() {
         let (mut m, decoded) = counted(600, 2, Pace::Live);
         shown(&mut m, 0, 30.0);
@@ -1549,7 +1646,7 @@ mod tests {
         let Some(Ok(Clip {
             decoder: Source::Fed(f),
             ..
-        })) = m.clips.get("clip.mp4")
+        })) = m.clips.get(&Stream::file("clip.mp4"))
         else {
             panic!("fed")
         };
@@ -1609,7 +1706,10 @@ mod tests {
         }
         // it is read ahead from the frame sampled, never from its first frames behind the playhead (shown and let go,
         // on BEAR-PC they were read again with a seek back four times in a second)
-        assert_eq!(p.cuts.get(&("d.mp4".to_owned(), 0)), Some(&None));
+        assert_eq!(
+            p.cuts.get(&("d.mp4".to_owned(), String::new(), 0)),
+            Some(&None)
+        );
     }
 
     /// A random film of cuts between three clips at 30 fps: (src, the clip's still at its first frame, frames long).
