@@ -44,6 +44,7 @@ test/component-upgrades.test.ts
 test/components.test.ts
 test/composition-rpc.test.ts
 test/context-usage.test.ts
+test/convert-project.test.ts
 test/cost-lint.test.ts
 test/cover-still.test.ts
 test/crop-fit.test.ts
@@ -70,6 +71,7 @@ test/element-revert.test.ts
 test/element-search.test.ts
 test/encode.test.ts
 test/engine-build.test.ts
+test/engine-draw.test.ts
 test/engine-preview.test.ts
 test/engine-render.test.ts
 test/engine-tune.test.ts
@@ -306,6 +308,7 @@ test/tsx-elements.test.ts
 test/tsx-exchange.test.ts
 test/tsx-history.test.ts
 test/tsx-keys.test.ts
+test/tsx-layers.test.ts
 test/tsx-nest.test.ts
 test/tsx-new.test.ts
 test/tsx-nodes.test.ts
