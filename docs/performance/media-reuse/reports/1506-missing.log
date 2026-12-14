@@ -1,0 +1,7 @@
+(node:17160) ExperimentalWarning: stripTypeScriptTypes is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+console engine media: media/missing0.mp4: Error fetching <local-server>/media/missing0.mp4: 404 Not Found
+console engine media: media/missing1.mp4: Error fetching <local-server>/media/missing1.mp4: 404 Not Found
+console engine media: media/missing2.mp4: Error fetching <local-server>/media/missing2.mp4: 404 Not Found
+console engine media: media/missing3.mp4: Error fetching <local-server>/media/missing3.mp4: 404 Not Found
+failure check Error: Cannot read frame 0 from media/missing0.mp4: Error fetching <local-server>/media/missing0.mp4: 404 Not Found

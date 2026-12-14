@@ -1,0 +1,18 @@
+Output <local>/moga-offsets-vxFq7T
+moga_gpu.js 98c27ce115107cd4305ffe94443a524c8bd27127d4a416b034ac8df5504fbf76
+moga_gpu_bg.wasm 062f6fb0886216e33938d8194804343724a16fde98aebf52f28cc56782e91c95
+Input {
+  codec_name: 'h264',
+  width: 320,
+  height: 180,
+  avg_frame_rate: '30/1',
+  duration: '8.000000',
+  nb_frames: '240'
+} 6c28dedddc10bda4983f5b93f370a1f5548fc06244e96523dcd9b3f4e8ae390f
+(node:11024) ExperimentalWarning: stripTypeScriptTypes is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+same-1 cab84f7a4351476f9edcac60e6ac0175f13a820575ccacbf0571c2a2ab10bb90 1 paths 10 frames
+separate-1 cab84f7a4351476f9edcac60e6ac0175f13a820575ccacbf0571c2a2ab10bb90 4 paths 10 frames
+same-2 cab84f7a4351476f9edcac60e6ac0175f13a820575ccacbf0571c2a2ab10bb90 1 paths 10 frames
+separate-2 cab84f7a4351476f9edcac60e6ac0175f13a820575ccacbf0571c2a2ab10bb90 4 paths 10 frames
+PASS: 40 readbacks, no unresolved frames, four identical MP4s

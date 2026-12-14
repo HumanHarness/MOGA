@@ -1,0 +1,19 @@
+Output <local>/moga-offsets-2rYl3t
+moga_gpu.js 98c27ce115107cd4305ffe94443a524c8bd27127d4a416b034ac8df5504fbf76
+moga_gpu_bg.wasm 062f6fb0886216e33938d8194804343724a16fde98aebf52f28cc56782e91c95
+Input {
+  codec_name: 'h264',
+  width: 3840,
+  height: 2160,
+  avg_frame_rate: '30/1',
+  duration: '12.000000',
+  nb_frames: '360'
+} 0d3207b8bc3169f51514b3ee2cbd3c2783830fb887f6ff502c2a7942d2c3d70e
+(node:31404) ExperimentalWarning: stripTypeScriptTypes is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+same-1 ebb6b7820e6fce15ea31e1a55f403158657388cb5646889a2b1f0103faa207e5 1 paths 10 frames
+separate-1 ebb6b7820e6fce15ea31e1a55f403158657388cb5646889a2b1f0103faa207e5 4 paths 10 frames
+same-2 ebb6b7820e6fce15ea31e1a55f403158657388cb5646889a2b1f0103faa207e5 1 paths 10 frames
+separate-2 ebb6b7820e6fce15ea31e1a55f403158657388cb5646889a2b1f0103faa207e5 4 paths 10 frames
+PASS: 40 readbacks, no unresolved frames, four identical MP4s
+Playwright has not acknowledged browser shutdown after 20 s.

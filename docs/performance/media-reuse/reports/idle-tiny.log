@@ -1,0 +1,12 @@
+(node:55048) ExperimentalWarning: stripTypeScriptTypes is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+2026-12-14T19:31:32.361Z 7655e53e same plane 0 49a6a6f67df94859ca825408eb47012536a025b8821e78ad6555c23f9f7d268c [{"frames":[0,1,2,3,4,5,6,60,61,62,63,64,65,66,120,121,122,123,124,125,126],"src":"media/s0.mp4","waited":true}]
+7655e53e same 2 1 b0ddaef9bbb320129587c16873bc1eb2a15aa3bc54703308ad9a69746d278e21 32770
+2026-12-14T19:31:35.865Z 555f78b8 same plane 0 c736d5edfcaabb98de891291d7ad571132d37b3b9b27001a2d1333309c873b28 [{"frames":[184,185,186],"src":"media/s0.mp4","waited":false}]
+555f78b8 same 2 1 d4cd02dc7fb122f7bd20e3630b4871df11e2037132a7e7b621de3804d26c06f0 29647
+same planes false mp4 false
+2026-12-14T19:31:39.226Z 7655e53e separate plane 0 c736d5edfcaabb98de891291d7ad571132d37b3b9b27001a2d1333309c873b28 [{"frames":[1,2,3,4,5,6],"src":"media/s0.mp4","waited":false},{"frames":[61,62,63,64,65,66],"src":"media/s1.mp4","waited":false},{"frames":[121,122,123,124,125,126],"src":"media/s2.mp4","waited":false},{"frames":[181,182,183,184,185,186],"src":"media/s3.mp4","waited":false}]
+7655e53e separate 2 4 d4cd02dc7fb122f7bd20e3630b4871df11e2037132a7e7b621de3804d26c06f0 29647
+2026-12-14T19:31:40.984Z 555f78b8 separate plane 0 c736d5edfcaabb98de891291d7ad571132d37b3b9b27001a2d1333309c873b28 [{"frames":[2,3,4,5,6],"src":"media/s0.mp4","waited":false},{"frames":[62,63,64,65,66],"src":"media/s1.mp4","waited":false},{"frames":[122,123,124,125,126],"src":"media/s2.mp4","waited":false},{"frames":[182,183,184,185,186],"src":"media/s3.mp4","waited":false}]
+555f78b8 separate 2 4 d4cd02dc7fb122f7bd20e3630b4871df11e2037132a7e7b621de3804d26c06f0 29647
+separate planes true mp4 true

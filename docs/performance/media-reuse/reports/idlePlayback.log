@@ -1,0 +1,16 @@
+✔ playing shows, at every frame, the frame its still shows (frames drawn by 2d) (9174.3044ms)
+✔ playing shows, at every frame, the frame its still shows (frames drawn by webgl) (2363.7321ms)
+✔ jumping and dragging the playhead shows decoded frames, each the frame its still shows, and settles on the asked one (899.9456ms)
+✔ playing with sound: the mix starts where a render of that stretch would, and keeps the frames exact (2212.5016ms)
+✔ a stage stopped for a while lets its decoders go, and plays again from where it is asked (3539.1312ms)
+✔ a reference video plays in its own <video>: Play runs it and says its time, a frame pauses it there, it ends at its end (#377) (880.4976ms)
+✔ a clip the page cannot decode plays from its proxy, and every frame painted is the frame its still shows (10404.5557ms)
+✔ the engine page decodes previews by element, reopens after a cut and reads full-sized pixels for export (5208.6836ms)
+ℹ tests 8
+ℹ suites 0
+ℹ pass 8
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 66607.849

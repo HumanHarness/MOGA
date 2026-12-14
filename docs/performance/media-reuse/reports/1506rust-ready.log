@@ -1,0 +1,218 @@
+    Blocking waiting for file lock on artifact directory
+   Compiling moga-gpu v0.1.0 (<local>/engine)
+warning: variable does not need to be mutable
+   --> src\protocol.rs:780:13
+    |
+780 |         let mut draw = |s: &mut Session, f: i64| {
+    |             ----^^^^
+    |             |
+    |             help: remove this `mut`
+    |
+    = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: `moga-gpu` (lib test) generated 1 warning (run `cargo fix --lib -p moga-gpu --tests` to apply 1 suggestion)
+    Finished `release` profile [optimized] target(s) in 3m 30s
+     Running unittests src\lib.rs (<local>/moga_gpu-884838a2697c2eff.exe)
+
+running 115 tests
+test baked::tests::reads_mog2_frames_node_wrote ... ok
+test colour::icc_tests::embedded_profiles_are_read_as_the_colours_they_are ... ok
+test baked::tests::reads_plain_and_row_predicted_frames ... ok
+test colour::tests::a_clip_s_own_peak_is_where_its_tone_mapping_starts ... ok
+test colour::tests::bt2020_to_bt709_is_bt2087s ... ok
+test colour::tests::bt709_to_xyz_is_the_published_matrix ... ok
+test colour::tests::ffmpeg_tags_read_back ... ok
+test colour::tests::hlg_and_pq_round_trip_colours ... ok
+test colour::tests::hlg_reference_white_is_75_percent ... ok
+test colour::tests::only_hdr_footage_in_an_sdr_output_is_tone_mapped ... ok
+test colour::tests::p3_red_is_outside_srgb ... ok
+test colour::tests::srgb_is_mirrored_and_round_trips ... ok
+test colour::tests::pq_reference_white_is_58_percent ... ok
+test colour::tests::tone_map_keeps_a_colour_s_hue ... ok
+test colour::tests::white_stays_white_in_every_space ... ok
+test colour::tests::tone_map_keeps_what_is_under_the_knee_and_rolls_the_peak_onto_reference_white ... ok
+test encode::faststart::tests::hdr10_metadata_goes_in_the_hevc_entry_and_the_chunks_are_still_found ... ok
+test encode::faststart::tests::the_index_goes_first_and_its_offsets_still_find_the_chunks ... ok
+test encode::light::tests::a_stamped_film_says_its_light_wherever_it_is_read ... ok
+test encode::light::tests::the_coded_levels_never_need_an_emulation_prevention_byte ... ok
+test encode::sound::tests::a_long_sample_waits_for_the_frame_it_ends_in ... ok
+test encode::sound::tests::a_monkey_never_finds_sound_past_the_film_or_missing ... ok
+test encode::tests::pq_planes_and_light_match_the_separate_meter_across_frames ... ok
+test encode::tests::working_to_planes_quantises_once_and_averages_encoded_colours ... ok
+test fonts::tests::a_page_reads_a_stylesheets_faces_with_their_urls_as_written ... ok
+test fonts::tests::finds_the_stages_faces ... ok
+test fonts::tests::reads_unicode_ranges ... ok
+test gpu::batch_tests::cards_batch_each_plain_pair_by_default ... ok
+test gpu::batch_tests::sibling_order_and_isolation_survive_batching ... ok
+test gpu::targets::tests::batching_preserves_other_siblings_on_both_sides_of_the_budget ... ok
+test gpu::targets::tests::cropped_layers_match_the_same_drawing_on_full_frame_targets ... ok
+test gpu::targets::tests::layout_experiment_changes_sharing_at_the_budget_boundary ... ok
+test gpu::targets::tests::siblings_share_storage_but_keep_their_own_coordinates ... ok
+test gpu::targets::tests::the_thirty_cards_share_small_surfaces_including_blur_scratch ... ok
+test encode::faststart::tests::a_monkey_never_finds_a_chunk_lost_or_the_index_behind ... ok
+test gpu::tests::a_dark_ramp_on_an_8_bit_target_is_dithered_not_banded ... ok
+test gpu::tests::a_picture_shrunk_to_a_fifth_is_its_mean_not_every_fifth_column ... ok
+test gpu::tests::a_picture_at_its_own_size_or_half_is_drawn_as_before ... ok
+test gpu::tests::a_transparent_edge_scaled_up_never_darkens ... ok
+test gpu::tests::half_floats_round_to_nearest ... ok
+test gpu::tests::observing_picture_minification_separates_new_mips_from_bindings ... ok
+test media::baked::tests::a_damaged_baked_frame_says_so ... ok
+test media::baked::tests::a_frame_the_playhead_waits_on_decodes_its_chunks_on_several_threads_into_the_same_pixels ... ok
+test media::baked::tests::baked_frames_play_as_a_clip_read_ahead_into_kept_buffers ... ok
+test media::ffmpeg::tests::a_clip_timed_in_whole_frames_seeks_to_its_own_frame ... ok
+test gpu::tests::a_shared_frame_draws_as_its_copy_back ... ok
+test media::ffmpeg::tests::preview_keeps_the_last_b_frame_before_an_open_gop ... ok
+test media::proxy::tests::only_live_uses_the_selected_proxy_and_keeps_source_time ... ok
+test media::tests::a_backend_the_host_decodes_for_asks_to_have_clips_and_pictures_handed_in ... ok
+test media::ffmpeg::tests::the_sample_webm_decodes ... ok
+test media::tests::a_clip_back_in_view_after_a_cut_shows_its_own_frame_not_the_last_one ... ok
+test media::tests::a_clip_on_screen_is_not_read_ahead_from_where_it_began ... ok
+test media::tests::a_cube_is_read_red_fastest ... ok
+test media::tests::a_cued_playhead_waits_on_nothing_at_its_first_frame_or_a_cut_soon_after ... ok
+test media::tests::a_clip_read_ahead_before_it_is_ever_shown_opens_at_once ... ok
+test media::tests::a_cut_is_read_ahead_from_its_first_frame_though_sampled_late ... ok
+test media::tests::a_faster_clip_skips_frames ... ok
+test media::tests::a_fed_clip_asks_for_its_frames_and_holds_the_last_one_until_the_next_comes ... ok
+test media::tests::a_fed_clip_coming_back_after_a_cut_waits_rather_than_flash_an_old_frame ... ok
+test media::tests::a_fed_clip_keeps_a_bounded_number_of_frames ... ok
+test media::tests::a_fed_draw_can_exceed_the_cache_budget_then_release_its_offsets ... ok
+test media::tests::a_full_device_defers_speculation_but_never_refuses_a_visible_clip ... ok
+test media::tests::a_late_preview_keeps_decoding_forward_even_when_the_clock_runs_away ... ok
+test media::tests::a_live_reader_survives_preroll_but_releases_its_decoder_when_unused ... ok
+test media::tests::a_loop_never_rewinds_a_playing_reader_until_the_boundary ... ok
+test media::tests::a_cut_read_ahead_comes_into_view_at_once ... ok
+test media::tests::a_preview_never_waits_on_a_seek ... ok
+test media::tests::a_preview_slower_to_decode_than_to_play_holds_frames_and_never_goes_back ... ok
+test media::tests::a_slower_clip_holds_each_frame ... ok
+test media::tests::a_visible_reader_reuses_its_cued_opening_across_a_loop ... ok
+test media::tests::an_export_decodes_ahead_and_still_gets_every_frame_once ... ok
+test media::tests::an_export_reads_a_cut_ahead_too ... ok
+test media::tests::cue_at_an_offset_does_not_decode_the_previous_shot ... ok
+test media::tests::cue_reads_the_playhead_before_the_rest_of_the_same_shot ... ok
+test media::tests::cuts_between_two_places_in_a_clip_decode_each_frame_once ... ok
+test media::tests::every_decoder_is_freed_before_the_media_is_gone ... ok
+test media::tests::fed_offsets_converge_even_when_only_one_frame_arrives_per_draw ... ok
+test media::tests::frames_that_decode_on_their_own_keep_up_on_several_threads ... ok
+test media::tests::going_back_decodes_a_frame_let_go_again ... ok
+test media::tests::halfway_rounds_up_even_when_floating_point_lands_under_it ... ok
+test media::tests::live_elements_of_one_file_keep_their_own_frames_across_a_cut ... ok
+test media::tests::ntsc_footage_in_an_ntsc_film_is_one_to_one_for_an_hour ... ok
+test media::tests::same_rate_is_one_to_one ... ok
+test media::tests::samples_sliding_past_a_cut_keep_its_first_frames_pinned ... ok
+test media::tests::timing_sorts_decode_order_and_ends_the_last_frame ... ok
+test media::windows::tests::a_1080p_clip_shows_1080_rows_after_the_type_changes ... ok
+test media::windows::tests::a_clip_decodes_on_the_gpus_video_engine_where_it_has_one ... ok
+Svt[info]: -------------------------------------------
+Svt[info]: SVT [version]:	SVT-AV1 Encoder Lib v1.8.0-8-gfd71fc49
+Svt[info]: SVT [build]  :	GCC 13.2.0	 64 bit
+Svt[info]: LIB Build date: Feb  2 2024 14:04:23
+Svt[info]: -------------------------------------------
+Svt[info]: Number of logical cores available: 16
+Svt[info]: Number of PPCS 140
+Svt[info]: [asm level on system : up to avx2]
+Svt[info]: [asm level selected : up to avx2]
+Svt[info]: -------------------------------------------
+Svt[info]: SVT [config]: main profile	tier (auto)	level (auto)
+Svt[info]: SVT [config]: width / height / fps numerator / fps denominator 		: 320 / 184 / 30 / 1
+Svt[info]: SVT [config]: bit-depth / color format 					: 10 / YUV420
+Svt[info]: SVT [config]: preset / tune / pred struct 					: 10 / PSNR / random access
+Svt[info]: SVT [config]: gop size / mini-gop size / key-frame type 			: 161 / 32 / key frame
+Svt[info]: SVT [config]: BRC mode / rate factor 					: CRF / 35
+Svt[info]: -------------------------------------------
+test media::windows::tests::a_clip_in_its_own_colour_keeps_its_tags_and_light ... ok
+test media::tests::a_monkey_playing_cuts_never_sees_a_wrong_picture ... ok
+test media::windows::tests::an_nv12_type_shows_its_aperture_and_rgb32_its_whole_frame ... ok
+test media::windows::tests::p010_turns_into_rgba16 ... ok
+test mix::tests::a_stretch_later_in_the_film_starts_partway_into_a_sound ... ok
+test mix::tests::a_video_with_no_sound_adds_nothing_and_a_missing_sound_fails ... ok
+test mix::tests::fades_and_keyframed_gain_follow_straight_lines ... ok
+test mix::tests::sounds_are_placed_trimmed_and_summed_without_normalising ... ok
+test outside::tests::a_parameter_is_written_as_css_and_as_javascript ... ok
+test parallel::tests::a_baked_frame_decodes_the_same_with_its_chunks_spread_over_the_seam ... ok
+test parallel::tests::work_split_over_threads_answers_each_result_in_order ... ok
+test protocol::tests::a_baked_frame_handed_in_comes_back_as_its_pixels ... ok
+test protocol::tests::a_clip_the_host_decodes_is_asked_for_and_taken ... ok
+test protocol::tests::a_frame_is_an_index_at_a_rate ... ok
+test protocol::tests::a_loaded_compositions_sounds_are_what_mix_takes ... ok
+test protocol::tests::loads_then_answers_meta_boxes_and_values ... ok
+test protocol::tests::says_what_is_wrong ... ok
+test protocol::tests::sounds_handed_in_are_mixed_as_asked ... ok
+test shapes::tests::a_shape_fills_its_box ... ok
+test shapes::tests::every_shape_has_120_points_in_the_unit_square ... ok
+test span_tests::a_runs_box_is_on_its_line_after_the_text_before_it ... ok
+test svg::tests::an_svg_gradient_is_drawn_as_a_gradient ... ok
+test svg::tests::an_svg_is_read_as_shapes_in_its_own_units ... ok
+test tests::a_band_keeps_what_a_shape_covers_inside_it_however_the_space_is_turned ... ok
+test unseen_tests::a_group_at_no_opacity_draws_nothing_and_costs_no_layer ... ok
+test yuv::tests::black_and_white_at_every_depth_and_range ... ok
+test yuv::tests::the_chroma_filter_is_swscales_bicubic ... ok
+test media::windows::tests::a_clip_the_gpu_does_not_take_decodes_in_software ... ok
+
+test result: ok. 115 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 18.17s
+
+     Running unittests src\bin\moga-baked.rs (<local>/moga_baked-728a6eec3f1b7e80.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\bin\moga-gpu.rs (<local>/moga_gpu-e1b27187dd451e5f.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\bin\moga-media.rs (<local>/moga_media-7fba98437ebc2566.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\bin\moga-play.rs (<local>/moga_play-3e1d71139858e2bb.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\export_original.rs (<local>/export_original-18c486b58e97353c.exe)
+
+running 1 test
+test missing_original_at_a_later_cut_leaves_the_output_alone ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.22s
+
+     Running tests\handed.rs (<local>/handed-c3f81bba451749ec.exe)
+
+running 1 test
+test a_page_handed_in_is_drawn_and_a_late_page_keeps_its_last_frame ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.70s
+
+     Running tests\outside_cef.rs (<local>/outside_cef-784dca3d8019f05c.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\planes.rs (<local>/planes-8db0cfc4853cba97.exe)
+
+running 1 test
+test a_frame_reads_back_as_bt709_limited_nv12 ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.20s
+
+     Running tests\wind.rs (<local>/wind-55ce5b8967da0f33.exe)
+
+running 4 tests
+test a_birth_between_steps_and_a_repeated_solver_keep_their_own_inputs ... ok
+test input_edits_and_long_flights_survive_replay ... ok
+test one_step_persists_but_misses_later_births ... ok
+test a_gust_under_drag_matches_the_integral_and_survives_random_seeks ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+   Doc-tests moga_gpu
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s

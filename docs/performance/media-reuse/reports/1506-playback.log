@@ -1,0 +1,19 @@
+engine media: title.svg: missing file
+✔ readback refuses incomplete pixels and planes but does not wait for speculative frames (1.4849ms)
+✔ readback reports a failed source instead of exporting without it (15.5155ms)
+✔ playing shows, at every frame, the frame its still shows (frames drawn by 2d) (15220.388ms)
+✔ playing shows, at every frame, the frame its still shows (frames drawn by webgl) (2364.0667ms)
+✔ jumping and dragging the playhead shows decoded frames, each the frame its still shows, and settles on the asked one (2077.6108ms)
+✔ playing with sound: the mix starts where a render of that stretch would, and keeps the frames exact (2291.5511ms)
+✔ a stage stopped for a while lets its decoders go, and plays again from where it is asked (3548.0757ms)
+✔ a reference video plays in its own <video>: Play runs it and says its time, a frame pauses it there, it ends at its end (#377) (898.4099ms)
+✔ a clip the page cannot decode plays from its proxy, and every frame painted is the frame its still shows (21843.3576ms)
+✔ the engine page decodes previews by element, reopens after a cut and reads full-sized pixels for export (6966.633ms)
+ℹ tests 10
+ℹ suites 0
+ℹ pass 10
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 83682.4307

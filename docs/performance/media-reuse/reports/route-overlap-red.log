@@ -1,0 +1,35 @@
+✖ the engine page decodes previews by element, reopens after a cut and reads full-sized pixels for export (12841.0601ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 44452.4194
+
+✖ failing tests:
+
+test at test\slow-test.ts:10:7
+✖ the engine page decodes previews by element, reopens after a cut and reads full-sized pixels for export (12841.0601ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+
+    [
+      6,
+  +   6,
+      7,
+      10,
+      11
+    ]
+
+      at TestContext.<anonymous> (file:///<local>/playback.test.ts:475:14)
+      at async Test.run (node:internal/test_runner/test:1454:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:358:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ 6, 6, 7, 10, 11 ],
+    expected: [ 6, 7, 10, 11 ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }

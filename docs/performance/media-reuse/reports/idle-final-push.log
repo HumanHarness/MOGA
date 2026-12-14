@@ -1,0 +1,18 @@
+Selected check results only. For retries and baseline failures see the matching report.
+ℹ tests 2146
+ℹ pass 2146
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ duration_ms 192767.179758
+✓ node      Node.js 26.15.0
+✓ ffmpeg    ffmpeg version 6.1.1-3ubuntu5
+ℹ tests 183
+ℹ pass 182
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 1
+ℹ duration_ms 243036.939565
+scene-ci: 11 of 11 projects (all: a change outside the examples), 4 at a time
+scene-ci: all passed in 90.2s
+check: passed in 930.2s (4 files changed since the branch this grew from, scripts/changes.ts localBase)

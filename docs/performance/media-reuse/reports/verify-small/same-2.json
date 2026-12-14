@@ -1,0 +1,57 @@
+{
+  "id": "same-2",
+  "paths": ["/media/s0.mp4"],
+  "planes": [
+    {
+      "frame": 0,
+      "sha": "c736d5edfcaabb98de891291d7ad571132d37b3b9b27001a2d1333309c873b28",
+      "waited": 0
+    },
+    {
+      "frame": 1,
+      "sha": "409202adb7f93fca7f2af442e62156c304e8cd2e601568d877181989eee9362a",
+      "waited": 0
+    },
+    {
+      "frame": 2,
+      "sha": "2eb741deb11e1c92304a6c8eb9b09ea3e8b7799a6e6ae9d77dc96849320526f9",
+      "waited": 0
+    },
+    {
+      "frame": 3,
+      "sha": "1e0984c3f916ad45573014ff194f2ab4bbb5230b574088d6cfc3fd0271a4e967",
+      "waited": 0
+    },
+    {
+      "frame": 4,
+      "sha": "4fed3c219d1967ec07dee332f2a8e062b275532e508d47edcc7d105f6faa9d0d",
+      "waited": 0
+    },
+    {
+      "frame": 5,
+      "sha": "86c6a5fe69a81214e9c0aeae241d62b69315c3fde886975d8451fc413c28b4d3",
+      "waited": 0
+    },
+    {
+      "frame": 6,
+      "sha": "48601c9e9b720ed62429ce5c6965a228c258f830d2c7fe7db5a261a2d20bfad5",
+      "waited": 0
+    },
+    {
+      "frame": 7,
+      "sha": "d539a4456f17a732eb9798dba072c33fc1ca06d7f7afb37a9b707dfee3ebf2ae",
+      "waited": 0
+    },
+    {
+      "frame": 8,
+      "sha": "22ebef8e017a67afa6e7aced81dc75dc484907c6789c9af51653530f1e190247",
+      "waited": 0
+    },
+    {
+      "frame": 9,
+      "sha": "eacf70baa3e34208ad7409014b615bf6970880e12b064d965f2dfc409e9eebc7",
+      "waited": 0
+    }
+  ],
+  "mp4": "cab84f7a4351476f9edcac60e6ac0175f13a820575ccacbf0571c2a2ab10bb90"
+}

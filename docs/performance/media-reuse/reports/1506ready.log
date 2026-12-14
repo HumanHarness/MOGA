@@ -1,0 +1,27 @@
+(node:9884) ExperimentalWarning: stripTypeScriptTypes is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+2026-12-14T20:09:03.790Z ready same plane 0 c736d5edfcaabb98de891291d7ad571132d37b3b9b27001a2d1333309c873b28 [{"frames":[1,2,3,4,61,62,63,64,121,122,123,181,182,183],"src":"media/s0.mp4","waited":false}]
+ready same 2 1 d4cd02dc7fb122f7bd20e3630b4871df11e2037132a7e7b621de3804d26c06f0 29647
+2026-12-14T20:09:05.522Z ready separate plane 0 c736d5edfcaabb98de891291d7ad571132d37b3b9b27001a2d1333309c873b28 [{"frames":[3,4,5,6],"src":"media/s0.mp4","waited":false},{"frames":[63,64,65,66],"src":"media/s1.mp4","waited":false},{"frames":[123,124,125,126],"src":"media/s2.mp4","waited":false},{"frames":[183,184,185,186],"src":"media/s3.mp4","waited":false}]
+ready separate 2 4 d4cd02dc7fb122f7bd20e3630b4871df11e2037132a7e7b621de3804d26c06f0 29647
+separate planes true mp4 true
+2026-12-14T20:09:06.752Z ready same plane 0 c736d5edfcaabb98de891291d7ad571132d37b3b9b27001a2d1333309c873b28 [{"frames":[1,2,3,4,61,62,63,64,121,122,123,181,182,183],"src":"media/s0.mp4","waited":false}]
+ready same 2 1 d4cd02dc7fb122f7bd20e3630b4871df11e2037132a7e7b621de3804d26c06f0 29647
+2026-12-14T20:09:08.105Z ready separate plane 0 c736d5edfcaabb98de891291d7ad571132d37b3b9b27001a2d1333309c873b28 [{"frames":[3,4,5,6],"src":"media/s0.mp4","waited":false},{"frames":[63,64,65,66],"src":"media/s1.mp4","waited":false},{"frames":[123,124,125,126],"src":"media/s2.mp4","waited":false},{"frames":[183,184,185,186],"src":"media/s3.mp4","waited":false}]
+ready separate 2 4 d4cd02dc7fb122f7bd20e3630b4871df11e2037132a7e7b621de3804d26c06f0 29647
+separate planes true mp4 true
+2026-12-14T20:09:09.466Z ready same plane 0 c736d5edfcaabb98de891291d7ad571132d37b3b9b27001a2d1333309c873b28 [{"frames":[1,2,3,4,61,62,63,64,121,122,123,181,182,183],"src":"media/s0.mp4","waited":false}]
+ready same 2 1 d4cd02dc7fb122f7bd20e3630b4871df11e2037132a7e7b621de3804d26c06f0 29647
+2026-12-14T20:09:10.890Z ready separate plane 0 c736d5edfcaabb98de891291d7ad571132d37b3b9b27001a2d1333309c873b28 [{"frames":[2,3,4,5,6],"src":"media/s0.mp4","waited":false},{"frames":[62,63,64,65,66],"src":"media/s1.mp4","waited":false},{"frames":[122,123,124,125,126],"src":"media/s2.mp4","waited":false},{"frames":[182,183,184,185,186],"src":"media/s3.mp4","waited":false}]
+ready separate 2 4 d4cd02dc7fb122f7bd20e3630b4871df11e2037132a7e7b621de3804d26c06f0 29647
+separate planes true mp4 true
+2026-12-14T20:09:16.344Z ready same plane 0 c736d5edfcaabb98de891291d7ad571132d37b3b9b27001a2d1333309c873b28 [{"frames":[1,2,3,4,61,62,63,64,121,122,123,181,182,183],"src":"media/s0.mp4","waited":false}]
+ready same 2 1 d4cd02dc7fb122f7bd20e3630b4871df11e2037132a7e7b621de3804d26c06f0 29647
+2026-12-14T20:09:17.695Z ready separate plane 0 c736d5edfcaabb98de891291d7ad571132d37b3b9b27001a2d1333309c873b28 [{"frames":[3,4,5,6],"src":"media/s0.mp4","waited":false},{"frames":[63,64,65,66],"src":"media/s1.mp4","waited":false},{"frames":[123,124,125,126],"src":"media/s2.mp4","waited":false},{"frames":[183,184,185,186],"src":"media/s3.mp4","waited":false}]
+ready separate 2 4 d4cd02dc7fb122f7bd20e3630b4871df11e2037132a7e7b621de3804d26c06f0 29647
+separate planes true mp4 true
+2026-12-14T20:09:18.992Z ready same plane 0 c736d5edfcaabb98de891291d7ad571132d37b3b9b27001a2d1333309c873b28 [{"frames":[1,2,3,4,61,62,63,64,121,122,123,181,182,183],"src":"media/s0.mp4","waited":false}]
+ready same 2 1 d4cd02dc7fb122f7bd20e3630b4871df11e2037132a7e7b621de3804d26c06f0 29647
+2026-12-14T20:09:20.237Z ready separate plane 0 c736d5edfcaabb98de891291d7ad571132d37b3b9b27001a2d1333309c873b28 [{"frames":[6],"src":"media/s0.mp4","waited":false},{"frames":[63,64,65,66],"src":"media/s1.mp4","waited":false},{"frames":[123,124,125,126],"src":"media/s2.mp4","waited":false},{"frames":[183,184,185,186],"src":"media/s3.mp4","waited":false}]
+ready separate 2 4 d4cd02dc7fb122f7bd20e3630b4871df11e2037132a7e7b621de3804d26c06f0 29647
+separate planes true mp4 true
