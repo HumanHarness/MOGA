@@ -1,7 +1,7 @@
 // A layer's graph saved as a preset and applied to another layer (features/graph-presets.tsx, issue 1248), on the web
 // target: dots' effects saved as presets/soft-warm.layer.tsx (replaced when a run before left it), listed as fitting title,
-// and applied there: Output then takes the preset's last effect. The effects stay in title (delete_nodes takes no
-// effect), so a second run writes their ids anew and says so: run it on a fresh copy of the fixture. Pictures land in out/studio-nsh/graph-presets-*.png.
+// and applied there: Output then takes the preset's last effect. Then both effects are deleted again,
+// leaving title as it was. Pictures land in out/studio-nsh/graph-presets-*.png.
 // Against `moga serve --project <a copy of examples/tobs with engine/fixture/source/layers.tsx as
 // compositions/layers.tsx>` on its default port: nsh test --target web test/graph-presets.test.tsx
 import { expect, open, test, type App } from 'nsh/test';
@@ -77,15 +77,13 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.press('id:tsx-layer-title');
     await app.waitFor('id:graph-box-title-glow');
     // title's own chain as it is, or with the effects a run before applied
-    const again = app.texts().filter((t) => t === 'Grade · dots-warm').length > 1;
     await app.waitFor('id:graph-preset-apply-soft-warm');
     await shot(app, `graph-presets-before-${colorScheme}`);
     await app.press('id:graph-preset-apply-soft-warm');
     await app.waitUntil(() => app.texts().some((t) => t.includes('已套用')));
     // a run before left them there: the ids are written anew, and said
-    const last = again ? 'dots-warm-2' : 'dots-warm';
+    const last = 'dots-warm';
     await app.waitUntil(() => app.texts().some((t) => t.includes(last)));
-    if (again) expect(app.texts().some((t) => t.includes('dots-warm → dots-warm-2'))).toBe(true);
     await app.press('id:graph-presets-on');
     // its two effects come after title's own: scrolled to with the hand (the web target presses nothing past its edge)
     await app.press('id:graph-hand-tool');
@@ -96,6 +94,15 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.press('id:graph-hand-tool-on');
     await app.waitFor(`id:graph-box-${last}`);
     await app.waitFor('id:graph-box-title-out');
-    await shot(app, `graph-presets-after-${colorScheme}`);
     expect(app.layout(`id:graph-wire-${last}-title-out-in`)).not.toBe(null);
+    await shot(app, `graph-presets-after-${colorScheme}`);
+
+    // the two effects deleted again (delete_nodes takes effects): Output takes title's own chain, and the file is as it was
+    for (const id of ['dots-warm', 'dots-soft']) {
+      await app.press(`id:graph-node-${id}`);
+      await app.waitFor(`id:graph-node-${id}-picked`);
+      await app.press('id:graph-delete');
+      await app.waitUntil(() => !app.shows(`id:graph-box-${id}`));
+    }
+    await app.waitUntil(() => app.layout('id:graph-wire-title-glow-title-out-in') !== null);
   });

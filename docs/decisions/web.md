@@ -152,6 +152,22 @@ media.md item 9). Candidate: copy the frame's planes (`VideoFrame.copyTo`, NV12 
 the frame's own `colorSpace`, as export already writes NV12 itself. Decided by: PSNR of the same clip's frames on Chrome,
 Safari and native against one reference, and decode-to-texture time at 1080p and 4K.
 
+**Built (row 5), and the A/B decided.** The seam is `Source::Fed` in `engine/src/media/mod.rs`: a clip the host decodes
+is announced with its frames' times (`Media::feed`, protocol `clip`), the engine asks for frames after each drawing
+(`Media::wants`, answered with `draw` and `pixels` as `wants`: the frame waited on first, then the next ones it shows,
+`waited` when a frame drawn was not there, `open` for a clip or picture not handed in at all), and takes what comes
+(`Media::put_frame`, protocol `frame`; a picture with `picture`). A preview holds the frame shown before; `pixels`, what
+an export and a check read, draws again until nothing it shows is missing. On the web nothing is opened by the engine
+(`Backend::fed`). The driver is `runtime/engine-media.ts` in the engine worker: mediabunny demuxes by byte range, the
+packets give the times, `VideoSampleSink` decodes with `VideoDecoder`. The A/B on `engine/fixture/source/webcodecs.tsx`
+(VP9 testsrc2, 640×360, untagged) in Chromium against native ffmpeg: the browser's own conversion to RGB 31.0 dB, worst
+channel 146; the decoder's planes as NV12 into the engine's `yuv.wgsl` 64.0 dB, worst 3. So frames go in as NV12, their
+matrix as the file tags it (mediabunny's `getColorSpace`: Chrome fills an untagged frame's `colorSpace` with BT.709,
+where ffmpeg and the native backends take BT.601); anything not 8-bit 4:2:0 limited range goes in as the browser's RGBA.
+CI's `engine` job decodes the same clip both ways (`--min-psnr 55`). Still to do: Safari and a real GPU, H.264 and HEVC
+clips (Playwright's Chromium has no H.264), `copyExternalImageToTexture` instead of copying planes through Wasm memory,
+the turn of a phone video, and a web runner for `moga-media`'s forward and shuffled check.
+
 Codecs: H.264 everywhere; HEVC where the system has a decoder (probed with `VideoDecoder.isConfigSupported` when the
 video is added); ProRes in no browser. A video a browser cannot decode is shown through its proxy (the 720p H.264 copy
 sync.md already keeps for other devices), and the media list says so; export on that device names it.
@@ -336,7 +352,10 @@ gpu-engine.md's 1.0 list for the desktop; the web adds the part written here.
 | 19  | the page's start                                                                                                                                                                                | nothing checks for WebGPU                                             | a check before the Studio loads, and the page naming working browsers        | 1 d                               |
 | 20  | `<Html>` on the web (section 7a)                                                                                                                                                                | no outside renderer in the browser                                    | HTML-in-Canvas on the page's thread, the CEF clock shim; refusal elsewhere   | 1.5 wk                            |
 
-**Done:** rows 2 and 3. The engine protocol is `engine/src/protocol.rs` (`Request`, `Session`: every time is
+**Done:** rows 1, 2, 3 and 5 (its first part: section 4). Row 1: `rust-toolchain.toml` pins Rust 1.100.1 with wasm32, and CI's `engine` job
+(`.github/workflows/ci.yml`, run when `scripts/changes.ts` `reachesEngine`) runs the crate's tests, builds it natively
+and for wasm32, and draws `layers.tsx` frames 20 and 60 both ways, failing under 60 dB (`check.ts --min-psnr`), in the
+worker and on the page. The engine protocol is `engine/src/protocol.rs` (`Request`, `Session`: every time is
 `{ frame, rate: { num, den } }`, never seconds); the Wasm build answers it through one call, `handle(json, bytes?)`
 (`engine/src/web.rs`), drawing to an `OffscreenCanvas`, a page's canvas or nothing (headless); `moga-gpu --serve`
 answers the same messages natively on its standard input and output, length-prefixed. The engine worker is
