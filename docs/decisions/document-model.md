@@ -110,6 +110,24 @@ We compared three ways ([prototype](https://claude.ai/artifact/D5JLEoAbaxtLayrny
 
 Enforced by: `test/nest-elements.test.ts` (the frames before and after are the same, keyframes kept, the new composition nested elsewhere is used in both, what cannot move is refused and nothing is half done), `test/format.test.ts` and `test/used-in.test.ts` (`in`, `rate`, `loop` and the time taken back).
 
+## A project branch starts at an explicit recorded version
+
+<a id="project-branches"></a>
+_New in #1422._
+
+`fork_branch` starts a local project branch at a full project commit. Its head initially names that commit.
+`set_branch_attr` changes one tracked TSX composition under the project lock, provided the expected head still matches.
+Each replacement is stored by SHA-256 in `history/branches/objects/`. A branch record keeps the base and ordered
+replacements. Each version after the base is the hash of its predecessor, path and replacement hash.
+`read_branch` resolves a composition and its relative TSX imports at the requested version. Missing or corrupt
+objects fail the read. Imports outside the tracked compositions and components are unsupported.
+
+A checkout would expose unfinished changes to the open project, undo and other agents. Reusing the base's
+history objects avoids copying unchanged files or media. The branch record moves with the local project folder.
+Cloud saves and live sync leave the branch directory out. A branch has no automatic path back to the open project.
+
+Enforced by [the branch tests](../../test/branches.test.ts).
+
 ## Anchor point and placement
 
 A drawn element places its local anchor point at `x`, `y` in the coordinate system of the composition holding it. `anchorX` and `anchorY` are independent pixel offsets from the top-left of its displayed box, after fitting a referenced composition or its crop into that box. Omit either axis to follow the midpoint of that dimension on every frame. Existing documents therefore keep their centered rotation and scale, including text whose size comes from its contents.
