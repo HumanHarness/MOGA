@@ -1,7 +1,7 @@
-// get_composition, new_composition, put_composition, set_format, import_item, delete_composition, delete_asset and
-// delete_reference over HTTP and the Studio's Hono client, the calls the format dialog, the library and the Studio's window
-// tests make: each reads or writes the project of the request URL, answers what it made, copied or deleted, and keeps its
-// refusals' words.
+// get_composition, new_composition, put_composition, separate_compositions, set_format, import_item, delete_composition,
+// delete_asset and delete_reference over HTTP and the Studio's Hono client, the calls the format dialog, the library, the
+// project's opening and the Studio's window tests make: each reads or writes the project of the request URL, answers what
+// it made, copied or deleted, and keeps its refusals' words.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -64,6 +64,13 @@ test('the format dialog and the library make, read, resize, copy in and delete t
       [hollow.ok, hollow.error],
       [false, "invalid input for put_composition: composition must have required property 'elements', or must have required property 'scenes'"],
     );
+
+    // the inline compositions of the project in the URL become files of their own, once: a second call finds none
+    const separate = await (await requestOperation(scoped, 'separate_compositions', {})).json();
+    assert.ok(separate.ok && separate.result.created.length > 0);
+    assert.ok(separate.result.created.every((n) => other.project.list('compositions').includes(n)));
+    const repeated = await (await requestOperation(scoped, 'separate_compositions', {})).json();
+    assert.deepEqual(repeated.ok ? repeated.result.created : repeated.error, []);
 
     // its format changes in the same project; a frame rate past 120 is refused by the schema
     const squared = await (await requestOperation(scoped, 'set_format', { composition: 'fresh', format: 'square' })).json();

@@ -75,19 +75,12 @@ export const opFailed: { hear?: (e: Error, s: Win) => void } = {};
 export async function projectForOpen(s: Win, current = stillInProject(s)) {
   let info = await rpc('info', {}, s);
   if (info.needsCompositionFiles && current()) {
-    await op('separate_compositions', {}, s);
+    await rpc('separate_compositions', {}, s);
     if (current()) info = await rpc('info', {}, s);
   }
   const nested = new Set(info.compositions.flatMap((c) => c.nests ?? []));
   const first = info.compositions.find((c) => c.name === info.openingComposition) ?? info.compositions.find((c) => !nested.has(c.name)) ?? info.compositions[0];
   return { info, first };
-}
-
-/** Runs an operation on the project of scope `s` (the window it is asked from: pass the scope taken before an await). */
-export async function op<T>(name: string, input: object = {}, s: Win = here(), signal?: AbortSignal): Promise<T> {
-  return observeOp<T>(name, s, signal, (at) =>
-    fetch(`${at}/api/ops/${name}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input), signal }),
-  );
 }
 
 export function rpc(name: 'fetch_media', input: RpcInput<'fetch_media'> & { list: true }, s?: Win, signal?: AbortSignal): Promise<PendingMedia[]>;

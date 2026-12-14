@@ -129,7 +129,7 @@ export type Scoped<T> = Signal<T> & {
   of(s: Win): Signal<T>;
 };
 /** A signal per scope: reads and writes go to the scope they are made in. `set` and `update` are taken in the scope
- * they are read in, so `op(…).then(x.set)` writes where it was asked from. */
+ * they are read in, so `rpc(…).then(x.set)` writes where it was asked from. */
 export function scoped<T>(init: T, options?: SignalOptions<T>): Scoped<T> {
   const of = perScope(() => signal<T>(init, options));
   const f = (() => of()()) as Scoped<T>;

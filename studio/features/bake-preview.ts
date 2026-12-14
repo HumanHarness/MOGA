@@ -17,6 +17,7 @@
 // what bake, then play waits for: on a Mac mini every second of five test films played live in time
 // (bench/live-or-bake), and baking them filled 12.6 GiB for nothing. A second not played yet plays live.
 // Where the Studio bakes (BAKES): the desktop, and the web version where the browser encodes video.
+import type { PreviewFrames } from '../../core/preview-frames.ts';
 import { untracked } from 'nsh';
 import { bakeVariant } from '../../core/bake-key.ts';
 import { bakeScaleOf, previewScaleOf } from '../../core/bake-scale.ts';
