@@ -8,8 +8,11 @@
 //! go to the GPU as they are and `crate::yuv` turns them into R′G′B′ with the matrix the clip is tagged with (untagged,
 //! BT.601, as ffmpeg takes it), by the same sums as the ffmpeg backend's NV12: 8-bit 4:2:0 in limited range, nearly
 //! all footage, as `Layout::Nv12`, the same picture to the bit as ffmpeg's; any other depth, range or subsampling the
-//! decoder writes in two planes as RGBA. Only a format with no such planes, or a matrix with no sums, is left to
-//! AVFoundation's BGRA.
+//! decoder writes in two planes as RGBA. A clip tagged as anything but sRGB / BT.709 SDR (HDR, wide gamut) comes as
+//! 16-bit RGBA, its values still as the clip encodes them (AVFoundation neither converts its gamut nor tone maps it),
+//! with its tags and a PQ clip's own peak on the picture for the renderer to convert (`crate::colour`), as the ffmpeg
+//! backend's `rgba64le`. Only a format with no such planes, or a matrix with no sums, is left to AVFoundation's BGRA,
+//! drawn as sRGB.
 //!
 //! Frame times come from the track's samples themselves (read once without decoding), so the frame behind each still
 //! is chosen by the same rule as on every other platform (`super::still_frames`).
@@ -22,12 +25,15 @@ use objc2_av_foundation::{
     AVAssetReader, AVAssetReaderStatus, AVAssetReaderTrackOutput, AVAssetTrack, AVMediaTypeVideo,
     AVURLAsset,
 };
-use objc2_core_foundation::CFString;
+use objc2_core_foundation::{CFData, CFString};
 use objc2_core_media::{
     CMFormatDescription, CMSampleTimingInfo, CMTime, CMTimeRange,
     kCMFormatDescriptionExtension_ChromaLocationTopField,
-    kCMFormatDescriptionExtension_ColorPrimaries, kCMFormatDescriptionExtension_TransferFunction,
-    kCMFormatDescriptionExtension_YCbCrMatrix, kCMTimePositiveInfinity,
+    kCMFormatDescriptionExtension_ColorPrimaries,
+    kCMFormatDescriptionExtension_ContentLightLevelInfo,
+    kCMFormatDescriptionExtension_MasteringDisplayColorVolume,
+    kCMFormatDescriptionExtension_TransferFunction, kCMFormatDescriptionExtension_YCbCrMatrix,
+    kCMTimePositiveInfinity,
 };
 use objc2_core_video::{
     CVPixelBufferGetBaseAddress, CVPixelBufferGetBaseAddressOfPlane, CVPixelBufferGetBytesPerRow,
@@ -37,6 +43,9 @@ use objc2_core_video::{
     kCVImageBufferYCbCrMatrixKey, kCVPixelBufferIOSurfacePropertiesKey,
     kCVPixelBufferMetalCompatibilityKey, kCVPixelBufferPixelFormatTypeKey,
     kCVPixelFormatType_32BGRA, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+};
+use objc2_core_video::{
+    kCVImageBufferContentLightLevelInfoKey, kCVImageBufferMasteringDisplayColorVolumeKey,
 };
 use objc2_foundation::{NSDictionary, NSNumber, NSString, NSURL};
 use std::path::Path;
@@ -94,8 +103,7 @@ fn open(path: &Path) -> Result<Option<Box<dyn Decoder>>, Error> {
         return Err(err(format!("{} has no video frames", path.display())));
     }
     let (colour, matrix, cosited) = tags(&track);
-    // HDR and wide gamut are still left to AVFoundation's BGRA, drawn as sRGB as before
-    let bgra = matrix == Matrix::Is(None) || !colour.is_srgb();
+    let bgra = matrix == Matrix::Is(None);
     let request = bgra.then_some(kCVPixelFormatType_32BGRA);
     Ok(Some(Box::new(Clip {
         asset,
@@ -105,6 +113,8 @@ fn open(path: &Path) -> Result<Option<Box<dyn Decoder>>, Error> {
         turn,
         matrix,
         cosited,
+        colour,
+        lit: colour.transfer != crate::colour::Transfer::Pq || colour.peak > 0,
         request,
         reader: None,
     })))
@@ -149,6 +159,17 @@ fn tags(track: &AVAssetTrack) -> (Source, Matrix, bool) {
         None if prores => Matrix::OfFrame,
         m => Matrix::Is(matrix_named(m.as_deref())),
     };
+    // a PQ clip's own light (HDR10's MaxCLL, else its mastering display's peak), where its tone mapping into SDR starts
+    let data = |key: &CFString| -> Option<Vec<u8>> {
+        let v = unsafe { fd?.extension(key) }?;
+        Some(v.downcast::<CFData>().ok()?.to_vec())
+    };
+    let colour = colour.with_light(
+        data(unsafe { kCMFormatDescriptionExtension_ContentLightLevelInfo })
+            .and_then(|d| max_cll(&d)),
+        data(unsafe { kCMFormatDescriptionExtension_MasteringDisplayColorVolume })
+            .and_then(|d| mastering_peak(&d)),
+    );
     let cosited = match tag(unsafe { kCMFormatDescriptionExtension_ChromaLocationTopField }) {
         Some(at) => matches!(at.as_str(), "Left" | "TopLeft"),
         None => matches!(&codec.to_be_bytes(), b"avc1" | b"avc3" | b"hvc1" | b"hev1"),
@@ -168,6 +189,19 @@ fn matrix_named(name: Option<&str>) -> Option<YuvMatrix> {
         Some("ITU_R_2020" | "YCbCrMatrix#9") => Some(YuvMatrix::Bt2020),
         Some(_) => None,
     }
+}
+
+/// MaxCLL, cd/m², from HDR10's content light level info as Core Media holds it (ISO/IEC 23001-8: MaxCLL, then
+/// MaxFALL, 16 bits each, big-endian).
+fn max_cll(d: &[u8]) -> Option<f64> {
+    Some(u16::from_be_bytes(d.get(..2)?.try_into().ok()?) as f64)
+}
+
+/// The mastering display's peak, cd/m², from its colour volume as Core Media holds it (SMPTE ST 2086 as HEVC's SEI
+/// lays it out: six primaries' and the white point's coordinates, 16 bits each, then the peak and the black in
+/// 0.0001 cd/m², 32 bits each, big-endian).
+fn mastering_peak(d: &[u8]) -> Option<f64> {
+    Some(u32::from_be_bytes(d.get(16..20)?.try_into().ok()?) as f64 / 10_000.0)
 }
 
 /// Where a clip's matrix comes from.
@@ -301,6 +335,11 @@ struct Clip {
     matrix: Matrix,
     /// whether its chroma is sited on a row's first pixel
     cosited: bool,
+    /// its colour from its tags: sRGB is drawn from 8 bits as before (NV12 or RGBA), anything else (HDR, wide gamut)
+    /// from 16, its values as the clip encodes them, as the ffmpeg backend sends it
+    colour: Source,
+    /// whether a PQ clip's own light is known: from its format description, else from its first frame
+    lit: bool,
     /// the pixel format asked of the reader: None for the decoder's own, the uncompressed form of a compressed one
     /// (Apple silicon's decoders write losslessly compressed planes the GPU cannot sample as plain textures), or BGRA,
     /// AVFoundation's own conversion, where the engine has no sums for the clip's matrix or cannot read its planes
@@ -448,6 +487,22 @@ impl Decoder for Clip {
             let Matrix::Is(matrix) = self.matrix else {
                 unreachable!("read above")
             };
+            if !self.lit {
+                // an HEVC stream's SEI, which the format description need not repeat
+                let data = |key| {
+                    unsafe { image.attachment(key, null_mut()) }
+                        .and_then(|v| v.downcast::<CFData>().ok())
+                        .map(|v| v.to_vec())
+                };
+                self.colour = self.colour.with_light(
+                    data(unsafe { kCVImageBufferContentLightLevelInfoKey })
+                        .and_then(|d| max_cll(&d)),
+                    data(unsafe { kCVImageBufferMasteringDisplayColorVolumeKey })
+                        .and_then(|d| mastering_peak(&d)),
+                );
+                self.lit = true;
+            }
+            let srgb = self.colour.is_srgb();
             let planes = crate::apple_surface::yuv_format(format).zip(matrix).map(
                 |((sixteen, full_range), matrix)| crate::yuv::Planes {
                     matrix,
@@ -455,17 +510,20 @@ impl Decoder for Clip {
                     full_range,
                     chroma: crate::yuv::Chroma::Held {
                         cosited: self.cosited,
+                        filtered: sixteen || !srgb,
                     },
                 },
             );
             let (layout, planes) = match planes {
                 _ if format == kCVPixelFormatType_32BGRA => (Layout::Bgra8, None),
                 // NV12 as every backend turns it
-                Some(p) if format == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange => (
+                Some(p) if srgb && format == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange => (
                     Layout::Nv12(p.matrix),
                     Some(crate::yuv::Planes::nv12(p.matrix)),
                 ),
-                Some(p) => (Layout::Rgba8, Some(p)),
+                Some(p) if srgb => (Layout::Rgba8, Some(p)),
+                // HDR and wide gamut in 16 bits, the values still as the clip encodes them: the renderer converts them
+                Some(p) => (Layout::Rgba16, Some(p)),
                 None if self.request != Some(kCVPixelFormatType_32BGRA) => {
                     // compressed planes are asked for uncompressed; any others the engine cannot read, as BGRA
                     let plain = uncompressed(format).filter(|_| self.request.is_none());
@@ -475,11 +533,12 @@ impl Decoder for Clip {
                 }
                 None => return Err(err(format!("frame {index}: pixel format {format:08x}"))),
             };
-            return Ok(Picture::on_surface(
-                Surface(image, planes),
-                layout,
-                self.turn,
-            ));
+            let mut picture = Picture::on_surface(Surface(image, planes), layout, self.turn);
+            // AVFoundation's own BGRA is drawn as sRGB, as before
+            if layout != Layout::Bgra8 {
+                picture.colour = self.colour;
+            }
+            return Ok(picture);
         }
     }
 }
@@ -687,6 +746,101 @@ mod tests {
             }
         }
         let _ = std::fs::remove_dir_all(clips[0].0.parent().unwrap());
+    }
+
+    /// HDR and wide-gamut clips come in 16 bits with their tags, their values as the clip encodes them (no tone mapping,
+    /// no gamut conversion by AVFoundation), as ffmpeg's rgba64le does: within ffmpeg's rounding of it, and a PQ clip
+    /// says the peak its MaxCLL gives. Before, AVFoundation turned them into 8-bit BGRA, drawn as sRGB.
+    #[test]
+    fn hdr_and_wide_gamut_clips_keep_their_own_encoding_and_tags() {
+        use crate::colour::{Primaries, Transfer};
+        let bt2020 = |trc: &str| {
+            format!(
+                "scale=out_color_matrix=bt2020:out_range=tv,format=yuv420p10le,setparams=color_primaries=bt2020:color_trc={trc}:colorspace=bt2020nc:range=tv"
+            )
+        };
+        let x265 = |extra: &str| {
+            vec![
+                "-c:v".to_owned(),
+                "libx265".into(),
+                "-tag:v".into(),
+                "hvc1".into(),
+                "-pix_fmt".into(),
+                "yuv420p10le".into(),
+                "-x265-params".into(),
+                format!("log-level=error{extra}"),
+            ]
+        };
+        let pq = x265(
+            ":hdr10=1:max-cll=4000,400:master-display=G(13250,34500)B(7500,3000)R(34000,16000)WP(15635,16450)L(10000000,1)",
+        );
+        let hlg = x265("");
+        let p3 = [
+            "-c:v",
+            "libx265",
+            "-tag:v",
+            "hvc1",
+            "-x265-params",
+            "log-level=error",
+            "-pix_fmt",
+            "yuv420p",
+        ];
+        fn as_str(v: &[String]) -> Vec<&str> {
+            v.iter().map(String::as_str).collect()
+        }
+        let clips = [
+            (
+                made("pq.mp4", &bt2020("smpte2084"), &as_str(&pq)),
+                Primaries::Bt2020,
+                Transfer::Pq,
+                4000,
+            ),
+            (
+                made("hlg.mp4", &bt2020("arib-std-b67"), &as_str(&hlg)),
+                Primaries::Bt2020,
+                Transfer::Hlg,
+                0,
+            ),
+            (
+                made(
+                    "p3.mp4",
+                    "scale=out_color_matrix=bt709:out_range=tv,setparams=color_primaries=smpte432:color_trc=bt709:colorspace=bt709:range=tv",
+                    &p3,
+                ),
+                Primaries::DisplayP3,
+                Transfer::Srgb,
+                0,
+            ),
+        ];
+        for (path, primaries, transfer, peak) in &clips {
+            let name = path.file_name().unwrap().to_string_lossy();
+            let mut avf = AvFoundation.open_clip(path).unwrap();
+            let mut ff = super::super::ffmpeg::Ffmpeg::default()
+                .open_clip(path)
+                .unwrap();
+            for i in [0, 5] {
+                let (a, f) = (avf.frame(i).unwrap(), ff.frame(i).unwrap());
+                assert_eq!(a.layout, Layout::Rgba16, "{name} frame {i}");
+                assert_eq!(a.colour, f.colour, "{name} frame {i}");
+                assert_eq!(
+                    (a.colour.primaries, a.colour.transfer, a.colour.peak),
+                    (*primaries, *transfer, *peak),
+                    "{name}"
+                );
+                let (a, f) = (a.packed(), f.packed());
+                let se: f64 = a
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
+                    .zip(f.as_chunks::<2>().0)
+                    .map(|(x, y)| {
+                        (u16::from_le_bytes(*x) as f64 - u16::from_le_bytes(*y) as f64).powi(2)
+                    })
+                    .sum();
+                let db = 10.0 * (65535.0f64.powi(2) / (se / (a.len() / 2) as f64)).log10();
+                assert!(db >= 40.0, "{name} frame {i}: {db:.1} dB from ffmpeg's");
+            }
+        }
     }
 
     /// The sample project's screen recordings are VP9 in WebM, which AVFoundation does not read: ffmpeg decodes them.
