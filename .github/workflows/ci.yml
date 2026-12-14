@@ -101,6 +101,11 @@ jobs:
       - run: cargo build --release --bin moga-gpu --manifest-path engine/Cargo.toml
       - run: cargo build --release --lib --target wasm32-unknown-unknown --manifest-path engine/Cargo.toml
       - run: wasm-bindgen --target web --out-dir engine/pkg engine/target/wasm32-unknown-unknown/release/moga_gpu.wasm
+      # the clock and work-in-parallel seams on the web (web.md section 9): a baked frame's chunks decoded through them in
+      # Wasm, Zstandard included (zstd-sys built for wasm32 by the runner's clang), run in Node
+      - run: cargo test --target wasm32-unknown-unknown --lib --manifest-path engine/Cargo.toml parallel
+        env:
+          CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER: wasm-bindgen-test-runner
       - id: pw
         run: echo "version=$(node -p "require('playwright/package.json').version")" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@v6

@@ -78,10 +78,15 @@ const psnr = (a: Uint8Array, b: Uint8Array) => {
 };
 
 const server = await serve(Number(values.port), dir, { sources });
+// animations on the main thread only: the shim pauses each at the page's time there, but one the compositor runs
+// keeps its own clock in a screenshot (the golden's first frame came out a frame of the spin on)
 const browser = await chromium.launch({
-  args: values.gpu
-    ? ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist']
-    : ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--use-angle=swiftshader', '--use-webgpu-adapter=swiftshader', '--ignore-gpu-blocklist'],
+  args: [
+    '--disable-threaded-animation',
+    ...(values.gpu
+      ? ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist']
+      : ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--use-angle=swiftshader', '--use-webgpu-adapter=swiftshader', '--ignore-gpu-blocklist']),
+  ],
 });
 const rows: { frame: number; psnr: number }[] = [];
 let unplayable: unknown[] = [];

@@ -7,11 +7,11 @@
 //! decode on their own ([`Frames`], baked preview frames) have several, each with a decoder of its own, so a 4K frame
 //! that takes 30 ms on one thread still arrives every 16 ms.
 
+use crate::clock::Instant;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Condvar, Mutex};
-use std::time::Instant;
 
 use super::{Backend, Decoder, Error, Frames, Picture, Timing, err};
 
@@ -142,9 +142,8 @@ impl Reader {
         let (put, read) = channel::<Read>();
         let (opened, open) = channel::<Result<(Timing, Option<&'static str>), Error>>();
         let w = wanted.clone();
-        let thread = std::thread::Builder::new()
-            .name("moga-decode".into())
-            .spawn(move || match backend.open_clip(&path) {
+        let thread = crate::parallel::spawn("moga-decode".into(), move || {
+            match backend.open_clip(&path) {
                 Ok(d) => {
                     let _ = opened.send(Ok((d.timing().clone(), d.backend())));
                     work(d, &w, &put);
@@ -152,8 +151,9 @@ impl Reader {
                 Err(e) => {
                     let _ = opened.send(Err(e));
                 }
-            })
-            .map_err(|e| err(format!("decode thread: {e}")))?;
+            }
+        })
+        .map_err(|e| err(format!("decode thread: {e}")))?;
         let (timing, backend) = open
             .recv()
             .map_err(|_| err("the decode thread ended before opening the clip"))??;
@@ -167,10 +167,10 @@ impl Reader {
         let threads = (0..frames.workers().max(1))
             .map(|k| {
                 let (f, w, put) = (frames.clone(), wanted.clone(), put.clone());
-                std::thread::Builder::new()
-                    .name(format!("moga-decode-{k}"))
-                    .spawn(move || work(f.decoder(), &w, &put))
-                    .map_err(|e| err(format!("decode thread: {e}")))
+                crate::parallel::spawn(format!("moga-decode-{k}"), move || {
+                    work(f.decoder(), &w, &put)
+                })
+                .map_err(|e| err(format!("decode thread: {e}")))
             })
             .collect::<Result<Vec<_>, _>>()?;
         Ok(Self::new(

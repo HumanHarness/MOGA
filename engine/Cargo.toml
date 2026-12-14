@@ -52,6 +52,10 @@ base64 = "0.22"
 # pictures (PNG, JPEG, WebP) decoded in Rust on every platform; video goes through each platform's own decoder
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
 futures-channel = "0.3.34"
+# baked preview frames (src/baked.rs), on the web too (zstd-sys built for wasm32 by clang): MOGA's .rgba.z, Zstandard behind an XXH3-128 (MOG2) or a SHA-256 (before)
+zstd = "0.13"
+sha2 = "0.10"
+xxhash-rust = { version = "0.8", features = ["xxh3"] }
 
 # video decoding through AVFoundation (macOS and iOS); the same objc2 0.6 family wgpu-hal 29 draws Metal with
 [target.'cfg(target_vendor = "apple")'.dependencies]
@@ -165,10 +169,6 @@ parley = { version = "0.14", default-features = false, features = ["std", "syste
 pollster = "1"
 winit = "0.30"
 png = "0.18"
-# baked preview frames (src/baked.rs): MOGA's .rgba.z, Zstandard behind an XXH3-128 (MOG2) or a SHA-256 (before)
-zstd = "0.13"
-sha2 = "0.10"
-xxhash-rust = { version = "0.8", features = ["xxh3"] }
 
 # the Arm SHA-256 instructions, picked at run time where the CPU has them: without them a 4K frame's checksum took
 # 39 ms on an M2 Pro, 7 times Node's (bench/live-or-bake, section E)
@@ -181,6 +181,10 @@ wasm-bindgen-futures = "0.4"
 js-sys = "0.3"
 web-sys = { version = "0.3", features = ["HtmlCanvasElement", "OffscreenCanvas", "ImageBitmap"] }
 console_error_panic_hook = "0.1"
+web-time = "1.1.0"
+
+[target.'cfg(target_arch = "wasm32")'.dev-dependencies]
+wasm-bindgen-test = "0.3.80"
 
 # the TSX format's Wasm for TypeScript (scripts/format-wasm.ts): small over fast, as it only reads and prints files
 [profile.format-wasm]

@@ -25,13 +25,11 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::time::{Rate, ticks};
 
-#[cfg(not(target_arch = "wasm32"))]
 mod ahead;
 #[cfg(target_os = "android")]
 mod android;
 #[cfg(target_vendor = "apple")]
 pub mod apple;
-#[cfg(not(target_arch = "wasm32"))]
 pub mod baked;
 #[cfg(all(
     not(target_arch = "wasm32"),
@@ -270,7 +268,7 @@ pub trait Frames: Send + Sync {
     fn decoder(&self) -> Box<dyn Decoder>;
     /// How many decode at once when read ahead.
     fn workers(&self) -> usize {
-        std::thread::available_parallelism().map_or(4, |n| n.get().saturating_sub(1).clamp(1, 8))
+        crate::parallel::available().saturating_sub(1).clamp(1, 8)
     }
 }
 
@@ -407,7 +405,6 @@ pub const AHEAD: usize = 6;
 
 enum Source {
     Asked(Box<dyn Decoder>),
-    #[cfg(not(target_arch = "wasm32"))]
     Ahead(Box<ahead::Reader>),
     /// decoded by the host, which hands frames in as they come (the web's WebCodecs driver): ask and take
     Fed(Fed),
@@ -470,7 +467,6 @@ impl Source {
     fn timing(&self) -> &Timing {
         match self {
             Source::Asked(d) => d.timing(),
-            #[cfg(not(target_arch = "wasm32"))]
             Source::Ahead(r) => r.timing(),
             Source::Fed(f) => &f.timing,
         }
@@ -478,7 +474,6 @@ impl Source {
     fn backend(&self) -> Option<&'static str> {
         match self {
             Source::Asked(d) => d.backend(),
-            #[cfg(not(target_arch = "wasm32"))]
             Source::Ahead(r) => r.backend(),
             Source::Fed(_) => Some("host"),
         }
@@ -505,7 +500,6 @@ pub struct Media {
     /// clips the host made of frames it named (baked preview frames), by src
     frames: HashMap<String, Arc<dyn Frames>>,
     /// clips being opened off the drawing thread for a coming cut ([`Media::preroll`]), by src
-    #[cfg(not(target_arch = "wasm32"))]
     opening: HashMap<String, std::sync::mpsc::Receiver<Result<ahead::Reader, Error>>>,
     pictures: HashMap<String, Result<Arc<Picture>, Error>>,
     /// frames drawn so far, counted by [`Media::next_frame`]
@@ -521,7 +515,6 @@ pub struct Media {
 
 /// Clips still opening are waited for, so their decode threads are joined (their readers dropped) before the media
 /// goes: a decoder is never freed while the process takes down what it uses.
-#[cfg(not(target_arch = "wasm32"))]
 impl Drop for Media {
     fn drop(&mut self) {
         for (_, opening) in self.opening.drain() {
@@ -538,7 +531,6 @@ impl Media {
             root: root.into(),
             clips: HashMap::new(),
             frames: HashMap::new(),
-            #[cfg(not(target_arch = "wasm32"))]
             opening: HashMap::new(),
             frame: 0,
             pictures: HashMap::new(),
@@ -555,7 +547,7 @@ impl Media {
 
     /// How clips opened from now on are decoded. On the web (no threads) always as asked.
     pub fn pace(mut self, pace: Pace) -> Self {
-        if cfg!(not(target_arch = "wasm32")) {
+        if crate::parallel::threads() {
             self.pace = pace;
         }
         self
@@ -670,7 +662,6 @@ impl Media {
         let frame = self.frame;
         // a video clip not open yet is opened on a thread of its own, so the drawing thread never waits on it; its
         // frames are pinned on a later call, once it is open
-        #[cfg(not(target_arch = "wasm32"))]
         if self.pace != Pace::Asked
             && !self.clips.contains_key(src)
             && !self.frames.contains_key(src)
@@ -680,9 +671,13 @@ impl Media {
                 None => {
                     let (done, opened) = std::sync::mpsc::channel();
                     let (backend, path) = (self.backend.clone(), self.path(src));
-                    std::thread::spawn(move || {
+                    let opening = move || {
                         let _ = done.send(ahead::Reader::open(backend, path));
-                    });
+                    };
+                    // no thread to open it on: it opens when first drawn, as asked
+                    if crate::parallel::spawn("moga-open".into(), opening).is_err() {
+                        return;
+                    }
                     self.opening.insert(src.to_owned(), opened);
                     return;
                 }
@@ -732,7 +727,6 @@ impl Media {
             f.ask(std::iter::once(index).chain(after.take(3)));
             return;
         }
-        #[cfg(not(target_arch = "wasm32"))]
         if let Source::Ahead(r) = &mut clip.decoder {
             // the frame sampled ahead may already be past the cut's first (sampled once a drawn frame, the cut can
             // fall between two samples): pins already made for this cut, from earlier in it, are kept
@@ -778,9 +772,8 @@ impl Media {
 
     /// Waits until the frames [`Media::preroll`] pinned for `src` have been decoded, or until `until`. Whether they
     /// all came; a clip not read ahead has nothing to wait for.
-    pub fn settle(&mut self, src: &str, until: std::time::Instant) -> bool {
+    pub fn settle(&mut self, src: &str, until: crate::clock::Instant) -> bool {
         match self.clips.get_mut(src) {
-            #[cfg(not(target_arch = "wasm32"))]
             Some(Ok(Clip {
                 decoder: Source::Ahead(r),
                 ..
@@ -793,7 +786,6 @@ impl Media {
     /// None when it is not read ahead.
     pub fn read_ms(&self, src: &str) -> Option<(f64, usize)> {
         match self.clips.get(src)? {
-            #[cfg(not(target_arch = "wasm32"))]
             Ok(Clip {
                 decoder: Source::Ahead(r),
                 ..
@@ -849,12 +841,10 @@ impl Media {
             let path = self.path(src);
             let got = match (self.pace, self.frames.get(src)) {
                 (Pace::Asked, Some(f)) => Ok(Source::Asked(f.decoder())),
-                #[cfg(not(target_arch = "wasm32"))]
                 (_, Some(f)) => {
                     ahead::Reader::frames(f.clone()).map(|r| Source::Ahead(Box::new(r)))
                 }
                 (Pace::Asked, None) => self.backend.open_clip(&path).map(Source::Asked),
-                #[cfg(not(target_arch = "wasm32"))]
                 _ => match self.opening.remove(src) {
                     // being opened for a coming cut: wait for it there
                     Some(opened) => opened
@@ -863,8 +853,6 @@ impl Media {
                     None => ahead::Reader::open(self.backend.clone(), path),
                 }
                 .map(|r| Source::Ahead(Box::new(r))),
-                #[cfg(target_arch = "wasm32")]
-                _ => unreachable!(),
             }
             .map(|decoder| Clip {
                 drawn: 0,
@@ -940,7 +928,6 @@ impl Media {
                     }
                 }
             }
-            #[cfg(not(target_arch = "wasm32"))]
             Source::Ahead(r) => {
                 // as many ahead as decode at once, and never fewer than the stage reads ahead
                 let depth = AHEAD.max(r.workers);
@@ -1249,7 +1236,7 @@ mod tests {
         }
         // a cut back to the start and one far ahead: the frame shown stays, at once
         for k in [0, 300] {
-            let t = std::time::Instant::now();
+            let t = crate::clock::Instant::now();
             shown(&mut m, k, 30.0);
             assert!(t.elapsed().as_millis() < 40, "waited {:?}", t.elapsed());
         }
@@ -1277,7 +1264,7 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(60));
         }
         m.next_frame();
-        let t = std::time::Instant::now();
+        let t = crate::clock::Instant::now();
         assert_eq!(shown(&mut m, 200, 30.0), 200);
         assert!(t.elapsed().as_millis() < 20, "waited {:?}", t.elapsed());
         // and plays on from there
@@ -1289,14 +1276,14 @@ mod tests {
     fn a_clip_read_ahead_before_it_is_ever_shown_opens_at_once() {
         let (mut m, decoded) = counted(100, 80, Pace::Live);
         // the first call opens it off this thread and returns at once; a later one pins the cut's frames
-        let t = std::time::Instant::now();
+        let t = crate::clock::Instant::now();
         m.preroll("c.mp4", 40, 30.0);
         assert!(t.elapsed().as_millis() < 20);
         std::thread::sleep(std::time::Duration::from_millis(50));
         m.preroll("c.mp4", 40, 30.0);
         std::thread::sleep(std::time::Duration::from_millis(400));
         m.next_frame();
-        let t = std::time::Instant::now();
+        let t = crate::clock::Instant::now();
         assert_eq!(shown(&mut m, 40, 30.0), 40);
         assert!(t.elapsed().as_millis() < 20, "waited {:?}", t.elapsed());
         // with the one before, in case the sample came a frame late
@@ -1478,7 +1465,7 @@ mod tests {
         let mut p = crate::Painter::new(false);
         p.media = Some(m);
         // play from 0.8 s: d.mp4 at its frame 24, and the cut to c.mp4 at 1 s within the half second cued
-        let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        let until = crate::clock::Instant::now() + std::time::Duration::from_secs(5);
         assert!(p.cue(0.8, 0.5, until, |_, t| film(t)));
         let d = decoded.lock().unwrap().clone();
         assert!(
@@ -1487,7 +1474,7 @@ mod tests {
         );
         let m = p.media.as_mut().unwrap();
         m.next_frame();
-        let t = std::time::Instant::now();
+        let t = crate::clock::Instant::now();
         assert_eq!(m.still("d.mp4", 24, 30.0).unwrap().pixels[0], 24);
         for k in 0..6 {
             m.next_frame();
@@ -1638,7 +1625,7 @@ mod tests {
         m.preroll("c.mp4", 300, 30.0);
         std::thread::sleep(std::time::Duration::from_millis(300));
         m.next_frame();
-        let t = std::time::Instant::now();
+        let t = crate::clock::Instant::now();
         assert_eq!(shown(&mut m, 300, 30.0), (300 % 256) as u8);
         assert!(t.elapsed().as_millis() < 20, "waited {:?}", t.elapsed());
     }
@@ -1658,7 +1645,7 @@ mod tests {
         }
         std::thread::sleep(std::time::Duration::from_millis(100));
         m.next_frame();
-        let t = std::time::Instant::now();
+        let t = crate::clock::Instant::now();
         assert_eq!(shown(&mut m, 237, 30.0), 237);
         assert!(t.elapsed().as_millis() < 20, "waited {:?}", t.elapsed());
         assert!(decoded.lock().unwrap().contains(&236));
@@ -1679,7 +1666,7 @@ mod tests {
         assert_eq!(shown(&mut m, 200, 30.0), 200);
         // while it stays in view, a jump holds the frame shown instead of waiting
         m.next_frame();
-        let t = std::time::Instant::now();
+        let t = crate::clock::Instant::now();
         assert_eq!(shown(&mut m, 350, 30.0), 200);
         assert!(t.elapsed().as_millis() < 20, "waited {:?}", t.elapsed());
     }
@@ -1778,7 +1765,7 @@ mod tests {
         // 12 ms a frame against 60 stills a second of a 30 fps clip... played at 4 ms a still, decoding cannot keep up
         let (mut m, decoded) = counted(120, 12, Pace::Live);
         let mut seen = vec![];
-        let start = std::time::Instant::now();
+        let start = crate::clock::Instant::now();
         for k in 0..120 {
             seen.push(shown(&mut m, k, 30.0));
             std::thread::sleep(std::time::Duration::from_millis(4));

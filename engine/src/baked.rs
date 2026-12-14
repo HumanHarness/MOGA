@@ -183,7 +183,7 @@ impl Decoder {
         if out.len() != c.out.len() {
             return Err(Miss::Unreadable);
         }
-        let t = std::time::Instant::now();
+        let t = crate::clock::Instant::now();
         let n = self
             .zstd
             .decompress_to_buffer(&frame.bytes[c.packed.clone()], out)
@@ -192,7 +192,7 @@ impl Decoder {
             return Err(Miss::Unreadable);
         }
         steps.zstd += t.elapsed().as_secs_f64() * 1e3;
-        let t = std::time::Instant::now();
+        let t = crate::clock::Instant::now();
         if let Some(width) = frame.predicted {
             unfilter(out, width);
         }
@@ -208,7 +208,7 @@ impl Decoder {
         out: &mut [u8],
         steps: &mut Steps,
     ) -> Result<(), Miss> {
-        let t = std::time::Instant::now();
+        let t = crate::clock::Instant::now();
         let frame = open(name, bytes, out.len())?;
         steps.checksum = t.elapsed().as_secs_f64() * 1e3;
         steps.zstd = 0.0;
