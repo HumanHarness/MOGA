@@ -2052,7 +2052,17 @@ mod tests {
     fn drawn_on(pic: crate::media::Picture, scale: f64, size: u32, ground: [f32; 4]) -> Vec<u8> {
         let instance = wgpu::Instance::default();
         let (_, device, queue) = pollster::block_on(device(&instance, None)).unwrap();
-        let mut r = Renderer::new(device, queue);
+        drawn_by(&mut Renderer::new(device, queue), pic, scale, size, ground)
+    }
+
+    /// As [`drawn_on`], by `r`.
+    fn drawn_by(
+        r: &mut Renderer,
+        pic: crate::media::Picture,
+        scale: f64,
+        size: u32,
+        ground: [f32; 4],
+    ) -> Vec<u8> {
         let (w, h) = (pic.width as f32, pic.height as f32);
         let prims = Prims {
             width: size,
@@ -2205,9 +2215,13 @@ mod tests {
     #[test]
     fn a_shared_frame_draws_as_its_copy_back() {
         use crate::media::Backend;
-        let instance = wgpu::Instance::default();
+        // D3D12, the backend that opens them (windows_surface::enable)
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+            backends: wgpu::Backends::DX12,
+            ..wgpu::InstanceDescriptor::new_without_display_handle()
+        });
         let (_, device, queue) = pollster::block_on(device(&instance, None)).unwrap();
-        let r = Renderer::new(device, queue);
+        let mut r = Renderer::new(device, queue);
         if r.opened.is_none() {
             eprintln!(
                 "skipped: this GPU cannot open the decoder's shared frames (no hardware decoder, or another GPU)"
@@ -2256,7 +2270,13 @@ mod tests {
             shared.packed().into_owned(),
             0,
         );
-        let (a, b) = (drawn(shared, 1.0, 640), drawn(copied, 1.0, 640));
+        let black = [0.0, 0.0, 0.0, 1.0];
+        let a = drawn_by(&mut r, shared, 1.0, 640, black);
+        assert!(
+            r.opened.as_ref().is_some_and(|o| !o.is_empty()),
+            "the frame was not opened"
+        );
+        let b = drawn_by(&mut r, copied, 1.0, 640, black);
         let worst = a.iter().zip(&b).map(|(x, y)| x.abs_diff(*y)).max().unwrap();
         assert!(
             worst <= 1,
@@ -2325,12 +2345,11 @@ pub async fn device(
             label: Some("moga-gpu"),
             // 16-bit planes for 10-bit video (encode), drawn into, where the GPU has them: every desktop GPU, not
             // WebGPU (rendering into R16Unorm is the adapter's own format feature)
-            // NV12 textures and opening another API's (a decoded frame shared on the GPU: windows_surface)
+            // NV12 textures (a decoded frame shared on the GPU: windows_surface)
             required_features: adapter.features()
                 & (wgpu::Features::TEXTURE_FORMAT_16BIT_NORM
                     | wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES
-                    | wgpu::Features::TEXTURE_FORMAT_NV12
-                    | wgpu::Features::VULKAN_EXTERNAL_MEMORY_WIN32),
+                    | wgpu::Features::TEXTURE_FORMAT_NV12),
             required_limits: wgpu::Limits::downlevel_defaults().using_resolution(adapter.limits()),
             ..Default::default()
         })

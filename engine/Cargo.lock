@@ -1818,7 +1818,6 @@ dependencies = [
 name = "moga-gpu"
 version = "0.1.0"
 dependencies = [
- "ash",
  "base64 0.22.1",
  "block2 0.6.2",
  "bytemuck",
