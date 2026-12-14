@@ -44,6 +44,7 @@ pub mod ffmpeg;
     not(target_os = "android")
 ))]
 pub mod libav;
+mod proxy;
 #[cfg(target_arch = "wasm32")]
 mod web;
 #[cfg(windows)]
@@ -312,7 +313,7 @@ impl fmt::Debug for Picture {
 }
 
 /// When each of a clip's frames is shown.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, serde::Deserialize)]
 pub struct Timing {
     /// Each frame's time in seconds from the stream's start, in presentation order.
     pub times: Vec<f64>,
@@ -562,6 +563,9 @@ impl Fed {
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct Wanted {
     pub src: String,
+    /// Playback only. A host may supply proxy frames for this element, never for a readback.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub preview: String,
     pub frames: Vec<usize>,
     /// a frame drawn was not there
     pub waited: bool,
@@ -592,7 +596,7 @@ impl Source {
 }
 
 /// A live video element has its own cursor, even when another element draws the same file.
-#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+#[derive(Clone, Debug, Eq, Hash, PartialEq, Ord, PartialOrd)]
 struct Stream {
     src: String,
     element: String,
@@ -639,7 +643,8 @@ pub struct Media {
     luts: HashMap<String, Result<Arc<Cube>, Error>>,
     svgs: HashMap<String, Result<Arc<crate::svg::Svg>, Error>>,
     /// clips and pictures a fed backend was asked for that the host has not handed in
-    unopened: std::collections::BTreeSet<String>,
+    unopened: std::collections::BTreeSet<Stream>,
+    pub(crate) host_preview: bool,
 }
 
 /// Clips still opening are waited for, so their decode threads are joined (their readers dropped) before the media
@@ -672,6 +677,7 @@ impl Media {
             luts: HashMap::new(),
             svgs: HashMap::new(),
             unopened: Default::default(),
+            host_preview: false,
         }
     }
 
@@ -687,9 +693,13 @@ impl Media {
         self
     }
 
+    pub(crate) fn host_decodes(&self) -> bool {
+        self.backend.fed()
+    }
+
     fn stream(&self, src: &str, element: &str) -> Stream {
         let mut key = Stream::file(src);
-        if self.pace == Pace::Live && !self.frames.contains_key(src) && !self.backend.fed() {
+        if (self.pace == Pace::Live || self.host_preview) && !self.frames.contains_key(src) {
             key.element = element.into();
         }
         key
@@ -706,7 +716,7 @@ impl Media {
 
     /// A picture the host decoded itself, for `src` (a picture: `still` -1; a clip: the still it shows).
     pub fn insert(&mut self, src: &str, still: i64, picture: Picture) {
-        self.unopened.remove(src);
+        self.unopened.remove(&Stream::file(src));
         self.given
             .insert((src.to_owned(), still), Arc::new(picture));
     }
@@ -721,13 +731,22 @@ impl Media {
     /// A clip the host decodes itself, with its frames' times: its frames are asked for with [`Media::wants`] and
     /// handed in with [`Media::put_frame`]. Replaces a clip of that name.
     pub fn feed(&mut self, src: &str, timing: Timing) {
-        self.unopened.remove(src);
-        self.frames.remove(src);
-        self.clips.retain(|key, _| key.src != src);
+        self.feed_for(src, String::new(), timing);
+    }
+
+    pub(crate) fn feed_for(&mut self, src: &str, element: String, timing: Timing) {
+        let key = Stream {
+            src: src.into(),
+            element,
+        };
+        self.unopened.remove(&key);
+        if key.element.is_empty() {
+            self.frames.remove(src);
+        }
         self.clips.insert(
-            Stream::file(src),
+            key,
             Ok(Clip {
-                drawn: 0,
+                drawn: self.frame,
                 decoder: Source::Fed(Fed {
                     timing,
                     frames: Default::default(),
@@ -742,7 +761,21 @@ impl Media {
 
     /// Frame `index` (in presentation order) of a clip the host decodes ([`Media::feed`]).
     pub fn put_frame(&mut self, src: &str, index: usize, picture: Picture) -> Result<(), Error> {
-        match self.clips.get_mut(&Stream::file(src)) {
+        self.put_frame_for(src, String::new(), index, picture)
+    }
+
+    pub(crate) fn put_frame_for(
+        &mut self,
+        src: &str,
+        element: String,
+        index: usize,
+        picture: Picture,
+    ) -> Result<(), Error> {
+        let key = Stream {
+            src: src.into(),
+            element,
+        };
+        match self.clips.get_mut(&key) {
             Some(Ok(Clip {
                 decoder: Source::Fed(f),
                 ..
@@ -751,6 +784,8 @@ impl Media {
                 f.frames.insert(index, Arc::new(picture));
                 Ok(())
             }
+            // An in-flight preview frame may arrive just after the element left the picture.
+            None if !key.element.is_empty() => Ok(()),
             _ => Err(err(format!("{src} is not a clip the host decodes"))),
         }
     }
@@ -765,21 +800,29 @@ impl Media {
             .filter_map(|(src, c)| match c {
                 Ok(Clip {
                     decoder: Source::Fed(f),
+                    drawn,
                     ..
-                }) if !f.wanted.is_empty() || f.waited => Some(Wanted {
-                    src: src.src.clone(),
-                    frames: std::mem::take(&mut f.wanted),
-                    waited: std::mem::take(&mut f.waited),
-                    open: false,
-                }),
+                }) if !f.wanted.is_empty()
+                    || f.waited
+                    || (!src.element.is_empty() && *drawn == self.frame) =>
+                {
+                    Some(Wanted {
+                        src: src.src.clone(),
+                        preview: src.element.clone(),
+                        frames: std::mem::take(&mut f.wanted),
+                        waited: std::mem::take(&mut f.waited),
+                        open: false,
+                    })
+                }
                 _ => None,
             })
             .collect();
         out.extend(
             std::mem::take(&mut self.unopened)
                 .into_iter()
-                .map(|src| Wanted {
-                    src,
+                .map(|key| Wanted {
+                    src: key.src,
+                    preview: key.element,
                     frames: vec![],
                     waited: true,
                     open: true,
@@ -793,6 +836,12 @@ impl Media {
     /// than playing on.
     pub fn next_frame(&mut self) {
         self.frame += 1;
+        if self.backend.fed() {
+            self.clips.retain(|key, c| {
+                key.element.is_empty() || c.as_ref().is_ok_and(|clip| clip.drawn + 2 >= self.frame)
+            });
+            return;
+        }
         if self.pace != Pace::Live {
             return;
         }
@@ -877,9 +926,9 @@ impl Media {
                 None => {
                     let (done, opened) = std::sync::mpsc::channel();
                     let (backend, path) = (self.backend.clone(), self.path(src));
-                    let overlap = self.pace == Pace::Live;
+                    let project = (self.pace == Pace::Live).then(|| self.root.clone());
                     let opening = move || {
-                        let _ = done.send(ahead::Reader::open(backend, path, overlap));
+                        let _ = done.send(ahead::Reader::open(backend, path, project, true));
                     };
                     // no thread to open it on: it opens when first drawn, as asked
                     if crate::parallel::spawn("moga-open".into(), opening).is_err() {
@@ -1044,7 +1093,7 @@ impl Media {
             return Ok(p.clone());
         }
         if self.backend.fed() {
-            self.unopened.insert(src.to_owned());
+            self.unopened.insert(Stream::file(src));
             return Err(err(PENDING));
         }
         if !self.pictures.contains_key(src) {
@@ -1080,7 +1129,7 @@ impl Media {
     fn clip(&mut self, key: &Stream) -> Result<&mut Clip, Error> {
         let src = key.src.as_str();
         if !self.clips.contains_key(key) && !self.frames.contains_key(src) && self.backend.fed() {
-            self.unopened.insert(src.to_owned());
+            self.unopened.insert(key.clone());
             return Err(err(PENDING));
         }
         if !self.clips.contains_key(key) {
@@ -1096,7 +1145,12 @@ impl Media {
                     Some(opened) => opened
                         .recv()
                         .unwrap_or_else(|_| Err(err("the thread opening the clip ended"))),
-                    None => ahead::Reader::open(self.backend.clone(), path, false),
+                    None => ahead::Reader::open(
+                        self.backend.clone(),
+                        path,
+                        (self.pace == Pace::Live).then(|| self.root.clone()),
+                        false,
+                    ),
                 }
                 .map(|r| Source::Ahead(Box::new(r))),
             }
@@ -1223,7 +1277,7 @@ impl Media {
 impl Media {
     /// A .cube file's text the host read itself (the web's page fetches it), for `src`.
     pub fn insert_lut(&mut self, src: &str, text: &str) {
-        self.unopened.remove(src);
+        self.unopened.remove(&Stream::file(src));
         self.luts
             .insert(src.to_owned(), Cube::parse(text).map(Arc::new));
     }
@@ -1233,7 +1287,7 @@ impl Media {
         if !self.luts.contains_key(src) {
             // the web reads nothing itself: the host is asked for it and hands its text in
             if self.backend.fed() {
-                self.unopened.insert(src.to_owned());
+                self.unopened.insert(Stream::file(src));
                 return Err(err(PENDING));
             }
             let got = crate::files::read_to_string(&self.path(src))
@@ -1247,7 +1301,7 @@ impl Media {
 
     /// An SVG file's bytes the host read itself, for `src`.
     pub fn insert_svg(&mut self, src: &str, data: &[u8]) {
-        self.unopened.remove(src);
+        self.unopened.remove(&Stream::file(src));
         self.svgs.insert(
             src.to_owned(),
             crate::svg::Svg::parse(data).map(Arc::new).map_err(err),
@@ -1258,7 +1312,7 @@ impl Media {
     pub fn svg(&mut self, src: &str) -> Result<Arc<crate::svg::Svg>, Error> {
         if !self.svgs.contains_key(src) {
             if self.backend.fed() {
-                self.unopened.insert(src.to_owned());
+                self.unopened.insert(Stream::file(src));
                 return Err(err(PENDING));
             }
             let got = crate::files::read(&self.path(src))
@@ -1666,6 +1720,7 @@ mod tests {
         assert_eq!(
             m.wants(),
             vec![Wanted {
+                preview: String::new(),
                 src: "clip.mp4".into(),
                 frames: (0..=AHEAD).collect(),
                 waited: true,
@@ -1704,6 +1759,7 @@ mod tests {
         assert_eq!(
             m.wants(),
             vec![Wanted {
+                preview: String::new(),
                 src: "clip.mp4".into(),
                 frames: vec![400, 401, 402, 403],
                 waited: false,
@@ -1737,6 +1793,7 @@ mod tests {
         assert_eq!(m.still("a.mp4", 0, 30.0).unwrap_err().0, PENDING);
         assert_eq!(m.picture("p.png").unwrap_err().0, PENDING);
         let open = |src: &str| Wanted {
+            preview: String::new(),
             src: src.into(),
             frames: vec![],
             waited: true,
@@ -1756,6 +1813,32 @@ mod tests {
         m.next_frame();
         assert_eq!(m.still("a.mp4", 0, 30.0).unwrap().pixels[0], 1);
         assert!(m.wants().iter().all(|w| !w.open && !w.waited));
+
+        // During playback each layer has its own fed cursor. Late replies cannot
+        // replace a full-resolution frame, even when a readback interleaves them.
+        m.host_preview = true;
+        for (id, colour) in [("left", 2), ("right", 3)] {
+            assert_eq!(m.still_for("a.mp4", id, 0, 30.).unwrap_err().0, PENDING);
+            assert!(m.wants().iter().any(|w| w.open && w.preview == id));
+            m.feed_for(
+                "a.mp4",
+                id.into(),
+                Timing {
+                    times: vec![0.],
+                    end: 1.,
+                },
+            );
+            m.put_frame_for("a.mp4", id.into(), 0, px(colour)).unwrap();
+        }
+        assert_eq!(m.still_for("a.mp4", "left", 0, 30.).unwrap().pixels[0], 2);
+        assert_eq!(m.still_for("a.mp4", "right", 0, 30.).unwrap().pixels[0], 3);
+        m.host_preview = false;
+        for _ in 0..3 {
+            m.next_frame();
+        }
+        m.put_frame_for("a.mp4", "left".into(), 0, px(4)).unwrap();
+        assert_eq!(m.clips.len(), 1);
+        assert_eq!(m.still_for("a.mp4", "left", 0, 30.).unwrap().pixels[0], 1);
     }
 
     #[test]

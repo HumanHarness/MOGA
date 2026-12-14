@@ -150,20 +150,42 @@ impl Reader {
     }
 
     /// A video clip: one worker, which opens it.
-    pub fn open(backend: Arc<dyn Backend>, path: PathBuf, overlap: bool) -> Result<Self, Error> {
+    pub fn open(
+        backend: Arc<dyn Backend>,
+        path: PathBuf,
+        project: Option<PathBuf>,
+        overlap: bool,
+    ) -> Result<Self, Error> {
         let wanted = Arc::new(Wanted::default());
         let (put, read) = channel::<Read>();
         let (opened, open) = channel::<Result<(Timing, Option<&'static str>), Error>>();
         let w = wanted.clone();
         let thread = crate::parallel::spawn("moga-decode".into(), move || {
-            let opened_clip = if overlap {
-                backend.open_preroll(&path)
-            } else {
-                backend.open_clip(&path)
+            let open = |file: &std::path::Path| {
+                if overlap && project.is_some() {
+                    backend.open_preroll(file)
+                } else {
+                    backend.open_clip(file)
+                }
             };
-            match opened_clip {
-                Ok(d) => {
-                    let _ = opened.send(Ok((d.timing().clone(), d.backend())));
+            let proxy = project
+                .as_deref()
+                .and_then(|root| super::proxy::ready(root, &path))
+                .and_then(|(file, timing)| {
+                    let decoder = open(&file).ok()?;
+                    (decoder.timing().times.len() == timing.times.len())
+                        .then_some((decoder, timing))
+                });
+            let decoded = match proxy {
+                Some(pair) => Ok(pair),
+                None => open(&path).map(|d| {
+                    let timing = d.timing().clone();
+                    (d, timing)
+                }),
+            };
+            match decoded {
+                Ok((d, timing)) => {
+                    let _ = opened.send(Ok((timing, d.backend())));
                     work(d, &w, &put);
                 }
                 Err(e) => {

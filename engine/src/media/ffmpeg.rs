@@ -55,9 +55,16 @@ impl Backend for Ffmpeg {
         };
         let stream = probe(&[
             "-show_entries",
-            "stream=width,height,time_base,start_time,color_primaries,color_transfer,color_space,color_range,pix_fmt:stream_side_data=rotation,max_content,max_luminance",
+            "stream=codec_name,width,height,time_base,start_time,color_primaries,color_transfer,color_space,color_range,pix_fmt:stream_side_data=rotation,max_content,max_luminance",
         ])?;
         let s = &stream["streams"][0];
+        #[cfg(windows)]
+        if s["codec_name"] == "hevc" {
+            static TIP: std::sync::Once = std::sync::Once::new();
+            TIP.call_once(|| eprintln!(
+                "MOGA is decoding HEVC in software. If HEVC Video Extensions is missing, install it from the Microsoft Store to enable Media Foundation playback."
+            ));
+        }
         let (w, h) = (
             s["width"].as_u64().unwrap_or(0) as u32,
             s["height"].as_u64().unwrap_or(0) as u32,

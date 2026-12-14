@@ -106,7 +106,7 @@ export function previewClips(o: { playing(): boolean; scrubbing(): boolean; late
       st.want = src;
       o.wait(new Promise((done) => st.waiters.push({ src, done })));
       if (!st.busy) showStills(e, st);
-    } else if (!st.busy && cv && cv.style.display !== 'none' && !o.playing() && img.complete) [cv.style.display, img.style.display] = ['none', ''];
+    } else if (!st.busy && cv && cv.style.display !== 'none' && img.complete) [cv.style.display, img.style.display] = ['none', ''];
   }
 
   // A still is loaded aside and put in when it has arrived, one at a time, the latest asked for next: while the
