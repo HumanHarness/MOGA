@@ -360,6 +360,27 @@ impl Yuv {
         planes: Planes,
         target: &wgpu::Texture,
     ) {
+        self.convert_views(
+            device,
+            queue,
+            &y.create_view(&Default::default()),
+            &uv.create_view(&Default::default()),
+            planes,
+            target,
+        );
+    }
+
+    /// As [`Yuv::convert_planes`], from views of the planes: those of one two-plane texture (an NV12 frame shared by a
+    /// decoder, `crate::windows_surface`) are views of its plane aspects.
+    pub fn convert_views(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        y: &wgpu::TextureView,
+        uv: &wgpu::TextureView,
+        planes: Planes,
+        target: &wgpu::Texture,
+    ) {
         let pipeline = self.pipeline(device, target.format());
         let constants = self.constants(device, planes);
         let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -368,15 +389,11 @@ impl Yuv {
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
-                    resource: wgpu::BindingResource::TextureView(
-                        &y.create_view(&Default::default()),
-                    ),
+                    resource: wgpu::BindingResource::TextureView(y),
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
-                    resource: wgpu::BindingResource::TextureView(
-                        &uv.create_view(&Default::default()),
-                    ),
+                    resource: wgpu::BindingResource::TextureView(uv),
                 },
                 wgpu::BindGroupEntry {
                     binding: 2,

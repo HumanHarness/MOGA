@@ -37,6 +37,8 @@ pub mod svg;
 pub use moga_format::time;
 #[cfg(target_arch = "wasm32")]
 pub mod web;
+#[cfg(windows)]
+pub mod windows_surface;
 pub mod yuv;
 
 use std::collections::HashMap;

@@ -135,6 +135,11 @@ pub struct Picture {
     /// (BGRA), or turns into `layout` on the GPU from its planes (Y′CbCr).
     #[cfg(target_vendor = "apple")]
     pub surface: Option<Surface>,
+    /// A frame left on the GPU by Media Foundation's decoder, in a D3D11 texture shared with the renderer's device
+    /// (`windows::Shared`), which samples its planes with nothing copied; `pixels` is then empty (read it through
+    /// [`Picture::packed`]).
+    #[cfg(windows)]
+    pub shared: Option<Arc<windows::Shared>>,
     /// Where its pixels go back to when it is dropped, for the next frame to be decoded into.
     pub pool: Option<Pool>,
     /// Every pixel's alpha is full, as its decoder knows (a frame from Y′CbCr without an alpha plane): then
@@ -211,6 +216,8 @@ impl Picture {
             colour: crate::colour::Source::SRGB,
             #[cfg(target_vendor = "apple")]
             surface: None,
+            #[cfg(windows)]
+            shared: None,
             pool: None,
             opaque: false,
         }
@@ -235,6 +242,10 @@ impl Picture {
         #[cfg(target_vendor = "apple")]
         if let Some(s) = &self.surface {
             return Cow::Owned(apple::packed(&s.0, s.1, self.layout));
+        }
+        #[cfg(windows)]
+        if let Some(s) = &self.shared {
+            return Cow::Owned(s.packed(self.width, self.height));
         }
         Cow::Borrowed(&self.pixels)
     }

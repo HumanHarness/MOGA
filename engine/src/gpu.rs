@@ -240,6 +240,18 @@ pub struct Renderer {
     frame: u64,
     /// the present pass, by the format it writes (the window's, and [`Renderer::target`]'s)
     presents: HashMap<wgpu::TextureFormat, wgpu::RenderPipeline>,
+    /// decoded frames shared by Media Foundation, opened on this device, by their key; None when this device cannot
+    /// open them (`windows_surface::enable`)
+    #[cfg(windows)]
+    opened: Option<
+        HashMap<
+            u64,
+            (
+                std::sync::Weak<crate::media::windows::Shared>,
+                wgpu::Texture,
+            ),
+        >,
+    >,
     shader: wgpu::ShaderModule,
     with_layer: wgpu::PipelineLayout,
     /// the colour space frames leave in (`crate::colour`); 8-bit sRGB unless set. [`Renderer::target`] makes
@@ -475,6 +487,8 @@ impl Renderer {
             .into_iter()
             .map(|f| (f, present_pipeline(&device, &shader, &with_layer, f)))
             .collect();
+        #[cfg(windows)]
+        let opened = crate::windows_surface::enable(&device).then(HashMap::new);
         Self {
             device,
             queue,
@@ -494,6 +508,8 @@ impl Renderer {
             yuv: None,
             frame: 0,
             presents,
+            #[cfg(windows)]
+            opened,
             shader,
             with_layer,
             output: Output::Srgb,
@@ -1721,7 +1737,48 @@ impl Renderer {
         (mips, group)
     }
 
-    #[cfg(not(target_vendor = "apple"))]
+    /// A frame Media Foundation left on the GPU (`windows_surface`): its shared NV12 texture opened once, its planes
+    /// turned into RGB in a spare texture of its size. None for any other picture, or when this device cannot open
+    /// it (then it is copied back and uploaded as before; one refusal stops trying).
+    #[cfg(windows)]
+    fn shared_texture(&mut self, pic: &crate::media::Picture) -> Option<(wgpu::Texture, bool)> {
+        let s = pic.shared.as_ref()?;
+        let crate::media::Layout::Nv12(matrix) = pic.layout else {
+            return None;
+        };
+        let opened = self.opened.as_mut()?;
+        // a clip closed lets go of its textures: so are their imports
+        opened.retain(|_, (keep, _)| keep.strong_count() > 0);
+        let texture = match opened.get(&s.key) {
+            Some((_, t)) => t.clone(),
+            None => match crate::windows_surface::import(&self.device, s) {
+                Some(t) => {
+                    opened.insert(s.key, (std::sync::Arc::downgrade(s), t.clone()));
+                    t
+                }
+                None => {
+                    self.opened = None;
+                    return None;
+                }
+            },
+        };
+        let (y, uv) = crate::windows_surface::planes(&texture);
+        let target = self.yuv_target(pic);
+        let yuv = self
+            .yuv
+            .get_or_insert_with(|| crate::yuv::Yuv::new(&self.device));
+        yuv.convert_views(
+            &self.device,
+            &self.queue,
+            &y,
+            &uv,
+            crate::yuv::Planes::nv12(matrix),
+            &target,
+        );
+        Some((target, true))
+    }
+
+    #[cfg(not(any(target_vendor = "apple", windows)))]
     fn shared_texture(&mut self, _: &crate::media::Picture) -> Option<(wgpu::Texture, bool)> {
         None
     }
@@ -2142,6 +2199,73 @@ mod tests {
         assert!(worst < 0.2, "columns stray {worst:.2} codes from the ramp");
     }
 
+    /// A frame Media Foundation decoded on the GPU and handed over where it lies draws exactly as its planes copied
+    /// back into memory and uploaded: the shared texture is opened, and its two planes read, as the bytes say.
+    #[cfg(windows)]
+    #[test]
+    fn a_shared_frame_draws_as_its_copy_back() {
+        use crate::media::Backend;
+        let instance = wgpu::Instance::default();
+        let (_, device, queue) = pollster::block_on(device(&instance, None)).unwrap();
+        let r = Renderer::new(device, queue);
+        if r.opened.is_none() {
+            eprintln!(
+                "skipped: this GPU cannot open the decoder's shared frames (no hardware decoder, or another GPU)"
+            );
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("moga-shared-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("bars.mp4");
+        // colour everywhere, moving: a plane read at the wrong place or size shows
+        let made =
+            std::process::Command::new(std::env::var("FFMPEG").unwrap_or_else(|_| "ffmpeg".into()))
+                .args([
+                    "-v",
+                    "error",
+                    "-y",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "testsrc2=s=640x360:r=30:d=1",
+                ])
+                .args([
+                    "-c:v",
+                    "libx264",
+                    "-pix_fmt",
+                    "yuv420p",
+                    "-colorspace",
+                    "bt709",
+                ])
+                .arg(&path)
+                .status()
+                .expect("ffmpeg makes the test clip");
+        assert!(made.success());
+        let mut clip = crate::media::windows::MediaFoundation
+            .open_clip(&path)
+            .unwrap();
+        let shared = clip.frame(10).unwrap();
+        assert!(
+            shared.shared.is_some(),
+            "frame 10 was copied back, not shared"
+        );
+        let copied = crate::media::Picture::new(
+            shared.width,
+            shared.height,
+            shared.layout,
+            shared.packed().into_owned(),
+            0,
+        );
+        let (a, b) = (drawn(shared, 1.0, 640), drawn(copied, 1.0, 640));
+        let worst = a.iter().zip(&b).map(|(x, y)| x.abs_diff(*y)).max().unwrap();
+        assert!(
+            worst <= 1,
+            "the shared frame differs from its copy by {worst}"
+        );
+        drop(clip);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn half_floats_round_to_nearest() {
         for (v, bits) in [
@@ -2201,9 +2325,12 @@ pub async fn device(
             label: Some("moga-gpu"),
             // 16-bit planes for 10-bit video (encode), drawn into, where the GPU has them: every desktop GPU, not
             // WebGPU (rendering into R16Unorm is the adapter's own format feature)
+            // NV12 textures and opening another API's (a decoded frame shared on the GPU: windows_surface)
             required_features: adapter.features()
                 & (wgpu::Features::TEXTURE_FORMAT_16BIT_NORM
-                    | wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES),
+                    | wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES
+                    | wgpu::Features::TEXTURE_FORMAT_NV12
+                    | wgpu::Features::VULKAN_EXTERNAL_MEMORY_WIN32),
             required_limits: wgpu::Limits::downlevel_defaults().using_resolution(adapter.limits()),
             ..Default::default()
         })
