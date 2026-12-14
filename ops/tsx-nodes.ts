@@ -213,9 +213,9 @@ export function writeTsxAttrs(dir: string, rel: string, sets: AttrSet[]) {
 
 /** Derive the changes from the file being edited. A caller checking the proposed text asynchronously
  * must still be writing the same version it read. */
-export function prepareTsxAttrs(dir: string, rel: string, changes: (tree: TsxTree) => AttrSet[]) {
+export function prepareTsxAttrs(dir: string, rel: string, changes: (tree: TsxTree, base: string) => AttrSet[]) {
   const { path: p, tree, text: base, places, placesWhy } = readTsx(dir, rel);
-  const sets = changes(tree);
+  const sets = changes(tree, base);
   if (!sets.length) throw new Error('set_tsx_attrs needs at least one attribute in sets');
   let now = tree;
   for (const x of sets) {

@@ -433,6 +433,7 @@
         "core/operation-rpc.ts",
         "core/library-rpc.ts",
         "core/curve-preset-rpc.ts",
+        "core/performance-rpc.ts",
         "core/missing-media-rpc.ts",
         "core/download-rpc.ts",
         "core/file-import-rpc.ts",
