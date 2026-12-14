@@ -55,8 +55,19 @@ export const NODE_ACTIONS: Action[] = [
     // the graph view, where most of the cost is: drawn more often than the other panels
     name: 'open-graph',
     weight: 4,
-    plan: async (page) => ((await boxOf(page, 'rail-graph')) && !(await boxOf(page, 'graph-pane')) ? {} : null),
-    run: (page) => press(page, 'rail-graph'),
+    // it is the properties panel's other state (issue 1394): its switch on the rail, then 节点图 in its header
+    plan: async (page) => ((await boxOf(page, 'graph-pane')) ? null : {}),
+    run: async (page) => {
+      if (!(await boxOf(page, 'props-view-graph'))) await press(page, 'rail-properties');
+      await press(page, 'props-view-graph');
+    },
+  },
+  {
+    // back to the rows: the graph stays mounted, hidden, and must cost no more than it did showing
+    name: 'props-rows',
+    weight: 1,
+    plan: async (page) => ((await boxOf(page, 'props-view-props')) && (await boxOf(page, 'graph-pane')) ? {} : null),
+    run: (page) => press(page, 'props-view-props'),
   },
   {
     // the library's TSX compositions: the 200-node one most often, the layers fixture for its wires and effects
