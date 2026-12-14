@@ -5,6 +5,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
+import { buildEngineWasm } from './engine-wasm.ts';
 import {
   assertUatUrl,
   decideDeployOrder,
@@ -164,6 +165,8 @@ function cmdBuildWeb(hubUrlRaw: string, skipStudio: boolean) {
   if (!skipStudio && !process.env.MOGA_WEB_STUDIO) {
     run('pnpm', ['web:studio'], buildEnv);
   }
+  // the engine's Wasm build, which the tab draws TSX compositions with (web/src/engine-draw.ts)
+  buildEngineWasm();
   run('pnpm', ['exec', 'vite', 'build', '--config', 'web/vite.config.ts'], buildEnv);
   const verified = verifyUatWebDist(WEB_DIST, hubUrl);
   console.log(`Verified UAT Studio Web bundle: boot=${verified.bootScript} (${verified.checkedFiles} asset chunks, hub=${hubUrl})`);
