@@ -291,3 +291,73 @@ fn a_source_named_from_its_own_folder_finds_its_pages() {
     );
     let _ = std::fs::remove_dir_all(out);
 }
+
+/// One framed message of `moga-gpu --pages` (server/pages.ts): [u32 LE n][n bytes JSON][u32 LE m][m bytes].
+fn framed(json: &serde_json::Value, bytes: &[u8]) -> Vec<u8> {
+    let j = json.to_string();
+    let mut out = vec![];
+    for part in [j.as_bytes(), bytes] {
+        out.extend_from_slice(&(part.len() as u32).to_le_bytes());
+        out.extend_from_slice(part);
+    }
+    out
+}
+
+fn read_framed(r: &mut impl std::io::Read) -> (serde_json::Value, Vec<u8>) {
+    let mut part = || {
+        let mut len = [0u8; 4];
+        r.read_exact(&mut len).expect("an answer");
+        let mut buf = vec![0u8; u32::from_le_bytes(len) as usize];
+        r.read_exact(&mut buf).expect("the whole answer");
+        buf
+    };
+    let json = part();
+    (serde_json::from_slice(&json).unwrap(), part())
+}
+
+#[test]
+#[ignore = "needs CEF"]
+fn the_page_server_hands_back_a_page_at_its_frame() {
+    // the desktop Studio's page server (docs/decisions/gpu-engine.md, "Html pages in the Studio"): asked for the
+    // fixture page at frame 3, it answers that frame's pixels once the page has loaded and reached it
+    use std::io::Write;
+    use std::process::Stdio;
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixture/outside");
+    let mut child = Command::new(env!("CARGO_BIN_EXE_moga-gpu"))
+        .arg("--pages")
+        .arg(&dir)
+        .current_dir(&dir)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("moga-gpu --pages runs");
+    let (mut stdin, mut stdout) = (child.stdin.take().unwrap(), child.stdout.take().unwrap());
+    let ask = serde_json::json!({ "budget": 200, "pages": [{
+        "key": "page.html#0", "src": "page.html", "t": 0.1, "frame": 3, "fps": 30.0,
+        "css": [320, 180], "scale": 1.0, "width": 320, "height": 180, "params": [], "duration": 2.0, "owed": true,
+    }]});
+    let mut got = None;
+    for _ in 0..150 {
+        stdin.write_all(&framed(&ask, &[])).unwrap();
+        stdin.flush().unwrap();
+        let (json, bytes) = read_framed(&mut stdout);
+        assert_eq!(json["errors"], serde_json::json!([]), "{json}");
+        if let Some(p) = json["pages"].as_array().and_then(|p| p.first())
+            && p["frame"] == 3
+        {
+            got = Some((p.clone(), bytes));
+            break;
+        }
+    }
+    drop(stdin);
+    let _ = child.wait();
+    let (page, bytes) = got.expect("frame 3 of the page within 150 asks");
+    assert_eq!(
+        (page["width"].as_u64(), page["height"].as_u64()),
+        (Some(320), Some(180))
+    );
+    assert_eq!(bytes.len(), 320 * 180 * 4);
+    // the page drew something: not every pixel the same
+    assert!(bytes.chunks(4).any(|p| p != &bytes[..4]), "a blank page");
+}
