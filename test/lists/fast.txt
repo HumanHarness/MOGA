@@ -14,6 +14,7 @@ test/bake-key.test.ts
 test/bake-prune.test.ts
 test/bake-rpc.test.ts
 test/bake-store.test.ts
+test/bench-gpu.test.ts
 test/beta-rpc.test.ts
 test/beta.test.ts
 test/billing-rpc.test.ts

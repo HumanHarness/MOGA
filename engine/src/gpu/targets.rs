@@ -53,7 +53,7 @@ impl Target {
 
 // Keep one transparent texel around interior edges. A clamped blur tap or bilinear filter outside the
 // crop then sees transparent black, but a crop reaching the frame edge still extends its last real pixel.
-fn layout(targets: &mut [Target]) {
+fn layout(targets: &mut [Target], budget_percent: u32) {
     let frame = targets[0].slot.size;
     // A full-frame sibling (e.g. a backdrop) must not force every small card to clear the frame.
     let class = |slot: Slot| {
@@ -84,15 +84,16 @@ fn layout(targets: &mut [Target]) {
             .or_default()
             .insert(t.slot.size);
     }
-    // Limit each class to its largest possible extent (half-size or full-size). If the sum of
-    // distinct buckets exceeds it, share a single enclosing size with a separate origin per push.
+    // By default each class gets its largest possible extent (half-size or full-size).
+    // The native AX experiment can vary this threshold without changing the crops.
     let mut shared = HashMap::new();
     for (key, sizes) in buckets {
+        let limit = u64::from(frame[0]) * u64::from(frame[1]) / if key.1 { 4 } else { 1 };
         if sizes
             .iter()
             .map(|[w, h]| u64::from(*w) * u64::from(*h))
             .sum::<u64>()
-            > u64::from(frame[0]) * u64::from(frame[1]) / if key.1 { 4 } else { 1 }
+            > limit * u64::from(budget_percent) / 100
         {
             let mut size = [0; 2];
             for [w, h] in sizes {
@@ -122,6 +123,16 @@ pub(super) struct Surface {
 }
 
 impl Renderer {
+    /// Vary the sharing threshold for a native benchmark, including its unobserved repeat loop.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn set_ax_layout(&mut self, percent: u32) -> Result<(), String> {
+        if !(50..=150).contains(&percent) {
+            return Err("--ax-layout expects a percentage from 50 to 150".into());
+        }
+        self.layout_budget_percent = percent;
+        Ok(())
+    }
+
     fn surface(&self, [w, h]: [u32; 2]) -> Surface {
         let view = self.texture(w, h, WORK).create_view(&Default::default());
         let texture = || wgpu::BindGroupEntry {
@@ -157,7 +168,7 @@ impl Renderer {
         passes: &[Pass],
         layers: &mut [LayerData],
     ) -> Vec<f32> {
-        layout(targets);
+        layout(targets, self.layout_budget_percent);
         let live: HashSet<_> = targets.iter().map(|t| t.slot).collect();
         self.stack.retain(|slot, _| live.contains(slot));
         if let Some(o) = self.observation.as_deref_mut() {
@@ -215,7 +226,7 @@ mod tests {
             near.scratch(),
             layer(1, [395., 280., 400., 300.]),
         ];
-        layout(&mut ts);
+        layout(&mut ts, 100);
         assert_eq!(ts[1].slot.size, [64, 64]);
         assert_eq!(ts[1].origin, [336., 236.]);
         assert_eq!(ts[2].origin, [19., 9.]);
@@ -224,6 +235,28 @@ mod tests {
         assert_ne!(ts[1].slot, ts[4].slot);
         assert_eq!(ts[1].origin, ts[4].origin);
         assert_eq!(ts[5].origin, [336., 236.]);
+    }
+
+    #[test]
+    fn layout_experiment_changes_sharing_at_the_budget_boundary() {
+        let storage = |percent, width| {
+            let layer = |w: f32, h: f32| Target {
+                area: [20., 20., 20. + w, 20. + h],
+                ..Target::pending(1)
+            };
+            let mut ts = [
+                Target::frame(3840, 2160),
+                layer(1900., 1000.),
+                layer(width, 120.),
+                layer(200., 120.),
+            ];
+            layout(&mut ts, percent);
+            ts[3].slot.size
+        };
+        assert_eq!(storage(100, 570.), [256, 128]);
+        assert_eq!(storage(75, 570.), [1920, 1024]);
+        assert_eq!(storage(100, 600.), [1920, 1024]);
+        assert_eq!(storage(125, 600.), [256, 128]);
     }
 
     #[test]
