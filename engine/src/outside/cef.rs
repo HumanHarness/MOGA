@@ -245,6 +245,29 @@ struct PageState {
     seeks: bool,
     /// the marker of the picture last copied into the engine's texture
     got: u32,
+    /// the marker the page showed when it went back in time (0: it has not, or a newer picture came since)
+    before: u32,
+}
+
+impl PageState {
+    /// A picture's marker. False for the picture the page showed before it went back in time: it can still come after,
+    /// as the page's seek has not run yet, or as Chromium keeps showing a reloaded page's old document until the new
+    /// one draws its first frame. Going back asks for an earlier frame, so that marker is never the one wanted, and
+    /// taken as the page's it reads as a page gone past the frame.
+    fn painted(&mut self, marker: u32) -> bool {
+        if self.before != 0 && marker == self.before {
+            return false;
+        }
+        self.before = 0;
+        self.marker = marker;
+        true
+    }
+
+    /// The page goes back in time: pictures carrying the marker it shows now are from before
+    fn went_back(&mut self) {
+        self.before = self.marker;
+        self.marker = 0;
+    }
 }
 
 thread_local! {
@@ -512,7 +535,9 @@ wrap_render_handler! {
                 let vis = &info.extra.visible_rect;
                 let origin = [vis.x, vis.y];
                 let Some(marker) = read_marker(surface, origin, page.css[1], page.scale) else { return };
-                page.marker = marker;
+                if !page.painted(marker) {
+                    return;
+                }
                 let Some(want) = page.want.as_ref() else { return };
                 if marker < want.least.max(1) || marker > want.marker {
                     return;
@@ -571,7 +596,9 @@ wrap_render_handler! {
                 let origin = [0, 0];
                 let row = w as usize * 4;
                 let Some(marker) = marker_in(w as i32, h as i32, origin, page.css[1], page.scale, |x, y| pixels[y * row + x * 4 + 1]) else { return };
-                page.marker = marker;
+                if !page.painted(marker) {
+                    return;
+                }
                 let Some(want) = page.want.as_ref() else { return };
                 if marker < want.least.max(1) || marker > want.marker {
                     return;
@@ -975,7 +1002,7 @@ impl OutsideRenderer for Cef {
                 let Some(s) = p.get_mut(&id) else {
                     return false;
                 };
-                s.marker = 0;
+                s.went_back();
                 if !s.seeks {
                     s.load = std::mem::take(&mut s.load).reloaded();
                 }
@@ -1229,7 +1256,25 @@ mod tests {
 
 #[cfg(test)]
 mod load_tests {
-    use super::Load;
+    use super::{Load, PageState};
+
+    #[test]
+    fn a_picture_from_before_going_back_is_not_the_pages() {
+        let mut s = PageState::default();
+        assert!(s.painted(35));
+        s.went_back();
+        assert_eq!(s.marker, 0);
+        // the old document (or the page before its seek ran) still shows frame 34
+        assert!(!s.painted(35));
+        assert_eq!(s.marker, 0);
+        // the page's own pictures: loading (0), then the frame asked for
+        assert!(s.painted(0));
+        assert!(s.painted(34));
+        assert_eq!(s.marker, 34);
+        // once the page drew anew, the same marker again is the page's own
+        assert!(s.painted(35));
+        assert_eq!(s.marker, 35);
+    }
 
     #[test]
     fn a_page_loads_goes_back_and_loads_again() {

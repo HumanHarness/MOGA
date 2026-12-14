@@ -4,7 +4,8 @@
 //   node scripts/agent-compose-ab.ts [reps] [arms]     (OPENCODE_GO_API_KEY; behind a proxy NODE_USE_ENV_PROXY=1)
 //   BENCH_TASKS=retitle,launch  only those;  BENCH_RENDER=0  no videos;  BENCH_TIMEOUT=600  seconds a turn may take
 // Writes out/bench/agent-compose-ab.json (per turn: done, why not, seconds, requests, tool calls, tokens, lint errors) and,
-// for the first rep, out/bench/compose-ab/<task>-<arm>.mp4 of the composition the turn worked on (960×540, draft).
+// for the first rep, out/bench/compose-ab/<task>-<arm>.mp4 of the composition the turn worked on (960×540, draft) and its
+// TSX. Every project is converted to TSX before its turn, and the checks read compositions/<name>.tsx (scripts/bench-tsx.ts).
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -15,6 +16,8 @@ import { Project } from '../ops/project.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { priceOf } from '../ops/pricing.ts';
+import type { Stop } from '../core/tsx-values.ts';
+import { isKeys, readComposition, type Placed, type Read } from './bench-tsx.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
 const key = process.env.OPENCODE_GO_API_KEY;
@@ -26,57 +29,41 @@ const RENDER = process.env.BENCH_RENDER !== '0';
 const OUT = path.resolve(process.env.BENCH_OUT || path.join(REPO, 'out/bench/agent-compose-ab.json'));
 const VIDEOS = path.join(path.dirname(OUT), 'compose-ab');
 
-// ---------------------------------------------------------------- reading a document
-type El = { id: string; type?: string; start?: unknown; end?: unknown; props?: Record<string, any>; anim?: any[]; elements?: El[] };
-type Doc = { meta: { fps?: number; duration?: number }; elements: El[] };
-/** A component element with its time on the top clock. */
-type Placed = { el: El; tag: string; start: number; end: number; parent?: string };
-const sec = (v: unknown, fps: number) => (typeof v === 'string' && v.endsWith('f') ? parseInt(v) / fps : Number(v));
-function placed(doc: Doc): { all: Placed[]; length: number } {
-  const fps = doc.meta.fps ?? 30;
-  const all: Placed[] = [];
-  let length = 0;
-  const walk = (els: El[], from: number, until: number, parent?: string) => {
-    for (const e of els) {
-      const s = from + (e.start !== undefined ? sec(e.start, fps) : 0);
-      const t = e.end !== undefined ? from + sec(e.end, fps) : until;
-      if (!parent) length = Math.max(length, Number.isFinite(t) ? t : 0);
-      if (e.type === 'component') all.push({ el: e, tag: String(e.props?.tag), start: s, end: t, parent });
-      if (e.elements) walk(e.elements, s, t, e.id);
-    }
-  };
-  walk(doc.elements, 0, doc.meta.duration ?? Infinity);
-  return { all, length: doc.meta.duration ?? length };
-}
-const attr = (e: El, k: string) => e.props?.[`attr:${k}`] ?? e.props?.attrs?.[k];
-const keyed = (e: El, k: string) => (e.anim ?? []).filter((a) => a.prop === `attr:${k}`);
-const text = (e: El) => JSON.stringify(e.props?.attrs ?? {}) + JSON.stringify(Object.entries(e.props ?? {}).filter(([k]) => k.startsWith('attr:')));
+// ---------------------------------------------------------------- reading a composition
+// the composition in TSX (scripts/bench-tsx.ts): each component with its time on the top clock and its attributes
+const attr = (p: Placed, k: string) => p.attrs[k];
+const keyed = (p: Placed, k: string) => (isKeys(p.attrs[k]) ? (p.attrs[k] as Stop[]) : []);
+const text = (p: Placed) => JSON.stringify(Object.values(p.attrs).filter((v) => !isKeys(v)));
+const comps = (r: Read) => r.all.filter((p) => p.component);
 const byTag = (ps: Placed[], tag: string) => ps.filter((p) => p.tag === tag);
+/** components laid over the cards, not taking turns with them */
+const OVERLAYS = ['subtitle-line', 'lower-third'];
 
-type Check = (doc: Doc, was: Doc) => string | true;
+type Check = (doc: Read, was: Read) => string | true;
 type Task = { id: string; composition: string; kind: 'edit' | 'film'; text: string; done: Check };
 /** A film's checks: every reason it misses, or true. */
 const film =
   (want: { min: number; max: number; tags: Record<string, number>; words: string[]; keys: [string, string][] }): Check =>
   (doc) => {
-    const { all, length } = placed(doc);
+    const { length } = doc;
+    const all = comps(doc);
     const miss: string[] = [];
     if (length < want.min || length > want.max) miss.push(`${length.toFixed(1)} s long, want ${want.min}–${want.max}`);
     for (const [tag, n] of Object.entries(want.tags)) if (byTag(all, tag).length < n) miss.push(`${byTag(all, tag).length} ${tag}, want ≥${n}`);
     const ends = byTag(all, 'end-card');
-    const last = Math.max(...all.filter((p) => !['subtitle-track', 'lower-third'].includes(p.tag)).map((p) => p.start));
+    const last = Math.max(...all.filter((p) => !OVERLAYS.includes(p.tag)).map((p) => p.start));
     if (ends.length && ends[0]!.start < last - 0.01) miss.push('end-card is not last');
-    const words = all.map((p) => text(p.el)).join(' ');
+    const words = all.map(text).join(' ');
     for (const w of want.words) if (!words.includes(w)) miss.push(`no "${w}"`);
-    for (const [tag, prop] of want.keys) if (!byTag(all, tag).some((p) => keyed(p.el, prop).length)) miss.push(`${tag} ${prop} not keyed`);
+    for (const [tag, prop] of want.keys) if (!byTag(all, tag).some((p) => keyed(p, prop).length)) miss.push(`${tag} ${prop} not keyed`);
     // full-frame components that are not overlays take turns
-    const cards = all.filter((p) => !['subtitle-track', 'lower-third'].includes(p.tag)).sort((a, b) => a.start - b.start);
+    const cards = all.filter((p) => !OVERLAYS.includes(p.tag)).sort((a, b) => a.start - b.start);
     for (let k = 1; k < cards.length; k++)
       if (cards[k]!.start < cards[k - 1]!.end - 0.5 && cards[k]!.parent === cards[k - 1]!.parent)
-        miss.push(`${cards[k - 1]!.el.id} and ${cards[k]!.el.id} on together`);
+        miss.push(`${cards[k - 1]!.id} and ${cards[k]!.id} on together`);
     return miss.length ? miss.join('; ') : true;
   };
-const one = (doc: Doc, tag: string) => byTag(placed(doc).all, tag)[0]?.el;
+const one = (doc: Read, tag: string) => byTag(comps(doc), tag)[0];
 
 const TASKS: Task[] = [
   {
@@ -101,10 +88,11 @@ const TASKS: Task[] = [
       const s = one(doc, 'lower-third')!;
       const w = one(was, 'lower-third')!;
       if (attr(s, 'side') !== 'right') return `side ${attr(s, 'side')}`;
-      if (attr(s, 'accent') !== 'tertiary') return `accent ${attr(s, 'accent')}`;
+      // a color in TSX: the theme's token, {md.sys.color.tertiary}
+      if (!/^\{md\.sys\.color\.tertiary\}$/.test(String(attr(s, 'accent')))) return `accent ${attr(s, 'accent')}`;
       if (attr(s, 'name') !== attr(w, 'name') || attr(s, 'role') !== attr(w, 'role')) return 'name or role changed';
       const hold = Number(attr(s, 'hold'));
-      const longer = Math.abs(hold - 4.5) < 0.05 || (hold === 3.5 && Number(s.end ?? 99) > Number(w.end ?? 7.5));
+      const longer = Math.abs(hold - 4.5) < 0.05 || (hold === 3.5 && s.end > w.end + 0.5);
       return longer ? true : `hold ${hold}, end ${s.end}`;
     },
   },
@@ -118,10 +106,13 @@ const TASKS: Task[] = [
       if (!String(attr(q, 'mark') ?? '').includes('complex things should be possible')) return `mark ${attr(q, 'mark')}`;
       const ks = keyed(q, 'highlight');
       if (!ks.length) return 'highlight not keyed';
-      const land = ks.find((a) => Number(a.to) === 1);
-      if (!land) return 'highlight never reaches 1';
-      const from = Number(land.at ?? 0);
-      const at = from + Number(land.dur ?? 0);
+      // keyframes are the agent's or sampled a frame apart: the sweep starts at the last key still at 0 before the
+      // first that reaches 1
+      const land = ks.findIndex((k) => Number(k.value) >= 0.999);
+      if (land < 0) return 'highlight never reaches 1';
+      const before = ks.slice(0, land).filter((k) => Number(k.value) <= 0.001);
+      const from = before.length ? before.at(-1)!.at : ks[land]!.at;
+      const at = ks[land]!.at;
       return from >= 2.7 && from <= 3.3 && at <= 3.9 ? true : `sweeps ${from}–${at}s`;
     },
   },
@@ -131,19 +122,20 @@ const TASKS: Task[] = [
     kind: 'edit',
     text: '在 steps 和 words 之间插入一个 6 秒的新段落：一个带数字编号的列表，标题「Why components」，三项：Fewer tokens、Fewer mistakes、Faster edits，并且逐项高亮。后面的段落都往后顺延 6 秒。',
     done: (doc, was) => {
-      const { all, length } = placed(doc);
-      const lists = byTag(all, 'list-reveal').filter((p) => attr(p.el, 'title') === 'Why components');
+      const { length } = doc;
+      const all = comps(doc);
+      const lists = byTag(all, 'list-reveal').filter((p) => attr(p, 'title') === 'Why components');
       if (lists.length !== 1) return `${lists.length} new lists`;
       const l = lists[0]!;
-      const items = attr(l.el, 'items');
+      const items = attr(l, 'items');
       if (!Array.isArray(items) || items.length !== 3 || !items.join().includes('Fewer mistakes')) return `items ${JSON.stringify(items)}`;
-      if (attr(l.el, 'marker') !== 'number') return `marker ${attr(l.el, 'marker')}`;
-      if (!keyed(l.el, 'active').length) return 'not walked through';
+      if (attr(l, 'marker') !== 'number') return `marker ${attr(l, 'marker')}`;
+      if (!keyed(l, 'active').length) return 'not walked through';
       if (Math.abs(l.start - 20) > 0.5) return `starts at ${l.start.toFixed(2)}`;
       const quote = byTag(all, 'quote-card')[0]!;
       const end = byTag(all, 'end-card')[0]!;
       if (Math.abs(quote.start - 26) > 0.5 || Math.abs(end.start - 33) > 0.5) return `quote at ${quote.start}, end card at ${end.start}`;
-      if (Math.abs(length - (placed(was).length + 6)) > 0.5) return `${length} s long`;
+      if (Math.abs(length - (was.length + 6)) > 0.5) return `${length} s long`;
       return true;
     },
   },
@@ -155,7 +147,7 @@ const TASKS: Task[] = [
     done: film({
       min: 40,
       max: 65,
-      tags: { 'title-card': 4, 'list-reveal': 3, 'lower-third': 1, 'subtitle-track': 1, 'quote-card': 1, 'end-card': 1 },
+      tags: { 'title-card': 4, 'list-reveal': 3, 'lower-third': 1, 'subtitle-line': 3, 'quote-card': 1, 'end-card': 1 },
       words: ['Lumen', 'Mia Chen', 'Download free', '01', '03'],
       keys: [
         ['list-reveal', 'active'],
@@ -171,7 +163,7 @@ const TASKS: Task[] = [
     done: film({
       min: 45,
       max: 80,
-      tags: { 'title-card': 5, 'lower-third': 1, 'subtitle-track': 1, 'end-card': 1 },
+      tags: { 'title-card': 5, 'lower-third': 1, 'subtitle-line': 3, 'end-card': 1 },
       words: ['天空', '李老师', '关注我们', '日落'],
       keys: [],
     }),
@@ -235,6 +227,8 @@ const fresh = async () => {
       { name, composition: { version: 2, meta: { width: 1920, height: 1080, fps: 30, theme: 'light' }, elements: [] } },
       ctx,
     );
+  // the project in TSX, as opening it leaves it (convertOnOpen): the turns and the checks work on compositions/*.tsx
+  await registry.run('convert_project', {}, ctx);
   return { dir, ctx };
 };
 const report: Record<string, unknown>[] = [];
@@ -250,8 +244,8 @@ for (let rep = 0; rep < REPS; rep++)
     for (const arm of ARMS) {
       const { dir, ctx } = await fresh();
       const project = new Project(dir);
-      const doc = () => JSON.parse(fs.readFileSync(path.join(dir, 'compositions', `${task.composition}.json`), 'utf8')) as Doc;
-      const was = doc();
+      const doc = () => readComposition(dir, task.composition);
+      const was = await doc();
       const chats = new Chats(project, REPO);
       const chat = chats.create({ engine: 'deepseek', ...(arm === 'compose' ? { mode: 'compose' as const } : {}) }, task.composition);
       requests = [];
@@ -269,7 +263,7 @@ for (let rep = 0; rep < REPS; rep++)
       const s = Math.round((Date.now() - t0) / 100) / 10;
       let done: string | true;
       try {
-        done = task.done(doc(), was);
+        done = task.done(await doc(), was);
       } catch (e) {
         done = `check threw: ${e instanceof Error ? e.message : e}`;
       }
@@ -286,7 +280,7 @@ for (let rep = 0; rep < REPS; rep++)
         await registry
           .run('render', { composition: task.composition, scale: 0.5, quality: 'draft', out: video }, ctx)
           .catch((e: Error) => console.log(`render ${task.id} ${arm}: ${e.message}`));
-        fs.copyFileSync(path.join(dir, 'compositions', `${task.composition}.json`), video.replace(/\.mp4$/, '.json'));
+        fs.copyFileSync(path.join(dir, 'compositions', `${task.composition}.tsx`), video.replace(/\.mp4$/, '.tsx'));
       }
       const input = requests.reduce((a, r) => a + r.input, 0);
       const cached = requests.reduce((a, r) => a + r.cached, 0);

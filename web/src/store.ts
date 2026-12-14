@@ -29,6 +29,27 @@ const repoText = import.meta.glob(['../../tokens/**/*.json', '../../styles/**/*'
   eager: true,
 }) as Record<string, string>;
 
+// MOGA's engine library (its packs' components, read and packed by convert_project), each file fetched the first time
+// a project in JSON is converted in the tab, not with the page
+const libraryFiles = import.meta.glob('../../engine/library/**/*', { query: '?url', import: 'default' }) as Record<string, () => Promise<string>>;
+let library: Promise<void> | undefined;
+/** MOGA's engine library in the tab's files, where ops/project.ts REPO says it is; loaded once. */
+export function loadLibrary(): Promise<void> {
+  return (library ??= Promise.all(
+    Object.entries(libraryFiles).map(async ([k, url]) => {
+      const bytes = new Uint8Array(await (await fetch(await url())).arrayBuffer());
+      put(`${REPO.replace(/\/$/, '')}/${k.replace(/^(\.\.\/)+/, '')}`, bytes);
+    }),
+  ).then(
+    () => undefined,
+    // a fetch that failed is tried again the next time
+    (e: unknown) => {
+      library = undefined;
+      throw e;
+    },
+  ));
+}
+
 async function opfs(): Promise<FileSystemDirectoryHandle> {
   const root = await navigator.storage.getDirectory();
   return root.getDirectoryHandle(OPFS_DIR, { create: true });

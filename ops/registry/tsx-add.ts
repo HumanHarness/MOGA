@@ -61,7 +61,7 @@ export async function tsxAddElements(
       });
     else if (it.kind !== undefined) throw new Error(`a ${it.kind} element is not yet for a TSX composition`);
     else if (it.media !== undefined) {
-      const m = mediaElement(ctx.project.dir, it.media, w, h);
+      const m = await mediaElement(ctx.project.dir, it.media, w, h);
       const { src, in: _in, ...rest } = m.el.props as Record<string, unknown>;
       void src;
       // a project path: the file as the media table has it, where the project keeps it

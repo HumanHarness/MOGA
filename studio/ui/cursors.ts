@@ -7,7 +7,7 @@
 //   selection toolbar and a comment's card by their empty surface; a curve's point): the same hand (dragCursor).
 // - A number changed by dragging across it (a value field, a score chip): the sideways arrows (VALUE_DRAG).
 // - A clip's edge on the timeline, dragged to trim it: the same sideways arrows (TRIM).
-// - A line between two things moved sideways (the compare wipe): the column resize arrows (DIVIDER); up and down (the
+// - A line between two things moved sideways (a timeline divider): the column resize arrows (DIVIDER); up and down (the
 //   curve area's foot): the row resize arrows (ROW_DIVIDER).
 // - A floating surface's corner, dragged to size it (the selection toolbar): the diagonal arrows (cornerCursor).
 // - A place a point is set on precisely (the easing curve's box): the crosshair (PRECISE).

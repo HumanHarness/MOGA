@@ -3,14 +3,15 @@
 import path from 'node:path';
 import fs from './node/fs.ts';
 import { Project, REPO } from '../../ops/project.ts';
-import { Renderer } from '../../ops/render.ts';
+// web/src/engine-draw.ts in the bundle (vite.config.ts tabModules)
+import { EngineRenderer } from '../../ops/engine-draw.ts';
 import { Chats } from '../../agent/chat.ts';
 import { registry } from '../../ops/registry.ts';
 import { idOf, listProjects, onClosed, openProject } from '../../ops/projects.ts';
 import type { Context } from '../../ops/context.ts';
 // the tab's engine module (agent/engines.ts is swapped for it in the bundle, so this is the same instance)
 import { bindEngine } from './engines.ts';
-import { boot, ensureProject, flush, HOME, keepThrough, PROJECT, unloadedProjects } from './store.ts';
+import { boot, ensureProject, flush, HOME, keepThrough, loadLibrary, PROJECT, unloadedProjects } from './store.ts';
 import { HOME_OPS } from './home-ops.ts';
 import { ready } from './media.ts';
 import { runFlightInWorker } from './flight.ts';
@@ -80,10 +81,14 @@ export function contextOf(dir: string): Context {
     const project = new Project(dir);
     c = {
       project,
-      renderer: new Renderer(project),
+      // a TSX composition's stills and videos drawn by MOGA's engine in the tab, the rest by the stage
+      renderer: new EngineRenderer(project),
       chats: new Chats(project, REPO),
       outDir: path.join(dir, 'out'),
       surface: 'http',
+      // a project still in JSON is converted to TSX before its first operation, as moga serve converts it
+      opened: true,
+      convertReady: loadLibrary,
       htmlDeckStage: () => import('virtual:moga-deck-stage').then((m) => m.default),
       onChange: () => changed(),
     };
@@ -138,7 +143,8 @@ registry.runOp = async (name: string, input: unknown, c: Context) => {
   // write its folder again without moga.json, and the tab would fail to start (formal/opfs/OpfsMirror.tla, GuardGone)
   if (!HOME_OPS.has(name) && !fs.existsSync(path.join(c.project.dir, 'moga.json')))
     throw new Error(`the project at ${c.project.dir} was deleted: open another project (list_projects) to work in`);
-  // the TSX reader's bytes load on its first use (node/format-load.ts): a TSX file opened in a project that syncs nothing
-  if (!formatReady() && (name.includes('tsx') || /\.tsx"/.test(JSON.stringify(input ?? {})))) await loadFormat();
+  // the TSX reader's bytes load before a project's first operation (node/format-load.ts): its compositions are in TSX
+  // (each project in JSON is converted when it opens), and every operation on one reads or writes it
+  if (!formatReady() && !HOME_OPS.has(name)) await loadFormat();
   return runOp(name, input, c);
 };

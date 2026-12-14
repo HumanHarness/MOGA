@@ -31,6 +31,13 @@ function scopeName(s: NonNullable<Scope>) {
 export function HistoryButton() {
   const open = signal(false);
   const picking = signal(false);
+  const setOpen = (next: boolean) => {
+    if (next === open()) return;
+    open.set(next);
+    // A TSX tab can open without a timeline refresh, so the button must also load the first list.
+    if (next) void loadVersions();
+    else picking.set(false);
+  };
   const waiting = () => queue().length;
   const scope = () => scopeInFront();
   // nothing in front to list: the whole project's
@@ -38,11 +45,7 @@ export function HistoryButton() {
   return (
     <Popover
       open={open()}
-      onOpenChange={({ open: o }) => {
-        open.set(o);
-        if (o) void loadVersions();
-        else picking.set(false);
-      }}
+      onOpenChange={({ open: o }) => setOpen(o)}
       placement="bottom"
       align="end"
       offset={6}
@@ -55,7 +58,7 @@ export function HistoryButton() {
             label={tr('panel.history')}
             size="sm"
             variant={open() ? 'tonal' : 'standard'}
-            onPress={() => open.set(!open())}
+            onPress={() => setOpen(!open())}
             testID="history-open"
           />
           <If when={waiting()}>
@@ -117,14 +120,7 @@ export function HistoryButton() {
             </>
           }
         >
-          <VersionPicker
-            scope={scope()!}
-            cancel={() => picking.set(false)}
-            close={() => {
-              picking.set(false);
-              open.set(false);
-            }}
-          />
+          <VersionPicker scope={scope()!} cancel={() => picking.set(false)} close={() => setOpen(false)} />
         </If>
       </View>
     </Popover>
@@ -132,7 +128,8 @@ export function HistoryButton() {
 }
 
 function VersionPicker(props: { scope: NonNullable<Scope>; cancel: () => void; close: () => void }) {
-  const selected = signal(target()?.grid ?? []);
+  // A comparison opened by an agent can contain several compositions at the same version.
+  const selected = signal(target()?.grid?.filter((x) => !x.composition) ?? []);
   const list = () => versionsIn(props.scope) ?? [];
   const index = (id: string) => selected().findIndex((x) => x.id === id);
   const toggle = (id: string, title: string) => {

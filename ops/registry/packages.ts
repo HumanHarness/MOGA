@@ -80,7 +80,7 @@ export const PACKAGE_OPERATIONS: Operation[] = [
         warnings,
       );
       const previews = first && i.preview !== false ? await coverOf(ctx, first.name, warnings) : undefined;
-      const { bytes, manifest, skipped } = bundles.packFolder(ctx.project, sourceOf(i), { ...(i as bundles.BundleOptions), previews });
+      const { bytes, manifest, skipped } = await bundles.packFolder(ctx.project, sourceOf(i), { ...(i as bundles.BundleOptions), previews });
       const dir = i.to ? path.resolve(ctx.project.dir, i.to) : path.join(ctx.outDir, 'packages');
       fs.mkdirSync(dir, { recursive: true });
       const file = path.join(dir, packages.fileName(manifest));
@@ -282,7 +282,7 @@ export const PACKAGE_OPERATIONS: Operation[] = [
       hub.asMoga(i.as, i.name, async () => {
         if (i.media) {
           if (i.tag || i.whole_project) throw new Error('media: true publishes media alone: give folder or files, not tag or whole_project');
-          const packed = packMediaFile(ctx, { ...i, license: i.license === 'MIT' || !i.license ? 'CC0-1.0' : i.license });
+          const packed = await packMediaFile(ctx, { ...i, license: i.license === 'MIT' || !i.license ? 'CC0-1.0' : i.license });
           const r = await publishWithThumbs(new Uint8Array(fs.readFileSync(packed.file)), { request: i.request_public, private: i.private, space: i.space });
           const warnings: string[] = [];
           const previews = i.preview !== false ? await publishMediaPreviews(ctx, r.hash, packed.items, warnings) : 0;
@@ -429,10 +429,12 @@ export const PACKAGE_OPERATIONS: Operation[] = [
         const what = bundle ? `folder ${folder}` : tag;
         if (pkg.version) {
           const now = bundle
-            ? bundles.packFolder(ctx.project, folder, {
-                version: pkg.version,
-                name: i.name,
-              }).manifest.files
+            ? (
+                await bundles.packFolder(ctx.project, folder, {
+                  version: pkg.version,
+                  name: i.name,
+                })
+              ).manifest.files
             : packages.packComponent(ctx.project.dir, tag, {
                 version: pkg.version,
                 name: i.name,

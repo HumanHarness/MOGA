@@ -6,6 +6,9 @@
 // the DOM stage for it. Picking and following answer from the engine's own boxes (`boxes`, `hit`): `follow`, `pick`,
 // `hit` (a marquee or lasso), `drawn` and `near`, each in the DOM stage's words (runtime/host.ts); `solo` draws only
 // the elements named, or leaves those hidden out.
+import type { Sound } from '../core/types.ts';
+import { setVolume } from './sound.ts';
+import { comparisonSound } from './compare-sound.ts';
 import { onFrame, picks, type Box, type Outline } from './region.ts';
 import { groundsLast, nearestOver } from '../core/near.ts';
 import { tunedSource, type Editable } from './engine-tune.ts';
@@ -14,6 +17,7 @@ import { frameOf, openEngine, secondsOf, type At, type EngineClient, type Meta, 
 type Pick = { scene: string; layer: string };
 type Msg = {
   type: string;
+  volume?: number;
   t?: number;
   to?: number;
   seq?: number;
@@ -21,6 +25,7 @@ type Msg = {
   composition?: string;
   /** a TSX composition of the project, by path (compositions/<name>.tsx), loaded as written */
   tsx?: string;
+  version?: string;
   theme?: string;
   picks?: Pick[];
   x?: number;
@@ -132,7 +137,8 @@ function onPlay(e: PlayEvent) {
 
 async function boot(): Promise<EngineClient> {
   engine ??= openEngine(canvas, onPlay, {
-    page: new URLSearchParams(location.search).has('page'),
+    // A sandboxed Studio frame has an opaque origin and cannot start a module worker.
+    page: window.origin === 'null' || new URLSearchParams(location.search).has('page'),
   }).then((e) => (ready = e));
   engine.catch(() => (engine = null));
   return engine;
@@ -158,7 +164,7 @@ async function addSheet(e: EngineClient, href: string) {
       facesAdded.add(key);
       const bytes = f.base64
         ? Uint8Array.from(atob(f.base64), (c) => c.charCodeAt(0))
-        : new Uint8Array(await (await fetch(new URL(f.url!, new URL(href, location.href)))).arrayBuffer());
+        : new Uint8Array(await (await fetch(new URL(f.url!, new URL(href, document.baseURI)))).arrayBuffer());
       await e.ask(
         {
           op: 'font',
@@ -176,8 +182,8 @@ async function addSheet(e: EngineClient, href: string) {
 /** The stage's faces (the stylesheets runtime/stage.html links) and the packs'. */
 async function addFonts(e: EngineClient, sheets: string[]) {
   if (!fontsAdded) {
-    const html = await (await fetch(new URL('./stage.html', location.href))).text();
-    const links = [...html.matchAll(/<link rel="stylesheet" href="([^"]+)"/g)].map((m) => new URL(m[1]!, new URL('./stage.html', location.href)).href);
+    const html = await (await fetch(new URL('./stage.html', document.baseURI))).text();
+    const links = [...html.matchAll(/<link rel="stylesheet" href="([^"]+)"/g)].map((m) => new URL(m[1]!, new URL('./stage.html', document.baseURI)).href);
     for (const href of links) await addSheet(e, href).catch(() => {});
     fontsAdded = true;
   }
@@ -189,6 +195,7 @@ async function addFonts(e: EngineClient, sheets: string[]) {
 let shown: {
   composition: string;
   tsx?: string;
+  version?: string;
   theme?: string;
   tune: Tune | null;
 } | null = null;
@@ -200,24 +207,32 @@ let untuned: {
 } | null = null;
 
 /** The engine's source for what `shown` names, loaded into the engine; false when a newer load or tune replaced it. */
-async function source(e: EngineClient, gen: () => boolean): Promise<{ pickable?: Record<string, string> } | false> {
+async function source(e: EngineClient, gen: () => boolean): Promise<{ pickable?: Record<string, string>; sounds?: Sound[] } | false> {
   const s = shown!;
   const q = new URLSearchParams({
     ...(s.tsx ? { tsx: s.tsx } : { composition: s.composition, ...(s.theme ? { theme: s.theme } : {}) }),
+    ...(s.version !== undefined ? { version: s.version } : {}),
     ...(s.tune ? { tune: JSON.stringify(s.tune) } : {}),
   });
-  const got = (await (await fetch(`/api/engine-source?${q}`)).json()) as {
+  const got = (await (await fetch(`../api/engine-source?${q}`)).json()) as {
+    version?: string;
     entry?: string;
     files?: Record<string, string>;
     sheets?: string[];
     skipped?: string;
     error?: string;
     pickable?: Record<string, string>;
+    sounds?: Sound[];
   };
   if (!gen()) return false;
   if (!got.entry || !got.files) throw new Error(got.skipped ?? got.error ?? 'no engine source');
+  // An older server can ignore the requested version and hand back the working file.
+  if (s.version !== undefined && got.version !== s.version) throw new Error('version not found: ' + s.version);
   await addFonts(e, got.sheets ?? []);
+  // A later version can finish loading while this one still waits for its fonts.
+  if (!gen()) return false;
   const editable = await compile(e, got.entry, got.files);
+  if (!gen()) return false;
   untuned = s.tune ? null : { entry: got.entry, files: got.files, editable };
   return got;
 }
@@ -246,29 +261,37 @@ async function stop(e: EngineClient | null) {
   if (e) t = secondsOf(await e.pause(), rate);
 }
 
+const comparison = comparisonSound(reply);
 async function load(m: Msg) {
+  comparison.load();
   const gen = ++loadGen;
   const e = await boot();
   await stop(e);
+  if (gen !== loadGen) return;
   shown = {
     composition: m.composition ?? '',
     tsx: m.tsx,
+    version: m.version,
     theme: m.theme,
     tune: m.tune ?? null,
   };
   const got = await source(e, () => gen === loadGen);
   if (!got) return;
   const meta = (await e.ask<Meta>({ op: 'meta' })).answer;
+  if (gen !== loadGen) return;
   width = meta.width;
   height = meta.height;
   rate = meta.rate;
   owners = got.pickable ?? {};
   duration = meta.duration;
   await draw(e);
+  if (gen !== loadGen) return;
   const fps = rate.num / rate.den;
   reply({
     type: 'loaded',
     engine: true,
+    hasSound: comparison.load(got.sounds),
+    version: m.version,
     duration,
     fps,
     width,
@@ -283,7 +306,7 @@ async function load(m: Msg) {
  * frame shown staying until it lands, and tunes that come meanwhile are taken together once it does. */
 let tuning = false;
 async function tune(over: Tune | null) {
-  if (!shown || !ready) return;
+  if (!shown || !ready || shown.version !== undefined) return;
   const e = ready;
   shown = { ...shown, tune: over };
   if (tuning) return;
@@ -310,6 +333,8 @@ async function tune(over: Tune | null) {
 }
 
 async function handle(m: Msg) {
+  if (m.type === 'compare-sound') return comparison.sync(m);
+  if (m.type === 'volume' && typeof m.volume === 'number') return setVolume(m.volume);
   if (m.type === 'load') return load(m);
   if (m.type === 'frame' && typeof m.t === 'number') {
     await stop(ready);

@@ -30,12 +30,12 @@ export async function publishMediaPreviews(ctx: Context, hash: string, items: { 
     if (it.kind !== 'media') continue;
     const file = path.join(ctx.project.dir, 'media', ...it.name.split('/'));
     try {
-      const p = mediaPreviews(file, it.media ?? { type: mediaTypeOf(it.name)! });
+      const p = await mediaPreviews(file, it.media ?? { type: mediaTypeOf(it.name)! });
       if (p.cover) for (const theme of ['light', 'dark'] as const) await setItemCover(hash, 'media', it.name, theme, p.cover);
       if (p.audio) await setItemMedia(hash, it.name, 'audio', p.audio);
       if (p.sprite) await setItemMedia(hash, it.name, 'sprite', p.sprite);
       if (p.cover || p.audio || p.sprite) sent++;
-      else warnings.push(`${it.name} has no preview on the Hub: ffmpeg could not read it`);
+      else warnings.push(`${it.name} has no preview on the Hub: it could not be read`);
     } catch (e) {
       warnings.push(`${it.name} has no preview on the Hub: ${(e as Error).message}`);
     }
@@ -44,12 +44,12 @@ export async function publishMediaPreviews(ctx: Context, hash: string, items: { 
 }
 
 /** Packs media into out/packages (or `to`) and says what it holds. */
-export function packMediaFile(ctx: Context, i: Record<string, any>) {
+export async function packMediaFile(ctx: Context, i: Record<string, any>) {
   if (!!i.folder === !!i.files?.length) throw new Error('give folder (a library folder whose media to pack) or files (media/… paths), one of them');
   const names: string[] = i.folder ? mediaIn(ctx.project, i.folder) : (i.files as string[]).map(underMedia);
   const folder = i.folder ? folderPath(i.folder) : (i.title ?? i.name?.split('/').at(-1) ?? 'media');
   if (!folder) throw new Error('name the folder whose media to pack');
-  const { bytes, manifest } = packMedia(ctx.project, names, { ...i, version: i.version, folder } as Parameters<typeof packMedia>[2]);
+  const { bytes, manifest } = await packMedia(ctx.project, names, { ...i, version: i.version, folder } as Parameters<typeof packMedia>[2]);
   const dir = i.to ? path.resolve(ctx.project.dir, i.to) : path.join(ctx.outDir, 'packages');
   fs.mkdirSync(dir, { recursive: true });
   const file = path.join(dir, fileName(manifest));

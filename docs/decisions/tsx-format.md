@@ -288,6 +288,26 @@ needs. It holds a graph and none of a placement: its nodes, effects, notes and s
   with the version that has it (`format-too-new`: "`<Glow>` needs format 1.3, MOGA 1.4 or later").
 - **A major version may change meaning**, and comes with `moga migrate`, which rewrites a project to it and checks the
   result by drawing the same frames (the 0.x → 1.0 converter, `engine/convert.ts`, is the first of these).
+- **Migrations are a chain, each step checked over its format's space, not over samples** (#1345). A project
+  written in any earlier format reaches today's through every step after it, in order, as a project file of Adobe's
+  2024 opens in 2026: JSON version 1 (scenes) → JSON version 2 (`core/migrate.ts`) → TSX 1.0 (`engine/convert.ts`) →
+  each later major. A step is accepted on what it does to the whole format it reads, so each comes with:
+  - **its space**: the dimensions of what its input format can hold, generated from that format's own table of
+    props and kinds (for JSON, `core/props.ts`, `engine/space.ts`), so a prop the format gains is a dimension the
+    check covers (a test fails until it has a value that shows);
+  - **bounded, exhaustive cases**, in the spirit of a model checker run on small constants: every feature alone,
+    every way a value moves alone, and every two features of a kind together at least once (pairwise), across the
+    contexts that hold them (frame rate, theme, nesting, a camera flat and in depth). Random sets from a seed go
+    further, and any case is reproduced from its seed;
+  - **invariants checked on every case**: nothing the old format draws is dropped silently (each feature is written,
+    or named in what the step reports it cannot carry: `engine/space-check.ts`, a differential of each element
+    against its copy without one feature, every drop then confirmed by the old renderer drawing it), the output
+    compiles, the same input gives the same bytes, and the old renderer and the new one draw the same frames within
+    the step's tolerance;
+  - **a ratchet**: what a step still drops is listed (`engine/space-known.json`), a test fails on anything new and on
+    anything listed that no longer happens, so the list only shrinks, one dimension at a time (an issue each);
+  - **monkey walks**: projects made by random sequences of real operations (test/monkey), each converted and held to
+    the same invariants, for documents no generator thinks of.
 - **Types for editors** are published as `@moga/format` at the same version (generated from the engine's table of
   elements, attributes and functions): a project's `tsconfig.json` names it, so any editor completes attributes and
   underlines a wrong one before MOGA sees the file. The types are help; the engine's check is the authority.

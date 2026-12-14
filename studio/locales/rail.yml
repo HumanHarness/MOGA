@@ -111,3 +111,13 @@ rail.choices:
   de: 'In der Leiste zeigen'
   fr: 'Afficher dans la barre'
   pt: 'Mostrar na barra'
+rail.more:
+  en: 'More'
+  zh: '更多'
+  zh-Hant: '更多'
+  ja: 'その他'
+  ko: '더보기'
+  es: 'Más'
+  de: 'Mehr'
+  fr: 'Plus'
+  pt: 'Mais'

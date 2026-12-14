@@ -117,7 +117,6 @@ export const AREAS: [string, string[]][] = [
     [
       'new_composition',
       'put_composition',
-      'patch_composition',
       'convert_project',
       'read_tsx',
       'fork_branch',

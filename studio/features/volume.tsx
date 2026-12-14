@@ -3,7 +3,7 @@
 // in a "volume" message (runtime/host.ts), the sounds a stage hands the app (an iPad: stage-sound.ts) and a sound
 // played from the library (listen.ts, which a media player caps at 100%) go through it here. In the preview's play
 // row, beside the loop button: one chip, its speaker and how loud, dragged sideways for the level and pressed to mute
-// or go back to 100%, as the compare row's onion chip is dragged for its mix.
+// or go back to 100%.
 import { computed, effect, signal, Storage, View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { Hint } from '../ui/button';

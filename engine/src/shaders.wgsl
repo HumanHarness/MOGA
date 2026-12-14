@@ -11,14 +11,8 @@
 
 struct View {
   size: vec2<f32>,
-  pad: vec2<f32>,
-  // the output (colour.rs Output::uniform): x its transfer (0 sRGB, 1 linear, 2 PQ, 3 HLG), y 1 when it is 8-bit
-  // sRGB, which takes the working values as they are
-  out: vec4<f32>,
-  // the working space's primaries to the output's, by rows
-  out_r: vec4<f32>,
-  out_g: vec4<f32>,
-  out_b: vec4<f32>,
+  origin: vec2<f32>,
+  colour: OutputColour,
 };
 
 struct BoxPrim {
@@ -44,6 +38,7 @@ struct PathPrim {
 };
 
 struct LayerPrim {
+  origins: vec4<f32>,  // source xy and mask zw, in frame pixels
   inv: vec4<f32>,     // frame pixels to the clip's space
   inv_t: vec4<f32>,   // e f, clip units per pixel, opacity
   bounds: vec4<f32>,
@@ -76,7 +71,7 @@ struct Out {
 fn corner(bounds: vec4<f32>, v: u32) -> vec4<f32> {
   // two triangles: 0 1 2, 2 1 3
   let k = array<vec2<f32>, 6>(vec2(0.0, 0.0), vec2(1.0, 0.0), vec2(0.0, 1.0), vec2(0.0, 1.0), vec2(1.0, 0.0), vec2(1.0, 1.0));
-  let p = mix(bounds.xy, bounds.zw, k[v]);
+  let p = mix(bounds.xy, bounds.zw, k[v]) - view.origin;
   return vec4(p.x / view.size.x * 2.0 - 1.0, 1.0 - p.y / view.size.y * 2.0, 0.0, 1.0);
 }
 
@@ -110,13 +105,14 @@ fn box_vs(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> Out
 
 @fragment
 fn box_fs(in: Out) -> @location(0) vec4<f32> {
+  let frame_px = in.pos.xy + view.origin;
   let b = boxes[in.index];
-  let p = to_local(b.inv, b.inv_t, in.pos.xy);
+  let p = to_local(b.inv, b.inv_t, frame_px);
   let aa = b.inv_t.z;
   let outer = coverage(rounded4(p, b.size.xy, b.uv), aa);
   var fill = b.fill;
   if (b.dest.x > 0.0) {
-    fill = gradient(u32(b.dest.x) - 1u, in.pos.xy);
+    fill = gradient(u32(b.dest.x) - 1u, frame_px);
   }
   var color = fill * outer;
   let border = b.size.w;
@@ -230,13 +226,14 @@ fn path_vs(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> Ou
 
 @fragment
 fn path_fs(in: Out) -> @location(0) vec4<f32> {
+  let frame_px = in.pos.xy + view.origin;
   let p = paths[in.index];
-  let px = floor(in.pos.xy);
+  let px = floor(frame_px);
   var color = vec4(0.0);
   if (p.ranges.y > 0u) {
     var fill = p.fill;
     if (p.extra.y > 0.0) {
-      fill = gradient(u32(p.extra.y) - 1u, in.pos.xy);
+      fill = gradient(u32(p.extra.y) - 1u, frame_px);
     }
     var c = area(px, p.ranges.x, p.ranges.y, p.m, p.mt.xy);
     if (p.extra.z > 0.5) {
@@ -276,17 +273,27 @@ fn layer_fs(in: Out) -> @location(0) vec4<f32> {
   return layer_color(in);
 }
 
+// Integer loads outside a crop must be transparent on every backend. Blur, displacement and
+// streak taps clamp instead, to the crop's transparent rim or to the actual edge of the frame.
+fn load_at(tex: texture_2d<f32>, p: vec2<f32>) -> vec4<f32> {
+  if (any(p < vec2(0.0)) || any(p >= vec2<f32>(textureDimensions(tex)))) {
+    return vec4(0.0);
+  }
+  return textureLoad(tex, vec2<i32>(p), 0);
+}
+
 fn layer_color(in: Out) -> vec4<f32> {
+  let frame_px = in.pos.xy + view.origin;
   let l = layers[in.index];
   if (l.warp2.w > 0.5) {
-    return warped(l, in.pos.xy);
+    return warped(l, frame_px);
   }
   var k = l.inv_t.w;
   if (l.clip.z > 0.0) {
-    k = k * coverage(rounded4(to_local(l.inv, l.inv_t, in.pos.xy), l.clip.xy, l.corners), l.inv_t.z);
+    k = k * coverage(rounded4(to_local(l.inv, l.inv_t, frame_px), l.clip.xy, l.corners), l.inv_t.z);
   }
   if (l.streak.z < 1.5) {
-    return graded(l, textureLoad(layer_tex, vec2<i32>(in.pos.xy), 0)) * k;
+    return graded(l, load_at(layer_tex, frame_px - l.origins.xy)) * k;
   }
   // motion blur: the layer averaged at copies spread evenly along its move, centred on where it is now
   let n = i32(l.streak.z);
@@ -296,7 +303,7 @@ fn layer_color(in: Out) -> vec4<f32> {
     let u = f32(i) / f32(n - 1) - 0.5;
     // past the frame's edge the layer goes on as its edge pixels (what was drawn there is not kept), so a move or
     // a blur that crosses the edge does not fade into it
-    let at = clamp(vec2<i32>(floor(in.pos.xy - l.streak.xy * u)), vec2(0), size - 1);
+    let at = clamp(vec2<i32>(floor(frame_px - l.streak.xy * u)) - vec2<i32>(l.origins.xy), vec2(0), size - 1);
     sum += textureLoad(layer_tex, at, 0);
   }
   return sum / f32(n) * k;
@@ -316,7 +323,7 @@ fn displaced(l: LayerPrim, m: vec4<f32>, px: vec2<f32>) -> vec4<f32> {
   let p = px - (d - 0.5) * 2.0 * vec2(l.lut_min.w, l.lut_max.w);
   let size = vec2<i32>(textureDimensions(layer_tex));
   let q = p - 0.5;
-  let i0 = vec2<i32>(floor(q));
+  let i0 = vec2<i32>(floor(q)) - vec2<i32>(l.origins.xy);
   let f = q - floor(q);
   var c = vec4(0.0);
   for (var j = 0; j < 4; j++) {
@@ -343,7 +350,7 @@ fn warped(l: LayerPrim, px: vec2<f32>) -> vec4<f32> {
   }
   let size = vec2<i32>(textureDimensions(layer_tex));
   let q = p - 0.5;
-  let i0 = vec2<i32>(floor(q));
+  let i0 = vec2<i32>(floor(q)) - vec2<i32>(l.origins.xy);
   let f = q - floor(q);
   var c = vec4(0.0);
   for (var j = 0; j < 4; j++) {
@@ -400,6 +407,7 @@ fn graded(l: LayerPrim, s: vec4<f32>) -> vec4<f32> {
 // One direction of a Gaussian blur: streak holds the step between taps (px, x y), σ, and the taps either side.
 @fragment
 fn blur_fs(in: Out) -> @location(0) vec4<f32> {
+  let frame_px = in.pos.xy + view.origin;
   let l = layers[in.index];
   let n = i32(l.streak.w);
   let size = vec2<i32>(textureDimensions(layer_tex));
@@ -410,7 +418,7 @@ fn blur_fs(in: Out) -> @location(0) vec4<f32> {
     let d = l.streak.xy * f32(i);
     let w = exp(-dot(d, d) / (2.0 * s * s));
     total += w;
-    let at = clamp(vec2<i32>(floor(in.pos.xy + d)), vec2(0), size - 1);
+    let at = clamp(vec2<i32>(floor(frame_px + d)) - vec2<i32>(l.origins.xy), vec2(0), size - 1);
     sum += textureLoad(layer_tex, at, 0) * w;
   }
   return sum / total;
@@ -418,10 +426,11 @@ fn blur_fs(in: Out) -> @location(0) vec4<f32> {
 
 @fragment
 fn masked_fs(in: Out) -> @location(0) vec4<f32> {
+  let frame_px = in.pos.xy + view.origin;
   let l = layers[in.index];
-  let m = textureLoad(mask_tex, vec2<i32>(in.pos.xy), 0);
+  let m = load_at(mask_tex, frame_px - l.origins.zw);
   if (l.clip.w > 3.5) {
-    return displaced(l, m, in.pos.xy);
+    return displaced(l, m, frame_px);
   }
   var k = m.a;
   if (l.clip.w > 2.5) {
@@ -445,32 +454,13 @@ fn present_vs(@builtin(vertex_index) v: u32) -> @builtin(position) vec4<f32> {
 // dither. Set per pipeline, so it costs nothing at run time.
 override PRESENT_CODE: f32 = 0.0;
 
-// A fixed noise in [-0.4, 0.4) at a pixel (interleaved gradient noise, Jimenez 2014: about uniform, and high in
-// frequency, so it reads as grain finer than a pixel rather than a pattern). Added before the target rounds to its
-// codes, it dithers: a dark gradient rounds to the codes on either side in proportion instead of in flat bands. The same
-// every frame, so a still frame stays still (the frame cache, the encoder). 0.4 of a code either way, not the full
-// half: a flat colour lands within about 0.05 of its code after the trip through linear half floats, and must still
-// round to that code whatever the noise (256 random flat colours: not one pixel changed).
-fn present_dither(pos: vec2<f32>) -> f32 {
-  return (fract(52.9829189 * fract(dot(floor(pos), vec2(0.06711056, 0.00583715)))) - 0.5) * 0.8;
-}
-
 @fragment
 fn present_fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
   let c = textureLoad(layer_tex, vec2<i32>(pos.xy), 0);
-  if (c.a <= 0.0) {
-    return vec4(0.0);
-  }
-  var out: vec4<f32>;
-  if (view.out.y > 0.5) {
-    let rgb = clamp(c.rgb / c.a, vec3(0.0), vec3(1.0));
-    out = vec4<f32>(to_display(rgb) * c.a, c.a);
-  } else {
-    out = vec4<f32>(from_working(c.rgb / c.a) * c.a, c.a);
-  }
+  var out = output_colour(c, view.colour);
   if (PRESENT_CODE > 0.0) {
     // premultiplied: no channel past alpha
-    out = vec4(clamp(out.rgb + present_dither(pos.xy) * PRESENT_CODE, vec3(0.0), vec3(out.a)), out.a);
+    out = vec4(clamp(out.rgb + dither(pos.xy) * PRESENT_CODE, vec3(0.0), vec3(out.a)), out.a);
   }
   return out;
 }

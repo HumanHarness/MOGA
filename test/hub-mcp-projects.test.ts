@@ -287,16 +287,12 @@ test('ChatGPT signs in for its own URL and only calls individually listed tools'
     name: string;
     annotations: { title: string; destructiveHint: boolean; readOnlyHint: boolean; openWorldHint: boolean };
   }[];
-  assert.equal(listed.length, 23);
+  assert.equal(listed.length, 22);
   for (const { name, annotations } of listed) {
     assert.doesNotMatch(annotations.title, /_/);
-    assert.equal(annotations.destructiveHint, ['edit_elements', 'patch_composition', 'put_composition', 'add_code'].includes(name), name);
+    assert.equal(annotations.destructiveHint, ['edit_elements', 'put_composition', 'add_code'].includes(name), name);
     assert.equal(annotations.openWorldHint, false, name);
-    assert.equal(
-      annotations.readOnlyHint,
-      !['create_project', 'edit_elements', 'patch_composition', 'put_composition', 'new_composition', 'note', 'add_code'].includes(name),
-      name,
-    );
+    assert.equal(annotations.readOnlyHint, !['create_project', 'edit_elements', 'put_composition', 'new_composition', 'note', 'add_code'].includes(name), name);
   }
   for (const name of ['load_tools', 'run']) {
     assert.ok(!listed.some((t) => t.name === name));
@@ -311,10 +307,11 @@ test('ChatGPT signs in for its own URL and only calls individually listed tools'
     return result.structuredContent;
   };
   const { project } = await invoke('create_project', { name: 'Review demo' });
-  await invoke('patch_composition', {
+  const main = await invoke('get_composition', { project, name: 'main' });
+  await invoke('put_composition', {
     project,
     name: 'main',
-    patch: [{ op: 'add', path: '/elements/-', value: { id: 'hello', type: 'text', start: 0, end: 1, props: { text: 'Hello' } } }],
+    composition: { ...main, elements: [...(main.elements ?? []), { id: 'hello', type: 'text', start: 0, end: 1, props: { text: 'Hello' } }] },
   });
   const doc = await invoke('get_composition', { project, name: 'main' });
   assert.equal(doc.elements[0].props.text, 'Hello');

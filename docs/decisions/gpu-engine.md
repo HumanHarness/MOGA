@@ -625,16 +625,19 @@ Export leaves ffmpeg on every platform that has a hardware encoder, which is eve
 only one a phone has (iOS cannot start ffmpeg). It is one seam, `engine/src/encode`, beside the decoding seam
 (`engine/src/media`):
 
-- The engine draws a frame into its Rgba8Unorm output, as for the screen and PNGs. A WGSL pass (`encode/nv12.wgsl`)
-  turns it into NV12, BT.709 limited range (chroma the mean of each 2×2 block), written straight into two planes the
-  backend lends (`Backend::planes`); the backend encodes them (`submit`) and muxes them (`finish`). NV12 is what
-  VideoToolbox, NVENC, Media Foundation and MediaCodec all take, so the colour conversion is ours, the same on every
-  platform, and the files are tagged BT.709.
-- **Apple** (`encode/apple.rs`, macOS and iOS): the planes are IOSurface-backed `CVPixelBuffer`s wrapped as wgpu textures
-  on the engine's Metal device (`apple_surface.rs`, shared with decoding); VideoToolbox (hardware only, H.264 High or
-  HEVC Main) encodes them and AVAssetWriter writes the MP4. Nothing is read back to the CPU. A ring of 8 buffers; one is
-  busy from its submit until VideoToolbox's callback for that frame, since the encoder's hold on a buffer shows in no
-  retain count (drawing into a buffer it was still reading stalled the GPU).
+- The engine converts the working texture directly to the [encoder's planes](colour.md#in-and-out)
+  (`encode/nv12.wgsl`, `encode/planes.wgsl`). The backend lends them (`Backend::planes`), encodes them
+  (`submit`) and muxes the film (`finish`).
+- **Apple** (`encode/apple.rs`, macOS and iOS) uses IOSurface-backed `CVPixelBuffer`s wrapped as wgpu textures
+  on the engine's Metal device. VideoToolbox reads them in place for H.264, HEVC or ProRes and AVAssetWriter
+  writes the film. For ProRes the engine queues the next draw behind the current conversion before it waits
+  for that conversion (#1441). Metal keeps drawing while the CPU waits and submits the previous frame.
+  H.264 and HEVC still submit each frame before starting the next draw. They saw no consistent gain and
+  H.264 sometimes produced different pictures when fed on the new schedule.
+  The wait names the previous conversion's submission. Only after it completes can VideoToolbox read that
+  buffer. Before borrowing another pair of planes the engine hands back the previous pair, and at the end
+  it drains the last frame. Each of the eight buffers stays busy from submission until VideoToolbox's callback
+  because the encoder's hold on it shows in no retain count.
 - **ffmpeg** (`encode/ffmpeg.rs`): reads the same planes back and pipes them to libx264/libx265. The fallback where no
   hardware backend exists yet, and the baseline: both get the same YUV, so a comparison measures only the encoders.
 - Next ([media.md](media.md#backlog-in-order)): sound, `render` through this route, NVENC or Media Foundation on

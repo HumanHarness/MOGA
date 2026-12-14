@@ -199,6 +199,8 @@ export function buildGpu(os: string, arch: string, bin: string, sign?: string) {
   const exe = os === 'windows' ? '.exe' : '';
   const triple = rustTarget(os, arch);
   const built = path.join(ROOT, 'engine', 'target', ...(triple ? [triple] : []), 'release', `moga-gpu${exe}`);
+  // the pinned toolchain (rust-toolchain.toml) carries wasm32 only: another target's std is added for it
+  if (triple) run('rustup', ['target', 'add', triple], path.join(ROOT, 'engine'));
   const build = (cef: boolean, as: string) => {
     const args = ['build', '--release', '--bin', 'moga-gpu', '--manifest-path', path.join(ROOT, 'engine', 'Cargo.toml')];
     if (triple) args.push('--target', triple);
@@ -207,7 +209,10 @@ export function buildGpu(os: string, arch: string, bin: string, sign?: string) {
     const dest = path.join(bin, `${as}${exe}`);
     fs.copyFileSync(built, dest);
     fs.chmodSync(dest, 0o755);
-    if (os === 'macos' && sign) run('codesign', ['--force', '--options', 'runtime', '--timestamp', '--sign', sign, dest]);
+    // with CEF, V8 needs to write and run code under the hardened runtime: without these entitlements a notarized
+    // moga-gpu's page renderers crash at start (every page "did not load: ERR_ABORTED")
+    const entitlements = cef ? ['--entitlements', path.join(ROOT, 'engine', 'moga-gpu.entitlements')] : [];
+    if (os === 'macos' && sign) run('codesign', ['--force', '--options', 'runtime', ...entitlements, '--timestamp', '--sign', sign, dest]);
   };
   if (os === 'macos') build(true, 'moga-gpu');
   else {

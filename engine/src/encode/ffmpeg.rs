@@ -133,8 +133,13 @@ fn works(hw: &Hardware, codec: Codec, layout: Layout) -> bool {
 
 impl Ffmpeg {
     /// Software: libx264, libx265 or prores_ks.
-    pub fn open(device: &wgpu::Device, queue: &wgpu::Queue, s: &Settings) -> Result<Self, String> {
-        Self::with(device, queue, s, None)
+    pub fn open(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        s: &Settings,
+        usage: wgpu::TextureUsages,
+    ) -> Result<Self, String> {
+        Self::with(device, queue, s, usage, None)
     }
 
     #[cfg(target_os = "linux")]
@@ -144,6 +149,7 @@ impl Ffmpeg {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         s: &Settings,
+        usage: wgpu::TextureUsages,
     ) -> Result<Self, String> {
         let layout = s.layout()?;
         if s.codec == Codec::ProRes {
@@ -163,13 +169,14 @@ impl Ffmpeg {
             .iter()
             .find(|hw| works(hw, s.codec, layout))
             .ok_or_else(|| format!("ffmpeg could not encode {:?} on {found:?}", s.codec))?;
-        Self::with(device, queue, s, Some(hw.clone()))
+        Self::with(device, queue, s, usage, Some(hw.clone()))
     }
 
     fn with(
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         s: &Settings,
+        usage: wgpu::TextureUsages,
         hardware: Option<Hardware>,
     ) -> Result<Self, String> {
         let (w, h) = (s.width, s.height);
@@ -336,7 +343,7 @@ impl Ffmpeg {
             .map_err(|e| format!("ffmpeg: {e}"))?;
         let stdin = child.stdin.take();
         Ok(Self {
-            planes: Readback::new(device, queue, layout, w, h),
+            planes: Readback::new(device, queue, layout, w, h, usage),
             s: s.clone(),
             hardware,
             child,
@@ -402,7 +409,8 @@ mod tests {
     /// `n` frames of one colour through `prefer`'s encoder: the encoder's name, and the file's first frame as RGB.
     fn export(codec: Codec, prefer: Prefer, path: &std::path::Path) -> (String, Vec<u8>) {
         let instance = wgpu::Instance::default();
-        let (_, device, queue) = pollster::block_on(crate::gpu::device(&instance, None)).unwrap();
+        let (adapter, device, queue) =
+            pollster::block_on(crate::gpu::device(&instance, None)).unwrap();
         let (w, h) = (256, 144);
         let frame = device.create_texture(&wgpu::TextureDescriptor {
             label: None,
@@ -414,7 +422,7 @@ mod tests {
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
-            format: crate::colour::Output::Srgb.format(),
+            format: crate::gpu::WORK,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
         });
@@ -439,7 +447,7 @@ mod tests {
         queue.submit([enc.finish()]);
         let mut s = Settings::new(path, w, h, 30.0);
         s.codec = codec;
-        let backend = open(&device, &queue, &s, prefer).unwrap();
+        let backend = open(&adapter, &device, &queue, &s, prefer).unwrap();
         let mut encoder = Encoder::new(&device, backend, &s);
         for n in 0..10 {
             encoder.frame(&device, &queue, &frame, n).unwrap();

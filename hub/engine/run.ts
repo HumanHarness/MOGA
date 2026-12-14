@@ -47,7 +47,6 @@ export const REMOTE_CORE = [
   'timeline',
   'trail',
   'edit_elements',
-  'patch_composition',
   'new_composition',
   'put_composition',
   'note',

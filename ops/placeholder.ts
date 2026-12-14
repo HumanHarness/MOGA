@@ -3,12 +3,11 @@
 // real picture fades in over it once loaded, so a slow network or a big file never leaves an empty box. It is
 // worked out when a picture is kept (a Hub cover or packed preview at publish, a picture or video brought into the
 // project) and stored beside it; whatever reads it decodes it with the same library (`thumbHashToDataURL`).
-import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { PNG } from 'pngjs';
 import { rgbaToThumbHash } from 'thumbhash';
-import { ffmpeg } from './ffmpeg.ts';
+import { readable, stillOf } from './media-read.ts';
 
 /** ThumbHash takes at most 100 × 100 pixels. */
 const MAX = 100;
@@ -46,43 +45,22 @@ function ofPng(b: Uint8Array): string {
   return placeholderOfPixels(png.width, png.height, new Uint8Array(png.data.buffer, png.data.byteOffset, png.data.length));
 }
 
-/** Any picture or video ffmpeg reads (a video: the frame at `at` seconds), shrunk by ffmpeg to a small PNG. */
-function ofFfmpeg(input: { file: string } | { bytes: Uint8Array }, at = 0): string {
-  const r = spawnSync(
-    ffmpeg(),
-    [
-      '-v',
-      'error',
-      ...(at > 0 ? ['-ss', String(at)] : []),
-      '-i',
-      'file' in input ? input.file : 'pipe:0',
-      '-frames:v',
-      '1',
-      '-vf',
-      `scale=w=${MAX}:h=${MAX}:force_original_aspect_ratio=decrease`,
-      '-f',
-      'image2pipe',
-      '-c:v',
-      'png',
-      'pipe:1',
-    ],
-    { input: 'bytes' in input ? input.bytes : undefined, maxBuffer: 4 * 1024 * 1024, timeout: 15_000 },
-  );
-  if (r.status || !r.stdout?.length) throw new Error(r.stderr?.toString() || 'ffmpeg read no picture');
-  return ofPng(r.stdout);
+/** Any picture or video (a video: the frame at `at` seconds), shrunk to fit 100 × 100 as it is read. */
+async function ofStill(input: { file: string } | { bytes: Uint8Array }, at = 0): Promise<string> {
+  return ofPng(await stillOf(input, { at, box: MAX, format: 'png' }));
 }
 
 /** The placeholder of a picture's bytes (PNG, JPEG, WebP, GIF…), or undefined when it cannot be read. */
-export function placeholderOf(bytes: Uint8Array): string | undefined {
+export async function placeholderOf(bytes: Uint8Array): Promise<string | undefined> {
   try {
-    return isPng(bytes) ? ofPng(bytes) : ofFfmpeg({ bytes });
+    return isPng(bytes) ? ofPng(bytes) : await ofStill({ bytes });
   } catch {
     return undefined;
   }
 }
 
 /** The placeholder of a picture or video file (a video: a frame at `at` seconds), or undefined when unreadable. */
-export function placeholderOfFile(file: string, at = 0): string | undefined {
+export async function placeholderOfFile(file: string, at = 0): Promise<string | undefined> {
   try {
     if (at <= 0) {
       const head = Buffer.alloc(8);
@@ -94,7 +72,7 @@ export function placeholderOfFile(file: string, at = 0): string | undefined {
       }
       if (isPng(head)) return ofPng(fs.readFileSync(file));
     }
-    return ofFfmpeg({ file }, at);
+    return await ofStill({ file }, at);
   } catch {
     return undefined;
   }
@@ -102,14 +80,6 @@ export function placeholderOfFile(file: string, at = 0): string | undefined {
 
 /** A string that is a placeholder: base64 of 5 to 48 bytes (a ThumbHash is about 25). */
 export const isPlaceholder = (v: unknown): v is string => typeof v === 'string' && /^[A-Za-z0-9+/]{7,64}={0,2}$/.test(v);
-
-const canFfmpeg = () => {
-  try {
-    return !!ffmpeg();
-  } catch {
-    return false;
-  }
-};
 
 type Cached = { size: number; mtime: number; placeholder: string | null };
 
@@ -127,7 +97,7 @@ export function placeholders(outDir: string) {
   let changed = false;
   return {
     /** The placeholder of a file (a video's: the frame at `at` seconds); undefined when it cannot be read. */
-    get(file: string, at = 0): string | undefined {
+    async get(file: string, at = 0): Promise<string | undefined> {
       let st: fs.Stats;
       try {
         st = fs.statSync(file);
@@ -136,9 +106,9 @@ export function placeholders(outDir: string) {
       }
       const had = table[file];
       if (had && had.size === st.size && had.mtime === Math.round(st.mtimeMs)) return had.placeholder ?? undefined;
-      const p = placeholderOfFile(file, at);
-      // an unreadable file is remembered as having none, unless ffmpeg was missing (installed later, it is read then)
-      if (p || canFfmpeg()) {
+      const p = await placeholderOfFile(file, at);
+      // an unreadable file is remembered as having none, unless nothing could read it (ffmpeg missing, installed later)
+      if (p || readable()) {
         table[file] = { size: st.size, mtime: Math.round(st.mtimeMs), placeholder: p ?? null };
         changed = true;
       }
@@ -161,14 +131,14 @@ type Listed = { kind: string; name: string; media?: string; duration?: number; p
 
 /** The library's rows with their placeholders: a picture's, and a video's of the frame 40% in (the one its card
  * shows). One not worked out yet is, for a second and a half each listing; the rest come on a later one. */
-export function withPlaceholders<T extends Listed>(rows: T[], dir: string, outDir: string): T[] {
+export async function withPlaceholders<T extends Listed>(rows: T[], dir: string, outDir: string): Promise<T[]> {
   const ph = placeholders(outDir);
   const until = Date.now() + 1500;
   for (const r of rows) {
     const video = r.kind === 'reference';
     if (!video && !(r.kind === 'media' && r.media === 'image')) continue;
     const f = path.resolve(dir, r.name);
-    const p = Date.now() < until ? ph.get(f, video ? +((r.duration ?? 0) * 0.4).toFixed(2) : 0) : ph.peek(f);
+    const p = Date.now() < until ? await ph.get(f, video ? +((r.duration ?? 0) * 0.4).toFixed(2) : 0) : ph.peek(f);
     if (p) r.placeholder = p;
   }
   ph.save();

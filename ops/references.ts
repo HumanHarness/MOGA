@@ -11,7 +11,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { relPath } from './rel.ts';
 import { ffmpeg, runFfmpeg } from './ffmpeg.ts';
-import { footageFps, fpsLabel, nearestFrame, rateArg } from '../core/rate.ts';
+import { probeMedia } from './media-read.ts';
+import { fpsLabel, nearestFrame, rateArg } from '../core/rate.ts';
 
 type Region = { x: number; y: number; w: number; h: number };
 
@@ -71,37 +72,22 @@ export const referenceName = (dir: string, f: string) => {
   return r.startsWith('..') || path.isAbsolute(r) ? path.resolve(f) : r.split(path.sep).join('/');
 };
 
-/** Duration, frame rate and size of a video, read with ffprobe (cached until the file changes). */
+/** Duration, frame rate and size of a video (cached until the file changes). */
 export function probeReference(dir: string, ref: string): Reference {
   const f = referenceFile(dir, ref);
   const st = fs.statSync(f);
   const hit = probed.get(f);
   if (hit && hit.mtime === st.mtimeMs) return hit.ref;
-  const r = spawnSync('ffprobe', [
-    '-v',
-    'error',
-    '-select_streams',
-    'v:0',
-    '-show_entries',
-    'stream=width,height,r_frame_rate,avg_frame_rate:format=duration',
-    '-of',
-    'json',
-    f,
-  ]);
-  if (r.status) throw new Error('ffprobe: ' + r.stderr.toString().trim());
-  const j = JSON.parse(r.stdout.toString()) as {
-    streams?: { width: number; height: number; r_frame_rate: string; avg_frame_rate?: string }[];
-    format?: { duration?: string };
-  };
-  const s = j.streams?.[0];
-  if (!s) throw new Error(`${ref} has no video`);
+  const p = probeMedia(f);
+  const v = p.video;
+  if (!v) throw new Error(`${ref} has no video`);
   const ref2: Reference = {
     path: referenceName(dir, f),
     name: path.basename(ref, path.extname(ref)),
-    duration: +Number(j.format?.duration ?? 0).toFixed(3),
-    fps: footageFps(s.avg_frame_rate) ?? footageFps(s.r_frame_rate) ?? 30,
-    width: s.width,
-    height: s.height,
+    duration: p.duration ?? 0,
+    fps: v.fps ?? 30,
+    width: v.width,
+    height: v.height,
     bytes: st.size,
   };
   probed.set(f, { mtime: st.mtimeMs, ref: ref2 });
@@ -164,7 +150,7 @@ export function clipFolder(dir: string, src: string): string {
 function stillsDir(dir: string, src: string, fps: number) {
   return { f: referenceFile(dir, src), out: `${clipFolder(dir, src)}@${fpsLabel(fps)}` };
 }
-// stills no wider than 3840 px, so a layer that zooms into part of a screen recording stays sharp; the layer scales them to its box
+// stills no wider than 4096 px (DCI 4K), so a layer that zooms into part of a screen recording stays sharp; the layer scales them to its box
 const stillsArgs = (f: string, out: string, fps: number) => [
   '-v',
   'error',
@@ -172,7 +158,7 @@ const stillsArgs = (f: string, out: string, fps: number) => [
   '-i',
   f,
   '-vf',
-  `fps=${rateArg(fps)},scale='min(3840,iw)':-2`,
+  `fps=${rateArg(fps)},scale='min(4096,iw)':-2`,
   '-q:v',
   '3',
   path.join(out, '%06d.jpg'),
