@@ -6,6 +6,7 @@
 // once as it is let go, and kept on the stage until the stage has loaded what was written.
 import { computed, Scroll, signal, Text, untracked, View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
+import { Button as Press } from 'nsh/base';
 import { graphOf, statesOf } from '../../core/node-edits.ts';
 import type { TsxEl } from '../../core/tsx-tree.ts';
 import { activeTab, playhead } from '../store';
@@ -52,6 +53,8 @@ export function reveal(layer: string, node?: string) {
  * in the properties panel, tsx-props.tsx, while it is open). */
 export const tsxShown = () => activeTab()?.kind === 'tsx' && !iconsOnly() && (propsLayout() === 'A' || !isShown(PROPERTIES));
 
+/** How many of a layer's nodes are listed before 显示其余. */
+const ROWS = 30;
 const LABEL = 'text-(length:--type-label-medium) leading-(--type-label-medium-line)';
 const SMALL = 'text-(length:--type-body-small) leading-(--type-body-small-line)';
 
@@ -202,6 +205,15 @@ function LayerRow(props: { layer: TsxEl }) {
   // its nodes, Draw and Output among them, in the file's order; a node's state is said beside it, never only drawn
   const graph = computed(() => graphOf(props.layer));
   const states = computed(() => statesOf(graph()));
+  // a layer of hundreds of nodes lists its first ROWS (each row is ten views, all made at once), more on a press; the
+  // node picked or opened is always among them
+  const limit = signal(ROWS);
+  const shown = computed(() => {
+    const kids = props.layer.children;
+    const p = tsxPick();
+    const want = kids.findLastIndex((c) => (pickedLayer(p) === props.layer.id && pickedNode(p) === c.id) || opened().has(`${props.layer.id}/${c.id}`));
+    return kids.slice(0, Math.max(limit(), want + 1));
+  });
   return (
     <View class="gap-(--space-1)">
       <Row
@@ -225,7 +237,7 @@ function LayerRow(props: { layer: TsxEl }) {
         testID={`tsx-layer-${props.layer.id}`}
       />
       <If when={open()}>
-        <Each of={props.layer.children} key={(n: TsxEl) => n.id}>
+        <Each of={shown()} key={(n: TsxEl) => n.id}>
           {(n: () => TsxEl) => {
             const key = () => `${props.layer.id}/${n().id}`;
             const state = () => states().get(n().id) ?? null;
@@ -252,6 +264,16 @@ function LayerRow(props: { layer: TsxEl }) {
             );
           }}
         </Each>
+        <If when={shown().length < props.layer.children.length}>
+          <Press
+            onPress={() => limit.set(shown().length + ROWS * 2)}
+            accessibilityLabel={tr('preview.tsx_more', { n: props.layer.children.length - shown().length })}
+            class="ml-(--space-8) h-8 justify-center rounded-(--radius) px-(--space-3) hover:bg-accent"
+            testID={`tsx-more-${props.layer.id}`}
+          >
+            <Text class={`${SMALL} tabular-nums text-primary`}>{tr('preview.tsx_more', { n: props.layer.children.length - shown().length })}</Text>
+          </Press>
+        </If>
       </If>
     </View>
   );
