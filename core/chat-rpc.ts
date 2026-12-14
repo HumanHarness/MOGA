@@ -52,7 +52,7 @@ export const chatStoreInputs = {
       mode: {
         enum: ['compose', 'edit', 'orchestrate'],
         description:
-          'Experiment, for a small model (DeepSeek or a provider key): only get_composition, patch_composition and a cut edit_elements, with a short system prompt. compose lists the motion components (place them, key what they expose, time them); edit lists the media (shots, trims, cutaways, music, subtitles; no code, shapes or motion). orchestrate makes an orchestrator: it reads the project but edits nothing itself; it hands work to assignments (create_assignment), chats of their own in the mode that fits, which run at once and report back to it',
+          'Experiment, for a small model (DeepSeek or a provider key): only get_composition, element_params, put_composition and edit_elements, with a short system prompt. compose lists the motion components (place them, key what they expose, time them); edit lists the media (shots, trims, cutaways, music, subtitles; no code, shapes or motion). orchestrate makes an orchestrator: it reads the project but edits nothing itself; it hands work to assignments (create_assignment), chats of their own in the mode that fits, which run at once and report back to it',
       },
     },
   },

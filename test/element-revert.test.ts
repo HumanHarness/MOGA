@@ -10,6 +10,7 @@ import path from 'node:path';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { tmpProject } from './helpers.ts';
+import { patchJson } from './patch-json.ts';
 
 process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
 const ctx = createContext(tmpProject());
@@ -91,8 +92,8 @@ test('an element the change created goes; one it deleted comes back with its pro
   const was = order();
   const tag = structuredClone(logo());
   const at = was.indexOf('logo');
-  await run(
-    'patch_composition',
+  await patchJson(
+    run,
     {
       name: 'teaser',
       patch: [
@@ -117,8 +118,8 @@ test('an element the change created goes; one it deleted comes back with its pro
 
 test('an element the change created and a later edit changed is a conflict: it stays unless forced', async () => {
   const from = await head();
-  await run(
-    'patch_composition',
+  await patchJson(
+    run,
     {
       name: 'teaser',
       patch: [{ op: 'add', path: '/elements/-', value: { id: 'sticker', type: 'text', start: 0, end: 1, props: { text: 'HI', x: 100, y: 100 } } }],

@@ -30,6 +30,7 @@ decision](../docs/decisions/gpu-engine.md).
 | `display-list.ts`      | A composition at a frame as a display list (and what it leaves out, and why)               |
 | `frames.ts`            | Writes a composition's display lists and the stage's faces                                 |
 | `fonts.ts`             | The faces the stage loads, with family, weight and unicode-range, as faces.json            |
+| `ax/verify.ts`         | [Verify GPU frames](../docs/ax/gpu.md), observe work and reduce counterexamples            |
 | `compare.ts`           | The same frames from the stage (`moga still`) and the engine: PSNR and diff images         |
 | `coverage.ts`          | How much of a set of projects the engine draws                                             |
 | `convert-core.ts`      | The JSON → TSX converter, no Node in it: files in through a host, files and bakes out      |
@@ -50,6 +51,15 @@ cargo build --release --manifest-path engine/Cargo.toml
 engine/target/release/moga-gpu --source engine/fixture/source/film.tsx --out engine/out/film
 engine/target/release/moga-gpu --source engine/fixture/source/film.tsx --check   # diagnostics as JSON
 node engine/fixture/source/poster.ts && engine/target/release/moga-gpu --source engine/fixture/source/poster.tsx --json --repeat 3
+```
+
+To measure the cost of small layers at 4K, use `fixture/source/cards.tsx`. Each of the 30 cards moves as one
+opacity group with two overlapping shapes. Ten also blur. The repeat loop times painting and drawing each frame
+through GPU completion, without reading pixels back. Divide 1000 by `framesPerSecond` for milliseconds per frame.
+The first traversal separately reports `medianDrawReadMs` including readback. Use a hardware adapter for timing.
+
+```sh
+engine/target/release/moga-gpu --source engine/fixture/source/cards.tsx --json --repeat 3
 ```
 
 Against the DOM stage, through display lists sampled by MOGA's TypeScript core:

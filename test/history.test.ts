@@ -7,6 +7,7 @@ import path from 'node:path';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { tmpProject } from './helpers.ts';
+import { patchJson } from './patch-json.ts';
 
 const ctx = createContext(tmpProject());
 const agent = { ...ctx, surface: 'mcp' as const, by: { chat: 'c1', message: 'm1' } };
@@ -15,12 +16,12 @@ const title = async () => (await run('get_composition', { name: 'teaser' })).met
 
 test('a change is a commit that says who made it, with what operation, and what it changed', async () => {
   const before = await title();
-  await run('patch_composition', { name: 'teaser', patch: [{ op: 'replace', path: '/meta/title', value: 'v2' }] }, agent);
+  await patchJson(run, { name: 'teaser', patch: [{ op: 'replace', path: '/meta/title', value: 'v2' }] }, agent);
   const log = await run('history', {});
   // the first change also records where the project started
   assert.equal(log.at(-1).op, 'start');
   const c = log[0];
-  assert.equal(c.op, 'patch_composition');
+  assert.equal(c.op, 'put_composition');
   assert.equal(c.author.kind, 'agent');
   assert.deepEqual(c.author.by, { chat: 'c1', message: 'm1' });
   assert.deepEqual(
@@ -36,7 +37,7 @@ test('a change is a commit that says who made it, with what operation, and what 
   assert.equal((await run('history', { commit: log[1].id, path: 'compositions/teaser.json' })).meta.title, before);
   assert.ok(Array.isArray(await run('history', { pending: true })));
   // an operation that changes nothing adds no commit
-  await run('patch_composition', { name: 'teaser', patch: [{ op: 'replace', path: '/meta/title', value: 'v2' }] });
+  await patchJson(run, { name: 'teaser', patch: [{ op: 'replace', path: '/meta/title', value: 'v2' }] });
   assert.equal((await run('history', {})).length, log.length);
 });
 
@@ -45,7 +46,7 @@ test('an edit made outside MOGA is recorded before the next operation, as the pe
   const doc = JSON.parse(fs.readFileSync(f, 'utf8'));
   doc.meta.title = 'by hand';
   fs.writeFileSync(f, JSON.stringify(doc, null, 2) + '\n');
-  await run('patch_composition', { name: 'teaser', patch: [{ op: 'replace', path: '/meta/title', value: 'v3' }] });
+  await patchJson(run, { name: 'teaser', patch: [{ op: 'replace', path: '/meta/title', value: 'v3' }] });
   const [after, outside] = await run('history', {});
   assert.equal(outside.op, 'outside');
   assert.equal(outside.author.kind, 'person');
@@ -54,7 +55,7 @@ test('an edit made outside MOGA is recorded before the next operation, as the pe
 
 test('restore goes back to a version as a new commit, so it can be undone too', async () => {
   const log = await run('history', { path: 'compositions/teaser.json' });
-  const v2 = log.find((c: any) => c.op === 'patch_composition' && c.author.kind === 'agent');
+  const v2 = log.find((c: any) => c.op === 'put_composition' && c.author.kind === 'agent');
   await run('restore', { commit: v2.id });
   assert.equal(await title(), 'v2');
   const [r] = await run('history', {});
@@ -65,7 +66,7 @@ test('restore goes back to a version as a new commit, so it can be undone too', 
 
 test('before: undoes everything from a commit on, as Cursor goes back to before a message', async () => {
   await run('put_asset', { name: 'extra', asset: { type: 'rect', props: { w: 10, h: 10 } } }, agent);
-  await run('patch_composition', { name: 'teaser', patch: [{ op: 'replace', path: '/meta/title', value: 'v4' }] }, agent);
+  await patchJson(run, { name: 'teaser', patch: [{ op: 'replace', path: '/meta/title', value: 'v4' }] }, agent);
   const [last, first] = await run('history', {});
   await run('restore', { commit: first.id, before: true });
   assert.equal(await title(), 'v3');
@@ -82,7 +83,7 @@ test('a snapshot names the current version', async () => {
 
 test('show reads a file as it was in a commit', async () => {
   const log = await run('history', { path: 'compositions/teaser.json' });
-  const v2 = log.findLast((c: any) => c.op === 'patch_composition' && c.author.kind === 'agent');
+  const v2 = log.findLast((c: any) => c.op === 'put_composition' && c.author.kind === 'agent');
   const doc = await run('show', { commit: v2.id, path: 'compositions/teaser.json' });
   assert.equal(doc.meta.title, 'v2');
 });
@@ -90,7 +91,7 @@ test('show reads a file as it was in a commit', async () => {
 test('a conversation turn starts at a checkpoint, and going back to it undoes what the turn did', async () => {
   const { checkpoint } = await import('../ops/history.ts');
   const at = checkpoint(ctx.project);
-  await run('patch_composition', { name: 'teaser', patch: [{ op: 'replace', path: '/meta/title', value: 'turn' }] }, agent);
+  await patchJson(run, { name: 'teaser', patch: [{ op: 'replace', path: '/meta/title', value: 'turn' }] }, agent);
   await run('restore', { commit: at });
   assert.notEqual(await title(), 'turn');
   // nothing changed since: the checkpoint is the version the project is at

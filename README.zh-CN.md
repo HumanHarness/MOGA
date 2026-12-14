@@ -403,7 +403,7 @@ claude mcp add moga -s user -- npx -y moga-studio@latest mcp
 
 Codex 或其他 MCP 客户端，命令同样是 `npx -y moga-studio@latest mcp`（`@latest` 让 npx 每次启动时取最新版的 MOGA，而不是一直用第一次缓存的那份）。渲染需要 Playwright 的 Chromium（运行一次 `npx -y playwright@1.66.0 install chromium`）和 `PATH` 里的 ffmpeg；`npx -y moga-studio doctor` 会检查这两样，并给出缺的那个的安装命令（`--fix` 会自动下载 Chromium）。详见 [npm 包页面](https://www.npmjs.com/package/moga-studio)。
 
-服务器默认只列出 agent 几乎每一步都要用的 8 个工具（`get_composition`、`timeline`、`trail`、`edit_elements`、`patch_composition`、`look`、`search`、`describe`），另加两个：`load_tools` 按类别列出其余工具的名字，`run` 按名字调用其中任意一个。这样 agent 上下文里的工具定义只占几千 token，而不是几万。如需把每个操作都列成单独的工具，设置 `MOGA_MCP_TOOLS=all`。
+服务器默认只列出 agent 几乎每一步都要用的 8 个工具（`get_composition`、`timeline`、`trail`、`edit_elements`、`edit_tsx`、`look`、`search`、`describe`），另加两个：`load_tools` 按类别列出其余工具的名字，`run` 按名字调用其中任意一个。这样 agent 上下文里的工具定义只占几千 token，而不是几万。如需把每个操作都列成单独的工具，设置 `MOGA_MCP_TOOLS=all`。
 
 在本仓库里开发时，仓库根的 `.mcp.json` 已配置 `moga mcp`，Claude Code 打开仓库即可用。要在任何文件夹里用你的这份代码：`claude mcp add moga -s user -- node <仓库路径>/cli/moga.ts mcp`。
 

@@ -9,6 +9,7 @@ import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { stageDocAt } from '../ops/review.ts';
 import { tmpProject } from './helpers.ts';
+import { patchJson } from './patch-json.ts';
 
 process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
 const ctx = createContext(tmpProject());
@@ -79,8 +80,8 @@ test('a layer the agent added goes away on rollback; one it removed comes back w
   const scene = doc().elements![k]!;
   const order = scene.elements!.map((l) => l.id);
   const gone = order[0]!;
-  await run(
-    'patch_composition',
+  await patchJson(
+    run,
     {
       name: 'teaser',
       patch: [
@@ -139,7 +140,7 @@ test('each change says what kind it is: restyled, or retimed with where it comes
   const j = scenes[k]!.elements!.findIndex((l) => l.motion?.length);
   const l = scenes[k]!.elements![j]!;
   const at = (l.motion![0] as { at?: number }).at ?? 0;
-  await run('patch_composition', { name: 'teaser', patch: [{ op: 'add', path: `/elements/${k}/elements/${j}/motion/0/at`, value: at + 0.5 }] }, agent);
+  await patchJson(run, { name: 'teaser', patch: [{ op: 'add', path: `/elements/${k}/elements/${j}/motion/0/at`, value: at + 0.5 }] }, agent);
   await run('set_props', { composition: 'teaser', layer: 'logo', props: { fontSize: 222 } }, agent);
   const c = await run('changes', { from });
   const moved = c.units.find((u: { id: string }) => u.id === `c:teaser/${scenes[k]!.id}/${l.id}`);
@@ -158,8 +159,8 @@ test('an element taken from one nested composition to another is one move, compa
   const order = scenes[k]!.elements!.map((l) => l.id);
   const moving = scenes[k]!.elements!.find((l) => l.id === 'logo')!;
   const at = order.indexOf('logo');
-  await run(
-    'patch_composition',
+  await patchJson(
+    run,
     {
       name: 'teaser',
       patch: [
@@ -322,7 +323,7 @@ test('a transition taken out is placed on the cut it changed, not on the whole n
   assert.ok(i > 0, 'the example has a nested composition that comes in with a transition');
   const s = groups[i]!;
   const from = (await run('history', { limit: 1 }))[0].id;
-  await run('patch_composition', { name: 'teaser', patch: [{ op: 'remove', path: `/elements/${i}/transition` }] }, agent);
+  await patchJson(run, { name: 'teaser', patch: [{ op: 'remove', path: `/elements/${i}/transition` }] }, agent);
   const to = (await run('history', { limit: 1 }))[0].id;
   const c = await run('changes', { from, to });
   const u = c.units.find((x: { id: string }) => x.id === `c:teaser/${s.id}`);
