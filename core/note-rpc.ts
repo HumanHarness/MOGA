@@ -9,6 +9,12 @@ export const noteOnField = {
 } as const;
 
 const subject = { composition: timeFields.composition, on: noteOnField } as const;
+const reason = { enum: ['resolved', 'not_planned'], description: 'Why the person closed this discussion' } as const;
+export const feedbackTags = {
+  type: 'array',
+  items: { type: 'string', minLength: 1 },
+  description: 'Free text or symbols. No verdict, choice or taste rule is implied.',
+} as const;
 const threadInputs = {
   reply_note: {
     type: 'object',
@@ -27,7 +33,12 @@ const threadInputs = {
   set_note_status: {
     type: 'object',
     required: ['id', 'status'],
-    properties: { ...subject, id: { type: 'string' }, status: { enum: ['open', 'resolved'] } },
+    properties: { ...subject, id: { type: 'string' }, status: { enum: ['open', 'resolved'] }, reason },
+  },
+  tag_note: {
+    type: 'object',
+    required: ['id', 'tag'],
+    properties: { ...subject, id: { type: 'string' }, tag: { type: 'string', minLength: 1 }, remove: { type: 'boolean', description: 'Remove just this tag' } },
   },
   seen_rebuilt: {
     type: 'object',
@@ -61,7 +72,9 @@ export const noteInputs = {
       composition: { ...timeFields.composition, description: 'Only the notes on this composition (default: every composition and library item)' },
       on: { ...noteOnField, description: 'Only the notes on this library item (kind:name)' },
       status: { enum: ['open', 'resolved'], description: 'Only open or only resolved notes (default: both)' },
-      q: { type: 'string', description: 'Words the note or its replies hold' },
+      reason,
+      tag: { type: 'string', description: 'Exact feedback tag' },
+      q: { type: 'string', description: 'Words in feedback, its tags or replies' },
       unread: { type: 'boolean', description: 'Only notes with messages you have not read' },
       awaiting: { enum: ['person', 'agent'], description: "Only notes waiting for that side's move" },
     },
@@ -135,6 +148,7 @@ export const noteInputs = {
       held: { type: 'boolean', description: "A person's note kept for a batch: no agent sees it until hand_feedback hands the batch over" },
       refines: { type: 'string', description: 'The id of a vaguer note or example this one makes precise (an agent naming the asset a person meant)' },
       about: { type: 'string', description: 'The id of the change (commit) this feedback is about: a person writing on a step of the history' },
+      tags: feedbackTags,
       verdict: { enum: ['good', 'bad'], description: 'good: keep doing this; bad: never again' },
       mentions: {
         type: 'array',

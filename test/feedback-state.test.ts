@@ -1,0 +1,98 @@
+// Feedback tags belong to the discussion, independent of the person's verdict or why the discussion ended.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { registry } from '../ops/registry.ts';
+import { createContext } from '../ops/context.ts';
+import { Library } from '../ops/library.ts';
+import { tmpProject } from './helpers.ts';
+
+function project() {
+  const ctx = createContext(tmpProject());
+  const run = (name: string, input: Record<string, unknown>, agent = false): Promise<any> =>
+    registry.run(name, input, agent ? { ...ctx, surface: 'mcp' } : ctx);
+  return { ctx, run };
+}
+const at = { composition: 'teaser', t: 2.2, text: 'Earlier' };
+
+test('tags are searchable in the original words and never settle, choose or judge', async () => {
+  const { ctx, run } = project();
+  const taste = path.join(ctx.project.dir, 'TASTE.md');
+  const before = fs.existsSync(taste) ? fs.readFileSync(taste, 'utf8') : undefined;
+  const n = await run('note', { ...at, tags: [' 👍 ', 'Keep  Space', '👍'] });
+  assert.deepEqual(n.tags, ['👍', 'Keep  Space']);
+  const ref = { composition: at.composition, id: n.id };
+  await run('tag_note', { ...ref, tag: '👎' });
+  await run('tag_note', { ...ref, tag: '👎' });
+  const found = await run('list_notes', { tag: 'Keep  Space' }, true);
+  assert.equal(found.length, 1);
+  assert.equal(found[0].id, n.id);
+  assert.deepEqual(found[0].tags, ['👍', 'Keep  Space', '👎']);
+  assert.equal(found[0].status, 'open');
+  await run('add_note', { ...at, held: true, tags: ['Private'] });
+  assert.deepEqual(await run('search', { kind: 'note', tag: 'Private' }, true), []);
+  assert.equal(found[0].verdict, undefined);
+  assert.equal(found[0].thread, undefined);
+  assert.equal(found[0].selection, undefined);
+  assert.equal(found[0].awaiting, 'agent');
+  assert.deepEqual(
+    (await run('search', { kind: 'note', tag: '👎' }, true)).map((r: { id: string }) => r.id),
+    [n.id],
+  );
+  assert.deepEqual((await run('tag_note', { ...ref, tag: '👍', remove: true })).tags, ['Keep  Space', '👎']);
+  await assert.rejects(run('tag_note', { ...ref, tag: '   ' }), /needs text/);
+  assert.equal(fs.existsSync(taste) ? fs.readFileSync(taste, 'utf8') : undefined, before);
+});
+
+test('not planned ends the discussion without accepting a pending fix, reopening keeps its history', async () => {
+  const { run } = project();
+  const n = await run('add_note', { ...at, tags: ['像在呼吸'] });
+  const ref = { composition: at.composition, id: n.id };
+  const pending = await run('resolve_note', { ...ref, resolution: 'Moved' }, true);
+  assert.equal(pending.review, 'waiting');
+  assert.equal(pending.closeReason, undefined);
+  await assert.rejects(run('set_note_status', { ...ref, status: 'resolved' }, true), /only a person/);
+  await assert.rejects(run('review_note', { ...ref, verdict: 'accepted' }, true), /only a person/);
+  const close = { ...ref, status: 'resolved', reason: 'not_planned' };
+  await run('set_note_status', close);
+  const closed = await run('set_note_status', close);
+  assert.equal(closed.closeReason, 'not_planned');
+  assert.equal(closed.review, undefined);
+  assert.equal(closed.keep, undefined);
+  assert.equal(closed.thread.length, 2);
+  const [read] = await run('list_notes', { reason: 'not_planned' }, true);
+  assert.equal(read.awaiting, null);
+  assert.equal(read.id, n.id);
+  assert.equal((await run('inbox', { all: true, peek: true }, true)).notes[0].thread.at(-1).closeReason, 'not_planned');
+  await assert.rejects(run('resolve_note', ref, true), /reopen/);
+  await assert.rejects(run('set_note_status', { ...ref, status: 'open', reason: 'resolved' }), /no close reason/);
+  const opened = await run('set_note_status', { ...ref, status: 'open' });
+  assert.equal(opened.closeReason, undefined);
+  assert.equal(opened.thread.at(-1).status, 'open');
+  assert.equal(opened.thread.at(-2).closeReason, 'not_planned');
+  assert.deepEqual(opened.tags, n.tags);
+  await run('resolve_note', ref, true);
+  const accepted = await run('review_note', { ...ref, verdict: 'accepted' });
+  assert.equal(accepted.closeReason, 'resolved');
+  assert.equal(accepted.review, 'accepted');
+  assert.deepEqual(accepted.tags, n.tags);
+});
+
+test('old closures on library items remain resolved and explicit verdicts survive tag edits', async () => {
+  const { ctx, run } = project();
+  const on = 'asset:title';
+  const n = await run('add_note', { on, text: 'Title', verdict: 'good', tags: ['👎'] });
+  const lib = new Library(ctx.project);
+  const old = lib.example(n.id);
+  old.status = 'resolved';
+  lib.save(old);
+  const [listed] = await run('list_notes', { on, reason: 'resolved' });
+  assert.equal(listed.closeReason, 'resolved');
+  assert.equal(listed.verdict, 'good');
+  const tagged = await run('tag_note', { on, id: n.id, tag: '👎', remove: true });
+  assert.equal(tagged.tags, undefined);
+  assert.equal(tagged.verdict, 'good');
+  assert.equal(tagged.status, 'resolved');
+  assert.equal(lib.example(n.id).closeReason, undefined);
+});

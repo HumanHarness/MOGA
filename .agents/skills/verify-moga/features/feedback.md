@@ -33,6 +33,20 @@ Proof: the note written over HTTP comes back through the CLI `trail` and MCP `li
 
 Inbox: a person writes over HTTP while an agent works over MCP (client name `claude-code`); the agent's next `edit_elements` answers `inbox: 1`, its `inbox` shows the new message with `who` and `awaiting`, and the person's `inbox { peek: true }` shows the agent's reply. `test/inbox.test.ts` drives it, and the reads land in `library/reads.json`. Studio: a tick with news is larger and in the primary colour; opening it reads it; its right-click menu marks it read or unread; each reply in the card names its writer and device (`claude-code · MacBook-Pro`, `我 · iPad`).
 
+## Close reasons and feedback tags
+
+On a fresh Studio demo converted to TSX, run `studio/test/feedback-tags.test.tsx` in both themes. Open the
+title feedback from the feedback panel, check the card names the selected comment, then add
+👍 and a phrase, remove both default shortcuts, then close as not planned and reopen. The tags stay on the
+feedback through each step. Remove them individually. Closing as resolved remains available on the card and
+on each panel row. Both close reasons appear under Closed, and reopening returns the feedback to Open.
+
+Use `tag_note { composition, id, tag }` over HTTP. Read the same words with `list_notes { tag }` or
+`search { kind: "note", tag }` and check `trail`. A tag changes no verdict or selection. Test
+`set_note_status { status: "resolved", reason: "not_planned" }` on a fix awaiting approval, then reopen
+with `status: "open"`. The earlier reason stays on the thread and no fix was accepted. See
+`test/feedback-state.test.ts` for older projects and library items.
+
 ## Gotchas
 
 - Notes are anchored to a version (`anchor.version`); after an edit the trail says whether kept values still hold.

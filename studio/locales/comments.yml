@@ -83,8 +83,8 @@ comments.open:
   pt: 'Abertos: %{n}'
 comments.resolve:
   en: 'Mark resolved'
-  zh: '标为已处理'
-  zh-Hant: '標為已處理'
+  zh: '标为已解决'
+  zh-Hant: '標為已解決'
   ja: '対応済みにする'
   ko: '처리됨으로 표시'
   es: 'Marcar como resuelto'

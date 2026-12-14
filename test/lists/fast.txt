@@ -95,6 +95,7 @@ test/feedback-export.test.ts
 test/feedback-filter.test.ts
 test/feedback-place.test.ts
 test/feedback-share.test.ts
+test/feedback-state.test.ts
 test/feedback-targets.test.ts
 test/ffmpeg-run.test.ts
 test/file-paths.test.ts
