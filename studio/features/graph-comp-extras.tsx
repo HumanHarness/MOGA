@@ -15,6 +15,7 @@ import { addNote, compSectionPicked, noteLink, notePicked, writeAbout } from './
 export { compSectionPicked };
 import { drag, type ViewCtl, type XY } from './graph-surface';
 import { editTsx, tsxOpen } from './tsx-open';
+import { Icon } from '../ui/icon';
 
 /** The `<Composition>` of the file open in front, where its own notes and sections are written. */
 export const compEl = () => tsxOpen()?.tree.root[0];
@@ -94,6 +95,7 @@ export function CompSection(props: { frame: GraphFrame; part: 'under' | 'over'; 
         style={{ left: 0, top: -(HEAD + 6), height: HEAD, maxWidth: Math.max(f().w, 200) }}
         testID={`graph-comp-section-chip-${f().id}`}
       >
+        <Icon name="frame" size={14} tone={picked() ? 'muted-foreground' : 'primary-foreground'} />
         <If
           when={picked()}
           else={

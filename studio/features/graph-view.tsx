@@ -26,8 +26,8 @@ import { FRAME_HEAD, FrameView, frameDrafts, framePicked } from './graph-frame';
 import { Button, IconButton } from '../ui/button';
 import { dragCursor } from '../ui/cursors';
 import { Icon } from '../ui/icon';
+import { boxIcon, iconTone, TYPE_LABEL } from './node-look';
 import { RightMenu } from '../ui/menu';
-import type { Label } from '../ui/labels';
 import { ADD_ALONE, ADD_TAKING, linkAsk, movedTo, newId, STARTS, unlinkAsk, type Target } from './graph-gesture';
 import {
   BOX_W,
@@ -60,7 +60,6 @@ const LABEL = 'text-(length:--type-label-medium) leading-(--type-label-medium-li
 const SMALL = 'text-(length:--type-body-small) leading-(--type-body-small-line)';
 
 /** Each type's colour, on its ports and its wires (the mock-up's: Path teal, Vector amber, Pixel green, Points pink). */
-const TYPE_LABEL: Record<PortType, Label> = { Path: 'teal', Vector: 'amber', Pixel: 'green', Points: 'pink' };
 const DOT = 12;
 /** How big an output's dot is to a hand: bigger than drawn, so it is easy to take. */
 const DOT_HIT = 22;
@@ -597,6 +596,7 @@ function NodeBox(props: {
         style={{ height: HEAD_H, cursor: dragCursor(gestureNow() === 'moving') }}
         testID={`graph-node-${b().id}${props.picked ? '-picked' : ''}`}
       >
+        <Icon name={boxIcon(props.layer, b())} size={14} tone={iconTone(b().out, !!(props.picked || props.mark || b().fixed))} />
         <Text class={`flex-1 truncate ${LABEL} font-medium ${ink()}`}>{b().id}</Text>
         <Text class={`${SMALL} ${props.picked ? 'text-on-primary-container' : 'text-muted-foreground'}`}>{b().tag}</Text>
         <If when={b().state}>

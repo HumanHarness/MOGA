@@ -173,6 +173,12 @@ import flame from '../icons/flame.svg';
 import squareDashed from '../icons/square-dashed.svg';
 import scissors from '../icons/scissors.svg';
 import save from '../icons/save.svg';
+import hexagon from '../icons/hexagon.svg';
+import monitor from '../icons/monitor.svg';
+import droplet from '../icons/droplet.svg';
+import contrast from '../icons/contrast.svg';
+import rows3 from '../icons/rows-3.svg';
+import frame from '../icons/frame.svg';
 import maximize from '../icons/maximize.svg';
 import network from '../icons/network.svg';
 import lasso from '../icons/lasso.svg';
@@ -381,6 +387,12 @@ export const ICONS = {
   'square-dashed': squareDashed,
   scissors: scissors,
   save: save,
+  hexagon: hexagon,
+  monitor: monitor,
+  droplet: droplet,
+  contrast: contrast,
+  'rows-3': rows3,
+  frame: frame,
   maximize: maximize,
   network: network,
   lasso: lasso,
