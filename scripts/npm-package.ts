@@ -4,8 +4,9 @@
 // run time (REPO in ops/project.ts): the stage page and its TypeScript (the stage server strips types itself), tokens,
 // styles, skills and the Studio packaged for the browser (studio-web/), which `moga serve` opens. The converter
 // (engine/convert.ts, a program MOGA runs to turn a JSON composition into TSX) is bundled too, as dist/convert.js, with
-// the engine library and the packs' components it reads (engine/library, examples/<pack>/components). The sample project is
-// not shipped: it is the official project package @moga/sample(-en) on the Marketplace.
+// the engine library and the packs' components it reads (engine/library, examples/<pack>/components). So is the
+// engine's Wasm build (engine/pkg, built here), which the Studio's preview draws with (runtime/engine-serve.ts). The
+// sample project is not shipped: it is the official project package @moga/sample(-en) on the Marketplace.
 //   pnpm npm:package                     builds out/npm/, the folder `npm publish` sends
 //   pnpm npm:package --check             ...then packs it, installs the tarball in a temporary folder and runs it there:
 //                                        `moga help`, and the MCP server listing its tools over stdio
@@ -23,7 +24,7 @@ const NAME = 'moga-studio';
 const MCP_NAME = 'io.github.HumanHarness/moga';
 
 /** Read from REPO at run time, so shipped as they are. */
-const FILES = ['runtime', 'core', 'tokens', 'styles', 'skills', 'studio-web', 'LICENSE', 'engine/library', ...packComponents()];
+const FILES = ['runtime', 'core', 'tokens', 'styles', 'skills', 'studio-web', 'LICENSE', 'engine/library', 'engine/pkg', ...packComponents()];
 
 /** The components of each pack the engine library draws (engine/convert.ts compares a project's own copy with them). */
 export function packComponents(): string[] {
@@ -74,9 +75,23 @@ function packageJson(imports: Set<string>) {
   };
 }
 
+/** The engine's Wasm build into engine/pkg, as CI's engine job makes it: the Studio's preview imports
+ * /engine/pkg/moga_gpu.js from the stage server (ops/stage-server.ts). Needs wasm-bindgen at the crate's version. */
+function buildWasm() {
+  run('cargo', ['build', '--release', '--lib', '--target', 'wasm32-unknown-unknown', '--manifest-path', path.join(ROOT, 'engine', 'Cargo.toml')]);
+  run('wasm-bindgen', [
+    '--target',
+    'web',
+    '--out-dir',
+    path.join(ROOT, 'engine', 'pkg'),
+    path.join(ROOT, 'engine', 'target', 'wasm32-unknown-unknown', 'release', 'moga_gpu.wasm'),
+  ]);
+}
+
 async function buildPackage() {
   fs.rmSync(OUT, { recursive: true, force: true });
   run('pnpm', ['studio:web']); // the Studio `moga serve` opens in a browser, built from this checkout (needs NSH)
+  buildWasm();
   const r = await build({
     entryPoints: [path.join(ROOT, 'cli/moga.ts')],
     outfile: path.join(OUT, 'dist/moga.js'),
