@@ -64,10 +64,11 @@ function files(dir: string, rel: string) {
   return sourceFiles(file);
 }
 
-/** The composition at `rel` compiled with the files it imports. */
-export async function compileTsx(dir: string, rel: string): Promise<TsxSummary> {
+/** The composition at `rel` compiled with the files it imports. Pass proposed source to check an edit before writing it. */
+export async function compileTsx(dir: string, rel: string, proposed?: string): Promise<TsxSummary> {
   const m = await load();
   const got = files(dir, rel);
+  if (proposed !== undefined) got.files[got.entry] = proposed;
   return JSON.parse(m.compile(got.entry, JSON.stringify(got.files))) as TsxSummary;
 }
 
