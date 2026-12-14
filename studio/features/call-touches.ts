@@ -66,8 +66,10 @@ export function comparisonsOf(tools: ToolCall[]) {
       const version = str(item.version);
       const title = str(item.title);
       if (!composition.trim() || !version || version !== version.trim() || version === 'now' || (item.title !== undefined && !title.trim())) break;
-      if (sources.some((s) => s.composition === composition && s.version === version)) break;
-      sources.push({ composition, version, ...(title ? { title } : {}) });
+      const branch = str(item.branch);
+      if (item.branch !== undefined && (!branch || branch !== branch.trim() || [...branch].length > 120)) break;
+      if (sources.some((s) => s.composition === composition && s.version === version && s.branch === item.branch)) break;
+      sources.push({ composition, version, ...(branch ? { branch } : {}), ...(title ? { title } : {}) });
     }
     if (sources.length === compare.length) out.push({ compare: sources, ...(t === undefined ? {} : { t }) });
   }

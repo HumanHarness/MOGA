@@ -1,5 +1,5 @@
-import type { Operation } from '../operation.ts';
-import { forkBranch, readBranch, setBranchAttr } from './branch-store.ts';
+import { rpcOperation, type Operation } from '../operation.ts';
+import { adoptBranch, forkBranch, listBranches, readBranch, setBranchAttr } from './branch-store.ts';
 
 const exact = { type: 'object', additionalProperties: false } as const;
 const branch = { type: 'string', pattern: '^\\S(?:.*\\S)?$', maxLength: 120, description: 'Local project branch name, e.g. Warm.' };
@@ -7,6 +7,24 @@ const path = { type: 'string', description: 'Tracked composition in this version
 const version = { type: 'string', minLength: 1, description: 'Full version retained on this branch. Defaults to its head.' };
 
 export const BRANCH_OPERATIONS: Operation[] = [
+  rpcOperation('list_branches', {
+    fr: 'FR6.2',
+    description:
+      'List local project branches with base, head and changed TSX paths. Give a composition name to see branches that change it or one of its tracked imports. Use branch and the exact head as version in show_in_studio.',
+    positional: ['composition'],
+    run: ({ project }, i) => listBranches(project, i.composition),
+  }),
+  rpcOperation('adopt_branch', {
+    fr: 'FR6.2',
+    mutates: true,
+    description:
+      'In Studio, use the reviewed TSX version from one project branch in a single undoable edit. Requires its exact head, one changed file and unchanged project sources since the base. Keeps every branch.',
+    positional: ['branch', 'expected', 'composition'],
+    run: (ctx, i) => {
+      if (ctx.surface !== 'http' || ctx.by || ctx.client) throw new Error('Only a person in Studio can adopt a project branch');
+      return adoptBranch(ctx.project, i.branch, i.expected, i.composition);
+    },
+  }),
   {
     name: 'fork_branch',
     fr: 'FR6.2',

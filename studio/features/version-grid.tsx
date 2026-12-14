@@ -6,6 +6,7 @@ import { playhead, playing, timeline } from '../store';
 import { Icon } from '../ui/icon';
 import { heardVolume } from './volume';
 import { Chip } from '../ui/chip';
+import { UseBranch } from './branch-controls';
 import { scrubCursor } from '../ui/cursors';
 import type { ComparisonSource } from '../../core/history.ts';
 import { openCompare } from './review';
@@ -83,10 +84,11 @@ function choose(mode: GridMode) {
 /** A comparison lives on the first composition's tab. Its sources stay in the order the agent gave them. */
 export function openComparison(sources: ComparisonSource[], t = 0) {
   if (sources.length < 2 || sources.length > 4) return;
-  const views = sources.map(({ composition, version, title }) => ({
+  const views = sources.map(({ composition, version, title, branch }) => ({
     composition,
+    branch,
     id: version,
-    title: [title, composition, version === 'now' ? tr('history.now') : version].filter(Boolean).join(' · '),
+    title: [title ?? branch, composition, branch ? version.slice(0, 8) : version === 'now' ? tr('history.now') : version].filter(Boolean).join(' · '),
   }));
   resetGrid();
   openCompare({ grid: views, from: views[0]!.id, to: views.at(-1)!.id, composition: views[0]!.composition, title: tr('tool.diff') });
@@ -96,6 +98,7 @@ export function openComparison(sources: ComparisonSource[], t = 0) {
 export function GridBar() {
   return (
     <>
+      <UseBranch item={grid()?.[gridActive()]} slot={letter(gridActive())} ready={Number.isFinite(gridLengths[gridActive()]!())} />
       <If when={focus() !== null}>
         <Chip size="md" label={tr('compare.grid')} icon="layout-grid" onPress={() => focus.set(null)} testID="grid-all" />
       </If>
