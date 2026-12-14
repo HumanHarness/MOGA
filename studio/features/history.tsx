@@ -130,7 +130,7 @@ export function showVersion(id: string) {
   if (c) lookAt(c);
 }
 /** The version the tab in front's compare mode looks at (a change, not the tab against a version). */
-const looked = () => (comparing() && !against() ? (target()?.to ?? null) : null);
+const looked = () => (comparing() && !target()?.grid && !against() ? (target()?.to ?? null) : null);
 /** The tab in front is its own composition or element looked at as it is now against a version (diffAgainst). */
 export const against = () => !!activeTab()?.compare?.against;
 /** At the start of the compare bar, before how the two versions are looked at: the tab out of compare mode, back to its

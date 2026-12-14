@@ -4,11 +4,14 @@
 // the engine's format (engine/fixture/source, compiled and sampled in Wasm as natively) or the display lists
 // engine/frames.ts wrote (/out/frames.jsonl).
 //   ?source=field.tsx&play           plays the source in real time and reports frames per second
+//   ?source=field.tsx&bench=300      draws 300 frames back to back with no clock (then reads one back, so the GPU has
+//                                    finished them) and reports how many a second it could draw
 //   ?source=field.tsx&frame=45       reads that frame's pixels back (add &show to draw it on the canvas instead)
 //   ?frame=60       reads that frame of the display lists back from the GPU (what engine/web/check.ts compares)
 //   ?frame=60&show  draws it on the canvas
 //   ?play      plays every frame in a loop and reports frames per second
 //   &page      runs the engine on this page instead of in its worker
+//   &browser-rgb  clips' frames converted to RGB by the browser, not by the engine from their planes
 import { openEngine } from '/runtime/engine-client.ts';
 
 const status = document.getElementById('status');
@@ -17,7 +20,7 @@ const params = new URLSearchParams(location.search);
 
 try {
   let played = null;
-  const engine = await openEngine(document.getElementById('stage'), (e) => played?.(e), { page: params.has('page') });
+  const engine = await openEngine(document.getElementById('stage'), (e) => played?.(e), { page: params.has('page'), browserRgb: params.has('browser-rgb') });
   const faces = await (await fetch('/out/fonts/faces.json')).json();
   for (const f of faces) {
     const bytes = new Uint8Array(await (await fetch('/out/fonts/' + f.file.split(/[\\/]/).pop())).arrayBuffer());
@@ -44,15 +47,21 @@ try {
   };
   if (params.has('source')) {
     const name = params.get('source');
-    const text = await (await fetch('/source/' + name)).text();
-    const { answer: checked } = await engine.ask({
-      op: 'load',
-      entry: name,
-      files: { [name]: text },
-    });
+    const { entry, files } = await (await fetch('/files/' + name)).json();
+    const { answer: checked } = await engine.ask({ op: 'load', entry, files });
     const errors = checked.diagnostics.filter((d) => d.severity === 'error');
     if (errors.length) throw new Error(errors.map((d) => `${d.line}:${d.column} ${d.message}`).join('\n'));
     const { answer: meta } = await engine.ask({ op: 'meta' });
+    if (params.has('bench')) {
+      const n = Number(params.get('bench')) || 300;
+      const t0 = performance.now();
+      for (let i = 0; i < n; i++) await engine.ask({ op: 'draw', at: { frame: i % meta.frames, rate: meta.rate } });
+      await engine.ask({ op: 'pixels', at: { frame: 0, rate: meta.rate } });
+      const seconds = (performance.now() - t0) / 1000;
+      say(`${(n / seconds).toFixed(1)} frames/s at most`);
+      window.moga = { bench: { frames: n, seconds, fps: n / seconds }, where: engine.where, size: [meta.width, meta.height] };
+      throw null;
+    }
     if (params.has('play')) {
       // the engine's own clock, in its worker: each frame it drew is said here
       let shown = 0;

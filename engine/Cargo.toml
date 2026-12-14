@@ -95,6 +95,7 @@ objc2-core-media = { version = "0.3", default-features = false, features = [
   "objc2",
   "objc2-core-video",
   "CMBase",
+  "CMBlockBuffer",
   "CMTime",
   "CMTimeRange",
   "CMSampleBuffer",
@@ -145,16 +146,23 @@ objc2-core-graphics = { version = "0.3", default-features = false, features = ["
 ffmpeg-sys-next = { version = "9", optional = true, default-features = false, features = ["avcodec", "avformat", "swscale"] }
 
 # the outside renderer's browser (feature `cef`): its version names the CEF build it binds (+158.0.7)
-[target.'cfg(any(target_os = "macos", target_os = "linux"))'.dependencies]
+[target.'cfg(any(target_os = "macos", target_os = "linux", windows))'.dependencies]
 cef = { version = "=158.1.1", optional = true }
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", features = [
   "Win32_Foundation",
+  "Win32_Graphics_Direct3D",
+  "Win32_Graphics_Direct3D11",
+  "Win32_Graphics_Dxgi",
+  "Win32_Graphics_Dxgi_Common",
+  "Win32_Graphics_Gdi",
   "Win32_Media_MediaFoundation",
   "Win32_System_Com",
   "Win32_System_Com_StructuredStorage",
+  "Win32_System_Ole",
   "Win32_System_Variant",
+  "Win32_UI_Shell",
 ] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
@@ -177,7 +185,7 @@ sha2 = { version = "0.10", features = ["asm"] }
 wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"
 js-sys = "0.3"
-web-sys = { version = "0.3", features = ["HtmlCanvasElement", "OffscreenCanvas"] }
+web-sys = { version = "0.3", features = ["HtmlCanvasElement", "OffscreenCanvas", "ImageBitmap"] }
 console_error_panic_hook = "0.1"
 
 # the TSX format's Wasm for TypeScript (scripts/format-wasm.ts): small over fast, as it only reads and prints files

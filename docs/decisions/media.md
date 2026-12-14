@@ -22,7 +22,7 @@ and shuffled.
 
 | platform   | decoder                                    | state                                                                                                                |
 | ---------- | ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------- |
-| macOS, iOS | AVFoundation, `AVAssetReader` (`apple.rs`) | exact on every fixture; open 13 ms, next frame 0.1–0.4 ms, seek 7–20 ms (M2 Pro)                                     |
+| macOS, iOS | AVFoundation, `AVAssetReader` (`apple.rs`) | exact on every fixture, colour as ffmpeg's; open 21 ms, next frame 0.1 ms, seek 5–13 ms (M2 Pro)                     |
 | Windows    | Media Foundation (`windows.rs`)            | exact; HEVC and ProRes fall back to ffmpeg when the system has no decoder; open 0.2–1 s, seek 40–100 ms (i5-12600KF) |
 | Linux      | FFmpeg's libraries in process (`libav.rs`) | exact (the ffmpeg process's frames bit for bit in software); built with the `libav` feature, else the ffmpeg process |
 | others     | an ffmpeg process per clip (`ffmpeg.rs`)   | exact                                                                                                                |
@@ -37,9 +37,11 @@ that ffmpeg's pipe never can.
 <a id="zero-copy"></a>
 _Accepted; built on Apple._
 
-On Apple a frame is the decoder's own IOSurface-backed BGRA `CVPixelBuffer` (`media::Surface` on `Picture`), and the
-renderer samples it as a Metal texture made on that surface (`apple_surface::texture_from_pixel_buffer`, shared with
-the encoder): no copy to the CPU and none back. The renderer's texture keeps the `Picture` alive, so the buffer does not
+On Apple a frame is the decoder's own IOSurface-backed `CVPixelBuffer` (`media::Surface` on `Picture`), in the
+decoder's own bi-planar Y′CbCr, and the renderer makes a Metal texture on each plane of that surface
+(`apple_surface::texture_from_pixel_buffer`, shared with the encoder) and turns them into RGB in one pass on the GPU
+(`crate::yuv`, the clip's own matrix: backlog 9): no copy to the CPU and none back. (A BGRA buffer, left to
+AVFoundation's conversion for a format with no planes the engine reads, is sampled as it is.) The renderer's texture keeps the `Picture` alive, so the buffer does not
 go back to the decoder's pool while the GPU may read it. `Picture::packed` copies the rows out only for what needs bytes
 (`moga-media`'s comparison, a device that is not Metal).
 
@@ -49,9 +51,9 @@ back, against copying each frame out and uploading it: 1080p 575 frames/s agains
 bit for bit, and every fixture still shows the right frame forward and shuffled. A seek still costs far more than the
 next frame (83 ms a frame for a 4K list that jumps, 0.1 ms in order), which is what decoding ahead (section 3) is for.
 
-Windows is next: Media Foundation's DXGI device manager decodes into D3D11 textures, shared into wgpu's D3D12 device;
-the same interop serves the encoder (section 4). Android needs an `AHardwareBuffer` imported into Vulkan through
-wgpu-hal, which wgpu 29 has no API for.
+Windows is next: Media Foundation's DXGI device manager already decodes into D3D11 textures (copied back to memory
+for now, backlog 7); sharing them into wgpu's D3D12 device, which serves the encoder too (section 4), is what is left.
+Android needs an `AHardwareBuffer` imported into Vulkan through wgpu-hal, which wgpu 29 has no API for.
 
 ## 3. Preview: the engine decodes ahead; the stage keeps its own policy
 
@@ -208,17 +210,67 @@ The proposal:
    hardware device for the process shared by every clip, CUDA where NVIDIA's driver is loaded and VA-API elsewhere
    (`MOGA_HWDEC=cuda|vaapi|off`), at most six clips on it at once. Frames are copied back as NV12 (what WeftCut ships; FilmCraft reads VA-API pictures back too, and neither imports them
    into the GPU yet): VA-API on Intel and AMD, NVDEC on NVIDIA, for 8-bit H.264 and HEVC (Main 10 where the GPU has
-   it); AV1, VP9, H.264 High 10 and 4:2:2 stay in software. Encode tries NVENC, then VA-API, then libx264. Lessons from
+   it); AV1, VP9, H.264 High 10 and 4:2:2 stay in software. Encode tries NVENC, then VA-API, then libx264 (`encode/ffmpeg.rs`, still one ffmpeg process an export, which costs
+   nothing measurable): on the G15 a film of cuts exports at 129 fps with NVENC against 121 with libx264, on about one
+   core instead of five and a half, and HEVC at 126 against libx265's 38. NVENC's cq is fitted to x264's and x265's
+   CRF by VMAF (cq = 5.86 + 0.954·CRF for H.264, 1.73 + 1.029·CRF for HEVC), with its own rate ceiling lifted (left
+   unset it capped HEVC at about 10 Mbps, 7 dB under x265 at CRF 18). VA-API encode is not yet measured (#1211). Lessons from
    both: a decoder that fails mid-clip hands over to software (FilmCraft's `HybridDecoder`); a probe can promise more
    than the driver does, so a failed open retries in software; VA-API copy-back needs libva 2.21 or later; render-node
    numbers change between boots, so enumerate them; a test passes only when it confirms the hardware lane really
-   engaged. Media Foundation decodes on the CPU until it is given the GPU's device (DXGI device manager), which comes
-   with item 5. Zero-copy on Linux (a dmabuf imported into Vulkan) waits for the same wgpu-hal import Android needs.
-8. **Integer ticks and fractional frame rates** (section 5): done but for a timecode track on the AVAssetWriter path
-   and evaluation taking (frame, rate), which is the time evaluation work's.
-9. **Smaller fixes**: Media Foundation's
-   slow open; mipmaps for footage drawn much smaller than its size; a colour reference for AVFoundation against
-   ffmpeg (26–30 dB apart in the worst frames).
+   engaged. Windows decodes on the GPU too (`media/windows.rs`): the source reader is handed a DXGI device manager over
+   one D3D11 device the process shares, made on a thread of its own as the backend is (190 ms on BEAR-PC), and each
+   NV12 frame is copied from the decoder's texture into one the CPU maps (0.8 ms at 1080p; locking the sample's buffer
+   took 7). A frame counts as hardware only from a texture bound to the decoder: Media Foundation decodes a clip DXVA
+   refuses (5120×2880 H.264 on the RTX 3090) in software and still hands it over as a texture, so such a clip, one
+   whose decoder fails, and one put out as RGB32 (turned, or full range) decode in software as before; at most six
+   clips on the GPU at once, `MOGA_HWDEC=off` for none. On BEAR-PC the film of cuts exports at 150 to 156 fps
+   against 131 to 140, on 1.3 to 1.5 cores instead of 4.3 to 4.9, the file byte for byte the same; the preview plays
+   it at 120 fps with a cut's p95 wait unchanged at 2.1 ms, on half a core instead of 1.3. A shuffled seek in a 1080p
+   clip is slower on the GPU (p90 80 ms against 66), in 4K faster (median 95 against 120). Zero-copy on Linux (a
+   dmabuf imported into Vulkan) waits for the same wgpu-hal import Android needs.
+8. **Integer ticks and fractional frame rates** (section 5): done but for evaluation taking (frame, rate), which is the
+   time evaluation work's. Apple exports carry a timecode track from 00:00:00:00, drop-frame at NTSC rates, as the
+   ffmpeg path does: AVAssetWriter writes it into a .mov; into an .mp4, which it refuses one, `encode/timecode.rs` adds
+   it after the file is written, laid out as ffmpeg's muxer writes it.
+9. **Smaller fixes**: ~~Media Foundation's slow open~~ (`moga-media`'s open, BEAR-PC, a cold process: 110 to 180 ms
+   down to 52 to 84 in software). Most of it was Media Foundation's own first use in a process, loading the source,
+   the decoder and the video processor; the reader now asks for NV12 or RGB32 once, from the stored type, instead of
+   RGB32 and then NV12 (the video processor loaded and set up for nothing: 80 to 130 ms), and reads the samples'
+   times on a second thread while the decoder is set up. What is left is Media Foundation's: about 25 ms to make the
+   first reader, the decoder's first set-up, and the sample scan, which reads the whole file (about 1 ms a MB: 10 ms
+   for 10 s of 1080p, 250 to 450 ms for two minutes) and could read the MP4 index instead. On the GPU a cold process
+   also waits for the D3D11 device, unless the backend was made long enough before (a player or an export is).
+   ~~Mipmaps for footage drawn much smaller than its size~~ (a picture drawn at under half its size gets a mip chain,
+   area-averaged, and is sampled at the level two texels to a pixel; at half its size or more nothing changes);
+   ~~a colour reference for AVFoundation against
+   ffmpeg~~ (done, #1256): AVFoundation turned every frame into BGRA its own way (its matrix guessed for an untagged
+   clip, BT.709 from 720 lines where ffmpeg takes BT.601; its own chroma filter and range handling). It now reads the
+   decoder's own planes (losslessly compressed ones asked for plain) and the GPU turns them into RGB with the clip's
+   tagged matrix, untagged BT.601 as ffmpeg (a ProRes clip's matrix from its frame header, as ffmpeg reads it):
+   8-bit 4:2:0 in limited range as `Layout::Nv12`, the ffmpeg backend's planes and sums; any other depth, range or
+   subsampling as RGBA with its chroma spread as swscale spreads it (`yuv::Chroma::Held`: pairs share a value, held at
+   8 bits, swscale's bicubic at the pair's centre deeper), which is what the ffmpeg backend sends for those. Worst frame
+   on the Mac mini (M2 Pro), `moga-media` over 60–240 stills, against ffmpeg's stills and against the ffmpeg backend
+   (`--against ffmpeg`, both turned into RGB as the engine turns them; `engine/media-check.ts --against ffmpeg`), and a
+   frame drawn into an sRGB frame by `moga-gpu` with each backend:
+
+   | clip (640–1920 wide, testsrc2)        | before: stills | before: drawn vs ffmpeg | after: layout | after: stills | after: vs ffmpeg | after: drawn |
+   | ------------------------------------- | -------------- | ----------------------- | ------------- | ------------- | ---------------- | ------------ |
+   | H.264 BT.709, B-frames (`h264-30`)    | 27.4           | 32.7                    | NV12 BT.709   | 30.1          | exact            | exact        |
+   | H.264 BT.709, 24 fps (`h264-24`)      | 26.6           | 32.0                    | NV12 BT.709   | 29.5          | exact            | exact        |
+   | HEVC BT.709 1080p (`hevc-60`)         | 29.6           | 34.6                    | NV12 BT.709   | 32.3          | exact            | exact        |
+   | ProRes 422 10-bit (`prores-25`)       | 29.5           | 31.1                    | RGBA          | 45.2          | 45.2             | 46.5         |
+   | phone video on its side (`turned-30`) | 25.9           | 30.9                    | NV12 BT.709   | 28.7          | exact            | exact        |
+   | HEVC Main 10 SDR (`hevc10-30`)        | 31.2           | 32.7                    | RGBA          | 45.6          | 45.6             | 46.9         |
+   | H.264 full range (`full-30`)          | 28.3           | 29.9                    | RGBA          | 57.7          | 57.7             | 59.0         |
+   | H.264 untagged 720p (`untagged-30`)   | 22.9           | 24.9                    | NV12 BT.601   | 31.4          | exact            | exact        |
+
+   The 28–32 dB left against ffmpeg's stills is the engine's own chroma filter for NV12 (bilinear on the GPU, on every
+   platform) against swscale's on the test pattern's sharp coloured edges; the ffmpeg backend's NV12 is as far. A
+   1080p HEVC clip draws at 569 frames/s with `--repeat` (395 before: AVFoundation's BGRA conversion is gone), and a
+   seek is 5–13 ms (7–20 before).
+
 10. **The engine's own working colour space.** The engine writes BT.709 at TV range, tagged in full; the Chromium route
     (full-range BT.601, untagged) is left as it is, since export leaves Chromium. Beyond Chromium's 8-bit sRGB capture,
     the engine can blend in linear light (gradients, transparency and blur without the grey dip), draw in Display P3,

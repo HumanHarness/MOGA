@@ -1,6 +1,6 @@
 # The graph view: how data flows, beside the parameter panel
 
-Status: **decided 2026-12-13 by VeReach; not built.** Part of MOGA 1.0
+Status: **decided 2026-12-13 by VeReach; reading and writing built (nodes.md TB10, TB11).** Part of MOGA 1.0
 ([what 1.0 takes](gpu-engine.md#moga-100-what-it-takes-desktop-and-web-phones-later), item 9). Borrowed from Caddis's
 node-based procedural rendering, with one difference: the source stays TSX, and the graph is a view of it.
 
@@ -75,6 +75,110 @@ Beside the composition, in `compositions/<name>.graph.json`:
   boxes both keep their moves.
 - Without it the graph is laid out in layers automatically; losing it loses no content. A rename moves its key, ids
   that are gone are dropped on save, and a new box without a place goes to the right of what feeds it.
+- As built (`core/node-places.ts`): `{ "layers": { "<layer id>": { "nodes": {…}, "frames": [] } }, "composition":
+  { "nodes": {…}, "frames": [] } }`. `layers` holds each layer's graph; `composition` holds the composition's own
+  graph (its layers as boxes, and the notes, sections and markers written straight in the `<Composition>`), apart
+  from the layers so that no layer id can stand for it. `place_nodes` with `layer: null` writes there. Every write of
+  the file keeps it to the composition's children (a renamed note keeps its place, a deleted one loses it), but makes
+  no place up: the graph view lays out what has none.
+
+## How the graph looks and is handled
+
+Decided 2026-12-14 by VeReach from the [prototype](https://claude.ai/artifact/7eE8P9Cf2aB8umfa4da8EM):
+
+- Boxes have an 8 corner radius and a coloured header, as in Blender.
+- An input that takes several wires is one port with a count beside it, not one port per wire.
+- A port's colour and its shape both say its type (Path a circle, Vector a diamond, Pixel a square), so the type
+  reads without colour too.
+- A group's title is a chip above its area, on its own background colour so it reads well; the area itself has no
+  coloured header. A long title is cut in the middle (`ring …spark`), and the chip keeps its size on screen as the
+  graph zooms out, so groups can be found from far away.
+- A group is picked and dragged as a whole, as in FigJam: by its title chip or by any empty part of its area. A press on a
+  box or wire inside it goes to that box or wire. Only a picked group shows its four corner handles, and each one
+  resizes it.
+- The canvas follows the system's light or dark theme.
+- Handling: K or ctrl+right-drag cuts every wire the stroke crosses; right-click an output to wire it to a box and
+  then one of its inputs; a wire dropped on empty space offers boxes that take it; drag on empty space box-selects
+  (shift adds, ctrl/⌘ toggles); space-drag pans; F fits; ctrl/⌘+G groups the
+  picked boxes; N adds a note. Built (issue 1246): a box drawn on empty space picks what it touches, Shift adds and
+  ⌘/Ctrl toggles a box pressed, Space held or the hand button pans, the picked boxes move together in one place_nodes,
+  and an output's right-click menu lists each box and input that takes it.
+- Several layers (issue 1243, nodes.md TB13). In the composition's graph a box drawn on empty space picks the layers it
+  touches, and Shift or ⌘/Ctrl on a layer adds it or takes it out (the same keys on a layer's row in the layer list);
+  a press alone still opens a layer's graph. The composition's graph stays open on them, the picked boxes marked. The
+  layer list's header then reads “n 个图层” with a chip per layer (pressed, that layer alone; its × takes it out) and
+  only the transform they all write as a plain number (x, y, rotate, scale, opacity), 混合 where they differ. A drag
+  adds the same amount to each and a number typed sets each to it; either is one `set_tsx_attrs`, so the layers move
+  in one write and one undo.
+- A layer's parent and matte (VeReach, 2026-12-14) are said inside its box in the composition's graph, each a chip
+  that opens a list: 无 and every other layer, the one now checked. A layer that can't be chosen, such as a parent that
+  would make a loop, says why and is greyed out. Choosing one writes one `set_tsx_attr`. A wire drawn from a layer's dot does the
+  same. Anything set by a wire can also be set by pressing and choosing.
+- The node search (VeReach, 2026-12-14), like Ctrl/⌘+K for a layer's graph. It opens where a wire from an output is let
+  go on empty space, where empty space is right-clicked, from the + button, and with Shift+A over the graph. Opened
+  from a wire, it lists only the new kinds that take that output (the core's `addNode` decides, so nothing listed is
+  refused) and every input of a node already there that takes it. Choosing a new kind writes it taking the output and
+  puts it where the wire was let go; choosing an input writes the wire. Opened elsewhere, it lists every kind (one that
+  takes others takes the node picked, or says what it needs) and the nodes in the graph, to go to. Words narrow it by
+  kind, id, input and type; chips narrow it by the type a row gives out (Path, Vector, Pixel, Points) and by new or
+  already there. It replaces the add row. Effects are not listed yet: adding one means writing it into the chain between
+  Draw and Output, which `add` does not do.
+- Two layouts (issue 1244, nodes.md TB14). In layout A, the default, a composition in TSX's layers, nodes and values
+  are under the preview's tabs. The switch at the head of those rows moves them to layout B: the properties panel (属性),
+  a column of its own at the right with the same rows, the several-layers header included, and the tab column keeps
+  only its tabs. The choice is kept on the device (`moga.tabs`). With B on and the panel closed, the rows go back under
+  the tabs, so they are never nowhere.
+
+- Laying out (L) never moves a box into or out of a group. With nothing picked, each group's boxes are laid out
+  inside it first, then each group is one block laid out with the boxes outside groups. With a group picked, only its
+  inside is laid out; with boxes picked, only those. Notes follow the boxes they are about.
+- The source is one switch away: the preview panel switches between the picture and the composition's TSX. Picking a
+  layer, a box or a group highlights its lines, and picking a line picks what it writes.
+
+## Notes in the graph
+
+A note is a `Note` element in the TSX ([TSX format](tsx-format.md)), not side data: the composition is the whole
+project, so an agent writes notes as it writes elements, and a person sees them in the graph. A note is not drawn and
+nothing can refer to it.
+
+Each note is its own element. A note says which boxes it explains with `about={[ref("draw"), ref("glow")]}` (or one `ref`). `about` is not a data
+input: nothing reads it to draw. A note in a layer can be about that layer's elements; a note at the composition's top
+can be about its layers. Rename and delete keep `about` in step. A new note with `about` is written into the TSX just before the first element
+it is about, so it reads next to them in the source; a note about nothing goes after the layer's elements and before
+its `Draw`. Later writes leave a note where it is, beside the element after it. The graph draws a dashed line from the note to each
+box it is about, and laying out puts the note above them. Where a note sits is kept with the boxes' places in
+`<name>.graph.json`.
+
+## Groups in the TSX
+
+Decided 2026-12-14 by VeReach: a group is written in the TSX too, like a note, so an agent reads and writes groups
+directly. `<Section id="badge-shape" title="徽章形状" of={[ref("ring"), ref("hole")]} />` (`Group` is taken: it is the engine's drawn group; it was first named `Frame`, renamed because a frame reads as a video frame) is its own element; it does not
+wrap the elements it groups, so it changes neither their nesting nor what is drawn, and nothing can refer to it. A
+group in a layer groups that layer's elements; one at the composition's top groups layers. Rename and delete keep `of`
+in step. A new group is written just above the first element it groups. Where it sits and how big it is stay in
+`<name>.graph.json`, keyed by the section's id (the file's key is still `frames`).
+
+Built (issue 1252): the composition's graph draws what is written straight in the composition. A note sits under
+the first layer it is about, a section is drawn round the layers it holds; neither has a place of its own there, since
+the composition's layers are laid out each time. A note's dot binds layers as in a layer's graph; a section's dot takes
+a layer in or out of `of`; its chip renames and deletes it.
+
+## Presets: a layer's graph to reuse and share
+
+A preset is one `Layer` saved as its own file, `presets/<name>.layer.tsx`, so it can be imported into another
+composition or shared on the market as it is. It declares what it needs from outside with `takes`, written as a
+`Layer` attribute, for example `takes={{ in: 'Pixel' }}`; a preset that draws by itself leaves `takes` out. That is
+what decides where it applies: a preset that takes `Pixel` applies to a layer that has a picture to hand it, one
+without `takes` applies anywhere. Its notes come with it. Saving a layer as a preset and applying one go through the
+same TSX writes as any other edit, and the engine checks `takes` when the preset is applied. The format, its ports
+and the `list_presets`, `save_preset` and `apply_preset` ops are in [tsx-format.md](tsx-format.md#presets).
+
+In the graph, the bookmark button opens a row under the toolbar: a name field (letters, digits, `-` and `_`, as the
+file name), a toggle to save only the layer's effects (its picture is then what the preset takes), and a save button
+that turns into replace when the name is taken. Below it each preset in the project is listed with the ports it takes
+and an apply button, which is off where it doesn't fit; when a port could take more than one of the layer's nodes,
+chips choose which. Applying writes the preset's nodes into the layer (ids that are taken get a `-2`, and the row says
+so) and wires the layer's output to the last of them.
 
 ## Open
 

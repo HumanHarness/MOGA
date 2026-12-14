@@ -49,6 +49,30 @@ jobs:
             out/ui-budget/
             out/ui-heavy/
           retention-days: 30
+  # the TSX panels at 200 nodes in a layer, graph view included, thousands of steps (docs/decisions/nodes.md TB15)
+  nodes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with: { node-version: 26, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - uses: native-shell/setup-nsh@v1 # the latest NSH release, cached per version
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm web:build
+      - name: Fuzz the TSX panels
+        env:
+          STEPS: ${{ inputs.steps || '2000' }}
+          SEED: ${{ inputs.seed || github.run_id }}
+        run: pnpm ui:fuzz --nodes --browser chromium --seed "$SEED" --steps "$STEPS" --every 100
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ui-fuzz-nodes
+          path: out/ui-fuzz/
+          retention-days: 30
   desktop:
     runs-on: ubuntu-latest
     timeout-minutes: 75

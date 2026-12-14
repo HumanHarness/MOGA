@@ -1,0 +1,241 @@
+// What a hand does in the graph view (studio/features/graph-gesture.ts, docs/decisions/nodes.md TB11): the gesture table
+// walked at random (a move it does not have throws, one gesture at a time), a wire let go over every input of every
+// fixture's layers either gives the edit core/node-edits.ts takes or a reason and no edit, a wire cut likewise, every
+// kind the add row offers is added as the add row sends it, new ids are free, and a held drag near an edge scrolls on
+// toward that edge only. formal/graph-held models the same hand with TLC.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { parseTsx } from '../ops/tsx-parse.ts';
+import { addNode, deleteNodes, graphOf, linkNodes, setDrawn, unlinkNodes, type NodeEdit } from '../core/node-edits.ts';
+import type { TsxEl } from '../core/tsx-tree.ts';
+import {
+  COMP_ATTRS,
+  compChoices,
+  compLinkAsk,
+  compUnlinkAsk,
+  ADD_ALONE,
+  ADD_TAKING,
+  edgePan,
+  GESTURE,
+  gestures,
+  linkAsk,
+  movedTo,
+  newId,
+  STARTS,
+  unlinkAsk,
+  boxesIn,
+  howOf,
+  nextSel,
+  rectOf,
+  wireChoices,
+  type Gesture,
+} from '../studio/features/graph-gesture.ts';
+import { compLayers, layerGraph } from '../studio/features/graph-model.ts';
+
+const DIR = path.join(import.meta.dirname, '../engine/fixture/source');
+const layers = fs
+  .readdirSync(DIR)
+  .filter((f) => f.endsWith('.tsx'))
+  .flatMap((f) => {
+    const walk = (els: TsxEl[]): TsxEl[] => els.flatMap((e) => (e.tag === 'Layer' ? [e, ...walk(e.children)] : walk(e.children)));
+    return walk(parseTsx(fs.readFileSync(path.join(DIR, f), 'utf8')).root).map((l) => ({ name: `${f} ${l.id}`, l }));
+  });
+
+const fixtureComps = fs
+  .readdirSync(DIR)
+  .filter((f) => f.endsWith('.tsx'))
+  .map((f) => ({ name: f, l: compLayers(parseTsx(fs.readFileSync(path.join(DIR, f), 'utf8'))) }));
+
+/** What core/node-edits.ts does with an edit, as write_tsx_nodes would. */
+function apply(layer: TsxEl, e: NodeEdit) {
+  if (e.edit === 'link') return linkNodes(layer, e.from, e.to);
+  if (e.edit === 'unlink') return unlinkNodes(layer, e.from, e.to);
+  if (e.edit === 'drawn') return setDrawn(layer, e.node, e.drawn);
+  if (e.edit === 'add') return addNode(layer, e.node, e.inputs);
+  if (e.edit === 'delete') return deleteNodes(layer, e.nodes);
+  throw new Error(`not sent by the graph view: ${e.edit}`);
+}
+
+test('the gesture table at random: one gesture at a time, a move it lacks throws', () => {
+  const said: string[] = [];
+  const m = gestures((s) => said.push(s));
+  const all = Object.keys(GESTURE) as Gesture[];
+  let seed = 7;
+  const rnd = (n: number) => ((seed = (seed * 1103515245 + 12345) % 2 ** 31), seed % n);
+  let at: Gesture = 'idle';
+  for (let i = 0; i < 5000; i++) {
+    const to = all[rnd(all.length)]!;
+    const can = (GESTURE[at] as readonly Gesture[]).includes(to);
+    if (can) {
+      m.move(at, to);
+      at = to;
+    } else assert.throws(() => m.move(at, to), /cannot go/);
+    // a gesture never starts from inside another
+    if (at !== 'idle') for (const other of all) if (other !== at && other !== 'idle') assert.equal(m.can(at, other), false);
+  }
+  assert.ok(said.length > 0);
+});
+
+test('every fixture: a wire let go over each input gives an edit the layer takes, or why and nothing', () => {
+  let ok = 0;
+  let no = 0;
+  for (const { name, l } of layers) {
+    const g = layerGraph(l, null);
+    for (const from of g.boxes.filter((b) => b.out))
+      for (const to of g.boxes)
+        for (const port of ['in', ...to.ports.map((p) => p.name)]) {
+          const a = linkAsk(l, from.id, { node: to.id, port });
+          assert.ok(a, `${name}: over ${to.id} says something`);
+          if ('edit' in a) {
+            const w = apply(l, a.edit);
+            assert.ok(w.ok, `${name}: ${from.id} → ${to.id}.${port} was offered but ${w.ok ? '' : w.why}`);
+            ok++;
+          } else {
+            assert.ok(a.why.length > 0);
+            no++;
+          }
+        }
+    assert.equal(linkAsk(l, 'x', null), null, 'over nothing: nothing');
+  }
+  assert.ok(ok > 10 && no > 10, `both kinds seen (${ok} taken, ${no} refused)`);
+});
+
+test('every fixture: cutting each wire gives an edit the layer takes, or why', () => {
+  let ok = 0;
+  for (const { name, l } of layers)
+    for (const w of layerGraph(l, null).wires.filter((x) => !x.through)) {
+      const a = unlinkAsk(l, w);
+      if ('edit' in a) {
+        const r = apply(l, a.edit);
+        // a port left short is refused by the file, with why; the graph view says it
+        if (r.ok) ok++;
+        else assert.ok(r.why.length > 0, name);
+      } else assert.ok(a.why.length > 0);
+    }
+  assert.ok(ok > 5);
+});
+
+test('every kind the add row offers is added as it sends it, with a free id', () => {
+  for (const { name, l } of layers) {
+    const ids = l.children.map((c) => c.id);
+    for (const k of ADD_ALONE) {
+      const id = newId(k, ids);
+      assert.ok(!ids.includes(id));
+      const w = addNode(l, { id, tag: k, attrs: STARTS[k] });
+      assert.ok(w.ok, `${name}: ${k} ${w.ok ? '' : w.why}`);
+      assert.equal(graphOf(w.ok ? w.layer : l).drawn.at(-1), id, 'drawn on top');
+    }
+    const shape = graphOf(l).nodes.find((n) => n.tag === 'Rect' || n.tag === 'Ellipse' || n.tag === 'Star');
+    if (!shape) continue;
+    for (const k of ADD_TAKING) {
+      const w = addNode(l, { id: newId(k, ids), tag: k, attrs: STARTS[k] }, [shape.id]);
+      assert.ok(w.ok, `${name}: ${k} taking ${shape.id}: ${w.ok ? '' : w.why}`);
+    }
+  }
+  assert.equal(newId('Rect', ['rect1', 'rect2', 'rect4']), 'rect3');
+});
+
+test('a box moved lands on whole points, never left of or above the canvas; a drag scrolls on only near an edge', () => {
+  assert.deepEqual(movedTo({ x: 10, y: 10 }, 5.4, -30), { x: 15, y: 0 });
+  const size = { width: 800, height: 600 };
+  assert.deepEqual(edgePan({ x: 400, y: 300 }, size), { x: 0, y: 0 });
+  assert.ok(edgePan({ x: 2, y: 300 }, size).x < 0);
+  assert.ok(edgePan({ x: 798, y: 300 }, size).x > 0);
+  assert.ok(edgePan({ x: 400, y: 598 }, size).y > 0);
+  assert.equal(edgePan({ x: 400, y: 598 }, size).x, 0);
+});
+
+test("the composition's graph: a wire between layers sets a parent or a matte, never a loop, and cuts only those", () => {
+  const L = (id: string, attrs: Record<string, string> = {}): TsxEl => ({ id, tag: 'Layer', attrs, children: [] });
+  const layers = [L('a'), L('b', { parent: `{ref('a')}` }), L('c', { parent: `{ref("b")}`, matte: `{ref('a')}` })];
+  // c follows b follows a: a following c would loop, a following b too; b already follows a
+  assert.ok('why' in compLinkAsk(layers, 'c', 'a', 'parent'));
+  assert.ok('why' in compLinkAsk(layers, 'b', 'a', 'parent'));
+  assert.ok('why' in compLinkAsk(layers, 'a', 'b', 'parent'));
+  assert.ok('why' in compLinkAsk(layers, 'a', 'a', 'matte'));
+  assert.deepEqual(compLinkAsk(layers, 'a', 'c', 'parent'), { set: { element: 'c', attr: 'parent', value: '{ref("a")}' }, replaces: 'b' });
+  assert.deepEqual(compLinkAsk(layers, 'b', 'c', 'matte'), { set: { element: 'c', attr: 'matte', value: '{ref("b")}' }, replaces: 'a' });
+  // a matte the other way round is refused
+  assert.ok('why' in compLinkAsk([L('x', { matte: `{ref('y')}` }), L('y')], 'x', 'y', 'matte'));
+  assert.deepEqual(compUnlinkAsk({ from: 'a', to: 'c', attr: 'matte' }), { set: { element: 'c', attr: 'matte', value: null } });
+  assert.ok('why' in compUnlinkAsk({ from: 'a', to: 'c', attr: 'opacity' }));
+  // over every fixture: whatever is asked is either a value or why, and its value names the layer it came from
+  for (const { l } of fixtureComps) {
+    for (const a of l)
+      for (const b of l)
+        for (const attr of COMP_ATTRS) {
+          const r = compLinkAsk(l, a.id, b.id, attr);
+          if ('set' in r) assert.equal(r.set.value, `{ref("${a.id}")}`);
+          else assert.ok(r.why.length > 0);
+        }
+  }
+});
+
+test("a layer's parent or matte chosen from its box's dropdown: 无, the others, the one now, and why not", () => {
+  const L = (id: string, attrs: Record<string, string> = {}): TsxEl => ({ id, tag: 'Layer', attrs, children: [] });
+  const layers = [L('a'), L('b', { parent: `{ref('a')}` }), L('c', { parent: `{ref("b")}` })];
+  const p = compChoices(layers, 'b', 'parent');
+  assert.deepEqual(
+    p.map((x) => [x.from, x.now]),
+    [
+      [null, false],
+      ['a', true],
+      ['c', false],
+    ],
+  );
+  // 无 takes it away; c follows b, so b following c would loop
+  assert.deepEqual(p[0]!.set, { element: 'b', attr: 'parent', value: null });
+  assert.ok(p[2]!.why && !p[2]!.set);
+  // a matte: none now, so 无 writes nothing; any other layer writes it
+  const m = compChoices(layers, 'a', 'matte');
+  assert.deepEqual(m[0], { from: null, now: true });
+  assert.deepEqual(m[1]!.set, { element: 'a', attr: 'matte', value: '{ref("b")}' });
+});
+
+test('a press picks alone, Shift adds, ⌘/Ctrl takes in or out', () => {
+  assert.equal(howOf(undefined), 'only');
+  assert.equal(howOf({ shift: true }), 'add');
+  assert.equal(howOf({ control: true }), 'toggle');
+  assert.equal(howOf({ platform: true, shift: true }), 'toggle');
+  assert.deepEqual(nextSel(['a', 'b'], 'c', 'only'), ['c']);
+  assert.deepEqual(nextSel(['a'], 'b', 'add'), ['a', 'b']);
+  assert.deepEqual(nextSel(['a', 'b'], 'b', 'add'), ['a', 'b']);
+  assert.deepEqual(nextSel(['a', 'b'], 'a', 'toggle'), ['b']);
+  assert.deepEqual(nextSel(['b'], 'a', 'toggle'), ['b', 'a']);
+});
+
+test('every fixture: a box drawn round each box picks it, one drawn either way round picks the same', () => {
+  for (const { name, l } of layers) {
+    const g = layerGraph(l, null);
+    for (const b of g.boxes) {
+      const a = { x: b.x + 4, y: b.y + 4 };
+      const z = { x: b.x + 10, y: b.y + 10 };
+      assert.ok(boxesIn(rectOf(a, z), g.boxes).includes(b.id), `${name} ${b.id}`);
+      assert.deepEqual(boxesIn(rectOf(z, a), g.boxes), boxesIn(rectOf(a, z), g.boxes));
+    }
+    // a box drawn round everything picks every box
+    assert.equal(boxesIn({ x: -1e4, y: -1e4, w: 2e4, h: 2e4 }, g.boxes).length, g.boxes.length);
+  }
+});
+
+test('every fixture: each right-click choice is an edit the layer takes, and each wire a drag could write is offered', () => {
+  for (const { name, l } of layers) {
+    const g = layerGraph(l, null);
+    for (const b of g.boxes) {
+      if (!b.out) continue;
+      const offered = wireChoices(l, g.boxes, b.id);
+      for (const c of offered) for (const p of c.ports) assert.ok(apply(l, p.edit).ok, `${name} ${b.id} → ${c.node}.${p.port}`);
+      for (const t of g.boxes)
+        for (const p of t.ports) {
+          const a = linkAsk(l, b.id, { node: t.id, port: p.name });
+          if (t.id !== b.id && a && 'edit' in a)
+            assert.ok(
+              offered.some((c) => c.node === t.id && c.ports.some((x) => x.port === p.name)),
+              `${name} ${b.id} → ${t.id}`,
+            );
+        }
+    }
+  }
+});

@@ -6,7 +6,7 @@
 // time. A shape, a text or a picture has no time of its own: its time is a <Group id="<id>@time"> holding it alone, as
 // engine/convert.ts writes it, made when it is first moved, trimmed or cut. Each edit is taken or refused with why, and a
 // refused one changes nothing. Pure: ops/tsx-nodes.ts reads and writes the file.
-import { freeId, type TsxEl, type TsxTree } from './tsx-tree.ts';
+import { canonValue, freeId, type TsxEl, type TsxTree } from './tsx-tree.ts';
 import { findElement, swapAt, type AttrWritten } from './tsx-attr.ts';
 import { sourceOf, valueOf, type Stop } from './tsx-values.ts';
 
@@ -66,7 +66,7 @@ function shiftKeys(el: TsxEl, by: number): Record<string, string> {
   const attrs: Record<string, string> = {};
   for (const [k, src] of Object.entries(el.attrs)) {
     const v = valueOf(src);
-    attrs[k] = v.kind === 'keys' ? sourceOf({ ...v, stops: v.stops.map((s) => ({ ...s, at: round(s.at + by) })) }) : src;
+    attrs[k] = v.kind === 'keys' ? canonValue(sourceOf({ ...v, stops: v.stops.map((s) => ({ ...s, at: round(s.at + by) })) })) : src;
   }
   return attrs;
 }
@@ -245,7 +245,10 @@ function keys(tree: TsxTree, e: Extract<TimeEdit, { edit: 'keys' }>): AttrWritte
     if (Array.isArray(ease) ? ease.length !== 4 || ease.some((n) => !Number.isFinite(n)) : !ease) return refuse('an ease is a name or [x1, y1, x2, y2]');
     stops = v.stops.map((s) => (picked(s) ? { ...s, ease } : s));
   }
-  return { ok: true, tree: { ...tree, root: swapAt(tree.root, f.path, (x) => ({ ...x, attrs: { ...x.attrs, [e.attr]: sourceOf({ ...v, stops }) } })) } };
+  return {
+    ok: true,
+    tree: { ...tree, root: swapAt(tree.root, f.path, (x) => ({ ...x, attrs: { ...x.attrs, [e.attr]: canonValue(sourceOf({ ...v, stops })) } })) },
+  };
 }
 
 /** The tree with one timeline edit made, or why it cannot be. */

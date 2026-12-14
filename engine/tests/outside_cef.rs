@@ -7,7 +7,10 @@
 //! Needs CEF (CEF_PATH), on macOS or Linux, so it is ignored by default; CI's `cef` job runs it on Linux:
 //!
 //!     CEF_PATH=… cargo test --release --features cef --test outside_cef -- --ignored --nocapture
-#![cfg(all(feature = "cef", any(target_os = "macos", target_os = "linux")))]
+#![cfg(all(
+    feature = "cef",
+    any(target_os = "macos", target_os = "linux", windows)
+))]
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -264,4 +267,116 @@ fn a_page_sized_by_moga_height_fills_its_element_exactly() {
     );
     assert_eq!(at(100, 89), [255, 0, 0]);
     let _ = std::fs::remove_dir_all(out);
+}
+
+#[test]
+#[ignore = "needs CEF"]
+fn a_source_named_from_its_own_folder_finds_its_pages() {
+    // `--source size.tsx` from the fixture's folder: the project's folder is the working folder
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixture/outside");
+    let out = scratch("bare");
+    let said = Command::new(env!("CARGO_BIN_EXE_moga-gpu"))
+        .current_dir(&dir)
+        .args(["--source", "size.tsx", "--outside", "cef", "--out"])
+        .arg(&out)
+        .output()
+        .expect("moga-gpu runs");
+    let err = String::from_utf8_lossy(&said.stderr);
+    assert!(said.status.success(), "{err}");
+    // the engine's own lines: Chromium's logs on Linux name a missing D-Bus socket "No such file" too
+    assert!(
+        !err.lines()
+            .any(|l| l.starts_with("moga-gpu") && l.contains("No such file")),
+        "{err}"
+    );
+    let _ = std::fs::remove_dir_all(out);
+}
+
+/// One framed message of `moga-gpu --pages` (server/pages.ts): [u32 LE n][n bytes JSON][u32 LE m][m bytes].
+fn framed(json: &serde_json::Value, bytes: &[u8]) -> Vec<u8> {
+    let j = json.to_string();
+    let mut out = vec![];
+    for part in [j.as_bytes(), bytes] {
+        out.extend_from_slice(&(part.len() as u32).to_le_bytes());
+        out.extend_from_slice(part);
+    }
+    out
+}
+
+/// The next answer, or None when the server closed its end (it ended).
+fn read_framed(r: &mut impl std::io::Read) -> Option<(serde_json::Value, Vec<u8>)> {
+    let mut part = || -> std::io::Result<Vec<u8>> {
+        let mut len = [0u8; 4];
+        r.read_exact(&mut len)?;
+        let mut buf = vec![0u8; u32::from_le_bytes(len) as usize];
+        r.read_exact(&mut buf)?;
+        Ok(buf)
+    };
+    let json = part().ok()?;
+    Some((serde_json::from_slice(&json).unwrap(), part().ok()?))
+}
+
+#[test]
+#[ignore = "needs CEF"]
+fn the_page_server_hands_back_a_page_at_its_frame() {
+    // the desktop Studio's page server (docs/decisions/gpu-engine.md, "Html pages in the Studio"): asked for the
+    // fixture page at frame 3, it answers that frame's pixels once the page has loaded and reached it
+    use std::io::Write;
+    use std::process::Stdio;
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixture/outside");
+    // its stderr in a file (Chromium logs plenty: a pipe nobody reads would fill), told when the server ends early
+    let log = std::env::temp_dir().join(format!("moga-pages-{}.log", std::process::id()));
+    let mut child = Command::new(env!("CARGO_BIN_EXE_moga-gpu"))
+        .arg("--pages")
+        .arg(&dir)
+        .current_dir(&dir)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(std::fs::File::create(&log).unwrap())
+        .spawn()
+        .expect("moga-gpu --pages runs");
+    let (mut stdin, mut stdout) = (child.stdin.take().unwrap(), child.stdout.take().unwrap());
+    let ask = serde_json::json!({ "budget": 200, "pages": [{
+        "key": "page.html#0", "src": "page.html", "t": 0.1, "frame": 3, "fps": 30.0,
+        "css": [320, 180], "scale": 1.0, "width": 320, "height": 180, "params": [], "duration": 2.0, "owed": true,
+    }]});
+    let mut got = None;
+    for _ in 0..150 {
+        stdin.write_all(&framed(&ask, &[])).unwrap();
+        stdin.flush().unwrap();
+        let Some((json, bytes)) = read_framed(&mut stdout) else {
+            let status = child.wait().unwrap();
+            let said = std::fs::read_to_string(&log).unwrap_or_default();
+            let tail: Vec<&str> = said
+                .lines()
+                .rev()
+                .take(40)
+                .collect::<Vec<_>>()
+                .into_iter()
+                .rev()
+                .collect();
+            panic!(
+                "the page server ended ({status}) before answering; its stderr:\n{}",
+                tail.join("\n")
+            );
+        };
+        assert_eq!(json["errors"], serde_json::json!([]), "{json}");
+        if let Some(p) = json["pages"].as_array().and_then(|p| p.first())
+            && p["frame"] == 3
+        {
+            got = Some((p.clone(), bytes));
+            break;
+        }
+    }
+    drop(stdin);
+    let _ = child.wait();
+    let _ = std::fs::remove_file(&log);
+    let (page, bytes) = got.expect("frame 3 of the page within 150 asks");
+    assert_eq!(
+        (page["width"].as_u64(), page["height"].as_u64()),
+        (Some(320), Some(180))
+    );
+    assert_eq!(bytes.len(), 320 * 180 * 4);
+    // the page drew something: not every pixel the same
+    assert!(bytes.chunks(4).any(|p| p != &bytes[..4]), "a blank page");
 }
