@@ -195,8 +195,10 @@ fn run() -> Result<(), String> {
         .clone()
         .or_else(|| {
             source.as_ref().and_then(|s| {
+                // a bare file name's folder is the working folder ("", which cannot be canonicalized, would not do)
                 std::path::Path::new(s)
                     .parent()
+                    .filter(|p| !p.as_os_str().is_empty())
                     .map(|p| p.to_string_lossy().into_owned())
             })
         })
