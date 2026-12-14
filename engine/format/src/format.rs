@@ -4479,8 +4479,11 @@ impl Compiler<'_, '_> {
                 continue;
             };
             let name = name.display().to_string();
+            // a layer switch is not taken: its instance then has the parameter, not the switch
             if matches!(name.as_str(), "t" | "i" | "PI")
-                || specs(Some(Kind::Group)).iter().any(|s| s.name == name)
+                || specs(Some(Kind::Group))
+                    .iter()
+                    .any(|s| s.name == name && !SWITCHES.contains(&s.name))
             {
                 self.error(
                     "bad-params",
@@ -5397,8 +5400,10 @@ impl Compiler<'_, '_> {
         kind: Option<Kind>,
         extra: &[Spec],
     ) -> (Option<String>, Props) {
-        let mut specs: Vec<&Spec> = specs(kind);
-        specs.extend(extra.iter());
+        // a component's own parameters first: one named as a layer switch (`label`) is the parameter on its instance
+        let own = specs(kind);
+        let mut specs: Vec<&Spec> = extra.iter().collect();
+        specs.extend(own);
         let mut id = None;
         let mut props = Props::default();
         // the element's id first, so every other finding can name it
@@ -5609,7 +5614,9 @@ impl Compiler<'_, '_> {
                 continue;
             };
             // the layer switches are a layer's, or any element's drawn on the clock: never a layer's node's
+            let param = extra.iter().any(|s| s.name == name);
             if SWITCHES.contains(&name.as_str())
+                && !param
                 && let Some(layer) = self.layer.clone()
             {
                 self.error(
@@ -5625,6 +5632,7 @@ impl Compiler<'_, '_> {
                 continue;
             }
             if name == "label"
+                && !param
                 && let Some(JSXAttributeValue::StringLiteral(v)) = &a.value
                 && !LABELS.contains(&v.value.as_str().unwrap_or(""))
             {
@@ -14423,6 +14431,41 @@ export default (
                 .iter()
                 .any(|d| d.suggestion.as_deref() == Some("did you mean \"cover\"?"))
         );
+    }
+
+    #[test]
+    fn a_component_parameter_named_as_a_layer_switch_is_its_parameter() {
+        // the library's components that name a parameter `label`: each compiles, and its instance's label is that
+        // parameter's text, not a label colour
+        for (file, tag) in [
+            ("components/stat-tile.tsx", "StatTile"),
+            ("data-motion/count-up.tsx", "CountUp"),
+            ("data-motion/ring-stat.tsx", "RingStat"),
+            ("data-motion/unit-grid.tsx", "UnitGrid"),
+            ("industrial-ui/record-list.tsx", "RecordList"),
+            ("industrial-ui/screen-card.tsx", "ScreenCard"),
+            ("industrial-ui/shutter-wipe.tsx", "ShutterWipe"),
+            ("industrial-ui/terminal-card.tsx", "TerminalCard"),
+        ] {
+            let src = std::fs::read_to_string(format!(
+                "{}/../library/{file}",
+                env!("CARGO_MANIFEST_DIR")
+            ))
+            .unwrap();
+            let main = format!(
+                "import {tag} from \"./c.tsx\";\nexport default (\n  <Composition id=\"m\" width={{640}} height={{360}} fps={{30}} duration={{2}}>\n    <{tag} id=\"a\" label=\"Revenue\" />\n  </Composition>\n);\n"
+            );
+            let files: HashMap<&str, &str> =
+                HashMap::from([("c.tsx", src.as_str()), ("main.tsx", main.as_str())]);
+            let out = compile_files("main.tsx", &|p: &str| files.get(p).map(|s| s.to_string()));
+            let errors: Vec<_> = out
+                .diagnostics
+                .iter()
+                .filter(|d| d.severity == Severity::Error)
+                .map(|d| format!("{}: {}", d.code, d.message))
+                .collect();
+            assert!(errors.is_empty(), "{file}: {errors:?}");
+        }
     }
 
     #[test]

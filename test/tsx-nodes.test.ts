@@ -118,3 +118,26 @@ test('place_nodes refuses with why: a missing layer, nothing to do, a graph.json
   assert.match(w.placesWhy ?? '', /could not be read/);
   assert.equal(fs.readFileSync(path.join(dir, graphPath(rel)), 'utf8'), '{ not json');
 });
+
+test("the composition's own graph: its notes and layers placed under graph.json's composition, kept to what it holds", () => {
+  const dir = project();
+  const rel = 'compositions/layers.tsx';
+  writeTsxNodes(dir, rel, null, { edit: 'add', node: { id: 'plan', tag: 'Note', attrs: { text: '"the order"', about: '{[ref("badge")]}' } } });
+  const before = fs.readFileSync(path.join(dir, rel), 'utf8');
+  const p = placeTsxNodes(dir, rel, null, { at: { plan: { x: 5.2, y: 6.7 }, badge: { x: 300, y: 40 }, ring: { x: 1, y: 1 } } });
+  // the composition's own children only: a layer's node is not one of them
+  assert.deepEqual(p.places.composition, { nodes: { plan: { x: 5, y: 7 }, badge: { x: 300, y: 40 } }, frames: [] });
+  assert.deepEqual(p.places.layers, {});
+  assert.equal(fs.readFileSync(path.join(dir, rel), 'utf8'), before, 'the composition is not written');
+  placeTsxNodes(dir, rel, null, { frame: { add: { id: 'g', x: 0, y: 0, w: 400, h: 200, title: 'Opening' } } });
+  // a layer's write keeps the composition's places
+  const v = writeTsxNodes(dir, rel, 'badge', { edit: 'value', node: 'bar', attr: 'radius', value: '{12}' });
+  assert.deepEqual(v.places!.composition!.nodes.plan, { x: 5, y: 7 });
+  assert.equal(v.places!.composition!.frames[0]!.title, 'Opening');
+  // the note renamed keeps its place; deleted, it is dropped
+  const r = writeTsxNodes(dir, rel, null, { edit: 'rename', node: 'plan', to: 'order' });
+  assert.deepEqual(r.places!.composition!.nodes, { order: { x: 5, y: 7 }, badge: { x: 300, y: 40 } });
+  const d = writeTsxNodes(dir, rel, null, { edit: 'delete', nodes: ['order'] });
+  assert.deepEqual(d.places!.composition!.nodes, { badge: { x: 300, y: 40 } });
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, graphPath(rel)), 'utf8')), d.places);
+});

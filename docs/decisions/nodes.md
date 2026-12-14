@@ -515,6 +515,23 @@ edits ship as functions over the TSX tree with their monkey, and the panels foll
 - **Then (TB12).** The code panel: the composition's TSX read only, highlighted, its lines picking what they write and
   the pick showing its lines, the lines a write changed flashed once. Checks: a press on every line of each fixture
   picks the element or node that line writes.
+
+  Done: the TSX part of the tab column switches between its rows and the file (`studio/features/tsx-code-panel.tsx`,
+  the switch beside its title, kept while the app is open). The file is shown as last read or written, each line
+  numbered and coloured by what it is (a tag, an attribute, a string, a number, a comment, a keyword; `tokens` in
+  `studio/features/tsx-code.ts`). What each line writes comes from `read_tsx`'s and `write_tsx_nodes`' `lines`
+  (`ops/tsx-lines.ts`, from the same parse as the tree: each element's path, tag, first and last line and each
+  attribute's lines), held beside the text they are for and used only while that text is the one shown; until then
+  the panel says it is working them out and a press picks nothing. A press on a line picks the deepest `<Layer>` the
+  line is in (or the element straight under the composition) and, on a node's line, that node, in the shared pick
+  (`lineToPick`); the pick's lines are marked (a wire's: the attribute taking it, `pickLines`). The lines a change of
+  the file changed (the same file read or written again with other text) are flashed for 1.2 s, over the pick, and
+  each says so to a screen reader (`flashFor`, `tsxFlash` in `tsx-open.ts`, cleared by its own timer unless the file
+  changed again). Checks: `test/tsx-lines.test.ts` (every fixture: each element's lines hold its tag),
+  `test/tsx-code.test.ts` (a press on every line of each fixture picks what holds it and the pick's lines hold that
+  line; tokens lose no character; a monkey: the lines changed are exactly the lines put in; what flashes when) and
+  `studio/test/tsx-code.test.tsx` (a node's line and a layer's line picked, a write flashed, light and dark).
+
 - **Then (TB13).** Several layers picked: the header of [§7](#states) with a chip per layer, only the transform they
   share, 混合 where they differ, a drag adding the same amount to each in one write.
 - **Then (TB14).** Layout B: the properties panel, a column of its own with the same rows as TB7–TB13, and the

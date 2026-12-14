@@ -75,6 +75,12 @@ Beside the composition, in `compositions/<name>.graph.json`:
   boxes both keep their moves.
 - Without it the graph is laid out in layers automatically; losing it loses no content. A rename moves its key, ids
   that are gone are dropped on save, and a new box without a place goes to the right of what feeds it.
+- As built (`core/node-places.ts`): `{ "layers": { "<layer id>": { "nodes": {…}, "frames": [] } }, "composition":
+  { "nodes": {…}, "frames": [] } }`. `layers` holds each layer's graph; `composition` holds the composition's own
+  graph (its layers as boxes, and the notes, sections and markers written straight in the `<Composition>`), apart
+  from the layers so that no layer id can stand for it. `place_nodes` with `layer: null` writes there. Every write of
+  the file keeps it to the composition's children (a renamed note keeps its place, a deleted one loses it), but makes
+  no place up: the graph view lays out what has none.
 
 ## How the graph looks and is handled
 
