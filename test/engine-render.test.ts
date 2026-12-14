@@ -432,3 +432,11 @@ test("with --live-components a project's own component is a page the engine draw
   assert.match(html, /height: var\(--moga-height/);
   assert.match(fs.readFileSync(path.join(host, 'host.js'), 'utf8'), /renderAt/);
 });
+
+test('a composition with <Html> layers, at any depth, is drawn with its pages; one without never starts CEF', async () => {
+  const { hasPages, engineCommand } = await import('../ops/engine-render.ts');
+  assert.equal(hasPages([{ kind: 'Group', children: [{ kind: 'Text' }] }]), false);
+  assert.equal(hasPages([{ kind: 'Group', children: [{ kind: 'Group', children: [{ kind: 'Html' }] }] }]), true);
+  assert.equal(hasPages(undefined), false);
+  assert.deepEqual(engineCommand(false).outside, []);
+});

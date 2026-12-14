@@ -9,12 +9,7 @@ import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { cefArchive, cefEnv, cefFound, cefState, ensureCef, type CefState } from '../ops/cef.ts';
-
-const ENGINE = path.resolve(import.meta.dirname, '../engine');
-/** moga-gpu built with `--features cef`: MOGA_GPU_PAGES (the desktop app's, on Linux and Windows, where a build with CEF
- * cannot start without it), MOGA_GPU, or engine/target/release. CEF is found at run time (ops/cef.ts). */
-export const pagesBinary = () =>
-  process.env.MOGA_GPU_PAGES ?? process.env.MOGA_GPU ?? path.join(ENGINE, 'target/release', process.platform === 'win32' ? 'moga-gpu.exe' : 'moga-gpu');
+import { pagesBinary } from '../ops/engine-render.ts';
 
 /** One framed message: its JSON, and the bytes beside it. */
 export function frame(json: unknown, bytes: Uint8Array = new Uint8Array()): Buffer {
