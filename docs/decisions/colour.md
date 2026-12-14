@@ -56,8 +56,21 @@ display, P3 and BT.2020 by their matrices. A CSS colour (`color(display-p3 …)`
 | `extended-linear` | BT.709    | linear, unbounded | an RGBA16F window surface (EDR, scRGB), which the system maps   |
 
 What an output cannot show is clipped per channel (gamut) and at its peak (PQ at 10 000 cd/m², HLG at its 1000 cd/m²
-display); SDR outputs clip highlights at reference white. Tone mapping HDR footage into an SDR film is not done yet
-(backlog).
+display); SDR outputs clip at reference white what is still over it.
+
+<a id="tone-mapping"></a>
+**HDR footage in an SDR film is tone mapped (2026-12-13, after the A/B).** A PQ or HLG clip drawn into an `srgb` or
+`p3` frame goes through BT.2390's EETF (BT.2408 annex 5) as it is sampled (`tone_map` in `colour.rs` and
+`colour.wgsl`): a Hermite roll-off in PQ from the clip's peak (1000 cd/m², HDR10's usual mastering display and HLG's
+display) down to reference white, applied to the brightest channel with the other two scaled by as much, so a colour
+keeps its hue and no channel clips first. Below the knee (88 cd/m²) nothing changes; reference white comes down to
+about 150 cd/m² (226 of 255), 400 cd/m² to 250, the peak to white. SDR footage, pictures, text and shapes are never
+touched, and nothing is mapped when the output is HDR. BT.2446 method A was the other candidate: its highlights roll
+off more softly, but it darkens the whole clip by more than a stop (100 cd/m² grey at 131 of 255 instead of 186), so
+footage looks dull beside SDR titles. A MOGA film written as PQ and drawn back into an SDR film has its whites brought
+down too, until its content light level (#1283) gives the clip's real peak. Checked: `engine/colour-check.ts` draws
+the PQ film into an sRGB frame and compares it with the sRGB frame put through the same formula (43 dB); the
+formula's own tests are in `colour.rs`; the A/B is `tone-map/` in the project files.
 
 **Video.** The encode pass (`encode/nv12.wgsl`) applies only the matrix (BT.709's; BT.2020 non-constant luminance for
 HDR) and limited range, into NV12 (8-bit 4:2:0), P010 (10-bit 4:2:0) or P210 (10-bit 4:2:2), the planes every hardware
@@ -80,8 +93,9 @@ Measured (lavapipe, `engine/colour-check.ts`):
   1.5 levels of 255 of the sRGB frame.
 - The P3, PQ, HLG and ProRes files, decoded by ffmpeg with the matrix they are tagged with, match the engine's own
   16-bit PNGs at 46–54 dB (HEVC 8-bit P3 46 dB, H.264 SDR 47 dB): matrix, range and bit packing are right.
-- Footage: a PQ clip drawn into an sRGB frame comes out at 39 dB against the original (8.9 dB before, when its PQ values
-  were shown as sRGB); HLG 42 dB, P3 45 dB, ProRes PQ 40 dB, SDR 44 dB.
+- Footage: a PQ clip drawn into an sRGB frame came out at 39 dB against the original before tone mapping (8.9 dB
+  before that, when its PQ values were shown as sRGB); HLG 42 dB, P3 45 dB, ProRes PQ 40 dB, SDR 44 dB. Since tone
+  mapping, HDR clips are drawn back into a frame of their own kind for this (PQ 52 dB, HLG 49 dB, ProRes PQ 53 dB).
 
 ## 3. Blending: linear light only, with text kept at its browser weight
 
@@ -147,7 +161,7 @@ Only glyphs are compensated: a shape's edge, a blur and a glow blend as light.
 2. **Decoders read the tags on Apple and Windows**: AVFoundation into 16-bit half float (`kCVPixelFormatType_64RGBAHalf`)
    with its tags passed through, Media Foundation the same; checked on the Mac mini against the ffmpeg backend.
 3. **Run the Apple encoder paths** (HEVC Main 10, ProRes, PQ metadata) on the Mac mini.
-4. **Tone mapping** HDR footage into SDR outputs (BT.2408's EETF, or ITU-R BT.2446), A/B first.
+4. ~~**Tone mapping**~~: built, BT.2390's EETF (section 2, #1281).
 5. **Grades in the working space**: `<Grade>` works on sRGB display values clipped to [0, 1], so HDR highlights under
    a grade are clipped; a LUT stays display-referred.
 6. **Pictures' own profiles**: a PNG's cICP or iCCP and a JPEG's or HEIC's ICC profile read on decode.
