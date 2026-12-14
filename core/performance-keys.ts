@@ -1,5 +1,7 @@
 // FR1.1. Keep the delivered times until the keys reach the element. A retake replaces a stretch of the
 // recording, never the recording itself. The engine's ordinary numeric keys are enough for both moves and steps.
+import { valueOf, type Stop } from './tsx-values.ts';
+
 type Point = { ms: number; kind: 'down' | 'move' | 'up'; x: number; y: number; pressure?: number } | { ms: number; kind: 'cc'; value: number };
 type Take = { from: number; to: number; points: Point[] };
 export type PerformanceInput = {
@@ -40,6 +42,8 @@ function keysOf({ from, to, points }: Take, channel: PerformanceInput['channel']
   // The last event at the initial instant wins too (the engine holds the very first key through its time).
   const first = keys.findLastIndex((k) => k.ms === from);
   const run = keys.slice(first);
+  // A move at the same instant wins the value, but must keep the press's step into the take.
+  run[0].hold = true;
   // A pointer move never changes the press state. Keep only actual switches on a discrete channel.
   return channel === 'pressed' || channel === 'cc' ? run.filter((k, i) => !i || k.value !== run[i - 1].value) : run;
 }
@@ -70,10 +74,26 @@ function after(keys: Key[], ms: number): Key[] {
   return [{ ms, value, hold: true }, ...keys.slice(i + 1)];
 }
 
+type Mapping = Omit<PerformanceInput, 'takes'>;
+
+function mappedKeys(keys: Key[], { low = 0, high = 1 }: Mapping): Stop[] {
+  if (!Number.isFinite(high - low)) throw new Error('Choose a finite range');
+  return keys.map(({ ms, value, hold }) => ({
+    at: ms / 1000,
+    value: value === 1 ? high : low + (high - low) * value,
+    ...(hold ? { ease: 'hold' } : {}),
+  }));
+}
+
+// Keep the full precision of the recording and of keys outside the take.
+function source(stops: Stop[]) {
+  const written = stops.map(({ at, value, ease }) => `{at: ${at}, value: ${value}${ease === undefined ? '' : ', ease: ' + JSON.stringify(ease)}}`);
+  return { value: `{[${written.join(', ')}]}`, count: written.length };
+}
+
 export function performanceKeys({ takes, channel, low = 0, high = 1, glideMs = 100 }: PerformanceInput) {
   const [base, ...rest] = takes;
   if (base.from !== 0) throw new Error('The first take starts at zero');
-  if (!Number.isFinite(high - low)) throw new Error('Choose a finite range');
   if (takes.reduce((n, take) => n + take.points.length, 0) > MAX_POINTS) throw new Error(`Use at most ${MAX_POINTS} points across all takes`);
   let keys = keysOf(base, channel, glideMs);
   for (const take of rest) {
@@ -82,9 +102,48 @@ export function performanceKeys({ takes, channel, low = 0, high = 1, glideMs = 1
     const tail = take.to === base.to ? replacement : [...before(replacement, take.to), ...after(keys, take.to)];
     keys = [...before(keys, take.from), ...tail];
   }
-  const written = keys.map(({ ms, value, hold }, i) => {
-    const mapped = value === 1 ? high : low + (high - low) * value;
-    return `{at: ${ms / 1000}, value: ${mapped}${hold && i ? ', ease: "hold"' : ''}}`;
-  });
-  return { value: `{[${written.join(', ')}]}`, count: written.length };
+  const stops = mappedKeys(keys, { channel, low, high });
+  delete stops[0].ease;
+  return source(stops);
+}
+
+// A jump at either cut needs two values at the same instant. The engine approaches the first and
+// plays the last at the cut. Its very first key is special: it also plays at its own time.
+export function applyTake(src: string, take: Take, mapping: Mapping) {
+  const current = valueOf(src);
+  const old: Stop[] | null = current.kind === 'number' ? [{ at: 0, value: current.n }] : current.kind === 'keys' && current.numeric ? current.stops : null;
+  if (!old) throw new Error('Choose a numeric literal or numeric keyframes');
+  const from = take.from / 1000;
+  const to = take.to / 1000;
+  const run = keysOf(take, mapping.channel, mapping.glideMs ?? 100);
+  const replacement = mappedKeys(before(run, take.to), mapping);
+  for (const [i, k] of old.entries()) {
+    if (!Number.isFinite(k.at) || !Number.isFinite(k.value) || (i && k.at < old[i - 1].at)) throw new Error('Choose finite numeric keyframes in time order');
+    if (k.ease === 'smooth' || k.ease === 'bezier' || (typeof k.ease === 'string' && k.ease.includes('spring')))
+      throw new Error('Cannot preserve a spring or an ease that depends on neighbouring keys');
+  }
+  if (old[0].at === old[1]?.at && old[0].at >= to) throw new Error('The first two keys have the same time');
+  const left = old.filter((k) => k.at < from);
+  const right = old.filter((k) => k.at >= to);
+  const at = (t: number) => {
+    const i = old.findIndex((k) => k.at >= t);
+    if (i < 0) return old[old.length - 1].value;
+    const a = old[i - 1];
+    const b = old[i];
+    if (!a || b.at === t) return b.value;
+    if (b.ease === 'hold') return a.value;
+    if (b.ease !== undefined && b.ease !== 'linear') throw new Error(`Cannot cut a non-linear ease at ${t}s`);
+    return Number(a.value) + ((t - a.at) / (b.at - a.at)) * (Number(b.value) - Number(a.value));
+  };
+  if (from > 0 && !left.length) left.push({ at: 0, value: old[0].value });
+  if (left.length) {
+    const next = old.find((k) => k.at >= from);
+    if (next && next.ease !== 'hold') left.push({ at: from, value: at(from), ease: next.ease });
+  } else delete replacement[0].ease;
+  // Keep every old key at to, including its ease. A step in front isolates the recorded motion.
+  const end = replacement.at(-1)!;
+  const first = right[0];
+  if (end.at === to && first?.at === to && end.value === first.value && (first.ease === undefined || first.ease === 'linear')) replacement.pop();
+  else if (first?.at !== to || first.ease !== 'hold') right.unshift({ at: to, value: at(to), ease: 'hold' });
+  return source([...left, ...replacement, ...right]).value;
 }

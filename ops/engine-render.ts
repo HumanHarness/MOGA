@@ -140,6 +140,22 @@ export function engineSource(a: Pick<EngineAsk, 'dir' | 'target' | 'compiled' | 
   return { file };
 }
 
+// Both native export paths send the same rate, colour and hardware hints to moga-gpu.
+export function engineEncodeArgs(e: Encode = {}, fast = false): string[] {
+  const d = ENCODE_DEFAULTS[fast ? 'draft' : 'final'];
+  const codec = e.codec ?? d.codec;
+  return [
+    '--codec',
+    codec,
+    '--colour',
+    !e.colour || e.colour === 'sdr' ? 'srgb' : e.colour,
+    '--keyframe',
+    String(e.keyframe ?? d.keyframe),
+    ...(e.bitrate ? ['--bitrate', String(Math.round(e.bitrate))] : ['--crf', String(e.crf ?? d.crf)]),
+    ...(codec === 'h265' && e.prioritizeSpeed ? ['--prioritize-speed'] : []),
+  ];
+}
+
 /** The range drawn by the engine and encoded by the platform's encoder into `a.out`, or why not. Sound is mixed in
  * afterwards by the caller, as for a Chromium render. */
 export function engineVideo(a: EngineAsk, onFrame?: (done: number, total: number) => void): Promise<EngineRender> {
@@ -147,9 +163,6 @@ export function engineVideo(a: EngineAsk, onFrame?: (done: number, total: number
   if (refused) return Promise.resolve({ skipped: refused });
   const src = engineSource(a);
   if ('skipped' in src) return Promise.resolve(src);
-  const d = ENCODE_DEFAULTS[a.fast ? 'draft' : 'final'];
-  const e = a.encode ?? {};
-  const rate = e.bitrate ? ['--bitrate', String(Math.round(e.bitrate))] : ['--crf', String(e.crf ?? d.crf)];
   const args = [
     '--source',
     src.file,
@@ -163,13 +176,7 @@ export function engineVideo(a: EngineAsk, onFrame?: (done: number, total: number
     a.out,
     '--encoder',
     'auto',
-    '--codec',
-    e.codec ?? d.codec,
-    '--colour',
-    !e.colour || e.colour === 'sdr' ? 'srgb' : e.colour,
-    '--keyframe',
-    String(e.keyframe ?? d.keyframe),
-    ...rate,
+    ...engineEncodeArgs(a.encode, a.fast),
   ];
   const total = a.range.toFrame - a.range.fromFrame;
   return new Promise((resolve) => {

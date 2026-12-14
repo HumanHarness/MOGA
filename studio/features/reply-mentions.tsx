@@ -14,7 +14,10 @@ import { elementChip, itemChip, show, type Shown } from './call-chips';
 import { ask } from './element-types';
 import { commitTitle, shownIn } from './history';
 import { openCompare } from './review';
-import { changeOf, mentionOf, type Mention } from './mention-refs';
+import { branchCitation, changeOf, mentionOf, type Mention } from './mention-refs';
+import type { comparisonsOf } from './call-touches';
+
+export const ReplyComparisons = context<() => ReturnType<typeof comparisonsOf>>(() => []);
 
 /** The width of the reply's lines, which a mention chip is never wider than. */
 const LineWidth = context<(() => number) | null>(null);
@@ -109,6 +112,8 @@ function MentionChip(props: { m: Mention }): JSX.Element {
 /** Draws a reply's custom Markdown nodes: a mention as a chip, one the Studio cannot open as its words. */
 export function renderMention(node: TextViewCustomNode): JSX.Element {
   const m = node.name === 'mention' ? mentionOf(node.attributes) : null;
+  // Some saved replies cite branch heads as commits. Their comparison chip already opens those versions.
+  if (m?.kind === 'commit' && branchCitation(node.attributes?.id?.trim() ?? '', ReplyComparisons()(), versions())) return <Text>{node.text ?? ''}</Text>;
   return m ? <MentionChip m={m} /> : <Text>{node.text ?? ''}</Text>;
 }
 

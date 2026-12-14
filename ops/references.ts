@@ -150,7 +150,7 @@ export function clipFolder(dir: string, src: string): string {
 function stillsDir(dir: string, src: string, fps: number) {
   return { f: referenceFile(dir, src), out: `${clipFolder(dir, src)}@${fpsLabel(fps)}` };
 }
-// stills no wider than 3840 px, so a layer that zooms into part of a screen recording stays sharp; the layer scales them to its box
+// stills no wider than 4096 px (DCI 4K), so a layer that zooms into part of a screen recording stays sharp; the layer scales them to its box
 const stillsArgs = (f: string, out: string, fps: number) => [
   '-v',
   'error',
@@ -158,7 +158,7 @@ const stillsArgs = (f: string, out: string, fps: number) => [
   '-i',
   f,
   '-vf',
-  `fps=${rateArg(fps)},scale='min(3840,iw)':-2`,
+  `fps=${rateArg(fps)},scale='min(4096,iw)':-2`,
   '-q:v',
   '3',
   path.join(out, '%06d.jpg'),

@@ -38,7 +38,8 @@ export function editsIn(all: readonly Commit[], from: string, to: string): Commi
 /** Compare mode's turn and its edits: none outside compare mode, or for a turn of a single edit. */
 function turnEdits() {
   const t = target();
-  const turn = t?.turn ?? (t ? { from: t.from, to: t.to, title: t.title } : null);
+  // A comparison can span unrelated branches. Its first and last pictures do not delimit an agent's turn.
+  const turn = t?.turn ?? (t && !t.grid ? { from: t.from, to: t.to, title: t.title } : null);
   const edits = turn ? editsIn(versions(), turn.from, turn.to) : [];
   return { t, turn, edits: edits.length > 1 ? edits : [] };
 }

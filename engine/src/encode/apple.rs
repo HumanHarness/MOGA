@@ -16,7 +16,7 @@
 use std::collections::VecDeque;
 use std::ffi::c_void;
 use std::ptr::NonNull;
-use std::sync::Mutex;
+use std::sync::{Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use objc2::rc::Retained;
@@ -235,11 +235,43 @@ struct Encoded {
     error: Option<String>,
 }
 
+#[derive(Default)]
+struct Callbacks {
+    state: Mutex<Encoded>,
+    available: Condvar,
+}
+
+impl Callbacks {
+    fn lock(&self) -> Result<std::sync::MutexGuard<'_, Encoded>, String> {
+        self.state
+            .lock()
+            .map_err(|_| "encoder state poisoned".into())
+    }
+
+    fn free(&self, timeout: Duration) -> Result<usize, String> {
+        // Each submit drains the samples, and every new sample frees a buffer in the same
+        // callback. While the ring is full there is nothing to drain.
+        let (mut e, _) = self
+            .available
+            .wait_timeout_while(self.lock()?, timeout, |s| {
+                s.error.is_none() && s.busy.iter().all(|b| *b)
+            })
+            .map_err(|_| "encoder state poisoned")?;
+        if let Some(err) = e.error.take() {
+            return Err(err);
+        }
+        e.busy
+            .iter()
+            .position(|b| !b)
+            .ok_or_else(|| "VideoToolbox kept every pixel buffer for 10 s".into())
+    }
+}
+
 pub struct VideoToolbox {
     s: Settings,
     session: CFRetained<VTCompressionSession>,
     /// boxed so its address, VideoToolbox's refcon, stays put
-    encoded: Box<Mutex<Encoded>>,
+    encoded: Box<Callbacks>,
     /// pixel buffers with their Y and CbCr textures; one is free when only this ring holds it
     ring: Vec<(CFRetained<CVPixelBuffer>, Vec<wgpu::Texture>)>,
     lent: Option<usize>,
@@ -258,9 +290,11 @@ unsafe extern "C-unwind" fn on_encoded(
     _flags: VTEncodeInfoFlags,
     sample: *mut CMSampleBuffer,
 ) {
-    // SAFETY: refcon is the boxed Mutex<Encoded>, which outlives the session (finish and drop invalidate it first)
-    let encoded = unsafe { &*(refcon as *const Mutex<Encoded>) };
-    let Ok(mut e) = encoded.lock() else { return };
+    // SAFETY: refcon is the boxed Callbacks, which outlives the session (finish and drop invalidate it first)
+    let encoded = unsafe { &*(refcon as *const Callbacks) };
+    let Ok(mut e) = encoded.state.lock() else {
+        return;
+    };
     // the frame's refcon is its ring index
     if let Some(b) = e.busy.get_mut(frame as usize) {
         *b = false;
@@ -269,12 +303,13 @@ unsafe extern "C-unwind" fn on_encoded(
         e.error.get_or_insert(format!(
             "VideoToolbox could not encode a frame (OSStatus {status})"
         ));
-        return;
-    }
-    if let Some(sample) = NonNull::new(sample) {
+    } else if let Some(sample) = NonNull::new(sample) {
         // SAFETY: a valid sample buffer, retained for as long as we keep it
         e.samples.push_back(unsafe { CFRetained::retain(sample) });
     }
+    // A failed or dropped frame also releases its buffer.
+    drop(e);
+    encoded.available.notify_one();
 }
 
 fn set(session: &VTCompressionSession, key: &CFString, value: &CFType) -> Result<(), String> {
@@ -292,7 +327,7 @@ impl VideoToolbox {
         s: &Settings,
         usage: wgpu::TextureUsages,
     ) -> Result<Self, String> {
-        let encoded = Box::new(Mutex::new(Encoded::default()));
+        let encoded = Box::new(Callbacks::default());
         let layout = s.layout()?;
         let codec = match s.codec {
             Codec::H264 => kCMVideoCodecType_H264,
@@ -326,7 +361,7 @@ impl VideoToolbox {
                 Some(attrs.as_opaque()),
                 None,
                 Some(on_encoded),
-                &*encoded as *const Mutex<Encoded> as *mut c_void,
+                &*encoded as *const Callbacks as *mut c_void,
                 NonNull::from(&mut out),
             );
             if status != 0 {
@@ -468,6 +503,13 @@ impl VideoToolbox {
                 kVTCompressionPropertyKey_AllowFrameReordering,
                 CFBoolean::new(true),
             )?;
+            if s.codec == Codec::Hevc && s.prioritize_speed {
+                // Use the key by name so older systems need no macOS 11 / iOS 14 symbol.
+                let key = CFString::from_static_str("PrioritizeEncodingSpeedOverQuality");
+                if let Err(e) = set(session, &key, CFBoolean::new(true)) {
+                    eprintln!("moga-gpu: {e}. Continuing with the default HEVC speed.");
+                }
+            }
             let g = ((s.fps * s.keyframe).round() as i64).max(1);
             set(
                 session,
@@ -505,7 +547,7 @@ impl VideoToolbox {
     fn drain(&mut self) -> Result<(), String> {
         loop {
             let sample = {
-                let mut e = self.encoded.lock().map_err(|_| "encoder state poisoned")?;
+                let mut e = self.encoded.lock()?;
                 if let Some(err) = e.error.take() {
                     return Err(err);
                 }
@@ -619,22 +661,7 @@ impl Backend for VideoToolbox {
     }
 
     fn planes(&mut self) -> Result<Planes, String> {
-        // a buffer the encoder has finished with
-        let since = Instant::now();
-        let i = loop {
-            let free = {
-                let e = self.encoded.lock().map_err(|_| "encoder state poisoned")?;
-                e.busy.iter().position(|b| !b)
-            };
-            if let Some(i) = free {
-                break i;
-            }
-            self.drain()?;
-            if since.elapsed() > Duration::from_secs(10) {
-                return Err("VideoToolbox kept every pixel buffer for 10 s".into());
-            }
-            std::thread::sleep(Duration::from_micros(500));
-        };
+        let i = self.encoded.free(Duration::from_secs(10))?;
         self.lent = Some(i);
         let t = &self.ring[i].1;
         Ok(Planes {
@@ -646,10 +673,7 @@ impl Backend for VideoToolbox {
     fn submit(&mut self, n: u64) -> Result<(), String> {
         let i = self.lent.take().ok_or("submit without planes")?;
         let pb = &self.ring[i].0;
-        self.encoded
-            .lock()
-            .map_err(|_| "encoder state poisoned")?
-            .busy[i] = true;
+        self.encoded.lock()?.busy[i] = true;
         // SAFETY: the GPU finished writing the buffer (Encoder::frame waited); VideoToolbox retains it while encoding
         let status = unsafe {
             self.session.encode_frame(
@@ -662,10 +686,7 @@ impl Backend for VideoToolbox {
             )
         };
         if status != 0 {
-            self.encoded
-                .lock()
-                .map_err(|_| "encoder state poisoned")?
-                .busy[i] = false;
+            self.encoded.lock()?.busy[i] = false;
             return Err(format!(
                 "VideoToolbox refused frame {n} (OSStatus {status})"
             ));
@@ -860,8 +881,38 @@ impl Drop for Sound {
 pub(super) mod tests {
     use super::super::{Codec, Encoder, Prefer, Settings, open};
 
-    /// Ten frames of one colour at `fps` through VideoToolbox into `path`.
-    fn export(codec: Codec, fps: f64, path: &std::path::Path) {
+    #[test]
+    fn a_full_ring_needs_a_callback_and_a_failed_frame_reports_its_error() {
+        use super::{Callbacks, RING, VTEncodeInfoFlags, on_encoded};
+        use std::time::Duration;
+
+        let callbacks = Box::new(Callbacks::default());
+        let complete = |slot: usize, status| {
+            // SAFETY: the callback state outlives this call. No sample for a dropped or failed frame.
+            unsafe {
+                on_encoded(
+                    std::ptr::from_ref(&*callbacks).cast_mut().cast(),
+                    slot as *mut _,
+                    status,
+                    VTEncodeInfoFlags::FrameDropped,
+                    std::ptr::null_mut(),
+                );
+            }
+        };
+        callbacks.lock().unwrap().busy.fill(true);
+        assert!(callbacks.free(Duration::ZERO).is_err());
+
+        // The callback can beat the wait, including slot zero (a null frame refcon).
+        complete(0, 0);
+        assert_eq!(callbacks.free(Duration::ZERO).unwrap(), 0);
+        callbacks.lock().unwrap().busy[0] = true;
+        complete(RING - 1, -42);
+        assert!(callbacks.free(Duration::ZERO).unwrap_err().contains("-42"));
+        assert_eq!(callbacks.free(Duration::ZERO).unwrap(), RING - 1);
+    }
+
+    /// Each frame is brighter than its predecessor, so reuse or reordering shows up on decode.
+    fn export(codec: Codec, fps: f64, frames: u64, path: &std::path::Path, prioritize_speed: bool) {
         let instance = wgpu::Instance::default();
         let (adapter, device, queue) =
             pollster::block_on(crate::gpu::device(&instance, None)).unwrap();
@@ -877,21 +928,44 @@ pub(super) mod tests {
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: crate::gpu::WORK,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            usage: wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
         });
         let mut s = Settings::new(path, w, h, fps);
         s.codec = codec;
+        assert!(!s.prioritize_speed);
+        s.prioritize_speed = prioritize_speed;
         let backend = open(&adapter, &device, &queue, &s, Prefer::Hardware).unwrap();
         let mut encoder = Encoder::new(&device, backend, &s);
-        for n in 0..10 {
+        for n in 0..frames {
+            // Monotone half-float greys from 0.125 upwards, opaque.
+            let g = 0x3000u16 + n as u16 * 0x100;
+            let pixels = vec![[g, g, g, 0x3c00]; (w * h) as usize];
+            queue.write_texture(
+                frame.as_image_copy(),
+                bytemuck::cast_slice(&pixels),
+                wgpu::TexelCopyBufferLayout {
+                    bytes_per_row: Some(w * 8),
+                    ..Default::default()
+                },
+                frame.size(),
+            );
             encoder.frame(&device, &queue, &frame, n).unwrap();
+        }
+        // A long-GOP frame is still submitted before frame() returns.
+        if codec == Codec::H264 {
+            assert_eq!(encoder.times.len(), frames as usize);
+        }
+        // Exercise both the CLI's explicit drain for timing and finish alone on a single frame.
+        if frames > 1 {
+            encoder.drain(&device).unwrap();
+            assert_eq!(encoder.times.len(), frames as usize);
         }
         eprintln!(
             "{codec:?} IOSurface compute: {}",
             encoder.convert.compute.get().is_some()
         );
-        assert_eq!(encoder.finish(&device, &queue).unwrap().0.frames, 10);
+        assert_eq!(encoder.finish(&device, &queue).unwrap().0.frames, frames);
     }
 
     /// The file's timecode streams, as ffprobe reads them: (codec tag, timecode).
@@ -927,20 +1001,38 @@ pub(super) mod tests {
     fn an_export_carries_a_timecode_track_from_zero_drop_frame_at_ntsc_rates() {
         let dir = std::env::temp_dir().join(format!("moga-timecode-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        for (codec, ext) in [(Codec::H264, "mp4"), (Codec::ProRes, "mov")] {
-            for (fps, want) in [(29.97, "00:00:00;00"), (30.0, "00:00:00:00")] {
-                let path = dir.join(format!("{fps}.{ext}"));
-                export(codec, fps, &path);
+        for (codec, ext, prioritize_speed) in [
+            (Codec::H264, "mp4", false),
+            (Codec::Hevc, "mp4", true),
+            (Codec::ProRes, "mov", false),
+        ] {
+            for (fps, want, frames) in [
+                (29.97, "00:00:00;00", 10),
+                (30.0, "00:00:00:00", 10),
+                (30.0, "00:00:00:00", 1),
+            ] {
+                let path = dir.join(format!("{fps}-{frames}.{ext}"));
+                export(codec, fps, frames, &path, prioritize_speed);
                 assert_eq!(
                     timecodes(&path),
                     [("tmcd".to_string(), want.to_string())],
                     "{codec:?} at {fps}"
                 );
-                // and the file still reads whole
+                // Decode one luma value per frame. The longer films exceed the ring's capacity.
                 let decode = std::process::Command::new("ffmpeg")
                     .args(["-v", "error", "-i"])
                     .arg(&path)
-                    .args(["-f", "null", "-"])
+                    .args([
+                        "-vf",
+                        "scale=1:1",
+                        "-pix_fmt",
+                        "gray",
+                        "-fps_mode",
+                        "passthrough",
+                        "-f",
+                        "rawvideo",
+                        "-",
+                    ])
                     .output()
                     .unwrap();
                 assert!(
@@ -948,6 +1040,8 @@ pub(super) mod tests {
                     "{}",
                     String::from_utf8_lossy(&decode.stderr)
                 );
+                assert_eq!(decode.stdout.len(), frames as usize);
+                assert!(decode.stdout.windows(2).all(|pair| pair[0] < pair[1]));
             }
         }
         std::fs::remove_dir_all(&dir).unwrap();

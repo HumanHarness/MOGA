@@ -5,7 +5,7 @@
 // so it finds what they installed (Claude Code, Codex) as it would in a terminal (PowerShell on Windows). It ends with the app.
 // A build from source ships empty parts and starts nothing: run `pnpm serve` beside it.
 import { signal, Storage } from 'nsh';
-import { exists, mkdir, unlink, writeFile } from 'fs/promises';
+import { exists, mkdir, readdir, unlink, writeFile } from 'fs/promises';
 import proc, { run, spawn, type ChildProcess } from 'process';
 import part0 from '../engine/engine-0.tar.gz?url';
 import part1 from '../engine/engine-1.tar.gz?url';
@@ -134,6 +134,24 @@ exit $LASTEXITCODE`),
   return dir;
 }
 
+/** Deletes the engines other versions unpacked beside `keep` (each about 840 MB unpacked; an update unpacks its own
+ * and nothing else removed the one before). Their `.ready` goes first, so a folder left half deleted (a file still
+ * open) is unpacked again, never run, if that version comes back. */
+async function pruneEngines(keep: string) {
+  const root = join(proc.dataDir!, 'engine');
+  const names = (await readdir(root).catch(() => [])) as string[];
+  for (const name of names) {
+    const dir = join(root, name);
+    if (dir === keep || name === 'pieces') continue;
+    await unlink(join(dir, '.ready')).catch(() => {});
+    const r =
+      os === 'windows'
+        ? await run(...powershell(`Remove-Item -LiteralPath ${ps(dir)} -Recurse -Force`), { timeoutMs: 5 * 60_000 })
+        : await run(os === 'macos' ? '/bin/zsh' : '/bin/bash', ['-c', 'rm -rf -- "$1"', 'sh', dir], { timeoutMs: 5 * 60_000 });
+    note(r.code === 0 ? 'info' : 'warn', 'studio.engine.pruned', { data: { dir, code: r.code, err: r.stderr.trim().slice(0, 300) } });
+  }
+}
+
 /** The command that runs MOGA's server from the unpacked engine, through the person's login shell. */
 function command(dir: string, port: string): [string, string[]] {
   const node = nodeIn(dir);
@@ -241,6 +259,8 @@ async function start(): Promise<boolean> {
       if (await answers()) {
         engineState.set('running');
         note('info', 'studio.engine.started', { data: { dir, ms: Date.now() - engineSince() } });
+        // after the start, so deleting never holds it up
+        void pruneEngines(dir).catch((e: Error) => note('warn', 'studio.engine.pruned', { msg: e.message }));
         return true;
       }
       await new Promise((r) => setTimeout(r, 100));

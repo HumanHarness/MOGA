@@ -31,7 +31,8 @@ import { looking, picksOf } from './feedback';
 import { othersPicks } from './presence';
 import { landedPicks } from './presence-changed';
 import { litPicks } from './feedback-lit';
-import { comparing, loopSpan } from './compare';
+import { comparing } from './compare';
+import { compareClock } from './compare-clock';
 import { t as tr } from 'nsh/i18n';
 import { note, noteError } from '../log';
 import { stageTally, tick, watch, type StageSecond } from '../perf';
@@ -720,7 +721,6 @@ scopeEffect(() => {
   own.playFrames = 0;
   // played again where it stopped at the end, it starts from the beginning, as a video player does
   if (!untracked(layerSpan) && untracked(playhead) >= untracked(lastFrame) - 1e-3) playhead.set(0);
-  // compare mode's two stages follow the playhead: it is stepped from here too, up to the longer version's end
   if (!comparing()) {
     // a layer's tab played from the end of its stretch starts it again
     const span = untracked(layerSpan);
@@ -728,27 +728,7 @@ scopeEffect(() => {
     if (untracked(ready)) post({ type: 'play', t: untracked(playhead) });
     return;
   }
-  let start = Date.now() - untracked(playhead) * 1000;
-  // an element looked at in 反馈与历史 plays its own stretch over and over when it starts playing inside it
-  const l0 = untracked(loopSpan);
-  const looped = !!l0 && untracked(playhead) >= l0.from - 0.05 && untracked(playhead) <= l0.to + 0.05;
-  const w = here();
-  st().timer = setInterval(() => w.run(step), 1000 / 30);
-  function step() {
-    const d = duration();
-    const t = (Date.now() - start) / 1000;
-    const l = looped ? loopSpan() : null;
-    if (l && t >= l.to) {
-      start = Date.now() - l.from * 1000;
-      playhead.set(l.from);
-    } else if (t >= d && looping()) {
-      start = Date.now();
-      playhead.set(0);
-    } else if (t >= d) {
-      playhead.set(Math.max(0, d - 1 / 30));
-      playing.set(false);
-    } else playhead.set(t);
-  }
+  st().timer = compareClock(looping);
 });
 
 /** A gesture and its delayed results belong to one tab, project and stage document. */
