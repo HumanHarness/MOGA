@@ -14,6 +14,10 @@ import type { Operation } from '../operation.ts';
 import { REPO } from '../project.ts';
 import { packSource, importSource } from '../source-packages.ts';
 import { compileTsx } from '../tsx-compile.ts';
+import { feedbackShape, idOfPath, pathOf, type FeedbackShape, type Look } from '../../core/feedback-targets.ts';
+import type { TsxEl } from '../../core/tsx-tree.ts';
+import { lookIn } from '../feedback.ts';
+import { parseTsx } from '../tsx-parse.ts';
 
 const CONVERT = path.join(REPO, 'engine/convert.ts');
 const LIBRARY = path.join(REPO, 'engine/library');
@@ -28,9 +32,44 @@ export type Converted = {
   pages: string[];
   /** where the JSON files are now */
   kept?: string;
-  /** what the conversion does not carry over */
+  /** what to know of the conversion: what it does not carry over, and what it moved */
   notes: string[];
 };
+
+/** Each element id of a converted composition and its path from under the root (`intro/intro-look/kicker`), the
+ * first where an id repeats; a clock group (`<id>@time`) is passed through, as the paths of notes pass it. */
+function pathsOf(text: string): Map<string, { path: string; tag: string }> {
+  const out = new Map<string, { path: string; tag: string }>();
+  const walk = (els: TsxEl[], at: string[]) => {
+    for (const el of els) {
+      const here = el.id.endsWith('@time') ? at : [...at, el.id];
+      if (!el.id.endsWith('@time') && !out.has(el.id)) out.set(el.id, { path: here.join('/'), tag: el.tag });
+      walk(el.children, here);
+    }
+  };
+  walk(parseTsx(text).root[0]?.children ?? [], []);
+  return out;
+}
+
+/** A note's targets and time with each element named by its path in the converted composition, and its kind as
+ * the TSX writes it (its tag): the shape read while the composition was in JSON, so a track or an element's clock is
+ * read where it was. */
+export function reanchored(shape: FeedbackShape, home: string, paths: Map<string, { path: string; tag: string }>): FeedbackShape {
+  const move = (p: string) => {
+    const to = paths.get(idOfPath(p));
+    return to ? pathOf(home, to.path) : p;
+  };
+  return {
+    ...shape,
+    targets: shape.targets.map((g) => {
+      if ('element' in g) {
+        const to = paths.get(idOfPath(g.element));
+        return { ...g, element: move(g.element), ...(to && g.kind ? { kind: to.tag } : {}) };
+      }
+      return 'keys' in g ? { ...g, keys: move(g.keys) } : 'node' in g ? { ...g, node: move(g.node) } : g;
+    }),
+  };
+}
 
 const posix = (p: string) => p.split(path.sep).join('/');
 const inside = (dir: string, file: string) => file.startsWith(dir + path.sep);
@@ -124,6 +163,16 @@ export async function convertProject(ctx: Context, i: { theme?: 'light' | 'dark'
         for (const f of fs.readdirSync(path.join(into, 'components', tag))) write(`pages/${tag}/${f}`, fs.readFileSync(path.join(into, 'components', tag, f)));
       out.converted.push({ composition: name, files: made, missing });
     }
+    // the notes on them, read while they are in JSON and anchored by path in the TSX (#1231)
+    const notesDir = path.join(dir, 'library/examples');
+    const notes: { rel: string; record: Record<string, unknown>; shape: FeedbackShape }[] = [];
+    const looks = new Map<string, Look>();
+    for (const n of fs.existsSync(notesDir) ? fs.readdirSync(notesDir).filter((n) => n.endsWith('.json')) : []) {
+      const record = JSON.parse(fs.readFileSync(path.join(notesDir, n), 'utf8')) as Record<string, unknown> & { composition?: string };
+      if (!record.composition || !names.includes(record.composition) || record.scope === 'asset' || record.scope === 'reference') continue;
+      if (!looks.has(record.composition)) looks.set(record.composition, lookIn(ctx.project, record.composition));
+      notes.push({ rel: `library/examples/${n}`, record, shape: feedbackShape(record, looks.get(record.composition)) });
+    }
     for (const [f, { text }] of files) {
       if (fs.existsSync(path.join(dir, 'compositions', f)) && !names.includes(f.slice(0, -4)))
         throw new Error(`compositions/${f} is already there: rename it, then convert again`);
@@ -144,6 +193,14 @@ export async function convertProject(ctx: Context, i: { theme?: 'light' | 'dark'
       for (const d of s.diagnostics.filter((d) => d.severity === 'error')) errors.push(`compositions/${f}:${d.line}:${d.column} ${d.message}`);
     }
     if (errors.length) throw new Error(`the converted project would not compile, so nothing was changed: ${errors.slice(0, 5).join('; ')}`);
+    for (const n of notes) {
+      const home = n.record.composition as string;
+      const text = files.get(`${home}.tsx`)?.text;
+      if (!text) continue;
+      const { targets, time } = reanchored(n.shape, home, pathsOf(text));
+      write(n.rel, JSON.stringify({ ...n.record, targets, time }, null, 2) + '\n');
+    }
+    out.notes.push(...(notes.length ? [`${notes.length} note${notes.length === 1 ? '' : 's'} anchored to the elements by their paths in the TSX`] : []));
     // the JSON kept aside, out of compositions/, so every operation reads the TSX
     for (const name of names) {
       const from = path.join(dir, 'compositions', `${name}.json`);

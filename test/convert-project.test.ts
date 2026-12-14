@@ -16,6 +16,8 @@ test('a JSON project becomes TSX: the library as packages, the JSON kept aside, 
   const dir = tmpProject('launch');
   const ctx = createContext(dir);
   const json = ls(dir, 'compositions');
+  // a note on an element, said while the composition is in JSON
+  await registry.run('add_note', { composition: 'showcase', element: 'logo-el', t: 6, text: 'the logo draws too fast' }, ctx);
   const r = (await registry.run('convert_project', {}, ctx)) as Converted;
   assert.deepEqual(
     r.converted.map((c) => c.composition),
@@ -37,6 +39,16 @@ test('a JSON project becomes TSX: the library as packages, the JSON kept aside, 
     [],
   );
   assert.ok(s.composition);
+  // the note names the element by its path in the TSX, and is still on it, at the same time
+  const [note] = (await registry.run('list_notes', { composition: 'showcase' }, ctx)) as {
+    targets: { element?: string }[];
+    t: number;
+    placed: { lapsed?: boolean; targets: { gone?: boolean }[] };
+  }[];
+  assert.equal(note!.targets[0]!.element, 'showcase/logo/logo-look/logo-frame/logo-world/logo-el');
+  assert.equal(note!.t, 6);
+  assert.equal(note!.placed.targets[0]!.gone, undefined);
+  assert.equal(note!.placed.lapsed, false);
   // once: nothing is left in JSON
   assert.deepEqual(((await registry.run('convert_project', {}, ctx)) as Converted).converted, []);
   await registry.run('undo', {}, ctx);
