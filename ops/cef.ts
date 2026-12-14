@@ -133,12 +133,9 @@ const errorOf = (cause: Cause.Cause<unknown>): string => {
   return e instanceof Error || (e && typeof e === 'object' && 'message' in e) ? String((e as Error).message) : String(e);
 };
 
-const lib = () =>
-  process.platform === 'darwin'
-    ? path.join('Chromium Embedded Framework.framework', 'Chromium Embedded Framework')
-    : process.platform === 'win32'
-      ? 'libcef.dll'
-      : 'libcef.so';
+/** The library a CEF folder holds for a platform: what tells a whole one. */
+export const cefLib = (platform: string = process.platform) =>
+  platform === 'darwin' ? path.join('Chromium Embedded Framework.framework', 'Chromium Embedded Framework') : platform === 'win32' ? 'libcef.dll' : 'libcef.so';
 
 /** A folder for the try, removed however it ends. */
 const workDir = (work: string) =>
@@ -194,22 +191,52 @@ const getCef = Effect.gen(function* () {
     catch: (e) => new CefError({ message: `CEF download: ${(e as Error).message}` }),
   });
   set({ state: 'unpacking' });
-  const unpacked = path.join(work, 'x');
-  fs.mkdirSync(unpacked);
-  yield* untar(archive, unpacked);
-  fs.rmSync(archive);
-  const top = path.join(unpacked, fs.readdirSync(unpacked).find((n) => n.startsWith('cef_binary_')) ?? '');
-  const out = path.join(work, 'cef');
-  fs.mkdirSync(out);
-  // Release (the library, or the framework on macOS) and Resources (paks, icudtl.dat, locales) into one folder
-  for (const part of ['Release', 'Resources']) {
-    const from = path.join(top, part);
-    if (!fs.existsSync(from)) continue;
-    for (const n of fs.readdirSync(from)) fs.renameSync(path.join(from, n), path.join(out, n));
-  }
-  if (!fs.existsSync(path.join(out, lib()))) return yield* new CefError({ message: `CEF download: no ${lib()} in ${a.file}` });
-  fs.writeFileSync(path.join(out, DONE), `${CEF_VERSION}\n`);
+  const out = yield* runtime(archive, work, process.platform);
   fs.rmSync(dir, { recursive: true, force: true });
   fs.renameSync(out, dir);
   return dir;
 }).pipe(Effect.scoped);
+
+/** What a page needs of a CEF build, from its archive: Release (the library, or the framework on macOS) and Resources
+ * (paks, icudtl.dat, locales) unpacked into `<work>/cef`, checked to hold the library and marked whole. */
+const runtime = (archive: string, work: string, platform: string) =>
+  Effect.gen(function* () {
+    const unpacked = path.join(work, 'x');
+    fs.mkdirSync(unpacked);
+    yield* untar(archive, unpacked);
+    fs.rmSync(archive);
+    const top = path.join(unpacked, fs.readdirSync(unpacked).find((n) => n.startsWith('cef_binary_')) ?? '');
+    const out = path.join(work, 'cef');
+    fs.mkdirSync(out);
+    for (const part of ['Release', 'Resources']) {
+      const from = path.join(top, part);
+      if (!fs.existsSync(from)) continue;
+      for (const n of fs.readdirSync(from)) fs.renameSync(path.join(from, n), path.join(out, n));
+    }
+    fs.rmSync(unpacked, { recursive: true, force: true });
+    const lib = cefLib(platform);
+    if (!fs.existsSync(path.join(out, lib))) return yield* new CefError({ message: `CEF unpack: no ${lib} in ${path.basename(archive)}` });
+    fs.writeFileSync(path.join(out, DONE), `${CEF_VERSION}\n`);
+    return out;
+  });
+
+/** CEF's runtime for another platform into `into` (scripts/engine-build.ts: the desktop app carries it): the pinned
+ * build downloaded (ops/download.ts, checked against its SHA-1), unpacked and laid out as `ensureCef` lays it out. */
+export function cefRuntime(platform: string, arch: string, into: string): Promise<string> {
+  const a = cefArchive(platform, arch);
+  if (!a) return Promise.reject(new Error(`no CEF build for ${platform}-${arch}`));
+  return Effect.runPromise(
+    Effect.gen(function* () {
+      const work = yield* workDir(`${into}.part`);
+      const archive = path.join(work, a.file);
+      yield* Effect.tryPromise({
+        try: (signal) => download(a.url, { label: 'Chromium', key: `cef-${a.sha1}`, size: a.size, sha1: a.sha1, to: archive, signal }),
+        catch: (e) => new CefError({ message: `CEF download: ${(e as Error).message}` }),
+      });
+      const out = yield* runtime(archive, work, platform);
+      fs.rmSync(into, { recursive: true, force: true });
+      fs.renameSync(out, into);
+      return into;
+    }).pipe(Effect.scoped),
+  );
+}
