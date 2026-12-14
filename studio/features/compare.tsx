@@ -261,12 +261,10 @@ function Stage(props: { composition?: string; version: string; side: 'before' | 
       sound.sync(post, selected, t(), length());
     }
   });
-  effect(() => {
-    if (ready()) post({ type: 'solo', layers: soloLayers(), hidden: [] });
-  });
-  // the changed elements, followed while they are outlined: the stage says where each is as the frame changes
+  // Only the before/after stages isolate elements or draw change indicators.
   effect(() => {
     if (typeof props.side === 'number') return;
+    if (ready()) post({ type: 'solo', layers: soloLayers(), hidden: [] });
     const picks = marked(props.side);
     if (!picks.length) markBoxes[props.side].set([]);
     if (ready()) post({ type: 'follow', picks });

@@ -19,7 +19,7 @@ const start = (colorScheme: 'light' | 'dark') =>
   });
 
 for (const colorScheme of ['light', 'dark'] as const) {
-  test(`the compare bar over the play bar; outline on request, side by side keeps when dragged (${colorScheme})`, async () => {
+  test(`dragging keeps both frames visible with optional change indicators (${colorScheme})`, async () => {
     const app = await start(colorScheme);
     await app.waitFor('id:stage', { timeout: 20000 });
     await app.wait(2000);
