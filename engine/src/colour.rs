@@ -44,6 +44,9 @@ pub enum Transfer {
 pub struct Source {
     pub primaries: Primaries,
     pub transfer: Transfer,
+    /// The brightest a PQ clip says it gets, cd/m² (its MaxCLL, else its mastering display's peak); 0 when it does not
+    /// say. What its tone mapping into SDR starts from ([`Source::peak`]).
+    pub peak: u16,
 }
 
 impl Source {
@@ -51,6 +54,7 @@ impl Source {
     pub const SRGB: Self = Self {
         primaries: Primaries::Bt709,
         transfer: Transfer::Srgb,
+        peak: 0,
     };
 
     /// From ffprobe's `color_primaries` and `color_transfer` (ffmpeg's names). Unknown or missing tags are sRGB /
@@ -70,6 +74,32 @@ impl Source {
         Self {
             primaries,
             transfer,
+            peak: 0,
+        }
+    }
+
+    /// With the light a PQ clip's HDR10 metadata gives, cd/m²: its MaxCLL, else its mastering display's peak (0 or
+    /// missing: not said). Other clips' are not kept.
+    pub fn with_light(self, max_cll: Option<f64>, mastering: Option<f64>) -> Self {
+        let said = |v: Option<f64>| v.filter(|v| *v >= 1.0);
+        let peak = said(max_cll).or(said(mastering)).unwrap_or(0.0);
+        Self {
+            peak: if self.transfer == Transfer::Pq {
+                peak.min(10_000.0).round() as u16
+            } else {
+                0
+            },
+            ..self
+        }
+    }
+
+    /// The peak its tone mapping into SDR starts from, cd/m²: a PQ clip's own ([`Source::peak`]), never under reference
+    /// white; HDR_PEAK for one that does not say, and for HLG (its display's).
+    pub fn peak(self) -> f64 {
+        if self.transfer == Transfer::Pq && self.peak > 0 {
+            (self.peak as f64).max(REFERENCE_WHITE)
+        } else {
+            HDR_PEAK
         }
     }
 
@@ -83,9 +113,15 @@ impl Source {
         matches!(self.transfer, Transfer::Pq | Transfer::Hlg)
     }
 
-    /// The two numbers the picture shader reads: transfer, then primaries.
+    /// The two numbers the picture shader reads: transfer, then primaries. A PQ clip's own peak rides in the transfer's
+    /// fraction, 2 + peak / 25 000 (colour.wgsl source_peak).
     pub fn ids(self) -> [f32; 2] {
-        [self.transfer.id(), self.primaries.id()]
+        let transfer = if self.transfer == Transfer::Pq && self.peak > 0 {
+            2.0 + self.peak() as f32 / 25_000.0
+        } else {
+            self.transfer.id()
+        };
+        [transfer, self.primaries.id()]
     }
 }
 
@@ -254,8 +290,8 @@ pub const REFERENCE_WHITE: f64 = 203.0;
 /// The display HLG is shown on: its nominal peak, cd/m², and the system gamma that goes with it (BT.2100).
 pub const HLG_PEAK: f64 = 1000.0;
 pub const HLG_GAMMA: f64 = 1.2;
-/// The peak HDR footage is assumed to reach when it is tone mapped into SDR, cd/m²: HDR10's usual mastering display
-/// (the one MOGA's own PQ films say they were mastered on) and HLG's display.
+/// The peak HDR footage that does not say its own (Source::peak) is taken to reach when it is tone mapped into SDR,
+/// cd/m²: HDR10's usual mastering display (the one MOGA's own PQ films say they were mastered on) and HLG's display.
 pub const HDR_PEAK: f64 = 1000.0;
 
 pub type Mat3 = [[f64; 3]; 3];
@@ -383,16 +419,18 @@ fn light(rgb: [f64; 3], transfer: Transfer) -> [f64; 3] {
 }
 
 /// HDR footage's display light (its own primaries, 1.0 at reference white) brought within an SDR output's range:
-/// BT.2390's EETF (BT.2408 annex 5), a Hermite roll-off in PQ from HDR_PEAK down to reference white, applied to the
-/// brightest channel with the others scaled by as much, so a colour keeps its hue and no channel clips first. Below the
-/// knee (`1.5 · maxLum − 0.5` in PQ, 88 cd/m²) nothing changes. The shaders' `tone_map` is the same.
-pub fn tone_map(l: [f64; 3]) -> [f64; 3] {
+/// BT.2390's EETF (BT.2408 annex 5), a Hermite roll-off in PQ from the footage's `peak` (cd/m², Source::peak) down to
+/// reference white, applied to the brightest channel with the others scaled by as much, so a colour keeps its hue and
+/// no channel clips first. Below the knee (`1.5 · maxLum − 0.5` in PQ: 88 cd/m² from 1000) nothing changes; footage
+/// that peaks at reference white (an SDR film written as PQ) is not changed at all. The shaders' `tone_map` is the
+/// same.
+pub fn tone_map(l: [f64; 3], peak: f64) -> [f64; 3] {
     let m = l[0].max(l[1]).max(l[2]) * REFERENCE_WHITE;
     if m <= 0.0 {
         return l;
     }
-    let top = pq_inverse_eotf(HDR_PEAK);
-    let e1 = pq_inverse_eotf(m.min(HDR_PEAK)) / top;
+    let top = pq_inverse_eotf(peak);
+    let e1 = pq_inverse_eotf(m.min(peak)) / top;
     let max_lum = pq_inverse_eotf(REFERENCE_WHITE) / top;
     let ks = 1.5 * max_lum - 0.5;
     let e2 = if e1 <= ks {
@@ -413,7 +451,7 @@ pub fn tone_map(l: [f64; 3]) -> [f64; 3] {
 pub fn to_working_in(rgb: [f64; 3], source: Source, out: Output) -> [f64; 3] {
     let l = light(rgb, source.transfer);
     let l = if source.is_hdr() && out.transfer() == Transfer::Srgb {
-        tone_map(l)
+        tone_map(l, source.peak())
     } else {
         l
     };
@@ -523,6 +561,7 @@ mod tests {
             Source {
                 primaries: Primaries::DisplayP3,
                 transfer: Transfer::Srgb,
+                peak: 0,
             },
         );
         assert!(w[0] > 1.0 && w[1] < 0.0 && w[2] < 0.0, "{w:?}");
@@ -552,6 +591,7 @@ mod tests {
             Source {
                 primaries: Primaries::Bt2020,
                 transfer: Transfer::Hlg,
+                peak: 0,
             },
         );
         assert!(back.iter().all(|c| close(*c, 1.0, 1e-6)), "{back:?}");
@@ -563,6 +603,7 @@ mod tests {
             let s = Source {
                 primaries: out.primaries(),
                 transfer: out.transfer(),
+                peak: 0,
             };
             for w in [[0.2, 0.5, 0.9], [0.05, 0.02, 0.01], [0.9, 0.8, 0.1]] {
                 let back = to_working(from_working(w, out), s);
@@ -601,18 +642,18 @@ mod tests {
         assert!(close(knee, 87.8, 0.5), "knee at {knee} cd/m²");
         for nits in [0.0, 1.0, 20.0, 60.0, knee - 0.01] {
             let l = nits / REFERENCE_WHITE;
-            assert!(close(tone_map([l; 3])[0], l, 1e-12), "{nits}");
+            assert!(close(tone_map([l; 3], HDR_PEAK)[0], l, 1e-12), "{nits}");
         }
         // the source's peak, and anything over it, lands on reference white
         for nits in [HDR_PEAK, 4000.0, 10000.0] {
-            let out = tone_map([nits / REFERENCE_WHITE; 3]);
+            let out = tone_map([nits / REFERENCE_WHITE; 3], HDR_PEAK);
             assert!(close(out[0], 1.0, 1e-9), "{nits}: {out:?}");
         }
         // continuous and rising through the knee, never past white
         let mut last = 0.0;
         for i in 0..=2000 {
             let nits = i as f64 * 0.5 + 50.0;
-            let v = tone_map([nits / REFERENCE_WHITE; 3])[0];
+            let v = tone_map([nits / REFERENCE_WHITE; 3], HDR_PEAK)[0];
             assert!(
                 v >= last - 1e-12 && v <= 1.0 + 1e-12,
                 "{nits}: {v} after {last}"
@@ -620,14 +661,14 @@ mod tests {
             last = v;
         }
         // reference white itself comes down to about 150 cd/m²
-        let w = tone_map([1.0; 3])[0] * REFERENCE_WHITE;
+        let w = tone_map([1.0; 3], HDR_PEAK)[0] * REFERENCE_WHITE;
         assert!(w > 140.0 && w < 160.0, "{w}");
     }
 
     #[test]
     fn tone_map_keeps_a_colour_s_hue() {
         let c = [5.0, 1.0, 0.25];
-        let out = tone_map(c);
+        let out = tone_map(c, HDR_PEAK);
         assert!(close(out[0], 1.0, 1e-9), "{out:?}");
         assert!(
             close(out[1] / out[0], 0.2, 1e-12) && close(out[2] / out[0], 0.05, 1e-12),
@@ -640,6 +681,7 @@ mod tests {
         let pq = Source {
             primaries: Primaries::Bt2020,
             transfer: Transfer::Pq,
+            peak: 0,
         };
         let hdr = [pq_inverse_eotf(1000.0); 3];
         assert!(close(to_working_in(hdr, pq, Output::Srgb)[0], 1.0, 1e-6));
@@ -656,5 +698,36 @@ mod tests {
             to_working_in([0.5; 3], srgb, Output::Srgb),
             to_working([0.5; 3], srgb)
         );
+    }
+
+    #[test]
+    fn a_clip_s_own_peak_is_where_its_tone_mapping_starts() {
+        let pq = Source::from_ffmpeg(Some("bt2020"), Some("smpte2084"));
+        assert_eq!(pq.peak(), HDR_PEAK);
+        // MaxCLL first, else the mastering display's; HLG and SDR keep none
+        assert_eq!(pq.with_light(Some(4000.0), Some(1000.0)).peak, 4000);
+        assert_eq!(pq.with_light(Some(0.0), Some(1000.0)).peak, 1000);
+        assert_eq!(pq.with_light(None, None).peak(), HDR_PEAK);
+        let hlg = Source::from_ffmpeg(Some("bt2020"), Some("arib-std-b67"));
+        assert_eq!(hlg.with_light(Some(4000.0), None).peak(), HDR_PEAK);
+        // an SDR film written as PQ (MaxCLL at reference white) comes back as it was, its whites white
+        let film = pq.with_light(Some(203.0), Some(1000.0));
+        for nits in [10.0, 100.0, 150.0, 203.0] {
+            let v = to_working_in([pq_inverse_eotf(nits); 3], film, Output::Srgb);
+            let want = mul_vec(Primaries::Bt2020.to_working(), [nits / REFERENCE_WHITE; 3]);
+            assert!(close(v[1], want[1], 1e-6), "{nits}: {v:?}");
+        }
+        // a 4000 cd/m² clip rolls 4000 onto white and keeps more of 1000 than a 1000 cd/m² clip would
+        let bright = pq.with_light(Some(4000.0), None);
+        assert!(close(
+            tone_map([4000.0 / REFERENCE_WHITE; 3], bright.peak())[0],
+            1.0,
+            1e-9
+        ));
+        assert!(tone_map([1000.0 / REFERENCE_WHITE; 3], bright.peak())[0] < 1.0);
+        // the shader reads the peak back from the transfer's id
+        let [t, _] = bright.ids();
+        assert!(t > 1.5 && t < 2.5 && close(((t - 2.0) * 25_000.0) as f64, 4000.0, 0.5));
+        assert_eq!(pq.ids()[0], 2.0);
     }
 }

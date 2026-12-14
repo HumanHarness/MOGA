@@ -55,7 +55,7 @@ impl Backend for Ffmpeg {
         };
         let stream = probe(&[
             "-show_entries",
-            "stream=width,height,time_base,start_time,color_primaries,color_transfer,color_space,color_range,pix_fmt:stream_side_data=rotation",
+            "stream=width,height,time_base,start_time,color_primaries,color_transfer,color_space,color_range,pix_fmt:stream_side_data=rotation,max_content,max_luminance",
         ])?;
         let s = &stream["streams"][0];
         let (w, h) = (
@@ -99,6 +99,43 @@ impl Backend for Ffmpeg {
             s["color_primaries"].as_str(),
             s["color_transfer"].as_str(),
         );
+        // a PQ clip's own light (HDR10's MaxCLL, else its mastering display's peak), where its tone mapping into SDR
+        // starts: from its index, else from its first frame (an HEVC stream's SEI, which the index need not repeat)
+        let colour = if colour.transfer == crate::colour::Transfer::Pq {
+            let light = |list: &serde_json::Value| {
+                let list = list.as_array().into_iter().flatten();
+                let ratio = |v: &serde_json::Value| match v {
+                    serde_json::Value::String(r) => {
+                        r.split_once('/').map_or(r.parse().ok(), |(a, b)| {
+                            Some(a.parse::<f64>().ok()? / b.parse::<f64>().ok()?)
+                        })
+                    }
+                    v => v.as_f64(),
+                };
+                let (mut cll, mut mastering) = (None, None);
+                for d in list {
+                    cll = cll.or(d.get("max_content").and_then(ratio));
+                    mastering = mastering.or(d.get("max_luminance").and_then(ratio));
+                }
+                (cll, mastering)
+            };
+            let (cll, mastering) = match light(&s["side_data_list"]) {
+                (None, None) => {
+                    let first = probe(&[
+                        "-read_intervals",
+                        "%+#1",
+                        "-show_frames",
+                        "-show_entries",
+                        "frame=side_data_list",
+                    ])?;
+                    light(&first["frames"][0]["side_data_list"])
+                }
+                said => said,
+            };
+            colour.with_light(cll, mastering)
+        } else {
+            colour
+        };
         // 8-bit 4:2:0 video in limited range comes as NV12, turned into RGB on the GPU: half the bytes down the pipe, and
         // no conversion here. Its matrix as tagged; untagged, BT.601, as ffmpeg's own conversion to RGB took it (the
         // pictures stay what they were)

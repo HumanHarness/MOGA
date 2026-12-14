@@ -84,9 +84,9 @@ fn shift_offsets(data: &mut [u8], shift: u64) -> bool {
     true
 }
 
-/// The boxes of `data` (a box's payload) with `extra` appended to every HEVC sample entry (`hvc1`, `hev1`), the boxes
-/// around them grown to match.
-fn add_to_hevc(data: &[u8], extra: &[u8]) -> Vec<u8> {
+/// The boxes of `data` (a box's payload) with `extra` appended to every HEVC or ProRes sample entry (`hvc1`, `hev1`,
+/// `apch` and its kin), the boxes around them grown to match.
+fn add_to_video(data: &[u8], extra: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(data.len() + extra.len());
     let mut at = 0;
     while at + 8 <= data.len() {
@@ -97,12 +97,14 @@ fn add_to_hevc(data: &[u8], extra: &[u8]) -> Vec<u8> {
         let kind: [u8; 4] = data[at + 4..at + 8].try_into().unwrap();
         let body = &data[at + 8..at + len];
         let new: Vec<u8> = match &kind {
-            b"trak" | b"mdia" | b"minf" | b"stbl" => add_to_hevc(body, extra),
+            b"trak" | b"mdia" | b"minf" | b"stbl" => add_to_video(body, extra),
             // a full box (version, flags), the entry count, then the sample entries
             b"stsd" if body.len() >= 8 => {
-                [&body[..8], &add_to_hevc(&body[8..], extra)[..]].concat()
+                [&body[..8], &add_to_video(&body[8..], extra)[..]].concat()
             }
-            b"hvc1" | b"hev1" => [body, extra].concat(),
+            b"hvc1" | b"hev1" | b"apch" | b"apcn" | b"apcs" | b"apco" | b"ap4h" | b"ap4x" => {
+                [body, extra].concat()
+            }
             _ => body.to_vec(),
         };
         out.extend_from_slice(&((new.len() + 8) as u32).to_be_bytes());
@@ -114,10 +116,10 @@ fn add_to_hevc(data: &[u8], extra: &[u8]) -> Vec<u8> {
     out
 }
 
-/// HDR10's static metadata as the boxes an MP4's HEVC sample entry carries it in (ISO/IEC 23001-8, as ffmpeg's muxer
-/// writes them): mastered on a P3-D65 display of 1000 cd/m² (0.0001 black), as most HDR10 is, with the content light
-/// levels unknown (0) rather than guessed. The same as the ffmpeg path's x265 `master-display` and `max-cll`.
-pub fn hdr10_boxes() -> Vec<u8> {
+/// HDR10's mastering display as the box an MP4's video sample entry carries it in (ISO/IEC 23001-8, as ffmpeg's muxer
+/// writes it): a P3-D65 display of 1000 cd/m² (0.0001 black), as most HDR10 is. The same as the ffmpeg path's x265
+/// `master-display`.
+pub fn mdcv_box() -> Vec<u8> {
     let mut mdcv = Vec::new();
     // display primaries G, B, R then the white point, in 0.00002; luminance in 0.0001 cd/m²
     for v in [13250u16, 34500, 7500, 3000, 34000, 16000, 15635, 16450] {
@@ -125,10 +127,18 @@ pub fn hdr10_boxes() -> Vec<u8> {
     }
     mdcv.extend_from_slice(&10_000_000u32.to_be_bytes());
     mdcv.extend_from_slice(&1u32.to_be_bytes());
-    let boxed = |kind: &[u8; 4], body: &[u8]| {
-        [&((body.len() + 8) as u32).to_be_bytes()[..], kind, body].concat()
-    };
-    [boxed(b"mdcv", &mdcv), boxed(b"clli", &[0; 4])].concat()
+    [&((mdcv.len() + 8) as u32).to_be_bytes()[..], b"mdcv", &mdcv].concat()
+}
+
+/// HDR10's static metadata as the boxes an MP4's HEVC sample entry carries it in: [`mdcv_box`], then the content light
+/// levels yet to be measured ([`super::light::UNMEASURED`], which [`super::light::stamp`] replaces).
+pub fn hdr10_boxes() -> Vec<u8> {
+    let clli = super::light::UNMEASURED;
+    [
+        mdcv_box(),
+        [&12u32.to_be_bytes()[..], b"clli", &clli].concat(),
+    ]
+    .concat()
 }
 
 /// Puts the MP4 at `path`'s index in front of its media, with `extra` boxes appended to its HEVC sample entries
@@ -160,7 +170,7 @@ pub fn faststart(path: &Path, extra: &[u8]) -> Result<(), String> {
     let body = if extra.is_empty() {
         old[header..].to_vec()
     } else {
-        add_to_hevc(&old[header..], extra)
+        add_to_video(&old[header..], extra)
     };
     let mut index = ((body.len() + 8) as u32).to_be_bytes().to_vec();
     index.extend_from_slice(b"moov");
