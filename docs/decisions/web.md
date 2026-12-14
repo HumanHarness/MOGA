@@ -379,6 +379,14 @@ differ. Chromium on Linux encodes with OpenH264, which has no quantizer mode and
 a GPU's encoder (Chrome on Windows and macOS) is still to be measured. Not yet: the film's sound (row 9), HEVC,
 ProRes and 10-bit, and an asynchronous `Backend::submit` natively.
 
+Row 9, first part: `engine/src/mix.rs` is the one mixer (trim, fades, volume or keyframed gain, placement, summed
+without normalising, 48 kHz stereo floats, evaluated at every sample); the host decodes each sound and hands its
+samples in (`sound`), and `mix` answers a stretch. The browser's export mixes through it and writes AAC (Opus where
+Chromium has no AAC encoder). `engine/web/sound-check.ts`: 75.7 dB SNR against the desktop's ffmpeg graph with its
+keyframed gain followed at every sample; ffmpeg's own `volume=…:eval=frame` steps the gain every 1,024 samples (32.6
+dB on a ramp). With ffmpeg 6.1 the desktop's graph also cuts the whole mix a quarter second in when a trimmed sound
+is delayed (its closing `atrim` after `apad`); the desktop moves to this mixer next.
+
 The web's own part (rows 1–3, 5–11, 13–16, 19, 20, without the shared 1.0 items) is about 15.5 weeks of one person's work.
 Rows 5, 8, 9 and 16 can run beside each other; rows 2 and 3 come first, since every other row speaks the protocol
 through the worker.

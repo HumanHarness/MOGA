@@ -150,6 +150,10 @@ jobs:
       # against the desktop's export through x264; the planes before any encoder, and the two films at CRF 18
       - name: the browser exports the frames the desktop exports
         run: node engine/web/export-check.ts --frames 0,12 --min-psnr 60 --min-film-psnr 48
+      # the film's sound on the web (web.md section 10 row 9): the engine's mixer, fed what the browser decodes, against
+      # the desktop's ffmpeg mix of the same sounds, and the export carrying it
+      - name: the browser mixes a film's sound as the desktop does and exports it
+        run: node engine/web/sound-check.ts --min-snr 70
   # The TSX format in Rust (engine/format): the crate's fmt, clippy and tests, and its Wasm built again to the bytes
   # committed in engine/format/dist (what ops/tsx-parse.ts runs). Rust comes from engine/format/rust-toolchain.toml
   # (rustup is on the runner); wasm-bindgen-cli is a prebuilt binary at the crate's wasm-bindgen version.

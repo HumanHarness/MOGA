@@ -3,7 +3,8 @@
 // same pass as the desktop's, engine/src/encode/mod.rs `Convert`), then encoded by the browser's own encoder
 // (WebCodecs, H.264) and written into an MP4 by Mediabunny. The frames read back wait for every clip frame and page
 // they show, as `pixels` does (runtime/engine-serve.ts `exactly`), so frame n is always frame n. The film's sound is
-// not written yet (the mixer, row 9).
+// mixed by the engine (`mix`, engine/src/mix.rs, the desktop's mixer) from the sounds this browser decodes
+// (`decodeSound`, handed in with `sound`), and encoded as AAC (Opus where the browser has no AAC) beside the picture.
 import { load } from './engine-media.ts';
 import type { Answered, Ask, Rate } from './engine-serve.ts';
 
@@ -21,8 +22,27 @@ export type FilmExport = {
   bitrate?: number;
   /** seconds between keyframes, 2 unless set (the desktop's) */
   keyframe?: number;
+  /** the film's sounds (core/types.ts `Sound`, compiled meta.sounds), mixed under it; none: a silent film */
+  sounds?: FilmSound[];
+  /** a sound's file decoded to stereo 32-bit floats at 48 kHz, interleaved (null: no sound track, as a video's may lack) */
+  decodeSound?: (src: string) => Promise<Float32Array | null>;
+  /** the sound's bits a second, 192 kbps (the desktop's) unless set */
+  audioBitrate?: number;
   signal?: AbortSignal;
   onProgress?: (done: number, total: number) => void;
+};
+
+/** One sound of the film, as core/types.ts `Sound` and engine/src/mix.rs `Sound` say it (seconds). */
+export type FilmSound = {
+  src: string;
+  video?: true;
+  at?: number;
+  in?: number;
+  dur?: number;
+  volume?: number;
+  fadeIn?: number;
+  fadeOut?: number;
+  gain?: [number, number][];
 };
 
 /** `rate`: how the encoder was told to spend (`quantizer`, else `variable` at a bitrate), as it was configured. */
@@ -50,8 +70,19 @@ export const bitrateFor = (width: number, height: number, rate: Rate) =>
 
 /** Exports frames [from, to) of the loaded composition to an MP4 (H.264) through `ask`: the engine's protocol, in its
  * worker or on the page (runtime/engine-client.ts). Throws where this browser cannot encode H.264 at the film's size. */
-export async function exportFilm(ask: (req: Ask) => Promise<Answered>, o: FilmExport): Promise<FilmExported> {
-  const { BufferTarget, Mp4OutputFormat, Output, Quality, VideoSample, VideoSampleSource, canEncodeVideo } = await load();
+export async function exportFilm(ask: (req: Ask, bytes?: Uint8Array) => Promise<Answered>, o: FilmExport): Promise<FilmExported> {
+  const {
+    AudioSample,
+    AudioSampleSource,
+    BufferTarget,
+    Mp4OutputFormat,
+    Output,
+    Quality,
+    VideoSample,
+    VideoSampleSource,
+    canEncodeVideo,
+    getFirstEncodableAudioCodec,
+  } = await load();
   const began = performance.now();
   const total = Math.max(0, o.to - o.from);
   const read = async (frame: number) => {
@@ -89,8 +120,21 @@ export async function exportFilm(ask: (req: Ask) => Promise<Answered>, o: FilmEx
     },
   });
   output.addVideoTrack(source, { frameRate: o.rate.num / o.rate.den });
-  await output.start();
   const step = o.rate.den / o.rate.num;
+  // the sound: each file decoded here and handed to the engine once, then mixed over the frames exported
+  const mixed = o.sounds?.length ? await mixSound(ask, o.sounds, o.decodeSound, o.from * step, total * step) : null;
+  // AAC as the desktop writes it; Opus (in the MP4) where the browser has no AAC encoder, as Chromium without its
+  // proprietary codecs
+  const audioBitrate = o.audioBitrate ?? 192_000;
+  const audioCodec = mixed ? await getFirstEncodableAudioCodec(['aac', 'opus'], { numberOfChannels: 2, sampleRate: 48_000, bitrate: audioBitrate }) : null;
+  if (mixed && !audioCodec) throw new Error('this browser can encode neither AAC nor Opus: export from the desktop app');
+  const audio = mixed && audioCodec ? new AudioSampleSource({ codec: audioCodec, bitrate: audioBitrate }) : null;
+  if (audio) output.addAudioTrack(audio);
+  await output.start();
+  if (audio && mixed) {
+    await audio.add(new AudioSample({ data: mixed, format: 'f32', numberOfChannels: 2, sampleRate: 48_000, timestamp: 0 }));
+    audio.close();
+  }
   try {
     for (let i = 0; i < total; i++) {
       if (o.signal?.aborted) throw o.signal.reason ?? new Error('export stopped');
@@ -125,4 +169,25 @@ export async function exportFilm(ask: (req: Ask) => Promise<Answered>, o: FilmEx
     rate,
     seconds: (performance.now() - began) / 1000,
   };
+}
+
+/** The engine's mix of `sounds` over the film's seconds [from, from + len), stereo floats at 48 kHz, interleaved; null
+ * when nothing plays there. */
+export async function mixSound(
+  ask: (req: Ask, bytes?: Uint8Array) => Promise<Answered>,
+  sounds: FilmSound[],
+  decode: FilmExport['decodeSound'],
+  from: number,
+  len: number,
+): Promise<Float32Array | null> {
+  if (!decode) throw new Error('a film with sound needs decodeSound');
+  for (const src of new Set(sounds.map((s) => s.src))) {
+    const samples = await decode(src);
+    await ask({ op: 'sound', src }, samples ? new Uint8Array(samples.buffer, samples.byteOffset, samples.byteLength) : new Uint8Array());
+  }
+  const a = await ask({ op: 'mix', sounds, from, len });
+  const answer = a.answer as { frames: number; error?: string };
+  if (answer.error) throw new Error(answer.error);
+  if (!answer.frames || !a.bytes) return null;
+  return new Float32Array(a.bytes.buffer.slice(a.bytes.byteOffset, a.bytes.byteOffset + a.bytes.byteLength));
 }
