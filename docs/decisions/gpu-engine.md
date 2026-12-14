@@ -748,6 +748,44 @@ A filter is written once as a shader file, a component whose one element is a `<
 where it is used; its instance is that `<Shader>` as an effect of its layer, its `params` the node's values
 ([nodes](nodes.md#node-catalogue)). MOGA's presets are files of that kind in `engine/library/shaders/`.
 
+## Before and after: the comparison video (#1238)
+
+[The comparison video](https://media.botharness.ai/pr/3da0cee65f09/fc74d7927e91f2860c3ab9ea37c2652eb345540fd0ee69aeb525df0016371e41.mp4)
+(39 s, 1920×1080, H.264) shows the same frames of the bench projects drawn two ways, side by side:
+
+- **Before** is the old stage's export (`moga render`, Chromium);
+- **After** is the wgpu engine: the project converted by `engine/convert.ts` (Kumomado with `--live-components`), then
+  `moga-gpu --source … --encode`, with `--outside cef` for live Html pages.
+
+Each shot notes its PSNR on screen: After against Before over all the shot's frames, measured on the two exports
+(both H.264 at CRF 18, so a little of each number is the encoder's). Made on 2026-12-14 from `feature/wgpu` at
+3da0cee6, on the M2 Pro. The projects are the bench copies of the Hub projects named below.
+
+| project         | composition | frames (fps)   | what it shows                                              | PSNR     |
+| --------------- | ----------- | -------------- | ---------------------------------------------------------- | -------- |
+| kumomado-launch | launch      | 420–659 (60)   | camera dolly through clouds; live Html pages               | 23.81 dB |
+| kumomado-launch | launch      | 1140–1379 (60) | live Html pages (a phone UI) under the scene camera; fades | 27.06 dB |
+| kumomado-launch | launch      | 1800–2039 (60) | cards and type as live Html pages; camera move             | 27.48 dB |
+| kiko-promo-film | promo       | 30–149 (30)    | Chinese type and the mascot                                | 29.63 dB |
+| kiko-promo-film | promo       | 465–584 (30)   | a recorded UI clip, then radial glows on a dark ground     | 20.86 dB |
+| moga-sample     | moga-promo  | 0–239 (60)     | morph shapes bursting, the logo charging; motion blur      | 32.52 dB |
+| moga-sample     | moga-promo  | 1680–1919 (60) | type and an icon fading in                                 | 27.21 dB |
+| moga-sample     | moga-promo  | 3000–3239 (60) | a before/after slider over a card; a timeline              | 32.64 dB |
+| motion-poster   | poster      | 90–209 (30)    | a portrait poster over footage, sparkles                   | 41.75 dB |
+
+What the numbers hold:
+
+- **Fades and gradients blend in linear light** in the engine, so text mid-fade and glows fading to transparent
+  differ from the stage by design. These differences carry most of the lower numbers on the light grounds
+  (moga-promo 1680–1919, kiko 30–149), and the glows on the dark ground of kiko 465–584, where a small difference
+  counts for more.
+- **Two gaps the video shows:**
+  - in kumomado 420–659, the window page (a live component) is drawn small from 7.5 s to 8.3 s (frames 450–498),
+    then matches (about 39 dB);
+  - in kiko, the small dot between 给你的 and the next words is not drawn.
+- Where neither applies (kumomado after 8.3 s, the poster), frames measure 33–41 dB, close to what the encoder
+  itself leaves.
+
 ## MOGA 1.0.0: what it takes (desktop and web; phones later)
 
 The engine draws both benchmark projects close to the old route (side-by-side videos of extract taste and moga-promo),
