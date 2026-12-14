@@ -104,10 +104,10 @@ export function editTsx(edit: TsxEdit, s: Win = here()): Promise<boolean> {
 }
 
 /** Boxes put where they were let go, and a frame drawn, moved, resized, renamed or deleted, in the graph view of the
- * file open in front: place_nodes writes graph.json alone (no frame changes), in one write, and its answer is the places
+ * file open in front (layer null: the composition's own graph): place_nodes writes graph.json alone (no frame changes), in one write, and its answer is the places
  * now. True once written, false when refused or no file is open. */
 export function placeTsx(
-  layer: string,
+  layer: string | null,
   change: { at?: Record<string, { x: number; y: number }>; frame?: FrameEdit | FrameEdit[] },
   s: Win = here(),
 ): Promise<boolean> {

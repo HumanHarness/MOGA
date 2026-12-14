@@ -126,6 +126,12 @@ function apply(layer: TsxEl, e: NodeEdit): Written {
   }
 }
 
+/** The composition's own children, for keepPlaces: none when the file has no `<Composition>`, so its places go. */
+const topOf = (tree: TsxTree, renamed: Record<string, string> = {}) => ({
+  el: compositionOf(tree)?.layer ?? { id: '', tag: 'Composition', attrs: {}, children: [] },
+  renamed,
+});
+
 /** The layers of a tree, wherever they are in it. */
 const layersIn = (els: TsxEl[]): TsxEl[] => els.flatMap((e) => (e.tag === 'Layer' ? [e, ...layersIn(e.children)] : layersIn(e.children)));
 
@@ -139,20 +145,28 @@ export function writeTsxNodes(
   layerId: string | null,
   e: NodeEdit,
 ): { path: string; tree: TsxTree; text: string; lines: TsxLines[]; places: GraphFile | null; placesWhy?: string } {
-  const renamed = layerId !== null && e.edit === 'rename' ? { [layerId]: { [e.node]: e.to } } : {};
-  return writeLayer(dir, rel, layerId, (layer) => (layerId === null ? editTop(layer, e) : apply(layer, e)), renamed);
+  const named = e.edit === 'rename' ? { [e.node]: e.to } : {};
+  return writeLayer(
+    dir,
+    rel,
+    layerId,
+    (layer) => (layerId === null ? editTop(layer, e) : apply(layer, e)),
+    layerId === null ? {} : { [layerId]: named },
+    layerId === null ? named : {},
+  );
 }
 
 /** One write of one layer (or, with no layer, of what is written straight in the composition), by `write`, which
  * answers the layer after it or why it is refused: printed to the file, and the composition's graph.json, when it has
- * one, following in the same write (`renamed` says which nodes are called anew, by layer). Refused: the file as it
- * was. */
+ * one, following in the same write (`renamed` says which nodes are called anew, by layer; `topRenamed`, which of the
+ * composition's own). Refused: the file as it was. */
 export function writeLayer(
   dir: string,
   rel: string,
   layerId: string | null,
   write: (layer: TsxEl) => Written,
   renamed: Record<string, Record<string, string>> = {},
+  topRenamed: Record<string, string> = {},
 ): { path: string; tree: TsxTree; text: string; lines: TsxLines[]; places: GraphFile | null; placesWhy?: string } {
   const { path: p, tree, places, placesWhy } = readTsx(dir, rel);
   // no layer: what is written straight in the composition, its notes and markers
@@ -165,8 +179,7 @@ export function writeLayer(
   writeFileAtomic(path.join(dir, p), text);
   const lines = tsxLines(text);
   if (!places) return { path: p, tree: next, text, lines, places, ...(placesWhy ? { placesWhy } : {}) };
-  if (layerId === null) return { path: p, tree: next, text, lines, places };
-  const kept = keepPlaces(places, layersIn(next.root), renamed);
+  const kept = keepPlaces(places, layersIn(next.root), renamed, undefined, topOf(next, topRenamed));
   if (JSON.stringify(kept) !== JSON.stringify(places)) writePlaces(dir, p, kept);
   return { path: p, tree: next, text, lines, places: kept };
 }
@@ -235,24 +248,25 @@ export function writeTsxTree(
   writeFileAtomic(path.join(dir, at), text);
   const lines = tsxLines(text);
   if (!places) return { path: at, tree, text, lines, places, ...(placesWhy ? { placesWhy } : {}) };
-  const kept = keepPlaces(places, layersIn(tree.root), {});
+  const kept = keepPlaces(places, layersIn(tree.root), {}, undefined, topOf(tree));
   if (JSON.stringify(kept) !== JSON.stringify(places)) writePlaces(dir, at, kept);
   return { path: at, tree, text, lines, places: kept };
 }
 
-/** place_nodes: boxes put where they were let go (`at`, by node id) and a frame drawn, moved with the boxes in it,
+/** place_nodes: boxes put where they were let go (`at`, by node id; with no layer, the composition's own children:
+ * its layers' boxes, notes, sections and markers, kept under graph.json's `composition`) and a frame drawn, moved with the boxes in it,
  * resized, renamed or deleted (`frame`, one edit or a list applied in turn after `at`), in one write of the composition's graph.json only: no frame of the picture
  * changes. A layer the file does not have, or a graph.json that cannot be read, is refused with why. */
 export function placeTsxNodes(
   dir: string,
   rel: string,
-  layerId: string,
+  layerId: string | null,
   edit: { at?: Record<string, { x: number; y: number }>; frame?: FrameEdit | FrameEdit[] },
 ): { path: string; places: GraphFile } {
   const { path: p, tree, places, placesWhy } = readTsx(dir, rel);
   if (placesWhy) throw new Error(placesWhy);
-  const found = layerOf(tree, layerId);
-  if (!found) throw new Error(`${p} has no <Layer> "${layerId}"`);
+  const found = layerId === null ? compositionOf(tree) : layerOf(tree, layerId);
+  if (!found) throw new Error(layerId === null ? `${p} has no <Composition>` : `${p} has no <Layer> "${layerId}"`);
   if (!edit.at && !edit.frame) throw new Error('place_nodes needs at (boxes by node id) or frame (a frame edit)');
   let f = places ?? emptyFile();
   if (edit.at) f = placeNodes(f, found.layer, edit.at);

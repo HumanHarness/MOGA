@@ -208,7 +208,10 @@ export const TSX_OPERATIONS: Operation[] = [
       required: ['path', 'layer'],
       properties: {
         path: { type: 'string', description: 'compositions/<name>.tsx' },
-        layer: { type: 'string', description: 'The id of the <Layer> whose boxes move' },
+        layer: {
+          type: ['string', 'null'],
+          description: "The id of the <Layer> whose boxes move, or null for the composition's own graph (its layers' boxes, notes, sections and markers)",
+        },
         at: {
           type: 'object',
           additionalProperties: { type: 'object', required: ['x', 'y'], properties: { x: { type: 'number' }, y: { type: 'number' } } },
@@ -223,7 +226,7 @@ export const TSX_OPERATIONS: Operation[] = [
     },
     positional: ['path', 'layer'],
     run: (ctx, i) =>
-      placeTsxNodes(ctx.project.dir, i.path, i.layer, {
+      placeTsxNodes(ctx.project.dir, i.path, i.layer as string | null, {
         at: i.at as Record<string, { x: number; y: number }> | undefined,
         frame: i.frame as FrameEdit | undefined,
       }),
