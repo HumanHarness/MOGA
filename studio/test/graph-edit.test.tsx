@@ -105,9 +105,9 @@ for (const colorScheme of ['light', 'dark'] as const)
 
     // a node added from the add row (picked once written), and deleted
     await app.press('id:graph-add');
-    await app.waitFor('id:graph-add-Ellipse');
+    await app.waitFor('id:graph-find-new-Ellipse');
     await app.screenshot(out(`graph-edit-add-${colorScheme}`));
-    await app.press('id:graph-add-Ellipse');
+    await app.press('id:graph-find-new-Ellipse');
     await app.waitFor('id:graph-node-ellipse1-picked');
     await app.press('id:graph-delete');
     await app.waitUntil(() => !app.shows('id:graph-box-ellipse1'));

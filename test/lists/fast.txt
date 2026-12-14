@@ -106,6 +106,7 @@ test/frame-keys.test.ts
 test/frame-rpc.test.ts
 test/geometry-queries.test.ts
 test/grade.test.ts
+test/graph-find.test.ts
 test/graph-gesture.test.ts
 test/graph-layout.test.ts
 test/graph-model.test.ts
