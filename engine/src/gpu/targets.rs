@@ -260,9 +260,15 @@ mod tests {
         assert_eq!(o.store_pixels, frame + o.clear_pixels + o.load_pixels);
         let report = serde_json::to_value(o).unwrap();
         assert_eq!(report["clearPixels"], o.clear_pixels);
-        assert_eq!(
-            report["slots"][0],
-            json!({"depth":0,"scratch":false,"size":[3840,2160],"clears":1,"loads":30})
+        let slots = report["slots"].as_array().unwrap();
+        assert_eq!(slots.len(), o.texture_count);
+        assert!(slots.contains(
+            &json!({"depth":0,"scratch":false,"size":[3840,2160],"clears":1,"loads":30})
+        ));
+        assert!(
+            slots.contains(
+                &json!({"depth":0,"scratch":true,"size":[256,192],"clears":10,"loads":0})
+            )
         );
     }
 
