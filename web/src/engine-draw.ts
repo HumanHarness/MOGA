@@ -4,7 +4,8 @@
 // engine's planes encoded by WebCodecs (runtime/engine-export.ts exportFilm). Anything else draws through the stage as
 // before (render.ts). The engine reads the project's files where this thread has them (its file system, a long video
 // a range at a time), with the stage's faces, the packs' (engine/library/<pack>/fonts.css) and the project's own
-// (fonts/fonts.css), as moga-gpu finds them. As on the desktop the file is drawn as written: no theme, no sound yet.
+// (fonts/fonts.css), as moga-gpu finds them. As on the desktop the file is drawn as written, with no theme; a video's
+// sound is its `<Audio>` elements as the engine places them (`sounds`), decoded here and mixed by the engine.
 // `<Html>` layers are drawn only where a page can draw them (the preview), so a film with one is refused here.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -16,7 +17,8 @@ import { tsxTarget } from '../../ops/tsx-target.ts';
 import { mediabunnyFrom } from '../../runtime/engine-media.ts';
 import { exportFilm } from '../../runtime/engine-export.ts';
 import { serveEngine, type EngineServer, type Meta, type PlayEvent, type ProjectFiles } from '../../runtime/engine-serve.ts';
-import { fileSource } from './media-read.ts';
+import { heardFor, type PlacedSound } from '../../core/sound-track.ts';
+import { fileSource, floatSamplesOf } from './media-read.ts';
 import { probe } from './media.ts';
 import { Renderer, type Progress, type Still, type Theme, type VideoResult } from './render.ts';
 
@@ -196,6 +198,19 @@ export function engineVideo(project: string, rel: string, o: VideoItem['options'
     const { e, meta } = await loaded(project, rel);
     const range = o.range;
     const size = sized(meta.width, meta.height, o.scale ?? 1);
+    // each sound's file decoded once, at the mixer's 48 kHz stereo, and heard until it ends
+    const track = (await e.ask({ op: 'sounds' })).answer as { sounds: PlacedSound[]; unheard?: string[] };
+    if (track.unheard?.length) console.warn(`not heard in ${rel}, as its clock runs at another speed: ${track.unheard.join(', ')}`);
+    const decoded = new Map<string, Float32Array>();
+    const sounds = await heardFor(track.sounds, async (src) => {
+      let pcm = decoded.get(src);
+      if (!pcm) {
+        if (!fs.existsSync(fileOf(src))) throw new Error(`sound ${src} not found`);
+        pcm = await floatSamplesOf(fileOf(src), { rate: 48_000, channels: 2 });
+        decoded.set(src, pcm);
+      }
+      return pcm.length / 2 / 48_000;
+    });
     const film = await exportFilm(e.ask, {
       rate: meta.rate,
       from: range.fromFrame,
@@ -204,6 +219,9 @@ export function engineVideo(project: string, rel: string, o: VideoItem['options'
       bitrate: e0.bitrate ? Math.round(e0.bitrate * 1000) : undefined,
       keyframe: e0.keyframe ?? d.keyframe,
       size,
+      sounds,
+      decodeSound: async (src) => decoded.get(src) ?? null,
+      audioBitrate: (e0.audio ?? d.audio) * 1000,
       signal,
       onProgress: (n, total) => {
         drewAll(rel);

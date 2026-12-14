@@ -1,8 +1,9 @@
 // A TSX composition (compositions/<name>.tsx) drawn by MOGA's own engine, moga-gpu, for still, look, preview and render
 // (docs/decisions/gpu-engine.md, 1.0 item 1): the renderer of render.ts with its stills and videos of a TSX composition
 // taken by the engine; any other target draws through Chromium as before. The engine draws the file as it is: no
-// theme, and no sound mixed in yet. Frames come out at the composition's own size; a scale below 1 shrinks the video
-// afterwards with ffmpeg.
+// theme. A video's sound is the composition's `<Audio>` elements as the engine places them (moga_format::sounds,
+// in `--summary`), mixed by the render's mixer (ops/sound-mix.ts) under the picture. Frames come out at the
+// composition's own size; a scale below 1 shrinks the video afterwards with ffmpeg.
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
@@ -10,6 +11,9 @@ import { Effect } from 'effect';
 import { ENCODE_DEFAULTS } from './encode.ts';
 import { engineCommand, hasPages } from './engine-render.ts';
 import { ffmpeg } from './ffmpeg.ts';
+import { heardFor, type PlacedSound } from '../core/sound-track.ts';
+import { RATE, conformSound } from './sound-conform.ts';
+import { mixSounds } from './sound-mix.ts';
 import type { Target } from './project.ts';
 import { RenderError, Renderer, type Still, type Theme, type VideoOptions, type VideoResult } from './render.ts';
 import type { Progress } from './render-jobs.ts';
@@ -30,11 +34,21 @@ const gpu = (args: string[], pages = false): Promise<Ran> =>
   });
 const lastLine = (r: Ran) => (r.err || r.out).trim().split('\n').at(-1) ?? `exit ${r.code}`;
 
+type Format = { width: number; height: number; fps: number; frames: number; pages: boolean; sounds: PlacedSound[]; unheard: string[] };
+
 /** The composition's format, as the engine compiles it; an error names what does not compile. */
-async function formatOf(file: string): Promise<{ width: number; height: number; fps: number; frames: number; pages: boolean }> {
+async function formatOf(file: string): Promise<Format> {
   const r = await gpu(['--source', file, '--summary']);
   type Said = {
-    composition: { width: number; height: number; fps: number; duration: number; elements?: { kind?: string }[] } | null;
+    composition: {
+      width: number;
+      height: number;
+      fps: number;
+      duration: number;
+      elements?: { kind?: string }[];
+      sounds?: PlacedSound[];
+      unheard?: string[];
+    } | null;
     diagnostics: { message: string }[];
   };
   let said: Said;
@@ -45,7 +59,15 @@ async function formatOf(file: string): Promise<{ width: number; height: number; 
   }
   const c = said.composition;
   if (!c) throw new Error(`the engine cannot draw it: ${said.diagnostics.map((d) => d.message).join('; ') || lastLine(r)}`);
-  return { width: c.width, height: c.height, fps: c.fps, frames: Math.round(c.duration * c.fps), pages: hasPages(c.elements) };
+  return {
+    width: c.width,
+    height: c.height,
+    fps: c.fps,
+    frames: Math.round(c.duration * c.fps),
+    pages: hasPages(c.elements),
+    sounds: c.sounds ?? [],
+    unheard: c.unheard ?? [],
+  };
 }
 
 /** The frames as runs the engine draws in one go: from, to (both in) and the step between them. */
@@ -157,6 +179,13 @@ export async function engineVideoOf(dir: string, rel: string, o: VideoOptions): 
       if (s) throw new Error(`ffmpeg could not scale the video (${s})`);
       fs.renameSync(small, partial);
     }
+    if (f.unheard.length) console.warn(`not heard in ${rel}, as its clock runs at another speed: ${f.unheard.join(', ')}`);
+    const sounds = await heardFor(f.sounds, async (src) => {
+      const file = path.resolve(dir, src.replace(/^\//, ''));
+      if (!fs.existsSync(file)) throw new Error(`sound ${src} not found`);
+      return (await conformSound(dir, file)).frames / RATE;
+    });
+    if (sounds.length) await mixSounds(dir, partial, sounds, range.fromFrame / f.fps, total / f.fps, e.audio ?? d.audio);
     fs.renameSync(partial, o.out);
     o.onFrame?.(total, total);
     return {
