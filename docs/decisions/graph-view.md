@@ -114,6 +114,15 @@ Decided 2026-12-14 by VeReach from the [prototype](https://claude.ai/artifact/7e
   that opens a list: 无 and every other layer, the one now checked. A layer that can't be chosen, such as a parent that
   would make a loop, says why and is greyed out. Choosing one writes one `set_tsx_attr`. A wire drawn from a layer's dot does the
   same. Anything set by a wire can also be set by pressing and choosing.
+- The node search (VeReach, 2026-12-14), like Ctrl/⌘+K for a layer's graph. It opens where a wire from an output is let
+  go on empty space, where empty space is right-clicked, from the + button, and with Shift+A over the graph. Opened
+  from a wire, it lists only the new kinds that take that output (the core's `addNode` decides, so nothing listed is
+  refused) and every input of a node already there that takes it. Choosing a new kind writes it taking the output and
+  puts it where the wire was let go; choosing an input writes the wire. Opened elsewhere, it lists every kind (one that
+  takes others takes the node picked, or says what it needs) and the nodes in the graph, to go to. Words narrow it by
+  kind, id, input and type; chips narrow it by the type a row gives out (Path, Vector, Pixel, Points) and by new or
+  already there. It replaces the add row. Effects are not listed yet: adding one means writing it into the chain between
+  Draw and Output, which `add` does not do.
 - Two layouts (issue 1244, nodes.md TB14). In layout A, the default, a composition in TSX's layers, nodes and values
   are under the preview's tabs. The switch at the head of those rows moves them to layout B: the properties panel (属性),
   a column of its own at the right with the same rows, the several-layers header included, and the tab column keeps

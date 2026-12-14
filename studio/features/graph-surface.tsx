@@ -130,6 +130,8 @@ export function Surface(props: {
   width: number;
   height: number;
   onPress: (at: XY) => void;
+  /** A right click on the background, at the content's point (the node search). */
+  menu?: (at: XY) => void;
   cut?: { on: () => boolean; done: (stroke: XY[]) => void };
   /** A drag on the background draws a box from where it went down (`from`, with the keys held) to the hand (`to`), let
    * go with `done`; `hand` says when it pans instead (Space held, the hand tool). Without it, the drag pans. */
@@ -201,6 +203,7 @@ export function Surface(props: {
       onResponderMove={(e: GestureResponderEvent) => hand.props.onResponderMove(e)}
       onResponderRelease={() => hand.props.onResponderRelease()}
       onResponderTerminate={() => hand.props.onResponderTerminate()}
+      onContextMenu={props.menu && ((e) => props.menu!({ x: (e.position.x + ctl.pan().x) / ctl.zoom(), y: (e.position.y + ctl.pan().y) / ctl.zoom() }))}
       onPress={(e: PressEvent) => {
         if (!hand.moved()) props.onPress({ x: (e.position.x + ctl.pan().x) / ctl.zoom(), y: (e.position.y + ctl.pan().y) / ctl.zoom() });
       }}

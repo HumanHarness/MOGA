@@ -13,8 +13,8 @@ import { unlinkAsk } from './graph-gesture';
 import { editTsx, placeTsx, tsxState } from './tsx-open';
 import { findLayer } from './tsx-pick';
 
-/** What the graph under the pointer does for F, L and N; null when the pointer is elsewhere. */
-export type GraphHere = { fit: () => void; layout: () => void; note: () => void };
+/** What the graph under the pointer does for F, L, N and Shift+A (a layer's, the node search); null when the pointer is elsewhere. */
+export type GraphHere = { fit: () => void; layout: () => void; note: () => void; find?: () => void };
 export const graphHere = signal<GraphHere | null>(null);
 /** The tool the background drag uses: select (the default) or cut. */
 export const graphTool = scoped<'select' | 'cut'>('select');
