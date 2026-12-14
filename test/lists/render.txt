@@ -40,3 +40,4 @@ test/stage-load.test.ts
 test/stage-reuse.test.ts
 test/video-sound-render.test.ts
 test/web-ime.test.ts
+test/web-media-read.test.ts

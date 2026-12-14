@@ -3,7 +3,8 @@
 // ffmpeg) does for the same files: the same facts, stills and strips that look the same, the same waveform, and a
 // sound clip of the length asked for. Then the operations that use it work in the tab: look at a picture, and the
 // library's placeholders for a picture and a video.
-// Builds the tab like web-boot.test.ts (MOGA_WEB_DIST reuses one).
+// Builds the tab like web-boot.test.ts (MOGA_WEB_DIST reuses one). It needs ffmpeg for the desktop's side, so it is a render
+// test (Chromium and ffmpeg), not a web one.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
