@@ -45,8 +45,11 @@ test/component-upgrades.test.ts
 test/components.test.ts
 test/composition-rpc.test.ts
 test/context-usage.test.ts
+test/convert-core.test.ts
+test/convert-monkey.test.ts
 test/convert-packaged.test.ts
 test/convert-project.test.ts
+test/convert-space.test.ts
 test/cost-lint.test.ts
 test/cover-still.test.ts
 test/crop-fit.test.ts
