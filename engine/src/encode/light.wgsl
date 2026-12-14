@@ -23,6 +23,18 @@ struct Light {
 var<workgroup> group_max: atomic<u32>;
 var<workgroup> group_sum: atomic<u32>;
 
+// Apple silicon stores a positive RGBA16F render target towards zero. A register conversion
+// rounds to nearest instead. Keep the top ten fraction bits on that path, for the meter alone.
+// Values below the normal half range already measure zero whole cd/m².
+override TRUNCATE_PQ: bool = false;
+
+fn measured_pq(signal: f32) -> f32 {
+  if (TRUNCATE_PQ) {
+    return bitcast<f32>(bitcast<u32>(signal) & 0xffffe000u);
+  }
+  return quantizeToF16(signal);
+}
+
 @compute @workgroup_size(16, 16)
 fn measure(@builtin(global_invocation_id) at: vec3u, @builtin(local_invocation_index) i: u32) {
   let size = textureDimensions(frame);
@@ -32,9 +44,10 @@ fn measure(@builtin(global_invocation_id) at: vec3u, @builtin(local_invocation_i
   }
   workgroupBarrier();
   if (at.x < size.x && at.y < size.y) {
-    let c = quantizeToF16(output_colour(textureLoad(frame, at.xy, 0), colour).rgb);
+    let c = output_colour(textureLoad(frame, at.xy, 0), colour).rgb;
+    let peak = measured_pq(max(c.r, max(c.g, c.b)));
     // 256 pixels of at most 10 000 cd/m² fit in 32 bits
-    let n = u32(round(pq_eotf(vec3f(max(c.r, max(c.g, c.b)))).x));
+    let n = u32(round(pq_eotf(vec3f(peak)).x));
     atomicMax(&group_max, n);
     atomicAdd(&group_sum, n);
   }

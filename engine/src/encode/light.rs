@@ -105,13 +105,18 @@ impl Meter {
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
+        let truncate_pq = cfg!(all(target_vendor = "apple", target_arch = "aarch64"))
+            && device.adapter_info().backend == wgpu::Backend::Metal;
         let pipeline = |entry: &str| {
             device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                 label: Some(entry),
                 layout: Some(&pl),
                 module: &shader,
                 entry_point: Some(entry),
-                compilation_options: Default::default(),
+                compilation_options: wgpu::PipelineCompilationOptions {
+                    constants: &[("TRUNCATE_PQ", if truncate_pq { 1.0 } else { 0.0 })],
+                    ..Default::default()
+                },
                 cache: None,
             })
         };

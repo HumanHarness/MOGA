@@ -97,7 +97,9 @@ buffers; PQ adds `MasteringDisplayColorVolume` and `ContentLightLevelInfo` (the 
 <a id="content-light"></a>
 **Content light levels (MaxCLL, MaxFALL) are measured as the film is drawn (#1283).** A PQ export runs a compute pass
 over each working frame (`encode/light.wgsl`). It reproduces the previous PQ target's half-float rounding in
-registers for measurement alone. It measures each pixel's brightest component in cd/m², the
+registers for measurement alone. On Apple silicon the Metal target truncated positive values to ten fraction
+bits, while a half conversion in a register rounds to nearest. Keeping those ten bits preserves the original
+measurement. The meter finds each pixel's brightest component in cd/m², the
 brightest of them (MaxCLL) and the brightest frame's mean of them (MaxFALL), kept on the GPU and read once at the end.
 An encoder writes these at the start (HEVC's content light level SEI before each keyframe and beside the parameter
 sets in `hvcC`, and the sample entry's `clli` box), before they are known, so every backend writes a placeholder
