@@ -1,0 +1,18 @@
+// ops/tsx-compile.ts in the Hub's Worker (hub/engine/build.ts swaps it in): the engine's compiler is not bundled here,
+// to keep the Worker small, so the read operations of a TSX composition say where they run instead.
+import type { TsxBox, TsxDiagnostic, TsxProp, TsxSummary } from '../../ops/tsx-compile.ts';
+
+const away = () =>
+  new Error("a TSX composition's timeline, elements_at, element_params and lint run in MOGA (the app, the CLI or the web version), not yet on the Hub");
+
+export async function compileTsx(_dir: string, _rel: string): Promise<TsxSummary> {
+  throw away();
+}
+
+export async function tsxBoxesAt(_dir: string, _rel: string, _times: number[]): Promise<{ frames: TsxBox[][] } | { diagnostics: TsxDiagnostic[] }> {
+  throw away();
+}
+
+export async function tsxProps(_dir: string, _rel: string, _id: string, _t: number): Promise<TsxProp[] | null | { diagnostics: TsxDiagnostic[] }> {
+  throw away();
+}
