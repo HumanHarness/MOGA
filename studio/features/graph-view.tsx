@@ -13,7 +13,7 @@
 // picked deleted, a node added from the node search (graph-search.tsx). Frames are drawn around boxes, moved with what they hold, resized,
 // renamed and deleted (place_nodes frame). Ctrl/⌘ + the wheel zooms, the wheel scrolls, and a held drag near an edge
 // scrolls on. Where the view was moved and zoomed to is the Studio's, never the file's.
-import { Canvas, Text, token, View, type CanvasRenderingContext2D, type KeyEvent } from 'nsh';
+import { Canvas, computed, Text, token, View, type CanvasRenderingContext2D, type KeyEvent } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
 import type { Frame } from '../../core/node-places.ts';
@@ -21,7 +21,7 @@ import type { TsxEl } from '../../core/tsx-tree.ts';
 import { scoped } from '../scope';
 import { COMP, controls, cutLine, drag, gestureNow, graphSaid, Surface, viewCtl, ZOOM_MAX, ZOOM_MIN, type ViewCtl, type XY } from './graph-surface';
 import { addNote, aboutLines, boxAt, noteLink, NoteView, notePicked } from './graph-note';
-import { crossed, cutWires, fitView, graphHere, graphTool, relayout, toggleCut, type GraphHere } from './graph-tools';
+import { crossed, cutWires, fitView, graphHere, graphTool, nearView, relayout, toggleCut, viewRect, type GraphHere } from './graph-tools';
 import { FRAME_HEAD, FrameView, frameDrafts, framePicked } from './graph-frame';
 import { Button, IconButton } from '../ui/button';
 import { dragCursor } from '../ui/cursors';
@@ -303,9 +303,10 @@ function targetAt(boxes: Box[], from: string, at: XY): Target {
 
 function LayerView(props: { layer: TsxEl; ctl: ViewCtl }) {
   const id = () => props.layer.id;
-  const placed = (): LayerGraph => layerGraph(props.layer, placesFor(placesNow(), id()));
+  // derived once per change, not per reader: 200 boxes each read the graph, and a layer's graph is O(nodes) to make
+  const placed = computed((): LayerGraph => layerGraph(props.layer, placesFor(placesNow(), id())));
   /** The graph as drawn: a box held where the hand has it, the boxes in a frame held moved with it. */
-  const graph = () => {
+  const graph = computed(() => {
     const g = placed();
     const fr = g.frames.map((f) => frameDrafts()[`${id()}/${f.id}`] ?? { ...f, dx: 0, dy: 0 });
     const shifted = (b: Box): XY => {
@@ -318,8 +319,8 @@ function LayerView(props: { layer: TsxEl; ctl: ViewCtl }) {
       boxes: g.boxes.map((b) => ({ ...b, ...(placeDraft(id(), b.id) ?? shifted(b)) })),
       notes: g.notes.map((n) => ({ ...n, ...placeDraft(id(), n.id) })),
     };
-  };
-  const byId = () => new Map(graph().boxes.map((b) => [b.id, b]));
+  });
+  const byId = computed(() => new Map(graph().boxes.map((b) => [b.id, b])));
   const size = () =>
     extent(
       [...graph().boxes.map((b) => ({ x: b.x, y: b.y, h: boxHeight(b) })), ...graph().notes.map((n) => ({ x: n.x + NOTE_W - BOX_W, y: n.y, h: NOTE_H }))],
@@ -331,7 +332,13 @@ function LayerView(props: { layer: TsxEl; ctl: ViewCtl }) {
     () => graph().boxes,
     () => pickedNode(pick()),
   );
-  const curves = () => graph().wires.flatMap((w) => curveOf(w, byId()));
+  const curves = computed(() => graph().wires.flatMap((w) => curveOf(w, byId())));
+  const placedById = computed(() => new Map(placed().boxes.map((b) => [b.id, b])));
+  /** What is in view: boxes and wire labels more than a view away are not made (200 boxes are thousands of views). */
+  const shownRect = computed(() => viewRect(props.ctl));
+  const inView = (x: number, y: number, w: number, h: number) => nearView(shownRect(), x, y, w, h);
+  const boxesShown = computed(() => graph().boxes.filter((b) => inView(b.x, b.y, BOX_W, boxHeight(b))));
+  const curvesShown = computed(() => curves().filter((c) => inView(mid(c).x, mid(c).y, 0, 0)));
   const link = () => (linkDraft()?.layer === id() ? linkDraft() : null);
   /** While a wire is held: what each box would do with it (taken, refused, or the box it comes from). */
   const marks = () => {
@@ -395,19 +402,21 @@ function LayerView(props: { layer: TsxEl; ctl: ViewCtl }) {
               {(f) => <FrameView part="under" frame={f()} layer={props.layer} ctl={props.ctl} at={(n) => placed().boxes.find((b) => b.id === n)} />}
             </Each>
           </View>
+          {/* only as big as the view (one as big as 200 boxes' graph held hundreds of MB), drawn moved to where it is */}
           <Canvas
-            class="absolute inset-0"
-            style={{ pointerEvents: 'none' }}
-            draw={(cx) =>
+            class="absolute"
+            style={{ pointerEvents: 'none', ...shownRect() }}
+            draw={(cx) => {
+              cx.translate(-shownRect().left, -shownRect().top);
               drawWires(cx, curves(), pick(), ghostOf(link(), byId()), cutLine(), [
                 ...aboutLines(graph().notes, byId()),
                 ...(noteLink()?.layer === id() ? [[noteLink()!.a, noteLink()!.a, noteLink()!.at, noteLink()!.at] as [XY, XY, XY, XY]] : []),
-              ])
-            }
+              ]);
+            }}
             testID="graph-wires"
           />
           {/* each wire, as an empty view at its middle: its words for screen readers, its testID for tests */}
-          <Each of={curves()} key={(c) => keyOf(c.wire)}>
+          <Each of={curvesShown()} key={(c) => keyOf(c.wire)}>
             {(c) => (
               <View
                 class="absolute"
@@ -417,11 +426,11 @@ function LayerView(props: { layer: TsxEl; ctl: ViewCtl }) {
               />
             )}
           </Each>
-          <Each of={graph().boxes} key={(b) => b.id}>
+          <Each of={boxesShown()} key={(b) => b.id}>
             {(b) => (
               <NodeBox
                 box={b()}
-                shown={() => placed().boxes.find((x) => x.id === b().id) ?? b()}
+                shown={() => placedById().get(b().id) ?? b()}
                 boxes={() => graph().boxes}
                 layer={props.layer}
                 ctl={props.ctl}

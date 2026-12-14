@@ -123,6 +123,12 @@ Decided 2026-12-14 by VeReach from the [prototype](https://claude.ai/artifact/7e
   kind, id, input and type; chips narrow it by the type a row gives out (Path, Vector, Pixel, Points) and by new or
   already there. It replaces the add row. Effects are not listed yet: adding one means writing it into the chain between
   Draw and Output, which `add` does not do.
+- A layer of 200 nodes (TB15's monkey, 2026-12-14). A layer's graph is made once per change and shared by every reader,
+  and every node's state comes from one pass (`statesOf`), not a scan per node. Boxes and wire labels more than a view
+  away are not made, like a map that loads only the tiles near the screen: 200 boxes were about 6,900 elements, now
+  about 330 at 100% and about 1,000 at the 25% floor, so no further level of detail is needed yet. The wire canvas is
+  the view's size and is drawn shifted, not one as big as the whole graph, which held hundreds of MB. A pick went from
+  about 2 s to about 0.2 s on a software GPU, and the monkey's memory stays under 0.8 GB.
 - Two layouts (issue 1244, nodes.md TB14). In layout A, the default, a composition in TSX's layers, nodes and values
   are under the preview's tabs. The switch at the head of those rows moves them to layout B: the properties panel (属性),
   a column of its own at the right with the same rows, the several-layers header included, and the tab column keeps

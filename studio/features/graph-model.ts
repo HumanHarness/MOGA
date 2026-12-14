@@ -3,7 +3,20 @@
 // layer, the references that cross layers). Nothing here is drawn or written: graph-view.tsx draws it, and every write
 // goes through core/node-edits.ts and place_nodes.
 import type { GraphFile, LayerPlaces } from '../../core/node-places.ts';
-import { aboutOf, graphOf, isEffect, isNote, isPath, isPoints, refsOf, stateOf, takesAny, takesIn, type Graph, type NodeState } from '../../core/node-edits.ts';
+import {
+  aboutOf,
+  graphOf,
+  isEffect,
+  isNote,
+  isPath,
+  isPoints,
+  refsOf,
+  statesOf,
+  takesAny,
+  takesIn,
+  type Graph,
+  type NodeState,
+} from '../../core/node-edits.ts';
 import type { TsxEl, TsxTree } from '../../core/tsx-tree.ts';
 
 /** What a wire carries, and the colour of the ports that take it (nodes.md §4). */
@@ -74,6 +87,7 @@ export function namedIn(src: string): string[] {
  * one reference. A reference written inside an expression is a wire marked through it. */
 export function layerGraph(layer: TsxEl, places: LayerPlaces | null): LayerGraph {
   const g = graphOf(layer);
+  const states = statesOf(g);
   const ids = new Set(layer.children.map((c) => c.id));
   const have = places?.nodes ?? {};
   const boxes: Box[] = [];
@@ -97,14 +111,13 @@ export function layerGraph(layer: TsxEl, places: LayerPlaces | null): LayerGraph
       values.push({ name, src });
     }
     // Draw's list is its stacking: a port per node it draws, top last, as the file writes it
-    const isNode = g.nodes.some((n) => n.id === c.id);
     const xy = have[c.id] ?? { x: NaN, y: NaN };
     boxes.push({
       id: c.id,
       tag: c.tag,
       fixed: c.tag === 'Draw' || c.tag === 'Output',
       out: outType(c),
-      state: isNode ? stateOf(g, c.id) : null,
+      state: states.get(c.id) ?? null,
       ports,
       values,
       x: xy.x,

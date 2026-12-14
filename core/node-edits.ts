@@ -103,6 +103,16 @@ export function stateOf(g: Graph, id: string): NodeState {
   if (takersOf(g, id).length) return 'taken';
   return g.drawn.includes(id) ? 'drawn' : 'unused';
 }
+/** Every node's state at once, in one pass over the graph: what `stateOf` says of each, without its scan per node (a
+ * layer of 200 nodes asks for all of them on every pick). */
+export function statesOf(g: Graph): Map<string, NodeState> {
+  const taken = new Set<string>();
+  for (const ins of g.takes.values()) for (const i of ins) taken.add(i);
+  for (const n of g.nodes) if (n.attrs.of !== undefined) for (const i of refsOf(n.attrs.of) ?? []) taken.add(i);
+  for (const e of g.effects) if (e.attrs.map !== undefined) for (const i of refsOf(e.attrs.map) ?? []) taken.add(i);
+  const drawn = new Set(g.drawn);
+  return new Map(g.nodes.map((n) => [n.id, taken.has(n.id) ? 'taken' : drawn.has(n.id) ? 'drawn' : 'unused']));
+}
 
 /** What a write answers: the layer after it, or why it was refused (the layer unchanged). */
 export type Written = { ok: true; layer: TsxEl } | { ok: false; why: string };

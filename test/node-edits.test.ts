@@ -26,6 +26,7 @@ import {
   setDrawn,
   setValue,
   stateOf,
+  statesOf,
   unlinkNodes,
   type Written,
 } from '../core/node-edits.ts';
@@ -67,6 +68,17 @@ test('the fixture layers hold, and every node is drawn or taken', () => {
     assert.deepEqual(broken(l), [], l.id);
     const g = graphOf(l);
     for (const n of g.nodes) assert.notEqual(stateOf(g, n.id), 'unused', `${l.id}/${n.id}`);
+  }
+});
+
+test('statesOf says of every node what stateOf says, in one pass', () => {
+  for (const l of layers) {
+    const g = graphOf(l);
+    assert.deepEqual(
+      [...statesOf(g)],
+      g.nodes.map((n) => [n.id, stateOf(g, n.id)]),
+      l.id,
+    );
   }
 });
 
