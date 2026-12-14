@@ -125,6 +125,8 @@ function pickStep(r: () => number, text: string): Step {
     }),
     () => ({ op: 'set_format', input: { width: pick([1280, 1080, 1920]), height: pick([720, 1080, 1920]) } }),
     () => ({ op: 'put_composition', input: { name: 'film', tsx: text.replace(/duration=\{[\d.]+\}/, `duration={${pick([4, 6, 8, 10])}}`) } }),
+    () => ({ op: 'add_note', input: { t: +(r() * 6).toFixed(2), text: 'monkey', element: name.split('/').slice(1).join('/') || undefined } }),
+    () => ({ op: 'revert', input: { commit: 'HEAD' } }),
     () => ({ op: 'new_composition', input: { name: `part-${Math.floor(r() * 4)}`, tsx: true, duration: pick([1, 2]) } }),
   ];
   return pick(steps)();
@@ -146,8 +148,9 @@ for (let seed = 1; seed <= SEEDS; seed++) {
       const step = pickStep(r, before);
       const what = `seed ${seed} step ${k}: ${step.op} ${JSON.stringify(step.input)}`;
       let taken = true;
+      if (step.op === 'revert') step.input.commit = ((await registry.run('history', {}, ctx)) as { id: string }[])[0]?.id ?? '';
       try {
-        await registry.run(step.op, { composition: 'film', ...step.input }, ctx);
+        await registry.run(step.op, { ...(step.op === 'revert' ? {} : { composition: 'film' }), ...step.input }, ctx);
       } catch {
         taken = false;
       }
@@ -161,6 +164,8 @@ for (let seed = 1; seed <= SEEDS; seed++) {
       const lint = (await registry.run('lint', { composition: 'film' }, ctx)) as Lint;
       const errors = lint.issues.filter((x) => x.severity === 'error');
       assert.deepEqual(errors, [], `${what}: the file does not compile\n${after}`);
+      // the notes on it are placed on the file as it is now
+      await registry.run('list_notes', { composition: 'film' }, ctx);
       if (after === before) continue;
       await registry.run('undo', {}, ctx);
       assert.equal(read(), before, `${what}: undo did not put back the file before it`);
