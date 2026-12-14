@@ -21,7 +21,12 @@ const params = new URLSearchParams(location.search);
 
 try {
   let played = null;
-  const engine = await openEngine(document.getElementById('stage'), (e) => played?.(e), { page: params.has('page'), browserRgb: params.has('browser-rgb') });
+  // clips and pictures this browser cannot decode, as the engine says them (read by checks)
+  window.mogaUnplayable = [];
+  const engine = await openEngine(document.getElementById('stage'), (e) => (e.moga === 'unplayable' ? window.mogaUnplayable.push(e) : played?.(e)), {
+    page: params.has('page'),
+    browserRgb: params.has('browser-rgb'),
+  });
   const faces = await (await fetch('/out/fonts/faces.json')).json();
   for (const f of faces) {
     const bytes = new Uint8Array(await (await fetch('/out/fonts/' + f.file.split(/[\\/]/).pop())).arrayBuffer());

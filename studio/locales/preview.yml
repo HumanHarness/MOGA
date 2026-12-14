@@ -411,6 +411,16 @@ preview.failed_toast:
   de: 'Die Vorschau ließ sich nicht öffnen: %{why}'
   fr: "L'aperçu n'a pas pu s'ouvrir : %{why}"
   pt: 'A prévia não abriu ao %{why}'
+preview.unplayable:
+  en: "This browser can't play %{file}, so the preview leaves it out. Try Chrome or Edge, or the desktop app"
+  zh: '这个浏览器播不了 %{file}，预览里先空着。换 Chrome、Edge 或用桌面版试试'
+  zh-Hant: '這個瀏覽器播不了 %{file}，預覽裡先空著。換 Chrome、Edge 或用桌面版試試'
+  ja: 'このブラウザでは %{file} を再生できないため、プレビューでは表示されません。Chrome や Edge、デスクトップ版をお試しください'
+  ko: '이 브라우저에서는 %{file}을(를) 재생할 수 없어 미리보기에서 빠집니다. Chrome, Edge 또는 데스크톱 앱을 사용해 보세요'
+  es: 'Este navegador no puede reproducir %{file}, así que la vista previa lo omite. Prueba Chrome, Edge o la app de escritorio'
+  de: 'Dieser Browser kann %{file} nicht abspielen, die Vorschau lässt es weg. Versuch Chrome, Edge oder die Desktop-App'
+  fr: "Ce navigateur ne lit pas %{file}, l'aperçu le laisse de côté. Essayez Chrome, Edge ou l'app de bureau"
+  pt: 'Este navegador não reproduz %{file}, então a prévia o deixa de fora. Tente o Chrome, o Edge ou o app para desktop'
 preview.layer_preview:
   en: 'Show the preview'
   zh: '查看预览'

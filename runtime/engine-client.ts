@@ -4,7 +4,7 @@
 // (runtime/engine-serve.ts), behind the same calls.
 import { serveEngine, type Answered, type Ask, type EngineOptions, type EngineServer, type PlayEvent } from './engine-serve.ts';
 
-export type { At, Meta, Rate } from './engine-serve.ts';
+export type { At, Meta, PlayEvent, Rate } from './engine-serve.ts';
 
 export type EngineClient = {
   /** One request of the protocol; an answer `{ error }` is thrown. */
@@ -22,7 +22,7 @@ const failed = (a: Answered) => {
   return a;
 };
 
-/** Opens the engine drawing into `canvas`; `onPlay` hears what playing draws. Throws where there is no WebGPU. */
+/** Opens the engine drawing into `canvas`; `onPlay` hears what the engine says unasked (each frame playing draws, a clip it cannot decode). Throws where there is no WebGPU. */
 export async function openEngine(
   canvas: HTMLCanvasElement,
   onPlay: (e: PlayEvent) => void,
@@ -49,7 +49,7 @@ export async function openEngine(
         if (m.moga === 'opened') return resolve();
         if (m.moga === 'failed') return reject(new Error(m.error));
         if (m.moga === 'paused') return paused?.(m.frame!);
-        if (m.moga === 'time' || m.moga === 'ended') return onPlay(m as unknown as PlayEvent);
+        if (m.moga === 'time' || m.moga === 'ended' || m.moga === 'unplayable') return onPlay(m as unknown as PlayEvent);
         if (typeof m.id === 'number') {
           waiting.get(m.id)?.(m);
           waiting.delete(m.id);

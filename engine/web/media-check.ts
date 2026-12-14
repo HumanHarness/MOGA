@@ -109,6 +109,9 @@ try {
   if (!state.ready) throw new Error(`the page did not load the clip: ${JSON.stringify(state)}\n${logs.join('\n')}`);
   for (const k of order) {
     const px = Buffer.from(await page.evaluate((f) => (window as any).mogaRead(f), k), 'base64');
+    // a clip this browser cannot decode is said, not shown as wrong frames
+    const unplayable = await page.evaluate(() => (window as any).mogaUnplayable as { src: string; error: string }[]);
+    if (unplayable.length) throw new Error(`the clip does not play here: ${unplayable.map((u) => u.error).join('; ')}`);
     // the stills around it: the frame must look most like its own
     let best = k,
       bestDb = -1;

@@ -74,25 +74,35 @@ async function nv12(frame: VideoFrame, tagged: VideoColorSpaceInit): Promise<{ b
 /**
  * Feeds the engine: `ask` speaks to it (engine-serve.ts), `url` says where a src is read from (the stage's media
  * route, a blob in the web version), `changed` is told when frames came that a drawing waited for, so a preview draws
- * again.
+ * again, and `opts.unplayable` once for each clip or picture that cannot be opened or decoded here (a codec this browser
+ * has no decoder for), so the Studio can say so: it is drawn without it.
  */
 export function mediaDriver(
   ask: (req: Ask, bytes?: Uint8Array) => Promise<Answered>,
   url: (src: string) => string,
   changed: () => void,
-  opts: { planes?: boolean } = {},
+  opts: { planes?: boolean; unplayable?: (src: string, error: string) => void } = {},
 ) {
   const planes = opts.planes ?? true;
   const clips = new Map<string, Promise<Clip | null>>();
   const pictures = new Set<string>();
+  // what could not be opened or decoded, and why: never waited for again
+  const broken = new Map<string, string>();
+  const fail = (src: string, e: unknown) => {
+    const error = e instanceof Error ? e.message : String(e);
+    console.error(`engine media: ${src}: ${error}`);
+    if (broken.has(src)) return;
+    broken.set(src, error);
+    opts.unplayable?.(src, error);
+  };
 
   const open = (src: string): Promise<Clip | null> => {
     const got = (async () => {
       const m = await load();
       const input = new m.Input({ source: new m.UrlSource(url(src)), formats: m.ALL_FORMATS });
       const track = await input.getPrimaryVideoTrack();
-      if (!track) throw new Error(`${src} has no video track`);
-      if (!(await track.canDecode())) throw new Error(`${src}: this browser cannot decode ${await track.getCodecParameterString()}`);
+      if (!track) throw new Error('it has no video track');
+      if (!(await track.canDecode())) throw new Error(`this browser cannot decode ${await track.getCodecParameterString()}`);
       // every frame's time in presentation order, from the packets alone (nothing decoded)
       const times: number[] = [];
       for await (const p of new m.EncodedPacketSink(track).packets(undefined, undefined, { metadataOnly: true })) times.push(p.timestamp);
@@ -105,7 +115,7 @@ export function mediaDriver(
       return { input, sink: new m.VideoSampleSink(track), times, tagged: await track.getColorSpace(), turn, next: [], busy: false };
     })();
     const kept = got.catch((e: unknown) => {
-      console.error(`engine media: ${e instanceof Error ? e.message : String(e)}`);
+      fail(src, e);
       return null;
     });
     clips.set(src, kept);
@@ -122,7 +132,7 @@ export function mediaDriver(
       bitmap.close();
       changed();
     } catch (e) {
-      console.error(`engine media: ${src}: ${e instanceof Error ? e.message : String(e)}`);
+      fail(src, e);
     }
   };
 
@@ -161,7 +171,7 @@ export function mediaDriver(
         }
       }
     } catch (e) {
-      console.error(`engine media: ${src}: ${e instanceof Error ? e.message : String(e)}`);
+      fail(src, e);
     } finally {
       clip.busy = false;
     }
@@ -190,7 +200,7 @@ export function mediaDriver(
       const a = await ask(req);
       const wants = (a.answer as { wants?: Wanted[] } | null)?.wants;
       want(wants);
-      if (!wants?.some((w) => w.waited) || i >= tries) return a;
+      if (!wants?.some((w) => w.waited && !broken.has(w.src)) || i >= tries) return a;
       // wait for what it asked for to come in
       await Promise.all(clips.values());
       await new Promise((r) => setTimeout(r, 15));

@@ -5,6 +5,7 @@
 //   page → { moga: 'open', canvas?, opts? } (the canvas transferred)   ← { moga: 'opened' } or { moga: 'failed', error }
 //   page → { id, ask, bytes? }                                   ← { id, answer, bytes? } (bytes transferred)
 //   page → { moga: 'play', from, follow }                        ← { moga: 'time', frame, boxes? }…, { moga: 'ended', frame }
+//                                                                ← { moga: 'unplayable', src, error } (whenever a clip cannot be decoded)
 //   page → { moga: 'pause' }                                     ← { moga: 'paused', frame }
 import { serveEngine, type Ask, type EngineOptions, type EngineServer } from './engine-serve.ts';
 

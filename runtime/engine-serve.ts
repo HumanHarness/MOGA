@@ -13,8 +13,12 @@ export type { Answered, Ask };
 export type Rate = { num: number; den: number };
 /** Frame `frame` of a film at `rate`: how every time is said to the engine. */
 export type At = { frame: number; rate: Rate };
-/** What playing says: each frame it drew (with the boxes of the elements followed), and that it reached the end. */
-export type PlayEvent = { moga: 'time'; frame: number; boxes?: unknown } | { moga: 'ended'; frame: number };
+/** What the engine says unasked: each frame playing drew (with the boxes of the elements followed), that it reached
+ * the end, and a clip or picture this browser cannot open or decode (drawn without it). */
+export type PlayEvent =
+  | { moga: 'time'; frame: number; boxes?: unknown }
+  | { moga: 'ended'; frame: number }
+  | { moga: 'unplayable'; src: string; error: string };
 /** The composition loaded, as `meta` answers it. */
 export type Meta = {
   width: number;
@@ -154,7 +158,7 @@ export async function serveEngine(
         if (lastAt) void draw(lastAt);
       });
     },
-    { planes: !opts.browserRgb },
+    { planes: !opts.browserRgb, unplayable: (src, error) => emit({ moga: 'unplayable', src, error }) },
   );
   /** Draws a frame and takes up what it wants: clip frames to decode, pages to draw. */
   const draw = async (at: At) => {
