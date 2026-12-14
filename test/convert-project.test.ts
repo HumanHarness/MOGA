@@ -39,6 +39,17 @@ test('a JSON project becomes TSX: the library as packages, the JSON kept aside, 
     [],
   );
   assert.ok(s.composition);
+  // listed where compositions are, with the title it had
+  const listed = (await registry.run('list_compositions', {}, ctx)) as { name: string; title: string; format?: string; fps: number }[];
+  assert.deepEqual(
+    listed.find((c) => c.name === 'showcase'),
+    { ...listed.find((c) => c.name === 'showcase'), title: 'Launch', format: 'tsx', fps: 30 },
+  );
+  const found = (await registry.run('search', { q: 'logo-el', kind: 'composition' }, ctx)) as { id: string }[];
+  assert.deepEqual(
+    found.map((h) => h.id),
+    ['showcase'],
+  );
   // the note names the element by its path in the TSX, and is still on it, at the same time
   const [note] = (await registry.run('list_notes', { composition: 'showcase' }, ctx)) as {
     targets: { element?: string }[];

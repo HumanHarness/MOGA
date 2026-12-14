@@ -15,7 +15,8 @@ import { REPO } from '../project.ts';
 import { packSource, importSource } from '../source-packages.ts';
 import { compileTsx } from '../tsx-compile.ts';
 import { feedbackShape, idOfPath, pathOf, type FeedbackShape, type Look } from '../../core/feedback-targets.ts';
-import type { TsxEl } from '../../core/tsx-tree.ts';
+import { printTree, type TsxEl } from '../../core/tsx-tree.ts';
+import { withMeta } from '../tsx-meta.ts';
 import { lookIn } from '../feedback.ts';
 import { parseTsx } from '../tsx-parse.ts';
 
@@ -153,7 +154,13 @@ export async function convertProject(ctx: Context, i: { theme?: 'light' | 'dark'
       const missing = Array.isArray(report.missing) ? [...new Set(report.missing.map((m) => m.why))] : Object.keys(report.missing);
       const made: string[] = [];
       for (const f of fs.readdirSync(into).filter((f) => f.endsWith('.tsx'))) {
-        const text = placed(fs.readFileSync(path.join(into, f), 'utf8'), into, dir, packs, pages);
+        let text = placed(fs.readFileSync(path.join(into, f), 'utf8'), into, dir, packs, pages);
+        // its title, label, icon and description, as the library shows them, in its meta
+        if (f === `${name}.tsx`) {
+          const m = (ctx.project.get('compositions', name) as { meta?: Record<string, unknown> }).meta ?? {};
+          const keep = Object.fromEntries(['title', 'label', 'icon', 'description'].filter((k) => typeof m[k] === 'string' && m[k]).map((k) => [k, m[k]]));
+          if (Object.keys(keep).length) text = printTree(withMeta(parseTsx(text), keep));
+        }
         // a nested composition converted with each film that holds it: its own conversion's copy wins
         const had = files.get(f);
         if (!had || f === `${name}.tsx`) files.set(f, { text, owner: name });

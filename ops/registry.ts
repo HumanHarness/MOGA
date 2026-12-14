@@ -107,6 +107,7 @@ import { checkChangeRefs } from './registry/change-refs.ts';
 import { workingFolders, workingIn } from '../agent/working.ts';
 import { convertOnOpen } from './registry/convert-project.ts';
 import { sameBytes, sizeOf } from './registry/file-bytes.ts';
+import { tsxHit, tsxNames, tsxSummary } from './registry/tsx-list.ts';
 import { logError, log, newCallId, scope as currentScope, withScope } from '../core/log.ts';
 import { TRANSITIONS, type Compiled, type Doc, type Note } from '../core/types.ts';
 import { collectText, type Where } from '../core/i18n.ts';
@@ -156,7 +157,6 @@ const ALL_SEARCH_KINDS = [...new Set([...SEARCH_KINDS, 'feedback', 'element', ..
 
 // Every judged case: review notes with a verdict, and the library's marks on a composition (one store for judgements).
 // A mark becomes a note-shaped case: its element, or its only circled element; with none it is judged on what is on screen.
-/** Whether two files hold the same bytes, read a megabyte at a time. */
 /** One kind of search, listed by the operation that lists it: words go to its own query when it has one, else every
  * word must match somewhere in an item; filter is checked against that operation's input. */
 async function listKind(ctx: Context, kind: string, i: In): Promise<unknown[]> {
@@ -381,22 +381,25 @@ export const OPERATIONS: Operation[] = tsxRouted([
       id: projects.idOf(ctx.project.dir),
       name: ctx.project.name,
       dir: ctx.project.dir,
-      compositions: ctx.project.list('compositions').map((n) => {
-        const c = ctx.project.compiled({ composition: n });
-        return {
-          name: n,
-          title: c.meta.title || n,
-          ...labelsOf(c.meta),
-          duration: MG.duration(c),
-          elements: MG.layersOf(c).length,
-          nested: c.groups.length - 1,
-          width: c.meta.width,
-          height: c.meta.height,
-          fps: c.meta.fps,
-          nests: MG.nestedNames(c.doc),
-          openNotes: notesOf(ctx.project, n).filter((x) => x.status !== 'resolved' && !(x as { mark?: boolean }).mark).length,
-        };
-      }),
+      compositions: ctx.project
+        .list('compositions')
+        .map((n) => {
+          const c = ctx.project.compiled({ composition: n });
+          return {
+            name: n,
+            title: c.meta.title || n,
+            ...labelsOf(c.meta),
+            duration: MG.duration(c),
+            elements: MG.layersOf(c).length,
+            nested: c.groups.length - 1,
+            width: c.meta.width,
+            height: c.meta.height,
+            fps: c.meta.fps,
+            nests: MG.nestedNames(c.doc),
+            openNotes: notesOf(ctx.project, n).filter((x) => x.status !== 'resolved' && !(x as { mark?: boolean }).mark).length,
+          };
+        })
+        .concat(tsxNames(ctx).map((n) => tsxSummary(ctx, n))),
       assets: ctx.project.list('assets'),
       langs: ctx.project.langs(),
       tokens: Object.keys(MG.flattenTokens(ctx.project.tokens())).length,
@@ -1169,6 +1172,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
           });
           return { kind: 'composition', id: n, title: d.meta?.title ?? n, address: n, ...(ds.line ? { detail: ds.line } : {}), words: [...ds.words, ...own] };
         }),
+        ...tsxNames(ctx).map((n) => tsxHit(ctx, n, said_(`composition:${n}`))),
         ...Object.entries(ctx.project.assets()).map(([n, a]) => {
           const ds = said_(`asset:${n}`);
           return { kind: 'asset', id: n, title: n, address: `asset:${n}`, detail: `${a.type} · ${ds.line || (a.description ?? '')}`, words: ds.words };
