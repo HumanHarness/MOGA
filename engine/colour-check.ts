@@ -347,6 +347,43 @@ for (const [file, space] of videos) {
   check(`light.mp4 in an sRGB frame, tone mapped from ${peak} cd/m²`, db >= 35, `${db.toFixed(2)} dB against the EETF of its PQ frame`);
 }
 
+// 7. on Apple, AVFoundation decodes the same footage as ffmpeg: every video above, and the PQ film tone mapped from its
+// own peak, drawn into the same frames by both backends (docs/decisions/colour.md, backlog 2)
+if (process.platform === 'darwin') {
+  const clips: [string, string, string][] = [
+    ...videos.map(([file, space]): [string, string, string] => [
+      `clip-${file.replace('.', '-')}.tsx`,
+      file,
+      space === 'pq' || space === 'hlg' ? space : 'srgb',
+    ]),
+    ['light-sdr.tsx', 'light.mp4 tone mapped', 'srgb'],
+  ];
+  for (const [tsx, what, space] of clips) {
+    const frame = (backend: string) => {
+      const dir = path.join(out, `${tsx}-${backend}`);
+      const colour = space === 'srgb' ? [] : ['--colour', space];
+      run(gpu, [
+        '--source',
+        path.join(out, tsx),
+        '--media',
+        out,
+        '--media-backend',
+        backend,
+        ...colour,
+        '--from',
+        String(FRAME),
+        '--to',
+        String(FRAME),
+        '--out',
+        dir,
+      ]);
+      return rgb(path.join(dir, `${String(FRAME).padStart(5, '0')}.png`));
+    };
+    const db = psnr(frame('avfoundation'), frame('ffmpeg'));
+    check(`${what} decoded by AVFoundation`, db >= 40, `${Number.isFinite(db) ? `${db.toFixed(2)} dB` : 'identical'} against ffmpeg's`);
+  }
+}
+
 if (failed) {
   console.log(`${failed} failed`);
   process.exit(1);

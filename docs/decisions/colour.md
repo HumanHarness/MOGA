@@ -35,8 +35,8 @@ on the way in with sRGB's curve mirrored about 0, as CSS Color 4 extends sRGB, s
 ## 2. In from the source's own tags, out to the target's space at the end
 
 <a id="in-and-out"></a>
-_Accepted; built for the ffmpeg decoder, the ffmpeg encoder and Apple's encoder (run on the Mac mini, 2026-12-14); the
-Apple and Windows decoders still treat every clip as SDR._
+_Accepted; built for the ffmpeg and Apple decoders and encoders (run on the Mac mini, 2026-12-14); the Windows decoder
+still treats every clip as SDR._
 
 **In.** A picture or clip carries its own colour (`media::Picture::colour`, `colour::Source`): primaries (BT.709,
 Display P3, BT.2020) and transfer (sRGB, linear, PQ, HLG), read from its tags (ffprobe's `color_primaries` and
@@ -222,8 +222,22 @@ frame. The one SDR change is light pushed past white by an exposure grade: `exam
 ## Backlog (in order)
 
 1. ~~**`render` takes the colour**~~: built (section 2, `ops/engine-render.ts`, #1280).
-2. **Decoders read the tags on Apple and Windows**: AVFoundation into 16-bit half float (`kCVPixelFormatType_64RGBAHalf`)
-   with its tags passed through, Media Foundation the same; checked on the Mac mini against the ffmpeg backend.
+2. **Decoders read the tags on Apple and Windows**: ~~Apple~~ (#1284): AVFoundation applies no colour conversion or tone
+   mapping at all. It hands over the decoder's own planes (10-bit `x420`/`x422`, 8-bit `420v`: media.md backlog 9), and
+   a clip tagged as anything but sRGB / BT.709 SDR is turned into 16-bit RGBA on the GPU with its own matrix (BT.2020
+   non-constant luminance for HDR), its values still in the clip's encoding as ffmpeg's `rgba64le` leaves them, with
+   `Picture::colour` from its format description's tags (primaries, transfer) and a PQ clip's peak from its MaxCLL,
+   else its mastering display's (`ContentLightLevelInfo`, `MasteringDisplayColorVolume`; from the first frame's
+   attachments when the format description has neither, as ffmpeg reads the first frame's SEI). Measured on the Mac
+   mini (M2 Pro), 1280×720 test pattern clips made by ffmpeg, a frame drawn into an sRGB frame by `moga-gpu` with
+   `--media-backend avfoundation` against `--media-backend ffmpeg` (`moga-media --against ffmpeg` on the decoded
+   16-bit frames in brackets): PQ HEVC Main 10 (x265 HDR10, MaxCLL 4000) 59.7 dB (52.3), tone mapped from the 4000
+   cd/m² both read; HLG HEVC Main 10 62.7 (52.3); P3 HEVC 8-bit 56.6 (51.8); PQ ProRes 422 HQ 64.3 (52.1). Before,
+   AVFoundation turned them into 8-bit BGRA drawn as sRGB: 24.2, 27.5, 30.4 and 24.3 dB from ffmpeg's. SDR clips draw
+   byte for byte as before. `engine/colour-check.ts --encoder auto` now also draws every file it writes as footage with
+   both backends (section 7 of the script): VideoToolbox's H.264 identical, P3 49.3 dB, PQ 53.7, HLG 51.3, PQ ProRes
+   53.8, and its PQ film tone mapped into an sRGB frame from the 9026 cd/m² VideoToolbox wrote 50.7. Windows (Media
+   Foundation) is left.
 3. ~~**Run the Apple encoder paths** (HEVC Main 10, ProRes, PQ metadata) on the Mac mini.~~ (section 2, measured.)
 4. ~~**Tone mapping**~~: built, BT.2390's EETF (section 2, #1281).
 5. ~~**Grades in the working space**~~: built (section 4, #1282).
