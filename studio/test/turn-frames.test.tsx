@@ -45,27 +45,31 @@ for (const colorScheme of ['light', 'dark'] as const)
     expect(app.shows('id:history')).toBe(false);
     expect(app.shows('id:compare-side')).toBe(true);
     expect(app.count('id:compare-frame-input')).toBe(2);
-    await app.press('id:turn-frames-play');
+    await app.waitUntil(() => !app.texts().some((text) => text === '加载中…' || text === '这个版本没能加载出来'), { timeout: 30000 });
+    expect(app.shows('id:turn-part-endcard')).toBe(false);
     await app.screenshot(out(`turn-side-${colorScheme}`));
+    await app.press('id:turn-parts');
+    await app.waitFor('id:turn-part-endcard', { timeout: 5000 });
+    await app.press('id:turn-part-endcard');
+    await app.wait(500);
+    await app.press('id:turn-frames-play');
+    await app.screenshot(out(`turn-part-${colorScheme}`));
+    await app.press('id:turn-parts');
+    await app.waitUntil(() => !app.shows('id:turn-part-endcard'), { timeout: 5000 });
     // the whole film from its start
     await app.press('id:turn-frames-film');
     await app.wait(2500);
     await app.press('id:turn-frames-play');
     await app.screenshot(out(`turn-film-${colorScheme}`));
-    // a reply that changed two elements: each is a part of its own
+    // The next reply replaces the pair, with any details folded again.
     await app.scroll('id:messages', 20000);
     await frames(app, 'mdemo04');
-    expect(app.shows('id:turn-part-c:teaser/intro/kicker')).toBe(false);
-    await app.press('id:turn-parts');
-    await app.waitFor('id:turn-part-c:teaser/intro/kicker', { timeout: 5000 });
-    await app.press('id:turn-part-c:teaser/intro/kicker');
-    await app.wait(500);
     expect(app.shows('id:compare-side')).toBe(true);
+    expect(app.count('id:compare-frame-input')).toBe(2);
     expect(app.shows('id:turn-frames-mdemo02')).toBe(false);
+    expect(app.shows('id:turn-part-c:teaser/intro/kicker')).toBe(false);
     await app.press('id:turn-frames-play');
     await app.screenshot(out(`turn-small-${colorScheme}`));
-    await app.press('id:turn-parts');
-    expect(app.shows('id:turn-part-c:teaser/intro/kicker')).toBe(false);
   }, 150000);
 
 for (const colorScheme of ['light', 'dark'] as const)

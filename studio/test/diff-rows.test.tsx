@@ -52,6 +52,7 @@ for (const colorScheme of ['light', 'dark'] as const)
       // the counts over the rows
       for (const s of ['changed', 'added', 'removed']) expect(app.shows(`id:element-diff-${s}`)).toBe(true);
 
+      await app.waitUntil(() => !app.texts().includes('加载中…'), { timeout: 25000 });
       expect(app.count('id:compare-mark-after-changed')).toBe(0);
       expect(app.count('id:compare-mark-before-removed')).toBe(0);
       await app.screenshot(out(`diff-clear-${colorScheme}`));
