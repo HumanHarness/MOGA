@@ -4,9 +4,9 @@
 // file is doing is always said: reading, ready, writing, could not be read (and why), and why the last edit was refused
 // (tsx-phase.ts). A number or a colour is held under the hand (held-tsx.ts): tuned on the stage as it moves, written
 // once as it is let go, and kept on the stage until the stage has loaded what was written.
-import { Scroll, signal, Text, untracked, View } from 'nsh';
+import { computed, Scroll, signal, Text, untracked, View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
-import { graphOf, stateOf } from '../../core/node-edits.ts';
+import { graphOf, statesOf } from '../../core/node-edits.ts';
 import type { TsxEl } from '../../core/tsx-tree.ts';
 import { activeTab, playhead } from '../store';
 import { scoped } from '../scope';
@@ -200,7 +200,8 @@ const stateWord = (s: 'drawn' | 'taken' | 'unused' | null) => (s ? tr(`preview.t
 function LayerRow(props: { layer: TsxEl }) {
   const open = () => opened().has(props.layer.id);
   // its nodes, Draw and Output among them, in the file's order; a node's state is said beside it, never only drawn
-  const graph = () => graphOf(props.layer);
+  const graph = computed(() => graphOf(props.layer));
+  const states = computed(() => statesOf(graph()));
   return (
     <View class="gap-(--space-1)">
       <Row
@@ -227,7 +228,7 @@ function LayerRow(props: { layer: TsxEl }) {
         <Each of={props.layer.children} key={(n: TsxEl) => n.id}>
           {(n: () => TsxEl) => {
             const key = () => `${props.layer.id}/${n().id}`;
-            const state = () => (graph().nodes.some((x) => x.id === n().id) ? stateOf(graph(), n().id) : null);
+            const state = () => states().get(n().id) ?? null;
             return (
               <View class="gap-(--space-1)">
                 <Row
