@@ -24,6 +24,8 @@ pub mod gpu;
 pub use moga_format::html_page;
 #[cfg(target_os = "linux")]
 pub mod linux_gpu;
+#[cfg(all(feature = "libav", target_os = "linux"))]
+pub mod linux_surface;
 pub mod media;
 pub mod parallel;
 pub use moga_format::morph;
@@ -37,6 +39,8 @@ pub mod svg;
 pub use moga_format::time;
 #[cfg(target_arch = "wasm32")]
 pub mod web;
+#[cfg(windows)]
+pub mod windows_surface;
 pub mod yuv;
 
 use std::collections::HashMap;

@@ -10,14 +10,12 @@
 //   outside renderer rather than baked)
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
-import { moduleCode } from '../ops/components.ts';
 import { Project } from '../ops/project.ts';
-import { convertComposition, type ConvertHost } from './convert-core.ts';
+import { convertComposition } from './convert-core.ts';
+import { nodeHost } from './convert-host.ts';
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
@@ -35,26 +33,7 @@ const repo = path.resolve(import.meta.dirname, '..');
 /** MOGA's CLI as this copy has it: its source in a checkout, the bundle in a package */
 const CLI = fs.existsSync(path.join(repo, 'cli', 'moga.ts')) ? path.join(repo, 'cli', 'moga.ts') : path.join(repo, 'dist', 'moga.js');
 
-/** runtime/component-host.ts bundled for a page (its component.js loaded beside it). */
-let hostJs: string | undefined;
-const host: ConvertHost = {
-  read(file) {
-    const st = fs.statSync(file, { throwIfNoEntry: false });
-    return st?.isFile() ? new Uint8Array(fs.readFileSync(file)) : null;
-  },
-  list(folder) {
-    const st = fs.statSync(folder, { throwIfNoEntry: false });
-    return st?.isDirectory() ? fs.readdirSync(folder, { withFileTypes: true }).map((e) => ({ name: e.name, dir: e.isDirectory() })) : null;
-  },
-  moduleCode: (tag) => moduleCode(path.resolve(dir), tag),
-  hostJs() {
-    if (hostJs) return hostJs;
-    const es = createRequire(import.meta.url)('esbuild') as typeof import('esbuild');
-    const r = es.buildSync({ entryPoints: [path.join(repo, 'runtime/component-host.ts')], bundle: true, format: 'esm', platform: 'browser', write: false });
-    return (hostJs = r.outputFiles[0]!.text);
-  },
-  importModule: (file) => import(pathToFileURL(file).href),
-};
+const host = nodeHost(dir, repo);
 
 const t0 = performance.now();
 const r = await convertComposition({
