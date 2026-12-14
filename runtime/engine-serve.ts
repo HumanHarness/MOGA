@@ -76,6 +76,7 @@ export async function serveEngine(
   type PageWanted = { key: string; owed: boolean };
   let paging = false;
   let noPages = '';
+  let waitingSaid = '';
   let lastAt: At | null = null;
   const pagesUrl = new URL('/api/pages', location.href).href;
   // how the pages keep up while playing: frames drawn with pages, and those shown with every page at its time (at
@@ -105,12 +106,19 @@ export async function serveEngine(
       const n = view.getUint32(0, true);
       const head = JSON.parse(new TextDecoder().decode(buf.subarray(4, 4 + n))) as {
         error?: string;
+        waiting?: string;
         pages?: { key: string; frame: number; width: number; height: number; offset: number; len: number }[];
         errors?: { key: string; error: string }[];
       };
       if (head.error) {
         noPages = head.error;
         console.warn(`moga: ${head.error}`);
+        return;
+      }
+      // the desktop app's Chromium still downloading (server/pages.ts): asked again in a second, drawn without pages
+      if (head.waiting) {
+        if (waitingSaid !== head.waiting) console.info(`moga: ${(waitingSaid = head.waiting)}`);
+        setTimeout(() => lastAt === at && void askPages(pages, at), 1000);
         return;
       }
       const bytes = buf.subarray(8 + n);
