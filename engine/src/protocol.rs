@@ -7,6 +7,9 @@
 //!   { op: "faces", css }                       → [CssFace, …]: the faces a stylesheet declares (fonts::faces_in)
 //!   { op: "load", entry, files: { path: text } } → the compile's output: { diagnostics, editable, params? }
 //!   { op: "meta" }                             → { width, height, rate: { num, den }, frames, duration } or null
+//!   { op: "sounds" }                           → { sounds: [Sound, …], unheard?: [id, …] }: what the loaded
+//!                                              composition plays, on the film's clock (moga_format::sounds), as
+//!                                              `mix` takes it; null when none is loaded
 //!   { op: "shown", solo: [id], hidden: [id] }  → {}: what later frames draw, as the Studio's solo and hide ask
 //!   { op: "draw", at }                         → { items, glyphs }: drawn and shown on the host's surface
 //!   { op: "pixels", at }                       → { width, height } + RGBA bytes, premultiplied, row by row
@@ -105,6 +108,7 @@ pub enum Request {
         files: HashMap<String, String>,
     },
     Meta,
+    Sounds,
     Shown {
         #[serde(default)]
         solo: Vec<String>,
@@ -311,6 +315,11 @@ impl Session {
                     "frames": c.frames(),
                     "duration": c.duration,
                 }),
+                None => Value::Null,
+            },
+            Request::Sounds => match &self.comp {
+                Some(c) => serde_json::to_value(moga_format::sounds::track(c))
+                    .map_err(|e| e.to_string())?,
                 None => Value::Null,
             },
             Request::Shown { solo, hidden } => {
@@ -797,6 +806,29 @@ mod tests {
         assert_eq!(again["wants"][0]["waited"], json!(false), "{again}");
         assert_eq!(again["wants"][0]["frames"][0], json!(1));
         assert!(again["items"].as_u64().unwrap() >= 1);
+    }
+
+    #[test]
+    fn a_loaded_compositions_sounds_are_what_mix_takes() {
+        let mut s = Session::new(false);
+        let req: Request = serde_json::from_value(json!({ "op": "sounds" })).unwrap();
+        assert!(matches!(s.answer(req, None), Ok(Step::Done(Value::Null))));
+        let src = "export default (\n  <Composition id=\"c\" width={10} height={10} fps={30} duration={4}>\n    <Group id=\"g\" start={1}><Audio id=\"a\" src=\"a.wav\" volume={0.5} /></Group>\n  </Composition>\n);\n";
+        let req: Request = serde_json::from_value(
+            json!({ "op": "load", "entry": "c.tsx", "files": { "c.tsx": src } }),
+        )
+        .unwrap();
+        assert!(matches!(s.answer(req, None), Ok(Step::Done(_))));
+        let req: Request = serde_json::from_value(json!({ "op": "sounds" })).unwrap();
+        let Ok(Step::Done(v)) = s.answer(req, None) else {
+            panic!("the sounds")
+        };
+        assert_eq!(
+            v,
+            json!({ "sounds": [{ "id": "a", "src": "a.wav", "at": 1.0, "dur": 3.0, "volume": 0.5 }] })
+        );
+        // as `mix` reads it
+        let _: Vec<crate::mix::Sound> = serde_json::from_value(v["sounds"].clone()).unwrap();
     }
 
     #[test]

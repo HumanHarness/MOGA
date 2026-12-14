@@ -1,7 +1,8 @@
 // The web version draws a TSX composition with MOGA's engine, as the desktop does (#1258, docs/decisions/web.md row
 // 13): its stills and its video come from the engine's Wasm build in the tab (web/src/engine-draw.ts), and look as
 // moga-gpu draws the same file on the desktop (ops/engine-draw.ts): the same frames, the same text in the same faces,
-// the same picture and video frames, the same colours in the film. A smaller export is the same film made smaller.
+// the same picture and video frames, the same colours in the film, the same sound under it (its <Audio>, placed by the
+// engine and mixed by its mixer). A smaller export is the same film made smaller.
 // Builds the tab like web-boot.test.ts (MOGA_WEB_DIST reuses one, built with engine/pkg) and runs it in Chromium over
 // SwiftShader's WebGPU; the desktop's side is engine/target/release/moga-gpu (or MOGA_GPU) with ffmpeg, so it is a
 // render test.
@@ -19,6 +20,10 @@ const repo = path.resolve(import.meta.dirname, '..');
 const gpu = process.env.MOGA_GPU ?? path.join(repo, 'engine/target/release/moga-gpu');
 const fixture = path.join(repo, 'engine/fixture/source/media');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-web-engine-draw-'));
+// a second of a 440 Hz tone at 44.1 kHz (ffmpeg's sine is at 1/8), so the tab resamples it to the mixer's 48 kHz
+const tone = path.join(tmp, 'tone.wav');
+spawnSync(ffmpeg(), ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=44100:duration=1', '-ac', '2', tone]);
+const mediaOf = (name: string) => (name === 'tone.wav' ? tone : path.join(fixture, name));
 // MOGA_KEEP=1 keeps the pictures and films compared (printed at the end)
 after(() => !process.env.MOGA_KEEP && fs.rmSync(tmp, { recursive: true, force: true }));
 
@@ -28,6 +33,9 @@ const film = `export default (
     <Video id="clip" src="media/testsrc.webm" x={470} y={130} w={240} h={135} radius={12} />
     <Rect id="bar" w={200} h={24} x={[{ at: 0, value: 340 }, { at: 2, value: 520 }]} y={300} fill="#3050c8" radius={12} />
     <Text id="title" text="Engine 引擎 draws" x={470} y={240} size={30} color="#1b1b1f" />
+    <Group id="later" start={0.5}>
+      <Audio id="tone" src="media/tone.wav" volume={0.5} fadeOut={0.5} />
+    </Group>
   </Composition>
 );
 `;
@@ -71,8 +79,8 @@ test(
       page.on('pageerror', (e) => errors.push(e.message));
       await page.goto(base);
       await started(page);
-      for (const name of ['picture.png', 'testsrc.webm']) {
-        const r = await op(page, 'import_file', { name, data: fs.readFileSync(path.join(fixture, name)).toString('base64') });
+      for (const name of ['picture.png', 'testsrc.webm', 'tone.wav']) {
+        const r = await op(page, 'import_file', { name, data: fs.readFileSync(mediaOf(name)).toString('base64') });
         assert.ok(r.ok, JSON.stringify(r));
         assert.equal(r.result.path, `media/${name}`);
       }
@@ -94,7 +102,7 @@ test(
       fs.mkdirSync(path.join(desk, 'media'), { recursive: true });
       fs.writeFileSync(path.join(desk, 'moga.json'), await stored(page, 'moga.json'));
       fs.writeFileSync(path.join(desk, 'compositions/film.tsx'), film);
-      for (const name of ['picture.png', 'testsrc.webm']) fs.copyFileSync(path.join(fixture, name), path.join(desk, 'media', name));
+      for (const name of ['picture.png', 'testsrc.webm', 'tone.wav']) fs.copyFileSync(mediaOf(name), path.join(desk, 'media', name));
       const native = (...args: string[]) => {
         const r = spawnSync(gpu, ['--source', path.join(desk, 'compositions/film.tsx'), '--media', desk, '--no-device-fonts', ...args], {
           cwd: repo,
@@ -137,6 +145,18 @@ test(
       // a frame off is another picture (the bar moves): each frame is the desktop's own, not its neighbour's
       seen['film, a frame off'] = psnr(a[30]!, b[31]!);
       assert.ok(seen['film, a frame off'] < films[30]! - 3, `a frame off: ${seen['film, a frame off']} dB`);
+
+      // its sound: the tone half as loud from 0.5 s, fading out over the last half second of its file, as the desktop's
+      // render hears it (test/engine-draw.test.ts), 50 ms at a time
+      const heard = loudness(webMp4);
+      const full = 0.5 / 8 / Math.SQRT2;
+      const expected = (t: number) => (t < 0.5 || t >= 1.5 ? 0 : t < 1 ? full : full * (1.5 - t) * 2);
+      assert.ok(Math.abs(heard.length * 0.05 - 2) < 0.1, `${heard.length * 0.05} s of sound`);
+      const off = heard.map((v, k) => Math.abs(v - expected(k * 0.05 + 0.025)) / full);
+      // the windows where it starts and stops are a codec's ramp and delay, not the mix
+      const steady = off.filter((_, k) => ![9, 10, 29, 30].includes(k));
+      seen['sound, worst off'] = +Math.max(...steady).toFixed(3);
+      assert.ok(Math.max(...steady) < 0.08, `the sound's level against the mix asked for: ${off.map((v) => v.toFixed(2)).join(' ')}`);
 
       // half the size: the same film made smaller (the desktop shrinks its film with ffmpeg)
       const half = await op(page, 'render', { composition: 'film', quality: 'final', scale: 0.5, out: 'out/half.mp4' });
@@ -194,6 +214,21 @@ function raw(file: string, pixFmt: string): Buffer {
   const r = spawnSync(ffmpeg(), ['-v', 'error', '-i', file, '-f', 'rawvideo', '-pix_fmt', pixFmt, '-'], { maxBuffer: 1 << 28 });
   assert.equal(r.status, 0, r.stderr?.toString());
   return r.stdout;
+}
+
+/** A film's sound, one channel at 48 kHz, as its loudness (RMS) every 50 ms. */
+function loudness(file: string): number[] {
+  const r = spawnSync(ffmpeg(), ['-v', 'error', '-i', file, '-map', '0:a', '-ac', '1', '-ar', '48000', '-f', 'f32le', '-'], { maxBuffer: 1 << 26 });
+  assert.equal(r.status, 0, r.stderr?.toString());
+  const x = new Float32Array(r.stdout.buffer.slice(r.stdout.byteOffset, r.stdout.byteOffset + r.stdout.byteLength));
+  const n = 2400;
+  const out: number[] = [];
+  for (let at = 0; at + n <= x.length; at += n) {
+    let sum = 0;
+    for (let i = at; i < at + n; i++) sum += x[i]! ** 2;
+    out.push(Math.sqrt(sum / n));
+  }
+  return out;
 }
 
 /** A film's frames as 4:2:0 planes at a size (ffmpeg's bicubic where it is not the film's own). */
