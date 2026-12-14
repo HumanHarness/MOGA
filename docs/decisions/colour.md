@@ -146,6 +146,31 @@ out a frame early (35–37 dB), as VideoToolbox times them in whole frames (a ti
 decoder sought to exactly halfway between two frames, which ffmpeg rounds to the earlier one; it now seeks three
 quarters of the way. And HLG HEVC carried Dolby Vision 8.4 that nothing asked for (above).
 
+**Real footage.** `engine/footage-check.ts` checks the same on footage that was not made for it: a second of Netflix's
+_Sol Levante_ cut from its HDR10 master (ProRes 4444 XQ 12-bit, PQ BT.2020, 1000 cd/m², no light levels) and from its
+SDR master (ProRes 422 HQ), and twelve frames of Netflix's _El Fuente_ camera original (4096×2160 10-bit 4:2:0),
+both © Netflix under CC BY 4.0, fetched from the published files and pinned by SHA-256, never committed. From them it
+makes an HDR10 HEVC that says its measured MaxCLL, an HLG HEVC, a Display P3 H.264, a 10-bit HEVC and a ProRes 422 HQ.
+Each is drawn into a frame of its own space against ffmpeg's decode, HDR also into an sRGB frame against the EETF of
+that decode from the peak it says, the platform's decoder against ffmpeg's, and the HDR master exported again as PQ
+HEVC with the light levels of its frames. Measured (lavapipe):
+
+| clip                        | own space | sRGB frame, tone mapped |
+| --------------------------- | --------- | ----------------------- |
+| HDR10 master ProRes XQ (PQ) | 69.8 dB   | 48.2 dB from 1000 cd/m² |
+| HDR10 HEVC, MaxCLL 1059     | 67.7 dB   | 48.0 dB from 1059 cd/m² |
+| HLG HEVC                    | 66.4 dB   | 47.8 dB from 1000 cd/m² |
+| Display P3 H.264            | 48.2 dB   |                         |
+| SDR master ProRes 422 HQ    | 42.2 dB   |                         |
+| camera original 10-bit HEVC | 39.4 dB   |                         |
+| camera original ProRes 422  | 39.1 dB   |                         |
+
+Exported again, the master's twelve frames say MaxCLL/MaxFALL 1056/918 cd/m², what its frames hold. The SDR and camera
+clips are lower because the camera original is full of fine colour detail, where how chroma is filled in counts:
+ffmpeg's own bilinear and accurate scalers differ by 46.6 dB on its frame, against 61.4 dB on the animation. The
+master tone mapped is 26.8 dB from Netflix's own SDR grade of the frame: a colourist's grade, not a formula, so that
+figure is only printed.
+
 ## 3. Blending: linear light only, with text kept at its browser weight
 
 <a id="blending"></a>
