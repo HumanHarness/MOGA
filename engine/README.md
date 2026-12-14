@@ -32,6 +32,8 @@ decision](../docs/decisions/gpu-engine.md).
 | `fonts.ts`             | The faces the stage loads, with family, weight and unicode-range, as faces.json            |
 | `compare.ts`           | The same frames from the stage (`moga still`) and the engine: PSNR and diff images         |
 | `coverage.ts`          | How much of a set of projects the engine draws                                             |
+| `convert-core.ts`      | The JSON → TSX converter, no Node in it: files in through a host, files and bakes out      |
+| `convert.ts`           | The converter on the command line: the core over this computer's files, bakes drawn        |
 | `space.ts`             | The JSON format's space: every prop and way of moving, as dimensions to combine (#1345)    |
 | `space-check.ts`       | The converter over that space: silent drops (differential), the stage's word, pixels       |
 | `space-known.json`     | The drops known today; `test/convert-space.test.ts` lets the list only shrink              |
