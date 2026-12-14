@@ -294,6 +294,7 @@ test/tokens.test.ts
 test/toolset.test.ts
 test/trail.test.ts
 test/transitions.test.ts
+test/tsx-add-more.test.ts
 test/tsx-add.test.ts
 test/tsx-attr.test.ts
 test/tsx-compositions.test.ts
