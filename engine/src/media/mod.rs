@@ -324,6 +324,8 @@ pub struct Timing {
 /// One open video clip, decoded by a platform's own decoder.
 pub trait Decoder {
     fn timing(&self) -> &Timing;
+    /// The reader can jump between shots during live playback.
+    fn start_preview(&mut self) {}
     /// The backend decoding it, when not the one it was opened with (a codec Media Foundation has no decoder for
     /// goes to ffmpeg).
     fn backend(&self) -> Option<&'static str> {

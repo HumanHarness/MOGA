@@ -184,7 +184,10 @@ impl Reader {
                 }),
             };
             match decoded {
-                Ok((d, timing)) => {
+                Ok((mut d, timing)) => {
+                    if project.is_some() {
+                        d.start_preview();
+                    }
                     let _ = opened.send(Ok((timing, d.backend())));
                     work(d, &w, &put);
                 }

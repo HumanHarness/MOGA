@@ -77,6 +77,10 @@ reader and held picture for each video element and file. It shows the newest dec
 the next distinct frames from there. Only consecutive reads contribute to the decode time estimate. Under overload
 a reader can rejoin the clock after a run of 48 source frames, the native decoders' sequential window. This keeps
 a slow seek from causing a longer one on the next draw. A stationary playhead lets the reader reach its exact frame.
+Reading across a loop must leave the current reader moving forward until the playhead wraps. At that boundary
+the player drops its held pictures. For live playback the FFmpeg process seeks to a keyframe at or before the
+requested picture and trims in presentation order. Seeking straight to a B-frame before an open GOP can return
+the following keyframe instead and shift the rest of that run by one.
 
 Readers unused for two draws expire outside the preroll window. Their workers finish off the drawing thread and
 release their hardware sessions and buffer pools. Live read-ahead shares a 1 GiB target among up to 16 readers,

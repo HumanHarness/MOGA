@@ -158,7 +158,8 @@ impl Backend for Ffmpeg {
                 && w % 2 == 0
                 && h % 2 == 0
         });
-        let packets = probe(&["-show_entries", "packet=pts,duration"])?;
+        let packets = probe(&["-show_entries", "packet=pts,duration,flags"])?;
+        let mut keys = Vec::new();
         let samples: Vec<(f64, f64)> = packets["packets"]
             .as_array()
             .into_iter()
@@ -166,13 +167,20 @@ impl Backend for Ffmpeg {
             .filter_map(|p| {
                 let pts = p["pts"].as_f64()?;
                 let d = p["duration"].as_f64().unwrap_or(0.0);
-                Some(((pts - start) * num / den, d * num / den))
+                let time = (pts - start) * num / den;
+                if p["flags"].as_str().is_some_and(|f| f.contains('K')) {
+                    keys.push(time);
+                }
+                Some((time, d * num / den))
             })
             .collect();
         if samples.is_empty() {
             return Err(err(format!("{} has no video frames", path.display())));
         }
+        keys.sort_by(f64::total_cmp);
         Ok(Box::new(Clip {
+            keys,
+            preview: false,
             ffmpeg: self.tool("ffmpeg"),
             path: path.to_path_buf(),
             timing: timing_of(samples),
@@ -200,6 +208,8 @@ impl Drop for Run {
 }
 
 struct Clip {
+    keys: Vec<f64>,
+    preview: bool,
     ffmpeg: PathBuf,
     path: PathBuf,
     timing: Timing,
@@ -232,10 +242,29 @@ impl Clip {
     /// frame 29.
     fn start(&mut self, index: usize) -> Result<Run, Error> {
         let t = &self.timing.times;
-        let at = if index == 0 {
+        // Seeking to a B-frame just before an open GOP can land at the *next*
+        // keyframe. Then the whole run is shifted and its last frame never arrives.
+        // In preview seek to a known preceding keyframe and count in presentation
+        // order inside ffmpeg, so only the requested frames cross the pipe.
+        let anchor = if self.preview && !self.keys.is_empty() {
+            let n = self.keys.partition_point(|&time| time <= t[index]);
+            if n == 0 {
+                0
+            } else {
+                t.partition_point(|&time| time < self.keys[n - 1])
+            }
+        } else {
+            index
+        };
+        let at = if anchor == 0 {
             0.0
         } else {
-            t[index - 1] + (t[index] - t[index - 1]) * 0.75
+            t[anchor - 1] + (t[anchor] - t[anchor - 1]) * 0.75
+        };
+        let trim = if anchor < index {
+            format!("trim=start_frame={},", index - anchor)
+        } else {
+            String::new()
         };
         let (w, h) = self.size;
         let mut child = Command::new(&self.ffmpeg)
@@ -244,7 +273,7 @@ impl Clip {
             .arg("-i")
             .arg(&self.path)
             .args(["-map", "0:v:0", "-fps_mode", "passthrough"])
-            .args(["-vf", &format!("scale={w}:{h}:flags=bicubic")])
+            .args(["-vf", &format!("{trim}scale={w}:{h}:flags=bicubic")])
             .args(["-f", "rawvideo", "-pix_fmt"])
             .arg(match self.layout() {
                 Layout::Rgba16 => "rgba64le",
@@ -266,6 +295,10 @@ impl Clip {
 }
 
 impl Decoder for Clip {
+    fn start_preview(&mut self) {
+        self.preview = true;
+    }
+
     fn timing(&self) -> &Timing {
         &self.timing
     }
@@ -316,6 +349,34 @@ mod tests {
             assert_eq!((p.width, p.height), (1440, 880), "frame {i}");
             assert_eq!(p.packed().len(), p.layout.bytes(1440, 880), "frame {i}");
         }
+    }
+
+    #[test]
+    fn preview_keeps_the_last_b_frame_before_an_open_gop() {
+        let dir = std::env::temp_dir().join(format!("moga-open-gop-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("open.mp4");
+        let made = Command::new("ffmpeg")
+            .args(["-v", "error", "-y", "-f", "lavfi", "-i"])
+            .arg("nullsrc=s=64x64:r=30:d=1.4,geq=lum=N*5:cb=128:cr=128,format=yuv420p")
+            .args(["-c:v", "libx265", "-x265-params"])
+            .arg("keyint=12:min-keyint=12:scenecut=0:bframes=2:b-adapt=0:open-gop=1:lossless=1:log-level=error:pools=1")
+            .args(["-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709"])
+            .arg(&path)
+            .status()
+            .unwrap();
+        assert!(made.success());
+        let mut clip = Ffmpeg::default().open_clip(&path).unwrap();
+        clip.start_preview();
+        for i in [23, 24, 11, 12, 41] {
+            let y = clip.frame(i).unwrap().packed()[0];
+            assert!(
+                y.abs_diff(i as u8 * 5) <= 1,
+                "frame {i} came back as Y′ {y}"
+            );
+        }
+        drop(clip);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     /// A clip timed in whole frames (time scale 30 at 30 fps, as VideoToolbox's files are) seeks to the frame asked for,
