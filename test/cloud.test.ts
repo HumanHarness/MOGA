@@ -277,3 +277,34 @@ test('a project made here whose first save never came is let go by the Hub; the 
   assert.notEqual(saved.project, made);
   assert.ok((await run(dir, 'cloud_projects')).projects.some((p: { id: string }) => p.id === saved.project));
 });
+
+test('directions stay with this copy even if an older cloud save includes them', async () => {
+  as(ana);
+  const dir = tmpProject();
+  const log = 'history/directions.jsonl';
+  const commit = (await run(dir, 'snapshot', { name: 'base' })).id;
+  const choice = { path: 'compositions/teaser.json', direction: 'A', commit };
+  await run(dir, 'fork_direction', { ...choice, intent: 'Keep here' });
+  await run(dir, 'choose_direction', choice);
+  const local = read(dir, log);
+  const temp = log + '.123.abc.tmp';
+  write(dir, temp, local);
+  const { project, snapshot } = await run(dir, 'cloud_save');
+  const manifest = JSON.parse(new TextDecoder().decode(bucket.raw(`snapshots/${snapshot}.json`)));
+  assert.ok(manifest.files['history/commits.jsonl'], 'the shared composition remains in the version history');
+  assert.ok(!manifest.files[log] && !manifest.files[temp], 'a save omits the log and its temporary file');
+
+  // A previous client included a file at this path. Reuse bytes already in the local Hub.
+  manifest.files[log] = manifest.files['history/commits.jsonl'];
+  const older = await fetch(`${url}/v1/projects/${project}/snapshots`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${ana}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ manifest, base: snapshot }),
+  });
+  assert.ok(older.ok);
+  const opened = await run(dir, 'cloud_open', { id: project });
+  assert.equal(fs.existsSync(path.join(opened.dir, log)), false);
+  const pulled = await run(dir, 'cloud_pull');
+  assert.ok(!pulled.updated.includes(log));
+  assert.equal(read(dir, log), local);
+});

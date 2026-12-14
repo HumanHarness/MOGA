@@ -138,10 +138,17 @@ const needAccount = (what: string) => {
   if (!token()) throw new Error(`${what} needs an account: sign in first (hub_sign_in)`);
 };
 
+// A choice belongs to one copy. Leave its log (and writeFileAtomic's temporary file) out in both directions,
+// including when an older save already contains it.
+const directionLog = /^history\/directions\.jsonl(?:\.\d+\.[a-z0-9]*\.tmp)?$/i;
+function omitDirections(manifest: Manifest) {
+  for (const rel of Object.keys(manifest.files)) if (directionLog.test(rel)) delete manifest.files[rel];
+}
+
 /** What an upload leaves out, by path relative to the project. */
 export function leftOut(rel: string): boolean {
   const s = rel.split('/');
-  if (s[0] === 'out') return true;
+  if (s[0] === 'out' || directionLog.test(rel)) return true;
   const name = s.at(-1)!;
   return (
     s.some((x) => x === '.git' || x === 'node_modules' || x === '.DS_Store' || x === 'Thumbs.db' || x === 'desktop.ini') ||
@@ -598,6 +605,7 @@ export async function cloudOpen(id: string, o: Progress & { snapshot?: string; n
   const sid = o.snapshot ?? (own ? (p as OwnCard).latest : p.snapshot);
   if (!sid) throw new Error(own ? 'this cloud project has no snapshot yet' : 'this project is not public');
   const manifest = await call<Manifest>(`/v1/projects/${encodeURIComponent(id)}/snapshots/${sid}${own ? '' : '?open=1'}`, { headers: authed() });
+  omitDirections(manifest);
   const dir = freeDir(o.name || (own ? p.name : p.title || p.name));
   // the project opens before its large media are in (fetch_media brings them), one's own too: until one is here, the
   // manifest and live sync take it as the cloud names it (manifestOf, live-copy.ts read), never as removed
@@ -684,6 +692,7 @@ export async function cloudPull(
   saveState(s);
   const mine = Object.fromEntries(Object.entries(now.manifest.files).map(([r, f]) => [r, f.sha256]));
   const theirs = await call<Manifest>(`/v1/projects/${s.project}/snapshots/${p.latest}`, { headers: authed() });
+  omitDirections(theirs);
   // version history grows by itself with every change (history.ts): it is not what decides whether this folder
   // changed, and its files are only ever added to, so a pull adds the cloud's and removes none of this folder's. A
   // file changed here to just what the cloud now has (both computers found a moved file, and wrote the media table the

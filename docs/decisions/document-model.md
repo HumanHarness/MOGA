@@ -176,8 +176,8 @@ advancing that direction later keeps the choice intact. Only an explicit restore
 Each project copy records these references in `history/directions.jsonl` beside its own edit history. The log names full
 commit ids and may link feedback by id. It shares the existing stored files. Saves must name the expected head and
 cannot move back to an already retained commit. The project lock protects that check across processes. Working files
-remain shared, so agents must sequence edits and restores on the same composition. Concurrent cloud saves of this log
-have no merge policy.
+remain shared, so agents must sequence edits and restores on the same composition. Cloud saves leave the log out. Opening or
+pulling an older save also leaves the local choices alone.
 
 An idea set aside for one cut can work for a later one. Use `choose_direction` for that decision. Use
 `mark_example` only when a person explicitly judges an example good or bad.
