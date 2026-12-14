@@ -10,8 +10,6 @@ import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { Readable } from 'node:stream';
-import { pipeline } from 'node:stream/promises';
 import { home } from './projects.ts';
 
 /** The CEF the engine is built against: keep it the version of `cef-dll-sys` in engine/Cargo.lock (158.1.1+158.0.7). */
@@ -90,12 +88,20 @@ async function download(): Promise<string> {
   const r = await fetch(a.url);
   if (!r.ok || !r.body) throw new Error(`CEF download: ${r.status} from ${a.url}`);
   const sha1 = createHash('sha1');
-  const counted = Readable.fromWeb(r.body as import('node:stream/web').ReadableStream<Uint8Array>);
-  counted.on('data', (c: Buffer) => {
-    sha1.update(c);
-    if (progress) progress.done += c.length;
-  });
-  await pipeline(counted, fs.createWriteStream(archive));
+  // read piece by piece (the web version bundles this module, and has no node:stream)
+  const reader = r.body.getReader();
+  const fd = fs.openSync(archive, 'w');
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      sha1.update(value);
+      fs.writeSync(fd, value);
+      if (progress) progress.done += value.length;
+    }
+  } finally {
+    fs.closeSync(fd);
+  }
   const got = sha1.digest('hex');
   if (got !== a.sha1) {
     fs.rmSync(work, { recursive: true, force: true });
