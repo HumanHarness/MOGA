@@ -10,6 +10,9 @@ MOGA makes motion videos that people and agents edit as data, check against a pe
 A folder that holds compositions, assets, media, a taste and a library.
 _Avoid_: workspace, repo
 
+**Project branch** (工程分支):
+An independent line of work that begins at a recorded project version (its base). Its latest version is its head. Changes on a branch leave the open project and other branches alone.
+
 **About** (简介):
 A project's own few lines on what it is for and who it is for, set in its settings (工程设置, `project_settings`) and kept in `moga.json`. Publishing the project as a project package starts its description from them.
 _Avoid_: description (that is what someone wrote after looking at an item), summary, metadata

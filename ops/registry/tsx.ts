@@ -2,6 +2,7 @@
 // column, MCP and agents read one as its tree (read_tsx) and change it one edit a write (write_tsx_nodes), which
 // core/node-edits.ts takes or refuses with why. Part of the operation registry (DP6): ops/registry.ts lists these in
 // OPERATIONS at their place.
+import { BRANCH_OPERATIONS } from './branches.ts';
 import { PERFORMANCE_KEYS } from './performance-keys.ts';
 import type { Operation } from '../operation.ts';
 import type { NodeEdit } from '../../core/node-edits.ts';
@@ -20,6 +21,7 @@ const VALUE = {
 
 export const TSX_OPERATIONS: Operation[] = [
   CONVERT_PROJECT,
+  ...BRANCH_OPERATIONS,
   {
     name: 'read_tsx',
     fr: 'FR4',
