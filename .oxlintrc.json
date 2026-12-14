@@ -41,7 +41,8 @@
         "examples/camera-pad/parameters.tsx",
         "examples/camera-pad/pulse.tsx",
         "examples/camera-pad/linked.tsx",
-        "examples/camera-pad/inputs.tsx"
+        "examples/camera-pad/inputs.tsx",
+        "examples/camera-pad/console.tsx"
       ],
       "globals": {
         "Composition": "readonly",

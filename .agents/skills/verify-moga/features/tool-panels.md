@@ -62,3 +62,15 @@ channel or CC should leave the values alone. For headless verification use
 tool_gesture_target inline and sample true, control 0 with element pulse for
 music or control 1 with meter/bar and MIDI events. Pass the returned points
 to apply_tool_gesture with recorded true. Read through MCP and undo once.
+
+For the control console, open console.tsx with the same pulse.tsx and
+media/beat.wav. Record all tracks. Drag Motion, scroll vertically and hold
+A or D. Stop and replay before applying. Check for six independent tracks.
+Choose pulse/radius and record another drag. Compare the TSX excluding
+radius with the first recording. Undo once for that first recording, again
+for the untouched file. The native test covers the mouse drag, automation,
+replay, both writes and undo. For headless verification use
+tool_console_target with sample true and apply_tool_console, first with
+all tracks and then with track pulse/radius. Try the old before value and a
+mismatched end time. Both should leave the file untouched. Run
+test/tool-console.test.ts for filtered MIDI events on two channels.

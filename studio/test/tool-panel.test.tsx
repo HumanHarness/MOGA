@@ -148,6 +148,37 @@ for (const colorScheme of ['dark', 'light'] as const)
           await app.press('id:camera-apply');
           await app.waitFor('id:camera-saved', { timeout: 30000 });
           await screenshot('music-saved');
+          await app.keyboard.press('f2');
+          await app.waitFor('id:console', { timeout: 30000 });
+          await app.waitFor('id:stage-ready', { timeout: 60000 });
+          await app.wait(600);
+          await screenshot('console');
+          await app.press('id:console-record');
+          await app.waitFor('id:console-running', { timeout: 20000 });
+          await app.drag('id:console-motion', { x: 40, y: 0 });
+          await app.wait(850);
+          await screenshot('console-live');
+          await app.press('id:console-stop');
+          await app.waitFor('id:console-take');
+          await app.press('id:console-replay');
+          await app.waitFor('id:console-take', { timeout: 45000 });
+          await app.press('id:console-apply');
+          await app.waitFor('id:console-saved', { timeout: 30000 });
+          await app.waitFor('id:stage-ready', { timeout: 60000 });
+          await app.wait(550);
+          await screenshot('console-saved');
+          await app.press('id:console-track');
+          await app.press('text:pulse/radius');
+          await app.wait(400);
+          await screenshot('solo');
+          await app.press('id:console-record');
+          await app.waitFor('id:console-running', { timeout: 20000 });
+          await app.drag('id:console-motion', { x: -50, y: 0 });
+          await app.wait(550);
+          await app.press('id:console-stop');
+          await app.waitFor('id:console-take');
+          await app.press('id:console-apply');
+          await app.waitFor('id:console-saved', { timeout: 30000 });
         }
       } catch (error) {
         await screenshot('failure');

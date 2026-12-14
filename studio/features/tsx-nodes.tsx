@@ -9,6 +9,8 @@ import { findElement } from '../../core/tsx-attr.ts';
 import { windowOf } from '../../core/tsx-time.ts';
 import { inlineControls, sliderOf } from '../../core/tool-panel.ts';
 import { cameraAt } from '../../core/tool-mapping.ts';
+import { hasConsole } from '../../core/tool-console.ts';
+import { ConsoleControl } from './control-console';
 import { ParameterControl } from './camera-pad';
 import { viewOnlyNow } from './read-only';
 import { computed, List, Scroll, signal, Text, untracked, View } from 'nsh';
@@ -114,6 +116,21 @@ const boundControls = () => {
   return file && !viewOnlyNow() ? inlineControls(file.path, file.tree) : [];
 };
 function InlineControls() {
+  const file = computed(() => {
+    const t = tsxOpen();
+    return t && !viewOnlyNow() && hasConsole(t.tree) ? t : null;
+  });
+  return (
+    <If when={file()} else={<SingleControl />}>
+      {(current) => (
+        <Each of={[current()]} key={(f) => f.path}>
+          {() => <ConsoleControl />}
+        </Each>
+      )}
+    </If>
+  );
+}
+function SingleControl() {
   const selection = signal<{ path: string; index: number } | null>(null);
   const all = computed(boundControls);
   const options = computed(() => {

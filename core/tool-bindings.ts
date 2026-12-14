@@ -68,7 +68,7 @@ export const axisKey = (a: Axis) => (a.element === undefined ? a.attr : a.elemen
 const allowed = new Set(['input', 'attr', 'by', 'min', 'max', 'element', 'map', 'to']);
 const endpoint = (v: unknown): v is number => typeof v === 'number' && Math.abs(v) <= 1e7;
 
-export function numericTarget(path: string, tree: TsxTree, element: string, index: number, c: Record<string, unknown>) {
+export function numericTarget(path: string, tree: TsxTree, element: string, index: number, c: Record<string, unknown>, from = 0) {
   const slider = c.type === 'slider';
   if ((!slider && c.type !== 'pad') || c.map !== undefined) return null;
   const format = formatOf(tree),
@@ -81,7 +81,7 @@ export function numericTarget(path: string, tree: TsxTree, element: string, inde
   const tracks = new Map<string, Track>();
   const axes: Axis[] = [];
   const targets = new Map([[element, owner]]);
-  let start = owner.span.start,
+  let start = Math.max(from, owner.span.start),
     end = owner.span.end;
   for (const ch of channels) {
     if (!ch || typeof ch !== 'object' || Object.keys(ch).some((k) => !allowed.has(k))) return null;

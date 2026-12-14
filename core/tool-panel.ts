@@ -140,7 +140,7 @@ export function projectPoint(p: Sample, lock?: Sample): Sample {
 }
 
 // TSX stores six decimals. A rounded-up switch would otherwise fire one picture late.
-const mappedTime = (time: number) => Math.floor(time * 1e6 + 1e-8) / 1e6;
+export const mappedTime = (time: number) => Math.floor(time * 1e6 + 1e-8) / 1e6;
 
 export function gestureSets(at: PadTarget, g: Gesture) {
   if (g.keyTime !== undefined) {

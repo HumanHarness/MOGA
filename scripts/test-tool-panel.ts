@@ -41,7 +41,9 @@ try {
   ]);
   const parameters = 'compositions/linked.tsx';
   const example = (name: string) => fs.readFileSync(path.join(REPO, 'examples/camera-pad', name + '.tsx'), 'utf8');
+  const desk = 'compositions/console.tsx';
   const inputs = 'compositions/inputs.tsx';
+  fs.writeFileSync(path.join(dir, desk), example('console'));
   fs.writeFileSync(path.join(dir, inputs), example('inputs'));
   fs.writeFileSync(path.join(dir, parameters), example('linked'));
   fs.writeFileSync(path.join(dir, 'compositions/pulse.tsx'), example('pulse'));
@@ -52,7 +54,7 @@ try {
   await registry.run('put_tool_panel', { toolSource: 'function panel(){return <GesturePad version={1} title="Orbit" mapping="position" />}' }, ctx);
   const server = await listen((req, res) => {
     if (req.url?.endsWith('/media/beat.wav')) heard = true;
-    if (req.url === '/api/ops/apply_tool_gesture') writes++;
+    if (req.url === '/api/ops/apply_tool_gesture' || req.url === '/api/ops/apply_tool_console') writes++;
     return handler(req, res);
   }, 8790);
   try {
@@ -63,6 +65,17 @@ try {
     });
     const [code] = await once(app, 'exit');
     assert.equal(code, 0);
+    const liveSet = () => fs.readFileSync(path.join(dir, desk), 'utf8');
+    const retaken = liveSet();
+    assert.ok((await compileTsx(dir, desk)).composition);
+    assert.equal((retaken.match(/(?:radius|spread|opacity|w)=\{\[\{/g) ?? []).length, 6);
+    await registry.run('undo', {}, ctx);
+    const firstTake = liveSet();
+    assert.notEqual(firstTake, retaken);
+    const withoutRadius = (s: string) => s.replace(/radius=\{\[.*?\]\}/, '');
+    assert.equal(withoutRadius(firstTake), withoutRadius(retaken));
+    await registry.run('undo', {}, ctx);
+    assert.equal(liveSet(), example('console'));
     const music = () => fs.readFileSync(path.join(dir, inputs), 'utf8');
     assert.ok((await compileTsx(dir, inputs)).composition);
     assert.match(music(), /radius=\{\[.*?at: .*?at: /);
@@ -86,7 +99,7 @@ try {
     assert.match(bound(), /radius=\{\[/);
     await registry.run('undo', {}, ctx);
     assert.equal(bound(), example('linked'));
-    assert.equal(writes, 8);
+    assert.equal(writes, 10);
     assert.ok(heard, 'Music requested from the project during the take');
     const text = () => fs.readFileSync(path.join(dir, inline), 'utf8');
     assert.match(text(), /id="ring"[^>]*w=\{\[/);
@@ -111,7 +124,7 @@ try {
     assert.notEqual(read(), original);
     await registry.run('undo', {}, ctx);
     assert.equal(read(), original);
-    console.log('Three recorded gestures, linked keys, two live replacements, nine undos. Original TSX restored.');
+    console.log('Console and single-track retake, three recorded gestures, linked keys, eleven undos. Original TSX restored.');
   } finally {
     server.closeAllConnections();
     server.close();

@@ -512,6 +512,9 @@ _Avoid_: tool (for this), command, endpoint, API
 **Extension** (扩展):
 A contribution that gives a person or agent another way to work in MOGA, such as a control or a skill.
 
+**Control console** (控制台):
+A set of controls recorded together on one playback clock. Each output parameter has its own keyframe track and can be recorded again independently.
+
 **Input source** (输入源):
 What drives a control, such as a gesture, a MIDI knob, an audio element's amplitude or the beat. Two axes of a control can have different input sources.
 

@@ -179,3 +179,33 @@ toolpad.unavailable:
   de: Eingabegerät oder Audiodatei prüfen.
   fr: Vérifiez le périphérique ou le fichier audio.
   pt: Verifique o dispositivo ou o áudio.
+toolpad.console:
+  en: Console
+  zh: 控制台
+  zh-Hant: 控制台
+  ja: コンソール
+  ko: 콘솔
+  es: Consola
+  de: Konsole
+  fr: Console
+  pt: Console
+toolpad.allTracks:
+  en: All tracks
+  zh: 全部轨道
+  zh-Hant: 所有軌道
+  ja: 全トラック
+  ko: 모든 트랙
+  es: Todas las pistas
+  de: Alle Spuren
+  fr: Toutes les pistes
+  pt: Todas as faixas
+toolpad.invalidConsole:
+  en: Check the controls in meta.console.
+  zh: 请检查 meta.console 的控件配置。
+  zh-Hant: 請檢查 meta.console 的控制項設定。
+  ja: meta.console の設定を確認してください。
+  ko: meta.console 설정을 확인하세요.
+  es: Revisa meta.console.
+  de: Bitte meta.console prüfen.
+  fr: Vérifiez meta.console.
+  pt: Confira meta.console.

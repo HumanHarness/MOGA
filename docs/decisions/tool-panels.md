@@ -311,3 +311,50 @@ seconds. A read without sample returns the source description without decoding.
 The split lets a person perform one axis while the other stays on the beat.
 Only the resulting keys affect rendering. Device access and playback timing
 stay with Studio. See test/tool-bindings.test.ts and studio/test/tool-panel.test.tsx.
+
+## 8. Several controls share one recording
+
+<a id="control-console"></a>
+_New in #1408._
+
+A control console groups controls by id, in display order. Add
+`"console":{"title":"Live set","controls":["motion","rhythm","light"]}`
+beside `controls` in the JSON exported as `meta`. Give each control in
+that list a matching `id` and optionally a `title`. Use 1 to 12 distinct
+ids, each starting with an ASCII letter and at most 48 letters, digits,
+underscores or hyphens. The console replaces the single control picker.
+Without a console the existing controls keep their behavior.
+
+In examples/camera-pad/console.tsx, drag the Motion pad horizontally with
+the mouse and scroll vertically on the trackpad. Hold A or D to change
+the balance between two elements. The music and the beat drive two more
+tracks. Supply media/beat.wav as in section 7. Each axis can also take a
+MIDI input. The host shares one listener, routing by channel and CC across
+connected inputs. Two devices sending the same pair drive the same input.
+The first audio input is monitored during recording.
+
+Studio uses one playhead for the intersection of the controls' active
+times. Optional console `from` and `to` narrow this interval in composition
+seconds. Record starts playback, Stop ends capture and Replay auditions
+the take. Cancel discards the draft. Apply writes the ordinary numeric
+keys with one undo. Each control contributes its current value throughout,
+so a stationary input can replace previous motion with a hold. Each
+parameter has its own track and keeps keys outside the recorded interval.
+A threshold can change abruptly without introducing extra camera keys.
+Two controls cannot write the same parameter. Select one track before
+recording to hear and see the rest while replacing only that parameter.
+Even the other axis of the same pad stays untouched.
+
+Call `tool_console_target` with `path`, optionally `track` (one returned
+element path and attribute, e.g. `pulse/radius`). With `sample:true` this
+prepares the automation and any supplied MIDI events as in section 7.
+Replace the manual coordinates with the performance. Pass `path`,
+`before`, the same optional `track` and `takes` to `apply_tool_console`.
+Each active control supplies one `{id,points}` with 2 to 8192 normalized
+x,y samples on an increasing integer millisecond clock. All start at zero
+and finish at the same time within the returned window, up to 120 seconds.
+Changing the source file or switching tracks invalidates the snapshot.
+The operation validates the entire composition before the one write.
+Only the resulting keys are needed at render time.
+
+See test/tool-console.test.ts and scripts/test-tool-panel.ts.

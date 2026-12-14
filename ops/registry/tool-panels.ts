@@ -1,3 +1,5 @@
+import { consoleLayout, consolePlan, consoleSets, originOf } from '../../core/tool-console.ts';
+import { hasMidi, timed } from '../../core/tool-sources.ts';
 import { musicOf, sourcePoints, type MidiEvent, type AudioSamples } from '../../core/tool-sources.ts';
 import { samplesOf } from '../media-read.ts';
 import { MAX_RECORD_MS, MAX_RECORD_POINTS } from '../../core/tool-recording.ts';
@@ -66,7 +68,7 @@ function current(dir: string): ToolPanel | null {
   return { ...control(data.control), revision: createHash('sha256').update(dir).update('\0').update(text).digest('hex') };
 }
 
-async function inputPoints(dir: string, at: PadTarget, events: MidiEvent[]) {
+async function inputPoints(dir: string, at: PadTarget, events: MidiEvent[], cache = new Map<string, AudioSamples>()) {
   const s = at.sources;
   if (!s) throw Error('Declare a source in meta.controls to sample it');
   const audio = musicOf(s);
@@ -83,9 +85,14 @@ async function inputPoints(dir: string, at: PadTarget, events: MidiEvent[]) {
     if (!fs.statSync(file).isFile()) throw Error('Expected a project audio file');
     const rate = 16000,
       from = audio.offset + start - audio.start;
-    const pcm = await samplesOf(file, { rate, channels: 1, from, seconds: end - start + 0.02 });
-    if (!pcm.length) throw Error('No sound in this part of the audio element');
-    samples = { pcm, rate, start };
+    const key = JSON.stringify([file, from, start, end]);
+    samples = cache.get(key);
+    if (!samples) {
+      const pcm = await samplesOf(file, { rate, channels: 1, from, seconds: end - start + 0.02 });
+      if (!pcm.length) throw Error('No sound in this part of the audio element');
+      samples = { pcm, rate, start };
+      cache.set(key, samples);
+    }
   }
   return sourcePoints(s, at.start, at.recordMs, at.binding?.fps ?? 60, at.binding?.home ?? 0.5, events, samples);
 }
@@ -94,7 +101,123 @@ const revision = { type: 'string', pattern: '^[a-f0-9]{64}$' };
 const controlIndex = { type: 'integer', minimum: 0, maximum: 63, description: 'Zero-based index in meta.controls, for multiple bindings on the same element.' };
 const unit = { type: 'number', minimum: 0, maximum: 1 };
 const pathInput = { type: 'string', pattern: '^compositions/[^/\\\\]+\\.tsx$' };
+const sampleList = {
+  type: 'array',
+  minItems: 1,
+  maxItems: MAX_RECORD_POINTS,
+  items: {
+    type: 'object',
+    required: ['ms', 'x', 'y'],
+    additionalProperties: false,
+    properties: { ms: { type: 'integer', minimum: 0, maximum: MAX_RECORD_MS }, x: unit, y: unit },
+  },
+};
+const midiList = {
+  type: 'array',
+  maxItems: MAX_RECORD_POINTS,
+  items: {
+    type: 'object',
+    additionalProperties: false,
+    required: ['ms', 'channel', 'cc', 'value'],
+    properties: {
+      ms: { type: 'integer', minimum: 0, maximum: MAX_RECORD_MS },
+      channel: { type: 'integer', minimum: 1, maximum: 16 },
+      cc: { type: 'integer', minimum: 0, maximum: 127 },
+      value: { type: 'integer', minimum: 0, maximum: 127 },
+    },
+  },
+};
+async function applySets(dir: string, file: string, tree: ReturnType<typeof readTsx>['tree'], sets: Parameters<typeof writeTsxAttrs>[2], check = true) {
+  if (check) {
+    const draft = printTree(withTsxAttrs(tree, sets));
+    const checked = await compileTsx(dir, file, draft);
+    const error = checked.diagnostics.find((d) => d.severity === 'error');
+    if (!checked.composition || error) throw Error(error?.message ?? 'Cannot compile the bound attributes');
+    if (printTree(readTsx(dir, file).tree) !== printTree(tree)) throw Error('Gesture target changed');
+  }
+  return writeTsxAttrs(dir, file, sets);
+}
+
+const trackInput = {
+  type: 'string',
+  minLength: 1,
+  description: 'One exact track returned by tool_console_target, such as pulse/radius. Omit for the entire console.',
+};
+const snapshot = (file: string, text: string, track?: string) =>
+  createHash('sha256')
+    .update(JSON.stringify([file, text, track]))
+    .digest('hex');
+
 export const TOOL_PANELS: Operation[] = [
+  {
+    name: 'tool_console_target',
+    fr: 'FR6.2',
+    description:
+      'Read the shared TSX recording window and output tracks. Declare meta.console as {"title":"Show","controls":["move","light"]} referencing unique id fields of meta.controls. Optional from and to are composition seconds. Choose track to retake just one output. With sample:true return synchronized takes for apply_tool_console, using declared clock sources, optional MIDI CC events and idle manual inputs. Replace manual points with performed values.',
+    input: { type: 'object', required: ['path'], properties: { path: pathInput, track: trackInput, sample: { type: 'boolean' }, midi: midiList } },
+    async run({ project }, i) {
+      const doc = readTsx(project.dir, i.path);
+      const plan = consolePlan(i.path, doc.tree, i.track);
+      if (i.midi && (!i.sample || !plan.members.some((m) => hasMidi(m.at.sources)))) throw Error('MIDI events need an active MIDI control and sample:true');
+      if (i.midi?.some((e: MidiEvent, j: number) => e.ms > plan.recordMs || (j && e.ms < i.midi[j - 1].ms)))
+        throw Error('Use ordered MIDI events within the console window');
+      const cache = new Map<string, AudioSamples>();
+      const takes = [];
+      if (i.sample)
+        for (const m of plan.members) {
+          const at = m.at;
+          const origin = originOf(m);
+          const points =
+            timed(at.sources) || (hasMidi(at.sources) && i.midi?.length)
+              ? await inputPoints(project.dir, at, hasMidi(at.sources) ? (i.midi ?? []) : [], cache)
+              : [origin, { ...origin, ms: plan.recordMs }];
+          takes.push({ id: m.id, points });
+        }
+      return {
+        path: i.path,
+        before: snapshot(i.path, doc.text, i.track),
+        title: plan.title,
+        start: plan.start,
+        recordMs: plan.recordMs,
+        track: i.track,
+        controls: plan.members.map((m) => ({ id: m.id, title: m.title, sources: m.at.sources, tracks: m.outputs.map((o) => o.name) })),
+        ...(i.sample ? { takes, layout: consoleLayout(plan) } : {}),
+      };
+    },
+  },
+  {
+    name: 'apply_tool_console',
+    fr: 'FR6.2',
+    mutates: true,
+    description:
+      'Apply one console recording as independent numeric keyframes with one undo. Copy path, before and optional track from tool_console_target. Include exactly one {id,points} take per active control. All start at ms 0, end at the same ms and use normalized x and y. A single track retake leaves all other attributes untouched.',
+    input: {
+      type: 'object',
+      required: ['path', 'before', 'takes'],
+      properties: {
+        path: pathInput,
+        before: revision,
+        track: trackInput,
+        takes: {
+          type: 'array',
+          minItems: 1,
+          maxItems: 12,
+          items: {
+            type: 'object',
+            additionalProperties: false,
+            required: ['id', 'points'],
+            properties: { id: { type: 'string', minLength: 1, maxLength: 48 }, points: sampleList },
+          },
+        },
+      },
+    },
+    async run({ project }, i) {
+      const doc = readTsx(project.dir, i.path);
+      if (snapshot(i.path, doc.text, i.track) !== i.before) throw Error('Console target changed');
+      const plan = consolePlan(i.path, doc.tree, i.track);
+      return applySets(project.dir, i.path, doc.tree, consoleSets(plan, i.takes));
+    },
+  },
   {
     name: 'put_tool_panel',
     fr: 'FR6.2',
@@ -163,20 +286,7 @@ export const TOOL_PANELS: Operation[] = [
             'Smooth a performance sampled on the playback clock and simplify synchronized keyframes. Up to 8192 samples through recordMs (120 s maximum). Times are relative to the returned start, shared across all targets.',
         },
         points: {
-          anyOf: [
-            { const: 'pullBack', type: 'string' },
-            {
-              type: 'array',
-              minItems: 1,
-              maxItems: MAX_RECORD_POINTS,
-              items: {
-                type: 'object',
-                required: ['ms', 'x', 'y'],
-                additionalProperties: false,
-                properties: { ms: { type: 'integer', minimum: 0, maximum: MAX_RECORD_MS }, x: unit, y: unit },
-              },
-            },
-          ],
+          anyOf: [{ const: 'pullBack', type: 'string' }, sampleList],
         },
       },
     },
@@ -188,14 +298,7 @@ export const TOOL_PANELS: Operation[] = [
       if (!at || at.before !== i.before) throw Error('Gesture target changed');
       if (i.recorded && i.points === 'pullBack') throw Error('A recording requires timed points');
       const sets = gestureSets(at, { ...i, points: i.points === 'pullBack' ? pullBack(at) : i.points } as Gesture);
-      if (at.binding) {
-        const draft = printTree(withTsxAttrs(tree, sets));
-        const checked = await compileTsx(project.dir, i.path, draft);
-        const error = checked.diagnostics.find((d) => d.severity === 'error');
-        if (!checked.composition || error) throw Error(error?.message ?? 'Cannot compile the bound attributes');
-        if (printTree(readTsx(project.dir, i.path).tree) !== printTree(tree)) throw Error('Gesture target changed');
-      }
-      return writeTsxAttrs(project.dir, i.path, sets);
+      return applySets(project.dir, i.path, tree, sets, !!at.binding);
     },
   },
   {
@@ -212,21 +315,7 @@ export const TOOL_PANELS: Operation[] = [
         path: pathInput,
         element: { type: 'string', minLength: 1 },
         sample: { type: 'boolean' },
-        midi: {
-          type: 'array',
-          maxItems: MAX_RECORD_POINTS,
-          items: {
-            type: 'object',
-            additionalProperties: false,
-            required: ['ms', 'channel', 'cc', 'value'],
-            properties: {
-              ms: { type: 'integer', minimum: 0, maximum: MAX_RECORD_MS },
-              channel: { type: 'integer', minimum: 1, maximum: 16 },
-              cc: { type: 'integer', minimum: 0, maximum: 127 },
-              value: { type: 'integer', minimum: 0, maximum: 127 },
-            },
-          },
-        },
+        midi: midiList,
       },
     },
     run: async ({ project }, i) => {

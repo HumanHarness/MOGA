@@ -461,6 +461,7 @@
         "core/tool-bindings.ts",
         "core/tool-functions.ts",
         "core/tool-sources.ts",
+        "core/tool-console.ts",
         "core/settings-rpc.ts",
         "core/bake-rpc.ts",
         "core/note-rpc.ts",

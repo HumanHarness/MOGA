@@ -9,7 +9,7 @@ export type Midi = { type: 'midi'; cc: number; channel: number };
 type Music = { type: 'audio'; element: string; gain: number; file: string; start: number; end: number; offset: number; volume: number };
 type Beat = { type: 'beat'; bpm: number; offset: number; decay: number };
 export type Input = Manual | Music | Beat | Midi;
-export type Sources = { x: Input; y?: Input };
+export type Sources = { x?: Input; y?: Input };
 export type MidiEvent = { ms: number; cc: number; channel: number; value: number };
 export const axes = ['x', 'y'] as const;
 const dict = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);

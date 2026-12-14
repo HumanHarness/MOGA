@@ -40,12 +40,14 @@ print("ready")
 fflush(stdout)
 RunLoop.main.run()`;
 
-export function listen(s: Sources, ready: () => void, receive: (event: MidiEvent) => void, failed: () => void) {
+export function listen(s: Sources | Sources[], ready: () => void, receive: (event: MidiEvent) => void, failed: () => void) {
   let closed = false;
-  const filter = axes.flatMap((a) => {
-    const v = s[a];
-    return typeof v === 'object' && v.type === 'midi' ? [v.channel + ':' + v.cc] : [];
-  });
+  const filter = (Array.isArray(s) ? s : [s]).flatMap((source) =>
+    axes.flatMap((a) => {
+      const v = source[a];
+      return typeof v === 'object' && v.type === 'midi' ? [v.channel + ':' + v.cc] : [];
+    }),
+  );
   if (!filter.length) throw Error('Choose a CC number');
   if (typeof navigator !== 'undefined' && navigator.requestMIDIAccess) {
     const ports: MIDIInput[] = [];
