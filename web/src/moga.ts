@@ -141,7 +141,8 @@ registry.runOp = async (name: string, input: unknown, c: Context) => {
   // write its folder again without moga.json, and the tab would fail to start (formal/opfs/OpfsMirror.tla, GuardGone)
   if (!HOME_OPS.has(name) && !fs.existsSync(path.join(c.project.dir, 'moga.json')))
     throw new Error(`the project at ${c.project.dir} was deleted: open another project (list_projects) to work in`);
-  // the TSX reader's bytes load on its first use (node/format-load.ts): a TSX file opened in a project that syncs nothing
-  if (!formatReady() && (name.includes('tsx') || /\.tsx"/.test(JSON.stringify(input ?? {})))) await loadFormat();
+  // the TSX reader's bytes load before a project's first operation (node/format-load.ts): its compositions are in TSX
+  // (each project in JSON is converted when it opens), and every operation on one reads or writes it
+  if (!formatReady() && !HOME_OPS.has(name)) await loadFormat();
   return runOp(name, input, c);
 };
