@@ -9,7 +9,8 @@
 // apart than that, --min-film-psnr when a frame of the two films is; and when the films differ in length or tags.
 //
 //   node engine/web/export-check.ts [--source layers.tsx] [--frames 0,30] [--crf 18] [--min-psnr 55] [--min-film-psnr 40]
-//                                   [--keep dir] [--gpu --headed]
+//                                   [--keep dir] [--gpu --headed] [--channel chrome|msedge]
+//   --channel runs the browser installed on the machine (its own H.264 encoder: the GPU's on Windows and macOS).
 //   (moga-gpu built: cargo build --release --bin moga-gpu; the Wasm package in engine/pkg)
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -33,6 +34,7 @@ const { values } = parseArgs({
     port: { type: 'string', default: '5194' },
     gpu: { type: 'boolean' },
     headed: { type: 'boolean' },
+    channel: { type: 'string' },
   },
 });
 const engine = path.join(import.meta.dirname, '..');
@@ -71,6 +73,7 @@ const nativeMp4 = native(path.join(dir, 'native.mp4'), crf);
 const server = await serve(Number(values.port), dir, { sources });
 const browser = await chromium.launch({
   headless: !values.headed,
+  channel: values.channel,
   args: values.gpu
     ? ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist']
     : ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--use-angle=swiftshader', '--use-webgpu-adapter=swiftshader', '--ignore-gpu-blocklist'],
