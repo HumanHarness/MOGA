@@ -276,8 +276,9 @@ to follow undo, visibility and sync. `list_feedback_tags` uses the same reader r
 The Studio keeps personal favorites on the device, separate from the project. Only a person can star a tag.
 The old per-project shortcuts included automatically saved words, so they stay local to that project. Its hidden
 defaults stay hidden until explicitly restored. Removing a favorite never edits feedback. An agent can suggest
-wording in its own message. New feedback from the CLI is attributed to an agent too. A person at
-the terminal applies a tag explicitly with `tag_note`. Favorites stay private to the Studio.
+wording in its own message. Ordinary CLI messages keep their agent attribution. The documented CLI
+`add-note --verdict` and `tag_note` are personal actions. MCP and chat callers cannot take them. Favorites stay
+private to the Studio.
 
 ## Migration
 

@@ -133,7 +133,7 @@ test('a suggestion from an agent stays attributed to the agent and outside the p
   assert.equal(n.by.kind, 'agent');
   assert.equal(n.author, 'agent');
   for (const input of [at, { on: 'asset:title', text: 'Cover' }]) {
-    for (const fields of [{ author: 'human' }, { verdict: 'good' }, { tags: ['👍'] }]) {
+    for (const fields of [{ author: 'human' }, { author: 'agent', verdict: 'good' }, { tags: ['👍'] }]) {
       await assert.rejects(registry.run('add_note', { ...input, ...fields }, { ...ctx, surface: 'cli' }), /only a person/);
     }
     await assert.rejects(run('add_note', { ...input, author: 'human' }, true), /only a person/);
@@ -144,4 +144,17 @@ test('a suggestion from an agent stays attributed to the agent and outside the p
   assert.deepEqual(await run('list_feedback_tags', {}), []);
   assert.equal((await run('list_notes', {})).length, 1);
   assert.equal(readTaste(), before);
+});
+
+test('an explicit CLI verdict is personal, and a chat cannot give one through a CLI context', async () => {
+  const { ctx } = project();
+  const cli = { ...ctx, surface: 'cli' as const };
+  for (const input of [at, { on: 'asset:title', text: 'Cover' }]) {
+    const judged = { ...input, verdict: 'bad' };
+    await assert.rejects(registry.run('add_note', judged, { ...cli, by: { chat: 'agent', message: 'reply' } }), /only a person/);
+    const n = (await registry.run('add_note', judged, cli)) as { author: string; by: { kind: string }; verdict: string };
+    assert.equal(n.author, 'human');
+    assert.equal(n.by.kind, 'person');
+    assert.equal(n.verdict, 'bad');
+  }
 });

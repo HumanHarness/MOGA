@@ -47,13 +47,12 @@ const opNamed = (name: string) => [...NOTE_OPERATIONS, ...NOTE_THREAD_OPERATIONS
 
 /** add_note on a library item that is not a composition (ops/note-on.ts): on its own clock and in its own pixels, with
  * no elements, tracks or anchor (an item has no versions of its own to place it by). */
-function noteOnItem(ctx: Context, item: string, i: RpcInput<'add_note'>): Note {
+function noteOnItem(ctx: Context, item: string, i: RpcInput<'add_note'>, me: ReturnType<typeof whoOf>): Note {
   const on = checkOn(ctx.project, item);
   if (i.element || i.elements?.length || i.track)
     throw new Error('a note on a library item takes no element or track: it is about the item, its moment or its region');
   const t = i.t !== undefined ? +i.t.toFixed(3) : undefined;
   const to = t !== undefined && i.to !== undefined && i.to > t ? +i.to.toFixed(3) : undefined;
-  const me = whoOf(ctx);
   const e: Example = {
     id: 'n' + Date.now().toString(36) + crypto.randomBytes(1).toString('hex'),
     scope: to !== undefined ? 'range' : 'frame',
@@ -223,17 +222,18 @@ export const NOTE_OPERATIONS: Operation[] = [
     mutates: true,
     run: (ctx, i) => {
       oneSubject(i);
-      // New feedback from the CLI is attributed to an agent, like MCP. A person at the terminal
-      // can still use the explicit tag_note operation on existing feedback.
-      if ((i.tags?.length || i.verdict || (i.author && i.author !== 'agent')) && (ctx.by || whoOf(ctx).kind === 'agent'))
+      const me = whoOf(ctx);
+      // The documented CLI --verdict is an explicit personal action like tag_note. Ordinary CLI
+      // messages keep their agent attribution. An author string never grants a different role.
+      if (i.verdict && ctx.surface === 'cli' && !ctx.by && !i.author) me.kind = 'person';
+      if ((i.tags?.length || i.verdict || (i.author && i.author !== 'agent')) && (ctx.by || me.kind === 'agent'))
         throw new Error('only a person can tag, judge or name a human author when leaving feedback');
-      if (i.on) return noteOnItem(ctx, i.on, i);
+      if (i.on) return noteOnItem(ctx, i.on, i, me);
       if (!i.composition || i.t === undefined) throw new Error('a note on a composition takes t: the moment it is about');
       const elements: string[] = [...new Set(i.elements ?? [])];
       const on = clockOf(ctx, i.composition, i.element, elements, i.track, i.t);
       const t = +i.t.toFixed(3);
       const to = i.to !== undefined && i.to > i.t ? +i.to.toFixed(3) : undefined;
-      const me = whoOf(ctx);
       // where it sits is the composition's it is in, not the film's: it follows that composition when it moves, and
       // knows the version it was said about, so a later change shows it may be out of date
       const e: Example = {
