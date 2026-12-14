@@ -35,8 +35,8 @@ on the way in with sRGB's curve mirrored about 0, as CSS Color 4 extends sRGB, s
 ## 2. In from the source's own tags, out to the target's space at the end
 
 <a id="in-and-out"></a>
-_Accepted; built for the ffmpeg decoder, the ffmpeg encoder and Apple's encoder (compiled, not yet run); the Apple and
-Windows decoders still treat every clip as SDR._
+_Accepted; built for the ffmpeg decoder, the ffmpeg encoder and Apple's encoder (run on the Mac mini, 2026-12-14); the
+Apple and Windows decoders still treat every clip as SDR._
 
 **In.** A picture or clip carries its own colour (`media::Picture::colour`, `colour::Source`): primaries (BT.709,
 Display P3, BT.2020) and transfer (sRGB, linear, PQ, HLG), read from its tags (ffprobe's `color_primaries` and
@@ -65,8 +65,9 @@ encoder takes (`encode::Layout`). HDR and ProRes are always 10-bit; `--10bit` ma
 HDR. ProRes is 422 HQ in a .mov. PQ files carry HDR10's mastering display (P3-D65, 1000 cd/m², 0.0001 black), and
 their content light levels as unknown (0) rather than guessed. ffmpeg: libx265 Main 10 with `hdr10=1` and
 `master-display`, `prores_ks` profile 3. Apple: VideoToolbox HEVC Main 10 on `x420` buffers, ProRes 422 HQ on `x422`
-(the ProRes engine where the chip has one, else Apple's software encoder), the tags and
-`MasteringDisplayColorVolume` set on the session and the pixel buffers.
+(the ProRes engine where the chip has one, else Apple's software encoder), the tags set on the session and the pixel
+buffers; PQ adds `MasteringDisplayColorVolume` and `ContentLightLevelInfo` (0, 0), and HLG turns off
+`HDRMetadataInsertionMode`, or VideoToolbox adds Dolby Vision 8.4 (its own RPU and a `dvcC` box) to HLG HEVC.
 
 **The preview window.** `moga-play --hdr` asks for an RGBA16F surface and presents the working space as it is
 (`extended-linear`); on macOS the layer is told it holds extended linear sRGB with EDR on, so wide-gamut colours and
@@ -82,6 +83,24 @@ Measured (lavapipe, `engine/colour-check.ts`):
   16-bit PNGs at 46–54 dB (HEVC 8-bit P3 46 dB, H.264 SDR 47 dB): matrix, range and bit packing are right.
 - Footage: a PQ clip drawn into an sRGB frame comes out at 39 dB against the original (8.9 dB before, when its PQ values
   were shown as sRGB); HLG 42 dB, P3 45 dB, ProRes PQ 40 dB, SDR 44 dB.
+
+Measured on the Mac mini (M2 Pro, Metal; `engine/colour-check.ts --encoder auto`, 1080p30 `film.tsx`), Apple's encoder
+against the ffmpeg encoder on the same machine:
+
+| file     | encoder                    | tags (primaries, transfer, matrix, pix_fmt), side data          | engine's frame | as footage  |
+| -------- | -------------------------- | --------------------------------------------------------------- | -------------- | ----------- |
+| H.264    | VideoToolbox H.264         | bt709 bt709 bt709 yuv420p                                       | 47.6 (47.4) dB | 46.9 (46.8) |
+| P3       | VideoToolbox HEVC Main     | smpte432 bt709 bt709 yuv420p                                    | 45.1 (45.5) dB | 44.0 (44.4) |
+| PQ       | VideoToolbox HEVC Main 10  | bt2020 smpte2084 bt2020nc yuv420p10le; mastering display, CLL 0 | 53.0 (52.5) dB | 39.7 (39.4) |
+| HLG      | VideoToolbox HEVC Main 10  | bt2020 arib-std-b67 bt2020nc yuv420p10le; none                  | 50.0 (49.7) dB | 42.3 (42.1) |
+| PQ .mov  | VideoToolbox ProRes 422 HQ | bt2020 smpte2084 bt2020nc yuv422p10le; mastering display, CLL 0 | 54.3 (54.3) dB | 40.4 (40.4) |
+| SDR .mov | VideoToolbox ProRes 422 HQ | bt709 bt709 bt709 yuv422p10le                                   | 59.3 dB        |             |
+
+(ffmpeg's in brackets.) Every file is in the colours it is tagged with; ProRes ran at about 220 frames/s (the M2 Pro has a
+ProRes engine), HEVC Main 10 at about 160. Two things were found by running it: drawn back as footage, Apple's files came
+out a frame early (35–37 dB), as VideoToolbox times them in whole frames (a time scale of the frame rate) and the ffmpeg
+decoder sought to exactly halfway between two frames, which ffmpeg rounds to the earlier one; it now seeks three
+quarters of the way. And HLG HEVC carried Dolby Vision 8.4 that nothing asked for (above).
 
 ## 3. Blending: linear light only, with text kept at its browser weight
 
@@ -133,7 +152,7 @@ Only glyphs are compensated: a shape's edge, a blur and a glow blend as light.
    render refuses; ProRes through the engine route.
 2. **Decoders read the tags on Apple and Windows**: AVFoundation into 16-bit half float (`kCVPixelFormatType_64RGBAHalf`)
    with its tags passed through, Media Foundation the same; checked on the Mac mini against the ffmpeg backend.
-3. **Run the Apple encoder paths** (HEVC Main 10, ProRes, PQ metadata) on the Mac mini.
+3. ~~**Run the Apple encoder paths** (HEVC Main 10, ProRes, PQ metadata) on the Mac mini.~~ (section 2, measured.)
 4. **Tone mapping** HDR footage into SDR outputs (BT.2408's EETF, or ITU-R BT.2446), A/B first.
 5. **Grades in the working space**: `<Grade>` works on sRGB display values clipped to [0, 1], so HDR highlights under
    a grade are clipped; a LUT stays display-referred.
