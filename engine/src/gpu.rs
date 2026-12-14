@@ -1,6 +1,9 @@
 //! The GPU half: MOGA's own pipelines (`shaders.wgsl`) drawing a frame's [`Prims`] into a texture, natively or in the
 //! browser. No renderer library: wgpu, one shader file and this module.
 
+mod batch;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod batch_tests;
 mod observe;
 mod targets;
 pub use observe::Observation;
@@ -108,6 +111,7 @@ enum Stage {
 
 #[derive(Clone, Copy)]
 struct Open {
+    opacity_only: bool,
     target: usize,
     layer: LayerData,
     mode: usize,
@@ -221,7 +225,17 @@ struct Pass {
     draws: Vec<(Kind, Range<u32>)>,
 }
 
+impl Pass {
+    fn record(&mut self, kind: Kind, range: Range<u32>) {
+        match self.draws.last_mut() {
+            Some((k, r)) if *k == kind && r.end == range.start => r.end = range.end,
+            _ => self.draws.push((kind, range)),
+        }
+    }
+}
+
 pub struct Renderer {
+    layer_batching: bool,
     pub device: wgpu::Device,
     pub queue: wgpu::Queue,
     group0: wgpu::BindGroupLayout,
@@ -520,6 +534,7 @@ impl Renderer {
             frame: 0,
             observation: None,
             layout_budget_percent: 100,
+            layer_batching: true,
             presents,
             #[cfg(windows)]
             opened,
@@ -657,15 +672,12 @@ impl Renderer {
         }];
         // what each open layer is laid over its parent with
         let mut open: Vec<Open> = vec![];
+        let mut batch = None;
         // the frame's filters, as their pushes come, and each drawn
         let mut filters: Vec<&crate::FilterOp> = vec![];
         let mut filter_jobs: Vec<FilterJob> = vec![];
         let add = |passes: &mut Vec<Pass>, kind: Kind, index: u32| {
-            let draws = &mut passes.last_mut().unwrap().draws;
-            match draws.last_mut() {
-                Some((k, r)) if *k == kind && r.end == index => r.end += 1,
-                _ => draws.push((kind, index..index + 1)),
-            }
+            passes.last_mut().unwrap().record(kind, index..index + 1);
         };
         for op in &prims.ops {
             match op {
@@ -903,6 +915,15 @@ impl Renderer {
                         l.bounds = full;
                     }
                     open.push(Open {
+                        opacity_only: *mode == crate::scene::LayerBlend::Normal
+                            && clip.is_none()
+                            && grade.is_none()
+                            && mask.is_none()
+                            && streak.is_none()
+                            && *blur == 0.0
+                            && warp.is_none()
+                            && filter.is_none()
+                            && *displace == [0.0; 2],
                         target: targets.len(),
                         warp: *warp,
                         filter,
@@ -1071,11 +1092,24 @@ impl Renderer {
                             });
                         }
                     }
-                    passes.push(Pass {
-                        target: open.last().map_or(0, |p| p.target),
-                        clear: None,
-                        draws: vec![],
-                    });
+                    let parent = open.last().map_or(0, |p| p.target);
+                    let kind = if self.layer_batching
+                        && shows
+                        && let Some(shared) =
+                            batch::join(&mut batch, &o, l.bounds, parent, &mut targets, &mut passes)
+                    {
+                        if let Some(obs) = self.observation.as_deref_mut() {
+                            obs.batched_layers += 1;
+                        }
+                        Some(Kind::Layer(shared, 0))
+                    } else {
+                        passes.push(Pass {
+                            target: parent,
+                            clear: None,
+                            draws: vec![],
+                        });
+                        kind
+                    };
                     if let (true, Some(kind)) = (shows, kind) {
                         add(&mut passes, kind, layers.len() as u32);
                         layers.push(l);

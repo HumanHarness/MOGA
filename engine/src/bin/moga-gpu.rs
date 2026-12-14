@@ -17,6 +17,7 @@
 //! `--observe --json` includes each drawn frame's logical GPU work in `frames[].work`. An incomplete frame fails
 //! the run. Only the initial traversal is observed, keeping the throughput loop free of instrumentation.
 //! With --observe, --ax-layout 50..150 varies the texture sharing budget for all traversals (100 is normal).
+//! --no-layer-batching keeps sibling passes separate for an observed reference draw.
 //!
 //! `--repeat N` draws the whole list N more times without reading pixels back, for a throughput figure.
 //!
@@ -143,9 +144,12 @@ fn main() {
 fn run() -> Result<(), String> {
     let mode = std::env::args().nth(1);
     if matches!(mode.as_deref(), Some("--serve" | "--pages" | "--mix"))
-        && std::env::args()
-            .skip(2)
-            .any(|a| matches!(a.as_str(), "--observe" | "--ax-layout"))
+        && std::env::args().skip(2).any(|a| {
+            matches!(
+                a.as_str(),
+                "--observe" | "--ax-layout" | "--no-layer-batching"
+            )
+        })
     {
         return Err("--observe requires --json with --source or --frames".into());
     }
@@ -177,6 +181,7 @@ fn run() -> Result<(), String> {
     // print each frame's display list (its items, as Debug) instead of drawing it
     let mut items = false;
     let mut observe = false;
+    let mut no_layer_batching = false;
     let mut ax_layout = None;
     let mut summary = false;
     let mut export = Export::default();
@@ -201,6 +206,7 @@ fn run() -> Result<(), String> {
             "--repeat" => repeat = args.next().and_then(|v| v.parse().ok()).unwrap_or(0),
             "--json" => json = true,
             "--observe" => observe = true,
+            "--no-layer-batching" => no_layer_batching = true,
             "--ax-layout" => {
                 ax_layout = Some(
                     args.next()
@@ -221,6 +227,9 @@ fn run() -> Result<(), String> {
             "--unexact" => unexact = true,
             _ => return Err(format!("unknown argument {a}")),
         }
+    }
+    if no_layer_batching && !observe {
+        return Err("--no-layer-batching requires --observe --json".into());
     }
     if ax_layout.is_some() && !observe {
         return Err("--ax-layout requires --observe --json".into());
@@ -452,6 +461,7 @@ fn run() -> Result<(), String> {
         if let Some(percent) = ax_layout {
             gpu.set_ax_layout(percent)?;
         }
+        gpu.set_layer_batching(!no_layer_batching);
         gpu.observe(true);
     }
     for line in &list {
