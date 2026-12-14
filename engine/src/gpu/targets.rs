@@ -283,8 +283,8 @@ mod tests {
             for item in &effects {
                 list.push(item.clone());
                 if full && (item["kind"] == "push" || item["kind"] == "maskEnd") {
-                    // A transparent box changes only the extent that grow records.
-                    list.push(json!({"kind":"box","place":{"x":0,"y":0},"w":1024,"h":1024,"fill":"#00000000"}));
+                    // A box with only a zero-width stroke grows the area without painting a pixel.
+                    list.push(json!({"kind":"box","place":{"x":0,"y":0},"w":1024,"h":1024,"stroke":"#ffffff","strokeWidth":0}));
                 }
             }
             let frame: Frame =
