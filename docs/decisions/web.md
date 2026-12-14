@@ -384,8 +384,12 @@ without normalising, 48 kHz stereo floats, evaluated at every sample); the host 
 samples in (`sound`), and `mix` answers a stretch. The browser's export mixes through it and writes AAC (Opus where
 Chromium has no AAC encoder). `engine/web/sound-check.ts`: 75.7 dB SNR against the desktop's ffmpeg graph with its
 keyframed gain followed at every sample; ffmpeg's own `volume=…:eval=frame` steps the gain every 1,024 samples (32.6
-dB on a ramp). With ffmpeg 6.1 the desktop's graph also cuts the whole mix a quarter second in when a trimmed sound
-is delayed (its closing `atrim` after `apad`); the desktop moves to this mixer next.
+dB on a ramp). The desktop's render mixes through it too (`moga-gpu --mix`, from each sound's conformed samples,
+`ops/sound-conform.ts`; ffmpeg only writes the AAC), so the same samples give the same mix on both. The ffmpeg graph
+stays only for a checkout without the engine built: with ffmpeg 6.1 its `amix` stamped the first frame with a broken
+time when a delayed sound started the mix, and the muxer cut the sound to a fraction of a second; it now stamps the
+mix's frames again from their count (`asetpts=N/SR/TB`). On a trimmed, delayed, faded sound plus a keyframed one, both
+give 3.000 s of AAC, 35.6 dB apart (the graph's gain stepping per 1,024 samples).
 
 The web's own part (rows 1–3, 5–11, 13–16, 19, 20, without the shared 1.0 items) is about 15.5 weeks of one person's work.
 Rows 5, 8, 9 and 16 can run beside each other; rows 2 and 3 come first, since every other row speaks the protocol
