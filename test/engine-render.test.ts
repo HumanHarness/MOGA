@@ -1,57 +1,13 @@
-// Which renders may go through the engine (ops/engine-render.ts, docs/decisions/media.md#export): the rest keep Chromium.
+// The JSON → TSX converter (engine/convert.ts) and what the engine draws of its output, and which colours only the engine
+// writes (ops/encode.ts colourRefusal): a project in JSON reaches the engine only once migrated to TSX.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { engineRefusal, type EngineAsk } from '../ops/engine-render.ts';
 import { colourRefusal } from '../ops/encode.ts';
 
-const bin = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'moga-gpu-')), 'moga-gpu');
-fs.writeFileSync(bin, '');
-const ask = (o: Partial<EngineAsk> = {}): EngineAsk =>
-  ({ dir: '/p', target: { composition: 'film' }, compiled: {}, range: {}, out: '/p/out/film.mp4', ...o }) as EngineAsk;
-const withEnv = (env: Record<string, string | undefined>, f: () => void) => {
-  const old = { MOGA_ENGINE_RENDER: process.env.MOGA_ENGINE_RENDER, MOGA_GPU: process.env.MOGA_GPU };
-  Object.assign(process.env, env);
-  for (const [k, v] of Object.entries(env)) if (v === undefined) delete process.env[k];
-  try {
-    f();
-  } finally {
-    for (const [k, v] of Object.entries(old))
-      if (v === undefined) delete process.env[k];
-      else process.env[k] = v;
-  }
-};
-
-test('the engine route is opt-in and needs the binary', () => {
-  withEnv({ MOGA_ENGINE_RENDER: undefined, MOGA_GPU: bin }, () => assert.match(engineRefusal(ask())!, /MOGA_ENGINE_RENDER/));
-  withEnv({ MOGA_ENGINE_RENDER: '1', MOGA_GPU: bin + '-gone' }, () => assert.match(engineRefusal(ask())!, /no moga-gpu/));
-  withEnv({ MOGA_ENGINE_RENDER: '1', MOGA_GPU: bin }, () => assert.equal(engineRefusal(ask()), undefined));
-});
-
-test('only an H.264 or H.265 MP4 or a ProRes .mov of a whole composition goes through the engine', () => {
-  withEnv({ MOGA_ENGINE_RENDER: '1', MOGA_GPU: bin }, () => {
-    assert.equal(engineRefusal(ask({ encode: { codec: 'h265' } })), undefined);
-    assert.equal(engineRefusal(ask({ encode: { codec: 'prores' }, out: '/p/out/film.mov' })), undefined);
-    assert.ok(engineRefusal(ask({ encode: { codec: 'vp9' }, out: '/p/out/film.webm' })));
-    assert.ok(engineRefusal(ask({ target: { asset: 'a.png' } })));
-    assert.ok(engineRefusal(ask({ target: { composition: 'film', lang: 'ja' } })));
-    assert.ok(engineRefusal(ask({ alpha: true })));
-    assert.ok(engineRefusal(ask({ crop: { x: 0, y: 0, w: 10, h: 10 } })));
-    assert.ok(engineRefusal(ask({ scale: 0.5 })));
-    assert.ok(engineRefusal(ask({ encode: { codec: 'prores' } })));
-    assert.ok(engineRefusal(ask({ out: '/p/out/film.mov' })));
-  });
-});
-
-test('a colour only the engine writes takes the engine route without opting in, and is refused where it cannot be written', () => {
-  withEnv({ MOGA_ENGINE_RENDER: undefined, MOGA_GPU: bin }, () => {
-    assert.equal(engineRefusal(ask({ encode: { codec: 'h265', colour: 'pq' } })), undefined);
-    assert.equal(engineRefusal(ask({ encode: { codec: 'prores', colour: 'hlg' }, out: '/p/out/film.mov' })), undefined);
-    assert.match(engineRefusal(ask({ encode: { colour: 'sdr' } }))!, /MOGA_ENGINE_RENDER/);
-    assert.ok(engineRefusal(ask({ encode: { codec: 'h265', colour: 'pq' }, alpha: true })));
-  });
+test('the colours only the engine writes need H.265 or ProRes, and an opaque frame', () => {
   assert.equal(colourRefusal(undefined, 'vp9', true), undefined);
   assert.equal(colourRefusal('p3', 'h264', false), undefined);
   assert.equal(colourRefusal('pq', 'h265', false), undefined);
@@ -440,3 +396,129 @@ test('a composition with <Html> layers, at any depth, is drawn with its pages; o
   assert.equal(hasPages(undefined), false);
   assert.deepEqual(engineCommand(false).outside, []);
 });
+
+const gpu = process.env.MOGA_GPU ?? path.join(import.meta.dirname, '../engine/target/release/moga-gpu');
+/** One pixel of a picture or a video's first frame, as RGB. */
+const pixel = async (file: string, x: number, y: number) => {
+  const { spawnSync } = await import('node:child_process');
+  const { ffmpeg } = await import('../ops/ffmpeg.ts');
+  const r = spawnSync(
+    ffmpeg(),
+    ['-v', 'error', '-i', file, '-frames:v', '1', '-vf', `format=rgb24,crop=1:1:${x}:${y}`, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'],
+    {
+      encoding: 'buffer',
+    },
+  );
+  return [...(r.stdout as Buffer)];
+};
+
+test('a placed composition element is drawn by the engine where the stage places it, turned and scaled about its anchor (#1498)', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-placed-'));
+  fs.mkdirSync(path.join(dir, 'compositions'));
+  fs.writeFileSync(path.join(dir, 'moga.json'), '{ "name": "t" }');
+  const dot = (id: string, x: number, y: number, fill: string) => ({ id, type: 'rect', props: { x, y, w: 20, h: 20, fill } });
+  fs.writeFileSync(
+    path.join(dir, 'compositions', 'f.json'),
+    JSON.stringify({
+      version: 1,
+      meta: { width: 400, height: 200, fps: 30, background: '#000000' },
+      scenes: [
+        {
+          id: 's',
+          start: 0,
+          end: 2,
+          layers: [
+            // its frame's centre (200, 100) at x, moving from 100 to 300 over the 2 s; a red dot 40 px right of that centre
+            {
+              id: 'moved',
+              type: 'composition',
+              props: { x: 100, y: 100 },
+              anim: [{ prop: 'x', from: 100, to: 300, at: 0, dur: 2, ease: 'linear' }],
+              elements: [dot('red', 240, 100, '#ff0000')],
+            },
+            // anchored at its own (0, 0), put at (200, 150), turned 90° and doubled: a green dot at (10, 0) of it lands at
+            // (200, 150 + 20)
+            {
+              id: 'turned',
+              type: 'composition',
+              props: { x: 200, y: 150, anchorX: 0, anchorY: 0, rotate: 90, scale: 2 },
+              elements: [dot('green', 10, 0, '#00ff00')],
+            },
+          ],
+        },
+      ],
+    }),
+  );
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-placed-out-'));
+  const r = spawnSync(process.execPath, ['engine/convert.ts', dir, 'f', '--out', out], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(out, 'convert.json'), 'utf8')).missing, []);
+  const tsx = fs.readFileSync(path.join(out, 'f.tsx'), 'utf8');
+  assert.match(tsx, /<Group id="moved-place"[^>]*x=\{\[\{ at: 0, value: 100 \}/);
+  assert.match(tsx, /<Group id="turned-place"[^>]*rotate=\{90\}[^>]*scale=\{2\}/);
+  if (!fs.existsSync(gpu)) return;
+  // frame 30 (1 s): the moved frame's centre at 200, its red dot at 240
+  const frames = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-placed-frames-'));
+  const g = spawnSync(gpu, ['--source', path.join(out, 'f.tsx'), '--from', '30', '--to', '30', '--out', frames], { encoding: 'utf8' });
+  assert.equal(g.status, 0, g.stderr);
+  const png = path.join(frames, '00030.png');
+  const red = await pixel(png, 240, 100);
+  assert.ok(red[0]! > 200 && red[1]! < 60, `red dot at (240, 100): ${red}`);
+  const green = await pixel(png, 200, 170);
+  assert.ok(green[1]! > 200 && green[0]! < 60, `green dot at (200, 170): ${green}`);
+  assert.ok((await pixel(png, 220, 150))[1]! < 60, 'nothing where the dot would be unturned');
+});
+
+test(
+  'a JSON project with a clip, migrated to TSX, exports through the engine with the clip’s frames; its JSON is never drawn by the engine (#1497)',
+  { skip: !fs.existsSync(gpu) && 'moga-gpu is not built' },
+  async () => {
+    const { spawnSync } = await import('node:child_process');
+    const { ffmpeg } = await import('../ops/ffmpeg.ts');
+    const { createContext } = await import('../ops/context.ts');
+    const { registry } = await import('../ops/registry.ts');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-clip-'));
+    fs.mkdirSync(path.join(dir, 'compositions'));
+    fs.mkdirSync(path.join(dir, 'media'));
+    fs.writeFileSync(path.join(dir, 'moga.json'), '{ "name": "t" }');
+    const made = spawnSync(ffmpeg(), [
+      '-v',
+      'error',
+      '-f',
+      'lavfi',
+      '-i',
+      'color=c=0xe02020:s=160x90:r=30:d=1',
+      '-pix_fmt',
+      'yuv420p',
+      path.join(dir, 'media', 'red.mp4'),
+    ]);
+    assert.equal(made.status, 0);
+    fs.writeFileSync(
+      path.join(dir, 'compositions', 'f.json'),
+      JSON.stringify({
+        version: 1,
+        meta: { width: 160, height: 90, fps: 30, background: '#000000' },
+        scenes: [
+          { id: 's', start: 0, end: 1, layers: [{ id: 'clip', type: 'video', props: { src: '/media/red.mp4', x: 80, y: 45, w: 160, h: 90, muted: true } }] },
+        ],
+      }),
+    );
+    const old = process.env.MOGA_GPU;
+    process.env.MOGA_GPU = gpu;
+    try {
+      const ctx = createContext(dir);
+      // a colour only the engine writes is refused while the composition is JSON: the engine draws TSX only
+      await assert.rejects(registry.run('render', { composition: 'f', encode: { codec: 'h265', colour: 'pq' } }, ctx), /convert the project first/);
+      await registry.run('convert_project', {}, ctx);
+      const r = (await registry.run('render', { composition: 'f' }, ctx)) as { out: string };
+      // drawn by the engine from the TSX: nothing converted at export
+      assert.ok(!fs.existsSync(path.join(dir, 'out', 'engine')));
+      const px = await pixel(path.resolve(dir, r.out), 80, 45);
+      assert.ok(px[0]! > 180 && px[1]! < 80, `the clip's red, not black: ${px}`);
+    } finally {
+      if (old === undefined) delete process.env.MOGA_GPU;
+      else process.env.MOGA_GPU = old;
+    }
+  },
+);

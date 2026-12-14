@@ -902,6 +902,55 @@ ${faces.map((f) => `    <link rel="stylesheet" href="${rel(`node_modules/@fontso
     return { ids, keys: text };
   }
 
+  /**
+   * A composition element placed in its parent (core/placement.ts: x, y, rotate, scale, opacity and its anchor, each
+   * possibly keyed), as the stage places its frame (runtime/transitions.ts applyGroupLook): the frame's point at the
+   * anchor goes to (x, y), turned and scaled about it, and the whole frame, transitions included, faded as one. In the
+   * engine's terms a group at (x, y) turned and scaled, holding one at (−anchorX, −anchorY) that `inner` draws in.
+   */
+  function placed(w: Writer, g: CompiledGroup, sub: CompiledGroup, depth: number, inner: (depth: number) => void) {
+    const c = w.c,
+      fps = c.meta.fps,
+      W = c.meta.width,
+      H = c.meta.height;
+    if (deep(w, g)) {
+      // in a depth space the stage lays the frame out as a flat plane at life size, which this does not write yet
+      w.missing.push({ id: sub.id, why: 'group placement in a depth space' });
+      return inner(depth);
+    }
+    // sampled to the parent's end: a scene plays on past its own under the next one's transition
+    const n0 = sub.startFrame,
+      n1 = Math.max(n0, g.endFrame - 1);
+    const cache = new Map<number, Record<string, unknown>>();
+    const P = (n: number) => {
+      let p = cache.get(n);
+      if (!p) cache.set(n, (p = layerProps(sub.transform!, n / fps - sub.start, c, theme) as Record<string, unknown>));
+      return p;
+    };
+    const N = (k: string, fallback: number) => (n: number) => {
+      const v = Number(P(n)[k]);
+      return Number.isFinite(v) ? v : fallback;
+    };
+    // an absent anchor is the frame's centre (runtime/props.ts anchorOffset)
+    const anchor = (k: 'anchorX' | 'anchorY', half: number) => (n: number) => (P(n)[k] == null ? half : N(k, half)(n));
+    const A = (name: string, f: Track, fallback?: number) => attr(name, f, n0, n1, fps, g.start, fallback);
+    const place = some([
+      A('x', N('x', W / 2)),
+      A('y', N('y', H / 2)),
+      A('rotate', N('rotate', 0), 0),
+      A('scale', N('scale', 1), 1),
+      A('opacity', (n) => Math.max(0, Math.min(1, N('opacity', 1)(n))), 1),
+    ]);
+    w.line(depth, `<Group id=${attr_(`${sub.id}-place`)} ${place.join(' ')}>`);
+    w.line(
+      depth + 1,
+      `<Group id=${attr_(`${sub.id}-anchor`)} ${some([A('x', (n) => -anchor('anchorX', W / 2)(n)), A('y', (n) => -anchor('anchorY', H / 2)(n))]).join(' ')}>`,
+    );
+    inner(depth + 2);
+    w.line(depth + 1, '</Group>');
+    w.line(depth, '</Group>');
+  }
+
   /** What a group holds, painted in order: its ground, then its scenes and elements. */
   function children(w: Writer, g: CompiledGroup, depth: number) {
     const c = w.c;
@@ -918,7 +967,6 @@ ${faces.map((f) => `    <link rel="stylesheet" href="${rel(`node_modules/@fontso
     for (const ch of g.children) {
       if (ch.group) {
         const sub = groups.get(ch.group)!;
-        if (sub.transform) w.missing.push({ id: sub.id, why: 'group placement' });
         // a scene's own ground, as core paints it under its elements
         const bg = sub.background === undefined ? undefined : resolve(sub.background, c.tokens, theme);
         let ground: string | null = null;
@@ -927,7 +975,8 @@ ${faces.map((f) => `    <link rel="stylesheet" href="${rel(`node_modules/@fontso
         else if (typeof bg === 'string' && bg !== 'transparent')
           ground = `<Rect id=${attr_(`${sub.id}-ground`)} x={${num(c.meta.width / 2)}} y={${num(c.meta.height / 2)}} w={${c.meta.width}} h={${c.meta.height}} fill=${attr_(bg)} />`;
         else if (sub.background !== undefined && bg !== 'transparent') w.missing.push({ id: sub.id, why: 'background' });
-        transitioned(w, g, sub, depth, ground);
+        if (sub.transform) placed(w, g, sub, depth, (d) => transitioned(w, g, sub, d, ground));
+        else transitioned(w, g, sub, depth, ground);
       } else if (ch.layer) layer(w, layers.get(ch.layer)!, g, depth);
     }
   }
