@@ -5,7 +5,7 @@
 //!   moga-play --baked frames.txt --width 3840 --height 2160 --fps 30 [--report frames.jsonl] …
 //!   moga-play --source engine/fixture/outside/pages.tsx --outside cef --vsync [--window-scale 1]
 //!
-//! `--outside cef` (a macOS build with `--features cef`) draws `<Html>` pages with no baked frames live, through the
+//! `--outside cef` (a build with `--features cef`, on macOS, Linux or Windows) draws `<Html>` pages with no baked frames live, through the
 //! CEF outside renderer in its preview mode: each frame gives the film's pages, together, half the frame interval
 //! (`Mode::Preview`); a page that is late or still loading keeps the picture it had (`Got::Stale`), so the player never
 //! waits on one; one that is late but moving on shows the newest frame it finished (`Got::Behind`). The summary then
@@ -130,6 +130,12 @@ impl ApplicationHandler for App {
         if let Some(r) = &mut self.run
             && let Some(o) = r.gpu.outside.take()
         {
+            // CEF's shutdown pumps this thread's messages: a window still to be painted would keep it there
+            #[cfg(all(windows, feature = "cef"))]
+            {
+                r.window.set_visible(false);
+                validate(&r.window);
+            }
             self.page_reloads = Some(o.reloads());
         }
     }
@@ -224,6 +230,10 @@ impl App {
         let Some(r) = &mut self.run else {
             return Ok(());
         };
+        #[cfg(all(windows, feature = "cef"))]
+        if r.gpu.outside.is_some() {
+            validate(&r.window);
+        }
         // before the clock starts, the clips of the first half second are opened and their first frames decoded, as a
         // player cues its playhead: the first frame and a cut soon after it then wait on nothing
         if self.start.is_none() && self.clips {
@@ -383,6 +393,23 @@ fn settle(
 /// Media Foundation).
 const PREROLL: f64 = 0.5;
 
+/// Marks the window's area painted. CEF's message pump (`do_message_loop_work`), run inside a draw, dispatches this
+/// thread's window messages too, and Windows sends WM_PAINT for as long as the area is invalid, so the pump never
+/// returned on the first draw: the frame is drawn by wgpu, not by WM_PAINT, so nothing is lost.
+#[cfg(all(windows, feature = "cef"))]
+fn validate(window: &Window) {
+    use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    if let Ok(handle) = window.window_handle()
+        && let RawWindowHandle::Win32(w) = handle.as_raw()
+    {
+        let hwnd = windows::Win32::Foundation::HWND(w.hwnd.get() as *mut core::ffi::c_void);
+        // SAFETY: the window is alive (borrowed), and ValidateRect only changes its update region
+        unsafe {
+            let _ = windows::Win32::Graphics::Gdi::ValidateRect(Some(hwnd), None);
+        }
+    }
+}
+
 /// The share of a frame interval the film's pages may take together, in a preview with `--outside cef`.
 const PAGE_SHARE: f64 = 0.5;
 
@@ -537,7 +564,7 @@ fn run() -> Result<(), String> {
         )?)),
         Some(other) => {
             return Err(format!(
-                "--outside {other}: this moga-play has no such renderer (cef needs a macOS build with --features cef)"
+                "--outside {other}: this moga-play has no such renderer (cef needs a build with --features cef, on macOS, Linux or Windows)"
             ));
         }
     };

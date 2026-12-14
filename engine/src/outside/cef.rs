@@ -795,6 +795,31 @@ wrap_client! {
     }
 }
 
+/// A file's URL. On Windows a canonical path is verbatim (`\\?\D:\…`): the prefix goes, its separators become `/`,
+/// and the drive keeps its colon (`file:///D:/…`); CEF rejects the escaped form as an invalid URL.
+fn file_url(path: &str) -> String {
+    let bare = path.strip_prefix(r"\\?\").unwrap_or(path);
+    // a Unix path may hold a backslash in a name: only a drive's path changes its separators
+    let path = if bare.as_bytes().get(1) == Some(&b':') {
+        bare.replace('\\', "/")
+    } else {
+        bare.to_owned()
+    };
+    let mut url = String::from("file://");
+    if !path.starts_with('/') {
+        url.push('/');
+    }
+    for b in path.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'/' | b'-' | b'_' | b'.' | b'~' | b':' => {
+                url.push(b as char)
+            }
+            _ => url.push_str(&format!("%{b:02X}")),
+        }
+    }
+    url
+}
+
 /// A page the renderer keeps open: its browser and the frame it shows.
 struct Page {
     browser: Browser,
@@ -891,16 +916,7 @@ impl Cef {
         if !file.starts_with(&base) {
             return Err(format!("{src}: outside the project's folder"));
         }
-        let mut url = String::from("file://");
-        for b in file.to_string_lossy().bytes() {
-            match b {
-                b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'/' | b'-' | b'_' | b'.' | b'~' => {
-                    url.push(b as char)
-                }
-                _ => url.push_str(&format!("%{b:02X}")),
-            }
-        }
-        Ok(url)
+        Ok(file_url(&file.to_string_lossy()))
     }
 
     fn open(
@@ -1337,5 +1353,21 @@ impl Drop for Cef {
         BLIT.with_borrow_mut(|b| *b = None);
         shutdown();
         let _ = std::fs::remove_dir_all(&self.cache);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::file_url;
+
+    #[test]
+    fn a_file_url_is_absolute_on_unix_and_windows() {
+        assert_eq!(file_url("/p/a b/page.html"), "file:///p/a%20b/page.html");
+        assert_eq!(
+            file_url(r"\\?\D:\code\p\page.html"),
+            "file:///D:/code/p/page.html"
+        );
+        assert_eq!(file_url(r"D:\p\中.html"), "file:///D:/p/%E4%B8%AD.html");
+        assert_eq!(file_url(r"/p/a\b.html"), "file:///p/a%5Cb.html");
     }
 }

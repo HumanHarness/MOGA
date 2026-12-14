@@ -92,7 +92,9 @@ cargo test --release --features cef --manifest-path engine/Cargo.toml --test out
 
 Windows works the same way as Linux: a `CEF_PATH` that does not exist yet is downloaded, and `libcef.dll` and its
 files are copied next to the binaries. Building CEF's wrapper there needs cmake, ninja and the MSVC tools (a Developer
-PowerShell). CEF paints in software there for now.
+PowerShell). CEF paints in software there for now. With a cargo target folder shared between projects, `libcef.dll` lands
+outside the binaries' folder and they fail to start (0xC0000135): set `MOGA_CEF_PATH` to the CEF folder and add it to
+`PATH`.
 
 Without `--outside cef` (or the feature) such pages draw nothing, with a note.
 

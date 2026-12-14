@@ -303,7 +303,7 @@ fn run() -> Result<(), String> {
         }
         Some(other) => {
             return Err(format!(
-                "--outside {other}: this moga-gpu has no such renderer (cef needs a macOS build with --features cef)"
+                "--outside {other}: this moga-gpu has no such renderer (cef needs a build with --features cef, on macOS, Linux or Windows)"
             ));
         }
     }
