@@ -336,7 +336,8 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
     `engine/tests/outside_cef.rs`, ignored by default and run by CI's `cef` job on Linux. moga-gpu draws and reads back about 15 ms a
     frame, the page included.
   - **Not yet:**
-    - the live preview in the Studio (moga-play has it: below);
+    - CEF packaged with the desktop app: the Studio's pages need a moga-gpu built `--features cef` and `CEF_PATH`
+      (below);
     - the page's colour space: CEF's offscreen picture is sRGB, so a Display P3 colour is clipped to sRGB. Chromium's
       `--force-color-profile` and `--force-raster-color-profile` change nothing there, and CEF has no colour space
       for it (#1236);
@@ -372,6 +373,40 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
     A plain page keeps up at 30 fps and nearly at 60. A page that waits (an `onFrame` promise that draws an
     `ImageBitmap`, or a video seeked and waited for at each frame) takes 2 to 3 begin-frames a frame, about 50 ms. So
     it shows every second or third frame at 30 fps, and falls behind at 60.
+- **Built: live pages in the Studio's engine preview** (#1235). The engine's Wasm build cannot run a browser, so its
+  host draws the pages and hands them in. Nothing on the engine's side knows how (`engine/src/outside/handed.rs`):
+  - **The engine's side.** A drawn frame answers `pages`: each `<Html>` it drew, with its key (`src#n`), time and frame,
+    CSS size, scale, texture size, parameters, and `owed` (no frame for this time handed in yet). The host hands a
+    frame back with the protocol's `outside` op: RGBA bytes, sRGB, straight alpha. In a browser, `handPage` takes an
+    `ImageBitmap` and copies it on the GPU (`copyExternalImageToTexture`), so HTML-in-Canvas (web.md, 7a) feeds the
+    same entry without reading anything back. The engine never waits: a page not handed in yet keeps its last frame,
+    and one never handed in is drawn as nothing. An export or a read back can wait on `owed` as it waits on a clip's
+    frames. The clock shim is `engine/src/outside/shim.js`, so a browser page can inject the same file CEF does.
+  - **The page server** is `moga-gpu --pages <project>`: the CEF outside renderer in `Mode::Preview`, as moga-play
+    uses it, in a process of its own, never in the Studio server's. Each request names the wanted pages and a budget.
+    All the pages are asked, pumped together for the budget, then read back. Only frames that changed come back, with
+    the frame number, or -1 for an older frame from a late page.
+  - **The relay** (`server/pages.ts`, `POST /api/pages`) starts one page server per project the first time a preview
+    asks, and stops it when the project closes. The engine worker (`runtime/engine-serve.ts`) asks after each draw,
+    one request at a time, and hands back what came. Playing never waits: it asks for the page's next frame, so the
+    answer lands while the current frame shows. A still frame is drawn again when its pages land, and asks again
+    while a page is loading.
+  - **Measured** (2026-12-14, M2 Pro, `fixture/outside/page.html`, 30 fps, budget 12 ms):
+
+    | where                                                   | frames on time      | copy cost (per frame)                       |
+    | ------------------------------------------------------- | ------------------- | ------------------------------------------- |
+    | `--pages` alone, 640×360, two asks a frame              | 149/150             | read back 1.9 ms (p95 2.2)                  |
+    | `--pages` alone, 1280×720                               | 144/150             | read back 2.3 ms (p95 2.5)                  |
+    | `--pages` alone, 1920×1080                              | 144/150             | read back 2.5 ms (p95 2.7)                  |
+    | the engine preview in Chromium, 1280×720, 5 s, two runs | 143/151 and 130/150 | relay round trip 28–33 ms, `outside` 0.6 ms |
+
+    The relay's round trip includes the page's own drawing (the budget) and 3.7 MB over HTTP. It holds 30 fps at
+    720p; at 1080p one round trip takes about 38 ms, so 30 fps shows some pages a frame late.
+
+  - **Not yet:** the copy goes CPU → HTTP → `write_texture`. The zero-copy path is the desktop's native surface (1.0,
+    item 6), where moga-play's IOSurface import applies. CEF is not packaged with the app yet: the Studio needs
+    `CEF_PATH` and a moga-gpu built `--features cef` (`MOGA_GPU`, or `engine/target/release`). Without one, a page is
+    drawn as nothing and the console says why once.
 - **Built: Linux** (#1234). CEF paints in software (`on_paint`) on Chromium's headless platform, with no display or
   GPU, and each frame's pixels are uploaded into a texture, then go through the same pass as an IOSurface. The fixtures
   export the same bytes twice. CI's `cef` job builds `--features cef` (the code macOS shares) and runs `outside_cef`.
