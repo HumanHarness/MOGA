@@ -2,10 +2,6 @@
   "seed": 1,
   "mode": "all",
   "dropped": [
-    "@card on image",
-    "@card on rect",
-    "@card on star",
-    "@card on text",
     "crop on composition",
     "d on star",
     "fill on video",

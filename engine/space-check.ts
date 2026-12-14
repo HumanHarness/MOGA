@@ -97,6 +97,21 @@ export type Drop = {
 };
 
 /** The composition (and the one nested in it) holding a batch of cases, each beside its copies without a feature. */
+/** The card the card feature puts an element on: it travels, turns, scales, fades and tilts, so every part of a card's
+ * motion reaches what is on it (core/depth.ts onCard). */
+const cardHost = (): Layer => ({
+  id: 'card-host',
+  type: 'shape',
+  props: { x: 640, y: 360, w: 300, h: 200, fill: '#dddddd' },
+  anim: [
+    { prop: 'tiltY', from: 0, to: 60, at: 0, dur: 1 },
+    { prop: 'x', from: 600, to: 680, at: 0, dur: 1 },
+    { prop: 'rotate', from: 0, to: 20, at: 0, dur: 1 },
+    { prop: 'scale', from: 1, to: 1.2, at: 0, dur: 1 },
+    { prop: 'opacity', from: 1, to: 0.6, at: 0, dur: 1 },
+  ],
+});
+
 function compositions(name: string, ctx: Context, cases: Case[]) {
   const els: Layer[] = [];
   cases.forEach((c, i) => {
@@ -111,13 +126,7 @@ function compositions(name: string, ctx: Context, cases: Case[]) {
       ),
     );
   });
-  if (cases.some((c) => c.features.some((f) => f.field === 'card')))
-    els.unshift({
-      id: 'card-host',
-      type: 'shape',
-      props: { x: 640, y: 360, w: 300, h: 200, fill: '#dddddd' },
-      anim: [{ prop: 'tiltY', from: 0, to: 60, at: 0, dur: 1 }],
-    });
+  if (cases.some((c) => c.features.some((f) => f.field === 'card'))) els.unshift(cardHost());
   const meta = {
     width: 1280,
     height: 720,
@@ -306,13 +315,7 @@ export async function onStage(drops: Drop[], o: { keep?: string } = {}) {
           motion: object;
         };
         doc.elements = [element('e0', d.kind, fs_)];
-        if (fs_.some((f) => f.field === 'card'))
-          doc.elements.unshift({
-            id: 'card-host',
-            type: 'shape',
-            props: { x: 640, y: 360, w: 300, h: 200, fill: '#dddddd' },
-            anim: [{ prop: 'tiltY', from: 0, to: 60, at: 0, dur: 1 }],
-          });
+        if (fs_.some((f) => f.field === 'card')) doc.elements.unshift(cardHost());
         doc.motion = presetsFor(doc.elements);
         fs.writeFileSync(path.join(dir, 'compositions', `s${k}${side}.json`), JSON.stringify(doc));
         const last = Math.round(d.ctx.fps) - 1;
@@ -370,13 +373,7 @@ export async function pixels(
           motion: object;
         };
         doc.elements = [element('e0', kind, features)];
-        if (f.field === 'card')
-          doc.elements.unshift({
-            id: 'card-host',
-            type: 'shape',
-            props: { x: 640, y: 360, w: 300, h: 200, fill: '#dddddd' },
-            anim: [{ prop: 'tiltY', from: 0, to: 60, at: 0, dur: 1 }],
-          });
+        if (f.field === 'card') doc.elements.unshift(cardHost());
         doc.motion = presetsFor(doc.elements);
         fs.writeFileSync(path.join(dir, 'compositions', `${name}.json`), JSON.stringify(doc));
         const ns = [0, 15, 29];

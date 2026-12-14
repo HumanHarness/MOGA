@@ -23,7 +23,7 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { groundOf } from '../core/ground.ts';
 import { duration, flattenTokens, groupsAt, isRef, layerProps, nestedTime, resolve, typeTimes, TYPE_FADE_FRAMES } from '../core/core.ts';
-import { cameraProps, FOCUS_REF, focusRefs, zAt } from '../core/depth.ts';
+import { cameraProps, FOCUS_REF, focusRefs, onCard, zAt } from '../core/depth.ts';
 import { FLAT_EYE } from '../runtime/depth.ts';
 import { drawsPath, pathOf } from '../core/shapes.ts';
 import type { Compiled, CompiledGroup, CompiledLayer } from '../core/types.ts';
@@ -907,7 +907,9 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
   const past = l.endFrame >= g.endFrame && libraryFile(String(l.props.tag ?? '')) ? (playsOn.get(g.id) ?? 0) : 0;
   const windowed = past > 0 || n0 > g.startFrame || n1 < g.endFrame - 1;
   const t0 = windowed ? l.start : g.start;
-  const at = (n: number) => layerProps(l, n / fps - l.start, c, theme);
+  // an element on a card travels, turns, scales and fades with it as one plane: its props at each frame are where the
+  // stage draws it on the card (core/depth.ts onCard), so the card's motion is sampled into its own
+  const at = (n: number) => onCard(l, layerProps(l, n / fps - l.start, c, theme), g.layers, (m) => layerProps(m, n / fps - m.start, c, theme));
   const cache = new Map<number, Record<string, any>>();
   const P = (n: number) => cache.get(n) ?? (cache.set(n, at(n)), cache.get(n)!);
   const N =
@@ -978,7 +980,9 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
   // rotateX, rotateY and perspective are CSS's), the element drawn flat in it
   const tilts = (['tiltX', 'tiltY'] as const).filter((a) => [...Array(n1 - n0 + 1).keys()].some((k) => Number(P(n0 + k)[a])));
   const tilted = tilts.length > 0;
-  if (tilted && deep(w, g)) for (const a of tilts) why(`${a} in a depth space`);
+  // in a depth space each tilt is reported where it comes from: the element's own, or its card's
+  const own = (a: string) => [...Array(n1 - n0 + 1).keys()].some((k) => Number(layerProps(l, (n0 + k) / fps - l.start, c, theme)[a]));
+  if (tilted && deep(w, g)) for (const a of tilts) why(own(a) ? `${a} in a depth space` : `${a} of its card in a depth space`);
   else if (tilted) {
     const turn = some([
       attr('rotateX', (n) => -N('tiltX')(n), n0, n1, fps, t0, 0),
