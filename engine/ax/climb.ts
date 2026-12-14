@@ -40,7 +40,7 @@ export function checkSample(report: Report, scene: Scene, layout: number, expect
   if (
     size[0] !== 3840 ||
     size[1] !== 2160 ||
-    report.frames.some((f) => f.items !== items || f.work.passes !== passes || !f.work.clearPixels || !f.work.textureBytes)
+    report.frames.some((f) => f.items !== items || f.work.passes + 2 * (f.work.batchedLayers ?? 0) !== passes || !f.work.clearPixels || !f.work.textureBytes)
   )
     throw new Error('Unexpected workload');
   return 1000 / fps;

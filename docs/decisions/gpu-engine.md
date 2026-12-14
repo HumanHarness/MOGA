@@ -120,6 +120,21 @@ Everything but the first row is a feature of the engine to write (clips, masks a
 and split text are glyph ranges; video is an imported texture, IOSurface natively and WebCodecs `VideoFrame` on the
 web). The first row is the real question.
 
+## Sharing a pass between sibling layers (#1483)
+
+Each return to the parent can reload the whole parent attachment. When a leaf closes, the renderer already
+knows its composite bounds including the transparent fringe. Consecutive normal opacity layers with equal
+opacity can share a clear and a return when each new rectangle misses the whole preceding batch. Keep the
+original composite quads in order. A parent draw, nested pass, effect, mask, clip, backdrop or picture breaks
+the run. Only boxes and paths qualify. Moving a sampled picture can change which neighbouring pixels supply
+its derivatives.
+
+Limit a run to four layers, half the frame on either axis after rounding, and a bounding area at most three
+times the sum of the composite areas. These limits bound the empty space we clear between shapes. Give the
+shared surface its own size budget at this depth. Count the original sizes in the ordinary budget without
+allocating them so an unrelated picture or filter keeps the same origin and texture size.
+[Compare both paths](../ax/gpu.md#compare-sibling-batching) on the same composition.
+
 ## Pictures and video
 
 Decoding is a seam with a backend per platform (`engine/src/media`), so the phone needs no ffmpeg process: AVFoundation

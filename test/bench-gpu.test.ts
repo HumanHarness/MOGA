@@ -45,6 +45,17 @@ test('GPU hill climbing rejects software, incomplete work, adapter changes and a
   assert.throws(() => checkSample(report, 'train', 125), /Incomplete/);
 });
 
+test('GPU hill climbing accounts for exactly two saved passes per absorbed sibling', () => {
+  const report = observation();
+  const sample = (batchedLayers: number) => ({
+    ...report,
+    frames: report.frames.map((f) => ({ ...f, work: { ...f.work, passes: 19, batchedLayers } })),
+  });
+  assert.equal(checkSample(sample(21), 'train', 125), 20);
+  assert.throws(() => checkSample(sample(20), 'train', 125), /workload/);
+  assert.throws(() => checkSample(sample(-1), 'train', 125), /Invalid frame work/);
+});
+
 type Request = Parameters<Parameters<typeof climb>[2]>[0];
 function sample(req: Request) {
   const ms = req.scene === 'holdout' || req.layout <= 100 ? 10 : 8;

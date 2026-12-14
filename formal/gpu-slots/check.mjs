@@ -1,4 +1,4 @@
-// Measure the actual slot equality relation, including coalescing, without building wgpu.
+// Measure slot equality and sibling admission without building wgpu.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -21,10 +21,12 @@ function section(file, start, end) {
 
 // Only the serde derive needs an external crate. Keep the constructors, Eq, Hash and layout together.
 const types = section('../../engine/src/gpu/targets.rs', '#[derive(', 'pub(super) struct Surface').replace(', serde::Serialize', '');
-const bounds = section('../../engine/src/gpu.rs', 'fn inflate(', '/// What a draw covers');
+const fits = section('../../engine/src/gpu/batch.rs', 'fn fits(', '\n}') + '\n}';
+const bounds = section('../../engine/src/gpu.rs', 'fn union(', '/// What a draw covers');
 const rust = `mod targets {
     use std::collections::{HashMap, HashSet};
     ${bounds}
+    ${fits}
     ${types}
     fn plan(targets: &mut [Target]) { layout(targets${types.includes('budget_percent: u32') ? ', 100' : ''}); }
     ${source('probe.rs')}
@@ -36,19 +38,36 @@ fs.writeFileSync(file, rust);
 execFileSync('rustc', ['--edition=2024', file, '-o', bin], { stdio: 'inherit' });
 
 const seq = (values) => '<<' + values.join(', ') + '>>';
-const profiles = execFileSync(bin, { encoding: 'utf8' })
+const observations = execFileSync(bin, { encoding: 'utf8' })
   .trim()
   .split(/\r?\n/)
-  .map((line) => {
-    const [frame, rows] = JSON.parse(line);
-    assert.equal(rows.length, 3);
-    const layers = rows.map((row) => {
-      assert.equal(row.length, 3);
-      return seq(row.map(([slot, scratch]) => `[slot |-> ${slot}, scratch |-> ${scratch}]`));
-    });
-    return `[frame |-> ${frame}, layers |-> ${seq(layers)}]`;
+  .map((line) => JSON.parse(line));
+const [rectangles, runs] = observations.pop();
+assert.ok(
+  runs.some((run) => run.length === 4),
+  'The probe must exercise a batch of four siblings',
+);
+const profiles = observations.map(([frame, rows]) => {
+  assert.equal(rows.length, 3);
+  const layers = rows.map((row) => {
+    assert.equal(row.length, 3);
+    return seq(row.map(([slot, scratch]) => `[slot |-> ${slot}, scratch |-> ${scratch}]`));
   });
-assert.equal(profiles.length, 2);
-fs.writeFileSync(path.join(dir, 'Observed.tla'), `---- MODULE Observed ----\nProfiles == {\n${profiles.join(',\n')}\n}\n====\n`);
-for (const name of ['Slots.tla', 'Slots.cfg', 'Mask.cfg', 'Scratch.cfg']) fs.copyFileSync(path.join(here, name), path.join(dir, name));
-check(dir, 'Slots', { Slots: 'pass', Mask: 'LiveSlotsDistinct', Scratch: 'LiveSlotsDistinct' });
+  return `[frame |-> ${frame}, layers |-> ${seq(layers)}]`;
+});
+assert.equal(profiles.length, 3);
+const observed = `---- MODULE Observed ----
+Profiles == {
+${profiles.join(',\n')}
+}
+Rectangles == ${seq(rectangles.map(seq))}
+Runs == {${runs.map(seq).join(', ')}}
+====
+`;
+fs.writeFileSync(path.join(dir, 'Observed.tla'), observed);
+for (const name of ['Slots.tla', 'Slots.cfg', 'Mask.cfg', 'Scratch.cfg', 'Batch.tla', 'Batch.cfg', 'Overlap.cfg']) {
+  fs.copyFileSync(path.join(here, name), path.join(dir, name));
+}
+check(dir, 'Slots', { Slots: 'pass', Mask: 'LiveSlotsDistinct', Scratch: 'LiveSlotsDistinct' }, [
+  { module: 'Batch', expect: { Batch: 'pass', Overlap: 'DisjointPixels' } },
+]);
