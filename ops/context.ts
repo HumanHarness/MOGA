@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { Project, findProject, REPO } from './project.ts';
 import { Renderer } from './render.ts';
+import { EngineRenderer } from './engine-draw.ts';
 import { Chats } from '../agent/chat.ts';
 import type { DeckStage } from './presentation-deck.ts';
 
@@ -34,5 +35,5 @@ export function createContext(dir?: string, { baseUrl }: { baseUrl?: string } = 
   const root = dir ? path.resolve(dir) : findProject();
   if (!root) throw new Error('no moga.json found here or above; pass --project <dir>');
   const project = new Project(root);
-  return { project, renderer: new Renderer(project, { baseUrl }), chats: new Chats(project, REPO), outDir: path.join(project.dir, 'out') };
+  return { project, renderer: new EngineRenderer(project, { baseUrl }), chats: new Chats(project, REPO), outDir: path.join(project.dir, 'out') };
 }
