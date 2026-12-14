@@ -2662,6 +2662,13 @@ function expressiveShape(
   m3eShape(w, l, depth, place, (n) => ({ ...P(n), attrs: as(n) }), n0, n1, t0);
 }
 
+/** A project component's prop defaults, as its components/<tag>/schema.json gives them (none: {}). */
+function schemaDefaults(tag: string): Record<string, unknown> {
+  const file = path.join(dir, 'components', tag, 'schema.json');
+  const props: Record<string, { default?: unknown }> = (fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')).properties : null) ?? {};
+  return Object.fromEntries(Object.entries(props).map(([k, p]) => [k, p.default]));
+}
+
 /** The pill-headline component's own font (`font: <weight> <size>/1 …`), as it writes it. */
 const PILL_FONT = "Inter, 'SF Pro Display', -apple-system, 'PingFang SC', 'Noto Sans CJK SC', sans-serif";
 
@@ -2674,7 +2681,10 @@ function pillHeadline(w: Writer, l: CompiledLayer, depth: number, place: string[
   const c = w.c,
     fps = c.meta.fps;
   const why = (s: string) => w.missing.push({ id: l.id, why: s });
-  const a = (n: number, k: string) => P(n)['attr:' + k] ?? (P(n).attrs as Record<string, unknown> | undefined)?.[k];
+  // a prop left unset is its schema's default, as the stage fills it (runtime/component-ctx.ts): the project's own
+  // components/pill-headline/schema.json says `open` and `dots` are 1
+  const defaults = schemaDefaults('pill-headline');
+  const a = (n: number, k: string) => P(n)['attr:' + k] ?? (P(n).attrs as Record<string, unknown> | undefined)?.[k] ?? defaults[k];
   const color = (v: unknown, d: string) => String(resolve(v ?? d, c.tokens, theme) ?? d);
   if (a(n0, 'anchor') === 'slot') why('pill-headline anchor slot');
   const fs = Number(a(n0, 'fontSize')) || 100;
@@ -2730,17 +2740,37 @@ function pillHeadline(w: Writer, l: CompiledLayer, depth: number, place: string[
   const accent = color(a(n0, 'accent'), '#0f9d63');
   const pillW = attr('w', (n) => full * open(n), n0, n1, fps, t0);
   const k = (n: number) => clamp(Number(a(n, 'dots')) || 0) * (colors.length + 1);
-  const shows = accent !== 'transparent' || colors.length > 1;
   w.line(
     depth + 1,
     `<Row id=${attr_(`${l.id}-pill`)} ${pillW} h={${num(fs * 1.12)}} radius={${num(fs * 0.56)}} gap={${num(gap)}} justify="center" clip${accent !== 'transparent' ? ` fill=${attr_(accent)}` : ''}>`,
   );
-  if (shows)
-    colors.forEach((col, j) => {
-      const s = (n: number) => clamp(k(n) - j);
-      const sc = attr('scale', (n) => (s(n) < 1 ? s(n) * (1 + 0.35 * Math.sin(s(n) * Math.PI)) : 1), n0, n1, fps, t0, 1);
-      w.line(depth + 2, `<Ellipse id=${attr_(`d${j}`)} w={${num(dot)}} h={${num(dot)}} fill=${attr_(col)} ${sc ?? ''} />`);
-    });
+  // the dots show in a transparent pill too (a slot's one white dot); a white one has a faint ring inside its edge
+  // (`box-shadow: inset 0 0 0 2px rgba(0,0,0,.12)`), drawn as its stroke
+  colors.forEach((col, j) => {
+    const s = (n: number) => clamp(k(n) - j);
+    const sc = attr('scale', (n) => (s(n) < 1 ? s(n) * (1 + 0.35 * Math.sin(s(n) * Math.PI)) : 1), n0, n1, fps, t0, 1);
+    // the ring is 12% black over the dot's own opaque fill: written as the colour that makes in sRGB, as CSS draws it
+    // (a translucent stroke would be blended in linear light, much fainter)
+    const ring = /^#(ffffff|f7f8fd)$/i.test(col)
+      ? ` stroke="#${[1, 3, 5]
+          .map((i) =>
+            Math.round(parseInt(col.slice(i, i + 2), 16) * 0.88)
+              .toString(16)
+              .padStart(2, '0'),
+          )
+          .join('')}" strokeWidth={2}`
+      : '';
+    // a closed pill (no width) hides its dots whole, as overflow: hidden does; a clip with no width still leaves the
+    // edge's anti-aliasing, a hairline
+    const shut = attr('opacity', (n) => (full * open(n) >= 0.5 && s(n) > 0 ? 1 : 0), n0, n1, fps, t0, 1);
+    // the engine centres a stroke on the outline: the ringed dot is a stroke's width smaller, so its outer edge is the
+    // dot's edge
+    const d = ring ? dot - 2 : dot;
+    w.line(
+      depth + 2,
+      `<Rect id=${attr_(`d${j}`)} w={${num(d)}} h={${num(d)}} radius={${num(d / 2)}} fill=${attr_(col)}${ring} ${[sc, shut].filter(Boolean).join(' ')} />`,
+    );
+  });
   w.line(depth + 1, '</Row>');
   w.line(depth + 1, `<Rect id="m1" ${margin} h={0} />`);
   for (const word of words(a(n0, 'after'))) text(word);
