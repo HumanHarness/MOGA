@@ -248,12 +248,17 @@ impl App {
         }
         let now = Instant::now();
         let start = *self.start.get_or_insert(now);
-        if let Some(last) = self.last {
-            self.frame_ms.push((now - last).as_secs_f64() * 1e3);
-        }
-        self.last = Some(now);
-        // real time, looping over the composition
+        // Real time, looping over the composition.
         let t = (now - start).as_secs_f64() % self.comp.duration.max(1e-3);
+        if let Some(last) = self.last.replace(now) {
+            let delta = (now - last).as_secs_f64();
+            self.frame_ms.push(delta * 1e3);
+            if delta > t
+                && let Some(media) = &mut self.painter.media
+            {
+                media.restart();
+            }
+        }
         let painter = &mut self.painter;
         let mut frame = self
             .comp

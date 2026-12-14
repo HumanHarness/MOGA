@@ -841,6 +841,16 @@ impl Media {
         out
     }
 
+    /// The player crossed the loop boundary. A clip visible on both sides must
+    /// start at its new frame, just like a clip coming into view after a cut.
+    pub fn restart(&mut self) {
+        for clip in self.clips.values_mut().flatten() {
+            if clip.drawn == self.frame {
+                clip.last = None;
+            }
+        }
+    }
+
     /// A new frame is being drawn: a clip not asked for in the one before comes back into view (after a cut) rather
     /// than playing on.
     pub fn next_frame(&mut self) {
@@ -953,6 +963,16 @@ impl Media {
             return;
         }
         let frame = self.frame;
+        // A sample beyond the loop boundary can point back to the beginning
+        // of the very clip playing now. Its reader must keep playing forward.
+        if self.pace == Pace::Live
+            && self.clips.get(&key).is_some_and(|c| {
+                c.as_ref()
+                    .is_ok_and(|clip| clip.drawn == frame && clip.last.is_some())
+            })
+        {
+            return;
+        }
         // a video clip not open yet is opened on a thread of its own, so the drawing thread never waits on it; its
         // frames are pinned on a later call, once it is open
         if self.pace != Pace::Asked
@@ -1893,6 +1913,20 @@ mod tests {
                 .put_frame("x.mp4", 0, px(0))
                 .is_err()
         );
+    }
+
+    #[test]
+    fn a_loop_never_rewinds_a_playing_reader_until_the_boundary() {
+        let (mut m, decoded) = counted(300, 0, Pace::Live);
+        m.next_frame();
+        shown(&mut m, 260, 30.);
+        m.preroll("c.mp4", 0, 30.);
+        let until = crate::clock::Instant::now() + std::time::Duration::from_secs(5);
+        assert!(m.settle("c.mp4", until));
+        assert!(!decoded.lock().unwrap().contains(&0));
+        m.restart();
+        m.next_frame();
+        assert_eq!(shown(&mut m, 0, 30.), 0);
     }
 
     #[test]
