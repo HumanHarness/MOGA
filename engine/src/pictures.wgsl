@@ -14,7 +14,7 @@ fn picture_vs(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) ->
 @fragment
 fn picture_fs(in: Out) -> @location(0) vec4<f32> {
   let b = boxes[in.index];
-  let p = to_local(b.inv, b.inv_t, in.pos.xy);
+  let p = to_local(b.inv, b.inv_t, in.pos.xy + view.origin);
   let aa = b.inv_t.z;
   let outer = coverage(rounded(p, b.size.xy, b.size.z), aa);
   let border = b.size.w;
@@ -46,7 +46,7 @@ fn picture_fs(in: Out) -> @location(0) vec4<f32> {
     rgb = c.rgb / c.a;
   }
   if (src.x > 0.5 || src.y > 0.5) {
-    rgb = source_to_working(rgb, src);
+    rgb = source_to_working(rgb, src, view.colour.out.x);
   } else {
     rgb = to_linear(rgb);
   }

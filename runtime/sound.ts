@@ -126,6 +126,7 @@ export function levelAt(points: [number, number][], t: number): number {
 }
 
 export class Sounds {
+  private generation = 0;
   private audio: AudioContext | null = null;
   /** The listening volume's gain, between the sounds and the speakers. */
   private out: GainNode | null = null;
@@ -145,6 +146,7 @@ export class Sounds {
   }
 
   stop() {
+    this.generation++;
     for (const v of this.voices) v.stop();
     this.voices = [];
     for (const stop of this.streams) stop();
@@ -158,7 +160,8 @@ export class Sounds {
     this.buffers.clear();
   }
 
-  async start(list: Sound[], from: number): Promise<(() => number) | null> {
+  async start(list: Sound[], from: number, at?: number): Promise<(() => number) | null> {
+    const generation = this.generation;
     if (!list.length) return null;
     if (typeof AudioContext === 'undefined') return this.hand(list, from);
     this.audio ??= new AudioContext();
@@ -171,6 +174,7 @@ export class Sounds {
     }
     const out = this.out;
     await Promise.race([ctx.resume().catch(() => {}), new Promise((r) => setTimeout(r, 300))]);
+    if (generation !== this.generation) return null;
     if (ctx.state !== 'running') return this.hand(list, from);
     const plan = voices(list, from, this.url, this.streamOf);
     // a sound the server reads by window plays as it is read (its first window in before the clock starts); one it
@@ -194,8 +198,10 @@ export class Sounds {
         return this.buffers.get(v.url)!;
       }),
     );
-    // scheduled a little ahead, so every sound starts on the same sample
-    const t0 = ctx.currentTime + 0.05;
+    if (generation !== this.generation) return null;
+    // A comparison is already playing. Skip the time spent opening files, as for a mix handed to the app.
+    const late = (ctx.outputLatency || 0) + (ctx.baseLatency || 0);
+    const t0 = at === undefined ? ctx.currentTime + 0.05 : ctx.currentTime - (Date.now() - at) / 1000 - late;
     plan.forEach((v, i) => {
       const o = opened[i];
       if (o instanceof SoundStream) this.streams.push(playStream(ctx, o, v as Voice & { stream: string }, t0, levels(ctx, v, t0, out)));
@@ -204,7 +210,6 @@ export class Sounds {
         if (src) this.voices.push(src);
       }
     });
-    const late = (ctx.outputLatency || 0) + (ctx.baseLatency || 0);
     return () => ctx.currentTime - t0 - late;
   }
 

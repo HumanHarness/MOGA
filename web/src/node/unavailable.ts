@@ -25,4 +25,19 @@ export const platform = () => 'browser';
 export const totalmem = () => ((globalThis.navigator as { deviceMemory?: number } | undefined)?.deviceMemory ?? 4) * 2 ** 30;
 export const createInterface = no('reading a process');
 export const stripTypeScriptTypes = (s: string) => s;
-export default { spawn, spawnSync, execFileSync, execFile, createServer, homedir, tmpdir, platform, totalmem, createInterface, stripTypeScriptTypes };
+// a require that loads nothing: what reaches for a Node module (esbuild) fails when it is called
+export const createRequire = () => no('loading a Node module');
+export default {
+  spawn,
+  spawnSync,
+  execFileSync,
+  execFile,
+  createServer,
+  homedir,
+  tmpdir,
+  platform,
+  totalmem,
+  createInterface,
+  stripTypeScriptTypes,
+  createRequire,
+};

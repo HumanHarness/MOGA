@@ -46,28 +46,47 @@ const op = (page: Page, name: string, input: object) =>
     async ([n, i]) => (await fetch(`/api/ops/${n}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(i) })).json(),
     [name, input] as const,
   ) as Promise<{ ok: boolean; result: any; error?: string }>;
+// the composition both tabs edit, in TSX, with a text each tab changes
+const TABS = 'compositions/tabs.tsx';
+const SOURCE = `export default (
+  <Composition id="tabs" width={1920} height={1080} fps={30} duration={2}>
+    <Text id="heard" text="" />
+    <Text id="one" text="" />
+    <Text id="two" text="" />
+  </Composition>
+);
+`;
+/** A tab sets the text of one of the composition's texts. */
+const say = (page: Page, element: string, text: string) => op(page, 'set_tsx_attr', { path: TABS, element, attr: 'text', value: JSON.stringify(text) });
+/** The composition's source as a tab has it. */
+const source = async (page: Page) => (await op(page, 'read_tsx', { path: TABS })).result?.text as string | undefined;
 
 test('two tabs: each hears the other, and edits made at once in both survive a reload', { timeout: 180_000 }, async () => {
   const context = await browser.newContext();
   const a = await context.newPage();
   await a.goto(base);
   await started(a);
-  assert.ok((await op(a, 'new_composition', { name: 'tabs' })).ok);
+  const made = await op(a, 'put_composition', { name: 'tabs', tsx: SOURCE });
+  assert.ok(made.ok, made.error);
   const b = await context.newPage();
   await b.goto(base);
   await started(b);
   // b read the project from storage after a's mirror (every second)
   await a.waitForTimeout(1500);
   // b has the project in memory
-  assert.ok((await op(b, 'get_composition', { name: 'tabs' })).ok);
+  assert.ok(await source(b));
   // a's edit reaches b without a reload
-  assert.ok((await op(a, 'patch_composition', { name: 'tabs', patch: [{ op: 'add', path: '/meta/heard', value: 'from a' }] })).ok, 'a patches');
+  assert.ok((await say(a, 'heard', 'from a')).ok, 'a writes');
   await b.waitForFunction(
     async () =>
       JSON.stringify(
         (
           await (
-            await fetch('/api/ops/get_composition', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'tabs' }) })
+            await fetch('/api/ops/read_tsx', {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ path: 'compositions/tabs.tsx' }),
+            })
           ).json()
         ).result,
       ).includes('from a'),
@@ -75,7 +94,7 @@ test('two tabs: each hears the other, and edits made at once in both survive a r
     { timeout: 10_000, polling: 300 },
   );
   const named = await op(a, 'snapshot', { name: 'Across tabs' });
-  assert.ok(named.ok && named.result.tree['compositions/tabs.json']);
+  assert.ok(named.ok && named.result.tree[TABS]);
   await b.waitForFunction(
     async (id) => {
       const { result } = await (await fetch('/api/ops/history', { method: 'POST', body: JSON.stringify({ snapshots: true }) })).json();
@@ -84,21 +103,18 @@ test('two tabs: each hears the other, and edits made at once in both survive a r
     named.result.id,
     { timeout: 10_000, polling: 300 },
   );
-  // both at once, before either mirror runs: different properties of one composition
-  const [ra, rb] = await Promise.all([
-    op(a, 'patch_composition', { name: 'tabs', patch: [{ op: 'add', path: '/meta/one', value: 'a' }] }),
-    op(b, 'patch_composition', { name: 'tabs', patch: [{ op: 'add', path: '/meta/two', value: 'b' }] }),
-  ]);
+  // both at once, before either mirror runs: different elements of one composition
+  const [ra, rb] = await Promise.all([say(a, 'one', 'a'), say(b, 'two', 'b')]);
   assert.ok(ra.ok && rb.ok, JSON.stringify([ra, rb]));
   await a.waitForTimeout(4000);
   for (const p of [a, b]) {
-    const c = JSON.stringify((await op(p, 'get_composition', { name: 'tabs' })).result);
-    assert.ok(c.includes('"one":"a"') && c.includes('"two":"b"'), `a tab has both edits: ${c.slice(0, 400)}`);
+    const c = (await source(p)) ?? '';
+    assert.ok(c.includes('id="one" text="a"') && c.includes('id="two" text="b"'), `a tab has both edits: ${c}`);
   }
   await b.close();
   await a.reload();
   await started(a);
-  const c = JSON.stringify((await op(a, 'get_composition', { name: 'tabs' })).result);
-  assert.ok(c.includes('"one":"a"') && c.includes('"two":"b"') && c.includes('from a'), `storage has both edits: ${c.slice(0, 400)}`);
+  const c = (await source(a)) ?? '';
+  assert.ok(c.includes('id="one" text="a"') && c.includes('id="two" text="b"') && c.includes('from a'), `storage has both edits: ${c}`);
   await context.close();
 });

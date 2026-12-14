@@ -18,7 +18,7 @@ import type { Range } from '../../core/types.ts';
 import { formatOf } from '../../core/tsx-tree.ts';
 import { tsxWorld } from '../../core/tsx-world.ts';
 import { parseTsx } from '../tsx-parse.ts';
-import { tsxTarget } from '../engine-draw.ts';
+import { tsxTarget } from '../tsx-target.ts';
 
 /** An element id, or a list of ids that move as one (a card and its label). */
 export type Unit = string | string[];

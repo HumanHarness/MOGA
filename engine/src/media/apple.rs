@@ -43,6 +43,7 @@ use objc2_core_video::{
     kCVImageBufferYCbCrMatrixKey, kCVPixelBufferIOSurfacePropertiesKey,
     kCVPixelBufferMetalCompatibilityKey, kCVPixelBufferPixelFormatTypeKey,
     kCVPixelFormatType_32BGRA, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+    kCVPixelFormatType_444YpCbCr16BiPlanarVideoRange,
 };
 use objc2_core_video::{
     kCVImageBufferContentLightLevelInfoKey, kCVImageBufferMasteringDisplayColorVolumeKey,
@@ -525,9 +526,14 @@ impl Decoder for Clip {
                 // HDR and wide gamut in 16 bits, the values still as the clip encodes them: the renderer converts them
                 Some(p) => (Layout::Rgba16, Some(p)),
                 None if self.request != Some(kCVPixelFormatType_32BGRA) => {
-                    // compressed planes are asked for uncompressed; any others the engine cannot read, as BGRA
-                    let plain = uncompressed(format).filter(|_| self.request.is_none());
-                    self.request = Some(plain.unwrap_or(kCVPixelFormatType_32BGRA));
+                    // compressed planes are asked for uncompressed; any others the engine cannot read (ProRes 4444's
+                    // own 'y416'), as 16-bit 4:4:4 planes when the clip is HDR or wide gamut, which BGRA would clip to
+                    // sRGB, else as BGRA
+                    let first = self.request.is_none();
+                    let plain = uncompressed(format).filter(|_| first);
+                    let wide = (first && !srgb)
+                        .then_some(kCVPixelFormatType_444YpCbCr16BiPlanarVideoRange);
+                    self.request = Some(plain.or(wide).unwrap_or(kCVPixelFormatType_32BGRA));
                     self.reader = None;
                     return self.frame(index);
                 }

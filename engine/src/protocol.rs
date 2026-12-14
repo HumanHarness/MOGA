@@ -537,11 +537,7 @@ pub async fn planes(
             "{w}×{h}: 4:2:0 video needs an even width and height"
         ));
     }
-    let target = gpu.target(w, h);
-    gpu.draw_target(
-        &prims,
-        &target.create_view(&wgpu::TextureViewDescriptor::default()),
-    );
+    let working = gpu.draw_working(&prims);
     let convert =
         convert.get_or_insert_with(|| Convert::new(&gpu.device, gpu.output, Layout::Nv12));
     let layout = convert.planes;
@@ -570,7 +566,7 @@ pub async fn planes(
     convert.record(
         &gpu.device,
         &mut enc,
-        &target,
+        &working,
         &Planes {
             y: y.create_view(&Default::default()),
             uv: uv.create_view(&Default::default()),

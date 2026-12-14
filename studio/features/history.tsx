@@ -7,6 +7,7 @@
 // of their own, so they can be undone too. A version made for a comment shows that comment's words; a snapshot names
 // the version. A version that only changed the project's code is left out unless asked (history-list.ts), and a row
 // names the compositions its version changed as chips under its title.
+import { endDiff } from './diff-status';
 import { effect, Scroll, signal, Text, View } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { Button, Hint, IconButton } from '../ui/button';
@@ -15,26 +16,11 @@ import { Empty } from '../ui/surface';
 import { Icon, type IconName } from '../ui/icon';
 import { cornersOf, ListCard } from '../ui/list';
 import { rpc, type Commit, type Unit } from '../api';
-import {
-  active,
-  activeTab,
-  composition,
-  docItem,
-  info,
-  loadVersions,
-  mediaFile,
-  refresh,
-  restoreTo,
-  reviseProject,
-  tabs,
-  tell,
-  timeline,
-  versions,
-} from '../store';
+import { activeTab, composition, docItem, info, loadVersions, mediaFile, refresh, restoreTo, reviseProject, tell, timeline, versions } from '../store';
 import { layerFocus } from './layer-focus';
 import { Chip } from '../ui/chip';
 import { compositionIcon, compositionLabel } from './labels';
-import { compositionsOf, otherFiles, shown } from './history-list';
+import { compositionsOf, otherFiles, shown, tabComposition } from './history-list';
 import { RightMenu, type MenuEntries } from '../ui/menu';
 import { copy } from './copy';
 import { asked, openSide } from '../panels';
@@ -119,8 +105,8 @@ export function lookAt(c: Commit) {
  * else the first one it changed, so a version is never shown on a composition it did not touch (or on none, before
  * any is open). */
 export function shownIn(c: Commit) {
-  const touched = c.changes.flatMap((x) => /^compositions\/(.+)\.json$/.exec(x.path)?.[1] ?? []);
-  const open = composition();
+  const touched = compositionsOf(c);
+  const open = tabComposition(activeTab()) ?? composition();
   return open && (!touched.length || touched.includes(open)) ? undefined : touched[0];
 }
 /** Opens the history on one version (from a note's thread): before and after in the preview. */
@@ -161,7 +147,7 @@ export function RevertButton() {
           testID="compare-revert"
         />
       </If>
-      <If when={against()}>
+      <If when={against() && activeTab()?.kind !== 'tsx'}>
         <Button
           label={tr('history.restore_short')}
           accessibilityLabel={tr('history.restore')}
@@ -186,7 +172,7 @@ export function RevertButton() {
 export function scopeInFront(): Scope {
   const f = layerFocus();
   if (f) return { composition: f.composition, element: f.layer };
-  const c = composition();
+  const c = tabComposition(activeTab()) ?? composition();
   return c && !docItem() && !mediaFile() ? { composition: c } : null;
 }
 /** Looks at what is in front as it is now against a version, in its own tab's compare mode: the compare bar's ✕ ends it. */
@@ -201,11 +187,6 @@ export function diffAgainst(c: Commit, s: Scope) {
     element: s?.element,
     against: true,
   });
-}
-/** The tab in front back to itself, out of compare mode. */
-export function endDiff() {
-  const i = active();
-  tabs.set(tabs().map((t, k) => (k === i ? { ...t, compare: undefined } : t)));
 }
 /** Takes back one version: in a scope, only what it did there (each element back to how it was just before it, as the
  * files are now, so later changes elsewhere stay); for the whole project, field by field as `revert` does. A version
@@ -350,6 +331,7 @@ function Avatar(props: { c: Commit }) {
  * back to before it), and its id to copy. */
 function versionMenu(c: Commit, latest: boolean, s: Scope): MenuEntries {
   const waits = waitsFor(c, s);
+  const canRestore = !s || activeTab()?.kind !== 'tsx';
   return [
     comparable(c) && { label: tr('history.compare'), icon: 'git-compare', onSelect: () => lookAt(c), testID: `version-menu-compare-${c.id}` },
     !latest && { label: tr('history.diff_now'), icon: 'scan-eye', onSelect: () => diffAgainst(c, s), testID: `version-menu-diff-${c.id}` },
@@ -357,10 +339,12 @@ function versionMenu(c: Commit, latest: boolean, s: Scope): MenuEntries {
     waits && { label: tr('history.accept'), icon: 'check', onSelect: () => void decideVersion(c, 'accept', s), testID: `version-menu-accept-${c.id}` },
     waits && { label: tr('history.reject'), icon: 'x', onSelect: () => void decideVersion(c, 'rollback', s), testID: `version-menu-reject-${c.id}` },
     !waits &&
+      canRestore &&
       comparable(c) &&
       !latest && { label: tr('history.restore'), icon: 'rotate-ccw-clock', onSelect: () => void restoreIn(s, c.id), testID: `version-menu-restore-${c.id}` },
     !waits && comparable(c) && { label: tr('history.revert'), icon: 'undo-2', onSelect: () => void revertChange(c, s), testID: `version-menu-revert-${c.id}` },
     !waits &&
+      canRestore &&
       !!c.parent && { label: tr('history.before'), icon: 'clock', onSelect: () => void revertVersion(c.id, s, c), testID: `version-menu-before-${c.id}` },
     { type: 'separator' },
     { label: tr('menu.copy_id'), icon: 'hash', onSelect: () => void copy(c.id, c.id.slice(0, 8)), testID: `version-menu-copy-${c.id}` },
@@ -434,13 +418,15 @@ export function Row(props: { c: Commit; latest: boolean; index: number; count: n
                 {/* taking this one change back, or going back to it */}
                 <If when={comparable(c)}>
                   <IconButton icon="undo-2" label={tr('history.revert')} size="sm" onPress={() => void revertChange(c, s)} testID={`revert-${c.id}`} />
-                  <IconButton
-                    icon="rotate-ccw-clock"
-                    label={tr('history.restore')}
-                    size="sm"
-                    onPress={() => void restoreIn(s, c.id)}
-                    testID={`restore-${c.id}`}
-                  />
+                  <If when={!s || activeTab()?.kind !== 'tsx'}>
+                    <IconButton
+                      icon="rotate-ccw-clock"
+                      label={tr('history.restore')}
+                      size="sm"
+                      onPress={() => void restoreIn(s, c.id)}
+                      testID={`restore-${c.id}`}
+                    />
+                  </If>
                 </If>
               </If>
             }
@@ -593,8 +579,7 @@ export function ProjectVersions() {
 const elementLists = scoped<Record<string, Commit[]>>({});
 const asking = perScope(() => new Set<string>());
 export function versionsIn(s: NonNullable<Scope>): Commit[] | null {
-  const file = `compositions/${s.composition}.json`;
-  if (!s.element) return versions().filter((c) => c.op === 'start' || c.changes.some((x) => x.path === file));
+  if (!s.element) return versions().filter((c) => c.op === 'start' || compositionsOf(c).includes(s.composition));
   const key = `${s.composition}#${s.element}@${versions()[0]?.id ?? ''}`;
   const got = elementLists()[key];
   const busy = asking();

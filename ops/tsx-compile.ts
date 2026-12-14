@@ -72,6 +72,12 @@ export async function compileTsx(dir: string, rel: string, proposed?: string): P
   return JSON.parse(m.compile(got.entry, JSON.stringify(got.files))) as TsxSummary;
 }
 
+/** Compile a pinned project version without consulting any files in the working project. */
+export async function compileTsxSources(entry: string, sources: Record<string, string>): Promise<TsxSummary> {
+  const m = await load();
+  return JSON.parse(m.compile(entry, JSON.stringify(sources))) as TsxSummary;
+}
+
 /** At each time (seconds), every element drawn then and where, in drawing order; the diagnostics instead when the
  * composition does not compile. */
 export async function tsxBoxesAt(dir: string, rel: string, times: number[]): Promise<{ frames: TsxBox[][] } | { diagnostics: TsxDiagnostic[] }> {

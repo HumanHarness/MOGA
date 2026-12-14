@@ -2,7 +2,7 @@
 // compositions its version changed.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { compositionsOf, otherFiles, quiet, shown, type Listed } from '../studio/features/history-list.ts';
+import { tabComposition, tsxAt, compositionsOf, otherFiles, quiet, shown, type Listed } from '../studio/features/history-list.ts';
 
 const v = (op: string, paths: string[], more: Partial<Listed> = {}): Listed & { id: string } => ({
   id: `${op}:${paths.join(',')}`,
@@ -47,4 +47,25 @@ test('the list leaves out code-only versions, counts them, and keeps one still w
     hidden: 1,
   });
   assert.deepEqual(shown(all, { all: true }), { list: all, hidden: 0 });
+});
+
+test('TSX versions are listed by composition, including in folders, and the graph is not a composition', () => {
+  const name = 'shots/first';
+  const path = 'compositions/shots/first.tsx';
+  const edit = v('set_tsx_attr', [path, 'compositions/shots/first.graph.json', 'compositions/second.json']);
+  assert.deepEqual(compositionsOf(edit), [name, 'second']);
+  assert.deepEqual(otherFiles(edit), ['first.graph']);
+  assert.equal(tabComposition({ kind: 'tsx', name: path }), name);
+  assert.equal(tabComposition({ kind: 'composition', name }), name);
+  assert.equal(tabComposition({ kind: 'asset', name }), undefined);
+  const list = [
+    { id: 'gone', changes: [{ path, before: 'hash', after: null }] },
+    { id: 'other', changes: [] },
+    { id: 'converted', changes: [{ path, before: null, after: 'hash' }] },
+    { id: 'start', changes: [] },
+  ];
+  assert.equal(tsxAt(name, 'now', false, list), false);
+  assert.equal(tsxAt(name, 'other', false, list), true);
+  assert.equal(tsxAt(name, 'converted', false, list), true);
+  assert.equal(tsxAt(name, 'start', false, list), false);
 });

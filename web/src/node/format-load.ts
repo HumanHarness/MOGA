@@ -1,7 +1,7 @@
 // The moga-format Wasm in the web version (web/vite.config.ts aliases ops/format-load.ts here): the engine's own TSX
 // reader, so live sync reads compositions as their trees here as on the desktop (ops/tsx-parse.ts,
-// docs/decisions/web.md#tsx). Its bytes load only when a project's sync starts (load, through core/sync-patch.ts
-// tsxReady), so a tab that syncs nothing never carries them.
+// docs/decisions/web.md#tsx). Its bytes load before a project's first operation (web/src/moga.ts) or when its sync
+// starts (through core/sync-patch.ts tsxReady), not with the page.
 import { initSync } from '../../../engine/format/dist/moga_format.js';
 
 let ready = false;

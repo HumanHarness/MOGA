@@ -7,7 +7,7 @@ import path from 'node:path';
 import { GRADE_OPERATIONS } from './grade.ts';
 import { CAMERA, cameraEdit, cardsStayBeside, elementOf, evenSides, formatSize, listOf, mediaRef, mutateComposition } from './editing.ts';
 import { S } from './inputs.ts';
-import { MG, applyPatch, type PatchOp } from '../project.ts';
+import { MG } from '../project.ts';
 import type { Compiled, Doc, Layer } from '../../core/types.ts';
 import { ICON, LABEL } from '../../core/composition-rpc.ts';
 import { CLEAR } from '../../core/ground.ts';
@@ -394,29 +394,6 @@ export const COMPOSITION_OPERATIONS: Operation[] = [
       return { composition, element };
     },
   },
-  rpcOperation('patch_composition', {
-    fr: 'FR1',
-    description:
-      'Apply an RFC 6902 JSON Patch (add, replace, remove, test) to a composition. In a list, a path step may be an item\'s id instead of its index, and an element\'s id or name finds it however deep it is nested: /elements/card1/props/x (the element ids get_composition and timeline show). Give each element you add a short name people would call it ("name": "标题"), unique in the composition: tools take it wherever they take an id. A nested composition\'s transition in is { type, dur } on it: type cut, fade, push, zoom, blur, iris, ink, slide, cover, uncover, cube, flip, split, clock, wipe or zoom-through (taste says what each does on the frame).',
-    mutates: true,
-    positional: ['name'],
-    run: (ctx, i) =>
-      mutateComposition(ctx, i.name, (d) => {
-        // a path step may be an element's name too
-        const names = MG.elementNames(d),
-          ids = new Set(MG.elementIds(d));
-        const plain = (k: string) => k.replace(/~1/g, '/').replace(/~0/g, '~');
-        const path = (p: string) =>
-          p
-            .split('/')
-            .map((k) => (!ids.has(plain(k)) && names.has(plain(k)) ? names.get(plain(k))! : k))
-            .join('/');
-        return applyPatch(
-          d,
-          (i.patch as PatchOp[]).map((o) => ({ ...o, path: path(o.path) })),
-        );
-      }),
-  }),
   {
     name: 'move_element',
     fr: 'FR1',

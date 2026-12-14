@@ -99,6 +99,12 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: cargo test --release --lib --manifest-path engine/Cargo.toml
       - run: cargo build --release --bin moga-gpu --manifest-path engine/Cargo.toml
+      - name: Verify equivalent GPU frames on software Vulkan
+        run: |
+          node engine/ax/verify.ts --index 1 --budget 0
+          node engine/ax/verify.ts --index 2 --budget 0
+          node engine/ax/verify.ts --seed 1 --index 3 --budget 0
+          node engine/ax/search.ts --seed 1 --budget 2
       - run: cargo build --release --lib --target wasm32-unknown-unknown --manifest-path engine/Cargo.toml
       - run: wasm-bindgen --target web --out-dir engine/pkg engine/target/wasm32-unknown-unknown/release/moga_gpu.wasm
       # the clock and work-in-parallel seams on the web (web.md section 9): a baked frame's chunks decoded through them in

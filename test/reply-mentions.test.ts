@@ -1,7 +1,8 @@
 // A reply's mentions: what the agent cites (agent/ref-material.ts CITING) and how the Studio reads it into a chip that opens it.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { changeOf, mentionOf } from '../studio/features/mention-refs.ts';
+import { branchCitation, changeOf, mentionOf } from '../studio/features/mention-refs.ts';
+import { comparisonsOf } from '../studio/features/call-touches.ts';
 import { citeMade } from '../agent/results.ts';
 
 test('a mention names a version, a run of them, or a thing in the project', () => {
@@ -33,6 +34,25 @@ test('a cited version opens from the one before it to it; a run from before its 
   // the first version has nothing to compare with, and one the history does not hold cannot open
   assert.equal(changeOf({ kind: 'commit', first: 'c0', last: 'c0' }, versions), null);
   assert.equal(changeOf({ kind: 'commit', first: 'zz', last: 'zz' }, versions), null);
+});
+
+test('only branch heads already linked by this reply’s successful pinned comparison lose a duplicate commit chip', () => {
+  const versions = [{ id: 'base', parent: 'start' }];
+  const head = 'a'.repeat(64);
+  const compare = [
+    { composition: 'main', branch: 'A', version: head },
+    { composition: 'main', branch: 'B', version: 'base' },
+    { composition: 'main', version: 'older' },
+  ];
+  const call = { name: 'show_in_studio', input: { compare }, ok: true };
+  const saved = comparisonsOf([call]);
+  assert.equal(branchCitation(head, saved, versions), true);
+  for (const id of ['base', 'older', 'other', head.slice(0, 8), 'base..' + head, head + '..' + head]) {
+    assert.equal(branchCitation(id, saved, versions), false);
+  }
+  assert.equal(branchCitation(head, [], versions), false);
+  assert.equal(branchCitation(head, comparisonsOf([{ ...call, ok: false }]), versions), false);
+  assert.equal(branchCitation(head, comparisonsOf([{ ...call, input: { compare: [compare[0], { composition: 'main', branch: 'D' }] } }]), versions), false);
 });
 
 test('a reply said with an edit cites the version that edit made', () => {

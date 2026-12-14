@@ -14,6 +14,10 @@
 //! (docs/decisions/web.md section 8). `--device-fonts` also looks a family up among the device's own fonts, as
 //! before; `--no-device-fonts` is the default and still accepted.
 //!
+//! `--observe --json` includes each drawn frame's logical GPU work in `frames[].work`. An incomplete frame fails
+//! the run. Only the initial traversal is observed, keeping the throughput loop free of instrumentation.
+//! With --observe, --ax-layout 50..150 varies the texture sharing budget for all traversals (100 is normal).
+//!
 //! `--repeat N` draws the whole list N more times without reading pixels back, for a throughput figure.
 //!
 //!   moga-gpu --source film.tsx --encode out.mp4 [--encoder auto|hardware|ffmpeg] [--codec h264|h265]
@@ -136,16 +140,24 @@ fn main() {
 }
 
 fn run() -> Result<(), String> {
-    if std::env::args().nth(1).as_deref() == Some("--serve") {
+    let mode = std::env::args().nth(1);
+    if matches!(mode.as_deref(), Some("--serve" | "--pages" | "--mix"))
+        && std::env::args()
+            .skip(2)
+            .any(|a| matches!(a.as_str(), "--observe" | "--ax-layout"))
+    {
+        return Err("--observe requires --json with --source or --frames".into());
+    }
+    if mode.as_deref() == Some("--serve") {
         return serve(std::env::args().any(|a| a == "--device-fonts"));
     }
-    if std::env::args().nth(1).as_deref() == Some("--pages") {
+    if mode.as_deref() == Some("--pages") {
         let project = std::env::args()
             .nth(2)
             .ok_or("--pages <the project's folder>")?;
         return pages(&project);
     }
-    if std::env::args().nth(1).as_deref() == Some("--mix") {
+    if mode.as_deref() == Some("--mix") {
         let (spec, out) = (std::env::args().nth(2), std::env::args().nth(3));
         return mix(
             &spec.ok_or("--mix <spec.json> <out.f32>")?,
@@ -163,6 +175,8 @@ fn run() -> Result<(), String> {
     let mut step = 1usize;
     // print each frame's display list (its items, as Debug) instead of drawing it
     let mut items = false;
+    let mut observe = false;
+    let mut ax_layout = None;
     let mut summary = false;
     let mut export = Export::default();
     let (mut media_root, mut media_backend) = (None::<String>, None::<String>);
@@ -185,6 +199,14 @@ fn run() -> Result<(), String> {
             "--out" => out = args.next(),
             "--repeat" => repeat = args.next().and_then(|v| v.parse().ok()).unwrap_or(0),
             "--json" => json = true,
+            "--observe" => observe = true,
+            "--ax-layout" => {
+                ax_layout = Some(
+                    args.next()
+                        .and_then(|n| n.parse::<u32>().ok())
+                        .ok_or("--ax-layout expects a percentage from 50 to 150")?,
+                );
+            }
             // the default: a text draws only with the faces it is given (the stage's and the project's), never the device's
             "--no-device-fonts" => no_device_fonts = true,
             "--device-fonts" => device_fonts = true,
@@ -198,6 +220,12 @@ fn run() -> Result<(), String> {
             "--unexact" => unexact = true,
             _ => return Err(format!("unknown argument {a}")),
         }
+    }
+    if ax_layout.is_some() && !observe {
+        return Err("--ax-layout requires --observe --json".into());
+    }
+    if observe && (!json || summary || check || items || export.path.is_some()) {
+        return Err("--observe requires --json with --source or --frames and cannot be used with --summary, --check, --items or --encode".into());
     }
     // a source file is compiled here, in process, and sampled here: nothing in between
     let mut compile_ms = None;
@@ -380,14 +408,12 @@ fn run() -> Result<(), String> {
         list[0].frame.width.round() as u32,
         list[0].frame.height.round() as u32,
     );
-    let target = gpu.target(w, h);
-    let view = target.create_view(&wgpu::TextureViewDescriptor::default());
     if let Some(path) = &export.path {
         let done = export.run(
             path,
             &mut painter,
             &mut gpu,
-            &target,
+            &adapter,
             list.iter().map(|l| (l.n, &l.frame)),
             w,
             h,
@@ -395,6 +421,8 @@ fn run() -> Result<(), String> {
         );
         return done.and_then(|()| outside_done(&mut gpu));
     }
+    let target = gpu.target(w, h);
+    let view = target.create_view(&wgpu::TextureViewDescriptor::default());
     if let Some(dir) = &out {
         std::fs::create_dir_all(dir).map_err(|e| format!("{dir}: {e}"))?;
     }
@@ -402,9 +430,23 @@ fn run() -> Result<(), String> {
     // one pass with every frame read back (and written when --out is given), timed step by step
     let mut rows = vec![];
     let mut hashes = vec![];
+    let mut work = vec![];
+    if observe {
+        if let Some(percent) = ax_layout {
+            gpu.set_ax_layout(percent)?;
+        }
+        gpu.observe(true);
+    }
     for line in &list {
         let a = Instant::now();
         let (prims, tally) = painter.paint(&line.frame);
+        if observe && !prims.missing.is_empty() {
+            return Err(format!(
+                "frame {}: {} missing draws, cannot observe an incomplete frame",
+                line.n,
+                prims.missing.len()
+            ));
+        }
         for m in &prims.missing {
             eprintln!("moga-gpu: frame {}: not drawn: {m}", line.n);
         }
@@ -412,6 +454,12 @@ fn run() -> Result<(), String> {
         gpu.draw(&prims, &view);
         let pixels = read_back(&gpu, &target, w, h)?;
         let c = Instant::now();
+        if observe {
+            let snapshot = gpu
+                .observation()
+                .ok_or_else(|| format!("frame {}: missing GPU observation", line.n))?;
+            work.push(serde_json::to_value(snapshot).map_err(|e| e.to_string())?);
+        }
         if unexact {
             hashes.push(digest(&pixels));
         }
@@ -426,12 +474,16 @@ fn run() -> Result<(), String> {
         ));
     }
 
+    if observe {
+        gpu.observe(false);
+    }
     outside_done(&mut gpu)?;
     if unexact {
         unexact_check(&mut painter, &mut gpu, &target, &view, &list, &hashes, w, h)?;
     }
 
     // throughput: draw every frame again, waiting for the GPU once per frame but reading nothing back
+    let mut timed_frames = 0usize;
     let mut thr = None;
     if repeat > 0 {
         let a = Instant::now();
@@ -442,10 +494,10 @@ fn run() -> Result<(), String> {
                 gpu.device
                     .poll(wgpu::PollType::wait_indefinitely())
                     .map_err(|e| format!("poll: {e}"))?;
+                timed_frames += 1;
             }
         }
-        let n = (repeat * list.len()) as f64;
-        thr = Some(n / a.elapsed().as_secs_f64());
+        thr = Some(timed_frames as f64 / a.elapsed().as_secs_f64());
     }
 
     let med = |mut v: Vec<f64>| {
@@ -455,11 +507,19 @@ fn run() -> Result<(), String> {
     let encode = med(rows.iter().map(|r| r.1).collect());
     let draw = med(rows.iter().map(|r| r.2).collect());
     if json {
-        let frames: Vec<_> = rows.iter().map(|(n, e, d, t)| serde_json::json!({ "n": n, "encodeMs": e, "drawReadMs": d, "items": t.items, "glyphs": t.glyphs, "segments": t.segments })).collect();
-        let report = serde_json::json!({
+        let mut frames: Vec<_> = rows.iter().map(|(n, e, d, t)| serde_json::json!({ "n": n, "encodeMs": e, "drawReadMs": d, "items": t.items, "glyphs": t.glyphs, "segments": t.segments })).collect();
+        for (frame, snapshot) in frames.iter_mut().zip(work) {
+            frame["work"] = snapshot;
+        }
+        let mut report = serde_json::json!({
             "adapter": { "name": info.name, "backend": format!("{:?}", info.backend), "type": format!("{:?}", info.device_type), "driver": info.driver },
-            "size": [w, h], "compileMs": compile_ms, "sampleMs": sample_ms, "initMs": init_ms, "medianEncodeMs": encode, "medianDrawReadMs": draw, "framesPerSecond": thr, "frames": frames,
+            "size": [w, h], "compileMs": compile_ms, "sampleMs": sample_ms, "initMs": init_ms, "medianEncodeMs": encode, "medianDrawReadMs": draw, "framesPerSecond": thr,
         });
+        report["frames"] = serde_json::Value::Array(frames);
+        if let Some(percent) = ax_layout {
+            report["axLayout"] = percent.into();
+            report["axTimedFrames"] = timed_frames.into();
+        }
         println!("{report}");
     } else {
         println!(
@@ -638,7 +698,7 @@ impl Export {
         path: &str,
         painter: &mut Painter,
         gpu: &mut Renderer,
-        target: &wgpu::Texture,
+        adapter: &wgpu::Adapter,
         frames: impl ExactSizeIterator<Item = (u64, &'a Frame)>,
         w: u32,
         h: u32,
@@ -658,9 +718,8 @@ impl Export {
         s.ten_bit = self.ten_bit;
         s.sound = self.sound.as_ref().map(Into::into);
         let prefer = encode::Prefer::parse(self.prefer.as_deref().unwrap_or("auto"))?;
-        let view = target.create_view(&wgpu::TextureViewDescriptor::default());
         let t0 = Instant::now();
-        let backend = encode::open(&gpu.device, &gpu.queue, &s, prefer)?;
+        let backend = encode::open(adapter, &gpu.device, &gpu.queue, &s, prefer)?;
         let mut encoder = encode::Encoder::new(&gpu.device, backend, &s);
         let open_ms = t0.elapsed().as_secs_f64() * 1e3;
         let frames: Vec<_> = frames.collect();
@@ -680,10 +739,11 @@ impl Export {
                 painter.preroll(soon);
             }
             let b = Instant::now();
-            gpu.draw(&prims, &view);
+            let working = gpu.draw_working(&prims);
             times.push(((b - a).as_secs_f64() * 1e3, b.elapsed().as_secs_f64() * 1e3));
-            encoder.frame(&gpu.device, &gpu.queue, target, n - base)?;
+            encoder.frame(&gpu.device, &gpu.queue, &working, n - base)?;
         }
+        encoder.drain(&gpu.device)?;
         // where an export's time goes, per stage: total, median and 95th percentile milliseconds a frame
         let stage = |v: Vec<f64>| {
             let total: f64 = v.iter().sum();
