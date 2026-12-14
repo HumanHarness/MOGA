@@ -254,7 +254,12 @@ export function convertOnOpen(ctx: Context, run: (name: string, input: unknown, 
     p = (async () => {
       if (!ctx.project.list('compositions').some((n) => !fs.existsSync(path.join(dir, 'compositions', `${n}.tsx`)))) return;
       try {
-        const r = (await run('convert_project', {}, { ...ctx, opened: false })) as Converted;
+        // MOGA's own change, not the agent's or the person's: no one is asked to review it
+        const r = (await run(
+          'convert_project',
+          {},
+          { ...ctx, opened: false, surface: undefined, by: undefined, client: undefined, session: undefined },
+        )) as Converted;
         said(`converted to TSX: ${r.converted.map((c) => c.composition).join(', ')}; the JSON is kept in ${r.kept}`);
       } catch (e) {
         said(`left in JSON, as it could not be converted: ${(e as Error).message}`);
