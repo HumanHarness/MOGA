@@ -1,5 +1,15 @@
 # Turn a recording into keyframes
 
+## Record a position in Studio
+
+Pause on a local TSX layer with editable numeric `x` and `y`. Select the layer and press the recording button beside Play. Press in the preview where the layer should start. The pointer sets its absolute position, so pressing away from the layer can make it jump.
+
+Drag to move. The clock starts on the first press, keeps running while you lift and stops at the layer end or when you press Stop. Press again during a pause to continue the same take. Review the path and time range. Redo starts over at the original playhead and Cancel discards the take. Neither changes the file.
+
+Apply writes both axes with one `apply_take`. Undo once to restore both. To redo only the middle, move the playhead to the start of that stretch and stop at its end. For other attributes, layers or channels use the operation below.
+
+## Capture an input for reuse
+
 Open [capture.html](capture.html) locally. Use a mouse, trackpad or pen to draw, pause and lift. Save the recording beside your project as `take.json`. The first press sets zero. The pad records one pointer at a time and saves only the events the browser delivers. Some devices report a constant pressure while pressed.
 
 Use one take for several values. For example, let horizontal motion steer an element and the press brighten a second one. Choose `x`, `y` (positive down), `pressure` or `pressed` with `channel`. Each goes from zero to one. Set `low` and `high` separately on each call to change the output range or reverse it. The recording remains intact.

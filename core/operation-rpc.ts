@@ -35,6 +35,7 @@ import { libraryInputs, type LibraryResults } from './library-rpc.ts';
 // JSON operations shared by the registry and the Studio's Hono client. Runtime validation stays in registry.run.
 import type { ProjectEntry, ProjectInfo } from './project-info.ts';
 import { missingMediaInputs, type MissingMediaResults } from './missing-media-rpc.ts';
+import { applyTakeInput, type AppliedTake } from './performance-rpc.ts';
 import { curvePresetInputs, type CurvePresetResults } from './curve-preset-rpc.ts';
 import { renderInputs, type RenderResults } from './render-rpc.ts';
 import { accountInputs, type AccountResults } from './account-rpc.ts';
@@ -123,6 +124,7 @@ export const rpcInputs = {
   ...projectCoverInputs,
   ...fileImportInputs,
   ...downloadInputs,
+  apply_take: applyTakeInput,
   ...curvePresetInputs,
   ...renderInputs,
   ...accountInputs,
@@ -411,6 +413,7 @@ export type RpcResults = CurvePresetResults &
     timeline: TimelineResult;
     used_in: CompositionUse[];
     elements_at: VisibleFrame | VisibleFrame[] | VisibleStretch;
+    apply_take: AppliedTake;
     element_params: ElementParams;
     /** a TSX composition: the file written, the element and the values set */
     set_param: (Doc & { fitted?: number; missed_by?: number }) | { path: string; element: string; names: string[] };
@@ -476,6 +479,7 @@ type Inputs = {
           | 'relink_media'
           | 'link_codebase'
           | 'add_site'
+          | 'apply_take'
           | 'set_param'
           | 'restore'
           | 'adopt_branch'
