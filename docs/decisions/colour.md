@@ -168,7 +168,11 @@ give the same figures):
 
 Exported again, the master's twelve frames say MaxCLL/MaxFALL 1056/918 cd/m², what its frames hold. The master tone
 mapped is 26.8 dB from Netflix's own SDR grade of the frame: a colourist's grade, not a formula, so that figure is only
-printed. On the Mac mini, AVFoundation lands 50–57 dB from ffmpeg's decode of every clip.
+printed. On the Mac mini, AVFoundation lands 50–57 dB from ffmpeg's decode of every clip. On Windows (BEAR-PC, RTX
+3090) every check passes with the Linux figures (69.8, 69.8, 69.3, 48.2, 58.7, 59.1, 59.1 dB; tone mapped 48.2, 48.3,
+48.0). Media Foundation decodes the P3 H.264 48.3 dB from ffmpeg's frame in sRGB and 58.3 dB from ffmpeg's own decode.
+That machine has no Media Foundation decoder for ProRes or HEVC (no HEVC Video Extension), so those clips fall back to
+ffmpeg there and do not test Media Foundation's 10-bit or HDR path.
 
 Running it found four faults, all fixed:
 
