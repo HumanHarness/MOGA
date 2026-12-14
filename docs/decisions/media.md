@@ -51,9 +51,9 @@ back, against copying each frame out and uploading it: 1080p 575 frames/s agains
 bit for bit, and every fixture still shows the right frame forward and shuffled. A seek still costs far more than the
 next frame (83 ms a frame for a 4K list that jumps, 0.1 ms in order), which is what decoding ahead (section 3) is for.
 
-Windows is next: Media Foundation's DXGI device manager decodes into D3D11 textures, shared into wgpu's D3D12 device;
-the same interop serves the encoder (section 4). Android needs an `AHardwareBuffer` imported into Vulkan through
-wgpu-hal, which wgpu 29 has no API for.
+Windows is next: Media Foundation's DXGI device manager already decodes into D3D11 textures (copied back to memory
+for now, backlog 7); sharing them into wgpu's D3D12 device, which serves the encoder too (section 4), is what is left.
+Android needs an `AHardwareBuffer` imported into Vulkan through wgpu-hal, which wgpu 29 has no API for.
 
 ## 3. Preview: the engine decodes ahead; the stage keeps its own policy
 
@@ -218,12 +218,32 @@ The proposal:
    both: a decoder that fails mid-clip hands over to software (FilmCraft's `HybridDecoder`); a probe can promise more
    than the driver does, so a failed open retries in software; VA-API copy-back needs libva 2.21 or later; render-node
    numbers change between boots, so enumerate them; a test passes only when it confirms the hardware lane really
-   engaged. Media Foundation decodes on the CPU until it is given the GPU's device (DXGI device manager), which comes
-   with item 5. Zero-copy on Linux (a dmabuf imported into Vulkan) waits for the same wgpu-hal import Android needs.
-8. **Integer ticks and fractional frame rates** (section 5): done but for a timecode track on the AVAssetWriter path
-   and evaluation taking (frame, rate), which is the time evaluation work's.
-9. **Smaller fixes**: Media Foundation's
-   slow open; mipmaps for footage drawn much smaller than its size. ~~A colour reference for AVFoundation against
+   engaged. Windows decodes on the GPU too (`media/windows.rs`): the source reader is handed a DXGI device manager over
+   one D3D11 device the process shares, made on a thread of its own as the backend is (190 ms on BEAR-PC), and each
+   NV12 frame is copied from the decoder's texture into one the CPU maps (0.8 ms at 1080p; locking the sample's buffer
+   took 7). A frame counts as hardware only from a texture bound to the decoder: Media Foundation decodes a clip DXVA
+   refuses (5120×2880 H.264 on the RTX 3090) in software and still hands it over as a texture, so such a clip, one
+   whose decoder fails, and one put out as RGB32 (turned, or full range) decode in software as before; at most six
+   clips on the GPU at once, `MOGA_HWDEC=off` for none. On BEAR-PC the film of cuts exports at 150 to 156 fps
+   against 131 to 140, on 1.3 to 1.5 cores instead of 4.3 to 4.9, the file byte for byte the same; the preview plays
+   it at 120 fps with a cut's p95 wait unchanged at 2.1 ms, on half a core instead of 1.3. A shuffled seek in a 1080p
+   clip is slower on the GPU (p90 80 ms against 66), in 4K faster (median 95 against 120). Zero-copy on Linux (a
+   dmabuf imported into Vulkan) waits for the same wgpu-hal import Android needs.
+8. **Integer ticks and fractional frame rates** (section 5): done but for evaluation taking (frame, rate), which is the
+   time evaluation work's. Apple exports carry a timecode track from 00:00:00:00, drop-frame at NTSC rates, as the
+   ffmpeg path does: AVAssetWriter writes it into a .mov; into an .mp4, which it refuses one, `encode/timecode.rs` adds
+   it after the file is written, laid out as ffmpeg's muxer writes it.
+9. **Smaller fixes**: ~~Media Foundation's slow open~~ (`moga-media`'s open, BEAR-PC, a cold process: 110 to 180 ms
+   down to 52 to 84 in software). Most of it was Media Foundation's own first use in a process, loading the source,
+   the decoder and the video processor; the reader now asks for NV12 or RGB32 once, from the stored type, instead of
+   RGB32 and then NV12 (the video processor loaded and set up for nothing: 80 to 130 ms), and reads the samples'
+   times on a second thread while the decoder is set up. What is left is Media Foundation's: about 25 ms to make the
+   first reader, the decoder's first set-up, and the sample scan, which reads the whole file (about 1 ms a MB: 10 ms
+   for 10 s of 1080p, 250 to 450 ms for two minutes) and could read the MP4 index instead. On the GPU a cold process
+   also waits for the D3D11 device, unless the backend was made long enough before (a player or an export is).
+   ~~Mipmaps for footage drawn much smaller than its size~~ (a picture drawn at under half its size gets a mip chain,
+   area-averaged, and is sampled at the level two texels to a pixel; at half its size or more nothing changes);
+   ~~a colour reference for AVFoundation against
    ffmpeg~~ (done, #1256): AVFoundation turned every frame into BGRA its own way (its matrix guessed for an untagged
    clip, BT.709 from 720 lines where ffmpeg takes BT.601; its own chroma filter and range handling). It now reads the
    decoder's own planes (losslessly compressed ones asked for plain) and the GPU turns them into RGB with the clip's
