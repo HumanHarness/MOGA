@@ -72,3 +72,5 @@ Missing draws fail the observed run. The extra `--repeat` traversals run with ob
   `mipBindings` counts picture draw batches using a chain, including chains generated earlier.
 
 These are logical counts derived from the renderer. Actual driver allocation, memory traffic and GPU time require separate measurements.
+
+For an isolated comparison of layout budgets with identical frames, [run the hardware experiment](gpu-climb.md).

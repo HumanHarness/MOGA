@@ -24,6 +24,7 @@
     "ui:budget": "node scripts/ui-budget.ts",
     "ui:fuzz": "node scripts/ui-fuzz.ts",
     "ui:heavy": "node scripts/ui-heavy.ts",
+    "bench:gpu": "node engine/ax/climb.ts",
     "bench:grade": "node scripts/bench-grade.ts",
     "bench:components": "node scripts/bench-components.ts",
     "bench:export": "node scripts/bench-export.ts",
