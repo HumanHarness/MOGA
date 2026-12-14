@@ -5,10 +5,10 @@
 // and pictures the engine asks for are opened and decoded by runtime/engine-media.ts: a drawing that waited on a frame
 // is drawn again when it comes, and `pixels` (what an export and a check read) waits until every frame it shows is
 // there. docs/decisions/web.md, sections 1, 2 and 4.
-import { mediaDriver, type Answered, type Ask, type Wanted } from './engine-media.ts';
+import { mediaDriver, type Answered, type Ask, type ProjectFiles, type Wanted } from './engine-media.ts';
 import type { PagesDrawn, PageWanted } from './engine-pages.ts';
 
-export type { Answered, Ask };
+export type { Answered, Ask, ProjectFiles };
 
 /** Frames a second as a fraction: 29.97 is 30000/1001. */
 export type Rate = { num: number; den: number };
@@ -60,8 +60,15 @@ const mediaUrl = (src: string) => (/^(https?|blob|data):/.test(src) ? src : new 
  * browser with HTML-in-Canvas (`canvas`, web.md section 7a, through `drawPages`), or nobody (`none`: a browser without
  * it, which says so); `pageBase`, where the page's thread reads a page's src from (the stage's root by default).
  * `opfs`: the project's folder in OPFS, which clips, pictures and files are read from (the web version) rather than
- * the stage's routes. */
-export type EngineOptions = { browserRgb?: boolean; pages?: 'server' | 'canvas' | 'none'; pageBase?: string; opfs?: string };
+ * the stage's routes. `files`, where the engine runs on the thread that has the project's files (the web version's
+ * kernel worker, web/src/engine-draw.ts): each file as that thread reads it; never sent to a worker. */
+export type EngineOptions = {
+  browserRgb?: boolean;
+  pages?: 'server' | 'canvas' | 'none';
+  pageBase?: string;
+  opfs?: string;
+  files?: ProjectFiles;
+};
 /** Draws pages on the page's thread (runtime/engine-pages.ts), given the engine's clock shim. */
 export type DrawPages = (pages: PageWanted[], budget: number, shim: string) => Promise<PagesDrawn>;
 
@@ -223,7 +230,7 @@ export async function serveEngine(
         if (lastAt) void draw(lastAt);
       });
     },
-    { planes: !opts.browserRgb, opfs: opts.opfs, unplayable: (src, error) => emit({ moga: 'unplayable', src, error }) },
+    { planes: !opts.browserRgb, opfs: opts.opfs, files: opts.files, unplayable: (src, error) => emit({ moga: 'unplayable', src, error }) },
   );
   /** Draws a frame and takes up what it wants: clip frames to decode, pages to draw. */
   const draw = async (at: At) => {

@@ -16,6 +16,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { build } from 'esbuild';
+import { buildEngineWasm } from './engine-wasm.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const OUT = path.join(ROOT, 'out', 'npm');
@@ -75,23 +76,10 @@ function packageJson(imports: Set<string>) {
   };
 }
 
-/** The engine's Wasm build into engine/pkg, as CI's engine job makes it: the Studio's preview imports
- * /engine/pkg/moga_gpu.js from the stage server (ops/stage-server.ts). Needs wasm-bindgen at the crate's version. */
-function buildWasm() {
-  run('cargo', ['build', '--release', '--lib', '--target', 'wasm32-unknown-unknown', '--manifest-path', path.join(ROOT, 'engine', 'Cargo.toml')]);
-  run('wasm-bindgen', [
-    '--target',
-    'web',
-    '--out-dir',
-    path.join(ROOT, 'engine', 'pkg'),
-    path.join(ROOT, 'engine', 'target', 'wasm32-unknown-unknown', 'release', 'moga_gpu.wasm'),
-  ]);
-}
-
 async function buildPackage() {
   fs.rmSync(OUT, { recursive: true, force: true });
   run('pnpm', ['studio:web']); // the Studio `moga serve` opens in a browser, built from this checkout (needs NSH)
-  buildWasm();
+  buildEngineWasm();
   const r = await build({
     entryPoints: [path.join(ROOT, 'cli/moga.ts')],
     outfile: path.join(OUT, 'dist/moga.js'),

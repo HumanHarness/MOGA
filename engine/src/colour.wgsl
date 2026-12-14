@@ -1,3 +1,13 @@
+struct OutputColour {
+  // the output (colour.rs Output::uniform): x its transfer (0 sRGB, 1 linear, 2 PQ, 3 HLG), y 1 when it is 8-bit
+  // sRGB, which takes the working values as they are
+  out: vec4<f32>,
+  // the working space's primaries to the output's, by rows
+  out_r: vec4<f32>,
+  out_g: vec4<f32>,
+  out_b: vec4<f32>,
+};
+
 // Colour (engine/src/colour.rs): sRGB's curve mirrored about 0, PQ and HLG, a source into the working space and the
 // working space out to the frame's output. The matrices and constants are written by colour.rs (wgsl) ahead of this.
 
@@ -47,7 +57,7 @@ fn bt2020_luma(c: vec3<f32>) -> f32 {
 
 // A picture's encoded RGB into the working space: `src` is its transfer (0 sRGB, 1 linear, 2 PQ, 3 HLG) and primaries
 // (0 BT.709, 1 Display P3, 2 BT.2020), colour.rs Source::ids. PQ and HLG land with reference white (203 cd/m²) at 1.
-fn source_to_working(c: vec3<f32>, src: vec2<f32>) -> vec3<f32> {
+fn source_to_working(c: vec3<f32>, src: vec2<f32>, output_transfer: f32) -> vec3<f32> {
   var l = c;
   if (src.x < 0.5) {
     l = to_linear(c);
@@ -59,7 +69,7 @@ fn source_to_working(c: vec3<f32>, src: vec2<f32>) -> vec3<f32> {
     l = pq_eotf(c) / REFERENCE_WHITE;
   }
   // HDR footage in an SDR film: its highlights rolled off under reference white instead of clipped there
-  if (src.x > 1.5 && view.out.x < 0.5) {
+  if (src.x > 1.5 && output_transfer < 0.5) {
     l = tone_map(l, source_peak(src.x));
   }
   if (src.y > 1.5) {
@@ -108,7 +118,7 @@ fn tone_map(l: vec3<f32>, peak: f32) -> vec3<f32> {
 }
 
 // The working space (linear) out to the frame's output, encoded: what is outside its gamut is clipped per channel.
-fn from_working(w: vec3<f32>) -> vec3<f32> {
+fn from_working(w: vec3<f32>, view: OutputColour) -> vec3<f32> {
   let rgb = vec3(dot(view.out_r.xyz, w), dot(view.out_g.xyz, w), dot(view.out_b.xyz, w));
   let t = view.out.x;
   if (t < 0.5) {
@@ -127,4 +137,27 @@ fn from_working(w: vec3<f32>) -> vec3<f32> {
     return vec3(0.0);
   }
   return hlg_oetf(d * pow(yd, (1.0 - HLG_GAMMA) / HLG_GAMMA));
+}
+
+// Convert straight RGB, then restore coverage. In a video the premultiplied result is the colour over black.
+fn output_colour(c: vec4f, view: OutputColour) -> vec4f {
+  if (c.a <= 0.0) {
+    return vec4(0.0);
+  }
+  if (view.out.y > 0.5) {
+    let rgb = clamp(c.rgb / c.a, vec3(0.0), vec3(1.0));
+    return vec4<f32>(to_display(rgb) * c.a, c.a);
+  } else {
+    return vec4<f32>(from_working(c.rgb / c.a, view) * c.a, c.a);
+  }
+}
+
+// A fixed noise in [-0.4, 0.4) at a pixel (interleaved gradient noise, Jimenez 2014: about uniform, and high in
+// frequency, so it reads as grain finer than a pixel rather than a pattern). Added before the target rounds to its
+// codes, it dithers: a dark gradient rounds to the codes on either side in proportion instead of in flat bands. The same
+// every frame, so a still frame stays still (the frame cache, the encoder). 0.4 of a code either way, not the full
+// half: a flat colour lands within about 0.05 of its code after the trip through linear half floats, and must still
+// round to that code whatever the noise (256 random flat colours: not one pixel changed).
+fn dither(pos: vec2<f32>) -> f32 {
+  return (fract(52.9829189 * fract(dot(floor(pos), vec2(0.06711056, 0.00583715)))) - 0.5) * 0.8;
 }

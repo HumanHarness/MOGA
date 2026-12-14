@@ -9,7 +9,7 @@
 // engine turns it into RGB in its shader as natively, so every browser shows the colours a render shows; anything
 // else, or `planes: false`, as the browser's own conversion to RGBA. One clip decodes one run of frames at a time; a newer ask replaces the
 // frames not yet started.
-import type { Input, VideoSampleSink } from 'mediabunny';
+import type { Input, Source, VideoSampleSink } from 'mediabunny';
 
 /** What the engine asks for, as `draw` and `pixels` answer it. */
 export type Wanted = { src: string; frames: number[]; waited: boolean; open?: boolean };
@@ -18,11 +18,22 @@ export type Wanted = { src: string; frames: number[]; waited: boolean; open?: bo
 export type Ask = { op: string } & Record<string, unknown>;
 export type Answered = { answer: any; bytes?: Uint8Array };
 
+/** A project's files as the thread that has them reads them: a picture's or a table's bytes, and a clip as Mediabunny
+ * reads it, a range at a time (a long video is never copied whole). */
+export type ProjectFiles = { blob(src: string): Promise<Blob>; source(src: string): Source };
+
 type Mb = typeof import('mediabunny');
 const MEDIABUNNY = '/node_modules/mediabunny/dist/bundles/mediabunny.min.mjs';
 let mb: Promise<Mb> | null = null;
-/** Mediabunny, loaded the first time it is needed, from where the stage serves it. */
-export const load = () => (mb ??= import(MEDIABUNNY as string) as Promise<Mb>);
+let from = () => import(/* @vite-ignore */ MEDIABUNNY as string) as Promise<Mb>;
+/** Where Mediabunny comes from: where the stage serves it, unless a bundle that has it says (the web version's kernel
+ * worker, web/src/engine-draw.ts). */
+export function mediabunnyFrom(load: () => Promise<Mb>) {
+  from = load;
+  mb = null;
+}
+/** Mediabunny, loaded the first time it is needed. */
+export const load = () => (mb ??= from());
 
 type Clip = { input: Input; sink: VideoSampleSink; times: number[]; tagged: VideoColorSpaceInit; turn: number; next: number[]; busy: boolean };
 
@@ -94,12 +105,13 @@ export function mediaDriver(
   ask: (req: Ask, bytes?: Uint8Array) => Promise<Answered>,
   url: (src: string) => string,
   changed: () => void,
-  opts: { planes?: boolean; opfs?: string; unplayable?: (src: string, error: string) => void } = {},
+  opts: { planes?: boolean; opfs?: string; files?: ProjectFiles; unplayable?: (src: string, error: string) => void } = {},
 ) {
   const planes = opts.planes ?? true;
   const clips = new Map<string, Promise<Clip | null>>();
-  /** A file's bytes, from the project's folder in OPFS or its route. */
+  /** A file's bytes: as the thread with the project's files reads it, from the project's folder in OPFS, or its route. */
   const blob = async (src: string): Promise<Blob> => {
+    if (opts.files) return opts.files.blob(src);
     if (opts.opfs) return opfsFile(opts.opfs, src);
     const res = await fetch(url(src));
     if (!res.ok) throw new Error(`${res.status}`);
@@ -119,7 +131,7 @@ export function mediaDriver(
   const open = (src: string): Promise<Clip | null> => {
     const got = (async () => {
       const m = await load();
-      const source = opts.opfs ? new m.BlobSource(await opfsFile(opts.opfs, src)) : new m.UrlSource(url(src));
+      const source = opts.files ? opts.files.source(src) : opts.opfs ? new m.BlobSource(await opfsFile(opts.opfs, src)) : new m.UrlSource(url(src));
       const input = new m.Input({ source, formats: m.ALL_FORMATS });
       const track = await input.getPrimaryVideoTrack();
       if (!track) throw new Error('it has no video track');

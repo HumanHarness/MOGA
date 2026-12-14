@@ -1,0 +1,30 @@
+<!doctype html>
+<!-- A page whose first frame comes late: right after it loads, its main thread is busy for a while. Going back in time
+     reloads it, and Chromium keeps showing the old document's last picture until the new one draws, after CEF said
+     the load ended (tests/outside_cef.rs, #1433). -->
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      html,
+      body {
+        margin: 0;
+        background: #000;
+      }
+    </style>
+  </head>
+  <body>
+    <script>
+      addEventListener('load', () => {
+        const c = new MessageChannel();
+        c.port1.onmessage = () => {
+          // a count, not a time: the page's clocks are MOGA's, and stand still here
+          let x = 0;
+          for (let i = 0; i < 2e8; i++) x += i;
+          window.busy = x;
+        };
+        c.port2.postMessage(0);
+      });
+    </script>
+  </body>
+</html>

@@ -22,7 +22,7 @@ export const LASTS = 3;
 type Item = { kind?: string; media?: string; composition?: string };
 
 /** A media file of the project: its element (fitted in the frame, centred) and how long it plays (seconds, null: 3 s). */
-export function mediaElement(dir: string, id: string, w: number, h: number): { el: Omit<Layer, 'id'>; seconds: number | null } {
+export async function mediaElement(dir: string, id: string, w: number, h: number): Promise<{ el: Omit<Layer, 'id'>; seconds: number | null }> {
   const entry = mediaTable(dir)[id];
   if (!entry) throw new Error(`no media "${id}" in the project (the library lists them)`);
   const file = path.isAbsolute(entry.path) ? entry.path : path.join(dir, entry.path);
@@ -30,7 +30,7 @@ export function mediaElement(dir: string, id: string, w: number, h: number): { e
   if (!type) throw new Error(`media "${id}" is not a picture, video or sound`);
   let info: { width?: number; height?: number; duration?: number } = {};
   try {
-    if (fs.existsSync(file)) info = measureMedia(file);
+    if (fs.existsSync(file)) info = await measureMedia(file);
   } catch {
     // unreadable: its kind's defaults (the whole frame, 3 s)
   }
@@ -58,7 +58,7 @@ export const TIMELINE_ADD_OPERATIONS: Operation[] = [
     description:
       "Add elements as the timeline's ＋ and a drop from the library do, in one change. Each item is a kind (a text, centred; a shape, a rectangle a quarter of the frame; an adjustment element, grading what is drawn under it; or an empty composition, made at this one's size and frame rate and nested), a media id (a video or a picture fitted in the frame and centred, or a sound; a video or sound plays its whole file, a picture lasts 3 s) or a composition to nest (its own length). They start at start (seconds): layout after (default) puts each where the one before ends, stack all at start. A kind lasts to end, default 3 s. Track compositions: on track (default the top track); one that lands on another goes up to the nearest track free over its time, onto a new track on top when none is, covering nothing. Layer compositions: just above row (an element id; default on top), each above the one before. base: the version it was worked out on. Answers each new element's window (and the compositions made, the tracks added).",
     mutates: true,
-    run(ctx, i) {
+    async run(ctx, i) {
       const raw = ctx.project.get('compositions', i.composition) as Doc;
       const c = ctx.project.compiled({ composition: i.composition });
       const { fps, bpm, width, height } = c.meta;
@@ -83,29 +83,31 @@ export const TIMELINE_ADD_OPERATIONS: Operation[] = [
       const names = new Set(ctx.project.list('compositions'));
       const made_: string[] = [];
       // each item: its element (no id yet), the id it would like, and how many frames it lasts
-      const items = (i.items as Item[]).map((it) => {
-        const given = [it.kind, it.media, it.composition].filter((x) => x !== undefined).length;
-        if (given !== 1) throw new Error('an item is one of kind, media or composition');
-        if (it.media !== undefined) {
-          const m = mediaElement(ctx.project.dir, it.media, width, height);
-          return { el: m.el, want: it.media, frames: m.seconds ? Math.max(1, Math.round(m.seconds * fps)) : LASTS * fps };
-        }
-        if (it.composition !== undefined) {
-          if (!names.has(it.composition)) throw new Error(`no composition "${it.composition}"`);
-          if (it.composition === i.composition) throw new Error(`a composition cannot show itself`);
-          const nested = ctx.project.compiled({ composition: it.composition });
-          const frames = Math.max(1, Math.round((nested.frames / nested.meta.fps) * fps));
-          return { el: { type: 'composition', props: { composition: it.composition, in: 0 } } as Omit<Layer, 'id'>, want: it.composition, frames };
-        }
-        let shows: string | undefined;
-        if (it.kind === 'composition') {
-          const all = new Set([...names, ...made_]);
-          shows = all.has(`${i.composition}-part`) ? partId(`${i.composition}-part`, all)[0] : `${i.composition}-part`;
-          made_.push(shows);
-        }
-        const { id: _, ...el } = made(it.kind!, it.kind!, width, height, i.text, shows);
-        return { el, want: it.kind!, frames: kindLength };
-      });
+      const items = await Promise.all(
+        (i.items as Item[]).map(async (it) => {
+          const given = [it.kind, it.media, it.composition].filter((x) => x !== undefined).length;
+          if (given !== 1) throw new Error('an item is one of kind, media or composition');
+          if (it.media !== undefined) {
+            const m = await mediaElement(ctx.project.dir, it.media, width, height);
+            return { el: m.el, want: it.media, frames: m.seconds ? Math.max(1, Math.round(m.seconds * fps)) : LASTS * fps };
+          }
+          if (it.composition !== undefined) {
+            if (!names.has(it.composition)) throw new Error(`no composition "${it.composition}"`);
+            if (it.composition === i.composition) throw new Error(`a composition cannot show itself`);
+            const nested = ctx.project.compiled({ composition: it.composition });
+            const frames = Math.max(1, Math.round((nested.frames / nested.meta.fps) * fps));
+            return { el: { type: 'composition', props: { composition: it.composition, in: 0 } } as Omit<Layer, 'id'>, want: it.composition, frames };
+          }
+          let shows: string | undefined;
+          if (it.kind === 'composition') {
+            const all = new Set([...names, ...made_]);
+            shows = all.has(`${i.composition}-part`) ? partId(`${i.composition}-part`, all)[0] : `${i.composition}-part`;
+            made_.push(shows);
+          }
+          const { id: _, ...el } = made(it.kind!, it.kind!, width, height, i.text, shows);
+          return { el, want: it.kind!, frames: kindLength };
+        }),
+      );
       // refused on a stale base before an empty composition is made for it
       checkBase(ctx.project, i.composition, i.base, (doc) =>
         tracks ? [...placeAll(doc, fps, bpm, length).values()].map((p) => [p.el.id, p.from, p.to, p.el.track ?? null]) : (doc.elements ?? []).map((e) => e.id),

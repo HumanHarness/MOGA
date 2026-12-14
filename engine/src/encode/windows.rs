@@ -95,7 +95,12 @@ fn pair(a: u32, b: u32) -> u64 {
 }
 
 impl MediaFoundation {
-    pub fn open(device: &wgpu::Device, queue: &wgpu::Queue, s: &Settings) -> Result<Self, String> {
+    pub fn open(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        s: &Settings,
+        usage: wgpu::TextureUsages,
+    ) -> Result<Self, String> {
         crate::media::windows::start().map_err(|e| e.to_string())?;
         let layout = s.layout()?;
         let codec = match s.codec {
@@ -228,7 +233,7 @@ impl MediaFoundation {
             writer.BeginWriting().map_err(mf("starting the file"))?;
             Ok(Self {
                 writer,
-                planes: Readback::new(device, queue, layout, w, h),
+                planes: Readback::new(device, queue, layout, w, h, usage),
                 s: s.clone(),
                 rate,
                 sound,

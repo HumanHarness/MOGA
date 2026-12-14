@@ -434,7 +434,7 @@ impl Output {
         }
     }
 
-    /// The uniform the present pass reads (`View.out`, `View.out_m*`): the transfer, whether the working values are
+    /// The uniform for screen and video output (`OutputColour`): the transfer, whether the working values are
     /// already what this output wants (sRGB 8-bit), then the working space to this output's primaries, by rows.
     pub(crate) fn uniform(self) -> [f32; 16] {
         let m = self.primaries().from_working();
@@ -662,7 +662,7 @@ fn wgsl_mat(name: &str, m: Mat3) -> String {
     )
 }
 
-/// The constants the shaders' colour functions use, written from this module's own matrices.
+/// Shared colour functions with the constants written from this module's own matrices.
 pub fn wgsl() -> String {
     let mut s = String::from("// written by engine/src/colour.rs (wgsl)\n");
     s += &wgsl_mat("P3_TO_WORKING", Primaries::DisplayP3.to_working());
@@ -675,6 +675,7 @@ pub fn wgsl() -> String {
         Primaries::Bt2020.luma().0,
         Primaries::Bt2020.luma().1
     );
+    s += include_str!("colour.wgsl");
     s
 }
 
