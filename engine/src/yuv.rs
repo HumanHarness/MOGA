@@ -25,12 +25,13 @@ pub enum Chroma {
     Linear,
     /// as ffmpeg's own conversion to RGB (swscale's default, no full chroma interpolation) spreads it, which is what
     /// the ffmpeg backend sends for any picture but NV12 and what the stage's stills show; the Apple backend's other
-    /// Y′CbCr pictures are spread so, to land on ffmpeg's. Two neighbouring pixels of a row share one chroma value. At
-    /// 8 bits (swscale's unscaled converter) it is the sample they lie on, held down the picture too; deeper (its
-    /// scaler) it is filtered from the samples around, bicubic (B 0, C 0.6, swscale's), along the row at the pair's
-    /// centre (a quarter sample past the sample when the chroma is `cosited` with the row's first pixel, as H.264 and
-    /// HEVC site it) and down the picture at the row's centre.
-    Held { cosited: bool },
+    /// Y′CbCr pictures are spread so, to land on ffmpeg's. Two neighbouring pixels of a row share one chroma value.
+    /// From 8 bits to 8 (swscale's unscaled converter) it is the sample they lie on, held down the picture too;
+    /// otherwise, `filtered` (its scaler: deeper planes, or 16-bit RGB out), it is filtered from the samples around,
+    /// bicubic (B 0, C 0.6, swscale's), along the row at the pair's centre (a quarter sample past the sample when the
+    /// chroma is `cosited` with the row's first pixel, as H.264 and HEVC site it) and down the picture at the row's
+    /// centre.
+    Held { cosited: bool, filtered: bool },
 }
 
 impl Planes {
@@ -59,8 +60,10 @@ impl Planes {
         };
         let (spread, past) = match self.chroma {
             Chroma::Linear => (0.0, 0.0),
-            Chroma::Held { .. } if !self.sixteen => (1.0, 0.0),
-            Chroma::Held { cosited } => (2.0, if cosited { 0.25 } else { 0.0 }),
+            Chroma::Held {
+                filtered: false, ..
+            } => (1.0, 0.0),
+            Chroma::Held { cosited, .. } => (2.0, if cosited { 0.25 } else { 0.0 }),
         };
         [
             kr as f32, kb as f32, scale, 0.0, y[0], y[1], c[0], c[1], spread, past, 0.0, 0.0,
