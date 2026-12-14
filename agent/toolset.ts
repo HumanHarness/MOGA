@@ -132,6 +132,7 @@ export const AREAS: [string, string[]][] = [
       'save_preset',
       'apply_preset',
       'performance_keys',
+      'apply_take',
       'separate_compositions',
       'put_asset',
       'set_format',
