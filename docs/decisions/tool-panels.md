@@ -101,10 +101,12 @@ The same rows show under the preview tabs or in Properties. Nothing has to be in
 See [inline.tsx](../../examples/camera-pad/inline.tsx).
 
 ```tsx
-export const meta = {"controls":[
-  {"element":"rig","type":"orbit"},
-  {"element":"badge/ring","attr":"w","type":"slider","min":80,"max":440,"step":2}
-]};
+export const meta = {
+  controls: [
+    { element: 'rig', type: 'orbit' },
+    { element: 'badge/ring', attr: 'w', type: 'slider', min: 80, max: 440, step: 2 },
+  ],
+};
 ```
 
 Write strict JSON, including double-quoted keys. A slider replaces the numeric field for
@@ -155,17 +157,27 @@ second control to change a Rect's width and opacity together with one slider.
 The third control edits radius alone. The imported file stays unchanged.
 
 ```tsx
-export const meta = {"controls":[
-  {"element":"pulse","type":"pad","channels":[
-    {"attr":"spread","input":"x","by":160},
-    {"attr":"radius","input":"y","by":-100}
-  ]},
-  {"element":"meter/bar","type":"slider","channels":[
-    {"attr":"w","input":"x","by":330},
-    {"attr":"opacity","input":"x","by":0.45,"min":0,"max":1}
-  ]},
-  {"element":"pulse","type":"slider","attr":"radius","min":20,"max":280,"step":1}
-]};
+export const meta = {
+  controls: [
+    {
+      element: 'pulse',
+      type: 'pad',
+      channels: [
+        { attr: 'spread', input: 'x', by: 160 },
+        { attr: 'radius', input: 'y', by: -100 },
+      ],
+    },
+    {
+      element: 'meter/bar',
+      type: 'slider',
+      channels: [
+        { attr: 'w', input: 'x', by: 330 },
+        { attr: 'opacity', input: 'x', by: 0.45, min: 0, max: 1 },
+      ],
+    },
+    { element: 'pulse', type: 'slider', attr: 'radius', min: 20, max: 280, step: 1 },
+  ],
+};
 ```
 
 - Name an element by unique id or by its path, including the layer for repeated node ids.
@@ -203,14 +215,36 @@ a different element on each channel and combine functions in order. The Studio
 evaluates these data declarations. There are no callbacks in a composition.
 
 ```tsx
-export const meta = {"controls":[
-  {"title":"Pulse + meter","element":"pulse","type":"pad","channels":[
-    {"attr":"radius","input":"x","to":[80,272],"map":{"power":2}},
-    {"attr":"spread","input":"y","to":[70,330],"map":["reverse","smoothstep"]},
-    {"element":"meter/bar","attr":"w","input":"x","to":[160,960],"map":["reverse",{"curve":[[0,0],[0.5,0.3],[1,1]]}]},
-    {"element":"lamp","attr":"opacity","input":"x","to":[0.12,1],"map":{"threshold":0.68}}
-  ]}
-]};
+export const meta = {
+  controls: [
+    {
+      title: 'Pulse + meter',
+      element: 'pulse',
+      type: 'pad',
+      channels: [
+        { attr: 'radius', input: 'x', to: [80, 272], map: { power: 2 } },
+        { attr: 'spread', input: 'y', to: [70, 330], map: ['reverse', 'smoothstep'] },
+        {
+          element: 'meter/bar',
+          attr: 'w',
+          input: 'x',
+          to: [160, 960],
+          map: [
+            'reverse',
+            {
+              curve: [
+                [0, 0],
+                [0.5, 0.3],
+                [1, 1],
+              ],
+            },
+          ],
+        },
+        { element: 'lamp', attr: 'opacity', input: 'x', to: [0.12, 1], map: { threshold: 0.68 } },
+      ],
+    },
+  ],
+};
 ```
 
 See [linked.tsx](../../examples/camera-pad/linked.tsx) with its sibling pulse.tsx.
@@ -221,14 +255,14 @@ The second control, Balance, drives the opacity of two different elements.
 Each channel reads the same input sample. Its optional `map` takes one step or
 an array of one to eight steps, left to right. All inputs and outputs are in [0,1].
 
-| Step | Result for input u |
-| --- | --- |
-| `"reverse"` | 1 − u |
-| `"smoothstep"` | u²(3 − 2u) |
-| `{"power":2}` | u raised to an exponent from 0.05 through 32 |
-| `{"threshold":0.68}` | 1 at or above the threshold, otherwise 0 |
+| Step                              | Result for input u                                                             |
+| --------------------------------- | ------------------------------------------------------------------------------ |
+| `"reverse"`                       | 1 − u                                                                          |
+| `"smoothstep"`                    | u²(3 − 2u)                                                                     |
+| `{"power":2}`                     | u raised to an exponent from 0.05 through 32                                   |
+| `{"threshold":0.68}`              | 1 at or above the threshold, otherwise 0                                       |
 | `{"curve":[[0,0],[0.5,1],[1,0]]}` | Linear between 2–32 points. X increases strictly from 0 to 1. Y can turn back. |
-| `{"bezier":[0.42,0,0.58,1]}` | Cubic Bézier from (0,0) to (1,1), with two control points in the unit square |
+| `{"bezier":[0.42,0,0.58,1]}`      | Cubic Bézier from (0,0) to (1,1), with two control points in the unit square   |
 
 With F the combined function (identity if omitted), choose one output rule.
 `to:[a,b]` gives a + (b − a) F(u). `by:d` gives base + 2d (F(u) − F(0.5)),
@@ -260,24 +294,30 @@ axis read by a channel. A slider uses x only. Invalid declarations leave the
 ordinary fields available.
 
 ```tsx
-export const meta = {"controls":[
-  {"title":"Follow the beat","element":"pulse","type":"pad",
-   "source":{"x":"trackpad","y":{"type":"beat","bpm":120,"decay":0.25}},
-   "channels":[
-     {"attr":"spread","input":"x","to":[60,340]},
-     {"element":"lamp","attr":"opacity","input":"y","to":[0.1,1],"map":{"power":2}}
-   ]}
-]};
+export const meta = {
+  controls: [
+    {
+      title: 'Follow the beat',
+      element: 'pulse',
+      type: 'pad',
+      source: { x: 'trackpad', y: { type: 'beat', bpm: 120, decay: 0.25 } },
+      channels: [
+        { attr: 'spread', input: 'x', to: [60, 340] },
+        { element: 'lamp', attr: 'opacity', input: 'y', to: [0.1, 1], map: { power: 2 } },
+      ],
+    },
+  ],
+};
 ```
 
-| Source | Normalized value |
-| --- | --- |
-| `"mouse"` | A drag in the control. A trackpad click and drag can also deliver a pointer gesture. |
-| `"trackpad"` | Horizontal and vertical scroll deltas. A wheel can send the same events. |
-| `"wasd"` | Focus the pad, then hold A/D for x and W/S for y. Speed ramps up and down. The on-screen buttons use the same motion. |
-| `{"type":"audio","element":"music","gain":3}` | RMS of 20 ms of mono samples from the named Audio element, multiplied by its volume and gain, clamped to 0–1. Gain defaults to 1, range 0.01–100. |
+| Source                                              | Normalized value                                                                                                                                                         |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `"mouse"`                                           | A drag in the control. A trackpad click and drag can also deliver a pointer gesture.                                                                                     |
+| `"trackpad"`                                        | Horizontal and vertical scroll deltas. A wheel can send the same events.                                                                                                 |
+| `"wasd"`                                            | Focus the pad, then hold A/D for x and W/S for y. Speed ramps up and down. The on-screen buttons use the same motion.                                                    |
+| `{"type":"audio","element":"music","gain":3}`       | RMS of 20 ms of mono samples from the named Audio element, multiplied by its volume and gain, clamped to 0–1. Gain defaults to 1, range 0.01–100.                        |
 | `{"type":"beat","bpm":120,"offset":0,"decay":0.18}` | Zero before the offset in composition seconds. At each beat the value jumps to 1 then falls linearly to zero over decay seconds. BPM is specified by the author (1–600). |
-| `{"type":"midi","channel":1,"cc":74}` | Last matching MIDI Control Change value divided by 127. Channels 1–16 (default 1), CC 0–127. |
+| `{"type":"midi","channel":1,"cc":74}`               | Last matching MIDI Control Change value divided by 127. Channels 1–16 (default 1), CC 0–127.                                                                             |
 
 See [inputs.tsx](../../examples/camera-pad/inputs.tsx) and pulse.tsx. Supply
 media/beat.wav in the project. Audio reads a top-level Audio element with a
