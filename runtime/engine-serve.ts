@@ -238,7 +238,10 @@ export async function serveEngine(
   const draw = async (at: At) => {
     if (lastAt?.frame !== at.frame) tries = 0;
     lastAt = at;
-    const a = await ask({ op: 'draw', at, preview: playingNow && !opts.opfs });
+    // A scrub draws on the same canvas as playback. Switching to the original on pause
+    // would discard the preview reader and seek through the full-size file on every drag.
+    // Pixel and plane readbacks go through exactly() and always use the original.
+    const a = await ask({ op: 'draw', at, preview: !!target && !opts.opfs && !opts.files });
     const answer = a.answer as { wants?: Wanted[]; pages?: PageWanted[] } | null;
     media.want(answer?.wants);
     if (playingNow)
