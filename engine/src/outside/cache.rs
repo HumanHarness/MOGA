@@ -121,7 +121,12 @@ impl Cached {
         if let Some(h) = self.folders.get(folder) {
             return Ok(*h);
         }
-        let out = self.base.join("out");
+        // the project's own out/ (the frames kept here among them), as the folders walked name it: canonical
+        let out = self
+            .base
+            .canonicalize()
+            .unwrap_or_else(|_| self.base.clone())
+            .join("out");
         let mut paths = vec![];
         let mut stack = vec![folder.to_path_buf()];
         while let Some(d) = stack.pop() {

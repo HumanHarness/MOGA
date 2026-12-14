@@ -317,6 +317,10 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
   - **Built in** `engine/src/outside/cache.rs`, around any outside renderer: `moga-gpu --outside cef --page-cache`
     (exports and stills) and `moga-gpu --pages … --page-cache` (the desktop's preview, server/pages.ts). An export
     fills it for the preview and for the next export.
+  - **Measured** (2026-12-14, Linux, CEF painting in software, llvmpipe; engine/fixture/outside/film.tsx, 60 frames
+    at 1280×720): drawn 72 ms a frame, read back 51–56 ms, the same bytes; 80 KiB a frame on disk. CEF still starts
+    when every frame is kept. `outside_cef.rs` checks a second export reads all 30 frames back and an edit draws
+    them again.
   - **Next**: the web version keeps them in OPFS, under its tab budget; the preview bakes ahead of the playhead the
     stretches whose pages cannot keep up live (live or bake, [studio.md](studio.md)), as it bakes slow seconds.
 - **The first experiment, on the Mac (2026-12-13; M2 Pro, 1920×1080):**
