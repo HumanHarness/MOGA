@@ -19,7 +19,7 @@ import type { Context } from '../ops/context.ts';
 import { UIStream, type registry as Registry } from '../ops/registry.ts';
 import { pipeUIMessageStreamToResponse } from 'ai';
 import { serveStage, sendFile, json, listen } from '../ops/stage-server.ts';
-import { enginePreview, packSheets, pickable, tsxPreview } from '../ops/engine-preview.ts';
+import { enginePreview, nativeFolders, packSheets, pickable, tsxPreview } from '../ops/engine-preview.ts';
 import { branchSource } from '../ops/registry/branch-store.ts';
 import { versionSource } from '../ops/engine-history.ts';
 import { parseTsx } from '../ops/tsx-parse.ts';
@@ -143,6 +143,7 @@ export function createHandler(
               ...(read ? { version } : {}),
               ...(branch !== null ? { branch } : {}),
               sheets: packSheets(project.dir),
+              ...nativeFolders(project.dir),
             });
           } catch (e) {
             return json(res, 404, { error: (e as Error).message });
@@ -161,6 +162,7 @@ export function createHandler(
         return json(res, 200, {
           ...enginePreview(project.dir, composition, compiled, theme, tune),
           sheets: packSheets(project.dir),
+          ...nativeFolders(project.dir),
           pickable: pickable(compiled),
         });
       }

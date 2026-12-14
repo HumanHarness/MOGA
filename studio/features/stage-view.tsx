@@ -5,8 +5,16 @@ import { base } from '../api';
 import { bind, here } from '../scope';
 import { attachStage, onMessage, releaseStage, stageHtml, stageSrc } from './preview-stage';
 import { stagePage } from './stage-page';
+import { nativePreview, supportsNativePreview } from './preview-quality';
+import { NativeStageView } from './native-stage';
 
 export function StageView() {
+  // the engine's preview drawn natively (#1499), where the engine page would show
+  if (supportsNativePreview && nativePreview() && stagePage() === 'engine-stage') return <NativeStageView />;
+  return <WebStageView />;
+}
+
+function WebStageView() {
   const w = here();
   let mine: WebViewRef | null = null;
   cleanup(() => w.run(() => releaseStage(mine)));
