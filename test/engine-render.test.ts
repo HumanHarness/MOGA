@@ -434,9 +434,11 @@ test("with --live-components a project's own component is a page the engine draw
 });
 
 test('a composition with <Html> layers, at any depth, is drawn with its pages; one without never starts CEF', async () => {
-  const { hasPages, engineCommand } = await import('../ops/engine-render.ts');
+  const { hasPages, engineCommand, pageCacheArgs } = await import('../ops/engine-render.ts');
   assert.equal(hasPages([{ kind: 'Group', children: [{ kind: 'Text' }] }]), false);
   assert.equal(hasPages([{ kind: 'Group', children: [{ kind: 'Group', children: [{ kind: 'Html' }] }] }]), true);
   assert.equal(hasPages(undefined), false);
   assert.deepEqual(engineCommand(false).outside, []);
+  // the frames its pages give are kept beside the project's other bakes, within their own budget
+  assert.deepEqual(pageCacheArgs('/p'), ['--page-cache', path.join('/p', 'out', 'baked', 'pages'), '--page-cache-budget', String(2 ** 30)]);
 });
