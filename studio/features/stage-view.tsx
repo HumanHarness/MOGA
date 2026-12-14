@@ -10,8 +10,7 @@ import { NativeStageView } from './native-stage';
 
 export function StageView() {
   // the engine's preview drawn natively (#1499), where the engine page would show
-  if (supportsNativePreview && nativePreview() && stagePage() === 'engine-stage') return <NativeStageView />;
-  return <WebStageView />;
+  return <>{supportsNativePreview && nativePreview() && stagePage() === 'engine-stage' ? <NativeStageView /> : <WebStageView />}</>;
 }
 
 function WebStageView() {

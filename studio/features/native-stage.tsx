@@ -9,10 +9,14 @@ import { bind, here } from '../scope';
 import { attachStage, onMessage, releaseStage } from './preview-stage';
 
 type Loaded = { width: number; height: number; fps: number; duration: number };
-const Stage = gpuView<
-  { source: string | null; t: number; playing: boolean; request: number },
-  { loaded: Loaded; error: { message: string }; time: { t: number }; ended: Record<string, never>; shown: { request: number; t: number } }
->('moga/stage', { props: ['source', 't', 'playing', 'request'], events: ['loaded', 'error', 'time', 'ended', 'shown'] });
+const makeStage = () =>
+  gpuView<
+    { source: string | null; t: number; playing: boolean; request: number },
+    { loaded: Loaded; error: { message: string }; time: { t: number }; ended: Record<string, never>; shown: { request: number; t: number } }
+  >('moga/stage', { props: ['source', 't', 'playing', 'request'], events: ['loaded', 'error', 'time', 'ended', 'shown'] });
+/** Made the first time it is shown: only where the native preview runs (macOS), never on the web. */
+let made: ReturnType<typeof makeStage> | null = null;
+const Stage = (props: Parameters<ReturnType<typeof makeStage>>[0]) => (made ??= makeStage())(props);
 
 type Msg = {
   type: string;
