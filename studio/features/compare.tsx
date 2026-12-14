@@ -5,8 +5,10 @@ import { LOOK } from '../ui/labels';
 import { compositionIcon, compositionLabel, elementIcon, elementLabel } from './labels';
 import { cleanup, computed, effect, signal, Storage, Text, View, WebView, type JSX, type WebViewRef } from 'nsh';
 import { base, inAppStage, WEB, type Region } from '../api';
+import { tsxAt } from './history-list';
+import { handsDoc } from './stage-asks';
 import { Box } from '../ui/pick-box';
-import { compareLength, duration, lang, mode, playhead, playing, revision, selection, stamp, timeline } from '../store';
+import { compareLength, duration, info, versions, lang, mode, playhead, playing, revision, selection, stamp, timeline } from '../store';
 import { Slider } from '../ui/scrub';
 import { Chip } from '../ui/chip';
 import { Segmented } from '../ui/tabs';
@@ -129,22 +131,26 @@ const sideLabel = (side: 'before' | 'after') => {
   return at;
 };
 
+/** NSH sets up its reply channel for a page it is handed as HTML. Load each page once per window,
+ * including the engine page only while comparing TSX. */
 const html = scoped('');
-/** The stage's page by its address, for MOGA in the phone app (in-app.ts): a page the service worker controls. */
+const engineHtml = scoped('');
 const stageSrc = () => inAppStage(base());
-scopeEffect(() => {
-  const at = base();
-  const set = html.set;
-  if (inAppStage(at)) {
-    set('in-app');
-    return;
-  }
+function page(at: string, name: string, set: (page: string) => void) {
   const request = new AbortController();
-  fetch(`${at}/runtime/stage.html`, { signal: request.signal })
-    .then((r) => r.text())
+  fetch(`${at}/runtime/${name}.html`, { signal: request.signal })
+    .then((r) => (r.ok ? r.text() : ''))
     .then((page) => !request.signal.aborted && set(page))
     .catch(() => !request.signal.aborted && set(''));
   return () => request.abort();
+}
+scopeEffect(() => {
+  const at = base();
+  if (inAppStage(at)) return html.set('in-app');
+  return page(at, 'stage', html.set);
+});
+scopeEffect(() => {
+  if (comparing() && !handsDoc()) return page(base(), 'engine-stage', engineHtml.set);
 });
 
 /** The layers to solo: the element looked at, or every layer an asset is used by. */
@@ -161,6 +167,14 @@ const soundRoute = perScope(() => gridSoundRoute(typeof document !== 'undefined'
 /** One version on its own stage page. */
 function Stage(props: { composition?: string; version: string; side: 'before' | 'after' | number; testID: string; delta?: number }) {
   const t = () => (typeof props.side === 'number' ? gridTime(props.side) : Math.max(0, playhead() + (props.delta ?? 0)));
+  const name = () => props.composition ?? target()?.composition;
+  const tsx = computed(() => {
+    const c = name();
+    if (!c || (scope() === 'alone' && target()?.asset)) return false;
+    const item = info()?.compositions.find((x) => x.name === c);
+    return tsxAt(c, props.version, !!item && 'format' in item && item.format === 'tsx', versions());
+  });
+  const documentHtml = () => (tsx() ? engineHtml() : html());
   let web: WebViewRef | null = null;
   const ready = signal(false);
   /** Why nothing shows yet: still loading, the version has no such thing, or it could not be loaded. */
@@ -188,14 +202,14 @@ function Stage(props: { composition?: string; version: string; side: 'before' | 
     clearTimeout(timeout);
     const t = target();
     if (!t || disposed) return;
-    const composition = props.composition ?? t.composition;
-    const alone = (scope() === 'alone' && t.asset) || !composition;
-    const what: Record<string, string> = alone ? { asset: t.asset! } : { composition: composition! };
+    if (tsx() && handsDoc()) return why.set('failed');
+    const alone = (scope() === 'alone' && t.asset) || !name();
+    const what: Record<string, string> = alone ? { asset: t.asset! } : tsx() ? { tsx: `compositions/${name()}.tsx` } : { composition: name()! };
     why.set('loading');
     // the before side changes the element looked at alone: everything else as it is after
     // the whole step: the before side is the old version entire, unchanged parts and its own length included
     const only: Record<string, string> =
-      props.side === 'before' && props.version !== 'now' && !whole() && focused() && t.to ? { unit: focused()!, on: t.to } : {};
+      !tsx() && props.side === 'before' && props.version !== 'now' && !whole() && focused() && t.to ? { unit: focused()!, on: t.to } : {};
     const msg = {
       type: 'load',
       seq: n,
@@ -281,12 +295,12 @@ function Stage(props: { composition?: string; version: string; side: 'before' | 
   };
   return (
     <View class="absolute inset-0 overflow-hidden bg-surface-container-lowest">
-      <If when={html()}>
+      <If when={documentHtml()}>
         <WebView
           ref={(r) => (web = r)}
           src={stageSrc() || undefined}
-          html={stageSrc() ? undefined : html()}
-          baseUrl={`${base()}/runtime/stage.html`}
+          html={stageSrc() ? undefined : documentHtml()}
+          baseUrl={`${base()}/runtime/${tsx() ? 'engine-stage' : 'stage'}.html`}
           scrollable={false}
           onMessage={bind((e) => message(e.data))}
           class="absolute inset-0"
@@ -294,7 +308,7 @@ function Stage(props: { composition?: string; version: string; side: 'before' | 
         />
       </If>
       <If when={!ready()}>
-        <View class="absolute inset-0 items-center justify-center" style={{ pointerEvents: 'none' }}>
+        <View class="absolute inset-0 items-center justify-center bg-surface-container-lowest" style={{ pointerEvents: 'none' }}>
           <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
             {why() === 'missing' ? tr('compare.missing') : why() === 'failed' ? tr('compare.failed') : tr('common.loading')}
           </Text>

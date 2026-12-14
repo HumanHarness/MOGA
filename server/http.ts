@@ -1,7 +1,7 @@
 // The full HTTP surface (DP6): the stage server, the operation API and the Studio app.
 //   GET  /api/stage, /runtime, /core, fonts       → ops/stage-server.ts
 //   GET  /api/engine-source?composition=x       → ops/engine-preview.ts (the preview through the engine; &tune=<JSON>)
-//   GET  /api/engine-source?tsx=compositions/x.tsx → the same for a TSX composition, as written (&tune=<JSON>)
+//   GET  /api/engine-source?tsx=compositions/x.tsx → the same for a TSX composition, as written (&tune=<JSON> or &version=<commit>)
 //   POST /api/pages  { pages, budget }            → server/pages.ts (the <Html> pages an engine preview wants, drawn by CEF)
 //   GET  /api/events                              → server-sent events: project files changed, render job and download progress
 //   GET  /api/ops                                 → every operation with its JSON schema
@@ -20,6 +20,7 @@ import { UIStream, type registry as Registry } from '../ops/registry.ts';
 import { pipeUIMessageStreamToResponse } from 'ai';
 import { serveStage, sendFile, json, listen } from '../ops/stage-server.ts';
 import { enginePreview, packSheets, pickable, tsxPreview } from '../ops/engine-preview.ts';
+import { versionSource } from '../ops/engine-history.ts';
 import { parseTsx } from '../ops/tsx-parse.ts';
 import { logError } from '../core/log.ts';
 import { downloadEvents, type Download } from '../ops/download.ts';
@@ -132,8 +133,11 @@ export function createHandler(
         const tsx = u.searchParams.get('tsx');
         if (tsx) {
           try {
+            const version = u.searchParams.get('version');
+            const read = version === null ? undefined : versionSource(project, version);
             return json(res, 200, {
-              ...tsxPreview(project.dir, tsx, parseTsx, JSON.parse(u.searchParams.get('tune') || 'null')),
+              ...tsxPreview(project.dir, tsx, parseTsx, read ? null : JSON.parse(u.searchParams.get('tune') || 'null'), read),
+              ...(read ? { version } : {}),
               sheets: packSheets(project.dir),
             });
           } catch (e) {

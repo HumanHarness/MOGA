@@ -25,6 +25,7 @@ type Msg = {
   composition?: string;
   /** a TSX composition of the project, by path (compositions/<name>.tsx), loaded as written */
   tsx?: string;
+  version?: string;
   theme?: string;
   picks?: Pick[];
   x?: number;
@@ -136,7 +137,8 @@ function onPlay(e: PlayEvent) {
 
 async function boot(): Promise<EngineClient> {
   engine ??= openEngine(canvas, onPlay, {
-    page: new URLSearchParams(location.search).has('page'),
+    // A sandboxed Studio frame has an opaque origin and cannot start a module worker.
+    page: window.origin === 'null' || new URLSearchParams(location.search).has('page'),
   }).then((e) => (ready = e));
   engine.catch(() => (engine = null));
   return engine;
@@ -162,7 +164,7 @@ async function addSheet(e: EngineClient, href: string) {
       facesAdded.add(key);
       const bytes = f.base64
         ? Uint8Array.from(atob(f.base64), (c) => c.charCodeAt(0))
-        : new Uint8Array(await (await fetch(new URL(f.url!, new URL(href, location.href)))).arrayBuffer());
+        : new Uint8Array(await (await fetch(new URL(f.url!, new URL(href, document.baseURI)))).arrayBuffer());
       await e.ask(
         {
           op: 'font',
@@ -180,8 +182,8 @@ async function addSheet(e: EngineClient, href: string) {
 /** The stage's faces (the stylesheets runtime/stage.html links) and the packs'. */
 async function addFonts(e: EngineClient, sheets: string[]) {
   if (!fontsAdded) {
-    const html = await (await fetch(new URL('./stage.html', location.href))).text();
-    const links = [...html.matchAll(/<link rel="stylesheet" href="([^"]+)"/g)].map((m) => new URL(m[1]!, new URL('./stage.html', location.href)).href);
+    const html = await (await fetch(new URL('./stage.html', document.baseURI))).text();
+    const links = [...html.matchAll(/<link rel="stylesheet" href="([^"]+)"/g)].map((m) => new URL(m[1]!, new URL('./stage.html', document.baseURI)).href);
     for (const href of links) await addSheet(e, href).catch(() => {});
     fontsAdded = true;
   }
@@ -193,6 +195,7 @@ async function addFonts(e: EngineClient, sheets: string[]) {
 let shown: {
   composition: string;
   tsx?: string;
+  version?: string;
   theme?: string;
   tune: Tune | null;
 } | null = null;
@@ -208,9 +211,11 @@ async function source(e: EngineClient, gen: () => boolean): Promise<{ pickable?:
   const s = shown!;
   const q = new URLSearchParams({
     ...(s.tsx ? { tsx: s.tsx } : { composition: s.composition, ...(s.theme ? { theme: s.theme } : {}) }),
+    ...(s.version !== undefined ? { version: s.version } : {}),
     ...(s.tune ? { tune: JSON.stringify(s.tune) } : {}),
   });
-  const got = (await (await fetch(`/api/engine-source?${q}`)).json()) as {
+  const got = (await (await fetch(`../api/engine-source?${q}`)).json()) as {
+    version?: string;
     entry?: string;
     files?: Record<string, string>;
     sheets?: string[];
@@ -221,6 +226,8 @@ async function source(e: EngineClient, gen: () => boolean): Promise<{ pickable?:
   };
   if (!gen()) return false;
   if (!got.entry || !got.files) throw new Error(got.skipped ?? got.error ?? 'no engine source');
+  // An older server can ignore the requested version and hand back the working file.
+  if (s.version !== undefined && got.version !== s.version) throw new Error('version not found: ' + s.version);
   await addFonts(e, got.sheets ?? []);
   const editable = await compile(e, got.entry, got.files);
   untuned = s.tune ? null : { entry: got.entry, files: got.files, editable };
@@ -260,6 +267,7 @@ async function load(m: Msg) {
   shown = {
     composition: m.composition ?? '',
     tsx: m.tsx,
+    version: m.version,
     theme: m.theme,
     tune: m.tune ?? null,
   };

@@ -17,17 +17,18 @@ const IMPORT = /^\s*import\s+[\w$]+\s+from\s+["']([^"']+)["']/gm;
 /** The source at `file` and each file it imports in turn, keyed by absolute path with forward slashes (the engine
  * resolves an import against the importing file's path), with the project's moga.json (the nearest up from it) and
  * the files of its packages a file imports by name (`@moga/motion/title-card.tsx`, from packages/@moga/motion/). */
-export function sourceFiles(file: string): { entry: string; files: Record<string, string> } {
+export function sourceFiles(file: string, at?: { root: string; read: (rel: string) => string }): { entry: string; files: Record<string, string> } {
   const key = (f: string) => path.resolve(f).split(path.sep).join('/');
   const files: Record<string, string> = {};
-  let root = path.dirname(path.resolve(file));
-  while (!fs.existsSync(path.join(root, 'moga.json')) && path.dirname(root) !== root) root = path.dirname(root);
+  let root = at ? path.resolve(at.root) : path.dirname(path.resolve(file));
+  while (!at && !fs.existsSync(path.join(root, 'moga.json')) && path.dirname(root) !== root) root = path.dirname(root);
   const config = path.join(root, 'moga.json');
-  if (fs.existsSync(config)) files[key(config)] = fs.readFileSync(config, 'utf8');
+  const read = (f: string) => (at ? at.read(path.relative(root, f).split(path.sep).join('/')) : fs.readFileSync(f, 'utf8'));
+  if (at || fs.existsSync(config)) files[key(config)] = read(config);
   const walk = (f: string) => {
     const k = key(f);
-    if (k in files || !fs.existsSync(f)) return;
-    const text = fs.readFileSync(f, 'utf8');
+    if (k in files || (!at && !fs.existsSync(f))) return;
+    const text = read(f);
     files[k] = text;
     for (const m of text.matchAll(IMPORT))
       if (m[1]!.startsWith('.')) walk(path.resolve(path.dirname(f), m[1]!));
@@ -54,10 +55,11 @@ export function tsxPreview(
   rel: string,
   parse: (text: string) => TsxTree,
   tune?: Tune | null,
+  read?: (rel: string) => string,
 ): EngineFiles & { pickable?: Record<string, string>; sounds?: Sound[] } {
   const file = path.resolve(dir, rel);
-  if (!isTsxPath(rel) || path.relative(dir, file).startsWith('..') || !fs.existsSync(file)) throw new Error(`no TSX composition ${rel}`);
-  const got = sourceFiles(file);
+  if (!isTsxPath(rel) || path.relative(dir, file).startsWith('..') || (!read && !fs.existsSync(file))) throw new Error(`no TSX composition ${rel}`);
+  const got = sourceFiles(file, read ? { root: dir, read } : undefined);
   const tree = parse(got.files[got.entry]!);
   if (tune) {
     for (const [id, props] of Object.entries(tune)) {

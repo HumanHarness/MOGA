@@ -51,7 +51,8 @@ export type EngineServer = {
 const WAITING = 'waiting' as const;
 
 /** Where a clip or picture of the composition is read from: the stage's own routes (/media/…), on its origin. */
-const mediaUrl = (src: string) => (/^(https?|blob|data):/.test(src) ? src : new URL(src.replace(/^\.?\//, ''), new URL('/', location.href)).href);
+const originBase = () => (typeof document === 'undefined' ? location.href : document.baseURI);
+const mediaUrl = (src: string) => (/^(https?|blob|data):/.test(src) ? src : new URL(src.replace(/^\.?\//, ''), new URL('/', originBase())).href);
 
 /** Opens the engine on `target` (none: headless, frames only read back). Throws where there is no WebGPU. */
 /** `browserRgb`: clips' frames in the browser's own conversion to RGB, not the engine's from their planes (the A/B of
@@ -96,7 +97,7 @@ export async function serveEngine(
   let noPages = '';
   let waitingSaid = '';
   let lastAt: At | null = null;
-  const pagesUrl = new URL('/api/pages', location.href).href;
+  const pagesUrl = new URL('/api/pages', originBase()).href;
   // how the pages keep up while playing: frames drawn with pages, and those shown with every page at its time (at
   // some draw); the time to fetch pages and to hand them to the engine. Read as `mogaPages` in the engine's worker.
   const stats = { frames: 0, onTime: 0, asks: 0, fetchMs: 0, handMs: 0, bytes: 0 };
