@@ -27,7 +27,7 @@ import { isOpen, PREVIEW } from '../panels';
 import { picksOf } from './feedback';
 import { changeRanges } from './change-ranges';
 import { comparing, DIFF_LOOK, diffStatus, diffUnits, stepUnits, target, units } from './diff-status';
-import { grid, gridTime, gridLengths, gridDuration, gridLayout, VersionGrid, GridBar } from './version-grid';
+import { grid, gridTime, gridLengths, gridDuration, gridLayout, VersionGrid, GridRows, GridBar } from './version-grid';
 import { diffHovered } from './element-hover';
 
 export { comparing, target, units };
@@ -570,6 +570,9 @@ export function CompareBar(props: { start?: JSX.Element; end?: JSX.Element }) {
   );
   return (
     <If when={comparing() && target()}>
+      <If when={grid()}>
+        <GridRows />
+      </If>
       <View class="flex-row flex-wrap items-center gap-(--space-2) pb-(--space-3)" testID="compare-bar">
         {props.start}
         <If
