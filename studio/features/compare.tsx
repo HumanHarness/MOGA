@@ -25,7 +25,7 @@ import { comparing, DIFF_LOOK, diffStatus, diffUnits, stepUnits, target, units }
 import { gridSoundRoute } from './version-grid-sound';
 import { onStageSound, stopStageSound, type SoundMsg } from './stage-sound';
 import { heardVolume } from './volume';
-import { grid, gridAudible, gridHasSound, gridTime, gridLengths, gridDuration, gridLayout, VersionGrid, GridBar } from './version-grid';
+import { grid, gridAudible, gridHasSound, gridTime, gridLengths, gridDuration, gridLayout, VersionGrid, GridRows, GridBar } from './version-grid';
 import { diffHovered } from './element-hover';
 
 export { comparing, target, units };
@@ -455,6 +455,9 @@ export function CompareMarks() {
 export function CompareBar(props: { start?: JSX.Element; end?: JSX.Element }) {
   return (
     <If when={comparing() && target()}>
+      <If when={grid()}>
+        <GridRows />
+      </If>
       <View class="flex-row flex-wrap items-center gap-(--space-2) pb-(--space-3)" testID="compare-bar">
         {props.start}
         <If

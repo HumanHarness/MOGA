@@ -135,7 +135,6 @@ export function GridBar() {
 // In seconds and aligned playback all rows share an axis. Independent rows and matched
 // progress use their entire width so even a short version can be positioned precisely.
 const rowHeight = 26;
-const rowsHeight = () => rowHeight * (grid()?.length ?? 0);
 function GridRow(props: { index: number; title: string }) {
   const i = props.index;
   const width = signal(0);
@@ -207,10 +206,7 @@ export function gridLayout(room: { width: number; height: number }) {
   return columns
     .map((cols) => {
       const rows = Math.ceil(count / cols);
-      const width = Math.max(
-        0,
-        Math.floor(Math.min((room.width - gap * (cols - 1)) / cols, ((room.height - rowsHeight() - gap * (rows - 1)) / rows - 24) * aspect)),
-      );
+      const width = Math.max(0, Math.floor(Math.min((room.width - gap * (cols - 1)) / cols, ((room.height - gap * (rows - 1)) / rows - 24) * aspect)));
       const height = Math.floor(width / aspect);
       return { width, height, cols, rows, gap, stride: height + 24 + gap };
     })
@@ -230,7 +226,7 @@ export function VersionGrid(props: {
     const row = Math.floor(slot / cols);
     const across = focus() !== null ? 1 : Math.min(cols, (grid()?.length ?? 1) - row * cols);
     const left = Math.floor((props.room.width - across * (width + gap) + gap) / 2) + (slot % cols) * (width + gap);
-    const top = Math.floor((props.room.height - rowsHeight() - rows * stride + gap) / 2) + row * stride;
+    const top = Math.floor((props.room.height - rows * stride + gap) / 2) + row * stride;
     return { width, height: height + 24, left: hidden ? -width : left, top };
   };
   return (
@@ -258,11 +254,17 @@ export function VersionGrid(props: {
           />
         </View>
       ))}
-      <View class="absolute inset-x-0 bottom-(--space-0)">
-        {(grid() ?? []).map((v, i) => (
-          <GridRow index={i} title={v.title} />
-        ))}
-      </View>
+    </View>
+  );
+}
+
+// Keep the buttons outside preview-around, where a press on the space around the pictures toggles playback.
+export function GridRows() {
+  return (
+    <View class="pb-(--space-2)">
+      {(grid() ?? []).map((v, i) => (
+        <GridRow index={i} title={v.title} />
+      ))}
     </View>
   );
 }
