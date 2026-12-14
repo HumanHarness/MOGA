@@ -165,6 +165,8 @@ pub struct Settings {
     pub colour: Output,
     /// 10 bits for an SDR HEVC film too (HDR and ProRes are always 10-bit).
     pub ten_bit: bool,
+    /// Ask VideoToolbox to favour speed over quality for HEVC when supported.
+    pub prioritize_speed: bool,
 }
 
 impl Settings {
@@ -180,6 +182,7 @@ impl Settings {
             sound: None,
             colour: Output::Srgb,
             ten_bit: false,
+            prioritize_speed: false,
         }
     }
 
