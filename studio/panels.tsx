@@ -221,7 +221,8 @@ function fold(n: Node | null): Node | null {
     if (has(n, to)) n = without(n, from);
     else {
       n = rename(n, from, to);
-      // where the node graph was, the properties panel shows it
+      // where the node graph was, the properties panel shows it; not saved here, so it lasts until `moga.tabs` is next
+      // written (any change to the tab column), and from then on is the panel's state wherever the layout goes
       if (from === 'graph') propsView.set('graph');
     }
   }
