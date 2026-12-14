@@ -18,6 +18,9 @@ import { MG, type Project } from './project.ts';
 import { compiles } from './history-check.ts';
 import { playsOf, wholeOf, type Play } from './plays.ts';
 import { conflictsIn } from './change-conflicts.ts';
+import { parseFile } from '../core/sync-patch.ts';
+import { isTree, isTsxPath, printTree } from '../core/tsx-tree.ts';
+import { tsxWorld } from '../core/tsx-world.ts';
 
 /** A version: a commit id, or "now" (the files as they are). */
 export type Version = string;
@@ -26,8 +29,15 @@ export type { Batch, FeedbackLink, Place, Unit } from '../core/change-review.ts'
 const fileOf = (u: { kind: string; composition?: string; asset?: string; file: string }) => u.file;
 const rel = (kind: 'compositions' | 'assets', name: string) => `${kind}/${name}.json`;
 
-/** A tracked file as it was in a version (undefined when it did not exist). */
+/** A tracked file as it was in a version (undefined when it did not exist): a composition in TSX as its tree when it
+ * reads as one. */
 export function fileAt(p: Project, version: Version, file: string): unknown {
+  const v = rawAt(p, version, file);
+  if (typeof v !== 'string' || !isTsxPath(file)) return v;
+  const t = parseFile(file, v);
+  return isTree(t) ? t : v;
+}
+function rawAt(p: Project, version: Version, file: string): unknown {
   if (version === 'now') {
     const abs = path.join(p.dir, file);
     if (!fs.existsSync(abs)) return undefined;
@@ -36,6 +46,9 @@ export function fileAt(p: Project, version: Version, file: string): unknown {
   }
   return history.get(p, version).tree[file] ? history.show(p, version, file) : undefined;
 }
+
+/** A file's value as text again: a tree printed in canonical layout, JSON as the project writes it. */
+export const textOf = (v: unknown) => (typeof v === 'string' ? v : isTree(v) ? printTree(v) : JSON.stringify(v, null, 2) + '\n');
 function assetsAt(p: Project, version: Version): Record<string, Asset> {
   if (version === 'now') return p.assets();
   const tree = history.get(p, version).tree;
@@ -96,6 +109,20 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 /** Which element a field of a document belongs to: an element (or a composition nested in it) by its id, under the
  * composition it is in, the composition itself, an asset or a file. */
 function unitOf(file: string, field: string): Omit<Unit, 'status' | 'fields' | 'now' | 'change'> | null {
+  // a composition in TSX: an element by its path of ids after the composition's (`card/plate`), as the timeline names it
+  const tsx = /^compositions\/(.+)\.tsx$/.exec(file)?.[1];
+  if (tsx !== undefined) {
+    const seg = field.split('/').slice(1);
+    const chain: string[] = [];
+    let i = 2;
+    while (seg[0] === 'root' && seg[i] === 'children' && seg[i + 1] !== undefined) {
+      chain.push(seg[i + 1]!);
+      i += 2;
+    }
+    if (!chain.length) return { id: `c:${tsx}`, file, kind: 'composition', composition: tsx };
+    const layer = chain.join('/');
+    return { id: `c:${tsx}/${layer}`, file, kind: 'layer', composition: tsx, layer, path: '/' + seg.slice(0, i).join('/') };
+  }
   const comp = /^compositions\/(.+)\.json$/.exec(file)?.[1];
   if (comp !== undefined) {
     if (field.startsWith('/notes')) return null; // comments are not the change, they outlive versions
@@ -173,6 +200,13 @@ function transitionAt(p: Project, version: Version, u: Unit, cache: Compiled): n
  * longer of the two sides' (`dur`): the rest of it is the same on both. */
 function placeOf(p: Project, version: Version, u: Unit, cache: Compiled = new Map(), dur?: number): Place | undefined {
   if (!u.composition || !u.layer) return undefined;
+  if (isTsxPath(u.file)) {
+    const read = (rel: string) => ((t) => (isTree(t) ? t : undefined))(fileAt(p, version, rel));
+    const e = tsxWorld(read, u.file)?.element(u.layer);
+    if (!e) return undefined;
+    const r = (x: number) => +x.toFixed(3);
+    return { start: r(e.start), end: r(e.end), enter: r(e.start), at: r(Math.min(e.end, e.start + Math.min(0.8, (e.end - e.start) / 2))) };
+  }
   try {
     const c = compiledAt(p, version, u.composition, cache);
     if (!c) return undefined;
@@ -283,7 +317,10 @@ export function changes(p: Project, from: string, to: Version = 'now', compiled:
   const d = history.diff(p, fromId, toId === 'now' ? undefined : toId);
   const units = new Map<string, Unit>();
   for (const f of d.files) {
-    const fields = f.path.endsWith('.json') ? f.changes : [{ path: '/', before: fileAt(p, fromId, f.path), after: fileAt(p, toId, f.path) }];
+    const fields =
+      f.path.endsWith('.json') || (isTsxPath(f.path) && f.changes.length)
+        ? f.changes
+        : [{ path: '/', before: fileAt(p, fromId, f.path), after: fileAt(p, toId, f.path) }];
     // a whole JSON file coming or going: one unit for the file (a new composition, a deleted asset)
     if (f.status !== 'changed') {
       const base = unitOf(f.path, '/')!;
@@ -459,7 +496,7 @@ export function tune(p: Project, from: string, to: Version, values: { unit: stri
     if (JSON.stringify(agent) !== JSON.stringify(v.value)) out.push({ unit: u.id, path: v.path, agent, person: v.value });
   }
   compiles(p, next);
-  for (const [f, v] of next) fs.writeFileSync(path.join(p.dir, f), JSON.stringify(v, null, 2) + '\n');
+  for (const [f, v] of next) fs.writeFileSync(path.join(p.dir, f), textOf(v));
   return out;
 }
 
@@ -527,7 +564,7 @@ function touched(p: Project, c: history.Commit): string[] {
   if (!c.parent) return [];
   const ids = new Set<string>();
   for (const f of history.diff(p, c.parent, c.id).files) {
-    if (f.status !== 'changed' || !f.path.endsWith('.json')) {
+    if (f.status !== 'changed' || !(f.path.endsWith('.json') || (isTsxPath(f.path) && f.changes.length))) {
       const u = unitOf(f.path, '/');
       if (u) ids.add(u.id);
       continue;
@@ -544,7 +581,8 @@ function about(e: Example, u: Pick<Unit, 'kind' | 'composition' | 'asset' | 'sce
   if (e.asset && !e.composition) return u.asset === e.asset;
   if (e.composition !== u.composition) return false;
   // element ids are unique in a composition: feedback on a nested composition is about it and what it holds
-  if (e.layer) return u.layer === e.layer || u.scene === e.layer;
+  // in TSX an element is its path: feedback on a group is about what it holds too
+  if (e.layer) return u.layer === e.layer || u.scene === e.layer || !!u.layer?.startsWith(`${e.layer}/`);
   return true;
 }
 const linkOf = (e: Example | undefined): FeedbackLink[] =>

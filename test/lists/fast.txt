@@ -296,6 +296,7 @@ test/tokens.test.ts
 test/toolset.test.ts
 test/trail.test.ts
 test/transitions.test.ts
+test/tsx-add-more.test.ts
 test/tsx-add.test.ts
 test/tsx-attr.test.ts
 test/tsx-compositions.test.ts
@@ -308,10 +309,12 @@ test/tsx-keys.test.ts
 test/tsx-nest.test.ts
 test/tsx-new.test.ts
 test/tsx-nodes.test.ts
+test/tsx-notes.test.ts
 test/tsx-open.test.ts
 test/tsx-ops-monkey.test.ts
 test/tsx-paste.test.ts
 test/tsx-read.test.ts
+test/tsx-review.test.ts
 test/tsx-sync-monkey.test.ts
 test/tsx-time.test.ts
 test/tsx-transform.test.ts
