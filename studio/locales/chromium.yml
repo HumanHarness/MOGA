@@ -1,0 +1,32 @@
+_version: 2
+
+chromium.downloading:
+  en: 'Downloading Chromium for live web pages… %{pct}%'
+  zh: '正在下载用于实时网页的 Chromium… %{pct}%'
+  zh-Hant: '正在下載用於即時網頁的 Chromium… %{pct}%'
+  ja: 'ライブ Web ページ用の Chromium をダウンロード中… %{pct}%'
+  ko: '실시간 웹 페이지용 Chromium 다운로드 중… %{pct}%'
+  es: 'Descargando Chromium para páginas web en vivo… %{pct}%'
+  fr: 'Téléchargement de Chromium pour les pages web en direct… %{pct} %'
+  de: 'Chromium für Live-Webseiten wird geladen… %{pct} %'
+  pt: 'Baixando o Chromium para páginas web ao vivo… %{pct}%'
+chromium.ready:
+  en: 'Chromium is ready: live web pages now show in the preview'
+  zh: 'Chromium 已就绪，预览里会显示实时网页'
+  zh-Hant: 'Chromium 已就緒，預覽中會顯示即時網頁'
+  ja: 'Chromium の準備ができました。プレビューにライブ Web ページが表示されます'
+  ko: 'Chromium이 준비되었습니다. 미리보기에 실시간 웹 페이지가 표시됩니다'
+  es: 'Chromium está listo: las páginas web en vivo ya se ven en la vista previa'
+  fr: 'Chromium est prêt : les pages web en direct s’affichent dans l’aperçu'
+  de: 'Chromium ist bereit: Live-Webseiten erscheinen jetzt in der Vorschau'
+  pt: 'O Chromium está pronto: as páginas web ao vivo já aparecem na prévia'
+chromium.failed:
+  en: 'Could not download Chromium, so live web pages are not shown: %{why}'
+  zh: 'Chromium 下载失败，实时网页暂时无法显示：%{why}'
+  zh-Hant: 'Chromium 下載失敗，即時網頁暫時無法顯示：%{why}'
+  ja: 'Chromium をダウンロードできなかったため、ライブ Web ページは表示されません：%{why}'
+  ko: 'Chromium을 다운로드하지 못해 실시간 웹 페이지를 표시할 수 없습니다: %{why}'
+  es: 'No se pudo descargar Chromium, así que las páginas web en vivo no se muestran: %{why}'
+  fr: 'Impossible de télécharger Chromium : les pages web en direct ne s’affichent pas (%{why})'
+  de: 'Chromium konnte nicht geladen werden, Live-Webseiten werden nicht angezeigt: %{why}'
+  pt: 'Não foi possível baixar o Chromium, então as páginas web ao vivo não aparecem: %{why}'

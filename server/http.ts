@@ -24,6 +24,7 @@ import { parseTsx } from '../ops/tsx-parse.ts';
 import { logError } from '../core/log.ts';
 import { downloadEvents, type Download } from '../ops/download.ts';
 import { bakeEvents, type BakeProgress } from '../ops/registry/bake.ts';
+import { cefEvents, type CefEvent } from '../ops/cef.ts';
 import { isPresenceFile, participants, presenceEvents, readFiles, type Participant } from '../ops/presence.ts';
 import { presenceHost } from '../ops/presence-agent.ts';
 import { onClosed, projectById } from '../ops/projects.ts';
@@ -212,6 +213,9 @@ export function createHandler(
           if (bake.project === mine) res.write(`data: ${JSON.stringify({ bake })}\n\n`);
         };
         bakeEvents.on('bake', onBake);
+        // and the Chromium the desktop app downloads for <Html> pages (ops/cef.ts): every project's preview waits on it
+        const onCef = (chromium: CefEvent) => res.write(`data: ${JSON.stringify({ chromium })}\n\n`);
+        cefEvents.on('cef', onCef);
         // and who is on the project (ops/presence.ts): the whole list, whenever it changes, and once now
         const onPresence = (dir: string, presence: Participant[]) => {
           if (dir === mine) res.write(`data: ${JSON.stringify({ presence })}\n\n`);
@@ -231,6 +235,7 @@ export function createHandler(
           ctx?.renderer.off('job', onJob);
           downloadEvents.off('download', onDownload);
           bakeEvents.off('bake', onBake);
+          cefEvents.off('cef', onCef);
           presenceEvents.off('presence', onPresence);
           heard.delete(onHeard);
           res.end();

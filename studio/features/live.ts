@@ -21,6 +21,7 @@ import { mediaDownloadHeard, mediaHeard } from './media-state';
 import { cloudStatusNow } from './cloud-sync';
 import { joinPresence, presence, type Participant } from './presence';
 import { heardBake, type BakeProgress } from './bake-status';
+import { chromiumHeard, type CefEvent } from './chromium';
 import { givesUp, retryWait } from './live-retry.ts';
 import { keepMessages } from './chat-keep';
 
@@ -184,7 +185,19 @@ export function followProject() {
                 .map((l) => l.slice(6))
                 .join('\n');
               if (!data) continue;
-              const e = JSON.parse(data) as { file?: string; show?: Show; download?: Download; presence?: Participant[]; bake?: BakeProgress };
+              const e = JSON.parse(data) as {
+                file?: string;
+                show?: Show;
+                download?: Download;
+                presence?: Participant[];
+                bake?: BakeProgress;
+                chromium?: CefEvent;
+              };
+              // the Chromium the desktop app downloads the first time a live <Html> page is drawn (ops/cef.ts)
+              if (e.chromium) {
+                w.run(() => chromiumHeard(e.chromium!));
+                continue;
+              }
               if (e.presence) {
                 w.run(() => presence.set(e.presence!));
                 continue;

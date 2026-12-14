@@ -8,6 +8,7 @@
 // Windows link libcef, so a moga-gpu built with CEF is started with the folder on its library path (`cefEnv`).
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import path from 'node:path';
 import { home } from './projects.ts';
@@ -60,6 +61,10 @@ export function cefEnv(dir: string, platform: string = process.platform): Record
 
 /** How far a download is: bytes so far of the whole. */
 export type CefProgress = { done: number; total: number };
+/** What the Studio hears of a download (server/http.ts's event stream): how far, done, or why it failed. */
+export type CefEvent = CefProgress | { ready: true } | { error: string };
+/** `cef`: a CefEvent, each whole percent of a download and at its end. */
+export const cefEvents = new EventEmitter();
 let fetching: Promise<string> | null = null;
 let progress: CefProgress | null = null;
 
@@ -70,10 +75,21 @@ export const cefProgress = (): CefProgress | null => progress;
 export function ensureCef(): Promise<string> {
   const found = cefFound();
   if (found) return Promise.resolve(found);
-  return (fetching ??= download().finally(() => {
-    fetching = null;
-    progress = null;
-  }));
+  return (fetching ??= download()
+    .then(
+      (dir) => {
+        cefEvents.emit('cef', { ready: true } satisfies CefEvent);
+        return dir;
+      },
+      (e: Error) => {
+        cefEvents.emit('cef', { error: e.message } satisfies CefEvent);
+        throw e;
+      },
+    )
+    .finally(() => {
+      fetching = null;
+      progress = null;
+    }));
 }
 
 async function download(): Promise<string> {
@@ -97,7 +113,11 @@ async function download(): Promise<string> {
       if (done) break;
       sha1.update(value);
       fs.writeSync(fd, value);
-      if (progress) progress.done += value.length;
+      if (progress) {
+        const was = Math.floor((progress.done / progress.total) * 100);
+        progress.done += value.length;
+        if (Math.floor((progress.done / progress.total) * 100) !== was) cefEvents.emit('cef', { ...progress } satisfies CefEvent);
+      }
     }
   } finally {
     fs.closeSync(fd);

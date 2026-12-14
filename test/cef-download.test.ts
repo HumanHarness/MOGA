@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { CEF_BUILDS, CEF_VERSION, cefArchive, cefDir, cefEnv, cefFound, ensureCef } from '../ops/cef.ts';
+import { CEF_BUILDS, CEF_VERSION, cefArchive, cefDir, cefEnv, cefEvents, cefFound, ensureCef, type CefEvent } from '../ops/cef.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 
@@ -58,7 +58,13 @@ test('a download whose SHA-1 is not the pinned one is never used, and one on dis
 
   assert.equal(cefFound(), undefined);
   if (!cefArchive()) return; // no CEF build for this machine
+  // the Studio hears how far it got, then why it failed (server/http.ts's event stream)
+  const heard: CefEvent[] = [];
+  const hear = (e: CefEvent) => heard.push(e);
+  cefEvents.on('cef', hear);
   await assert.rejects(ensureCef(), /SHA-1 [0-9a-f]{40}, not/);
+  cefEvents.off('cef', hear);
+  assert.ok('error' in heard.at(-1)!, JSON.stringify(heard));
   assert.equal(cefFound(), undefined);
   assert.ok(!fs.existsSync(`${cefDir()}.part`), 'nothing half downloaded is left');
 
