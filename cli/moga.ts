@@ -17,6 +17,7 @@ import type { CheckResult } from '../ops/verify.ts';
 import { setSource, type LoggedError } from '../core/log.ts';
 import { keepLogOnDisk } from '../ops/log-store.ts';
 import { nodeCheck } from '../ops/registry/setup.ts';
+import { convertOnOpen } from '../ops/registry/convert-project.ts';
 import { startAnalytics } from '../ops/analytics.ts';
 
 type Schema = { type?: string | string[]; items?: Schema; enum?: string[]; description?: string };
@@ -143,8 +144,14 @@ if ((process.env.HTTPS_PROXY || process.env.https_proxy) && !process.env.NODE_US
   // `moga serve` outside a project (npx -y moga-studio serve, for the desktop app) starts on the project opened last, or on
   // a copy of the sample the first time
   const start = cmd === 'serve' && !project && !findProject() ? serveStart() : project;
-  const ctx = free ? ({ surface: 'cli' } as Context) : { ...createContext(start), surface: 'cli' as const };
+  const ctx = free ? ({ surface: 'cli' } as Context) : { ...createContext(start, { opened: cmd === 'serve' }), surface: 'cli' as const };
   if (cmd === 'serve') {
+    // a project still in JSON opens in TSX: converted before the Studio reads it
+    await convertOnOpen(
+      ctx,
+      (n, i, c) => registry.runOp(n, i, c),
+      (m) => console.error(`MOGA: ${ctx.project.name} ${m}`),
+    );
     // an older Node serves, but its Studio can miss changes to the files (ops/registry/setup.ts nodeCheck): said first
     const node = nodeCheck();
     if (!node.ok) console.error(`MOGA: ${node.detail} is older than it needs (${node.need}); the Studio may not redraw every change. ${node.fix}`);
@@ -154,7 +161,7 @@ if ((process.env.HTTPS_PROXY || process.env.https_proxy) && !process.env.NODE_US
     const { serveProjectMcp } = await import('../mcp/http.ts');
     const handlerFor = (c: Context) => createHandler(c.project, { registry, ctx: c, mcp: (req, res) => serveProjectMcp(c, req, res) });
     const served = servedProjects((dir, id) => {
-      const c = { ...createContext(dir), surface: 'cli' as const };
+      const c = { ...createContext(dir, { opened: true }), surface: 'cli' as const };
       c.renderer.baseUrl = `${base}/p/${id}`;
       return { handler: handlerFor(c), ctx: c };
     });
@@ -174,7 +181,7 @@ if ((process.env.HTTPS_PROXY || process.env.https_proxy) && !process.env.NODE_US
     const askerOf = (dir: string): Context => {
       const d = path.resolve(dir);
       if (d === path.resolve(ctx.project.dir)) return ctx;
-      if (!askers.has(d)) askers.set(d, { ...createContext(d), surface: 'cli' as const });
+      if (!askers.has(d)) askers.set(d, { ...createContext(d, { opened: true }), surface: 'cli' as const });
       return askers.get(d)!;
     };
     asks.run = async (dir, chat, input) => void (await registry.run('chat_send', { ...input, chat, queue: true }, askerOf(dir)));

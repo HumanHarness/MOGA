@@ -86,7 +86,8 @@ export function createMcpServer(start: Context | null, options: { by?: Context['
   const session = 's' + Math.random().toString(36).slice(2, 10);
   const use = async (dir: string) => {
     if (ctx && path.resolve(dir) === ctx.project.dir) return ctx;
-    const next: Context = { ...createContext(dir), ...(by ? { by } : {}), ...(lintAtEnd ? { lintAtEnd } : {}) };
+    // a project an outside agent opens is converted to TSX; a chat's own tool server leaves that to moga serve
+    const next: Context = { ...createContext(dir, { opened: !by }), ...(by ? { by } : {}), ...(lintAtEnd ? { lintAtEnd } : {}) };
     await ctx?.renderer.close();
     ctx = next;
     return ctx;
@@ -385,7 +386,7 @@ function startDir(projectDir?: string): string | null {
 
 export async function serveStdio(projectDir?: string, by?: Context['by'], lintAtEnd = false) {
   const dir = startDir(projectDir);
-  const start: Context | null = dir ? { ...createContext(dir), ...(by ? { by } : {}), ...(lintAtEnd ? { lintAtEnd } : {}) } : null;
+  const start: Context | null = dir ? { ...createContext(dir, { opened: !by }), ...(by ? { by } : {}), ...(lintAtEnd ? { lintAtEnd } : {}) } : null;
   const { server, current } = createMcpServer(start, { by, lintAtEnd });
   await server.connect(new StdioServerTransport());
   // an outside agent's MOGA keeps its project synced (auto sync); a chat's own tool server leaves that to moga serve
