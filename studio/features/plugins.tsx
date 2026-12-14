@@ -2,6 +2,7 @@
 // tells it what is open and where the playhead is; it can ask the Studio to seek, open a tab or quote a moment.
 //   Studio → page  { type: "context", composition, asset, playhead, theme }
 //   page → Studio  { type: "seek", t } | { type: "open", kind: "composition" | "asset", name } | { type: "quote", t, to? }
+import { TOOL_ID, loadToolPanel } from './tool-panel';
 import { effect, WebView, type WebViewRef } from 'nsh';
 import { base, rpc } from '../api';
 import { asset, composition, mode, openTab, playhead, playing, quote } from '../store';
@@ -41,17 +42,20 @@ function PluginView(props: { p: Plugin }) {
 const replaced = perScope(() => new Map<string, PanelDef>());
 export async function loadPlugins() {
   const w = here();
+  const tool = loadToolPanel();
   const list = await rpc('list_plugins', {}, w).catch((): Plugin[] => []);
   w.run(() => register(list));
+  await tool;
 }
 function register(list: Plugin[]) {
-  for (const p of panels().filter((x) => x.source === 'plugin')) {
+  for (const p of panels().filter((x) => x.source === 'plugin' && x.id !== TOOL_ID)) {
     unregisterPanel(p.id);
     const b = replaced().get(p.id);
     if (b) registerPanel(b);
   }
   replaced().clear();
   for (const p of list) {
+    if (p.id === TOOL_ID) continue;
     const b = panels().find((x) => x.id === p.id && x.source !== 'plugin');
     if (b) replaced().set(p.id, b);
     registerPanel({

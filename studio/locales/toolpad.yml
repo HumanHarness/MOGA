@@ -1,0 +1,61 @@
+_version: 2
+toolpad.pick:
+  en: Pick a top-level layer in a TSX composition.
+  zh: 请在 TSX 合成中选中一个顶层图层。
+  zh-Hant: 請在 TSX 合成中選取頂層圖層。
+  ja: TSX コンポジションで最上位のレイヤーを選択してください。
+  ko: TSX 컴포지션의 최상위 레이어를 선택하세요.
+  es: Selecciona una capa de nivel superior en una composición TSX.
+  de: Wähle eine Ebene auf der obersten Stufe einer TSX-Komposition.
+  fr: Sélectionnez un calque de premier niveau dans une composition TSX.
+  pt: Selecione uma camada de nível superior em uma composição TSX.
+toolpad.help:
+  en: Drag for up to 3 s. Shift locks direction. Applying replaces both curves from the layer start.
+  zh: 拖动录制，最长 3 秒。按住 Shift 锁定方向。应用后从图层起点替换两条曲线。
+  zh-Hant: 拖曳錄製，最長 3 秒。按住 Shift 鎖定方向。套用後從圖層起點取代兩條曲線。
+  ja: 最大3秒ドラッグして記録します。Shift で方向を固定します。適用するとレイヤーの先頭から両方の曲線を置き換えます。
+  ko: 최대 3초간 드래그하여 녹화하세요. Shift를 누르면 방향이 고정됩니다. 적용하면 레이어 시작부터 두 곡선을 바꿉니다.
+  es: Arrastra hasta 3 s. Mayús fija la dirección. Al aplicar se sustituyen ambas curvas desde el inicio de la capa.
+  de: Bis zu 3 s ziehen. Umschalt fixiert die Richtung. Anwenden ersetzt beide Kurven ab Ebenenbeginn.
+  fr: Glissez pendant 3 s maximum. Maj fixe la direction. Appliquer remplace les deux courbes dès le début du calque.
+  pt: Arraste por até 3 s. Shift fixa a direção. Aplicar substitui as duas curvas desde o início da camada.
+toolpad.cancel:
+  en: Cancel
+  zh: 取消
+  zh-Hant: 取消
+  ja: キャンセル
+  ko: 취소
+  es: Cancelar
+  de: Abbrechen
+  fr: Annuler
+  pt: Cancelar
+toolpad.apply:
+  en: Apply
+  zh: 应用
+  zh-Hant: 套用
+  ja: 適用
+  ko: 적용
+  es: Aplicar
+  de: Anwenden
+  fr: Appliquer
+  pt: Aplicar
+toolpad.saved:
+  en: Saved
+  zh: 已保存
+  zh-Hant: 已儲存
+  ja: 保存済み
+  ko: 저장됨
+  es: Guardado
+  de: Gespeichert
+  fr: Enregistré
+  pt: Salvo
+toolpad.stale:
+  en: Could not apply. Record again.
+  zh: 未能应用，请重新录制。
+  zh-Hant: 無法套用，請重新錄製。
+  ja: 適用できません。再度記録してください。
+  ko: 적용할 수 없습니다. 다시 녹화하세요.
+  es: No se pudo aplicar. Vuelve a grabar.
+  de: Erneut aufnehmen und anwenden.
+  fr: Échec de l’application. Recommencez.
+  pt: Falha ao aplicar. Grave novamente.

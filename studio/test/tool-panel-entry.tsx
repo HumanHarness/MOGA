@@ -1,0 +1,19 @@
+import { op } from '../api';
+import { keymap } from 'nsh';
+import { openTab } from '../store';
+import { open } from '../panels';
+import { TOOL_ID } from '../features/tool-panel';
+import { pickTsx } from '../features/tsx-picked';
+import '../App';
+
+keymap.bind(
+  {
+    f8: () => void op('put_tool_panel', { toolSource: 'function panel(){return <GesturePad version={1} title="Twist" mapping="turn" />}' }),
+    f6: () => openTab({ kind: 'tsx', name: 'compositions/layers.tsx' }),
+    f7: () => {
+      pickTsx({ kind: 'layer', layer: 'badge' });
+      open(TOOL_ID);
+    },
+  },
+  { when: 'always' },
+);

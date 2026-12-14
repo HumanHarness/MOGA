@@ -455,6 +455,7 @@
         "core/chat-rpc.ts",
         "core/chat-turn-rpc.ts",
         "core/model-rpc.ts",
+        "core/tool-panel.ts",
         "core/settings-rpc.ts",
         "core/bake-rpc.ts",
         "core/note-rpc.ts",
@@ -477,6 +478,11 @@
       ],
       "dependsOn": ["DP1", "DP2", "DP3", "DP4", "DP5", "DP8", "DP10", "DP11", "DP12", "DP13", "DP15", "DP16", "DP17"],
       "children": [
+        {
+          "id": "FR6.2",
+          "fr": "Let people and agents create controls whose edits stay within the chosen project, selection and permission.",
+          "dp": "DP6.2 Tool panels: an isolated evaluator returns only a validated control description. The host owns input and checks the panel revision and selection before a single edit."
+        },
         {
           "id": "FR6.1",
           "fr": "Let an agent find what bears on a change, read only what matters, and show a person what each change was based on.",

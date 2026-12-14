@@ -1,0 +1,54 @@
+// A copy of examples/tobs with layers.tsx and the Orbit tool from docs/decisions/tool-panels.md.
+import { test, open } from 'nsh/test';
+
+const SERVER = process.env.MOGA_SERVER ?? 'http://127.0.0.1:8790';
+for (const colorScheme of ['dark', 'light'] as const)
+  test(
+    'preview, cancel and apply a tool gesture in Studio ' + colorScheme,
+    async () => {
+      const app = await open('./tool-panel-entry.tsx', {
+        locale: 'zh-CN',
+        width: 1440,
+        height: 920,
+        colorScheme,
+        network: 'live',
+        storage: { 'moga.server': SERVER, 'moga.ask-analytics': 'off', 'moga.settings': JSON.stringify({ ui: 'zh-CN' }), 'moga.launcher': 'off' },
+      });
+      const screenshot = (name: string) => app.screenshot('../out/studio-nsh/tool-' + colorScheme + '-' + name + '.png');
+      try {
+        await app.waitFor('id:rail-chat', { timeout: 45000 });
+        await app.drag('id:rail-chat', { x: 0, y: 0 });
+        await app.keyboard.press('f6');
+        await app.waitFor('id:tsx-phase-ready', { timeout: 18000 });
+        await app.keyboard.press('f7');
+        await app.waitFor('id:tool-pad', { timeout: 10000 });
+        try {
+          await app.waitFor('id:stage-ready', { timeout: 25000 });
+        } catch (error) {
+          if (!app.shows('id:stage-retry')) throw error;
+          await screenshot('stage-timeout');
+          await app.press('id:stage-retry');
+          await app.waitFor('id:stage-ready', { timeout: 40000 });
+        }
+        await screenshot('before');
+        await app.drag('id:tool-pad', { x: 60, y: 80 });
+        await app.waitFor('id:tool-take');
+        await app.wait(550);
+        await screenshot('preview');
+        await app.press('id:tool-cancel');
+        await app.drag('id:tool-pad', { x: colorScheme === 'dark' ? -70 : 42, y: 60 });
+        await app.press('id:tool-apply');
+        await app.waitFor('id:tool-saved', { timeout: 30000 });
+        await screenshot('saved');
+        if (colorScheme === 'light') {
+          await app.keyboard.press('f8');
+          await app.waitFor('text:badge · rotate + scale', { timeout: 20000 });
+          await screenshot('reloaded');
+        }
+      } catch (error) {
+        await screenshot('failure');
+        throw error;
+      }
+    },
+    200000,
+  );

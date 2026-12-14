@@ -77,12 +77,14 @@ function send(o: TsxSend, s: Win) {
     );
   else
     void op<{ tree: TsxTree; text: string; lines: TsxLines[]; places?: GraphFile | null }>(
-      'sets' in o.edit ? 'set_tsx_attrs' : 'set' in o.edit ? 'set_tsx_attr' : 'write_tsx_nodes',
-      'sets' in o.edit
-        ? { path: o.path, sets: o.edit.sets }
-        : 'set' in o.edit
-          ? { path: o.path, ...o.edit.set }
-          : { path: o.path, layer: o.edit.layer, edit: o.edit.edit },
+      'gesture' in o.edit ? 'apply_tool_gesture' : 'sets' in o.edit ? 'set_tsx_attrs' : 'set' in o.edit ? 'set_tsx_attr' : 'write_tsx_nodes',
+      'gesture' in o.edit
+        ? { path: o.path, ...o.edit.gesture }
+        : 'sets' in o.edit
+          ? { path: o.path, sets: o.edit.sets }
+          : 'set' in o.edit
+            ? { path: o.path, ...o.edit.set }
+            : { path: o.path, layer: o.edit.layer, edit: o.edit.edit },
       s,
     ).then(
       (r) => (

@@ -509,6 +509,12 @@ _Avoid_: assignee, owner, turn (a chat's)
 One thing MOGA can do, reachable the same way from the command line, an agent and the Studio.
 _Avoid_: tool (for this), command, endpoint, API
 
+**Extension** (扩展):
+A contribution that gives a person or agent another way to work in MOGA, such as a control or a skill.
+
+**Tool panel** (工具面板):
+An extension that lets a person steer a selection using a control made for a particular task. Its edits belong to the work even after the panel is removed.
+
 **Studio**:
 The app where a person watches compositions and gives feedback.
 _Avoid_: editor, dashboard

@@ -2,6 +2,8 @@
 // editing through the CLI or MCP, or one in this window's conversation) and when an agent points the Studio at
 // something with the show_in_studio operation; the Studio redraws, or goes there. It also tells how a download for the
 // project is going (a package imported from the online library), which the card being imported shows.
+import { PANEL_FILE } from '../../core/tool-panel.ts';
+import { loadToolPanel } from './tool-panel';
 import { effect } from 'nsh';
 import { base, rpc, working } from '../api';
 import { here, perScope } from '../scope';
@@ -81,6 +83,7 @@ function redraw(f: string) {
 function changed(file: string) {
   const w = here();
   const f = file.replace(/\\/g, '/');
+  if (f === PANEL_FILE) return void loadToolPanel();
   // a composition or an asset an agent deleted closes its tabs and pins first (drop-gone.ts), so the stage is never
   // asked to draw what is gone
   if (f.startsWith('compositions/') || f.startsWith('assets/')) {

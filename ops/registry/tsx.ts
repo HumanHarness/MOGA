@@ -3,6 +3,7 @@
 // core/node-edits.ts takes or refuses with why. Part of the operation registry (DP6): ops/registry.ts lists these in
 // OPERATIONS at their place.
 import { PERFORMANCE_KEYS } from './performance-keys.ts';
+import { TOOL_PANELS } from './tool-panels.ts';
 import type { Operation } from '../operation.ts';
 import type { NodeEdit } from '../../core/node-edits.ts';
 import type { TsxEdit } from '../../core/tsx-edits.ts';
@@ -235,6 +236,7 @@ export const TSX_OPERATIONS: Operation[] = [
       }),
   },
   PERFORMANCE_KEYS,
+  ...TOOL_PANELS,
 ];
 
 /** The library's rows for compositions written in TSX, by their file: opened in a TSX tab, read and edited by their
