@@ -167,7 +167,8 @@ export const VALUES: Record<string, Value | { none: string }> = {
   ),
   // media
   src: { none: 'what it shows: part of each kind (BASE)' },
-  fit: V('cover'),
+  // a box of another shape than the picture, so how it fits shows
+  fit: V('cover', undefined, { h: 260 }),
   in: V(0.5),
   start: V(0.3),
   rate: V(2),

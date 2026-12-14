@@ -23,6 +23,7 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { groundOf } from '../core/ground.ts';
 import { duration, flattenTokens, groupsAt, isRef, layerProps, nestedTime, resolve, typeTimes, TYPE_FADE_FRAMES } from '../core/core.ts';
+import { fitNested, nestedSize } from '../core/fit.ts';
 import { cameraProps, FOCUS_REF, focusRefs, onCard, zAt } from '../core/depth.ts';
 import { FLAT_EYE } from '../runtime/depth.ts';
 import { drawsPath, pathOf } from '../core/shapes.ts';
@@ -1209,7 +1210,6 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
       );
       break;
     case 'composition': {
-      if (p0.shadow) why('a nested composition is drawn without its shadow');
       const name = String(p0.composition);
       const child = c.nested?.[name];
       if (!child) {
@@ -1219,7 +1219,6 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
       const tag = w.import(convert(name, child), `./${name}.tsx`);
       const cw = child.meta.width,
         ch = child.meta.height;
-      if (Number(p0.w) && (Number(p0.w) !== cw || Number(p0.h) !== ch)) why('nested composition shown at another size');
       // its own time, as core reads it (held on its first frame before it starts); past its end it is gone. Core
       // floors it onto the child's frames, a stair no line follows: the line is written, and the engine floors it the
       // same way (a composition used as a component keeps its own frames)
@@ -1236,9 +1235,66 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
       while (last >= n0 && tf(last) === null) last--;
       if (last < n0) break;
       const time = attr('time', (n) => tf(n) ?? 0, n0, last, fps, t0);
-      w.line(depth, `<Group id=${id} ${place.join(' ')} ${last < n1 ? `duration={${sec((last + 1) / fps - t0)}} ` : ''}${time}>`);
-      w.line(depth + 1, `<${tag} id="c" x={${num(-cw / 2)}} y={${num(-ch / 2)}} />`);
-      w.line(depth, '</Group>');
+      // its box (w × h, else its crop's size or its own: core/fit.ts nestedSize), rounded by radius, shows the picture
+      // fitted into it (fitNested: the crop, else the whole picture, scaled by fit and centred) and nothing past it, as
+      // the stage's box (overflow hidden) shows it; its shadow is the box's
+      const box = (n: number) => {
+        const q = P(n),
+          size = nestedSize(q, cw, ch);
+        const bw = Number(q.w) || size.w,
+          bh = Number(q.h) || size.h;
+        return { bw, bh, r: Math.max(0, Math.min(Number(q.radius) || 0, bw / 2, bh / 2)), ...fitNested(q, bw, bh, cw, ch) };
+      };
+      const B = (f: (b: ReturnType<typeof box>) => number) => (n: number) => f(box(n));
+      const T = (k: string, f: (b: ReturnType<typeof box>) => number, d?: number) => attr(k, B(f), n0, n1, fps, t0, d);
+      const whole = [...Array(n1 - n0 + 1).keys()].every((k) => {
+        const b = box(n0 + k);
+        return !b.crop && !b.r && Math.abs(b.sx * cw - b.bw) < 0.01 && Math.abs(b.sy * ch - b.bh) < 0.01;
+      });
+      if (p0.shadow && varies('shadow')) why('its shadow turns on or off over time (kept as at first)');
+      w.line(depth, `<Group id=${id} ${place.join(' ')}${last < n1 ? ` duration={${sec((last + 1) / fps - t0)}}` : ''}>`);
+      let d = depth + 1;
+      if (p0.shadow) boxShadow(w, d, (k) => (k === 'w' ? B((b) => b.bw) : k === 'h' ? B((b) => b.bh) : k === 'radius' ? B((b) => b.r) : N(k)), n0, n1, fps, t0);
+      if (!whole) {
+        w.line(d, '<Group id="box" mask="alpha">');
+        w.line(d + 1, `<Rect id="shape" ${[T('w', (b) => b.bw), T('h', (b) => b.bh), T('radius', (b) => b.r, 0)].filter(Boolean).join(' ')} fill="#fff" />`);
+        d++;
+      }
+      const uniform = [...Array(n1 - n0 + 1).keys()].every((k) => Math.abs(box(n0 + k).sx - box(n0 + k).sy) < 1e-9);
+      const scale = uniform ? [T('scale', (b) => b.sx, 1)] : [T('scaleX', (b) => b.sx, 1), T('scaleY', (b) => b.sy, 1)];
+      w.line(d, `<Group id="fit" ${[T('x', (b) => b.ox - b.bw / 2, 0), T('y', (b) => b.oy - b.bh / 2, 0), ...scale].filter(Boolean).join(' ')}>`);
+      d++;
+      // a crop shows only its region, in the composition's own pixels
+      const cropped = [...Array(n1 - n0 + 1).keys()].some((k) => box(n0 + k).crop);
+      if (cropped) {
+        const C = (f: (q: { x: number; y: number; w: number; h: number }) => number, open: number) => B((b) => (b.crop ? f(b.crop) : open));
+        const at = (k: string, f: Track) => attr(k, f, n0, n1, fps, t0);
+        const region = [
+          at(
+            'x',
+            C((q) => q.x + q.w / 2, cw / 2),
+          ),
+          at(
+            'y',
+            C((q) => q.y + q.h / 2, ch / 2),
+          ),
+          at(
+            'w',
+            C((q) => q.w, cw),
+          ),
+          at(
+            'h',
+            C((q) => q.h, ch),
+          ),
+        ];
+        w.line(d, '<Group id="crop" mask="alpha">');
+        w.line(d + 1, `<Rect id="region" ${region.filter(Boolean).join(' ')} fill="#fff" />`);
+        d++;
+      }
+      w.line(d, `<Group id="clock"${time ? ' ' + time : ''}>`);
+      w.line(d + 1, `<${tag} id="c" />`);
+      w.line(d, '</Group>');
+      while (d > depth) w.line(--d, '</Group>');
       break;
     }
     case 'component': {
