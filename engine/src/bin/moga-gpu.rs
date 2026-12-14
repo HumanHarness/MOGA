@@ -643,19 +643,25 @@ impl Export {
             "convert": stage(encoder.times.iter().map(|t| t.0).collect()),
             "submit": stage(encoder.times.iter().map(|t| t.1).collect()),
         });
-        let summary = encoder.finish()?;
+        let (summary, light) = encoder.finish(&gpu.device, &gpu.queue)?;
         let secs = t1.elapsed().as_secs_f64();
         let fps = count as f64 / secs;
         if json {
             println!(
                 "{}",
-                serde_json::json!({ "path": path, "size": [w, h], "fps": s.fps, "openMs": open_ms, "seconds": secs, "framesPerSecond": fps, "summary": summary, "stages": stages })
+                serde_json::json!({ "path": path, "size": [w, h], "fps": s.fps, "openMs": open_ms, "seconds": secs, "framesPerSecond": fps, "summary": summary, "light": light, "stages": stages })
             );
         } else {
             println!(
                 "{path}: {} frames of {w}×{h} with {} in {secs:.2} s ({fps:.1} frames/s, open {open_ms:.0} ms), {} bytes",
                 summary.frames, summary.encoder, summary.bytes
             );
+            if let Some(l) = light {
+                println!(
+                    "{path}: MaxCLL {} cd/m², MaxFALL {} cd/m²",
+                    l.max_cll, l.max_fall
+                );
+            }
         }
         Ok(())
     }

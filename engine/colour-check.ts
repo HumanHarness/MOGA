@@ -187,45 +187,9 @@ for (const [file, space] of videos) {
   check(`${file} as footage in ${hdr ? `a ${space}` : 'an sRGB'} frame`, db >= 35, `${db.toFixed(2)} dB against the original`);
 }
 
-// 4. HDR footage in an SDR frame is tone mapped, not clipped: the PQ film drawn into an sRGB frame lands on the sRGB
-// frame put through BT.2390's EETF here (colour.rs tone_map, the same formula), its light surfaces brought down from
-// reference white and its darks as they were
+// 4. a PQ film drawn back into an SDR film keeps its whites: it says it peaks at reference white (its MaxCLL, 5), so its
+// tone mapping changes nothing and it lands on the sRGB frame it was made from
 {
-  const M1 = 0.1593017578125,
-    M2 = 78.84375,
-    C1 = 0.8359375,
-    C2 = 18.8515625,
-    C3 = 18.6875;
-  const pqInv = (n: number) => {
-    const y = Math.min(Math.max(n / 10000, 0), 1) ** M1;
-    return ((C1 + C2 * y) / (1 + C3 * y)) ** M2;
-  };
-  const pqEotf = (v: number) => {
-    const p = Math.max(v, 0) ** (1 / M2);
-    return 10000 * (Math.max(p - C1, 0) / (C2 - C3 * p)) ** (1 / M1);
-  };
-  const WHITE = 203,
-    PEAK = 1000;
-  const top = pqInv(PEAK),
-    maxLum = pqInv(WHITE) / top,
-    ks = 1.5 * maxLum - 0.5;
-  const toneMap = (m: number) => {
-    const e1 = pqInv(Math.min(m, PEAK)) / top;
-    if (e1 <= ks) return 1;
-    const t = (e1 - ks) / (1 - ks);
-    const e2 = (2 * t ** 3 - 3 * t ** 2 + 1) * ks + (t ** 3 - 2 * t ** 2 + t) * (1 - ks) + (-2 * t ** 3 + 3 * t ** 2) * maxLum;
-    return pqEotf(e2 * top) / m;
-  };
-  const lin = (v: number) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
-  const enc = (v: number) => (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055);
-  const want = new Float64Array(ref.length);
-  for (let i = 0; i < ref.length; i += 3) {
-    const l = [lin(ref[i]!), lin(ref[i + 1]!), lin(ref[i + 2]!)];
-    const m = Math.max(...l) * WHITE;
-    // the film's colours are inside BT.709, so the brightest channel is the same in BT.2020's terms within a level
-    const k = m > 0 ? toneMap(m) : 1;
-    for (let c = 0; c < 3; c++) want[i + c] = enc(Math.min(1, l[c]! * k));
-  }
   const dir = path.join(out, 'clip-pq-mp4-sdr');
   run(gpu, [
     '--source',
@@ -241,8 +205,146 @@ for (const [file, space] of videos) {
     '--out',
     dir,
   ]);
+  const db = psnr(rgb(path.join(dir, `${String(FRAME).padStart(5, '0')}.png`)), ref);
+  check('pq.mp4 back in an sRGB frame', db >= 35, `${db.toFixed(2)} dB against the original`);
+}
+
+// 5. a PQ film's content light levels: measured as it is drawn and written into the stream and the index, the same as
+// computed here from the engine's own 16-bit frames (each pixel's brightest component in cd/m², its brightest and the
+// brightest frame's mean). The film is a PQ clip rising past 4000 cd/m² under an SDR card, so the levels move frame to
+// frame.
+{
+  const clip = path.join(out, 'media', 'light-src.mp4');
+  run('ffmpeg', [
+    '-v',
+    'error',
+    '-y',
+    '-f',
+    'lavfi',
+    '-i',
+    'nullsrc=s=640x360:r=30:d=2,format=yuv420p10le,geq=lum=64+876*(X/W)*(0.4+0.6*N/40):cb=512:cr=512,setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc',
+    '-c:v',
+    'libx265',
+    '-x265-params',
+    'log-level=error',
+    '-color_primaries',
+    'bt2020',
+    '-color_trc',
+    'smpte2084',
+    '-colorspace',
+    'bt2020nc',
+    clip,
+  ]);
+  const tsx = path.join(out, 'light.tsx');
+  fs.writeFileSync(
+    tsx,
+    `export default (\n  <Composition id="light" width={640} height={360} fps={30} duration={2} background="#000000">\n    <Video id="v" src="media/light-src.mp4" x={320} y={180} w={640} h={360} />\n    <Rect id="card" x={40} y={40} w={200} h={80} radius={16} fill="#ffffff" />\n  </Composition>\n);\n`,
+  );
+  const frames = path.join(out, 'light');
+  run(gpu, ['--source', tsx, '--media', out, '--media-backend', 'ffmpeg', '--colour', 'pq', '--to', String(FRAME + 10), '--out', frames]);
+  const raw = run('ffmpeg', ['-v', 'error', '-i', path.join(frames, '%05d.png'), '-f', 'rawvideo', '-pix_fmt', 'rgb48le', '-']);
+  const px = 640 * 360;
+  let cll = 0;
+  let fall = 0;
+  for (let f = 0; f * px * 6 < raw.length; f++) {
+    let sum = 0;
+    for (let i = 0; i < px; i++) {
+      const at = (f * px + i) * 6;
+      const n = pqEotf(Math.max(raw.readUInt16LE(at), raw.readUInt16LE(at + 2), raw.readUInt16LE(at + 4)) / 65535);
+      cll = Math.max(cll, n);
+      sum += n;
+    }
+    fall = Math.max(fall, sum / px);
+  }
+  const near = (got: number, want: number) => Math.abs(got - want) <= Math.max(2, want * 0.01);
+  for (const [file, codec] of [
+    ['light.mp4', 'h265'],
+    ['light.mov', 'prores'],
+  ] as const) {
+    const v = path.join(out, 'media', file);
+    run(gpu, [
+      '--source',
+      tsx,
+      '--media',
+      out,
+      '--media-backend',
+      'ffmpeg',
+      '--colour',
+      'pq',
+      '--codec',
+      codec,
+      '--encoder',
+      encoder,
+      '--to',
+      String(FRAME + 10),
+      '--encode',
+      v,
+    ]);
+    const levels = (entries: string, at: string) => {
+      const side = JSON.parse(run('ffprobe', ['-v', 'error', '-select_streams', 'v:0', ...entries.split(' '), '-of', 'json', v]).toString());
+      const list = (at === 'stream' ? side.streams : side.frames)?.[0]?.side_data_list ?? [];
+      const l = list.find((d: { side_data_type: string }) => d.side_data_type === 'Content light level metadata');
+      return l ? [l.max_content as number, l.max_average as number] : undefined;
+    };
+    const index = levels('-show_entries stream_side_data', 'stream');
+    const stream = codec === 'h265' ? levels('-read_intervals %+#1 -show_frames -show_entries frame=side_data_list', 'frame') : index;
+    const said = `index ${index?.join('/')}, stream ${stream?.join('/')}, the frames ${Math.round(cll)}/${Math.round(fall)} cd/m²`;
+    const ok = [index, stream].every((l) => l !== undefined && near(l[0]!, cll) && near(l[1]!, fall));
+    check(`${file} MaxCLL/MaxFALL`, ok && cll > 4000, said);
+  }
+}
+
+// 6. HDR footage in an SDR frame is tone mapped from the peak it says, not clipped: the PQ film of 5 (MaxCLL past 9000
+// cd/m²) drawn into an sRGB frame lands on its own PQ frame put through BT.2390's EETF here (colour.rs tone_map, the
+// same formula) from that peak, its light brought down under reference white and its darks as they were
+{
+  const M1 = 0.1593017578125,
+    M2 = 78.84375,
+    C1 = 0.8359375,
+    C2 = 18.8515625,
+    C3 = 18.6875;
+  const pqInv = (n: number) => {
+    const y = Math.min(Math.max(n / 10000, 0), 1) ** M1;
+    return ((C1 + C2 * y) / (1 + C3 * y)) ** M2;
+  };
+  const WHITE = 203;
+  const v = path.join(out, 'media', 'light.mp4');
+  const said = JSON.parse(
+    run('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream_side_data=max_content', '-of', 'json', v]).toString(),
+  );
+  const peak = Math.max(WHITE, said.streams[0].side_data_list.find((d: { max_content?: number }) => d.max_content)?.max_content ?? 1000);
+  const top = pqInv(peak),
+    maxLum = pqInv(WHITE) / top,
+    ks = 1.5 * maxLum - 0.5;
+  const toneMap = (m: number) => {
+    const e1 = pqInv(Math.min(m, peak)) / top;
+    if (e1 <= ks) return 1;
+    const t = (e1 - ks) / (1 - ks);
+    const e2 = (2 * t ** 3 - 3 * t ** 2 + 1) * ks + (t ** 3 - 2 * t ** 2 + t) * (1 - ks) + (-2 * t ** 3 + 3 * t ** 2) * maxLum;
+    return pqEotf(e2 * top) / m;
+  };
+  const m = to709(BT2020);
+  const hdr = rgb(path.join(out, 'light', `${String(FRAME).padStart(5, '0')}.png`));
+  const want = new Float64Array(hdr.length);
+  for (let i = 0; i < hdr.length; i += 3) {
+    const n = [pqEotf(hdr[i]!), pqEotf(hdr[i + 1]!), pqEotf(hdr[i + 2]!)];
+    const top = Math.max(...n);
+    const k = top > 0 ? toneMap(top) : 1;
+    const l = mulv(
+      m,
+      n.map((x) => (x * k) / WHITE),
+    );
+    for (let c = 0; c < 3; c++) want[i + c] = srgbEnc(Math.min(Math.max(l[c]!, 0), 1));
+  }
+  const tsx = path.join(out, 'light-sdr.tsx');
+  fs.writeFileSync(
+    tsx,
+    `export default (\n  <Composition id="light" width={640} height={360} fps={30} duration={2} background="#000000">\n    <Video id="v" src="media/light.mp4" x={320} y={180} w={640} h={360} />\n  </Composition>\n);\n`,
+  );
+  const dir = path.join(out, 'light-sdr');
+  run(gpu, ['--source', tsx, '--media', out, '--media-backend', 'ffmpeg', '--from', String(FRAME), '--to', String(FRAME), '--out', dir]);
   const db = psnr(rgb(path.join(dir, `${String(FRAME).padStart(5, '0')}.png`)), want);
-  check('pq.mp4 in an sRGB frame, tone mapped', db >= 35, `${db.toFixed(2)} dB against the EETF of the original`);
+  check(`light.mp4 in an sRGB frame, tone mapped from ${peak} cd/m²`, db >= 35, `${db.toFixed(2)} dB against the EETF of its PQ frame`);
 }
 
 if (failed) {

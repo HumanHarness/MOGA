@@ -61,26 +61,46 @@ display); SDR outputs clip at reference white what is still over it.
 <a id="tone-mapping"></a>
 **HDR footage in an SDR film is tone mapped (2026-12-13, after the A/B).** A PQ or HLG clip drawn into an `srgb` or
 `p3` frame goes through BT.2390's EETF (BT.2408 annex 5) as it is sampled (`tone_map` in `colour.rs` and
-`colour.wgsl`): a Hermite roll-off in PQ from the clip's peak (1000 cd/m², HDR10's usual mastering display and HLG's
-display) down to reference white, applied to the brightest channel with the other two scaled by as much, so a colour
+`colour.wgsl`): a Hermite roll-off in PQ from the clip's peak (a PQ clip's own MaxCLL, else its mastering display's
+peak, read on decode; 1000 cd/m², HDR10's usual mastering display and HLG's display, when it says neither) down to
+reference white, applied to the brightest channel with the other two scaled by as much, so a colour
 keeps its hue and no channel clips first. Below the knee (88 cd/m²) nothing changes; reference white comes down to
 about 150 cd/m² (226 of 255), 400 cd/m² to 250, the peak to white. SDR footage, pictures, text and shapes are never
 touched, and nothing is mapped when the output is HDR. BT.2446 method A was the other candidate: its highlights roll
 off more softly, but it darkens the whole clip by more than a stop (100 cd/m² grey at 131 of 255 instead of 186), so
-footage looks dull beside SDR titles. A MOGA film written as PQ and drawn back into an SDR film has its whites brought
-down too, until its content light level (#1283) gives the clip's real peak. Checked: `engine/colour-check.ts` draws
-the PQ film into an sRGB frame and compares it with the sRGB frame put through the same formula (43 dB); the
+footage looks dull beside SDR titles. A MOGA film written as PQ says it peaks at reference white (its MaxCLL, below),
+so drawn back into an SDR film it is not changed at all and its whites stay white. The peak rides to the shader in the
+fraction of the clip's transfer id (`Source::ids`, `source_peak`). Checked: `engine/colour-check.ts` draws a PQ film
+that peaks past 9000 cd/m² into an sRGB frame and compares it with its PQ frame put through the same formula from
+that peak (46 dB), and MOGA's PQ film of the sRGB fixture back into an sRGB frame (39 dB, as before tone mapping); the
 formula's own tests are in `colour.rs`; the A/B is `tone-map/` in the project files.
 
 **Video.** The encode pass (`encode/nv12.wgsl`) applies only the matrix (BT.709's; BT.2020 non-constant luminance for
 HDR) and limited range, into NV12 (8-bit 4:2:0), P010 (10-bit 4:2:0) or P210 (10-bit 4:2:2), the planes every hardware
 encoder takes (`encode::Layout`). HDR and ProRes are always 10-bit; `--10bit` makes an SDR HEVC 10-bit; H.264 refuses
-HDR. ProRes is 422 HQ in a .mov. PQ files carry HDR10's mastering display (P3-D65, 1000 cd/m², 0.0001 black), and
-their content light levels as unknown (0) rather than guessed. ffmpeg: libx265 Main 10 with `hdr10=1` and
-`master-display`, `prores_ks` profile 3. Apple: VideoToolbox HEVC Main 10 on `x420` buffers, ProRes 422 HQ on `x422`
+HDR. ProRes is 422 HQ in a .mov. PQ files carry HDR10's mastering display (P3-D65, 1000 cd/m², 0.0001 black) and
+their content light levels as measured. ffmpeg: libx265 Main 10 with `hdr10=1` and `master-display`, `prores_ks`
+profile 3. Apple: VideoToolbox HEVC Main 10 on `x420` buffers, ProRes 422 HQ on `x422`
 (the ProRes engine where the chip has one, else Apple's software encoder), the tags set on the session and the pixel
-buffers; PQ adds `MasteringDisplayColorVolume` and `ContentLightLevelInfo` (0, 0), and HLG turns off
+buffers; PQ adds `MasteringDisplayColorVolume` and `ContentLightLevelInfo` (the placeholder below), and HLG turns off
 `HDRMetadataInsertionMode`, or VideoToolbox adds Dolby Vision 8.4 (its own RPU and a `dvcC` box) to HLG HEVC.
+
+<a id="content-light"></a>
+**Content light levels (MaxCLL, MaxFALL) are measured as the film is drawn (#1283).** A PQ export runs a compute pass
+over each frame as it goes to the encoder (`encode/light.wgsl`): each pixel's brightest component in cd/m², the
+brightest of them (MaxCLL) and the brightest frame's mean of them (MaxFALL), kept on the GPU and read once at the end.
+An encoder writes these at the start (HEVC's content light level SEI before each keyframe and beside the parameter
+sets in `hvcC`, and the sample entry's `clli` box), before they are known, so every backend writes a placeholder
+(65535, 65535) and `encode::light::stamp` writes the measured levels over it once the file is closed, byte for byte;
+the levels are raised by at most 1 cd/m² where their bytes would otherwise need an emulation prevention byte. A file
+whose sample entry has no `clli` (ffmpeg's muxer: x265 puts its metadata only in the stream; `prores_ks` writes none)
+is given `mdcv` and `clli` boxes there, so ffmpeg's ProRes PQ now carries its mastering display too. Checked by
+`engine/colour-check.ts`: a PQ film of a clip rising past 9000 cd/m² under an SDR card says, in its index and its
+stream, the levels computed from the engine's own 16-bit frames (HEVC and ProRes, within 1 %), and by `light.rs`'s own
+tests. On the Mac mini (`--encoder auto`) the same, 9026/1026 cd/m² on every frame, no placeholder left:
+VideoToolbox writes the levels and the mastering display only in the sample entry's boxes (`clli`, `mdcv`), never as
+SEI in the HEVC stream, so a player or remux that reads only the stream (to .ts, say) does not see them; x265's files
+carry both. Not yet run on Windows.
 
 **`render` takes it** as `encode.colour`: `sdr` (the default), `p3`, `pq` or `hlg`. Only the engine writes anything
 but `sdr`, so such a render takes the engine route without `MOGA_ENGINE_RENDER` and never falls back to Chromium: a
@@ -208,4 +228,4 @@ frame. The one SDR change is light pushed past white by an exposure grade: `exam
 4. ~~**Tone mapping**~~: built, BT.2390's EETF (section 2, #1281).
 5. ~~**Grades in the working space**~~: built (section 4, #1282).
 6. **Pictures' own profiles**: a PNG's cICP or iCCP and a JPEG's or HEIC's ICC profile read on decode.
-7. **Content light levels** for HDR10 (MaxCLL, MaxFALL) measured over the film as it is drawn.
+7. ~~**Content light levels** for HDR10 (MaxCLL, MaxFALL) measured over the film as it is drawn.~~ (section 2, #1283.)

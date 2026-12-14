@@ -288,11 +288,12 @@ impl Ffmpeg {
                 args.extend(["-profile:v", "main10"].map(String::from));
             }
             // HDR10's static metadata: mastered on a P3-D65 display of 1000 cd/m² (0.0001 black), as most HDR10 is;
-            // the content light levels are left unknown (0) rather than guessed
+            // the content light levels as a placeholder the film's measured ones replace once it is written
+            // (super::light::stamp; a hardware encoder's file, with none in its stream, gets them in its index)
             if s.colour == Output::Pq && hardware.is_none() {
                 args.extend([
                     "-x265-params".into(),
-                    "log-level=error:hdr10=1:repeat-headers=1:master-display=G(13250,34500)B(7500,3000)R(34000,16000)WP(15635,16450)L(10000000,1):max-cll=0,0".into(),
+                    "log-level=error:hdr10=1:repeat-headers=1:master-display=G(13250,34500)B(7500,3000)R(34000,16000)WP(15635,16450)L(10000000,1):max-cll=65535,65535".into(),
                 ]);
             }
         }
@@ -444,7 +445,7 @@ mod tests {
             encoder.frame(&device, &queue, &frame, n).unwrap();
         }
         let name = encoder.name();
-        let summary = encoder.finish().unwrap();
+        let (summary, _) = encoder.finish(&device, &queue).unwrap();
         assert_eq!(summary.frames, 10);
         let rgb = std::process::Command::new(super::ffmpeg_bin())
             .args(["-v", "error", "-i"])

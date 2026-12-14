@@ -258,11 +258,12 @@ impl VideoToolbox {
                     kVTCompressionPropertyKey_MasteringDisplayColorVolume,
                     &CFData::from_bytes(&mastering_display()),
                 )?;
-                // MaxCLL and MaxFALL as unknown (0), as the ffmpeg backend writes them (backlog: measured)
+                // MaxCLL and MaxFALL as a placeholder the film's measured ones replace once it is written
+                // (super::light::stamp)
                 set(
                     &session,
                     kVTCompressionPropertyKey_ContentLightLevelInfo,
-                    &CFData::from_bytes(&[0; 4]),
+                    &CFData::from_bytes(&super::light::UNMEASURED),
                 )?;
             }
             if s.colour == Output::Hlg {
