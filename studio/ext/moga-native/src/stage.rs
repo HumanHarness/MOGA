@@ -154,9 +154,16 @@ impl Loader {
                 // ends once the stage lets its loader go
                 while let Ok(first) = asked.recv() {
                     let url = asked.try_iter().last().unwrap_or(first);
+                    let probe = std::time::Instant::now();
                     let fetched = match fetch(&url) {
                         Ok(body) => {
                             let hash = hash_of(&body);
+                            eprintln!(
+                                "[stage-mem] {:?} fetched {} bytes hash {hash:x} last {last:x} {}: {url}",
+                                std::time::SystemTime::now(),
+                                body.len(),
+                                if hash == last { "unchanged" } else { "compile" }
+                            );
                             if hash == last {
                                 Fetched::Unchanged(hash)
                             } else {
@@ -171,6 +178,7 @@ impl Loader {
                         }
                         Err(message) => Fetched::Failed(message),
                     };
+                    eprintln!("[stage-mem] loader round {} ms", probe.elapsed().as_millis());
                     if answer.send(fetched).is_err() {
                         return;
                     }
@@ -350,8 +358,15 @@ pub struct Stage {
 // leaves the thread that opened it.
 unsafe impl Send for Stage {}
 
+impl Drop for Stage {
+    fn drop(&mut self) {
+        eprintln!("[stage-mem] {:?} stage dropped", std::time::SystemTime::now());
+    }
+}
+
 impl Stage {
     pub fn new() -> Self {
+        eprintln!("[stage-mem] {:?} stage made", std::time::SystemTime::now());
         Self::default()
     }
 
@@ -381,6 +396,7 @@ impl Stage {
             };
             match fetched {
                 Fetched::Compiled(hash, mut compiled) => {
+                    eprintln!("[stage-mem] {:?} open compiled {hash:x} (replacing {})", std::time::SystemTime::now(), self.shown.is_some());
                     let pickable = std::mem::take(&mut compiled.pickable);
                     match compiled.open(self.real_time) {
                         Ok(loaded) => {
@@ -521,7 +537,7 @@ impl GpuRenderer for Stage {
             // every load is fetched and answered, the same source again too, as the engine page answers each: a load
             // left unanswered (a theme change of a TSX composition asks for the same URL) had the Studio's watchdog
             // remake the preview after 16 s
-            "load" => match value.and_then(JsonValue::as_str) {
+            "load" => match value.and_then(JsonValue::as_str).inspect(|l| eprintln!("[stage-mem] {:?} load prop {l}", std::time::SystemTime::now())) {
                 Some(load) if self.source.as_deref() != Some(load) => {
                     let url = load.split_once(' ').map_or(load, |(_, url)| url);
                     self.fetch(url.to_owned());
