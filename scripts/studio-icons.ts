@@ -1,4 +1,4 @@
-// Writes the desktop app's icons (studio/icons/<name>.svg) from Lucide, the one icon family of the MOGA UI.
+// Writes the desktop app's Lucide icons and the two matching MOGA track symbols.
 // The app tints them from theme tokens. Add a name here, run `node scripts/studio-icons.ts`, commit the SVGs.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -234,6 +234,9 @@ export const ICONS = [
 const FILLED = ['star', 'diamond'];
 const out = path.join(REPO, 'studio/icons');
 fs.mkdirSync(out, { recursive: true });
+function svg(nodes: string, fill: string) {
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="${fill}" stroke="#000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${nodes}</svg>\n`;
+}
 for (const name of ICONS) {
   const file = path.join(REPO, 'node_modules/lucide-react/dist/esm/icons', name + '.mjs');
   // a renamed icon's old name is a module that re-exports the new one
@@ -249,12 +252,16 @@ for (const name of ICONS) {
     )
     .join('');
   // drawn black: the app tints them
-  const svg = (fill: string) =>
-    `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="${fill}" stroke="#000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${nodes}</svg>\n`;
-  fs.writeFileSync(path.join(out, name + '.svg'), svg('none'));
-  if (FILLED.includes(name)) fs.writeFileSync(path.join(out, name + '-filled.svg'), svg('#000'));
+  fs.writeFileSync(path.join(out, name + '.svg'), svg(nodes, 'none'));
+  if (FILLED.includes(name)) fs.writeFileSync(path.join(out, name + '-filled.svg'), svg(nodes, '#000'));
 }
-const NAMES = [...ICONS, ...FILLED.map((n) => `${n}-filled`)];
+// Track composition and one track, on Lucide's 24-unit grid.
+const tracks = {
+  'track-composition': '<rect x="2" y="3" width="20" height="18" rx="3"/><path d="M6 8h6m-2 4h8M6 16h8" stroke-width="2.35"/>',
+  'track-row': '<rect x="1.7" y="7" width="20.6" height="10" rx="2.1"/><path d="M14.5 7.4v9.2"/>',
+};
+for (const [name, nodes] of Object.entries(tracks)) fs.writeFileSync(path.join(out, name + '.svg'), svg(nodes, 'none'));
+const NAMES = [...ICONS, ...Object.keys(tracks), ...FILLED.map((n) => `${n}-filled`)];
 // the app imports them by name
 const camel = (n: string) => n.replace(/-([a-z0-9])/g, (_, c: string) => c.toUpperCase());
 fs.writeFileSync(

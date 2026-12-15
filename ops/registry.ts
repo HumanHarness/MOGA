@@ -388,7 +388,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
           return {
             name: n,
             title: c.meta.title || n,
-            ...labelsOf(c.meta),
+            ...labelsOf(c.meta, c.doc),
             duration: MG.duration(c),
             elements: MG.layersOf(c).length,
             nested: c.groups.length - 1,
