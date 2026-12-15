@@ -28,7 +28,18 @@ ureq = { version = "3", default-features = false, features = ["json"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "block2", "NSData", "NSDictionary", "NSError", "NSNotification", "NSOperation", "NSString", "NSObject", "NSArray"] }
+objc2-foundation = { version = "0.3", default-features = false, features = [
+  "std",
+  "block2",
+  "NSData",
+  "NSDictionary",
+  "NSError",
+  "NSNotification",
+  "NSOperation",
+  "NSString",
+  "NSObject",
+  "NSArray",
+] }
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSImage", "NSResponder"] }
 # the camera panel's capture (src/camera/apple.rs): AVFoundation's frames, IOSurface-backed pixel buffers sampled by
 # wgpu without a copy (moga-gpu's apple_surface)

@@ -156,10 +156,10 @@ const IN_BROWSER = platform.os === 'web';
 
 type Live = { width: number; height: number; device: string };
 const makeFeed = () =>
-  gpuView<{ run: number; device: string | null; mirror: boolean }, { devices: { devices: Device[] }; live: Live; error: { name: string } }>(
-    'moga/camera',
-    { props: ['run', 'device', 'mirror'], events: ['devices', 'live', 'error'] },
-  );
+  gpuView<{ run: number; device: string | null; mirror: boolean }, { devices: { devices: Device[] }; live: Live; error: { name: string } }>('moga/camera', {
+    props: ['run', 'device', 'mirror'],
+    events: ['devices', 'live', 'error'],
+  });
 /** Made the first time the panel shows on the desktop, never in a browser. */
 let made: ReturnType<typeof makeFeed> | null = null;
 const Feed = (props: Parameters<ReturnType<typeof makeFeed>>[0]) => (made ??= makeFeed())(props);
