@@ -50,6 +50,7 @@ impl Readback {
                 format,
                 usage: usage | wgpu::TextureUsages::COPY_SRC,
                 view_formats: &[],
+                texture_binding_view_dimension: None,
             })
         };
         let (yf, uvf) = layout.formats();
@@ -133,7 +134,10 @@ impl Readback {
             cw,
             ch,
         );
-        let index = self.queue.submit([enc.finish()]);
+        let index = crate::gpu::taken(
+            self.queue.submit([enc.finish()]),
+            &format!("frame {n}'s copy"),
+        )?;
         buffer.slice(..).map_async(wgpu::MapMode::Read, |_| {});
         self.flight.push_back((n, buffer, index));
         Ok(())

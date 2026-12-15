@@ -318,11 +318,12 @@ impl Link {
         ))
     }
 
-    /// The submission that read the buffer [`Link::copy`] last gave: CUDA writes it again only once that is done.
-    pub fn read(&mut self, read: wgpu::SubmissionIndex) {
+    /// The submission that read the buffer [`Link::copy`] last gave: CUDA writes it again only once that is done (at
+    /// once when the queue did not take it, as nothing reads it then).
+    pub fn read(&mut self, read: Option<wgpu::SubmissionIndex>) {
         let last = (self.next + RING - 1) % RING;
         if let Some(slot) = self.slots.get_mut(last) {
-            slot.read = Some(read);
+            slot.read = read;
         }
     }
 

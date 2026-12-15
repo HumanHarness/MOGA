@@ -170,7 +170,7 @@ impl App {
             caps.formats
                 .iter()
                 .copied()
-                .find(|f| !f.is_srgb())
+                .find(|f| !f.has_srgb_suffix())
                 .unwrap_or(caps.formats[0])
         };
         let size = window.inner_size();

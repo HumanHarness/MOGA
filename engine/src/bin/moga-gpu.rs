@@ -1026,6 +1026,7 @@ fn pages(project: &str) -> Result<(), String> {
                         | wgpu::TextureUsages::COPY_SRC
                         | wgpu::TextureUsages::TEXTURE_BINDING,
                     view_formats: &[],
+                    texture_binding_view_dimension: None,
                 });
                 held.insert(
                     w.key.clone(),

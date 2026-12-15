@@ -55,6 +55,7 @@ pub fn import(device: &wgpu::Device, shared: &Shared) -> Option<wgpu::Texture> {
         format: wgpu::TextureFormat::NV12,
         usage: wgpu::TextureUsages::TEXTURE_BINDING,
         view_formats: &[],
+        texture_binding_view_dimension: None,
     };
     // SAFETY: the handle is the texture's own, kept open by `shared`; the resource opened is the texture itself, and
     // is described exactly as created (NV12, its size, one level, sampled)
