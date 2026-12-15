@@ -75,6 +75,10 @@ windows = { version = "0.101", features = [
   "Win32_UI_WindowsAndMessaging",
 ] }
 
+[dev-dependencies]
+# the camera view's WGSL parsed and validated as wgpu 31 does (src/camera/mod.rs tests)
+naga = { version = "31", features = ["wgsl-in"] }
+
 # NSH from the project's own fork (HumanHarness/nsh) at the revision the Studio is built with, for builds of this crate
 # alone (`cargo check` here, the cloud, editors); the nsh CLI's workspace patches these to its own checkout instead.
 # scripts/setup-nsh.ts builds the CLI from this revision: the one place it is written.

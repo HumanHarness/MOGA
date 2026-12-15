@@ -1779,6 +1779,7 @@ dependencies = [
  "block2 0.6.2",
  "dispatch2",
  "moga-gpu",
+ "naga 31.0.1",
  "nsh-core",
  "nsh-gpu",
  "objc2 0.6.5",

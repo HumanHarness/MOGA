@@ -169,7 +169,7 @@ fn take_kept(asked: &Option<String>) -> Option<Running> {
 const SHADER: &str = r#"
 struct Look { mirror: f32, decode: f32, pad0: f32, pad1: f32 };
 @group(0) @binding(0) var picture: texture_2d<f32>;
-@group(0) @binding(1) var smooth: sampler;
+@group(0) @binding(1) var linear_sampler: sampler;
 @group(0) @binding(2) var<uniform> look: Look;
 
 struct Out { @builtin(position) position: vec4f, @location(0) uv: vec2f };
@@ -189,7 +189,7 @@ fn linear(c: vec3f) -> vec3f {
 @fragment fn fs(in: Out) -> @location(0) vec4f {
     var uv = in.uv;
     if look.mirror > 0.5 { uv.x = 1.0 - uv.x; }
-    var c = textureSample(picture, smooth, uv).rgb;
+    var c = textureSample(picture, linear_sampler, uv).rgb;
     if look.decode > 0.5 { c = linear(c); }
     return vec4f(c, 1.0);
 }
@@ -541,5 +541,21 @@ impl Drop for Camera {
         if let Some(running) = self.running.take() {
             keep(running);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// The shader compiles only when the view first draws, on the device: a mistake there shows nothing and only
+    /// logs. naga at wgpu's version parses and validates it here instead.
+    #[test]
+    fn shader_is_valid_wgsl() {
+        let module = naga::front::wgsl::parse_str(super::SHADER).expect("the camera shader parses");
+        naga::valid::Validator::new(
+            naga::valid::ValidationFlags::all(),
+            naga::valid::Capabilities::empty(),
+        )
+        .validate(&module)
+        .expect("the camera shader validates");
     }
 }
