@@ -1099,6 +1099,7 @@ fn pages(project: &str, cache: Option<&str>, budget: u64) -> Result<(), String> 
                         | wgpu::TextureUsages::COPY_DST
                         | wgpu::TextureUsages::TEXTURE_BINDING,
                     view_formats: &[],
+                    texture_binding_view_dimension: None,
                 });
                 let request = moga_gpu::outside::Request {
                     mode: moga_gpu::outside::Mode::Export,
