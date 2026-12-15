@@ -467,6 +467,9 @@ unsafe fn wrap(
                 view_formats: &[],
                 texture_binding_view_dimension: None,
             },
+            // the frame decoded (or the page drawn) is its contents: wgpu never clears it; its state unknown to wgpu
+            wgpu::TextureUses::UNINITIALIZED,
+            true,
         ))
     }
 }
