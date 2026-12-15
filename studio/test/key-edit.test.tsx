@@ -43,9 +43,9 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.drag('id:rail-chat', { x: 0, y: 0 });
     await app.keyboard.press('f6');
     try {
-      await app.waitFor('id:param-filter-angle', { timeout: 15000 });
+      await app.waitFor('id:key-chip-angle', { timeout: 15000 });
       await app.wait(1500);
-      await app.press('id:param-filter-angle');
+      await app.press('id:key-chip-angle');
       await app.wait(600);
 
       // a press picks B (1.5 s) out and takes the playhead there; a second opens its value
@@ -108,7 +108,7 @@ for (const colorScheme of ['light', 'dark'] as const)
       expect(app.shows('id:playbar-key-ghost')).toBe(true);
 
       // the size, keyed 420 at 0 s and 600 at 2.5 s: its second keyframe's value opened
-      await app.press('id:param-filter-size');
+      await app.press('id:key-chip-size');
       await app.wait(600);
       await app.drag('id:playbar-key-75', { x: 0, y: 0 });
       await app.waitFor('id:playbar-key-75-focus', { timeout: 5000 });

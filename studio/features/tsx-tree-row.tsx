@@ -1,5 +1,3 @@
-import { focusParam, lookOf, params, type Param } from './params';
-import { PARAM_LOOK } from '../ui/param-look';
 import { Text, View, type JSX } from 'nsh';
 import { TREE_SELECTION } from './preview-branch';
 import { t as tr } from 'nsh/i18n';
@@ -95,26 +93,6 @@ export function Row(props: {
         onPress={props.toggleProperties}
         testID={props.ids?.properties ?? props.testID + '-properties'}
       />
-    </View>
-  );
-}
-
-export function PropertyName(props: { x?: Param; label: string; id: string }) {
-  const look = () => PARAM_LOOK[lookOf(params()!, props.x!.name)];
-  return (
-    <View
-      role={props.x ? 'button' : undefined}
-      focusable={!!props.x}
-      onPress={() => {
-        if (props.x) focusParam(props.x.name);
-      }}
-      testID={props.id + '-focus'}
-      class="min-w-0 flex-1 flex-row items-center gap-(--space-1)"
-    >
-      <Text class={'min-w-0 flex-1 truncate ' + SMALL + ' text-foreground'}>{props.label}</Text>
-      <If when={props.x?.stops?.length}>
-        <Text class={SMALL + ' tabular-nums ' + look().on}>{props.x!.stops!.length}</Text>
-      </If>
     </View>
   );
 }

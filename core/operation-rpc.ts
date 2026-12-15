@@ -106,6 +106,8 @@ export const OPEN_PACK_INPUT = {
   },
 } as const;
 
+export type SourceUse = { composition: string; element: string; node?: string };
+
 export const rpcInputs = {
   list_branches: {
     type: 'object',
@@ -278,6 +280,11 @@ export const rpcInputs = {
   },
   list_codebases: empty,
   list_sites: empty,
+  source_uses: {
+    type: 'object',
+    required: ['path'],
+    properties: { path: { type: 'string', minLength: 1, description: 'Project media path or media id.' } },
+  },
   media_state: {
     type: 'object',
     properties: {
@@ -422,6 +429,7 @@ export type RpcResults = CurvePresetResults &
     set_param: (Doc & { fitted?: number; missed_by?: number }) | { path: string; element: string; names: string[] };
     fetch_media: FetchedMedia[] | PendingMedia[];
     downloads: Download[] | Download;
+    source_uses: SourceUse[];
     media_state: MediaState[];
     info: ProjectInfo;
     list_feedback_tags: string[];

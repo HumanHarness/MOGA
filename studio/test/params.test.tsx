@@ -21,7 +21,7 @@ for (const colorScheme of ['light', 'dark'] as const)
         'moga.ask-analytics': 'off',
         'moga.settings': ZH,
         'moga.launcher': 'off',
-        'moga.tabs': JSON.stringify({ width: 320 }),
+        'moga.tabs': JSON.stringify({ width: 320, params: false }),
         'moga.params': JSON.stringify({ snap: true }),
       },
     });
@@ -30,11 +30,16 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.keyboard.press('f6');
     try {
       await app.waitFor('id:param-list', { timeout: 15000 });
+      expect(app.shows('id:param-list-toggle')).toBe(false);
+      expect(app.shows('id:param-heading')).toBe(true);
       await app.waitFor('id:param-row-angle', { timeout: 10000 });
       await app.wait(2000);
       for (const n of ['angle', 'size', 'fade', 'tint', 'glow', 'shape']) expect(app.shows(`id:param-row-${n}`)).toBe(true);
-      // a chip for all and one per value with keyframes
-      for (const n of ['all', 'angle', 'size', 'fade']) expect(app.shows(`id:param-filter-${n}`)).toBe(true);
+      await app.press('id:param-keyed-only');
+      await app.waitUntil(() => !app.shows('id:param-row-glow'));
+      expect(app.shows('id:param-row-angle')).toBe(true);
+      await app.press('id:param-keyed-only');
+      await app.waitFor('id:param-row-glow');
       // All moments share the same neutral overview until a property is picked.
       for (const f of [0, 45, 90]) expect(app.shows(`id:playbar-key-${f}`)).toBe(true);
       expect(app.shows('id:playbar-property')).toBe(false);
@@ -71,12 +76,9 @@ for (const colorScheme of ['light', 'dark'] as const)
       expect(app.shows('id:playbar-key-75-focus')).toBe(true);
       expect(app.shows('id:playbar-key-0-size')).toBe(true);
       expect(app.shows('id:playbar-key-45')).toBe(false);
-      // its control pinned under its chip in the column, its row still in the list
-      expect(app.shows('id:param-pin-size')).toBe(true);
+      expect(app.shows('id:param-pin-size')).toBe(false);
+      expect(app.shows('id:param-filters')).toBe(false);
       expect(app.shows('id:param-row-size')).toBe(true);
-      const chip = app.layout('id:param-filter-size')!;
-      const pin = app.layout('id:param-pin-size')!;
-      expect(pin.y >= chip.y + chip.height - 1).toBe(true);
       await app.screenshot(out(`params-focus-${colorScheme}`));
       // 全部 in the line over the row: every value's moments again
       await app.press('id:key-chip-all');
@@ -85,22 +87,30 @@ for (const colorScheme of ['light', 'dark'] as const)
       expect(app.shows('id:param-pin-size')).toBe(false);
 
       // the angle's chip: the row shows its keyframes alone, in its colour, nothing muted
-      await app.press('id:param-filter-angle');
+      await app.press('id:key-chip-angle');
       await app.wait(600);
       for (const f of [0, 45, 90]) expect(app.shows(`id:playbar-key-${f}-angle`)).toBe(true);
       expect(app.shows('id:playbar-key-75')).toBe(false);
       await app.screenshot(out(`params-picked-${colorScheme}`));
-      // its keyframes unfolded on its row: B's a press away, with the curve into it
+      // its keyframes unfolded on its row: B is a press away
       await app.press('id:param-stops-toggle-angle');
       await app.wait(400);
       await app.press('id:param-stop-angle-45');
       await app.wait(1500);
-      expect(app.texts()).toContain('90');
+      expect(app.texts().some((t) => t.includes('90°'))).toBe(true);
       // the column's heading no longer names the keyframe at the playhead
       expect(app.texts()).not.toContain('在关键帧 B');
-      expect(app.shows('id:param-ease-angle-45')).toBe(true);
+      expect(app.shows('id:param-ease-angle-45')).toBe(false);
       await app.screenshot(out(`params-attr-${colorScheme}`));
-      await app.press('id:param-filter-all');
+      const angle = () => Number(app.accessibility('id:param-angle-field')?.value);
+      expect(angle()).toBe(90);
+      await app.drag('id:param-angle-field', { x: 20, y: 0 });
+      await app.waitUntil(() => angle() > 90);
+      await app.wait(700);
+      expect(angle()).toBe(110);
+      expect(app.shows('id:param-stop-angle-45')).toBe(true);
+      await app.screenshot(out(`params-drag-${colorScheme}`));
+      await app.press('id:key-chip-all');
 
       // the colour picker, with the design system's colours
       await app.press('id:param-tint-color');
