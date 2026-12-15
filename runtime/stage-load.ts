@@ -165,10 +165,10 @@ export async function prepareStage(next: Compiled, local: (src: string) => strin
 
 export const FONTS: Record<string, string> = {
   sans: '',
-  serif: "'Noto Serif', 'Noto Sans SC', serif",
-  mono: "'JetBrains Mono', 'Noto Sans SC', monospace",
+  serif: "'Noto Serif', 'Noto Sans SC', 'Noto Color Emoji', serif",
+  mono: "'JetBrains Mono', 'Noto Sans SC', 'Noto Color Emoji', monospace",
   // M3 Expressive's own face (runtime/m3e.css): a variable font, so fontWeight can move smoothly from 1 to 1000
-  flex: "'Google Sans Flex Variable', 'Noto Sans SC', sans-serif",
+  flex: "'Google Sans Flex Variable', 'Noto Sans SC', 'Noto Color Emoji', sans-serif",
 };
 
 // An "html" layer shows a frozen piece of a website: fetched once, with its own pictures pointed at the project.

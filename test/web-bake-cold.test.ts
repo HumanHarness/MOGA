@@ -1,13 +1,14 @@
-// The preview's baked seconds in the web version stay in browser storage (web/src/store.ts keepCold): served by range
-// as the preview plays them (web/src/serve-baked.ts), never held in the tab's memory, however small; after a reload
-// they are read from storage again. Builds the tab like web-boot.test.ts (MOGA_WEB_DIST reuses one).
+// The frames the engine preview bakes in the web version stay in browser storage (web/src/store.ts keepCold): served
+// whole as the preview plays them (web/src/serve-baked.ts), never held in the tab's memory, however small; after a
+// reload they are read from storage again. Builds the tab like web-boot.test.ts (MOGA_WEB_DIST reuses one).
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { build, preview } from 'vite';
-import { chromium, type Page } from 'playwright';
+import type { Page } from 'playwright';
+import { launchChromium } from './web-chromium.ts';
 
 const repo = path.resolve(import.meta.dirname, '..');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-web-bake-cold-'));
@@ -36,78 +37,60 @@ after(async () => {
   fs.rmSync(tmp, { recursive: true, force: true });
 });
 
-// CHROMIUM=<path> picks the browser (one Playwright did not install)
-const browser = await chromium.launch(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : {});
+const browser = await launchChromium();
 after(() => browser.close());
 
 const inStorage = async (page: Page) => {
   const w = page.workers().find((x) => /engine-worker/.test(x.url()));
   return w ? await w.evaluate(() => (globalThis as { mogaInStorage?: () => string[] }).mogaInStorage?.() ?? []) : null;
 };
-/** Each baked second's size and hash, whole and of its first sample (as the preview reads it), and its index. */
-const seconds = (page: Page) =>
-  page.evaluate(async () => {
+const NAMES = ['0123456789abcdef0123456789abcdef.rgba.z', 'fedcba9876543210fedcba9876543210.rgba.z'];
+/** Each baked frame's size and hash, as the preview reads it. */
+const frames = (page: Page) =>
+  page.evaluate(async (names) => {
     const hash = async (b: ArrayBuffer) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', b))].map((x) => x.toString(16).padStart(2, '0')).join('');
-    const ix = await (await fetch('/baked/index.json', { cache: 'no-store' })).json();
     const out: Record<string, unknown> = {};
-    for (const seg of ix.segments as string[]) {
-      const src = encodeURIComponent(`out/baked/${seg}.mp4`);
-      const clip = await (await fetch(`/footage?src=${src}&fps=30&index`, { cache: 'no-store' })).json();
-      const whole = await (await fetch(`/baked/${seg}.mp4`, { cache: 'no-store' })).arrayBuffer();
-      const s = clip.samples[0];
-      const part = await (
-        await fetch(`/footage?src=${src}&fps=30&bytes`, { cache: 'no-store', headers: { range: `bytes=${s.o}-${s.o + s.s - 1}` } })
-      ).arrayBuffer();
-      out[seg] = {
-        size: whole.byteLength,
-        whole: await hash(whole),
-        part: await hash(part),
-        partOfWhole: await hash(whole.slice(s.o, s.o + s.s)),
-        samples: clip.samples.length,
-      };
+    for (const n of names) {
+      const r = await fetch(`/baked/engine/${n}`, { cache: 'no-store' });
+      const b = await r.arrayBuffer();
+      out[n] = { status: r.status, size: b.byteLength, hash: await hash(b) };
     }
     return out;
-  });
+  }, NAMES);
 
-test('baked seconds stay in browser storage, read a range at a time, before and after a reload', { timeout: 180_000 }, async () => {
+test('baked frames stay in browser storage, before and after a reload', { timeout: 180_000 }, async () => {
   const page = await browser.newPage();
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto(base);
   await page.waitForFunction(() => (globalThis as { mogaInPage?: boolean }).mogaInPage === true, null, { timeout: 90_000 });
-  const bake = await page.evaluate(async () => {
-    const op = async (name: string, input: unknown) =>
-      (await fetch('/api/ops/' + name, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input) })).json();
-    await op('put_composition', {
-      name: 'cold',
-      composition: {
-        version: 2,
-        meta: { width: 320, height: 180, fps: 30, duration: 2, background: '#ffffff', theme: 'light' },
-        elements: [{ id: 'box', type: 'shape', start: 0, end: 2, props: { x: 40, y: 60, w: 80, h: 60, fill: '#3366ff' } }],
-      },
-    });
-    return op('bake', { composition: 'cold', theme: 'light' });
-  });
-  assert.ok(bake.ok, JSON.stringify(bake).slice(0, 300));
+  // as runtime/engine-bake.ts puts them: the bytes are the server's to keep, not to read
+  const put = await page.evaluate(async (names) => {
+    const out: number[] = [];
+    for (const [i, n] of names.entries()) {
+      const body = new Uint8Array(4096 * (i + 1)).map((_, k) => (k * 31 + i) & 255);
+      out.push((await fetch(`/baked/engine/${n}`, { method: 'PUT', body })).status);
+    }
+    out.push((await fetch('/baked/engine/not-a-key.rgba.z')).status);
+    return out;
+  }, NAMES);
+  assert.deepEqual(put, [204, 204, 404]);
   // once the mirror has written them, their bytes leave memory, however small
-  const baked = (held: string[] | null) => (held ?? []).filter((p) => /\/out\/baked\/.+\.mp4$/.test(p));
+  const baked = (held: string[] | null) => (held ?? []).filter((p) => /\/out\/baked\/engine\/[0-9a-f]{32}\.rgba\.z$/.test(p));
   let held: string[] | null = null;
   for (let i = 0; i < 100 && baked(held).length < 2; i++) {
     await page.waitForTimeout(100);
     held = await inStorage(page);
   }
   assert.equal(baked(held).length, 2, `in storage: ${JSON.stringify(held)}`);
-  const first = await seconds(page);
-  assert.equal(Object.keys(first).length, 2);
-  for (const s of Object.values(first) as { part: string; partOfWhole: string; size: number }[]) {
-    assert.ok(s.size > 0);
-    assert.equal(s.part, s.partOfWhole);
-  }
+  const first = await frames(page);
+  for (const [i, f] of Object.values(first).entries())
+    assert.deepEqual([(f as { status: number }).status, (f as { size: number }).size], [200, 4096 * (i + 1)]);
 
   await page.reload();
   await page.waitForFunction(() => (globalThis as { mogaInPage?: boolean }).mogaInPage === true, null, { timeout: 90_000 });
   // the project's files come in when it is opened again: a request for them reads it
-  assert.deepEqual(await seconds(page), first);
+  assert.deepEqual(await frames(page), first);
   assert.equal(baked(await inStorage(page)).length, 2, 'after a reload, still in storage');
   assert.deepEqual(errors, []);
 });

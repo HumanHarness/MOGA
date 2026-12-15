@@ -482,6 +482,10 @@ impl Backend for MediaFoundation {
             Vec::new()
         };
         super::faststart::faststart(&self.s.path, &extra)?;
+        // NVIDIA's HEVC encoder writes HLG's transfer as 0 in the stream, though the MP4 sink tags the box right
+        if self.s.colour == Output::Hlg {
+            super::vui::set_transfer(&self.s.path, 18)?;
+        }
         let bytes = std::fs::metadata(&self.s.path)
             .map(|m| m.len())
             .unwrap_or(0);

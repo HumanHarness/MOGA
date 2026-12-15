@@ -29,7 +29,7 @@ export const APP_ONLY = new Set(
     'jobs cancel ci bake bake_status cut_still timeline_rows undo_state pending_changes review_change edit_change list_fonts add_font list_plugins clip_height upload_part ' +
     // what the person does in the Studio: settling feedback
     'tag_note ' +
-    'set_note_status review_note seen_rebuilt ' +
+    'set_note_status review_note judge_feedback seen_rebuilt ' +
     // what an agent outside MOGA waits on: the Studio's own agent is woken by the person's messages
     'wait_feedback hand_feedback feedback_state'
   ).split(' '),
@@ -43,7 +43,7 @@ export const STUDIO_ONLY = new Set(
     'list_prices set_price list_engines list_agent_models list_providers set_provider add_model remove_model remove_provider list_models usage activity record_activity ' +
     'list_chats get_chat new_chat chat_send stop_chat withdraw_message answer_agent rename_chat delete_chat orchestration set_orchestration ' +
     'tag_note ' +
-    'adopt_branch review_change edit_change review_note set_note_status seen_rebuilt hand_feedback feedback_state reveal undo_state clip_height ' +
+    'adopt_branch review_change edit_change review_note judge_feedback set_note_status seen_rebuilt hand_feedback feedback_state reveal undo_state clip_height ' +
     // their MOGA Hub account: signing in, publishing under their name, their profile; and freeing disk space
     // translations: another language is its own composition, laid out for it
     'list_strings put_strings ' +
@@ -177,7 +177,10 @@ export const AREAS: [string, string[]][] = [
   ],
   ['Design tokens', ['put_token', 'delete_token', 'import_tokens', 'curve_presets']],
   ['Components', ['new_component', 'put_component', 'preview_component']],
-  ['Feedback and examples', ['note', 'list_feedback_tags', 'mark_read', 'mark_example', 'promote_example', 'guard_example', 'check_examples']],
+  [
+    'Feedback and examples',
+    ['note', 'list_feedback_tags', 'recall_feedback', 'mark_read', 'mark_example', 'promote_example', 'guard_example', 'check_examples'],
+  ],
   ['Taste and checks', ['taste', 'features', 'cases', 'distill', 'accept_rule', 'lint', 'check_lint_rule', 'motion', 'compare', 'profile']],
   ['Versions', ['history', 'snapshot', 'restore', 'undo', 'redo', 'revert', 'link']],
   [

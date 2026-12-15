@@ -111,12 +111,12 @@ export type Frame = {
  * FONTS): the engine is given the faces the stage bundles (engine/fonts.ts) and finds the rest among the device's own
  * fonts, as a browser does. A name that is not one of these is a family on the device (meta.fonts or one installed). */
 export const FAMILIES: Record<string, string> = {
-  sans: "Roboto, 'Noto Sans SC', sans-serif",
-  serif: "'Noto Serif', 'Noto Sans SC', serif",
-  mono: "'JetBrains Mono', 'Noto Sans SC', monospace",
-  flex: "'Google Sans Flex Variable', 'Noto Sans SC', sans-serif",
+  sans: "Roboto, 'Noto Sans SC', 'Noto Color Emoji', sans-serif",
+  serif: "'Noto Serif', 'Noto Sans SC', 'Noto Color Emoji', serif",
+  mono: "'JetBrains Mono', 'Noto Sans SC', 'Noto Color Emoji', monospace",
+  flex: "'Google Sans Flex Variable', 'Noto Sans SC', 'Noto Color Emoji', sans-serif",
 };
-export const familyOf = (font: string): string => FAMILIES[font] ?? `"${font.replace(/"/g, '')}", 'Noto Sans SC', sans-serif`;
+export const familyOf = (font: string): string => FAMILIES[font] ?? `"${font.replace(/"/g, '')}", 'Noto Sans SC', 'Noto Color Emoji', sans-serif`;
 
 /** The display list of composition `c` at frame `n`. */
 export function displayList(c: Compiled, n: number, theme: string = c.meta.theme || 'light', lang?: string): Frame {

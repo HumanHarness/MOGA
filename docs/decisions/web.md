@@ -168,6 +168,12 @@ CI's `engine` job decodes the same clip both ways (`--min-psnr 55`). Still to do
 clips (Playwright's Chromium has no H.264), `copyExternalImageToTexture` instead of copying planes through Wasm memory,
 the turn of a phone video, and a web runner for `moga-media`'s forward and shuffled check.
 
+Elements at different offsets can share a source during export. The engine waits until it has visited the whole
+drawing before evicting pictures. It keeps the distinct frames the drawing needs, spending any spare cache slots
+on nearby frames. While a shared source is missing frames, it requests only the missing offsets in timestamp order.
+Once the drawing is complete the host can read ahead. A failed source or exhausted retry budget fails the readback
+before the encoder receives an incomplete frame. Preview can still hold a previous frame.
+
 Codecs: H.264 everywhere; HEVC where the system has a decoder (probed with `VideoDecoder.isConfigSupported` when the
 video is added); ProRes in no browser. A video a browser cannot decode is shown through its proxy (the 720p H.264 copy
 sync.md already keeps for other devices), and the media list says so; export on that device names it.
@@ -211,10 +217,24 @@ at a time; the kernel only tells it which files. This is the web side of the fil
 <a id="baked-frames"></a>
 _Accepted; prototype measured._
 
-Today the web version bakes a second of preview into an H.264 MP4 (`web/src/store.ts` `BAKED`, `ops/registry/bake.ts`,
-`web/src/serve-baked.ts`). That is lossy, which 1.0 does not accept, and it goes. The web bakes the same frames into
-the same file as the desktop, the live-or-bake work's MOG2 `.rgba.z` (8 bands, each Zstandard over rows predicted from
-the row above, xxh3 checksum), kept in OPFS under the project's `out/baked/`.
+The web version used to bake a second of preview into an H.264 MP4 drawn by the DOM stage. That was lossy, which 1.0
+does not accept, and it is gone. The web now bakes the frames the engine draws into the same file as the desktop, the
+live-or-bake work's MOG2 `.rgba.z` (8 bands, each Zstandard over rows predicted from the row above, xxh3 checksum),
+kept in OPFS under the project's `out/baked/engine/`.
+
+How it works (`runtime/engine-bake.ts`, `engine/src/protocol.rs`, `ops/engine-baked.ts`):
+
+- The engine names a frame: `key` hashes (XXH3-128) the frame's description with the engine's version and the
+  project's media stamp (`GET /api/baked-stamp`, a hash of the paths, sizes and times of `media/`, `fonts/` and
+  `sites/`). A frame that does not change, such as a hold, keeps its key, so it is baked once.
+- While playing, the engine worker counts each second's slow frames (drawn later than a frame's time, or waiting for
+  `<Html>` pages). A second becomes heavy once at least half its frames were played and over 10% were slow.
+- When the playhead rests (600 ms after a pause or a still), the worker bakes the heavy seconds nearest the playhead
+  first: it reads each frame's pixels from the engine, has the engine `encode` them as MOG2, and `PUT`s the file to
+  `/baked/engine/<key>.rgba.z`. Playing stops the bake.
+- When it plays a baked frame, the worker fetches the file (4 frames ahead) and has the engine `show` it: the engine
+  decodes it and draws it as one picture. A damaged file answers a miss; that frame is drawn live and baked again.
+- The tab keeps at most 1 GiB (`TAB_BUDGET`); past that the oldest files go. Export never reads baked frames.
 
 Browsers' `DecompressionStream` has no `zstd` (Chrome and Safari: none; Firefox: behind a pref), so the decoder is Wasm.
 Measured in this container (`bench/web-zstd`, 4 cores, Node 26's V8, which Chrome runs; one 3840 × 2160 RGBA frame from
@@ -272,6 +292,10 @@ not run browsers to draw pages for web users, because it costs too much to run.
 - **Exact frames.** The page steps by the same virtual clock as on the desktop, so the web shows the same frame of
   the page. The pixels can differ from the desktop's export, since the browser's Chromium and GPU are not CEF's. An
   export made on the web draws its pages the same way as its preview.
+- **Frames kept.** A page frame drawn on the web is kept in OPFS as the desktop keeps it, under the same name
+  ([Html frames kept](gpu-engine.md#html-frames-kept)), and read back instead of drawn the next time it is asked.
+  While the preview rests, each element's frames are baked whole, nearest the playhead first, so playing reads them
+  back.
 
 ## 8. Fonts and colour
 
@@ -333,28 +357,28 @@ so a native-only call breaks the build where it is added, not months later. The 
 Estimates are one person's working time, rough, and do not count review. Items marked _(1.0)_ are already in
 gpu-engine.md's 1.0 list for the desktop; the web adds the part written here.
 
-| #   | Where                                                                                                                                                                                           | What blocks the web                                                   | Change                                                                       | Estimate                          |
-| --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- | ---------------------------------------------------------------------------- | --------------------------------- |
-| 1   | `engine/Cargo.toml` (oxc 0.162)                                                                                                                                                                 | needs Rust 1.98+; nothing pins it, an older toolchain fails           | `rust-toolchain.toml`; wasm32 build and `engine/web/check.ts` in CI          | 1 d                               |
-| 2   | `engine/src/web.rs` `create_engine`                                                                                                                                                             | takes an `HtmlCanvasElement`, so the engine runs on the page's thread | `OffscreenCanvas` and a headless target; the engine worker                   | 3 d                               |
-| 3   | `engine/src/web.rs` API (`load`, `drawAt(seconds)`)                                                                                                                                             | a second API beside the native binaries; seconds, not frames          | the engine protocol (rule 1), frames as (index, rate) with the time work     | 1 wk                              |
-| 4   | `ops/engine-render.ts` (`spawn` of `moga-gpu` per render)                                                                                                                                       | a process per call; nothing like it on the web                        | `EngineHost` in TS: a long-lived process natively, the worker on the web     | 1 wk _(1.0)_                      |
-| 5   | `engine/src/media/mod.rs` `Decoder::frame`, `media/web.rs` stub                                                                                                                                 | decoding blocks; the web cannot                                       | ask-and-take seam (section 4); WebCodecs driver; web runner of `moga-media`  | 2 wk                              |
-| 6   | `media::Backend::open_picture(&Path)`, `fonts.rs` (`std::fs`), `media/baked.rs` (`std::fs::read`)                                                                                               | the engine reads files itself                                         | the files seam: natives keep a path, the web gets OPFS read-only handles     | 4 d                               |
-| 7   | `media/baked.rs`, `media/ahead.rs` (`Instant`, `std::thread`), `Frames::workers`                                                                                                                | compiled out on wasm32, and `Instant` panics there                    | clock and work-in-parallel seams                                             | 2 d                               |
-| 8   | `engine/src/encode/mod.rs` (nothing on wasm32)                                                                                                                                                  | no export in the browser                                              | WebCodecs backend + mediabunny, asynchronous `submit` everywhere             | 2 wk                              |
-| 9   | `ops/sound-mix.ts`, `ops/sound-conform.ts` (ffmpeg), `web/src/audio-mix.ts` (Web Audio)                                                                                                         | two mixers, neither in the engine                                     | a Rust mixer; `AudioEncoder` AAC or Opus                                     | 1.5 wk                            |
-| 10  | `ops/registry/bake.ts` (MP4 seconds), `web/src/store.ts` `BAKED`, `web/src/serve-baked.ts`, `web/src/render.ts`                                                                                 | lossy baked seconds                                                   | MOG2 in OPFS; zstd-sys Wasm decode workers (section 7)                       | 1.5 wk (after live-or-bake lands) |
-| 11  | `Cargo.toml` (`zstd`, `sha2` native only)                                                                                                                                                       | the baked reader is not built for wasm32                              | `zstd-sys` for wasm32 (works, `bench/web-zstd`); xxh3 is pure Rust           | 1 d                               |
-| 12  | `engine/src/gpu.rs` `Blend::Srgb` default                                                                                                                                                       | not linear light                                                      | linear only; goldens again                                                   | 3 d                               |
-| 13  | `media::decode_picture` (`image`, no ICC)                                                                                                                                                       | phone pictures in Display P3 drawn as sRGB                            | colour transform on decode (candidate `qcms`, A/B)                           | 3 d                               |
-| 14  | `Painter::new(true)` (device fonts at draw time)                                                                                                                                                | draws differently on the web and other computers                      | project fonts; "add to project" on the desktop; shipped emoji face           | 1 wk                              |
-| 15  | `ops/media-info.ts`, `references.ts`, `thumb.ts`, `placeholder.ts`, `registry/look.ts`, `registry/new-project.ts`, `registry/clip-timeline.ts`, `library-sort.ts`, `proxy.ts` (ffmpeg, ffprobe) | each spawns ffmpeg or ffprobe; the web stubs them                     | probe and stills through mediabunny or the engine; proxies through WebCodecs | 2 wk                              |
-| 16  | _Done_: `ops/tsx-parse.ts` reads with `moga-format`'s Wasm (oxc's builds gone)                                                                                                                  | two parsers and printers, the engine's and oxc's                      | `moga-format` crate and its Wasm (section 3)                                 | 1.5 wk                            |
-| 17  | `web/src/stage-*.ts`, `chromium.ts`, `export.ts`, `export-frames.ts`, `inline.ts`, `sheet.ts`                                                                                                   | the stage iframe, snapdom capture and its media bridge                | deleted once the preview, stills and export are the engine's                 | 3 d _(1.0)_                       |
-| 18  | Studio preview (`studio/features/preview-stage.ts`, `stage-view.tsx`)                                                                                                                           | draws the stage page                                                  | an engine view: NSH device natively, the worker's canvas on the web          | 3–4 wk _(1.0)_                    |
-| 19  | the page's start                                                                                                                                                                                | nothing checks for WebGPU                                             | a check before the Studio loads, and the page naming working browsers        | 1 d                               |
-| 20  | `<Html>` on the web (section 7a)                                                                                                                                                                | no outside renderer in the browser                                    | HTML-in-Canvas on the page's thread, the CEF clock shim; refusal elsewhere   | 1.5 wk                            |
+| #   | Where                                                                                                                                                                                           | What blocks the web                                                                                                                         | Change                                                                       | Estimate       |
+| --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- | -------------- |
+| 1   | `engine/Cargo.toml` (oxc 0.162)                                                                                                                                                                 | needs Rust 1.98+; nothing pins it, an older toolchain fails                                                                                 | `rust-toolchain.toml`; wasm32 build and `engine/web/check.ts` in CI          | 1 d            |
+| 2   | `engine/src/web.rs` `create_engine`                                                                                                                                                             | takes an `HtmlCanvasElement`, so the engine runs on the page's thread                                                                       | `OffscreenCanvas` and a headless target; the engine worker                   | 3 d            |
+| 3   | `engine/src/web.rs` API (`load`, `drawAt(seconds)`)                                                                                                                                             | a second API beside the native binaries; seconds, not frames                                                                                | the engine protocol (rule 1), frames as (index, rate) with the time work     | 1 wk           |
+| 4   | `ops/engine-render.ts` (`spawn` of `moga-gpu` per render)                                                                                                                                       | a process per call; nothing like it on the web                                                                                              | `EngineHost` in TS: a long-lived process natively, the worker on the web     | 1 wk _(1.0)_   |
+| 5   | `engine/src/media/mod.rs` `Decoder::frame`, `media/web.rs` stub                                                                                                                                 | decoding blocks; the web cannot                                                                                                             | ask-and-take seam (section 4); WebCodecs driver; web runner of `moga-media`  | 2 wk           |
+| 6   | `media::Backend::open_picture(&Path)`, `fonts.rs` (`std::fs`), `media/baked.rs` (`std::fs::read`)                                                                                               | the engine reads files itself                                                                                                               | the files seam: natives keep a path, the web gets OPFS read-only handles     | 4 d            |
+| 7   | `media/baked.rs`, `media/ahead.rs` (`Instant`, `std::thread`), `Frames::workers`                                                                                                                | compiled out on wasm32, and `Instant` panics there                                                                                          | clock and work-in-parallel seams                                             | 2 d            |
+| 8   | `engine/src/encode/mod.rs` (nothing on wasm32)                                                                                                                                                  | no export in the browser                                                                                                                    | WebCodecs backend + mediabunny, asynchronous `submit` everywhere             | 2 wk           |
+| 9   | `ops/sound-mix.ts`, `ops/sound-conform.ts` (ffmpeg), `web/src/audio-mix.ts` (Web Audio)                                                                                                         | two mixers, neither in the engine                                                                                                           | a Rust mixer; `AudioEncoder` AAC or Opus                                     | 1.5 wk         |
+| 10  | `runtime/engine-bake.ts`, `ops/engine-baked.ts`, `web/src/serve-baked.ts`, `web/src/store.ts` `BAKED`                                                                                           | done: the MP4 bake is gone; heavy seconds are baked as MOG2 in OPFS                                                                         | decode in the engine worker today; split bands over Wasm workers for 4K      | done (PR 1522) |
+| 11  | `Cargo.toml` (`zstd`, `sha2` native only)                                                                                                                                                       | the baked reader is not built for wasm32                                                                                                    | `zstd-sys` for wasm32 (works, `bench/web-zstd`); xxh3 is pure Rust           | 1 d            |
+| 12  | `engine/src/gpu.rs` `Blend::Srgb` default                                                                                                                                                       | not linear light                                                                                                                            | linear only; goldens again                                                   | 3 d            |
+| 13  | `media::decode_picture` (`image`, no ICC)                                                                                                                                                       | phone pictures in Display P3 drawn as sRGB                                                                                                  | colour transform on decode (candidate `qcms`, A/B)                           | 3 d            |
+| 14  | `Painter::new(true)` (device fonts at draw time)                                                                                                                                                | draws differently on the web and other computers                                                                                            | project fonts; "add to project" on the desktop; shipped emoji face           | 1 wk           |
+| 15  | `ops/media-info.ts`, `references.ts`, `thumb.ts`, `placeholder.ts`, `registry/look.ts`, `registry/new-project.ts`, `registry/clip-timeline.ts`, `library-sort.ts`, `proxy.ts` (ffmpeg, ffprobe) | each spawns ffmpeg or ffprobe; the web stubs them                                                                                           | probe and stills through mediabunny or the engine; proxies through WebCodecs | 2 wk           |
+| 16  | _Done_: `ops/tsx-parse.ts` reads with `moga-format`'s Wasm (oxc's builds gone)                                                                                                                  | two parsers and printers, the engine's and oxc's                                                                                            | `moga-format` crate and its Wasm (section 3)                                 | 1.5 wk         |
+| 17  | `web/src/stage-*.ts`, `chromium.ts`, `export.ts`, `export-frames.ts`, `inline.ts`, `sheet.ts`                                                                                                   | the stage iframe, snapdom capture and its media bridge                                                                                      | deleted once the preview, stills and export are the engine's                 | 3 d _(1.0)_    |
+| 18  | Studio preview (`studio/features/preview-stage.ts`, `stage-view.tsx`)                                                                                                                           | draws the stage page                                                                                                                        | an engine view: NSH device natively, the worker's canvas on the web          | 3–4 wk _(1.0)_ |
+| 19  | `web/src/boot.ts` `webGpu`, `web/src/boot-tile.ts` `noWebGpu`                                                                                                                                   | done: the page asks for a WebGPU adapter before the Studio loads; without one it names Chrome, Edge, Safari 26+ and Firefox 141+ on Windows | —                                                                            | done           |
+| 20  | `<Html>` on the web (section 7a)                                                                                                                                                                | no outside renderer in the browser                                                                                                          | HTML-in-Canvas on the page's thread, the CEF clock shim; refusal elsewhere   | 1.5 wk         |
 
 **Done:** rows 1, 2, 3 and 5 (its first part: section 4). Row 1: `rust-toolchain.toml` pins Rust 1.100.1 with wasm32, and CI's `engine` job
 (`.github/workflows/ci.yml`, run when `scripts/changes.ts` `reachesEngine`) runs the crate's tests, builds it natively
@@ -438,8 +462,8 @@ hands in the faces moga-gpu would use (the stage's sheets as the site serves the
 `fonts/fonts.css`), and answers `still` with the engine's pixels and `render` with `exportFilm`, its planes encoded by
 WebCodecs; a smaller export resizes the planes (a triangle filter as wide as the step), so the colours stay the
 engine's BT.709. The site carries the engine under its bytes' name (`engine/<hash>/`, cached for good); UAT's build
-makes it (`scripts/engine-wasm.ts`). As on the desktop, no theme yet; H.264 only, and a film with an
-`<Html>` layer is refused (the worker has no page to draw it; the preview does). `test/web-engine-draw.test.ts`, over
+makes it (`scripts/engine-wasm.ts`). As on the desktop, no theme yet; H.264 only. An `<Html>` layer is
+drawn by the page around the kernel (row 20, below). `test/web-engine-draw.test.ts`, over
 SwiftShader against moga-gpu over lavapipe, a picture, a VP9 clip, Latin and Chinese text and a moving bar: stills
 64.0 dB (at most 3 levels off), the film at CRF 18 45.5 dB at worst (a frame off is 33.3), half size 35.4 dB against
 ffmpeg's bicubic of the desktop's.
@@ -455,6 +479,35 @@ fade out ends where the sound stops, then mixes them as any render: `ops/engine-
 48 kHz, the engine's `mix`, AAC or Opus). `test/engine-draw.test.ts` and `test/web-engine-draw.test.ts`: a tone half as
 loud from 0.5 s fading over its file's last half second, heard at the asked level within 0.3 % every 50 ms in the tab
 (a 44.1 kHz file resampled), and the same on the desktop.
+
+Row 20, in an export from the web version: the kernel worker has no document, so it asks the page around it to draw
+each `<Html>` page a frame wants (`web/src/pages-host.ts`, `pages.draw`, the preview's `runtime/engine-pages.ts`
+drawer) and the page hands the pictures back, moved, for the engine's read back to wait on, as `pixels` and `planes`
+wait on CEF's natively. A page's src and what it loads beside it are read from the project at `/project/<path>`
+(`web/src/serve.ts`, the project's files and only those), as CEF reads them from the project's folder. A page that
+fails, or does not show its frame within the wait, fails the export with its name rather than leaving the frame
+without it; where the browser has no HTML-in-Canvas the export says the sentence above. `test/web-engine-draw.test.ts`:
+a page with its own stylesheet and a CSS animation, at frames 0 and 30 where the clock puts it, its film's frame 30
+42.3 dB from its still; with `drawElementImage` taken away, the refusal.
+
+Row 14, its emoji face: MOGA ships Noto Color Emoji (OFL; fontsource's COLRv1 build, 5.8 MB of WOFF2), linked by
+`runtime/stage.html` through `runtime/emoji.css` with the emoji's unicode-range (less `#`, `*`, digits, ©, ® and ™,
+so a text with a digit does not load it) and named in every font stack after Noto Sans SC, so the stage's Chromium
+draws it on every machine instead of the system's emoji. The engine draws its glyphs as what they are
+(`engine/src/colr.rs`): each layer a glyph outline filled with a palette colour, a linear gradient or a radial one,
+through the path pipeline, so an emoji is sharp at any size. A colour face is the engine's emoji fallback too
+(fontique's generic emoji family), as a browser falls back to its emoji font for a text in a font without it.
+Composited layers are drawn with the engine's own layers: a Porter-Duff composite is an alpha mask (source-in is the
+source masked by its backdrop; the face's 50 such glyphs, a warning sign's shading among them), multiply, screen and
+plus are blended layers, and a separable blend over flat colours (the soft-light wave over the stripes of 262 of its
+flags) is folded into the fills, each colour blended with the source's gradient. Named in the frame's `missing`: such
+a blend over a gradient part (10 flags, which leave that part unblended), two-point radial gradients drawn about their
+end circle (15 glyphs) and sweep gradients (none in this face). Loading it once costs 180 ms and 25 MB (Linux, native).
+Against the stage's Chromium all 4012 colour glyphs draw the same shapes and colours (median 32.7 dB at a quarter of
+the size, where edge antialiasing washes out; the lowest are flags whose 1 px border differs). Two differences that are
+not the glyphs': a text whose only font is the emoji face sits 0.08 em lower than in Chromium (with the default stacks
+it lines up within 1 px), and the engine draws `#`, `*`, digits, ©, ® and ™ from the face when it is named alone,
+where Chromium honours the unicode-range and takes the next font.
 
 The web's own part (rows 1–3, 5–11, 13–16, 19, 20, without the shared 1.0 items) is about 15.5 weeks of one person's work.
 Rows 5, 8, 9 and 16 can run beside each other; rows 2 and 3 come first, since every other row speaks the protocol

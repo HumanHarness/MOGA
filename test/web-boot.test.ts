@@ -8,8 +8,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { build, preview } from 'vite';
-import { chromium } from 'playwright';
 import { verifyOfflineDeck } from './web-deck-proof.ts';
+import { launchChromium } from './web-chromium.ts';
 
 const repo = path.resolve(import.meta.dirname, '..');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-web-boot-'));
@@ -47,8 +47,7 @@ const server = await preview({
   preview: { port: 0, host: '127.0.0.1' },
 });
 const base = server.resolvedUrls!.local[0]!;
-// CHROMIUM=<path> picks the browser (one Playwright did not install)
-const browser = await chromium.launch(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : {});
+const browser = await launchChromium();
 after(async () => {
   await browser.close();
   await server.close();

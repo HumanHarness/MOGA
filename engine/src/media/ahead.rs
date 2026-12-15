@@ -10,6 +10,7 @@
 use crate::clock::Instant;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Condvar, Mutex};
 
@@ -24,6 +25,10 @@ struct Queue {
     taken: HashSet<usize>,
     /// the frame the playhead waits on: decoded with [`Decoder::urgent`]
     urgent: Option<usize>,
+    /// frames pinned for a coming cut ([`Reader::pin`])
+    pinned: HashSet<usize>,
+    /// whether the clip is on screen (it has shown a frame): its frames are due before a coming cut's
+    shown: bool,
     stop: bool,
 }
 
@@ -31,11 +36,14 @@ struct Queue {
 struct Wanted {
     queue: Mutex<Queue>,
     more: Condvar,
+    /// set as the reader goes: the frame being decoded is no longer wanted ([`Decoder::cancel_with`])
+    cancel: Arc<AtomicBool>,
 }
 
 impl Wanted {
-    /// The next frame to decode, and whether the playhead waits on it; None once the reader is dropped.
-    fn take(&self) -> Option<(usize, bool)> {
+    /// The next frame to decode, whether the playhead waits on it, and when it is due ([`Due`]); None once the reader
+    /// is dropped.
+    fn take(&self) -> Option<(usize, bool, Due)> {
         let mut q = self.queue.lock().unwrap();
         loop {
             if q.stop {
@@ -45,7 +53,14 @@ impl Wanted {
                 q.at += 1;
                 if q.taken.insert(i) {
                     let urgent = q.urgent == Some(i);
-                    return Some((i, urgent));
+                    let due = if urgent {
+                        Due::Now
+                    } else if q.shown && !q.pinned.contains(&i) {
+                        Due::OnScreen
+                    } else {
+                        Due::Coming
+                    };
+                    return Some((i, urgent, due));
                 }
             }
             q = self.more.wait(q).unwrap();
@@ -53,18 +68,84 @@ impl Wanted {
     }
 }
 
+/// When a frame a worker takes is due, most pressing first: the playhead waits on it, a clip on screen shows it next,
+/// or a coming cut shows it.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub(super) enum Due {
+    Now,
+    OnScreen,
+    Coming,
+}
+
+/// The decoders of every reader in the process take turns here (#1542). Each reader decodes on its own threads, and
+/// before this nothing chose between them: eight tracks cutting between 4K files had some 40 decoders queued in one
+/// hardware decoder at once (Mac mini, AVFoundation), each seeking from a key frame to its cut, and none came back in
+/// time. As many decode at once as the computer has cores, and a frame starts only while no frame due sooner waits, so
+/// what the playhead waits on goes first, then what clips on screen show next, then coming cuts. One set is shared by
+/// every backend decoding on the computer's own hardware ([`Turns::shared`], [`super::Backend::turns`]).
+pub struct Turns {
+    state: Mutex<([usize; 3], usize)>,
+    free: Condvar,
+    cap: usize,
+}
+
+static TURNS: std::sync::OnceLock<Arc<Turns>> = std::sync::OnceLock::new();
+
+/// A turn to decode a frame, given back when dropped.
+struct Turn<'a>(&'a Turns);
+
+impl Turns {
+    /// Turns for `cap` frames decoding at once.
+    pub fn new(cap: usize) -> Arc<Self> {
+        Arc::new(Turns {
+            state: Mutex::new(([0; 3], 0)),
+            free: Condvar::new(),
+            cap: cap.max(1),
+        })
+    }
+
+    /// The process's turns, as many as the computer has cores.
+    pub fn shared() -> Arc<Turns> {
+        TURNS
+            .get_or_init(|| Turns::new(crate::parallel::available()))
+            .clone()
+    }
+
+    fn take(&self, due: Due) -> Turn<'_> {
+        let d = due as usize;
+        let mut s = self.state.lock().unwrap();
+        s.0[d] += 1;
+        while s.1 >= self.cap || s.0[..d].iter().any(|&n| n > 0) {
+            s = self.free.wait(s).unwrap();
+        }
+        s.0[d] -= 1;
+        s.1 += 1;
+        Turn(self)
+    }
+}
+
+impl Drop for Turn<'_> {
+    fn drop(&mut self) {
+        self.0.state.lock().unwrap().1 -= 1;
+        self.0.free.notify_all();
+    }
+}
+
 /// One decoded frame, and how long it took in milliseconds.
 type Read = (usize, Result<Picture, Error>, f64);
 
 /// A worker's loop: take a frame, decode it, hand it back.
-fn work(mut decoder: Box<dyn Decoder>, wanted: &Wanted, put: &Sender<Read>) {
-    while let Some((i, urgent)) = wanted.take() {
+fn work(mut decoder: Box<dyn Decoder>, wanted: &Wanted, turns: &Turns, put: &Sender<Read>) {
+    decoder.cancel_with(wanted.cancel.clone());
+    while let Some((i, urgent, due)) = wanted.take() {
+        let turn = turns.take(due);
         let t = Instant::now();
         let got = if urgent {
             decoder.urgent(i)
         } else {
             decoder.frame(i)
         };
+        drop(turn);
         if put
             .send((i, got, t.elapsed().as_secs_f64() * 1000.0))
             .is_err()
@@ -86,6 +167,8 @@ pub(super) struct Reader {
     asked: Vec<usize>,
     /// whether anything has come back yet
     started: bool,
+    /// whether it has shown a frame, as the workers were last told ([`Due`])
+    shown: bool,
     /// Last request and the first frame after a jump. A late reply from before the jump cannot fill it.
     live: Option<(usize, usize)>,
     previous: Option<usize>,
@@ -107,6 +190,7 @@ pub(super) struct Reader {
 
 impl Drop for Reader {
     fn drop(&mut self) {
+        self.wanted.cancel.store(true, Ordering::Relaxed);
         self.wanted.queue.lock().unwrap().stop = true;
         self.wanted.more.notify_all();
         for t in self.threads.drain(..) {
@@ -119,6 +203,7 @@ impl Reader {
     /// Release the queue and pictures now. The last decode and device teardown can finish
     /// off the drawing thread. Media still joins every outstanding worker at shutdown.
     pub fn stop(&mut self, retiring: &mut Vec<std::thread::JoinHandle<()>>) {
+        self.wanted.cancel.store(true, Ordering::Relaxed);
         self.wanted.queue.lock().unwrap().stop = true;
         self.wanted.more.notify_all();
         retiring.append(&mut self.threads);
@@ -141,6 +226,7 @@ impl Reader {
             failed: HashMap::new(),
             asked: Vec::new(),
             started: false,
+            shown: false,
             live: None,
             previous: None,
             pinned: Vec::new(),
@@ -163,6 +249,7 @@ impl Reader {
         let (put, read) = channel::<Read>();
         let (opened, open) = channel::<Result<(Timing, Option<&'static str>), Error>>();
         let w = wanted.clone();
+        let turns = backend.turns();
         let thread = crate::parallel::spawn("moga-decode".into(), move || {
             let open = |file: &std::path::Path| {
                 if overlap && project.is_some() {
@@ -177,7 +264,7 @@ impl Reader {
                         d.start_preview();
                     }
                     let _ = opened.send(Ok((timing, d.backend())));
-                    work(d, &w, &put);
+                    work(d, &w, &turns, &put);
                 }
                 Err(e) => {
                     let _ = opened.send(Err(e));
@@ -199,7 +286,7 @@ impl Reader {
             .map(|k| {
                 let (f, w, put) = (frames.clone(), wanted.clone(), put.clone());
                 crate::parallel::spawn(format!("moga-decode-{k}"), move || {
-                    work(f.decoder(), &w, &put)
+                    work(f.decoder(), &w, &Turns::shared(), &put)
                 })
                 .map_err(|e| err(format!("decode thread: {e}")))
             })
@@ -346,11 +433,15 @@ impl Reader {
             .filter(|i| seen.insert(*i))
             .filter(|i| !self.ready.contains_key(i) && !self.failed.contains_key(i))
             .collect();
-        if frames != self.asked {
+        let shown = self.live.is_some();
+        if frames != self.asked || shown != self.shown {
             self.asked.clone_from(&frames);
+            self.shown = shown;
             let mut q = self.wanted.queue.lock().unwrap();
             q.frames = frames;
             q.at = 0;
+            q.pinned = self.pinned.iter().copied().collect();
+            q.shown = shown;
             drop(q);
             self.wanted.more.notify_all();
         }
@@ -385,6 +476,36 @@ impl Reader {
                 .map_err(|_| err("the decode threads ended"))?;
             self.take(r);
         }
+    }
+
+    /// A clip coming into view in a real-time preview ([`super::Media::set_real_time`]): the latest frame back from
+    /// `first` (the frame it came into view at) to `index` (the frame drawn now), else None at once (an error once
+    /// `first` failed to decode). Nothing waits:
+    /// `first` is decoded as fast as it can be, with `next` asked for behind it, and a later draw takes it up.
+    pub fn enter(
+        &mut self,
+        first: usize,
+        index: usize,
+        next: impl IntoIterator<Item = usize>,
+    ) -> Result<Option<(usize, Arc<Picture>)>, Error> {
+        self.drain();
+        let ready = self
+            .ready
+            .range(first..=index)
+            .next_back()
+            .map(|(&i, p)| (i, p.clone()));
+        if let Some((i, _)) = &ready {
+            self.live = Some((index, *i));
+            self.shown(*i);
+            self.let_go(*i);
+            return Ok(ready);
+        }
+        if let Some(e) = self.failed.remove(&first) {
+            return Err(e);
+        }
+        self.ask(std::iter::once(first).chain(next));
+        self.urge(first);
+        Ok(None)
     }
 
     /// Keep the decoder moving forward from the picture it reached. A worker that falls behind

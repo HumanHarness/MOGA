@@ -41,6 +41,7 @@ fn working_frame(
         format: gpu::WORK,
         usage: U::COPY_DST | U::TEXTURE_BINDING,
         view_formats: &[],
+        texture_binding_view_dimension: None,
     });
     queue.write_texture(
         frame.as_image_copy(),
