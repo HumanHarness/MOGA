@@ -19,18 +19,21 @@
 //! rule 1).
 //!
 //! A source is fetched and compiled, and its faces read, on a thread of its own, so the render thread keeps drawing
-//! the frame before until it lands. The frame is drawn at the view's size in pixels, the composition fitted and
+//! the frame before until it lands, and wakes the view when it has. Playing, the view is drawn at the film's rate,
+//! not the display's: each film frame drawn asks for the next at its time (`Ticker`, through NSH's `GpuWaker`), and
+//! no display frame in between draws or presents anything. The frame is drawn at the view's size in pixels, the composition fitted and
 //! centred, as moga-play draws it into its window.
 
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
-use std::time::Duration;
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::{Duration, Instant};
 
 use moga_gpu::format::{self, Comp};
 use moga_gpu::gpu::Renderer;
 use moga_gpu::protocol::{At, RateIn, Request, Session, Step};
 use moga_gpu::scene::Item;
 use nsh_core::JsonValue;
-use nsh_gpu::{GpuContext, GpuFrame, GpuRenderer, wgpu};
+use nsh_gpu::{GpuContext, GpuFrame, GpuRenderer, GpuWaker, wgpu};
 use serde_json::json;
 
 /// How far ahead clips are read while playing, as moga-play reads them (seconds).
@@ -135,10 +138,70 @@ fn load(url: &str) -> Result<Compiled, String> {
     })
 }
 
+/// Asks for the view's next frame at a time: a thread of its own that sleeps until then and wakes the view (a film
+/// frame lasts 33 ms at 30 fps; a display at 144 Hz shows a frame every 7 ms).
+struct Ticker {
+    due: Arc<(Mutex<Due>, Condvar)>,
+}
+
+/// When to wake the view next (`None`: not until asked), and whether the stage is gone.
+type Due = (Option<Instant>, bool);
+
+impl Ticker {
+    fn new(waker: GpuWaker) -> Self {
+        let due = Arc::new((Mutex::new((None, false)), Condvar::new()));
+        let shared = due.clone();
+        let _ = std::thread::Builder::new()
+            .name("moga-stage-ticker".into())
+            .spawn(move || {
+                let (lock, changed) = &*shared;
+                let mut state = lock.lock().unwrap_or_else(|e| e.into_inner());
+                loop {
+                    match *state {
+                        (_, true) => return,
+                        (None, _) => state = changed.wait(state).unwrap_or_else(|e| e.into_inner()),
+                        (Some(at), _) => {
+                            let now = Instant::now();
+                            if at <= now {
+                                state.0 = None;
+                                waker.wake();
+                            } else {
+                                state = changed
+                                    .wait_timeout(state, at - now)
+                                    .unwrap_or_else(|e| e.into_inner())
+                                    .0;
+                            }
+                        }
+                    }
+                }
+            });
+        Self { due }
+    }
+
+    /// Wakes the view at `at`, in place of any time asked before.
+    fn at(&self, at: Instant) {
+        let (lock, changed) = &*self.due;
+        lock.lock().unwrap_or_else(|e| e.into_inner()).0 = Some(at);
+        changed.notify_one();
+    }
+}
+
+impl Drop for Ticker {
+    fn drop(&mut self) {
+        let (lock, changed) = &*self.due;
+        lock.lock().unwrap_or_else(|e| e.into_inner()).1 = true;
+        changed.notify_one();
+    }
+}
+
 /// The `moga/stage` renderer.
 #[derive(Default)]
 pub struct Stage {
     device: Option<(wgpu::Device, wgpu::Queue)>,
+    /// wakes the view when a source has loaded (from the loader thread)
+    waker: Option<GpuWaker>,
+    /// wakes the view at the next film frame while playing
+    ticker: Option<Ticker>,
     /// the engine's renderer, made for the view's format the first time it draws (and again if that changes)
     gpu: Option<(wgpu::TextureFormat, Renderer)>,
     shown: Option<Loaded>,
@@ -179,10 +242,14 @@ impl Stage {
     fn fetch(&mut self, url: String) {
         let (tx, rx) = channel();
         let to = url.clone();
+        let waker = self.waker.clone();
         let spawned = std::thread::Builder::new()
             .name("moga-stage-load".into())
             .spawn(move || {
                 let _ = tx.send(load(&to));
+                if let Some(waker) = waker {
+                    waker.wake();
+                }
             });
         self.pending = spawned.is_ok().then_some(rx);
     }
@@ -247,6 +314,8 @@ impl Stage {
 impl GpuRenderer for Stage {
     fn prepare(&mut self, cx: &GpuContext<'_>) {
         self.device = Some((cx.device().clone(), cx.queue().clone()));
+        self.waker = Some(cx.waker());
+        self.ticker = Some(Ticker::new(cx.waker()));
     }
 
     fn set_prop(&mut self, name: &str, value: Option<&JsonValue>) {
@@ -302,10 +371,6 @@ impl GpuRenderer for Stage {
             }
             _ => {}
         }
-    }
-
-    fn animating(&self) -> bool {
-        self.playing || self.pending.is_some()
     }
 
     fn render(&mut self, frame: &mut GpuFrame<'_>) {
@@ -381,13 +446,20 @@ impl GpuRenderer for Stage {
             return;
         };
         let Loaded { session, rate } = shown;
-        // nsh-gpu 0.9 asks an animating view for a frame on every display frame (144 a second on a 144 Hz display);
-        // the film changes only at its own rate. A GpuWaker (NSH main) would ask only then.
         let film = (t * rate.num as f64 / rate.den.max(1) as f64 + 1e-6).floor() as i64;
         let at = At {
             frame: film,
             rate: *rate,
         };
+        if self.playing
+            && let (Some(ticker), Some(started)) = (&self.ticker, self.started)
+        {
+            // the next film frame's start, on the view's clock, then on the system's
+            let next = Duration::from_secs_f64(
+                ((film + 1) as f64 * rate.den as f64 / rate.num.max(1) as f64 - self.t).max(0.0),
+            ) + started;
+            ticker.at(Instant::now() + next.saturating_sub(frame.time()));
+        }
         if self.playing {
             if let Some((f, size, prims)) = &self.last
                 && *f == film

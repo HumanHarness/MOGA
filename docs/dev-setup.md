@@ -2,10 +2,10 @@
 
 Every computer that builds MOGA (each person's laptop, the Mac mini, any build host) runs the same two tools as CI, and keeps them current:
 
-| Tool                                                | Why                                                                                                                                                           | On a device                                                      | In CI                                                                                                                            |
-| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| [NSH](https://nsh.dev), always the latest release   | builds and tests the Studio (`pnpm studio`, `studio:web`, `ui:check`) and its native code                                                                     | installed globally in `~/.nsh`, `nsh` linked into `~/.local/bin` | [`native-shell/setup-nsh`](https://github.com/native-shell/setup-nsh), version `stable` (the latest release), cached per version |
-| [huacnlee/cargo](https://huacnlee.github.io/cargo/) | a Cargo that keeps Rust build output small on its own: dependencies built once and shared by every project and worktree, old build units cleaned after builds | installed over `~/.cargo/bin/cargo`                              | not used: CI builds no Rust                                                                                                      |
+| Tool                                                                                                                                                    | Why                                                                                                                                                           | On a device                                                                                                            | In CI                                                      |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| [NSH](https://nsh.dev) from the project's fork ([HumanHarness/nsh](https://github.com/HumanHarness/nsh)), at the revision `studio/ext/moga-native` pins | builds and tests the Studio (`pnpm studio`, `studio:web`, `ui:check`) and its native code                                                                     | built from source by `node scripts/setup-nsh.ts --link` in `~/.cache/moga-nsh/<rev>`, `nsh` linked into `~/.local/bin` | `node scripts/setup-nsh.ts`, the build cached per revision |
+| [huacnlee/cargo](https://huacnlee.github.io/cargo/)                                                                                                     | a Cargo that keeps Rust build output small on its own: dependencies built once and shared by every project and worktree, old build units cleaned after builds | installed over `~/.cargo/bin/cargo`                                                                                    | not used                                                   |
 
 ## Once per device
 
@@ -13,14 +13,13 @@ Every computer that builds MOGA (each person's laptop, the Mac mini, any build h
 scripts/dev-tools.sh
 ```
 
-It installs NSH (`curl -fsSL https://nsh.dev/install.sh | sh`) and huacnlee/cargo (`curl -fsSL https://huacnlee.github.io/cargo/install.sh | sh`) where they are missing, and updates them where they are behind. Rust itself comes from [rustup](https://rustup.rs) first. Make sure `~/.local/bin` is on `PATH`.
+It builds NSH at the pinned revision (`node scripts/setup-nsh.ts --link`) and installs huacnlee/cargo (`curl -fsSL https://huacnlee.github.io/cargo/install.sh | sh`) where they are missing, and updates them where they are behind. Rust itself comes from [rustup](https://rustup.rs) first. Make sure `~/.local/bin` is on `PATH`.
 
-On Windows, in PowerShell: `irm https://huacnlee.github.io/cargo/install.ps1 | iex` for Cargo, and NSH's Windows installer from [nsh.dev](https://nsh.dev).
+On Windows, in PowerShell: `irm https://huacnlee.github.io/cargo/install.ps1 | iex` for Cargo, then `node scripts/setup-nsh.ts`, and put the folder it prints on `PATH`.
 
 ## Staying on the latest
 
-- **NSH**: when a release comes out, run `scripts/dev-tools.sh` again (or `nsh upgrade`). `scripts/dev-tools.sh --check` says what is behind and exits 1 if anything is. CI picks up the release on its next run by itself.
-- **nsh-core**: the Studio's native code (`studio/ext/moga-native`) depends on the `nsh-core` crate of the same release. Dependabot checks it daily and opens the bump; by hand, raise `nsh-core` in its `Cargo.toml` and run `cargo update -p nsh-core` there.
+- **NSH**: MOGA follows the fork's `main` at one pinned revision: the `rev` of NSH's crates in `studio/ext/moga-native/Cargo.toml`, the one place it is written. The `nsh` CLI takes a Git pin of NSH's crates only at its own revision, so `scripts/setup-nsh.ts` builds the CLI from that same `rev`. To move it, change the `rev` (every NSH crate there), run `cargo update` in `studio/ext/moga-native`, then `scripts/dev-tools.sh` on each device; CI builds the new revision on its next run. `scripts/dev-tools.sh --check` says what is behind and exits 1 if anything is.
 - **Cargo**: huacnlee/cargo updates itself in the background at most once a day; `cargo self-update` updates now.
 
 ## What changes with huacnlee/cargo
