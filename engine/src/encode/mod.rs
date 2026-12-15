@@ -36,6 +36,8 @@ pub mod sound;
 mod tests;
 #[cfg(target_vendor = "apple")]
 mod timecode;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod vui;
 #[cfg(windows)]
 pub mod windows;
 
