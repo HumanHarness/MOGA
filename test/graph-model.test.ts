@@ -11,7 +11,20 @@ import path from 'node:path';
 import { parseTsx } from '../ops/tsx-parse.ts';
 import { refsOf } from '../core/node-edits.ts';
 import type { TsxEl } from '../core/tsx-tree.ts';
-import { boxHeight, BOX_W, COMP_H, COMP_W, compExtras, compGraph, compLayers, layerGraph, outType, portAt, ROW_H } from '../studio/features/graph-model.ts';
+import {
+  boxHeight,
+  BOX_W,
+  COMP_H,
+  COMP_W,
+  compExtras,
+  compGraph,
+  compLayers,
+  layoutTargets,
+  layerGraph,
+  outType,
+  portAt,
+  ROW_H,
+} from '../studio/features/graph-model.ts';
 import { shownPick } from '../studio/features/tsx-pick.ts';
 
 const DIR = path.join(import.meta.dirname, '../engine/fixture/source');
@@ -149,4 +162,39 @@ test("the composition's notes sit under the layer they are about, its sections r
   assert.ok(!(at('dots').x > s1.x && at('dots').x + COMP_W < s1.x + s1.w), 'dots is not in it');
   const s2 = frames.find((f) => f.id === 's2')!;
   assert.ok(s2.y > n1.y, 'a section holding nothing sits under the notes');
+});
+
+test('a layout child feeds its owning box across layers, while local and ambiguous ids stay unwired', () => {
+  const tree = parseTsx(`export default (
+    <Composition id="layout" width={1080} height={540}>
+      <Row id="line">
+        <Column id="inside"><Rect id="slot" w={40} h={30}/><Rect id="other" w={20} h={20}/></Column>
+        <Rect id="local" x={t=>size('slot').x} w={60} h={60}/>
+        <Rect id="repeated" w={10} h={10}/>
+      </Row>
+      <Row id="second"><Rect id="repeated" w={10} h={10}/></Row>
+      <Ellipse id="marker" x={t=>size('slot').x + size('other').w} y={t=>size('repeated').y + size('missing').y}/>
+      <Avatar id="person" target={ref('slot')} />
+    </Composition>
+  );`);
+  assert.deepEqual(compGraph(tree).wires, [
+    { from: 'line', to: 'marker', attr: 'x', targets: ['slot', 'other'] },
+    { from: 'line', to: 'person', attr: 'target', targets: ['slot'] },
+  ]);
+});
+
+test('layout target choices omit ambiguous children, local nodes, self and downstream readers', () => {
+  const tree = parseTsx(`import Avatar from './avatar.tsx';
+  export default (<Composition id="c">
+    <Row id="line"><Rect id="seat"/><Rect id="repeat"/></Row>
+    <Row id="row"><Rect id="repeat"/></Row>
+    <Layer id="art"><Rect id="ink"/></Layer>
+    <Avatar id="kiko" slotOf={ref('seat')}/>
+    <Avatar id="follows" slotOf={ref('kiko')}/>
+  </Composition>);`);
+  assert.deepEqual(
+    layoutTargets(tree, 'kiko', 'slotOf').map((c) => c.title),
+    ['line', 'line / seat', 'row', 'art'],
+  );
+  assert.deepEqual(layoutTargets(tree, 'kiko', 'parent'), []);
 });

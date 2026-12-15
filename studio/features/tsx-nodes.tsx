@@ -4,6 +4,7 @@ import { seek } from './feedback';
 import { onFrame, previewTime } from './time-source';
 import { TRANSFORM } from './tsx-layers';
 import { attributeOffset } from '../../core/tool-bindings.ts';
+import { ReferenceField } from './tsx-reference';
 import { Picker } from '../ui/select';
 import { findElement } from '../../core/tsx-attr.ts';
 import { windowOf } from '../../core/tsx-time.ts';
@@ -754,12 +755,7 @@ function Field(props: {
   }
   if (v.kind === 'switch')
     return <Switch checked={v.on} onChange={(on) => props.source(sourceOf({ kind: 'switch', on }))} label={name} testID={`${props.id}-switch`} />;
-  if (v.kind === 'ref')
-    return (
-      <Text class={`${SMALL} text-foreground`} testID={`${props.id}-ref`}>
-        {v.ids.join(' · ')}
-      </Text>
-    );
+  if (v.kind === 'ref') return <ReferenceField at={props.at} id={props.id} v={v} source={props.source} />;
   // text, and anything that is no kind of its own (an expression, keyframes of text): edited as written, with what the
   // engine works it out to at the playhead beside it
   const worked = () => {
