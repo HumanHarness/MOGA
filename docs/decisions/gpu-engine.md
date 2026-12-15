@@ -219,7 +219,8 @@ preview and choose the page:
    that builds its own DOM comes as an `<Html>` page) and the phone layout's stage (the preview's own). The web version
    and the phone app keep their pages: there the Studio hands the stage its document. Not yet natively: a compare's
    sound in the version grid, and the before side of one element alone (`unit`/`on`) for a version still in JSON,
-   which shows that version whole.
+   which shows that version whole. An asset's change is seen in the compositions that use it, not alone: an asset
+   record is the old format's, archived when a project is converted.
 
 Once every example passes frame by frame (item 4 below), the engine page becomes the default and the DOM stage goes.
 
