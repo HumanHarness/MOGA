@@ -60,6 +60,8 @@ type Stream = {
   from: number;
   /** frames handed in (those since `from`, roughly) */
   out: Set<number>;
+  /** the frame being handed in: a draw made before it lands still asks for it */
+  handing: number | null;
   /** wakes the frames given to the decoder, waiting for an ask or for `from` to come out */
   wake: (() => void) | null;
   /** given its last frame (it finishes what it was given), or `stopped`: what it was given is no longer wanted */
@@ -296,14 +298,15 @@ export function mediaDriver(
     const current = clips.get(key);
     const from = w.frames[0]!;
     const asked = [...new Set(w.frames)].sort((a, b) => a - b);
-    // a stream that has given its last frame finishes on its own; a new one takes the ask
-    let s = clip.stream?.done ? null : clip.stream;
+    // A stream that has given the clip's last frame still brings out the frames in flight: it takes the ask (a frame
+    // it will bring out is not decoded again by a second stream). Once they are out, a new one takes the ask.
+    let s = clip.stream && !clip.stream.stopped && (!clip.stream.done || clip.stream.flight.length) ? clip.stream : null;
     if (s) {
       // The engine asks only for frames it does not hold (Media::wants), so a frame asked again after it was handed in
       // was let go by the engine, which keeps only a few: it is no longer out. The frame drawn, given to this decoder
       // already and neither out nor in flight, is then a jump back: the stream decodes again from there.
-      for (const i of asked) s.out.delete(i);
-      const behind = from <= s.top && !s.flight.includes(from);
+      for (const i of asked) if (i !== s.handing) s.out.delete(i);
+      const behind = from <= s.top && !s.flight.includes(from) && from !== s.handing;
       const past = s.flight.length > 0 && atOrBefore(clip.keys, from) > s.top;
       if (behind || past) {
         stop(s);
@@ -330,7 +333,7 @@ export function mediaDriver(
   const start = (clip: Clip, w: Wanted, current: Promise<Clip | null> | undefined, key: string, asked: number[], from: number): Stream => {
     const { src, preview } = w;
     const last = clip.times.length - 1;
-    const s = { pending: asked, flight: [], top: -1, from, out: new Set(), wake: null, done: false, stopped: false } as unknown as Stream;
+    const s = { pending: asked, flight: [], top: -1, from, out: new Set(), handing: null, wake: null, done: false, stopped: false } as unknown as Stream;
     const stamps: AsyncIterableIterator<number> = {
       [Symbol.asyncIterator]: () => stamps,
       next: async () => {
@@ -385,6 +388,7 @@ export function mediaDriver(
             sample.close();
             return;
           }
+          s.handing = index;
           if (yuv) {
             sample.close();
             await ask({ op: 'frame', src, preview, index, width: yuv.w, height: yuv.h, nv12: yuv.matrix, turn: clip.turn }, yuv.bytes);
@@ -399,6 +403,7 @@ export function mediaDriver(
             await ask({ op: 'frame', src, preview, index, width: w, height: h, turn: clip.turn }, px);
           }
           s.out.add(index);
+          s.handing = null;
           if (index === s.from) changed();
           s.wake?.();
         }
