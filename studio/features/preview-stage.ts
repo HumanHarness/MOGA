@@ -24,7 +24,7 @@ import {
 } from '../store';
 import { directElements, layerSpan, openGroup } from './layer-focus';
 import { bakeScale, previewMotion, previewScale } from './preview-quality';
-import { loadRevision, loadWhat, refusedByEngine, stagePage, tsxShown, unplayable } from './stage-page';
+import { loadRevision, loadWhat, nativeStageShown, refusedByEngine, stagePage, tsxShown, unplayable } from './stage-page';
 import { drawFrame, frameReset, shown } from './frame-owed';
 import { looking, picksOf } from './feedback';
 import { othersPicks } from './presence';
@@ -700,7 +700,10 @@ scopeEffect(() => {
   if (playing()) {
     if (wait) bakeFirst.set(null);
     frameReset();
-    return watch();
+    // the probe samples the window's frames while a stage page plays, which shares the main thread on the web; the
+    // native stage draws at the film's rate on its own thread, and a frame loop here would hold the display at its
+    // highest rate for nothing
+    return untracked(nativeStageShown) ? undefined : watch();
   }
   const t = playhead();
   if (wait && wait.at !== t) bakeFirst.set(null);
