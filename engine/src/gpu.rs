@@ -234,6 +234,13 @@ impl Pass {
     }
 }
 
+/// A frame Media Foundation shared, and its planes opened on the renderer's device (`windows_surface`).
+#[cfg(windows)]
+type Opened = (
+    std::sync::Weak<crate::media::windows::Shared>,
+    [wgpu::Texture; 2],
+);
+
 pub struct Renderer {
     layer_batching: bool,
     pub device: wgpu::Device,
@@ -270,15 +277,7 @@ pub struct Renderer {
     /// decoded frames shared by Media Foundation, opened on this device, by their key; None when this device cannot
     /// open them (`windows_surface::enable`)
     #[cfg(windows)]
-    opened: Option<
-        HashMap<
-            u64,
-            (
-                std::sync::Weak<crate::media::windows::Shared>,
-                [wgpu::Texture; 2],
-            ),
-        >,
-    >,
+    opened: Option<HashMap<u64, Opened>>,
     shader: wgpu::ShaderModule,
     with_layer: wgpu::PipelineLayout,
     /// the colour space frames leave in (`crate::colour`); 8-bit sRGB unless set. [`Renderer::target`] makes

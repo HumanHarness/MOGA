@@ -210,7 +210,8 @@ pub fn allow_sharing() {
 /// A decoded frame left on the GPU: its two planes, Y′ (R8, the frame's size) and CbCr (R8G8, half its size), in
 /// textures of their own that the decoder's frame was split into on the GPU ([`Split`]), each shared through an NT
 /// handle with the renderer's device (Vulkan or D3D12), which opens them once and samples them
-/// (`crate::windows_surface`). Each clip keeps a few ([`RING`]) and reuses one no picture holds any more.
+/// (`crate::windows_surface`). Each clip has as many as its pictures hold, which its reader's read-ahead budget
+/// bounds (`super::Media`), and reuses one no picture holds any more, keeping a few spare ([`SPARE`]).
 ///
 /// The planes are shared as two plain textures, not as one NV12 texture: Vulkan's import of a D3D11 NV12 texture
 /// (`VK_KHR_external_memory_win32`) makes a two-plane image of the driver's own layout and binds D3D11's memory to it,
@@ -524,9 +525,8 @@ impl Drop for Held {
     }
 }
 
-/// Frames each clip keeps on the GPU for the renderer: the frame drawn, the two frames the renderer keeps a texture
-/// for after it stops drawing one, and those decoded ahead.
-const RING: usize = 8;
+/// Free frames a clip keeps on the GPU past those pictures hold, for the next frames it decodes ([`Shared`]).
+const SPARE: usize = 2;
 
 static ON_GPU: AtomicUsize = AtomicUsize::new(0);
 
@@ -1152,7 +1152,7 @@ impl Clip {
 
     /// The decoded NV12 frame behind a sample, handed to the renderer on the GPU: split (on the GPU, the shown size
     /// only) into the planes of one of the clip's [`Shared`] frames no picture holds, once that is done. None when
-    /// sharing is off, the sample is in memory, or every frame is held (then it is copied back into memory as before).
+    /// sharing is off or the sample is in memory (then it is copied back into memory as before).
     fn share(&mut self, sample: &IMFSample, layout: Layout) -> Result<Option<Picture>, Error> {
         if !SHARING.load(Ordering::Acquire) {
             return Ok(None);
@@ -1170,7 +1170,16 @@ impl Clip {
         let Some(shader) = splitter() else {
             return Ok(None);
         };
-        self.ring.retain(|s| (s.width, s.height) == (w, h));
+        // as many as pictures hold: a fixed ring of 8 left half of one 4K clip's frames, and nine in ten of six
+        // clips', copied back (#1587), held by the frames read ahead, those pinned for a cut and those drawn
+        let mut spare = 0;
+        self.ring.retain(|s| {
+            (s.width, s.height) == (w, h)
+                && (Arc::strong_count(s) > 1 || {
+                    spare += 1;
+                    spare <= SPARE
+                })
+        });
         let free = self
             .ring
             .iter()
@@ -1179,12 +1188,11 @@ impl Clip {
         let device = unsafe { tex.GetDevice() }.map_err(mf)?;
         let shared = match free {
             Some(s) => s,
-            None if self.ring.len() < RING => {
+            None => {
                 let s = Arc::new(Shared::new(&device, w, h)?);
                 self.ring.push(s.clone());
                 s
             }
-            None => return Ok(None),
         };
         if self.split.as_ref().is_none_or(|s| s.size != (w, h)) {
             self.split = Some(Split::new(&device, (w, h))?);
