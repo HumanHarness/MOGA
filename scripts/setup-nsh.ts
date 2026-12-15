@@ -1,6 +1,7 @@
-// The nsh CLI the Studio is built with: NSH from the project's fork (HumanHarness/nsh) at the revision moga-native pins
-// (studio/ext/moga-native/Cargo.toml), built from source. The CLI takes a Git pin of NSH's crates only at its own
-// revision, so the two move together: change the rev there and run this again.
+// The nsh CLI the Studio is built with: NSH from the project's fork (HumanHarness/nsh) at the revision moga-native
+// patches in (studio/ext/moga-native/Cargo.toml, `[patch.crates-io]`), built from source. moga-native asks for NSH's
+// crates by version, as an nshm does, and a CLI built from a checkout sends them to that checkout: the Studio's hosts
+// and moga-native then share one core, at this revision. Change the rev there and run this again.
 //
 //   node scripts/setup-nsh.ts            # checkout and build once per revision, then print the folder to put on PATH
 //   node scripts/setup-nsh.ts --link     # the same, then link it as ~/.local/bin/nsh (macOS, Linux: scripts/dev-tools.sh)
@@ -16,7 +17,7 @@ import path from 'node:path';
 const ROOT = path.resolve(import.meta.dirname, '..');
 const REPOSITORY = 'https://github.com/HumanHarness/nsh';
 
-/** The revision of NSH moga-native pins (every NSH crate it names is at the same one). */
+/** The revision of NSH moga-native patches in (every NSH crate it names is at the same one). */
 export function pinnedRev(manifest = fs.readFileSync(path.join(ROOT, 'studio/ext/moga-native/Cargo.toml'), 'utf8')): string {
   const revs = new Set([...manifest.matchAll(/git = "https:\/\/github\.com\/HumanHarness\/nsh", rev = "([0-9a-f]{40})"/g)].map((m) => m[1]!));
   if (revs.size !== 1) throw new Error(`moga-native must pin NSH's crates at one full revision of ${REPOSITORY}; found ${revs.size}`);
