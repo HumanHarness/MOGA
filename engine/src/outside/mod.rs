@@ -86,6 +86,62 @@ pub fn page_state(request: &Request) -> serde_json::Value {
     })
 }
 
+/// Bumped when what a kept page frame holds changes meaning, so older frames are never read as newer ones.
+const FRAME_VERSION: &str = "moga-page-frame-1";
+
+/// Whether a page's frames may be kept: not a page on the web (an http(s) src), whose content can change without
+/// MOGA knowing.
+pub fn kept(src: &str) -> bool {
+    !(src.starts_with("http://") || src.starts_with("https://"))
+}
+
+/// The name a page's frame is kept under (out/baked/pages/<name>.rgba.z; docs/decisions/gpu-engine.md, "Html frames
+/// kept"): an XXH3-128 over what decides its pixels. `folder` is the hash of every file in the page's own folder
+/// ([`folder_hash`] over them); then its src, CSS size, scale, frame rate, frame, length, its parameters at that
+/// frame, the clock shim, and whether it is an export's frame or a preview's. The same on every host: the desktop's
+/// kept frames (cache.rs) and those an engine with pages handed in keeps through its host (handed.rs) are one store.
+pub fn frame_name(request: &Request, folder: u128, export: bool) -> String {
+    use xxhash_rust::xxh3::Xxh3Default;
+    let fps = if request.fps > 0.0 { request.fps } else { 30.0 };
+    // the frame as the renderer takes it (cef.rs): the shim's clock steps by whole frames
+    let n = (request.t * fps + 1e-6).floor().max(0.0) as i64;
+    let mut h = Xxh3Default::new();
+    h.update(FRAME_VERSION.as_bytes());
+    h.update(SHIM.as_bytes());
+    h.update(&folder.to_le_bytes());
+    h.update(request.src.as_bytes());
+    h.update(&[0]);
+    for v in [request.css[0], request.css[1], request.scale.to_bits()] {
+        h.update(&v.to_le_bytes());
+    }
+    h.update(&fps.to_bits().to_le_bytes());
+    h.update(&n.to_le_bytes());
+    h.update(&request.duration.to_bits().to_le_bytes());
+    for (k, v) in request.params {
+        h.update(k.as_bytes());
+        h.update(&[0]);
+        h.update(v.js().to_string().as_bytes());
+        h.update(&[0]);
+    }
+    h.update(if export { b"export" } else { b"preview" });
+    format!("{:032x}", h.digest128())
+}
+
+/// The hash of a page's folder from its files, each by its path in the folder ('/' between names) and the XXH3-128
+/// of its bytes, in the order of their paths compared name by name (as `Path` orders them). A host that reads the
+/// files itself hashes them the same way (ops/page-frames.ts).
+pub fn folder_hash<'a>(files: impl IntoIterator<Item = (&'a str, u128)>) -> u128 {
+    let mut files: Vec<_> = files.into_iter().collect();
+    files.sort_by(|a, b| a.0.split('/').cmp(b.0.split('/')));
+    let mut h = xxhash_rust::xxh3::Xxh3Default::new();
+    for (path, hash) in files {
+        h.update(path.as_bytes());
+        h.update(&[0]);
+        h.update(&hash.to_le_bytes());
+    }
+    h.digest128()
+}
+
 /// Draws pages for the engine. Called on the thread that draws frames (the main thread where the browser needs it).
 pub trait OutsideRenderer {
     /// Draws `request`'s page at its time into `target` (Rgba8Unorm, sRGB-encoded, premultiplied, as a picture is;
@@ -145,5 +201,27 @@ mod tests {
             ParamValue::String("Hello".into()).js(),
             serde_json::json!("Hello")
         );
+    }
+}
+
+#[cfg(test)]
+mod names {
+    use super::*;
+
+    /// The same files hash the same on every host: ops/page-frames.ts checks this value too.
+    #[test]
+    fn a_folder_hashes_by_its_files_paths_compared_name_by_name() {
+        let x = |b: &[u8]| xxhash_rust::xxh3::xxh3_128(b);
+        let files = [
+            ("index.html", x(b"<p>hi</p>")),
+            ("a-b/c.css", x(b"p{}")),
+            ("a/c.js", x(b"1")),
+        ];
+        let h = folder_hash(files);
+        // order does not matter; "a" comes before "a-b" name by name, though '-' sorts before '/'
+        let mut back = files;
+        back.reverse();
+        assert_eq!(h, folder_hash(back));
+        assert_eq!(format!("{h:032x}"), "e48ab68c7c68695a66b328825ba4ca89");
     }
 }

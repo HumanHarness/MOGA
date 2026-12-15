@@ -12,6 +12,7 @@ import { t as tr } from 'nsh/i18n';
 import { paramWrites, paramsVersion } from '../timeline-read';
 import { LABELS, type Label } from '../ui/labels';
 import type { RpcInput } from '../../core/operation-rpc.ts';
+import { findElement } from '../../core/tsx-attr.ts';
 import type { TsxEl } from '../../core/tsx-tree.ts';
 import { valueFocus } from './adjusted';
 import { nowOf } from './param-now';
@@ -341,19 +342,26 @@ function change(input: Omit<RpcInput<'set_param'>, 'composition' | 'element'>, n
 function changeTsx(path: string, input: KeyAsk & { name?: string }, name: string, v: unknown): Promise<boolean> {
   const p = untracked(params);
   const at = p?.tsx === path ? p.params.find((y) => y.name === (input.name ?? name))?.node : undefined;
-  const root = untracked(tsxOpen)?.tree.root;
-  const src = at && root ? findNode(root, at.layer, at.node)?.attrs[at.attr] : undefined;
+  const tree = untracked(tsxOpen)?.tree;
+  if (!at || !tree) {
+    undraftIf(name, v);
+    return Promise.resolve(false);
+  }
+  const found = 'element' in at ? findElement(tree, at.element) : null;
+  const item = 'layer' in at ? findNode(tree.root, at.layer, at.node) : found && 'el' in found ? found.el : undefined;
+  const src = item?.attrs[at.attr];
   const done = (ok: boolean) => {
     undraftIf(name, v);
     return ok;
   };
-  const r = at && src !== undefined ? keyEdit(src, input, p!.fps) : ({ refused: 'not_keyed' } as const);
+  const r = src !== undefined ? keyEdit(src, input, p!.fps, 'offset' in at ? at.offset : 0) : ({ refused: 'not_keyed' } as const);
   if ('refused' in r) {
     tell(tr(`preview.tsx_key_refused.${r.refused}`));
     return Promise.resolve(done(false));
   }
   if (r.src === src) return Promise.resolve(done(true));
-  return editTsx({ layer: at!.layer, edit: { edit: 'value', node: at!.node, attr: at!.attr, value: r.src } }).then(done);
+  if ('element' in at) return editTsx({ set: { element: at.element, attr: at.attr, value: r.src } }).then(done);
+  return editTsx({ layer: at.layer, edit: { edit: 'value', node: at.node, attr: at.attr, value: r.src } }).then(done);
 }
 function findNode(els: TsxEl[], layer: string, node: string): TsxEl | undefined {
   for (const e of els) {

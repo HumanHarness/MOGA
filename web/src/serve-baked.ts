@@ -1,17 +1,19 @@
-// The engine preview's baked frames in the tab (ops/engine-baked.ts writes them to out/baked/engine/, in OPFS): each
+// The engine preview's baked frames and `<Html>` pages' kept frames in the tab (ops/engine-baked.ts writes them to
+// out/baked/engine/ and out/baked/pages/, in OPFS): each
 // read back whole, from storage, where its bytes stay (store.ts keeps them cold), as the desktop serves the file.
 import path from 'node:path';
 import { Buffer } from 'buffer';
 import fs from './node/fs.ts';
 import { readRange } from './node/handles.ts';
-import { bakedFramePath } from '../../ops/engine-baked.ts';
+import { bakedFramePath, type BakedKind } from '../../ops/engine-baked.ts';
 
 type Res = { writeHead(code: number, headers: Record<string, string>): unknown; end(b?: string | Uint8Array): unknown };
 
-/** The baked frame a request reads (GET /baked/engine/<key>.rgba.z), or null. */
+/** The baked frame a request reads (GET /baked/engine/<key>.rgba.z, or a page's /baked/pages/<name>.rgba.z), or null. */
 export function bakedFile(u: URL, method: string, dir: string): string | null {
-  if (method !== 'GET' || !u.pathname.startsWith('/baked/engine/')) return null;
-  const f = bakedFramePath(dir, decodeURIComponent(u.pathname.slice('/baked/engine/'.length)));
+  const m = method === 'GET' && /^\/baked\/(engine|pages)\/([^/]+)$/.exec(u.pathname);
+  if (!m) return null;
+  const f = bakedFramePath(dir, decodeURIComponent(m[2]!), m[1] as BakedKind);
   return f && path.resolve(f);
 }
 

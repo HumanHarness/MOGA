@@ -1,3 +1,4 @@
+import { pickTsx } from './tsx-picked';
 // The open tabs (compositions, assets, references, compare views, media and docs), browser style, in a column down
 // the preview's left or right side (tab-column.tsx, under the pinned ones).
 import { batch, computed, effect, Scroll, signal, Text, untracked, View, type JSX, type ScrollRef, type ViewRef } from 'nsh';
@@ -354,7 +355,10 @@ export function OpenTabs(props: { add?: boolean; peek?: (t: Tab) => Peeking } = 
                       <Press
                         {...p?.hover}
                         {...p?.press}
-                        onPress={() => switchTab(i)}
+                        onPress={() => {
+                          switchTab(i);
+                          if (t.kind === 'tsx') pickTsx({ kind: 'none' });
+                        }}
                         selected={i === active()}
                         class={`h-9 min-w-0 flex-row items-center gap-(--space-2) ${named() ? 'flex-1 pl-(--space-4) pr-(--space-2)' : 'shrink px-(--space-3)'}`}
                         accessibilityLabel={`${KIND_NAME(t.kind)} ${title(t)}`}

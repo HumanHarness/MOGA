@@ -26,6 +26,7 @@ test/cache-bar.test.ts
 test/cache-store.test.ts
 test/call-touches.test.ts
 test/callouts.test.ts
+test/camera-pad.test.ts
 test/camera-view.test.ts
 test/carry-over.test.ts
 test/cef-download.test.ts
@@ -55,6 +56,7 @@ test/convert-packaged.test.ts
 test/convert-pages.test.ts
 test/convert-project.test.ts
 test/convert-space.test.ts
+test/convert-track.test.ts
 test/cost-lint.test.ts
 test/cover-still.test.ts
 test/crop-fit.test.ts
@@ -229,6 +231,8 @@ test/orchestrate.test.ts
 test/org-life.test.ts
 test/org-rpc.test.ts
 test/packages.test.ts
+test/page-bake.test.ts
+test/page-frames.test.ts
 test/pages-relay.test.ts
 test/param-looks.test.ts
 test/params-sync.test.ts
@@ -328,6 +332,9 @@ test/timeline-track.test.ts
 test/timeline-transform.test.ts
 test/timeline-tree.test.ts
 test/tokens.test.ts
+test/tool-bindings.test.ts
+test/tool-console.test.ts
+test/tool-panel.test.ts
 test/toolset.test.ts
 test/trail.test.ts
 test/transitions.test.ts

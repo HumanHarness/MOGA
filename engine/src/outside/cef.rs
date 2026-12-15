@@ -379,11 +379,13 @@ fn copy_in(want: &Want, src: &wgpu::Texture, origin: [i32; 2]) {
         pass.set_bind_group(0, &group, &[]);
         pass.draw(0..3, 0..1);
     }
-    let idx = want.queue.submit([enc.finish()]);
-    let _ = want.device.poll(wgpu::PollType::Wait {
-        submission_index: Some(idx),
-        timeout: None,
-    });
+    // waited on only when the queue took it (wgpu 31: no index otherwise)
+    if let Some(idx) = want.queue.submit([enc.finish()]) {
+        let _ = want.device.poll(wgpu::PollType::Wait {
+            submission_index: Some(idx),
+            timeout: None,
+        });
+    }
 }
 
 /// The frame marker under the page: frame + 1, read from the 16 cells' centres. `green(x, y)` is a pixel's green byte
@@ -446,6 +448,8 @@ unsafe fn wrap(
                 height: h,
                 depth: 1,
             },
+            // the texture is ours (an IOSurface's): nothing else to release with it
+            None,
         );
         drop(hal);
         Some(device.create_texture_from_hal::<wgpu::hal::api::Metal>(
@@ -463,7 +467,11 @@ unsafe fn wrap(
                 format: wgpu::TextureFormat::Bgra8Unorm,
                 usage: wgpu::TextureUsages::TEXTURE_BINDING,
                 view_formats: &[],
+                texture_binding_view_dimension: None,
             },
+            // the frame decoded (or the page drawn) is its contents: wgpu never clears it; its state unknown to wgpu
+            wgpu::TextureUses::UNINITIALIZED,
+            true,
         ))
     }
 }
@@ -613,6 +621,7 @@ wrap_render_handler! {
                     format: wgpu::TextureFormat::Bgra8Unorm,
                     usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
                     view_formats: &[],
+                    texture_binding_view_dimension: None,
                 });
                 want.queue.write_texture(
                     src.as_image_copy(),

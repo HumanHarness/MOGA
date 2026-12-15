@@ -1,38 +1,30 @@
 #!/usr/bin/env bash
-# Puts this computer on the tools every MOGA device and CI share: the latest NSH, and huacnlee/cargo (a Cargo
-# that keeps build output small on its own and shares dependencies across projects and worktrees).
-# Run it on a new device and again whenever NSH releases: it installs what is missing and updates what is behind.
+# Puts this computer on the tools every MOGA device and CI share: NSH from the project's fork at the pinned revision,
+# and huacnlee/cargo (a Cargo that keeps build output small on its own and shares dependencies across projects and
+# worktrees). Run it on a new device and again whenever the pin moves: it installs what is missing and updates what
+# is behind.
 #
 #   scripts/dev-tools.sh          install or update both
 #   scripts/dev-tools.sh --check  only say what is behind; exits 1 if anything is
 #
 # Guide: docs/dev-setup.md
 set -euo pipefail
+cd "$(dirname "$0")/.."
 
 check=0
 [[ "${1:-}" == --check ]] && check=1
 behind=0
 
-# The newest NSH release, from the redirect GitHub gives for releases/latest (no API call, no rate limit).
-latest_nsh() {
-  curl -fs -o /dev/null -w '%{redirect_url}' https://github.com/longbridge/nsh/releases/latest 2>/dev/null | sed 's#.*/tag/v\{0,1\}##'
-}
-
-want=$(latest_nsh || true)
-have=$(command -v nsh >/dev/null 2>&1 && nsh --version | awk '{print $2}' || true)
-if [[ -z "$have" ]]; then
-  echo "NSH: not installed (latest ${want:-unknown})"
-  behind=1
-  if ((!check)); then curl -fsSL https://nsh.dev/install.sh | sh; fi
-elif [[ -n "$want" && "$have" != "$want" ]]; then
-  echo "NSH: $have, latest $want"
-  behind=1
-  if ((!check)); then nsh upgrade; fi
-elif [[ -z "$want" ]]; then
-  echo "NSH: $have (could not reach GitHub to compare with the latest)"
-  if ((!check)); then nsh upgrade; fi
+# NSH from the project's fork at the revision moga-native pins, built from source and linked as ~/.local/bin/nsh
+# (scripts/setup-nsh.ts): the CLI and the Studio's native code are the same revision.
+want=$(node -e "import('./scripts/setup-nsh.ts').then((m) => console.log(m.pinnedRev()))")
+have=$(command -v nsh >/dev/null 2>&1 && readlink "$(command -v nsh)" || true)
+if [[ "$have" == *"/moga-nsh/$want/"* ]]; then
+  echo "NSH: ${want:0:12} (the pinned revision)"
 else
-  echo "NSH: $have (latest)"
+  echo "NSH: ${have:-not installed}, pinned ${want:0:12}"
+  behind=1
+  if ((!check)); then node scripts/setup-nsh.ts --link; fi
 fi
 
 # huacnlee/cargo installs over ~/.cargo/bin/cargo and keeps rustup's proxy as cargo.rustup; it updates itself daily.

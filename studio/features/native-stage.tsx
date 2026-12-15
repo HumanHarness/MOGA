@@ -1,0 +1,305 @@
+// The preview drawn natively by MOGA's engine (#1499, prototype on macOS): a GPU view whose renderer (`moga/stage`,
+// ext/moga-native/src/stage.rs) draws on the Studio's own device, in place of the engine page in a web view. It takes
+// the stage's messages (preview-stage.ts `post`) through the same ref a web view gives, turned into the renderer's
+// props, and answers in the page's words (runtime/engine-stage.ts), so the rest of the preview does not know which
+// drew it. Picking and following are asked of the engine's protocol session the renderer holds (`asks`, answered with
+// `answer`), as the engine page asks its worker: `follow`, `pick`, `hit`, `drawn`, `near`, `values` and `solo`.
+// Not yet: `tune`, sound.
+import { cleanup, gpuView, signal, untracked, type WebViewRef } from 'nsh';
+import { groundsLast, nearestOver } from '../../core/near.ts';
+import { onFrame, picks, type Box, type Outline } from '../../runtime/region.ts';
+import { base } from '../api';
+import { bind, here } from '../scope';
+import { attachStage, onMessage, releaseStage } from './preview-stage';
+
+type Rate = { num: number; den: number };
+type Loaded = { width: number; height: number; fps: number; rate: Rate; duration: number; pickable: Record<string, string> };
+/** core/preview-boxes.ts `PreviewBox`, as the engine answers it: the local box's corners in frame pixels. */
+type EngineBox = { id: string; quad: [number, number][]; visible: boolean };
+type Ask = { id: number; ask: object };
+type Answer = { id: number; answer?: unknown; error?: string };
+const makeStage = () =>
+  gpuView<
+    { load: string | null; t: number; playing: boolean; request: number; follow: string[]; asks: Ask[] },
+    {
+      loaded: Loaded;
+      error: { message: string };
+      time: { t: number; boxes?: EngineBox[] };
+      ended: Record<string, never>;
+      shown: { request: number; t: number };
+      answer: Answer;
+    }
+  >('moga/stage', {
+    props: ['load', 't', 'playing', 'request', 'follow', 'asks'],
+    events: ['loaded', 'error', 'time', 'ended', 'shown', 'answer'],
+  });
+/** Made the first time it is shown: only where the native preview runs (macOS), never on the web. */
+let made: ReturnType<typeof makeStage> | null = null;
+const Stage = (props: Parameters<ReturnType<typeof makeStage>>[0]) => (made ??= makeStage())(props);
+
+type Pick = { scene: string; layer: string };
+type Msg = {
+  type: string;
+  t?: number;
+  to?: number;
+  request?: number;
+  seq?: number;
+  composition?: string;
+  tsx?: string;
+  theme?: string;
+  version?: string;
+  branch?: string;
+  picks?: Pick[];
+  x?: number;
+  y?: number;
+  hover?: boolean;
+  region?: Box;
+  path?: Outline;
+  layers?: string[];
+  layer?: string;
+  hidden?: string[];
+  max?: number;
+  wants?: { id: string; attr: string }[];
+};
+
+/** What `/api/engine-source` is asked for a load, as the engine page asks it (runtime/engine-stage.ts `source`). */
+function sourceUrl(m: Msg): string {
+  const q = new URLSearchParams({
+    ...(m.tsx ? { tsx: m.tsx } : { composition: m.composition ?? '', ...(m.theme ? { theme: m.theme } : {}) }),
+    ...(m.version !== undefined ? { version: m.version } : {}),
+    ...(m.branch !== undefined ? { branch: m.branch } : {}),
+  });
+  return `${base()}/api/engine-source?${q}`;
+}
+
+/** The frame that holds `seconds` (runtime/engine-client.ts `frameOf`), and its start. */
+const frameOf = (s: number, r: Rate) => Math.max(0, Math.floor((s * r.num) / r.den + 1e-6));
+const secondsOf = (f: number, r: Rate) => (f * r.den) / r.num;
+
+/** Boxes as the engine answers them, each as the box around its corners. */
+const toBoxes = (got: EngineBox[]) =>
+  got
+    .filter((b) => b.visible)
+    .map((b) => {
+      const xs = b.quad.map((q) => q[0]),
+        ys = b.quad.map((q) => q[1]);
+      const x = Math.min(...xs),
+        y = Math.min(...ys);
+      return { id: b.id, box: { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y } };
+    });
+
+export function NativeStageView() {
+  const w = here();
+  const load = signal<string | null>(null);
+  const t = signal(0);
+  const playing = signal(false);
+  const request = signal(0);
+  const followIds = signal<string[]>([]);
+  const asks = signal<Ask[]>([]);
+  let seq: number | undefined;
+  /** the time shown: the paused time, or the film frame last drawn while playing (not the `t` prop, which would
+   * start the renderer's clock again) */
+  let now = 0;
+  let meta: Loaded | null = null;
+  let follow: Pick[] = [];
+  let solo: string[] = [];
+  let hidden: string[] = [];
+  const shownHere = (id: string) => (!solo.length || solo.includes(id)) && !hidden.includes(id);
+  // in the window's scope, after an await too
+  const say = (m: object) => w.run(() => onMessage(JSON.stringify(m)));
+
+  // requests of the renderer's protocol session, each answered once by its id
+  let nextAsk = 0;
+  const waiting = new Map<number, { ok: (v: unknown) => void; fail: (e: Error) => void }>();
+  function ask<T>(req: object): Promise<T> {
+    const id = ++nextAsk;
+    return new Promise<T>((ok, fail) => {
+      waiting.set(id, { ok: ok as (v: unknown) => void, fail });
+      // read untracked: a request asked from an effect (preview-stage's solo) must not make that effect depend on the
+      // queue, or each answer would run it again and ask again
+      asks.set([...untracked(asks), { id, ask: req }]);
+    });
+  }
+  function answered(a: Answer) {
+    const w = waiting.get(a.id);
+    waiting.delete(a.id);
+    asks.set(untracked(asks).filter((x) => x.id > a.id));
+    if (!w) return;
+    if (a.error !== undefined) w.fail(new Error(a.error));
+    else w.ok(a.answer);
+  }
+
+  const rate = () => meta?.rate ?? { num: 30, den: 1 };
+  const at = (seconds: number) => ({ frame: frameOf(seconds, rate()), rate: rate() });
+  const owners = () => meta?.pickable ?? {};
+  const withScenes = (got: { id: string; box: Box }[]) =>
+    got.flatMap(({ id, box }) => {
+      const p = follow.find((f) => f.layer === id);
+      return p ? [{ scene: p.scene, layer: id, box }] : [];
+    });
+  /** Where the elements named are drawn at `seconds`, in drawing order (back to front). */
+  const boxesAt = async (seconds: number, ids: string[]) => (meta && ids.length ? toBoxes(await ask<EngineBox[]>({ op: 'boxes', at: at(seconds), ids })) : []);
+  const followed = async () =>
+    withScenes(
+      await boxesAt(
+        now,
+        follow.map((p) => p.layer),
+      ),
+    );
+  /** Every pickable element drawn at `seconds`, with its group and box (runtime/host.ts `drawnNow`). */
+  const drawnAt = async (seconds: number) =>
+    (await boxesAt(seconds, Object.keys(owners()).filter(shownHere))).map(({ id, box }) => ({ element: id, scene: owners()[id]!, box }));
+  const timesOf = (m: Msg) => (typeof m.t !== 'number' ? [now] : typeof m.to === 'number' && m.to > m.t ? [m.t, m.to] : [m.t]);
+
+  /** The messages the renderer answers through the protocol session, each in the engine page's words. */
+  async function handle(m: Msg) {
+    if (m.type === 'follow') {
+      follow = Array.isArray(m.picks) ? m.picks.filter((p) => typeof p?.scene === 'string' && typeof p?.layer === 'string') : [];
+      followIds.set(follow.map((p) => p.layer));
+      return say({ type: 'boxes', t: now, boxes: await followed() });
+    }
+    if (!meta) return;
+    const { width, height } = meta;
+    if (m.type === 'solo') {
+      solo = Array.isArray(m.layers) ? m.layers : m.layer ? [m.layer] : [];
+      hidden = Array.isArray(m.hidden) ? m.hidden : [];
+      // the renderer draws the frame again once it has answered
+      await ask({ op: 'shown', solo, hidden });
+      return;
+    }
+    if (m.type === 'pick' && typeof m.x === 'number' && typeof m.y === 'number') {
+      // the element under the point and the groups holding it, innermost first, as far as the Studio can pick them
+      const under = (await ask<string[]>({ op: 'hit', at: at(now), x: m.x, y: m.y })).filter((id) => id in owners() && shownHere(id));
+      const found = (await boxesAt(now, under)).sort((a, b) => under.indexOf(a.id) - under.indexOf(b.id));
+      const ordered = groundsLast(
+        found.map(({ id, box }) => ({ layer: id, box })),
+        { w: width, h: height },
+      );
+      return say({ type: 'pick', hover: !!m.hover, seq: m.seq, scene: owners()[ordered[0]?.layer ?? ''] ?? '', layers: ordered });
+    }
+    if (m.type === 'hit' && m.region) {
+      const r = m.region;
+      const path = Array.isArray(m.path) ? m.path : null;
+      const inRegion = async (seconds: number) =>
+        (await drawnAt(seconds)).filter(({ box }) => {
+          const seen = onFrame(box, width, height);
+          return !!seen && picks(seen, r, path);
+        });
+      if (typeof m.t === 'number' && typeof m.to === 'number' && m.to > m.t) {
+        // a stretch: every frame of it
+        const seen = new Set<string>();
+        let first = '';
+        for (let f = frameOf(m.t, rate()); f <= frameOf(m.to, rate()); f++)
+          for (const d of await inRegion(secondsOf(f, rate()))) {
+            first ||= d.scene;
+            seen.add(d.element);
+          }
+        return say({ type: 'hit', seq: m.seq, scene: first, layers: [...seen], boxes: {} });
+      }
+      const got = await inRegion(typeof m.t === 'number' ? m.t : now);
+      return say({
+        type: 'hit',
+        seq: m.seq,
+        scene: got[0]?.scene ?? '',
+        layers: got.map((d) => d.element),
+        boxes: Object.fromEntries(got.map((d) => [d.element, d.box])),
+      });
+    }
+    if (m.type === 'values') {
+      const wants = m.wants ?? [];
+      const got = await ask<unknown[]>({ op: 'values', at: at(typeof m.t === 'number' ? m.t : now), wants });
+      return say({ type: 'values', seq: m.seq, values: Object.fromEntries(wants.map(({ id, attr }, i) => [`${id}/${attr}`, got[i] ?? null])) });
+    }
+    if (m.type === 'drawn') return say({ type: 'drawn', seq: m.seq, drawn: await drawnAt(typeof m.t === 'number' ? m.t : now) });
+    if (m.type === 'near') {
+      const times = timesOf(m);
+      const frames = await Promise.all(times.map(drawnAt));
+      const near = nearestOver(frames, m.layers ?? [], { w: width, h: height }, m.max);
+      return say({
+        type: 'near',
+        seq: m.seq,
+        near: near.map(({ frame, ...n }) => ({
+          ...n,
+          scene: frames[frame]!.find((d) => d.element === n.element)!.scene,
+          ...(times.length > 1 ? { t: times[frame] } : {}),
+        })),
+      });
+    }
+  }
+
+  // the stage's messages, taken as a web view's page takes them
+  const ref = {
+    postMessage(data: string) {
+      let m: Msg;
+      try {
+        m = JSON.parse(data);
+      } catch {
+        return;
+      }
+      if (m.type === 'load') {
+        seq = m.seq;
+        playing.set(false);
+        // its number first: each load is answered, the same source again too
+        load.set(`${m.seq ?? 0} ${sourceUrl(m)}`);
+      } else if (m.type === 'frame') {
+        playing.set(false);
+        now = m.t ?? 0;
+        t.set(now);
+        if (m.request !== undefined) request.set(m.request);
+      } else if (m.type === 'play') {
+        now = m.t ?? 0;
+        t.set(now);
+        playing.set(true);
+      } else if (m.type === 'pause') {
+        // held where playing got to
+        t.set(now);
+        playing.set(false);
+        say({ type: 'time', t: now });
+      } else {
+        handle(m).catch((err: unknown) => say({ type: 'error', message: String((err as Error)?.message ?? err) }));
+      }
+    },
+  } as unknown as WebViewRef;
+  attachStage(ref);
+  // a page says hello once it runs; the renderer is there as soon as the view is
+  queueMicrotask(() => say({ type: 'hello', engine: true }));
+  cleanup(() =>
+    w.run(() => {
+      releaseStage(ref);
+      for (const [, p] of waiting) p.fail(new Error('stage closed'));
+      waiting.clear();
+    }),
+  );
+  return (
+    <Stage
+      load={load()}
+      t={t()}
+      playing={playing()}
+      request={request()}
+      follow={followIds()}
+      asks={asks()}
+      onLoaded={bind((d: Loaded) => {
+        meta = d;
+        say({ type: 'loaded', engine: true, seq, componentTags: [], width: d.width, height: d.height, fps: d.fps, duration: d.duration });
+      })}
+      onError={bind((d: { message: string }) => say({ type: 'error', seq, message: d.message }))}
+      onShown={bind(async (d: { request: number; t: number }) => {
+        if (follow.length) say({ type: 'boxes', t: d.t, boxes: await followed() });
+        say({ type: 'shown', ...d });
+      })}
+      onTime={bind((d: { t: number; boxes?: EngineBox[] }) => {
+        now = d.t;
+        say(d.boxes && follow.length ? { type: 'time', t: d.t, boxes: withScenes(toBoxes(d.boxes)) } : { type: 'time', t: d.t });
+      })}
+      onAnswer={bind(answered)}
+      onEnded={bind(() => {
+        playing.set(false);
+        now = meta?.duration ?? now;
+        t.set(now);
+        say({ type: 'ended' });
+      })}
+      class="absolute inset-0"
+      testID="stage"
+    />
+  );
+}

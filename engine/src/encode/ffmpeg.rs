@@ -425,6 +425,7 @@ mod tests {
             format: crate::gpu::WORK,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         let mut enc = device.create_command_encoder(&Default::default());
         enc.begin_render_pass(&wgpu::RenderPassDescriptor {

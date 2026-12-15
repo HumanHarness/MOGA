@@ -19,8 +19,14 @@ export type AttrEdit = { set: { element: string; attr: string; value: string | n
 /** Several attributes in one write, as set_tsx_attrs takes them: the same move of several picked layers. */
 export type AttrsEdit = { sets: AttrEdit['set'][] };
 export type TakeEdit = Pick<RpcInput<'apply_take'>, 'expected' | 'take' | 'targets'>;
-/** The queue sends one write at a time, including all channels of a recording together. */
-export type TsxEdit = LayerEdit | AttrEdit | AttrsEdit | TakeEdit;
+/** What the queue sends, in order: a node edit, an attribute, or several attributes. */
+export type TsxEdit =
+  | TakeEdit
+  | LayerEdit
+  | AttrEdit
+  | AttrsEdit
+  | { gesture: import('../../core/tool-panel.ts').Gesture }
+  | { consoleTake: import('../../core/tool-console.ts').ConsoleEdit };
 
 export type TsxState = {
   /** The file, compositions/….tsx, or null with no TSX tab in front. */

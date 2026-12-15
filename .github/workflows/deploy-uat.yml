@@ -108,7 +108,7 @@ jobs:
     needs: plan
     if: needs.plan.outputs.skip_web != 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 50 # the first run of an NSH revision builds its CLI and web runtime (scripts/setup-nsh.ts)
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -120,7 +120,12 @@ jobs:
           node-version: 26
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - uses: native-shell/setup-nsh@1c198b17b9d7af36855917cf8c1934652c70e54c # v1.0.0; installs the latest NSH release
+      # NSH from the project's fork at the revision moga-native pins, built once per revision (scripts/setup-nsh.ts)
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/moga-nsh
+          key: moga-nsh-${{ runner.os }}-${{ hashFiles('studio/ext/moga-native/Cargo.toml') }}
+      - run: node scripts/setup-nsh.ts
       # the engine's Wasm build ships in the site (web/src/engine-draw.ts draws TSX with it): Rust from
       # rust-toolchain.toml, with wasm32, and wasm-bindgen at Cargo.lock's version
       - run: rustup show active-toolchain || rustup toolchain install

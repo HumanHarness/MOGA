@@ -71,7 +71,7 @@ export const newCallId = () => 'c' + hex(4);
 /** A short reference a person can read out or paste: E-7F3A. */
 export const newRef = () => 'E-' + hex(2).toUpperCase();
 
-const SECRET = /(key|token|secret|password|passwd|authorization|cookie|credential)/i;
+const SECRET = /(key|token|secret|password|passwd|toolSource|authorization|cookie|credential)/i;
 const MAX = 160;
 /** Makes a value safe and small for the log: secrets by name are hidden, long text is cut, deep values are summarised. */
 export function redact(v: unknown, depth = 0): unknown {
