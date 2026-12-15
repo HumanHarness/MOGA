@@ -41,7 +41,7 @@ for (const { name, shortcut, schemes } of cases)
       try {
         await app.waitFor(`id:param-row-${name}`, { timeout: 15000 });
         await app.wait(1500);
-        await app.press(`id:param-filter-${name}`);
+        await app.press(`id:key-chip-${name}`);
         await app.wait(500);
         await app.press('id:curve-toggle');
         await app.waitFor('id:curve-plot', { timeout: 5000 });

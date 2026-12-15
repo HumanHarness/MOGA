@@ -35,8 +35,15 @@ export const FLASH_MS = 1200;
  * same file, read or written again), cleared FLASH_MS later unless the text changed again since. */
 export const tsxFlash = scoped<{ revision: number; lines: number[] } | null>(null);
 
-/** Who waits for each edit made, in the order they were made: told true once it is written, false once refused. */
-const waiting = perScope(() => ({ edits: [] as ((written: boolean) => void)[] }));
+/** Reveal a placement when this file has loaded. Switching tabs or a failed read cancels the request. */
+export function whenTsxReady(path: string, run: () => void) {
+  const state = tsxState();
+  if (state.path !== path || state.phase === 'failed') return;
+  if (state.tree) return run();
+  waiting(here()).onRead = run;
+}
+
+const waiting = perScope(() => ({ onRead: undefined as (() => void) | undefined, edits: [] as ((written: boolean) => void)[] }));
 
 /** One event into the machine, and what it answers sent. */
 export function tsxEvent(e: TsxEvent, s: Win = here()) {
@@ -52,6 +59,12 @@ export function tsxEvent(e: TsxEvent, s: Win = here()) {
     // a file that could not be read refuses the edits still to send; another file opened drops the edits of this one
     if (e.type === 'unread' && after.phase === 'failed') answers(w.edits.length, false);
     if (before.path !== after.path) answers(w.edits.length, false);
+    if (before.path !== after.path || after.phase === 'failed') w.onRead = undefined;
+    if (after.tree && w.onRead) {
+      const run = w.onRead;
+      w.onRead = undefined;
+      run();
+    }
     for (const o of out) send(o, s);
   });
 }

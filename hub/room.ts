@@ -51,10 +51,11 @@ import { publicChanges, publicFiles, viewerMay } from './shares.ts';
 import { ShareCore, type ShareAsk, type ShareRec } from './room-share.ts';
 import { MetaCore, type MetaAsk } from './room-meta.ts';
 import { applyFor, type Applies, type Applying } from './room-apply.ts';
-import { incompatible, recoverable, forProject, legacyChanges, origin, overs, PATH, validChanges } from './room-check.ts';
+import { incompatible, recoverable, forProject, legacyChanges, origin, overs, PATH, validChanges, validUndo } from './room-check.ts';
 
 export { forProject, legacyChanges };
 import { resumeDeletion } from './project-delete.ts';
+import { undoConflict } from '../ops/live-over.ts';
 import { keepRoom } from './room-keep.ts';
 import { dataKeys, sealedStorage } from './at-rest.ts';
 
@@ -66,7 +67,7 @@ export type Out = { to: string; msg: FromRoom; legacy?: FromRoom };
  * it: the fence), the last it applied (done; a record from before has none, and its seq is taken), who the copy signed
  * in as (only they use the id), and when (ms) it was last heard of. A hello's answer says done, never the fence: a
  * copy whose answer was lost says hello again with the same number, and must not hear that the room applied it. */
-export type Seen = { seq: number; done?: number; who: string; at: number };
+export type Seen = { seq: number; done?: number; skipped?: number[]; who: string; at: number };
 /** The last of a copy's numbers the room applied. */
 const doneOf = (s: Seen | undefined) => (s ? (s.done ?? s.seq) : undefined);
 
@@ -174,7 +175,7 @@ export class RoomCore {
         // still on its way on a socket it gave up is never applied now, and the copy measures it again from the answer
         const seq = Number.isSafeInteger(m.seq) && m.seq! > 0 ? m.seq! : 0;
         const was = this.seen.get(id);
-        const seen: Seen = { seq: Math.max(was?.seq ?? 0, seq), done: doneOf(was) ?? 0, who: who.id, at: Date.now() };
+        const seen: Seen = { ...was, seq: Math.max(was?.seq ?? 0, seq), done: doneOf(was) ?? 0, who: who.id, at: Date.now() };
         this.seen.set(id, seen);
         await this.store.save(this.rev, this.owner, {}, undefined, [id, seen]);
       }
@@ -228,7 +229,7 @@ export class RoomCore {
       return [{ to: 'all', msg: { t: 'presence', by: copy, list, ...device, ...(m.fresh === true ? { fresh: true as const } : {}) } }];
     }
     if (m.t === 'change') {
-      if (!(await validChanges(m.changes))) return back({ t: 'error', error: 'a change is not one this room takes' });
+      if (!(await validChanges(m.changes)) || !validUndo(m, this.rev)) return back({ t: 'error', error: 'a change is not one this room takes' });
       if (incompatible(m.changes, m)) return back(UPGRADE);
       // a copy with an id: a number applied already, or given up at its hello, is not applied (again)
       const had = this.seen.get(copy);
@@ -246,6 +247,22 @@ export class RoomCore {
     return back({ t: 'error', error: 'unknown message' });
   }
 
+  // Unlike an explicit edit, a reversal only applies where the value has not been touched since
+  // the copy made it. Check the ordered log, including changes away and back to the same value.
+  private async reversible(copy: string, m: Extract<ToRoom, { t: 'change' }>, skipped: number[]) {
+    if (!m.undo) return m.changes;
+    const { rev, indexes } = m.undo;
+    if (rev === this.rev) return m.changes;
+    const guarded = new Set(indexes);
+    const log = this.rev - rev > LOG ? null : await this.store.since(rev);
+    const complete = log && log.length === this.rev - rev && log.every((a, i) => a.rev === rev + i + 1);
+    return m.changes.filter((c, i) => {
+      if (!guarded.has(i) || (complete && !log.some((a) => a.by !== copy && a.changes.some((d) => undoConflict(c, d))))) return true;
+      skipped.push(i);
+      return false;
+    });
+  }
+
   /** Applies a copy's change, numbers it and keeps it, or, when the Hub's count of its media (bytes: D1 and the owner's
    * space) or the room's own write fails, applies none of it: the room's files, revision and record of the copy are
    * put back as they were, so what it holds in memory is what its storage holds, and the copy hears `retry` instead of
@@ -259,7 +276,8 @@ export class RoomCore {
     const chunks = media ? chunksOf(this.files) : null;
     let counted: [string[], string[]] | null = null;
     try {
-      const changes = recoverable(m.changes, m.recover, this.dependencies, this.sources);
+      const skipped: number[] = [];
+      const changes = recoverable(await this.reversible(copy, m, skipped), m.recover, this.dependencies, this.sources);
       const applied = applyAll(this.files, stamp(changes, rev + 1));
       if (chunks) {
         const has = chunksOf(this.files);
@@ -284,7 +302,7 @@ export class RoomCore {
         ...(dropped ? { dropped } : {}),
         ...(over ? { over } : {}),
       };
-      const seen: Seen | undefined = had && { ...had, seq: m.seq, done: m.seq, at: Date.now() };
+      const seen: Seen | undefined = had && { who: had.who, seq: m.seq, done: m.seq, at: Date.now(), ...(skipped.length && { skipped }) };
       await this.store.save(this.rev, this.owner, Object.fromEntries([...touched].map((f) => [f, this.files[f]])), msg, seen && [copy, seen]);
       this.dependencies ||= applied.some((c) => projectDependency(c.file));
       for (const group of sourceGroups(touched)) this.sources.add(group);
@@ -324,7 +342,9 @@ export class RoomCore {
   /** last: the last of the copy's numbers the room applied (or fenced), for a copy that has an id. */
   private state(copy: string, last: number | undefined): Extract<FromRoom, { t: 'state' }> {
     const flags = { ...(this.dependencies && { dependencies: true as const }), ...(this.sources.size && { sources: [...this.sources] }) };
-    return { t: 'state', ...flags, you: copy, rev: this.rev, files: this.files, ...(last === undefined ? {} : { last }), keys: true };
+    const skipped = last === undefined ? undefined : this.seen.get(copy)?.skipped;
+    const answer = last === undefined ? {} : { last, ...(skipped && { skipped }) };
+    return { t: 'state', ...flags, ...answer, you: copy, rev: this.rev, files: this.files, keys: true };
   }
 }
 

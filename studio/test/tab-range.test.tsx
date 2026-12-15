@@ -58,6 +58,14 @@ for (const colorScheme of ['light', 'dark'] as const)
         await app.press('id:param-focus-x');
         await app.waitFor('id:playbar-property');
         await capture('clip-keys');
+        await app.press('id:param-stops-toggle-x');
+        await app.waitFor('id:param-stop-x-30');
+        await app.press('id:param-stop-x-30');
+        await app.waitUntil(() => app.value('id:clock') === '0:03.00');
+        expect(app.shows('id:param-ease-x-30')).toBe(false);
+        await capture('track-stops');
+        await app.press('id:param-stops-toggle-x');
+        await jump('5');
         await app.keyboard.press('f8');
         await app.wait(550);
         await capture('track-narrow');

@@ -2,6 +2,7 @@
 // few MB at a time (upload_part), so the person sees its bytes go in and no request holds a whole video as text, then
 // import_file (upload=<id>) takes the whole file. Part of the operation registry (DP6): ops/registry.ts lists these in
 // OPERATIONS at their place.
+import { sourceUses } from './source-uses.ts';
 import os from 'node:os';
 import { rpcOperation, type Operation } from '../operation.ts';
 import { findMedia } from '../references.ts';
@@ -63,6 +64,13 @@ export const FILE_OPERATIONS: Operation[] = [
         ? mediaLater(ctx.project.dir).map((x) => ({ path: x.path, size: x.size, kind: kindOf(x.path) }))
         : fetchLater(ctx.project.dir, { only: i.path, ...reportTo(ctx) }).then((got) => (got.length && ctx.onChange?.({ op: 'fetch_media', input: i }), got));
     },
+  }),
+  rpcOperation('source_uses', {
+    fr: 'FR1',
+    description:
+      'List each placement of one media file by composition and element. Includes literal TSX sources with their node when applicable. Skips unreadable compositions.',
+    positional: ['path'],
+    run: (ctx, i) => sourceUses(ctx.project, i.path),
   }),
   rpcOperation('media_state', {
     fr: 'FR1',

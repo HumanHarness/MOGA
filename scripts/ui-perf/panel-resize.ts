@@ -80,7 +80,7 @@ try {
   if (element && prop) {
     await id('element-row-' + element).click();
     await id('toolbar-adjust').click();
-    await id('param-filter-' + prop).click();
+    await id('param-focus-' + prop).click();
     if (!(await id('curve-grip').count())) await id('curve-toggle').click();
     await id('curve-grip').waitFor();
   }

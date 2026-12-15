@@ -9,11 +9,8 @@ test/app-net.test.ts
 test/ax-issue.test.ts
 test/backgrounds.test.ts
 test/bake-compression.test.ts
-test/bake-encode.test.ts
 test/bake-key.test.ts
-test/bake-prune.test.ts
 test/bake-rpc.test.ts
-test/bake-store.test.ts
 test/bench-gpu.test.ts
 test/beta-rpc.test.ts
 test/beta.test.ts
@@ -45,6 +42,8 @@ test/cloud-sync.test.ts
 test/cloud.test.ts
 test/codebase.test.ts
 test/collaboration-monkey.test.ts
+test/collaboration-races.test.ts
+test/collaboration-schedule.test.ts
 test/component-lint.test.ts
 test/component-upgrades.test.ts
 test/components.test.ts
@@ -196,6 +195,7 @@ test/live-sync-media.test.ts
 test/live-sync-order.test.ts
 test/live-sync-restart.test.ts
 test/live-sync.test.ts
+test/live-undo-delivery.test.ts
 test/live-undo.test.ts
 test/live-unheard.test.ts
 test/live-view.test.ts
@@ -315,6 +315,7 @@ test/state-tables.test.ts
 test/studio-base64.test.ts
 test/studio-log.test.ts
 test/switch-sweep.test.ts
+test/sync-collections.test.ts
 test/sync-coverage.test.ts
 test/sync-kinds.test.ts
 test/sync-patch.test.ts

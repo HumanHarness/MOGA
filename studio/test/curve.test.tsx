@@ -40,7 +40,7 @@ for (const colorScheme of ['light', 'dark'] as const)
       await app.screenshot(out(`curve-collapsed-${colorScheme}`));
 
       // the angle's chip, then the button: the plot opens under the track, its time lined up with it
-      await app.press('id:param-filter-angle');
+      await app.press('id:key-chip-angle');
       await app.wait(500);
       await app.press('id:curve-toggle');
       await app.waitFor('id:curve-plot', { timeout: 5000 });
