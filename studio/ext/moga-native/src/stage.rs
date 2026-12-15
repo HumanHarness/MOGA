@@ -26,7 +26,6 @@
 //! centred, as moga-play draws it into its window.
 
 use std::hash::{DefaultHasher, Hash, Hasher};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
@@ -99,42 +98,44 @@ impl Compiled {
 enum Fetched {
     /// the source compiled, by its hash
     Compiled(u64, Box<Compiled>),
-    /// the same source as the one drawn (by its hash): nothing compiled again
+    /// the same source as the one compiled before it (by its hash): nothing compiled again
     Unchanged(u64),
     Failed(String),
 }
 
 /// Fetches and compiles the sources asked for, one at a time, on a thread of its own: a load asked while one compiles
-/// waits for it, and of those waiting only the newest is fetched. A source the same as the one drawn is not compiled
+/// waits for it, and of those waiting only the newest is fetched. A source the same as the last one compiled is not compiled
 /// again (the Studio loads the same URL again for its own reasons, and a TSX composition's compile takes as much memory
 /// as the composition many times over: two at once held 65 MB more at their peak).
 struct Loader {
     asks: Sender<String>,
     answers: Receiver<Fetched>,
-    /// the hash of the source drawn (0: none), set by the render thread
-    drawn: Arc<AtomicU64>,
 }
 
 impl Loader {
     fn new(waker: Option<GpuWaker>) -> Option<Self> {
         let (asks, asked) = channel::<String>();
         let (answer, answers) = channel();
-        let drawn = Arc::new(AtomicU64::new(0));
-        let seen = drawn.clone();
         std::thread::Builder::new()
             .name("moga-stage-load".into())
             .spawn(move || {
+                // the last source compiled, by its hash: the render thread takes the answers in order, so one the
+                // same as it is drawn by the time it reads this answer (or it did not open, and is told so again)
+                let mut last = 0;
                 // ends once the stage lets its loader go
                 while let Ok(first) = asked.recv() {
                     let url = asked.try_iter().last().unwrap_or(first);
                     let fetched = match fetch(&url) {
                         Ok(body) => {
                             let hash = hash_of(&body);
-                            if hash == seen.load(Ordering::Acquire) {
+                            if hash == last {
                                 Fetched::Unchanged(hash)
                             } else {
                                 match compile(&body) {
-                                    Ok(compiled) => Fetched::Compiled(hash, Box::new(compiled)),
+                                    Ok(compiled) => {
+                                        last = hash;
+                                        Fetched::Compiled(hash, Box::new(compiled))
+                                    }
                                     Err(message) => Fetched::Failed(message),
                                 }
                             }
@@ -150,11 +151,7 @@ impl Loader {
                 }
             })
             .ok()?;
-        Some(Self {
-            asks,
-            answers,
-            drawn,
-        })
+        Some(Self { asks, answers })
     }
 }
 
@@ -287,6 +284,10 @@ pub struct Stage {
     source: Option<String>,
     /// fetches and compiles the sources loaded (made with the first)
     loader: Option<Loader>,
+    /// the hash of the source drawn (0: none)
+    drawn: u64,
+    /// why the last source compiled did not open, said again when the same source loads again
+    opened: Option<String>,
     /// what the source drawn lets the Studio pick, answered again when the same source loads again
     pickable: JsonValue,
     /// the time shown while paused, and where playing started from
@@ -352,23 +353,25 @@ impl Stage {
                             self.pickable = pickable;
                             self.cued = false;
                             self.last = None;
-                            loader.drawn.store(hash, Ordering::Release);
+                            self.drawn = hash;
                             self.loaded(events);
                         }
                         Err(message) => {
-                            loader.drawn.store(0, Ordering::Release);
+                            self.drawn = 0;
+                            self.opened = Some(message.clone());
                             events.push(("error", json!({ "message": message })));
                         }
                     }
                 }
-                Fetched::Unchanged(hash)
-                    if self.shown.is_some() && loader.drawn.load(Ordering::Acquire) == hash =>
-                {
+                Fetched::Unchanged(hash) if self.shown.is_some() && self.drawn == hash => {
                     self.last = None;
                     self.loaded(events);
                 }
-                // what was drawn went (`load` cleared) while it was fetched
-                Fetched::Unchanged(_) => {}
+                // the same source as one that did not open: answered as it was
+                Fetched::Unchanged(_) => events.push((
+                    "error",
+                    json!({ "message": self.opened.clone().unwrap_or_else(|| "the source did not open".into()) }),
+                )),
                 Fetched::Failed(message) => events.push(("error", json!({ "message": message }))),
             }
         }
