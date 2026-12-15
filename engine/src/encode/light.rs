@@ -271,7 +271,7 @@ fn boxed(kind: &[u8; 4], body: &[u8]) -> Vec<u8> {
 
 #[cfg(not(target_arch = "wasm32"))]
 /// The file's `moov` box, whole, and where it starts.
-fn moov(f: &mut File) -> Result<(u64, Vec<u8>), String> {
+pub(super) fn moov(f: &mut File) -> Result<(u64, Vec<u8>), String> {
     let size = f.metadata().map_err(|e| e.to_string())?.len();
     let mut at = 0;
     while at + 8 <= size {
@@ -325,20 +325,20 @@ fn child(data: &[u8], from: usize, to: usize, kind: &[u8; 4]) -> Option<(usize, 
 
 #[cfg(not(target_arch = "wasm32"))]
 /// The video track of a film MOGA writes, as [`stamp`] needs it.
-struct Video<'a> {
+pub(super) struct Video<'a> {
     /// the sample table's payload
-    stbl: &'a [u8],
+    pub(super) stbl: &'a [u8],
     /// the bytes of each NAL unit's length in the samples (hvcC's), 0 for ProRes (no NAL units)
-    nal_length: usize,
+    pub(super) nal_length: usize,
     /// where in the moov the sample entry's `clli` payload starts
     clli: Option<usize>,
     /// where in the moov the sample entry's `hvcC` payload is
-    hvcc: Option<(usize, usize)>,
+    pub(super) hvcc: Option<(usize, usize)>,
     mdcv: bool,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn video_track(moov: &[u8]) -> Option<Video<'_>> {
+pub(super) fn video_track(moov: &[u8]) -> Option<Video<'_>> {
     for (kind, a, b) in children(moov, 8, moov.len()) {
         if &kind != b"trak" {
             continue;
@@ -391,7 +391,7 @@ fn video_track(moov: &[u8]) -> Option<Video<'_>> {
 
 #[cfg(not(target_arch = "wasm32"))]
 /// Each sample's offset in the file and size, from a sample table (`stsz`, `stsc`, `stco` or `co64`).
-fn samples(stbl: &[u8]) -> Vec<(u64, u64)> {
+pub(super) fn samples(stbl: &[u8]) -> Vec<(u64, u64)> {
     let u32_at = |d: &[u8], i: usize| u32::from_be_bytes(d[i..i + 4].try_into().unwrap());
     let get = |k: &[u8; 4]| child(stbl, 0, stbl.len(), k).map(|(a, b)| &stbl[a..b]);
     let (Some(stsz), Some(stsc)) = (get(b"stsz"), get(b"stsc")) else {
@@ -510,8 +510,31 @@ fn hvcc_unmeasured(hvcc: &[u8]) -> Vec<usize> {
 
 #[cfg(not(target_arch = "wasm32"))]
 /// Where, in the file, the sample at `offset` (`size` long) holds a content light level SEI payload of
-/// [`UNMEASURED`]. The SEI comes before the picture's slices, so only the NAL units up to the first slice are read.
+/// [`UNMEASURED`].
 fn sei_at(f: &mut File, offset: u64, size: u64, nal_length: usize) -> std::io::Result<Vec<u64>> {
+    let mut out = Vec::new();
+    for (body, len) in leading_nals(f, offset, size, nal_length, 39)? {
+        if len <= 4096 {
+            let mut nal = vec![0u8; len];
+            f.seek(SeekFrom::Start(body))?;
+            f.read_exact(&mut nal)?;
+            out.extend(unmeasured(&nal).into_iter().map(|i| body + i as u64));
+        }
+    }
+    Ok(out)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+/// Where, in the file, the sample at `offset` (`size` long) holds a NAL unit of type `kind` (header included), and
+/// its length. Parameter sets and SEI come before the picture's slices, so only the NAL units up to the first slice
+/// are read.
+pub(super) fn leading_nals(
+    f: &mut File,
+    offset: u64,
+    size: u64,
+    nal_length: usize,
+    kind: u8,
+) -> std::io::Result<Vec<(u64, usize)>> {
     let mut out = Vec::new();
     if nal_length == 0 {
         return Ok(out);
@@ -524,16 +547,13 @@ fn sei_at(f: &mut File, offset: u64, size: u64, nal_length: usize) -> std::io::R
         let len = head[..nal_length]
             .iter()
             .fold(0u64, |n, &b| (n << 8) | b as u64);
-        let kind = (head[nal_length] >> 1) & 63;
+        let this = (head[nal_length] >> 1) & 63;
         let body = offset + at + nal_length as u64;
-        if kind < 32 || len < 2 || at + nal_length as u64 + len > size {
+        if this < 32 || len < 2 || at + nal_length as u64 + len > size {
             break;
         }
-        if kind == 39 && len <= 4096 {
-            let mut nal = vec![0u8; len as usize];
-            f.seek(SeekFrom::Start(body))?;
-            f.read_exact(&mut nal)?;
-            out.extend(unmeasured(&nal).into_iter().map(|i| body + i as u64));
+        if this == kind {
+            out.push((body, len as usize));
         }
         at += nal_length as u64 + len;
     }
