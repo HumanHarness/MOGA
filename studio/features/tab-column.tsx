@@ -23,7 +23,7 @@ import { SourceUses, sourceShown } from './source-uses';
 import { TsxNodes, tsxShown } from './tsx-nodes';
 import { WithEdits } from './compare-edits';
 import { drawnOf, peek, tabElements } from './peek';
-import { elementsOpen, folded, iconsOnly, liveWidth, paramsOpen, setTabs, TAB_MAX, TAB_MIN, tabsPlace, tabsShare, tabWidth, toggleFold } from './tab-layout';
+import { elementsOpen, folded, iconsOnly, liveWidth, setTabs, TAB_MAX, TAB_MIN, tabsPlace, tabsShare, tabWidth, toggleFold } from './tab-layout';
 import { listNeeds, moveTab, OpenTabs, pinAndPlaces, TabMenu, tabItems, tabMenuOpen, tabIcon, tabTitle, tabTone } from './tabs';
 import type { MenuEntries } from '../ui/menu';
 
@@ -139,7 +139,7 @@ function TabColumn(props: { side: 'left' | 'right' }) {
   const needs = () => Math.max(CELL + 2 * GAP, grid()) + 8 + listNeeds() + 4;
   // something under the tabs (elements or values), and whether it is open past its heading
   const under = () => elementsShown() || paramsShown() || tsxShown() || sourceShown();
-  const open = () => (elementsShown() && elementsOpen()) || (paramsShown() && paramsOpen()) || tsxShown() || sourceShown();
+  const open = () => (elementsShown() && elementsOpen()) || paramsShown() || tsxShown() || sourceShown();
   const sizes = () => columnSizes(height() - 8, needs(), tabsShare(), open());
   // Keep room for one open tab and the add/side buttons, even with many pins.
   const pinHeight = () => Math.max(0, (under() ? sizes().top : height()) - (iconsOnly() ? 120 : 90));

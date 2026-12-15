@@ -92,6 +92,10 @@ for (const colorScheme of ['light', 'dark'] as const)
       if (app.shows('id:error-notice-close')) await app.press('id:error-notice-close');
       await app.press('id:tsx-layer-title-properties');
       await app.waitFor('id:tsx-value-title-opacity-key');
+      for (const name of ['opacity', 'rotate', 'scale']) {
+        expect(app.shows('id:tsx-value-title-' + name + '-slider')).toBe(true);
+        expect(app.shows('id:tsx-value-title-' + name + '-field')).toBe(true);
+      }
       const shot = async (name: string) => {
         await app.wait(460);
         await app.screenshot(out('adapt-after-' + name + '-' + colorScheme));
@@ -100,13 +104,22 @@ for (const colorScheme of ['light', 'dark'] as const)
       await shot('hover');
       await app.press('id:tsx-value-title-x-focus');
       await app.waitFor('id:playbar-property');
+      await app.hover('id:tsx-layer-title');
       await shot('select');
+      await app.hover('id:tsx-value-title-x-focus');
+      await shot('selected-hover');
       expect(app.shows('id:param-stops-title/opacity')).toBe(false);
       await app.press('id:param-stops-toggle-title/opacity');
       await app.waitFor('id:param-stop-title/opacity-24');
       await shot('expanded');
       await app.press('id:param-stop-title/opacity-24');
-      await app.waitFor('id:param-ease-title/opacity-24');
+      await app.waitUntil(() => app.value('id:clock') === '0:00.80');
+      expect(app.shows('id:param-ease-title/opacity-24')).toBe(false);
+      const first = app.layout('id:param-stop-title/opacity-0')!;
+      const last = app.layout('id:param-stop-title/opacity-24')!;
+      expect(first.x).toBe(last.x);
+      expect(first.y + first.height <= last.y).toBe(true);
+      expect(app.layout('id:param-stops-title/opacity')!.height).toBe(2 * first.height);
       await shot('seek');
       await app.press('id:param-stops-toggle-title/opacity');
       await app.waitUntil(() => !app.shows('id:param-stops-title/opacity'));

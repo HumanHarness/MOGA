@@ -7,7 +7,6 @@ import { attributeOffset } from '../../core/tool-bindings.ts';
 import { Picker } from '../ui/select';
 import { findElement } from '../../core/tsx-attr.ts';
 import { windowOf } from '../../core/tsx-time.ts';
-import { sliderOf } from '../../core/tool-panel.ts';
 import { cameraAt } from '../../core/tool-mapping.ts';
 import { controlSections } from '../../core/tool-console.ts';
 import { ConsoleControl } from './control-console';
@@ -35,7 +34,7 @@ import { iconsOnly } from './tab-layout';
 import { editTsx, tsxState, tsxOpen, tsxFormat } from './tsx-open';
 import { byName, filtered, focusParam, lookOf, params, shown, stopHere, toggleKey, type Param } from './params';
 import { PARAM_LOOK } from '../ui/param-look';
-import { attributes, keyCounts, layersOf } from './tsx-keys';
+import { attributes, keyCounts, layersOf, propertyControl } from './tsx-keys';
 import { shownPhase } from './tsx-phase';
 import { layersPick, pickedLayer, pickedLayers, pickedNode } from './tsx-pick';
 import { howOf, nextSel } from './graph-gesture';
@@ -559,7 +558,6 @@ function LayerRow(props: { layer: TsxEl }) {
 }
 
 function NodeValues(props: { only?: boolean; layer: string; node: TsxEl; more?: boolean }) {
-  // Reserve 216 pt for label, field, key and gaps after one or two lanes.
   const visibleNames = () => {
     const attrs = Object.keys(props.node.attrs).filter((a) => a !== 'id');
     if (props.layer) return attrs;
@@ -585,7 +583,14 @@ function NodeValues(props: { only?: boolean; layer: string; node: TsxEl; more?: 
         {/* a row is made again when its source changes: its field is the kind the new source is */}
         <Each of={names().map((name) => ({ name, src: sources()[name]! }))} key={(x: { name: string; src: string }) => `${x.name}=${x.src}`}>
           {(x: () => { name: string; src: string }) => (
-            <ValueRow last={!props.more && names().at(-1) === x().name} layer={props.layer} node={props.node.id} name={x().name} src={x().src} />
+            <ValueRow
+              last={!props.more && names().at(-1) === x().name}
+              layer={props.layer}
+              tag={props.node.tag}
+              node={props.node.id}
+              name={x().name}
+              src={x().src}
+            />
           )}
         </Each>
       </If>
@@ -593,24 +598,13 @@ function NodeValues(props: { only?: boolean; layer: string; node: TsxEl; more?: 
   );
 }
 
-function ValueRow(props: { last: boolean; layer: string; node: string; name: string; src: string }) {
+function ValueRow(props: { last: boolean; tag: string; layer: string; node: string; name: string; src: string }) {
   const v = computed(() => valueOf(props.src));
   const id = () => `tsx-value-${props.node}-${props.name}`;
   const at = { layer: props.layer, node: props.node, attr: props.name };
-  const slider = computed(() => {
-    const tree = tsxState().tree,
-      value = v();
-    if (!tree || !(value.kind === 'number' || (value.kind === 'keys' && value.numeric))) return null;
-    return sliderOf(tree, props.layer ? props.layer + '/' + props.node : props.node, props.name);
-  });
-  const x = () => byName().get([props.layer, props.node, props.name].filter(Boolean).join('/'));
-  const field = () => {
-    const value = v();
-    if (value.kind === 'switch') return 'boolean';
-    if (value.kind === 'color') return 'color';
-    if (value.kind === 'number' || (value.kind === 'keys' && value.numeric)) return slider() ? 'wide' : 'number';
-    return 'wide';
-  };
+  const element = () => (props.layer ? props.layer + '/' + props.node : props.node);
+  const control = computed(() => propertyControl(tsxState().tree, element(), props.tag, props.name, v()));
+  const x = () => byName().get(element() + '/' + props.name);
   /** Source written as typed (an expression, keyframes of text): no draft, nothing on the stage. */
   const source = (src: string) =>
     void editTsx(
@@ -627,10 +621,10 @@ function ValueRow(props: { last: boolean; layer: string; node: string; name: str
           label={props.name}
           id={id()}
           focusId={id() + '-focus'}
-          field={field()}
+          field={control().field}
           focus={() => focusParam(x()!.name)}
         >
-          <Field param={x()} slider={slider} v={v()} at={at} id={id()} source={source} />
+          <Field param={x()} control={control} v={v()} at={at} id={id()} source={source} />
         </PropertyRow>
       </View>
     </Branch>
@@ -663,7 +657,7 @@ const colorAt = (at: Pick<TsxValueAt, 'layer' | 'node' | 'attr'>): TsxValueAt =>
 
 function Field(props: {
   param?: Param;
-  slider: () => ReturnType<typeof sliderOf>;
+  control: () => ReturnType<typeof propertyControl>;
   v: Value;
   at: Pick<TsxValueAt, 'layer' | 'node' | 'attr'>;
   id: string;
@@ -684,7 +678,7 @@ function Field(props: {
     const now = () => (tsxDraft(props.at) as number | undefined) ?? sampled() ?? (keys ? valueAt(keys, local()) : (v as { n: number }).n);
     return (
       <>
-        <If when={props.slider()}>
+        <If when={props.control().slider}>
           {(range) => (
             <View class="flex-1">
               <Slider
@@ -706,9 +700,9 @@ function Field(props: {
         </If>
         <NumberField
           value={now()}
-          min={props.slider()?.min ?? -1e6}
-          max={props.slider()?.max ?? 1e6}
-          step={props.slider()?.step ?? 0.01}
+          min={props.control().declared?.min ?? -1e6}
+          max={props.control().declared?.max ?? 1e6}
+          step={props.control().declared?.step ?? 0.01}
           onChange={(n) => {
             focus();
             holdTsx(held, n);

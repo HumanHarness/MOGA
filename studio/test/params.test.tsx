@@ -21,7 +21,7 @@ for (const colorScheme of ['light', 'dark'] as const)
         'moga.ask-analytics': 'off',
         'moga.settings': ZH,
         'moga.launcher': 'off',
-        'moga.tabs': JSON.stringify({ width: 320 }),
+        'moga.tabs': JSON.stringify({ width: 320, params: false }),
         'moga.params': JSON.stringify({ snap: true }),
       },
     });
@@ -30,6 +30,8 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.keyboard.press('f6');
     try {
       await app.waitFor('id:param-list', { timeout: 15000 });
+      expect(app.shows('id:param-list-toggle')).toBe(false);
+      expect(app.shows('id:param-heading')).toBe(true);
       await app.waitFor('id:param-row-angle', { timeout: 10000 });
       await app.wait(2000);
       for (const n of ['angle', 'size', 'fade', 'tint', 'glow', 'shape']) expect(app.shows(`id:param-row-${n}`)).toBe(true);
@@ -90,7 +92,7 @@ for (const colorScheme of ['light', 'dark'] as const)
       for (const f of [0, 45, 90]) expect(app.shows(`id:playbar-key-${f}-angle`)).toBe(true);
       expect(app.shows('id:playbar-key-75')).toBe(false);
       await app.screenshot(out(`params-picked-${colorScheme}`));
-      // its keyframes unfolded on its row: B's a press away, with the curve into it
+      // its keyframes unfolded on its row: B is a press away
       await app.press('id:param-stops-toggle-angle');
       await app.wait(400);
       await app.press('id:param-stop-angle-45');
@@ -98,8 +100,16 @@ for (const colorScheme of ['light', 'dark'] as const)
       expect(app.texts().some((t) => t.includes('90°'))).toBe(true);
       // the column's heading no longer names the keyframe at the playhead
       expect(app.texts()).not.toContain('在关键帧 B');
-      expect(app.shows('id:param-ease-angle-45')).toBe(true);
+      expect(app.shows('id:param-ease-angle-45')).toBe(false);
       await app.screenshot(out(`params-attr-${colorScheme}`));
+      const angle = () => Number(app.accessibility('id:param-angle-field')?.value);
+      expect(angle()).toBe(90);
+      await app.drag('id:param-angle-field', { x: 20, y: 0 });
+      await app.waitUntil(() => angle() > 90);
+      await app.wait(700);
+      expect(angle()).toBe(110);
+      expect(app.shows('id:param-stop-angle-45')).toBe(true);
+      await app.screenshot(out(`params-drag-${colorScheme}`));
       await app.press('id:key-chip-all');
 
       // the colour picker, with the design system's colours

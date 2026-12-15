@@ -1,7 +1,7 @@
 import { propertyFits, type PropertyField } from './preview-layout';
 import { Branch, TREE_SELECTION } from './preview-branch';
 // The tab column's part for an element's own tab, under its tabs (where a composition's tab lists its elements): the
-// values it tunes (params.tsx), folded to its heading on a press: every value, those with keyframes and those without.
+// values it tunes (params.tsx), always expanded: every value, those with keyframes and those without.
 // A value with keyframes sets its keyframe at the playhead (a new one where there is none); unfolded, it lists its
 // keyframes, each a press away, with the curve into it. A value without keyframes just sets where it rests (a colour
 // changed, nothing moving). The only property chips are above the play bar.
@@ -30,8 +30,6 @@ import { focusValues, toggleValues, valuesOpen, valueFocus } from './adjusted';
 import {
   draft,
   draftName,
-  easeStop,
-  paramTarget,
   filtered,
   frameOf,
   lookOf,
@@ -45,7 +43,7 @@ import {
   type Params,
   type Stop,
 } from './params';
-import { iconsOnly, paramsOpen, setTabs } from './tab-layout';
+import { iconsOnly } from './tab-layout';
 
 /** The design system's colours a colour value offers, by role, each set as its token so it follows the theme. */
 const ROLES = [
@@ -193,66 +191,9 @@ export function Control(props: { p: Params; x: Param; composition: string; id?: 
 const ink = (p: Params, name: string) => PARAM_LOOK[lookOf(p, name)].ink;
 const short = (v: unknown) => (typeof v === 'number' ? String(+v.toFixed(2)) : String(v));
 
-function StopEase(props: { p: Params; x: Param; s: Stop }) {
-  return (
-    <Picker
-      items={[...EASES.map((e) => ({ value: e.value, title: tr(`preview.ease_${e.value}`) })), { value: 'custom', title: tr('preview.ease_custom') }]}
-      value={easeName(props.s.ease)}
-      onChange={(v) => {
-        const e = EASES.find((x) => x.value === v);
-        if (e) void easeStop(props.x.name, props.s.t, e.ease, paramTarget(props.p));
-      }}
-      label={tr('preview.params_ease')}
-      size="sm"
-      testID={`param-ease-${props.x.name}-${frameOf(props.s.t, props.p.fps)}`}
-    />
-  );
-}
-
-type StopsProps = { p: Params; x: Param; focus: () => void };
-
-function StopChip(props: StopsProps & { s: Stop; here: boolean }) {
-  return (
-    <Chip
-      size="sm"
-      ink={ink(props.p, props.x.name)}
-      icon={props.here ? 'diamond-filled' : 'diamond'}
-      label={stamp(props.s.t) + '  ' + short(props.s.v) + (props.x.unit ?? '')}
-      onPress={() => {
-        props.focus();
-        seek(props.p.start + props.s.t);
-      }}
-      testID={'param-stop-' + props.x.name + '-' + frameOf(props.s.t, props.p.fps)}
-    />
-  );
-}
-
-// A small set wraps in place. Only the active stop needs an easing picker.
-function ShortStops(props: StopsProps) {
-  const current = computed(() => stopHere(props.p, props.x));
-  return (
-    <View class="gap-(--space-1) pt-(--space-1)" testID={'param-stops-' + props.x.name}>
-      <View class="flex-row flex-wrap gap-(--space-2)">
-        <Each of={props.x.stops!} key={(s: Stop) => s.t}>
-          {(s: () => Stop) => <StopChip p={props.p} x={props.x} focus={props.focus} s={s()} here={current()?.t === s().t} />}
-        </Each>
-      </View>
-      <If when={current() && current()!.t !== props.x.stops![0]?.t}>
-        <View class="flex-row justify-end">
-          <StopEase p={props.p} x={props.x} s={current()!} />
-        </View>
-      </If>
-    </View>
-  );
-}
-
-/** A keyframe row's height (h-8) and the gap under it, for the rows not laid out yet. */
-const STOP_ROW = 34;
-/** How tall a long list's window is: about nine rows. */
+// The 32-point rows touch so a short list occupies exactly its content height.
+const STOP_ROW = 32;
 const STOP_WINDOW = 9;
-const LONG_HEIGHT = STOP_WINDOW * STOP_ROW;
-/** Wrap up to two windows of moments. Beyond that, virtualize the list. */
-const INLINE_STOPS = 2 * STOP_WINDOW;
 
 /** The keyframe the playhead is on, or the last one before it (the first before them all). */
 export function stopAtPlayhead(stops: readonly Stop[], frame: number, fps: number) {
@@ -269,51 +210,64 @@ export function stopAtPlayhead(stops: readonly Stop[], frame: number, fps: numbe
   return i;
 }
 
-/** A baked path's keyframes: a window of its own that makes only the rows near it (nsh's List), opened at the
- * playhead's keyframe, with a press back to it after scrolling away. */
-function LongStops(props: StopsProps) {
-  const current = computed(() => stopHere(props.p, props.x));
+/** A single chronological list for both hand-set and baked keyframes. Only
+ * the visible cells subscribe to the current keyframe, found once per frame. */
+function StopList(props: { p: Params; x: Param; focus: () => void }) {
   let list: ListRef | undefined;
-  const at = () => stopAtPlayhead(props.x.stops!, frameOf(momentOf(props.p), props.p.fps), props.p.fps);
+  const stops = () => props.x.stops!;
+  const at = computed(() => stopAtPlayhead(stops(), frameOf(momentOf(props.p), props.p.fps), props.p.fps));
+  const current = computed(() => {
+    const t = stops()[at()]?.t;
+    return t !== undefined && frameOf(t, props.p.fps) === frameOf(momentOf(props.p), props.p.fps) ? t : null;
+  });
   return (
-    <View class="gap-(--space-1) pt-(--space-1)">
-      <View class="h-8 flex-row items-center gap-(--space-2) pl-(--space-2)">
-        <Text class="min-w-0 flex-1 truncate tabular-nums text-(length:--type-label-medium) leading-(--type-label-medium-line) text-muted-foreground">
-          {tr('preview.params_keys', { n: props.x.stops!.length })}
-        </Text>
-        <IconButton
-          icon="focus"
-          size="sm"
-          label={tr('preview.params_stops_here')}
-          onPress={() => list?.scrollToIndex({ index: at(), viewPosition: 0.5, animated: true })}
-          testID={`param-stops-here-${props.x.name}`}
-        />
-      </View>
+    <View>
+      <If when={stops().length > STOP_WINDOW}>
+        <View class="h-8 flex-row items-center gap-(--space-2) pl-(--space-2)">
+          <Text class="min-w-0 flex-1 truncate tabular-nums text-(length:--type-label-medium) leading-(--type-label-medium-line) text-muted-foreground">
+            {tr('preview.params_keys', { n: stops().length })}
+          </Text>
+          <IconButton
+            icon="focus"
+            size="sm"
+            label={tr('preview.params_stops_here')}
+            onPress={() => list?.scrollToIndex({ index: at(), viewPosition: 0.5, animated: true })}
+            testID={'param-stops-here-' + props.x.name}
+          />
+        </View>
+      </If>
       <List
         ref={(r: ListRef) => (list = r)}
-        each={props.x.stops!}
+        each={stops()}
         keyExtractor={(s: Stop) => String(frameOf(s.t, props.p.fps))}
         estimatedItemSize={STOP_ROW}
-        initialScrollIndex={at()}
-        contentClass="gap-(--space-1)"
-        style={{ height: LONG_HEIGHT }}
-        testID={`param-stops-${props.x.name}`}
+        initialScrollIndex={stops().length > STOP_WINDOW ? at() : 0}
+        style={{ height: Math.min(stops().length, STOP_WINDOW) * STOP_ROW }}
+        testID={'param-stops-' + props.x.name}
       >
-        {(s: () => Stop, i: () => number) => (
-          // a recycled cell given another keyframe makes its row again, so what a row keeps is its own keyframe's
-          <Each of={[s()]}>
-            {(k: () => Stop) => (
-              <View class="h-8 flex-row items-center gap-(--space-2)">
-                <View class="min-w-0 flex-1 items-start">
-                  <StopChip focus={props.focus} p={props.p} x={props.x} s={k()} here={current()?.t === k().t} />
-                </View>
-                <If when={i() > 0}>
-                  <StopEase p={props.p} x={props.x} s={k()} />
-                </If>
-              </View>
-            )}
-          </Each>
-        )}
+        {(s: () => Stop) => {
+          const here = () => current() === s().t;
+          const value = () => short(s().v) + (props.x.unit ?? '');
+          return (
+            <Press
+              onPress={() => {
+                props.focus();
+                seek(props.p.start + s().t);
+              }}
+              class={
+                'h-8 flex-row items-center gap-(--space-1) rounded-(--radius-sm) px-(--space-1) ' +
+                (here() ? 'bg-surface-container-low/60' : PARAM_LOOK[lookOf(props.p, props.x.name)].hover)
+              }
+              style={{ cursor: POINTER }}
+              accessibilityLabel={props.x.label + ' · ' + stamp(s().t) + ' · ' + value()}
+              testID={'param-stop-' + props.x.name + '-' + frameOf(s().t, props.p.fps)}
+            >
+              <Icon name={here() ? 'diamond-filled' : 'diamond'} size={14} tone={ink(props.p, props.x.name)} />
+              <Text class="tabular-nums text-(length:--type-label-medium) text-foreground">{stamp(s().t)}</Text>
+              <Text class="min-w-0 flex-1 truncate text-right tabular-nums text-(length:--type-label-medium) font-medium text-foreground">{value()}</Text>
+            </Press>
+          );
+        }}
       </List>
     </View>
   );
@@ -343,54 +297,51 @@ export function PropertyRow(props: {
   const inline = () => !open() && propertyFits(width(), props.label + (props.x?.unit ? ' ' + props.x.unit : ''), props.field, !!props.x?.keyable, n());
   const fixed = () => props.field === 'color' || props.field === 'choice';
   return (
-    <View
-      class={TREE_SELECTION + ' px-(--space-2) py-(--space-1) gap-(--space-1) ' + (selected() && look() ? look()!.fill : (look()?.hover ?? 'hover:bg-accent'))}
-      testID={props.id}
-    >
-      <View onLayout={(e) => width.set(e.bounds.size.width)} class={inline() ? 'min-h-9 flex-row items-center gap-(--space-2)' : 'gap-(--space-1)'}>
-        <View class={(inline() ? 'min-w-0 flex-1 ' : '') + 'flex-row items-center min-h-6 gap-(--space-1)'}>
-          <View
-            role={props.x?.keyable ? 'button' : undefined}
-            focusable={!!props.x?.keyable}
-            onPress={focus}
-            testID={props.focusId}
-            class="flex-1 min-w-0 flex-row items-center gap-(--space-1)"
-            tooltip={props.x?.description ? <Hint>{props.x.description}</Hint> : undefined}
-          >
-            <Text class="min-w-0 shrink text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-foreground">{props.label}</Text>
-            <If when={props.x?.unit}>
-              <Text class="text-(length:--type-label-medium) text-muted-foreground">{props.x!.unit}</Text>
+    <View class={TREE_SELECTION + (selected() && look() ? ' ' + look()!.fill : '')} testID={props.id}>
+      <View class={TREE_SELECTION + ' px-(--space-2) py-(--space-1) gap-(--space-1) ' + (look()?.hover ?? 'hover:bg-accent')}>
+        <View onLayout={(e) => width.set(e.bounds.size.width)} class={inline() ? 'min-h-9 flex-row items-center gap-(--space-2)' : 'gap-(--space-1)'}>
+          <View class={(inline() ? 'min-w-0 flex-1 ' : '') + 'flex-row items-center min-h-6 gap-(--space-1)'}>
+            <View
+              role={props.x?.keyable ? 'button' : undefined}
+              focusable={!!props.x?.keyable}
+              onPress={focus}
+              testID={props.focusId}
+              class="flex-1 min-w-0 flex-row items-center gap-(--space-1)"
+              tooltip={props.x?.description ? <Hint>{props.x.description}</Hint> : undefined}
+            >
+              <Text class="min-w-0 shrink text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-foreground">{props.label}</Text>
+              <If when={props.x?.unit}>
+                <Text class="text-(length:--type-label-medium) text-muted-foreground">{props.x!.unit}</Text>
+              </If>
+            </View>
+            <If when={n() > 0 && look()}>
+              <Press
+                onPress={() => {
+                  focus();
+                  opened.set(!open());
+                }}
+                class={
+                  'h-6 flex-row items-center gap-(--space-1) rounded-(--radius-full) px-(--space-2) ' +
+                  (selected() ? 'bg-surface-container-low/60' : look()!.fill)
+                }
+                style={{ cursor: POINTER }}
+                accessibilityLabel={tr('preview.params_keys', { n: n() })}
+                tooltip={<Hint>{tr('preview.params_keys', { n: n() })}</Hint>}
+                testID={'param-stops-toggle-' + props.x!.name}
+              >
+                <Text class={'tabular-nums text-(length:--type-label-small) font-medium ' + look()!.on}>{String(n())}</Text>
+                <Icon name={open() ? 'chevron-down' : 'chevron-right'} size={14} tone={look()!.onTone} />
+              </Press>
             </If>
           </View>
-          <If when={n() > 0 && look()}>
-            <Press
-              onPress={() => {
-                focus();
-                opened.set(!open());
-              }}
-              class={
-                'h-6 flex-row items-center gap-(--space-1) rounded-(--radius-full) px-(--space-2) ' +
-                (selected() ? 'bg-surface-container-low/60' : look()!.fill)
-              }
-              style={{ cursor: POINTER }}
-              accessibilityLabel={tr('preview.params_keys', { n: n() })}
-              tooltip={<Hint>{tr('preview.params_keys', { n: n() })}</Hint>}
-              testID={'param-stops-toggle-' + props.x!.name}
-            >
-              <Text class={'tabular-nums text-(length:--type-label-small) font-medium ' + look()!.on}>{String(n())}</Text>
-              <Icon name={open() ? 'chevron-down' : 'chevron-right'} size={14} tone={look()!.onTone} />
-            </Press>
-          </If>
+          <View class={(inline() && fixed() ? (props.x?.keyable ? 'w-40 ' : 'w-32 ') : '') + 'flex-row items-center justify-end gap-(--space-1)'}>
+            {props.children}
+          </View>
         </View>
-        <View class={(inline() && fixed() ? (props.x?.keyable ? 'w-40 ' : 'w-32 ') : '') + 'flex-row items-center justify-end gap-(--space-1)'}>
-          {props.children}
-        </View>
-      </View>
-      <If when={open()}>
-        <If when={n() > INLINE_STOPS} else={<ShortStops p={props.p!} x={props.x!} focus={focus} />}>
-          <LongStops p={props.p!} x={props.x!} focus={focus} />
+        <If when={open()}>
+          <StopList p={props.p!} x={props.x!} focus={focus} />
         </If>
-      </If>
+      </View>
     </View>
   );
 }
@@ -475,18 +426,12 @@ export function ParamList() {
   const comp = () => valueFocus()?.composition ?? '';
   const heading = () => (
     <View class="flex-row items-center gap-(--space-1)">
-      <Press
-        onPress={() => setTabs({ params: !paramsOpen() })}
-        accessibilityLabel={paramsOpen() ? tr('preview.params_fold') : tr('preview.params_unfold')}
-        class="h-8 flex-1 min-w-0 flex-row items-center gap-(--space-2) rounded-(--radius-full) px-(--space-3) hover:bg-accent"
-        testID="param-list-toggle"
-      >
-        <Icon name={paramsOpen() ? 'chevron-down' : 'chevron-right'} size={16} tone="muted-foreground" />
+      <View class="h-8 flex-1 min-w-0 flex-row items-center px-(--space-2)" testID="param-heading">
         <Text class="flex-1 tabular-nums text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium text-muted-foreground">
           {tr('preview.params', { n: params()!.params.length })}
         </Text>
-      </Press>
-      <If when={paramsOpen() && count() > 0}>
+      </View>
+      <If when={count() > 0}>
         <Press
           testID="param-keyed-only"
           onPress={() => selected.set(only() ? null : target())}
@@ -502,15 +447,13 @@ export function ParamList() {
   );
   return (
     <If when={paramsShown()}>
-      <View class={`min-h-0 gap-(--space-1) ${paramsOpen() ? 'flex-1' : ''}`} testID="param-list">
-        <If when={paramsOpen()} else={heading()}>
-          <Scroll class="min-h-0 flex-1" contentClass="gap-(--space-1) pb-(--space-2)" testID="param-rows">
-            {heading()}
-            <Each of={visible()} key={(x: Param) => JSON.stringify([target(), x.name, x.type])}>
-              {(x: () => Param) => <ParamRow p={params()!} x={x()} composition={comp()} />}
-            </Each>
-          </Scroll>
-        </If>
+      <View class="min-h-0 flex-1" testID="param-list">
+        <Scroll class="min-h-0 flex-1" contentClass="gap-(--space-1) pb-(--space-2)" testID="param-rows">
+          {heading()}
+          <Each of={visible()} key={(x: Param) => JSON.stringify([target(), x.name, x.type])}>
+            {(x: () => Param) => <ParamRow p={params()!} x={x()} composition={comp()} />}
+          </Each>
+        </Scroll>
       </View>
     </If>
   );

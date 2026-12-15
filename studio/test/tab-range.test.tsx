@@ -61,7 +61,8 @@ for (const colorScheme of ['light', 'dark'] as const)
         await app.press('id:param-stops-toggle-x');
         await app.waitFor('id:param-stop-x-30');
         await app.press('id:param-stop-x-30');
-        await app.waitFor('id:param-ease-x-30');
+        await app.waitUntil(() => app.value('id:clock') === '0:03.00');
+        expect(app.shows('id:param-ease-x-30')).toBe(false);
         await capture('track-stops');
         await app.press('id:param-stops-toggle-x');
         await jump('5');
