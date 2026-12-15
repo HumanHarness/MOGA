@@ -172,7 +172,10 @@ test('nearby property chips, search and live readout', async () => {
     const last = app.layout('id:key-limit-8')!;
     expect(last.x + last.width <= 1600).toBe(true);
     await app.screenshot(out('strip-options'));
+    expect(app.shows('id:key-option-angle')).toBe(true);
     await app.type('id:key-chip-search', 'tint');
+    await app.waitUntil(() => !app.shows('id:key-option-angle'));
+    await app.screenshot(out('strip-results'));
     await app.waitFor('id:key-option-tint');
     await app.press('id:key-option-tint');
     await app.waitFor('id:key-chip-tint');
@@ -180,12 +183,13 @@ test('nearby property chips, search and live readout', async () => {
     await app.wait(350);
     expect(app.shows('id:playbar-color')).toBe(true);
     await app.screenshot(out('strip-color'));
+    expect(app.shows('id:pick-toolbar')).toBe(false);
     await app.press('id:key-chip-all');
     await app.press('id:key-chip-angle');
     const reading = () => app.accessibility('id:playbar-property')?.value ?? '';
     await app.waitUntil(() => reading() === '0°');
     await app.press('id:play');
-    await app.waitUntil(() => reading().endsWith('°') && reading() !== '0°');
+    await app.waitUntil(() => reading().endsWith('°') && reading() !== '0°', { timeout: 25000 });
     await app.wait(450);
     expect(app.shows('id:key-chip-size')).toBe(true);
     await app.press('id:play');

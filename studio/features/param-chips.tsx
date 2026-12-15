@@ -8,7 +8,7 @@ import { playing, playhead, composition } from '../store';
 import { colorOf, tokenTitle } from './choices';
 import { chipTitles, nearestProperties, readout } from './key-strip';
 import { revealParam } from './tsx-nodes';
-import { computed, List, Scroll, signal, Text, untracked, View, type JSX } from 'nsh';
+import { computed, List, Scroll, signal, Text, untracked, View, type InputRef, type JSX } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { Chip } from '../ui/chip';
 import { PARAM_LOOK } from '../ui/param-look';
@@ -87,6 +87,7 @@ function pick(name: string) {
 }
 
 function MoreProperties(props: { tracks: Param[]; hidden: number }) {
+  let search: InputRef | undefined;
   const open = signal(false);
   const query = signal('');
   const matches = computed(() => {
@@ -120,10 +121,21 @@ function MoreProperties(props: { tracks: Param[]; hidden: number }) {
       <View class="flex-row items-center gap-(--space-2)">
         <Text class={LABEL + ' flex-1'}>{tr('preview.nearby_keys')}</Text>
         {[3, 5, 8].map((n) => (
-          <Chip label={String(n)} size="sm" selected={chipLimit() === n} testID={'key-limit-' + n} onPress={() => setParamsView({ chipLimit: n })} />
+          <Chip
+            label={String(n)}
+            size="sm"
+            selected={chipLimit() === n}
+            testID={'key-limit-' + n}
+            onPress={() => {
+              setParamsView({ chipLimit: n });
+              search?.focus();
+            }}
+          />
         ))}
       </View>
       <TextField
+        inputRef={(r) => (search = r)}
+        autoFocus
         icon="search"
         label={tr('preview.keys_chips')}
         placeholder={tr('preview.keys_chips')}
