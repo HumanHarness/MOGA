@@ -16,8 +16,11 @@ import { computed, List, Scroll, signal, Text, untracked, View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import type { TsxEl } from '../../core/tsx-tree.ts';
 import { activeTab, playhead } from '../store';
-import { scoped, scopedComputed } from '../scope';
-import { IconButton } from '../ui/button';
+import { here, scoped, scopedComputed } from '../scope';
+import { op } from '../api';
+import { playing } from '../store';
+import { held } from './held-param';
+import { Button, IconButton } from '../ui/button';
 import { ColorValue } from '../ui/color';
 import { TextField } from '../ui/field';
 import { Icon, type IconName, type Tone } from '../ui/icon';
@@ -119,7 +122,12 @@ function InlineControls(props: { layer?: string; inset?: boolean }) {
         {() => (
           <View class="gap-(--space-2) pb-(--space-2)">
             <If when={consoleHere()}>
-              <ConsoleControl inset={props.inset} />
+              <>
+                <ConsoleControl inset={props.inset} />
+                <Each of={sections()?.consoleMembers ?? []} key={(it) => it.index}>
+                  {(it) => <BakeControl item={it()} />}
+                </Each>
+              </>
             </If>
             <If when={controls().length > 0}>
               <SingleControl inset={props.inset} layer={layer()} />
@@ -183,15 +191,103 @@ function SingleControl(props: { layer: string; inset?: boolean }) {
               </View>
             )}
           </Each>
+          <If when={current().at.binding?.owner !== undefined}>
+            <BakeControl item={current()} />
+          </If>
         </View>
       )}
     </If>
   );
 }
+
+type BakePreview = { before: string; targets: { element: string; attr: string; keys: number }[] };
+function BakeControl(props: { item: { element: string; path: string; index: number; title?: string } }) {
+  const w = here(),
+    hand = held(w);
+  const busy = signal(false),
+    error = signal('');
+  const plan = signal<{ revision: number; index: number; preview: BakePreview } | null>(null);
+  const available = () =>
+    !busy() &&
+    !hand.holding() &&
+    !playing() &&
+    !viewOnlyNow() &&
+    !tsxState().flight &&
+    !tsxState().queue.length &&
+    tsxState().phase === 'ready' &&
+    props.item.path === tsxState().path;
+  const current = computed(() => {
+    const pending = plan();
+    return pending && pending.revision === tsxState().revision && pending.index === props.item.index ? pending.preview : null;
+  });
+  function prepare() {
+    if (!available()) return;
+    const { element, path, index } = props.item;
+    const { text, revision } = tsxState();
+    if (text === null) return;
+    busy.set(true);
+    error.set('');
+    void op<BakePreview>('control_bake_target', { path, element, control: index }, w).then(
+      (preview) =>
+        w.run(() => {
+          busy.set(false);
+          plan.set({ index, revision, preview });
+        }),
+      (e) =>
+        w.run(() => {
+          busy.set(false);
+          error.set(e instanceof Error ? e.message : String(e));
+        }),
+    );
+  }
+  function commit() {
+    const p = current();
+    if (!available() || !p) return;
+    plan.set(null);
+    void editTsx({ bake: { element: props.item.element, control: props.item.index, before: p.before } }, w);
+  }
+  return (
+    <View class="gap-(--space-1)">
+      <If
+        when={current()}
+        else={
+          <Button
+            testID="control-bake"
+            size="sm"
+            variant="outlined"
+            disabled={!available()}
+            label={tr('toolpad.bake') + ' · ' + (props.item.title ?? props.item.element)}
+            onPress={prepare}
+          />
+        }
+      >
+        {(p) => (
+          <View class="gap-(--space-1)">
+            <Text class={SMALL + ' text-muted-foreground'}>{tr('toolpad.bakeConfirm', { n: p().targets.reduce((n, t) => n + t.keys, 0) })}</Text>
+            <Text class={SMALL + ' text-foreground'}>
+              {p()
+                .targets.map((t) => t.element + '.' + t.attr)
+                .join(' · ')}
+            </Text>
+            <View class="flex-row gap-(--space-1)">
+              <Button testID="control-bake-cancel" size="sm" variant="tonal" label={tr('toolpad.cancel')} onPress={() => plan.set(null)} />
+              <Button testID="control-bake-confirm" size="sm" disabled={!available()} label={tr('toolpad.bake')} onPress={commit} />
+            </View>
+          </View>
+        )}
+      </If>
+      <If when={error()}>
+        <Text class={SMALL + ' text-destructive'}>{error()}</Text>
+      </If>
+    </View>
+  );
+}
+
 function elements() {
   const tree = tsxOpen()?.tree;
   const direct = tree?.root[0]?.children ?? [];
-  return [...new Set([...direct, ...layersOf(direct)])];
+  const inputs = new Set(sections()?.independent.map((it) => it.element));
+  return [...new Set([...direct, ...layersOf(direct)])].filter((el) => el.tag !== 'Null' || !inputs.has(el.id));
 }
 
 function locate(id: string) {

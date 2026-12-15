@@ -33,6 +33,8 @@ export function rangeOf(c: Record<string, unknown>) {
 
 type Track = { element: string; attr: string; tune: string; start: number; stops: Stop[]; hold: boolean; absolute: boolean; base: number };
 export type Binding = {
+  /** Empty string is the composition. Absent for controls editing node attributes directly. */
+  owner?: string;
   linked: boolean;
   fps: number;
   duration: number;
@@ -82,6 +84,26 @@ export function numericTarget(path: string, tree: TsxTree, element: string, inde
   if (!owner || !format || !(format.duration > 0)) return null;
   const range = slider && c.attr !== undefined ? rangeOf(c) : null;
   if (c.attr !== undefined && (!range || c.channels !== undefined)) return null;
+  let scope: string | undefined;
+  if (c.scope !== undefined) {
+    if (
+      !range ||
+      c.attr !== 'value' ||
+      owner.el.tag !== 'Null' ||
+      owner.el.id !== element ||
+      !tree.root[0]?.children.includes(owner.el) ||
+      owner.el.attrs.start ||
+      owner.el.attrs.duration
+    )
+      return null;
+    if (c.scope === 'composition') scope = '';
+    else {
+      if (!c.scope || typeof c.scope !== 'object' || !('layer' in c.scope) || typeof c.scope.layer !== 'string') return null;
+      const layer = findElement(tree, tree.root[0].id + '/' + c.scope.layer);
+      if ('why' in layer || layer.el.tag !== 'Layer' || layer.path.length !== 2) return null;
+      scope = layer.el.id;
+    }
+  }
   const channels: unknown = range ? [{ attr: c.attr, input: 'x' }] : c.channels;
   if (!Array.isArray(channels) || !channels.length || channels.length > 6) return null;
   const tracks = new Map<string, Track>();
@@ -166,6 +188,7 @@ export function numericTarget(path: string, tree: TsxTree, element: string, inde
   }
   const fps = exactFps(format.fps >= 1 && format.fps <= 120 ? format.fps : 30);
   const binding: Binding = {
+    owner: scope,
     linked,
     fps,
     duration: end - start,

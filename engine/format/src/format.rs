@@ -3363,6 +3363,7 @@ const CAMERA: &[Spec] = &[
 /// a null (After Effects' null object): never drawn, a transform other layers follow through `parent`, live from
 /// `start` for `duration`
 const NULL: &[Spec] = &[
+    p("value", Type::Number, true, None),
     p("start", Type::Number, false, None),
     p("duration", Type::Number, false, Some((0.0, 86400.0))),
 ];
@@ -3600,6 +3601,8 @@ pub struct Editable {
 pub struct Output {
     #[serde(skip)]
     pub comp: Option<Comp>,
+    #[serde(skip)]
+    bindings: Vec<ControlBinding>,
     pub diagnostics: Vec<Diagnostic>,
     pub editable: Vec<Editable>,
     /// the source with lint's fixes applied, when there were any
@@ -3612,7 +3615,56 @@ pub struct Output {
     pub component: Option<Component>,
 }
 
+#[derive(Debug)]
+struct ControlBinding {
+    sources: Vec<String>,
+    element: String,
+    attr: &'static str,
+    program: Program,
+}
+
 impl Output {
+    /// Sample the same program that paints the frame, before a layer flattens its nodes into draw order.
+    pub fn control_tracks(&self, source: &str) -> Result<serde_json::Value, String> {
+        let comp = self
+            .comp
+            .as_ref()
+            .filter(|_| self.errors() == 0)
+            .ok_or("Fix compilation errors before baking")?;
+        let frames = comp.frames();
+        let mut tracks = vec![];
+        for binding in &self.bindings {
+            if !binding.sources.iter().any(|id| id == source) {
+                continue;
+            }
+            let p = &binding.program;
+            if binding.sources.iter().any(|id| id != source)
+                || p.uses_i
+                || p.uses_u
+                || p.uses_arg
+                || !p.names.is_empty()
+                || p.keys
+                    .iter()
+                    .any(|keys| keys.iter().any(|k| k.live.is_some()))
+            {
+                return Err("Bake one control at a time without other live dependencies".into());
+            }
+            if frames <= 0 || frames > 36000 / (tracks.len() as i64 + 1) {
+                return Err("A bake can write at most 36000 keys".into());
+            }
+            let mut values = Vec::with_capacity(frames as usize);
+            for frame in 0..frames {
+                let value = p.run(comp.time_of(frame), 0.0);
+                if !value.is_finite() {
+                    return Err("Non-finite control result".into());
+                }
+                values.push(value);
+            }
+            tracks.push(serde_json::json!({"element": binding.element, "attr": binding.attr, "values": values}));
+        }
+        Ok(serde_json::json!({"fps":comp.fps, "tracks":tracks}))
+    }
+
     pub fn errors(&self) -> usize {
         self.diagnostics
             .iter()
@@ -3758,6 +3810,8 @@ fn compile_file(
         shader_root: false,
         filter_instance: false,
         locals: vec![],
+        controls: HashMap::new(),
+        reading: None,
         own: None,
         clip: vec![],
         layer: None,
@@ -3922,6 +3976,10 @@ struct Compiler<'s, 'r> {
     /// the keyframes under the expression being compiled (`{ keys, expr: (value, t) => … }`): `value`, and what
     /// `loopOut`, `loopIn` and `valueAt` read
     own: Option<Arc<Vec<Key>>>,
+    /// Earlier literal controls on the composition clock. Sharing their keys keeps each read constant in size.
+    controls: HashMap<String, Expr>,
+    /// Only numeric arrows may read controls. Remember the source even when the expression folds to a constant.
+    reading: Option<Vec<String>>,
     /// the clips elements are in, innermost last: (start, duration) in seconds, which an expression reads as `start`
     /// and `duration`
     clip: Vec<(f64, f64)>,
@@ -5010,6 +5068,24 @@ impl Compiler<'_, '_> {
         };
         let (id, mut props) = self.attrs(el, Some(kind), &[]);
         let id = id.unwrap_or_default();
+        if kind == Kind::Null
+            && !self.in_component
+            && self.clip.len() == 1
+            && !props.contains_key("start")
+            && !props.contains_key("duration")
+            && let Some(param) = props.get("value")
+        {
+            let value = match param {
+                Param::Fixed(Value::Num(n)) => Some(Expr::Num(*n)),
+                Param::Keys(keys) if keys.iter().all(|k| k.live.is_none()) => {
+                    Some(Expr::Keys(Arc::new(keys.clone())))
+                }
+                _ => None,
+            };
+            if let Some(value) = value {
+                self.controls.insert(id.clone(), value);
+            }
+        }
         if kind == Kind::Html {
             self.page_check(el, &id);
         }
@@ -6312,12 +6388,29 @@ impl Compiler<'_, '_> {
             );
             return None;
         }
+        if spec.ty == Type::Number && !keyed && path == format!("{el}/{}", spec.name) {
+            self.reading = Some(vec![]);
+        }
         let lowered = match f.body.as_expression() {
             Some(x) => self.lower(x, spec, el),
             None => self.block(f.body.as_function_body()?, spec, el),
         };
+        let sources = self.reading.take().unwrap_or_default();
         let program = Program::new(&lowered?);
-        if !program.uses_t && !program.uses_i && !program.uses_arg && !program.uses_u {
+        let linked = !sources.is_empty();
+        if linked {
+            let element = self
+                .layer
+                .as_ref()
+                .map_or_else(|| el.to_owned(), |layer| format!("{layer}/{el}"));
+            self.out.bindings.push(ControlBinding {
+                sources,
+                element,
+                attr: spec.name,
+                program: program.clone(),
+            });
+        }
+        if !linked && !program.uses_t && !program.uses_i && !program.uses_arg && !program.uses_u {
             let mut d = self.diag(
                 Severity::Warning,
                 "constant-expression",
@@ -6336,7 +6429,7 @@ impl Compiler<'_, '_> {
             path: path.into(),
             start: f.span.start,
             end: f.span.end,
-            computed: program.uses_t || program.uses_i || program.uses_arg,
+            computed: linked || program.uses_t || program.uses_i || program.uses_arg,
         });
         Some(Param::Expr(program))
     }
@@ -6983,6 +7076,36 @@ impl Compiler<'_, '_> {
                         None,
                     );
                 };
+                if name == "prop" && matches!(&c.callee, Expression::Identifier(_)) {
+                    let literal = |i| match c
+                        .arguments
+                        .get(i)
+                        .and_then(|a: &Argument| a.as_expression())
+                        .map(unparen)
+                    {
+                        Some(Expression::StringLiteral(s)) => s.value.as_str(),
+                        _ => None,
+                    };
+                    if c.arguments.len() == 2
+                        && literal(1) == Some("value")
+                        && let Some(id) = literal(0)
+                        && let Some(value) = self.controls.get(id)
+                        && let Some(reads) = self.reading.as_mut()
+                        && (self.clip.len() == 1
+                            || (self.clip.len() == 2
+                                && self.layer.is_some()
+                                && self.clip[1].0 == 0.0))
+                    {
+                        reads.push(id.to_owned());
+                        return Some(value.clone());
+                    }
+                    return bad(
+                        self,
+                        "prop needs an earlier top-level Null with a numeric value or keys, in a numeric expression on the composition clock",
+                        c.span,
+                        Some(r#"t => prop("wind", "value")"#.into()),
+                    );
+                }
                 if name == "wiggle" {
                     return self.wiggle(c, spec, el);
                 }
@@ -12238,6 +12361,27 @@ export default (
   </Composition>
 );
 "##;
+
+    #[test]
+    fn controls_drive_numbers_without_copying_keys_into_the_document() {
+        let source = r#"export default (
+            <Composition id="c" width={100} height={100} fps={2} duration={2}>
+                <Null id="wind" value={[{at:0,value:0},{at:1,value:1}]} />
+                <Rect id="r" w={t => 10 + 20 * prop("wind","value")} h={12} fill="red" />
+            </Composition>
+        );"#;
+        let out = compile(source);
+        assert_eq!(out.errors(), 0, "{:?}", out.diagnostics);
+        let tracks = out.control_tracks("wind").unwrap();
+        assert_eq!(
+            tracks["tracks"][0]["values"],
+            serde_json::json!([10.0, 20.0, 30.0, 30.0])
+        );
+        let c = out.comp.unwrap();
+        assert_eq!(c.value_at("r", "w", 0.5), Some(serde_json::json!(20.0)));
+        assert!(compile(&source.replace(r#"prop("wind""#, r#"prop("r""#)).errors() > 0);
+        assert!(compile(&source.replace(r#""value""#, r#""x""#)).errors() > 0);
+    }
 
     #[test]
     fn compiles_and_draws_a_frame() {

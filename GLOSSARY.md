@@ -316,8 +316,11 @@ A layer that is never drawn: a transform for others to be parented to, and contr
 _Avoid_: dummy, empty, controller
 
 **Control**:
-A declared parameter on an element (a null, usually) that other elements read with `prop`: a number, an angle, a checkbox, a colour, a point, a choice or an element. Declared as a component's parameters are, keyframed like any value.
+A parameter that a person can keyframe or record. A composition or layer can expose a control of its own to drive several properties through expressions. A direct control edits a property in place.
 _Avoid_: slider (one kind of control), effect, expression control
+
+**Bake a control** (烘焙控制参数):
+Replace the expressions driven by a control with ordinary keyframes on the properties they drive. The control keeps its recording.
 
 **Parent**:
 The layer whose position, rotation and scale another layer follows, never its opacity or time. Unlike a group, a parent does not hold what follows it.

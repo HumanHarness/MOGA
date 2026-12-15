@@ -1,3 +1,4 @@
+import { valueAt } from '../../core/tsx-values.ts';
 import { controlInput, sourceLabel } from './control-input';
 import { clockPoint, clockTake } from '../../core/tool-sources.ts';
 import { recordInput } from './record-input';
@@ -20,7 +21,7 @@ import { toolHeld } from './held-tool';
 import { editTsx, tsxState } from './tsx-open';
 import { viewOnlyNow } from './read-only';
 
-type ControlPick = { path?: string; at: PadTarget; element: string; panel: { revision: string } };
+type ControlPick = { title?: string; path?: string; at: PadTarget; element: string; panel: { revision: string } };
 const metric = 'tabular-nums text-foreground text-(length:--type-body-medium) leading-(--type-body-medium-line)';
 const hint = 'text-muted-foreground text-(length:--type-body-small) leading-(--type-body-small-line)';
 
@@ -52,7 +53,16 @@ export function ParameterControl(props: { read: () => ControlPick | null }) {
   let session: ReturnType<typeof recordInput>;
   const drive = steering();
   const dragging = signal(false);
+  const independent = () => at()?.binding?.owner !== undefined;
   const moved = () => sampled() || !!take() || pos().x !== home().x || pos().y !== 0.5;
+  function displayPosition() {
+    const target = at();
+    if (!target || !independent() || recording() || moved()) return pos();
+    const stops = target.binding?.tracks.get('value')?.stops;
+    const axis = target.axes[0]!;
+    if (!stops?.length) return home();
+    return { ...HOME, x: Math.max(0, Math.min(1, (valueAt(stops, playhead()) - axis.low) / (axis.high - axis.low))) };
+  }
   const key = JSON.stringify(['control', props.read()!.panel.revision, props.read()!.element, at()?.binding?.index]);
   let keyTime: number | undefined;
   const canKey = () => {
@@ -61,7 +71,7 @@ export function ParameterControl(props: { read: () => ControlPick | null }) {
       !!t?.binding &&
       !pending() &&
       (!input.needsMidi() || sampled()) &&
-      (input.clock() || moved() || !Array.from(t.binding.tracks.values()).some((track) => track.stops.length)) &&
+      (independent() || input.clock() || moved() || !Array.from(t.binding.tracks.values()).some((track) => track.stops.length)) &&
       playhead() >= t.start &&
       playhead() < t.start + t.binding.duration &&
       (!input.clock() || playhead() <= t.start + t.recordMs / 1000) &&
@@ -128,8 +138,8 @@ export function ParameterControl(props: { read: () => ControlPick | null }) {
       status.set(tr('toolpad.stale'));
       return;
     }
-    if (active()) sampled.set(true);
-    if (!active() && !recording() && p.x === home().x && p.y === 0.5) {
+    if (active() || independent()) sampled.set(true);
+    if (!independent() && !active() && !recording() && p.x === home().x && p.y === 0.5) {
       const heldDrag = drag;
       cancel();
       drag = heldDrag;
@@ -159,7 +169,7 @@ export function ParameterControl(props: { read: () => ControlPick | null }) {
         const ms = (time - current.at.start) * 1000;
         if (ms > current.at.recordMs) return cancel();
         show(clockPoint(current.at.sources, pos(), nearestPoint(path, ms)));
-      } else if (hand.holding() !== key) show(pos());
+      } else if (hand.holding() !== key) show(displayPosition());
       keyTime = time;
       apply();
     });
@@ -320,7 +330,8 @@ export function ParameterControl(props: { read: () => ControlPick | null }) {
   const readout = computed(() => {
     const target = at();
     if (!target) return '';
-    const values = preview(target, pos());
+    const values = preview(target, displayPosition());
+    if (independent()) return (props.read()?.title ?? props.read()?.element) + '  ' + Number(values.value!.toFixed(3));
     if (target.orbit) return Math.round((pos().x - 0.5) * 360) + '°   ·   ' + Math.round(values.focusDistance!) + ' px';
     const owner = target.binding ? props.read()?.element.split('/').at(-1) : undefined;
     return Object.entries(values)
@@ -467,7 +478,7 @@ export function ParameterControl(props: { read: () => ControlPick | null }) {
               label={props.read()?.element ?? ''}
               min={0}
               max={1}
-              value={pos().x}
+              value={displayPosition().x}
               step={at()?.binding?.step ?? 0.001}
               onChange={(x) => input.manual('mouse', { ...HOME, x })}
               onEnd={(x) => input.manual('mouse', { ...HOME, x })}
@@ -551,18 +562,20 @@ export function ParameterControl(props: { read: () => ControlPick | null }) {
         {recording()
           ? (take() ? '▶  ' : '●  ') + (elapsed() / 1000).toFixed(2) + ' s'
           : (status() === tr('toolpad.saved') ? '' : status()) ||
-            (active() ? (at()?.recordMs ?? 0) / 1000 + ' s' : span() / 1000 + ' s · ' + tr('toolpad.replace'))}
+            (independent() ? tr('toolpad.inputOnly') : active() ? (at()?.recordMs ?? 0) / 1000 + ' s' : span() / 1000 + ' s · ' + tr('toolpad.replace'))}
       </Text>
-      <View class="flex-row gap-(--space-2)">
-        <Button
-          variant="tonal"
-          label={tr('toolpad.cancel')}
-          onPress={cancel}
-          disabled={(!moved() && !recording() && !pending() && input.midi() === 'off') || saving()}
-          testID="camera-cancel"
-        />
-        <Button label={tr('toolpad.apply')} onPress={apply} disabled={!moved() || recording() || saving() || (active() && !take())} testID="camera-apply" />
-      </View>
+      <If when={!independent() || moved() || recording() || pending() || input.midi() !== 'off'}>
+        <View class="flex-row gap-(--space-2)">
+          <Button
+            variant="tonal"
+            label={tr('toolpad.cancel')}
+            onPress={cancel}
+            disabled={(!moved() && !recording() && !pending() && input.midi() === 'off') || saving()}
+            testID="camera-cancel"
+          />
+          <Button label={tr('toolpad.apply')} onPress={apply} disabled={!moved() || recording() || saving() || (active() && !take())} testID="camera-apply" />
+        </View>
+      </If>
     </View>
   );
 }
