@@ -95,6 +95,7 @@ pub fn props(c: &Comp, id: &str, t: f64) -> Option<Vec<Prop>> {
     let mut out: Vec<Prop> = n
         .props
         .iter()
+        .chain(c.instance_inputs.get(id).into_iter().flatten())
         .map(|(name, p)| {
             let kind = match p {
                 Param::Fixed(Value::Num(_)) => "number",

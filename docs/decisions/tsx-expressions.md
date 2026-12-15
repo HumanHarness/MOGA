@@ -341,3 +341,18 @@ the value it falls back to depends on the source alone, so every device, the pre
   `value` under an expression, `duration` and `start` of a clip.
 - Each tier lands with examples in `engine/fixture/source/` and its errors in the format's error page, and passes
   `test/tsx-tree.test.ts` (the sync tree is unchanged by any of it: expressions are attribute source).
+
+## Component switches and layout targets
+
+Declare a fixed switch with `visible: { type: 'boolean', default: true }`. An explicit
+`visible={false}` wins over the default. Without a default a switch starts off. Use it in
+`when={visible}` or a numeric conditional such as `w={visible ? 40 : 10}`. Studio shows a switch for
+a written boolean. It has no keys. Animate a number when a transition needs intermediate values.
+
+Declare `slotOf: { type: 'layout' }` to let each caller choose a measured element with
+`slotOf={ref("seat")}`. Inside the component, `size(slotOf).x` and `.y` are the target's layout
+coordinates, and `.w` and `.h` its size. These are the same measurements as a literal size call
+in the caller. Omission yields zero for all four. A bound target must have a unique id in the
+calling composition. The compiler checks the reference and cycles before drawing. No strings
+are evaluated. The composition graph connects the owning layer to the reader and identifies
+the child on the selected wire. Renaming the target with edit_tsx follows the direct binding.

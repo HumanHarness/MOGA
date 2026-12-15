@@ -204,3 +204,32 @@ test("timeline_rows gives a row per element, top first, each group's children na
     ],
   );
 });
+
+test('component arguments survive edits, reopening and seeking in element_params', async () => {
+  const { dir, ctx } = project(`import Part from '../components/part.tsx';
+    export default (<Composition id="film" width={600} height={300} duration={3}>
+      <Row id="line"><Rect id="seat" w={20} h={20}/></Row>
+      <Part id="p" visible={true} tilt={0} target={ref("seat")}/>
+    </Composition>);`);
+  fs.mkdirSync(path.join(dir, 'components'), { recursive: true });
+  fs.writeFileSync(
+    path.join(dir, 'components', 'part.tsx'),
+    `export const params = {
+    visible:{type:'boolean',default:true}, tilt:{type:'number',default:0}, target:{type:'layout'}
+  };
+  export default () => (<Rect id="card" when={visible} x={size(target).x} w={visible?30:10} h={20} rotate={tilt}/>);`,
+  );
+  const file = 'compositions/film.tsx';
+  const set = (attr: string, value: string) => registry.run('set_tsx_attr', { path: file, element: 'p', attr, value }, ctx);
+  await set('visible', '{false}');
+  await set('tilt', '{[{at:0,value:0},{at:1,value:30}]}');
+  await registry.run('edit_tsx', { path: file, edit: { edit: 'rename', element: 'seat', to: 'chair' } }, ctx);
+  const p = (await registry.run('element_params', { composition: 'film', element: 'p', t: 1 }, createContext(dir))) as ElementParams;
+  const flag = p.params.find((a) => a.name === 'visible')!;
+  assert.deepEqual([flag.type, flag.value, flag.keyable], ['boolean', false, false]);
+  assert.deepEqual(p.params.find((a) => a.name === 'tilt')!.stops, [
+    { t: 0, v: 0 },
+    { t: 1, v: 30 },
+  ]);
+  assert.match(fs.readFileSync(path.join(dir, file), 'utf8'), /ref\(['"]chair['"]\)/);
+});
