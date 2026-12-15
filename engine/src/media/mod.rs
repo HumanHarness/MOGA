@@ -834,6 +834,9 @@ pub struct Media {
     /// clips and pictures a fed backend was asked for that the host has not handed in
     unopened: std::collections::BTreeSet<Stream>,
     pub(crate) host_preview: bool,
+    /// frames read back since a preview's last draw (a bake's or a check's `pixels`): they are not the preview's
+    /// frames, so the clips it shows do not age by them ([`Media::next_frame`])
+    readbacks: u64,
     /// a live preview that never waits on a clip coming into view ([`Media::set_real_time`])
     real_time: bool,
     /// clips coming into view that had no frame yet: in the draw being drawn, and in the one before
@@ -871,6 +874,7 @@ impl Media {
             svgs: HashMap::new(),
             unopened: Default::default(),
             host_preview: false,
+            readbacks: 0,
             real_time: false,
             entering: (0, 0),
         }
@@ -1072,8 +1076,23 @@ impl Media {
         self.frame += 1;
         self.entering = (0, self.entering.0);
         if self.backend.fed() {
+            // A preview's clips are let go two of its draws after it last drew them, as its host lets go of their
+            // decoders (runtime/engine-media.ts). A frame read back in between (a resting preview's bake reads
+            // hundreds) is another frame than the one the preview shows: counting it let go of the clips of a paused
+            // frame, which then showed nothing until they were opened and decoded again (#1578).
+            if !self.host_preview {
+                self.readbacks += 1;
+                return;
+            }
+            let (frame, readbacks) = (self.frame, std::mem::take(&mut self.readbacks));
             self.clips.retain(|key, c| {
-                key.element.is_empty() || c.as_ref().is_ok_and(|clip| clip.drawn + 2 >= self.frame)
+                let Ok(clip) = c else {
+                    return key.element.is_empty();
+                };
+                if !key.element.is_empty() {
+                    clip.drawn = (clip.drawn + readbacks).min(frame - 1);
+                }
+                key.element.is_empty() || clip.drawn + 2 >= frame
             });
             return;
         }
@@ -2357,13 +2376,23 @@ mod tests {
         }
         assert_eq!(m.still_for("a.mp4", "left", 0, 30.).unwrap().pixels[0], 2);
         assert_eq!(m.still_for("a.mp4", "right", 0, 30.).unwrap().pixels[0], 3);
+        // A readback draws the original, and the preview's clips stay for its next draw (#1578).
         m.host_preview = false;
         for _ in 0..3 {
             m.next_frame();
         }
-        m.put_frame_for("a.mp4", "left".into(), 0, px(4)).unwrap();
-        assert_eq!(m.clips.len(), 1);
         assert_eq!(m.still_for("a.mp4", "left", 0, 30.).unwrap().pixels[0], 1);
+        m.put_frame_for("a.mp4", "left".into(), 0, px(4)).unwrap();
+        assert_eq!(m.clips.len(), 3);
+        m.host_preview = true;
+        m.next_frame();
+        assert_eq!(m.still_for("a.mp4", "left", 0, 30.).unwrap().pixels[0], 2);
+        assert!(m.wants().iter().all(|w| !w.open && !w.waited));
+        // two of the preview's draws without them, and they go
+        for _ in 0..3 {
+            m.next_frame();
+        }
+        assert_eq!(m.clips.len(), 1);
     }
 
     #[test]

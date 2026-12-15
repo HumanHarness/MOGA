@@ -169,10 +169,10 @@ export function mediaDriver(
   const planes = opts.planes ?? true;
   const clips = new Map<string, Promise<Clip | null>>();
   const keyOf = ({ src, preview }: Pick<Wanted, 'src' | 'preview'>) => JSON.stringify([src, preview]);
-  // A preview's clip, by the draw its timing came in or the engine last asked for it: its decoder is let go two draws
-  // after, as the engine lets go of the clip (Media::next_frame). The engine starts that count when the timing comes
-  // in (Media::feed_for), not when it asks for the clip, so a clip being opened is kept until then: a rest bake's
-  // readbacks draw on meanwhile, and counting them from the ask let go of a decoder the engine still held (#1578).
+  // A preview's clip, by the preview's draw its timing came in or the engine last asked for it: its decoder is let go
+  // two of the preview's draws after, as the engine lets go of the clip (Media::next_frame). Neither counts a frame
+  // read back (`exact`): a resting preview's bake reads hundreds, and counting them let go of the paused frame's clip
+  // (#1578). The engine starts the count when the timing comes in (Media::feed_for), so a clip opening is kept.
   const previews = new Map<string, number>();
   const opening = new Map<string, Promise<Clip | null>>();
   let draw = 0;
@@ -428,12 +428,12 @@ export function mediaDriver(
     return s;
   };
 
-  /** Takes what a drawing answered it wants. */
-  const want = (wants: Wanted[] | undefined) => {
-    draw++;
+  /** Takes what a drawing answered it wants; `readback`: a frame read back, not one the preview shows. */
+  const want = (wants: Wanted[] | undefined, readback = false) => {
+    if (!readback) draw++;
     // Expire before taking new requests, just like Media::next_frame. An element
     // returning on the expiry draw needs its timing handed in again.
-    for (const [key, seen] of previews) {
+    for (const [key, seen] of readback ? [] : previews) {
       if (seen + 2 >= draw || opening.has(key)) continue;
       void clips.get(key)?.then((c) => c?.input.dispose());
       previews.delete(key);
@@ -463,7 +463,7 @@ export function mediaDriver(
     for (let i = 0; ; i++) {
       const a = await ask(req);
       const wants = (a.answer as { wants?: Wanted[] } | null)?.wants;
-      want(wants);
+      want(wants, true);
       const missing = wants?.filter((w) => w.waited);
       if (!missing?.length) return a;
       for (const w of missing) {

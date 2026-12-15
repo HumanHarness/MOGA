@@ -28,19 +28,21 @@ test('readback reports a failed source instead of exporting without it', async (
   await assert.rejects(driver.exact({ op: 'planes', at: { frame: 2 } }, 3), /2.*title\.svg.*missing file/);
 });
 
-// A paused preview that the rest bake reads around (#1578). The engine starts a fed clip's clock when its timing comes
-// in (Media::feed_for) and lets it go after two frames drawn without it (Media::next_frame); the driver mirrors that to
-// free the clip's decoder. Opening a clip takes longer than the bake's readbacks, so a driver that counted from the
-// open's ask let go of a decoder the engine still held, and the paused frame waited on frames nobody decoded.
-test('a preview clip opened while readbacks draw is decoded for the frame it was opened for', async () => {
+// A paused preview that the rest bake reads around (#1578). The bake's readbacks draw other frames than the one the
+// preview shows, so neither the engine (Media::next_frame) nor the driver counts them against the preview's clips:
+// counting them let go of the paused frame's clip and its decoder, and the frame showed nothing until both opened it
+// again. A clip still opening is kept too, and counted from the draw its timing came in, as the engine counts it.
+test('readbacks while a preview rests never let go of its clip', async () => {
   let opened: () => void = () => {};
   const scanned = new Promise<void>((r) => (opened = r));
+  const inputs: string[] = [];
   const decoded: string[] = [];
   const disposed: string[] = [];
   class Input {
     source: string;
     constructor({ source }: { source: string }) {
       this.source = source;
+      inputs.push(source);
     }
     async getPrimaryVideoTrack() {
       return { rotation: 0, canDecode: async () => true, computeDuration: async () => 0.1, getColorSpace: async () => ({}) };
@@ -64,43 +66,43 @@ test('a preview clip opened while readbacks draw is decoded for the frame it was
   const { mediabunnyFrom } = await import('../runtime/engine-media.ts');
   mediabunnyFrom(async () => ({ Input, EncodedPacketSink, VideoSampleSink, ALL_FORMATS: [] }) as never);
 
-  // the engine's side, as engine/src/media/mod.rs keeps a preview's fed clip
-  let frame = 0;
+  // the engine's side: a preview's fed clip, by the preview's draw it was last drawn at
+  let draws = 0;
   let held: number | null = null;
-  const paint = () => {
-    frame++;
-    if (held !== null && held + 2 < frame) held = null;
-  };
-  let changes = 0;
   const driver = mediaDriver(
     async (req) => {
-      if (req.op === 'clip') held = frame;
-      if (req.op === 'pixels') paint();
+      if (req.op === 'clip') held = draws;
       return { answer: req.op === 'pixels' ? { wants: [] } : null };
     },
     (src) => src,
-    () => changes++,
+    () => {},
     { files: { blob: async () => new Blob(), source: (src) => src as never } },
   );
   const preview = () => {
-    paint();
+    draws++;
+    if (held !== null && held + 2 < draws) held = null;
     if (held === null) return [{ src: 'clip.mp4', preview: 'v', frames: [], waited: true, open: true }];
-    held = frame;
+    held = draws;
     return [{ src: 'clip.mp4', preview: 'v', frames: [0], waited: true }];
   };
   const tick = () => new Promise((r) => setTimeout(r, 0));
+  const bake = async (n: number) => {
+    for (let i = 0; i < n; i++) await driver.exact({ op: 'pixels', at: { frame: 40 + i } });
+  };
 
-  // the paused frame asks for its clip; the bake reads two frames of its own while it opens
+  // the paused frame asks for its clip; the bake reads on while it opens, and after
   driver.want(preview());
-  await driver.exact({ op: 'pixels', at: { frame: 40 } });
-  await driver.exact({ op: 'pixels', at: { frame: 41 } });
+  await bake(3);
   opened();
   while (held === null) await tick();
-  await driver.exact({ op: 'pixels', at: { frame: 42 } });
-  // its timing came in: the paused frame is drawn again, and waits on the clip's frame
-  assert.ok(changes > 0);
+  await bake(10);
+  driver.want(preview());
+  await bake(10);
   driver.want(preview());
   for (let i = 0; i < 5; i++) await tick();
+  assert.equal(held, draws);
+  assert.deepEqual(inputs, ['clip.mp4']);
   assert.deepEqual(disposed, []);
-  assert.deepEqual(decoded, ['clip.mp4']);
+  // the paused frame's clip is decoded for it
+  assert.ok(decoded.length > 0);
 });
