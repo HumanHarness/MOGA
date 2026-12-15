@@ -169,9 +169,11 @@ wrap_app! {
                 line.append_switch(Some(&s.into()));
             }
             // Linux and Windows paint in software (on_paint), the same pixels each run; Linux with no display either,
-            // on Chromium's headless platform
+            // on Chromium's headless platform. WebGL (three.js) then runs on SwiftShader, which Chromium no longer falls
+            // back to by itself: without enable-unsafe-swiftshader a page has no WebGL context and draws blank (#1547).
+            // "Unsafe" is about untrusted sites reaching a software GPU; these are the project's own pages.
             #[cfg(not(target_os = "macos"))]
-            for s in ["disable-gpu", "disable-gpu-compositing"] {
+            for s in ["disable-gpu", "disable-gpu-compositing", "enable-unsafe-swiftshader"] {
                 line.append_switch(Some(&s.into()));
             }
             #[cfg(target_os = "linux")]
