@@ -3,6 +3,7 @@
 // takes it (core/tsx-values.ts) and the list's keyframes move, ease or go (core/tsx-time.ts). Same inputs as on a JSON
 // composition; what a JSON element alone has (fit, a camera, an asset's props) is refused or left out. Part of the
 // operation registry (DP6).
+import { protectDriven } from '../../core/tsx-mapping.ts';
 import { setAttr, findElement } from '../../core/tsx-attr.ts';
 import { timeEdit } from '../../core/tsx-time.ts';
 import type { TsxTree } from '../../core/tsx-tree.ts';
@@ -111,6 +112,7 @@ export function tsxSetProps(
     for (const [attr, v] of Object.entries(x.props)) {
       const f = findElement(tree, x.element);
       if ('why' in f) throw new Error(f.why);
+      protectDriven(f.el.attrs[attr], attr);
       if (v === null && !(attr in f.el.attrs)) continue;
       tree = ok(setAttr(tree, f.path.join('/'), attr, v === null ? null : attrSource(v)));
     }

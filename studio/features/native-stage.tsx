@@ -49,6 +49,7 @@ type Msg = {
   seq?: number;
   composition?: string;
   tsx?: string;
+  tune?: unknown;
   theme?: string;
   version?: string;
   branch?: string;
@@ -68,6 +69,7 @@ type Msg = {
 /** What `/api/engine-source` is asked for a load, as the engine page asks it (runtime/engine-stage.ts `source`). */
 function sourceUrl(m: Msg): string {
   const q = new URLSearchParams({
+    ...(m.tsx && m.tune ? { tune: JSON.stringify(m.tune) } : {}),
     ...(m.tsx ? { tsx: m.tsx } : { composition: m.composition ?? '', ...(m.theme ? { theme: m.theme } : {}) }),
     ...(m.version !== undefined ? { version: m.version } : {}),
     ...(m.branch !== undefined ? { branch: m.branch } : {}),

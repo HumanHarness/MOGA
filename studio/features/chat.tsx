@@ -1,5 +1,6 @@
 // The conversation: messages with what they quote and the tools the agent used, and a composer that takes quotes,
 // @-mentions and /skills the way Tobs' composer does (the query after @ or / opens a list; picking one makes a chip).
+import { MappingReview } from './graph-focus';
 import { batch, cleanup, computed, effect, Image, keymap, Scroll, signal, Text, untracked, View, type Signal, type ViewRef } from 'nsh';
 import { viewable } from '../in-app';
 import { Button as Press, command, RichEditor, setSuggestionOpen, type RichNodeJSON } from 'nsh/base';
@@ -773,6 +774,7 @@ export function ChatPane() {
                 </Text>
               }
             >
+              <MappingReview />
               <Composer />
             </If>
           </View>

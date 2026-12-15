@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import { findElement, setAttr } from '../core/tsx-attr.ts';
 import { printTree } from '../core/tsx-tree.ts';
 import { valueOf } from '../core/tsx-values.ts';
-import { checkedMap } from '../core/tsx-mapping.ts';
+import { checkedMap, planMapping } from '../core/tsx-mapping.ts';
 import { layoutTargets } from '../core/tsx-dependencies.ts';
 import { compileTsx, compileTsxSources } from './tsx-compile.ts';
 import { sourceFiles } from './engine-preview.ts';
@@ -16,7 +16,7 @@ type Change = {
   element: string;
   attr: string;
   value: string | null;
-  guard: 'definition' | 'mapping' | 'layout';
+  guard: 'definition' | 'mapping' | 'layout' | 'independent';
   expected: string | null;
   instance?: string;
 };
@@ -54,7 +54,10 @@ export async function graphChange(dir: string, i: Change) {
     const el = found.el,
       prev = el.attrs[attr] ?? null;
     if (prev !== i.expected) throw Error(changed);
-    if (i.guard === 'layout') {
+    if (i.guard === 'independent') {
+      const proposal = planMapping(tree, element, { attr, action: 'keys', expected: i.expected });
+      if (value !== proposal.value) throw Error(changed);
+    } else if (i.guard === 'layout') {
       const from = prev === null ? null : valueOf(prev);
       const to = value === null ? null : valueOf(value);
       if (

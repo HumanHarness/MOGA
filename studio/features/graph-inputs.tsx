@@ -14,13 +14,18 @@ import { editTsx, tsxOpen, tsxState } from './tsx-open';
 import { pickTsx } from './tsx-picked';
 import { reveal, revealAttribute } from './tsx-nodes';
 import { byName, focusParam, params, shown } from './params';
-import { readMap } from '../../core/tsx-mapping.ts';
+import { mappedValue, readMap } from '../../core/tsx-mapping.ts';
+import { showMapping } from './graph-focus';
 import { graphMapping } from './graph-mapping';
 
 const label = 'text-(length:--type-label-medium) text-foreground';
 const tree = () => tsxOpen()!.tree;
 const leaf = (path: string) => path.split('/').at(-1)!;
 const name = (e: Dependency['to']) => e.path.split('/').slice(1).join('/') + '.' + e.attr;
+function editable(e: Dependency['to']) {
+  const at = findElement(tree(), e.path);
+  return 'el' in at && !!readMap(at.el.attrs[e.attr] ?? '');
+}
 function endpoint(e: Dependency['to']) {
   const x = byName().get(name(e).replace(/\.(?=[^.]+$)/, '/'));
   const at = findElement(tree(), e.path);
@@ -29,8 +34,7 @@ function endpoint(e: Dependency['to']) {
   if (m) {
     const source = byName().get(m.element + '/' + m.attr);
     if (source && params()) {
-      const f = (Number(shown(params()!, source)) - m.min) / (m.max - m.min);
-      return name(e) + ' = ' + Number((m.low + (m.high - m.low) * (m.clamp ? Math.max(0, Math.min(1, f)) : f)).toFixed(3));
+      return name(e) + ' = ' + Number(mappedValue(m, Number(shown(params()!, source))).toFixed(3));
     }
   }
   const v = x && params() ? shown(params()!, x) : 'el' in at ? at.el.attrs[e.attr] : undefined;
@@ -68,7 +72,18 @@ export function Trace(props: { wire: CompWire | null; layer?: string }) {
               <Text class={label}>→</Text>
               <Button size="sm" variant="text" testID={'graph-to-' + name(e().to)} label={endpoint(e().to)} onPress={() => locate(e().to)} />
               <If when={e().kind === 'prop'}>
-                <Button size="sm" variant="tonal" label={tr('graph.mapping')} onPress={() => graphMapping.set(name(e().to))} />
+                <If
+                  when={editable(e().to)}
+                  else={<Button size="sm" variant="tonal" label={tr('graph.mapping')} onPress={() => graphMapping.set(name(e().to))} />}
+                >
+                  <Button
+                    size="sm"
+                    variant="tonal"
+                    testID={'graph-source-' + name(e().to)}
+                    label={tr('graph.source')}
+                    onPress={() => showMapping(e().to.path.split('/').slice(1).join('/'), e().to.attr)}
+                  />
+                </If>
               </If>
             </View>
           )}

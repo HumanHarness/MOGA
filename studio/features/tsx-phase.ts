@@ -16,7 +16,14 @@ export type LayerEdit = { layer: string | null; edit: NodeEdit };
 /** One attribute of any element (a `<Layer>`'s parent or matte), as set_tsx_attr takes it: its source, or null to take
  * it away. */
 export type AttrEdit = {
-  set: { guard?: 'layout' | 'mapping' | 'definition'; expected?: string | null; instance?: string; element: string; attr: string; value: string | null };
+  set: {
+    guard?: 'layout' | 'mapping' | 'definition' | 'independent';
+    expected?: string | null;
+    instance?: string;
+    element: string;
+    attr: string;
+    value: string | null;
+  };
 };
 /** Several attributes in one write, as set_tsx_attrs takes them: the same move of several picked layers. */
 export type AttrsEdit = { sets: AttrEdit['set'][] };

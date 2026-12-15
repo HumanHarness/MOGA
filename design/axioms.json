@@ -55,6 +55,7 @@
         "ops/labels.ts",
         "core/props.ts",
         "core/params.ts",
+        "core/mapping-input.ts",
         "core/shapes.ts",
         "core/sampler.ts",
         "core/fit-keys.ts",

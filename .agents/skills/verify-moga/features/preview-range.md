@@ -28,3 +28,12 @@ inspect rig/backplate and check the source line. Edit the shared y value, discon
 and reconnect slotOf, then map drift.value to twin.yaw. After undo, redo and a fresh
 launch at frame 30, twin reads 28 while the first instance still reads 32. Run
 the same test with --dark. The parent picker must fit the short graph pane.
+
+Run `node scripts/test-kiko.ts --mapping` in both themes. In the composition graph,
+follow drift.value to twin.yaw and open its property. Replay the saved test chat's
+proposal at frame 15, cancel, reverse the range, cancel and set the endpoint to 31.
+Compare the original with the draft and apply. Turn the mapping into keys, undo,
+follow the driver and reopen. Check the right avatar at frames 0, 15 and 30
+(0, 15.5 and 31 degrees) while the left stays at -8. Inspect the flow screenshots
+under out/studio-nsh and the saved mapped-kiko composition. The MCP and agent
+tool contracts are covered separately by `node --test test/tsx-mapping.test.ts`.

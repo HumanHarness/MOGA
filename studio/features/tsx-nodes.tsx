@@ -12,11 +12,11 @@ import { controlSections } from '../../core/tool-console.ts';
 import { ConsoleControl } from './control-console';
 import { ParameterControl } from './camera-pad';
 import { viewOnlyNow } from './read-only';
-import { computed, List, Scroll, signal, Text, untracked, View } from 'nsh';
+import { cleanup, type ScrollRef, type ViewRef, computed, List, Scroll, signal, Text, untracked, View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import type { TsxEl } from '../../core/tsx-tree.ts';
 import { activeTab, playhead } from '../store';
-import { here, scoped, scopedComputed } from '../scope';
+import { here, perScope, scoped, scopedComputed } from '../scope';
 import { op } from '../api';
 import { playing } from '../store';
 import { held } from './held-param';
@@ -26,6 +26,8 @@ import { Row, PropertyName } from './tsx-tree-row';
 import { nodeIcon, nodeLabel } from './node-look';
 import { iconsOnly } from './tab-layout';
 import { editTsx, tsxState, tsxOpen, tsxFormat } from './tsx-open';
+import { DrivenField } from './graph-focus';
+import { readMap } from '../../core/tsx-mapping.ts';
 import { Field } from './tsx-field';
 import { valueOf } from '../../core/tsx-values.ts';
 import { byName, filtered, focusParam, lookOf, params, stopHere, toggleKey, type Param } from './params';
@@ -91,6 +93,35 @@ export function revealParam(x: Param | null) {
   remember(next);
 }
 
+const rows = perScope(() => ({ refs: new Map<string, ViewRef>(), view: undefined as ScrollRef | undefined, offset: 0, pending: '' }));
+function scrollToParam(key: string) {
+  const state = rows(),
+    row = state.refs.get(key),
+    view = state.view;
+  if (!row || !view || state.pending !== key) return;
+  void Promise.all([view.measure(), row.measure()])
+    .then(([box, at]) => {
+      if (!box || !at || state.pending !== key || state.refs.get(key) !== row) return;
+      state.pending = '';
+      view.scrollTo({ y: Math.max(0, state.offset + at.pagePosition.y - box.pagePosition.y - 28), animated: false });
+    })
+    .catch(() => {});
+}
+export function revealMapping(path: string[], attr: string) {
+  const key = path.join('/') + '/' + attr,
+    x = byName().get(key);
+  const state = rows();
+  state.pending = key;
+  if (x?.owner === '') {
+    revealParam(x);
+    state.view?.scrollTo({ y: 0, animated: false });
+    state.pending = '';
+  } else {
+    if (path.length === 1) revealAttribute(path[0]!);
+    else reveal(path[0]!, path.at(-1)!);
+    scrollToParam(key);
+  }
+}
 function GlobalValues(props: { inset?: boolean }) {
   return (
     <View class="gap-(--space-2) px-(--space-2)" testID="tsx-global">
@@ -356,6 +387,13 @@ function locate(id: string) {
 }
 
 function TsxRows() {
+  const state = rows();
+  cleanup(() => {
+    state.view = undefined;
+    state.offset = 0;
+    state.pending = '';
+    state.refs.clear();
+  });
   const all = computed(elements);
   const globalOpen = () =>
     opened().has('@layout/global') ||
@@ -428,7 +466,13 @@ function TsxRows() {
             }}
           />
         </If>
-        <Scroll class="min-h-0 flex-1" contentClass="gap-(--space-1) pb-(--space-2)" testID="tsx-rows">
+        <Scroll
+          ref={(r) => (state.view = r)}
+          onScroll={(e) => (state.offset = e.offset.y)}
+          class="min-h-0 flex-1"
+          contentClass="gap-(--space-1) pb-(--space-2)"
+          testID="tsx-rows"
+        >
           <If when={globalOpen()}>
             <GlobalValues />
           </If>
@@ -602,7 +646,14 @@ function ValueRow(props: { last: boolean; compact: boolean; layer: string; node:
     return sliderOf(tree, props.layer ? props.layer + '/' + props.node : props.node, props.name);
   });
   const x = () => byName().get([props.layer, props.node, props.name].filter(Boolean).join('/'));
-  const stack = () => props.compact || !!slider();
+  const state = rows(),
+    key = [props.layer, props.node, props.name].filter(Boolean).join('/');
+  let ref: ViewRef | undefined;
+  cleanup(() => {
+    if (state.refs.get(key) === ref) state.refs.delete(key);
+  });
+  const driven = readMap(props.src);
+  const stack = () => !!driven || props.compact || !!slider();
   /** Source written as typed (an expression, keyframes of text): no draft, nothing on the stage. */
   const source = (src: string) =>
     void editTsx(
@@ -620,27 +671,41 @@ function ValueRow(props: { last: boolean; compact: boolean; layer: string; node:
             (stack() ? '' : 'min-h-9 flex-row items-center ') +
             (x() && filtered() === x()!.name ? PARAM_LOOK[lookOf(params()!, x()!.name)].fill : 'hover:bg-accent')
           }
+          ref={(r) => {
+            ref = r;
+            state.refs.set(key, r);
+          }}
+          onLayout={() => {
+            if (state.pending === key) scrollToParam(key);
+          }}
           testID={id()}
         >
           <View class={stack() ? 'h-6 flex-row' : 'min-w-0 flex-1 flex-row'}>
             <PropertyName x={x()} label={props.name} id={id()} />
           </View>
-          <View class={(stack() || x() ? '' : 'flex-1 ') + 'flex-row items-center justify-end gap-(--space-1)'}>
-            <Field engineValue={engineValue} param={x()} slider={slider} v={v()} at={at} id={id()} source={source} />
-            <If when={x()}>
-              {(x) => (
-                <IconButton
-                  size="sm"
-                  testID={id() + '-key'}
-                  icon={stopHere(params()!, x()) ? 'diamond-filled' : 'diamond-plus'}
-                  label={stopHere(params()!, x()) ? tr('preview.params_key_remove') : tr('preview.params_key_add')}
-                  tone={PARAM_LOOK[lookOf(params()!, x().name)].ink}
-                  disabled={playhead() < (x().node?.offset ?? 0)}
-                  onPress={() => void toggleKey(params()!, x())}
-                />
-              )}
-            </If>
-          </View>
+          <If
+            when={driven}
+            else={
+              <View class={(stack() || x() ? '' : 'flex-1 ') + 'flex-row items-center justify-end gap-(--space-1)'}>
+                <Field engineValue={engineValue} param={x()} slider={slider} v={v()} at={at} id={id()} source={source} />
+                <If when={x()}>
+                  {(x) => (
+                    <IconButton
+                      size="sm"
+                      testID={id() + '-key'}
+                      icon={stopHere(params()!, x()) ? 'diamond-filled' : 'diamond-plus'}
+                      label={stopHere(params()!, x()) ? tr('preview.params_key_remove') : tr('preview.params_key_add')}
+                      tone={PARAM_LOOK[lookOf(params()!, x().name)].ink}
+                      disabled={playhead() < (x().node?.offset ?? 0)}
+                      onPress={() => void toggleKey(params()!, x())}
+                    />
+                  )}
+                </If>
+              </View>
+            }
+          >
+            <DrivenField target={{ element: [props.layer, props.node].filter(Boolean).join('/'), attr: props.name }} id={id()} />
+          </If>
         </View>
       </View>
     </Branch>

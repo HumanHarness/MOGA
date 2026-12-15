@@ -79,7 +79,7 @@ export const TSX_OPERATIONS: Operation[] = [
     name: 'set_tsx_attr',
     fr: 'FR4',
     description:
-      'For graph edits pass guard (mapping, layout or definition), expected (previous attribute source, null for omitted, definition revision from read_tsx for shared edits), and instance for a shared component. Set or take away one attribute of any element in a composition written in TSX, printed back to the file: what the parameter panel writes. element: its id, or where ids repeat, the ids from the root down joined with / (layers/badge/bar). value: source text, null takes the attribute away. Refused with why, and the file left as it was: no such element or more than one, id (rename it), a layer node\'s in, of or map (link or unlink), a value neither "text" nor {expression}. Answers the file\'s new tree and text, like read_tsx.',
+      'For graph edits pass guard (mapping, independent for equivalent keys, layout or definition), expected (previous attribute source, null for omitted, definition revision from read_tsx for shared edits), and instance for a shared component. Set or take away one attribute of any element in a composition written in TSX, printed back to the file: what the parameter panel writes. element: its id, or where ids repeat, the ids from the root down joined with / (layers/badge/bar). value: source text, null takes the attribute away. Refused with why, and the file left as it was: no such element or more than one, id (rename it), a layer node\'s in, of or map (link or unlink), a value neither "text" nor {expression}. Answers the file\'s new tree and text, like read_tsx.',
     mutates: true,
     input: {
       type: 'object',
@@ -87,7 +87,7 @@ export const TSX_OPERATIONS: Operation[] = [
       properties: {
         path: { type: 'string', description: 'compositions/<name>.tsx' },
         element: { type: 'string', description: 'The element: its id, or its path of ids from the root joined with /' },
-        guard: { type: 'string', enum: ['mapping', 'layout', 'definition'] },
+        guard: { type: 'string', enum: ['mapping', 'layout', 'definition', 'independent'] },
         expected: { type: ['string', 'null'] },
         instance: { type: 'string' },
         attr: { type: 'string', description: 'The attribute' },

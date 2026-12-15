@@ -13,6 +13,7 @@
 // picked deleted, a node added from the node search (graph-search.tsx). Frames are drawn around boxes, moved with what they hold, resized,
 // renamed and deleted (place_nodes frame). Ctrl/⌘ + the wheel zooms, the wheel scrolls, and a held drag near an edge
 // scrolls on. Where the view was moved and zoomed to is the Studio's, never the file's.
+import { MappingDetail, focusedMap } from './graph-focus';
 import { InstanceGraph, Trace } from './graph-inputs';
 import { MappingEditor, canMap, graphMapping } from './graph-mapping';
 import { type LinkDraft, curveOf, pointOn, ghostOf, drawWires, isWire, mid, nearestWire } from './graph-wires';
@@ -56,7 +57,7 @@ import { cancelPlace, commitPlace, graphHeld, graphHeldMany, holdPlace, placeDra
 import { CompView, compWire, compWireHint, cutCompWire } from './graph-comp';
 import { CompTools } from './graph-comp-extras';
 import { PresetsButton, PresetsRow, presetsOpen } from './graph-presets';
-import { reveal } from './tsx-nodes';
+import { reveal, revealMapping } from './tsx-nodes';
 import { editTsx, placeTsx, tsxOpen, tsxState } from './tsx-open';
 import { findLayer, pickedLayer, pickedNode, type TsxPick } from './tsx-pick';
 import { pickTsx, tsxPick } from './tsx-picked';
@@ -81,6 +82,13 @@ const linkDraft = scoped<LinkDraft | null>(null);
 const placesNow = () => tsxState().places;
 
 export function GraphPane() {
+  return (
+    <If when={focusedMap()} else={<GraphOverview />}>
+      <MappingDetail reveal={revealMapping} />
+    </If>
+  );
+}
+function GraphOverview() {
   const open = () => tsxOpen();
   const pick = () => tsxPick();
   const layer = (): TsxEl | null => {

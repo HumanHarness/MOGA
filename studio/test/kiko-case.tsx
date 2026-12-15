@@ -178,3 +178,119 @@ export function checkKiko(server: string, colorScheme: 'dark' | 'light', reopen:
     210000,
   );
 }
+
+export function checkMapping(server: string, colorScheme: 'dark' | 'light', reopen: boolean) {
+  test(
+    reopen ? 'Kiko · seek a saved mapping' : 'Kiko · one draft in chat, the property and graph',
+    async () => {
+      const app = await open('./kiko-entry.tsx', {
+        platform: 'macos',
+        locale: 'zh-CN',
+        colorScheme,
+        network: 'live',
+        width: 1540,
+        height: 1050,
+        storage: {
+          'moga.server': server,
+          'moga.native-preview': 'true',
+          'moga.ask-analytics': 'off',
+          'moga.launcher': 'off',
+          'moga.settings': JSON.stringify({ ui: 'zh-CN' }),
+          'moga.tabs': JSON.stringify({ width: 330 }),
+          'moga.layout.v2': JSON.stringify({
+            layout: {
+              t: 'split',
+              id: 'root',
+              axis: 'row',
+              kids: [stack('chat'), { t: 'split', id: 'work', axis: 'col', kids: [stack('preview'), stack('graph')] }],
+            },
+            fronts: {},
+            sizes: { root: [345, 1160], work: [630, 350] },
+            homes: {},
+            floating: [],
+          }),
+        },
+      });
+      const shot = async (name: string) => {
+        await app.wait(750);
+        await app.screenshot('../out/studio-nsh/kiko-' + name + '.png');
+      };
+      const ready = async () => {
+        await app.wait(600);
+        await app.waitFor('id:tsx-phase-ready', { timeout: 20000 });
+        expect(app.shows('id:tsx-refused')).toBe(false);
+      };
+      await app.waitFor('id:rail-chat', { timeout: 60000 });
+      await app.keyboard.press('f6');
+      await app.waitFor('id:tsx-layer-kiko', { timeout: 30000 });
+      await app.wait(1600);
+      if (app.shows('id:error-notice-close')) await app.press('id:error-notice-close');
+
+      await app.keyboard.press('f7');
+      await app.press('id:graph-show-trace');
+      await app.waitFor('id:graph-source-twin.yaw');
+      await app.press('id:graph-source-twin.yaw');
+      await app.waitFor('id:mapping-detail');
+      await app.press('id:mapping-output');
+      await app.waitFor('id:tsx-layer-twin');
+      await app.wait(650);
+      await shot('flow-ready');
+      await app.waitFor('id:tsx-value-twin-yaw-binding');
+      await app.press('id:tsx-value-twin-yaw-binding');
+      await app.wait(350);
+      if (reopen) {
+        await app.keyboard.press('f9');
+        await app.wait(800);
+        expect(app.texts()).toContain('15.5');
+        await shot('flow-reopen');
+        return;
+      }
+      await app.waitFor('id:mapping-proposal');
+      await app.press('id:mapping-proposal');
+      await app.waitFor('id:mapping-review');
+      await app.keyboard.press('f9');
+      await app.wait(700);
+      expect(app.texts()).toContain('15.5');
+      await shot('flow-chat');
+      await app.press('id:review-cancel');
+      await app.keyboard.press('f7');
+      await app.wait(700);
+      expect(app.shows('id:mapping-review')).toBe(false);
+      expect(app.texts()).toContain('28');
+      await app.press('id:mapping-more');
+      await app.press('id:graph-map-flip');
+      await app.press('id:graph-map-apply');
+      await app.waitFor('id:mapping-review');
+      await shot('flow-flipped');
+      await app.press('id:mapping-cancel');
+      await app.press('id:mapping-high');
+      await app.waitFor('id:mapping-high-input');
+      for (let i = 0; i < 6; i++) await app.keyboard.press('backspace');
+      await app.type('id:mapping-high-input', '31');
+      await app.submit('id:mapping-high-input');
+      await app.waitFor('id:mapping-review');
+      expect(app.texts()).toContain('31');
+      await shot('flow-proposal');
+      await app.press('id:review-compare');
+      await shot('flow-original');
+      await app.press('id:review-compare');
+      await app.press('id:review-apply');
+      await ready();
+      await app.waitFor('id:mapping-keys');
+      await shot('flow-applied');
+      await app.press('id:mapping-keys');
+      await app.press('id:mapping-confirm');
+      await ready();
+      await app.waitFor('id:tsx-value-twin-yaw-key');
+      await shot('flow-keys');
+      await app.press('id:playbar-undo');
+      await app.waitFor('id:tsx-value-twin-yaw-binding', { timeout: 20000 });
+      await app.press('id:tsx-value-twin-yaw-graph');
+      await app.waitFor('id:mapping-driver');
+      await app.press('id:mapping-driver');
+      await app.waitFor('id:inline-parameters');
+      await shot('flow-driver');
+    },
+    120000,
+  );
+}

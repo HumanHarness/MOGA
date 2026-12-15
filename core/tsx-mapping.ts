@@ -3,16 +3,14 @@ import { instanceAttrs, trackKind } from './tsx-inputs.ts';
 import { findElement } from './tsx-attr.ts';
 import type { TsxTree, TsxEl } from './tsx-tree.ts';
 import { dependencies } from './tsx-dependencies.ts';
-import { valueOf } from './tsx-values.ts';
+import { windowOf } from './tsx-time.ts';
+import type { Mapping, MappingInput, MappingPlan } from './mapping-input.ts';
+import { sourceOf, valueOf } from './tsx-values.ts';
 
-export type Mapping = { element: string; attr: string; min: number; max: number; low: number; high: number; clamp: boolean };
+export type { Mapping } from './mapping-input.ts';
 const id = /^[\w-]+$/;
-export function mapSource(m: Mapping) {
-  if (!id.test(m.element) || !id.test(m.attr) || ![m.min, m.max, m.low, m.high].every(Number.isFinite) || m.min >= m.max) throw Error('Invalid range');
-  const read = `prop('${m.element}', '${m.attr}')`;
-  const fraction = `((${read} - (${m.min})) / (${m.max} - (${m.min})))`;
-  return `{(t) => ${m.low} + (${m.high} - (${m.low})) * ${m.clamp ? 'clamp(' + fraction + ', 0, 1)' : fraction}}`;
-}
+import { mapSource } from './mapping-input.ts';
+export { mapSource };
 export function readMap(src: string): Mapping | null {
   if (/["'][^"']*\s[^"']*["']/.test(src.replace(/['"]\s*,\s*['"]/g, ','))) return null;
   const s = src
@@ -75,4 +73,77 @@ export function checkedMap(tree: TsxTree, element: string, attr: string, value: 
   const { edges } = dependencies(tree);
   for (const layer of reachable) for (const e of edges) if (e.from.layer === layer) reachable.add(e.to.layer);
   if (reachable.has(m.element)) throw Error('Control cycle');
+}
+
+export function mappedValue(m: Mapping, n: number) {
+  const f = (n - m.min) / (m.max - m.min);
+  return m.low + (m.high - m.low) * (m.clamp ? Math.max(0, Math.min(1, f)) : f);
+}
+
+export function protectDriven(src: string | undefined, attr: string) {
+  if (!src) return;
+  const v = valueOf(src);
+  if (v.kind === 'source' && /=>|\bprop\s*\(/.test(src))
+    throw Error(attr + ' is driven by an expression. Read element_params and use mapping to change its range or convert to keys.');
+}
+
+function independentKeys(tree: TsxTree, target: string, m: Mapping) {
+  const from = findElement(tree, m.element),
+    to = findElement(tree, target);
+  if ('why' in from || 'why' in to) throw Error('Mapping endpoint missing');
+  const src = from.el.attrs[m.attr];
+  const v = src ? valueOf(src) : null;
+  if (!v || !(v.kind === 'number' || (v.kind === 'keys' && v.numeric))) throw Error('Expected a numeric control');
+  const ends = [from, to].map((e) => windowOf(tree, e.path));
+  if (
+    ends.some((w) => 'why' in w || w.start !== 0) ||
+    [from, to].some((e) =>
+      e.path.slice(1).some((_, i) => {
+        const item = findElement(tree, e.path.slice(0, i + 2).join('/'));
+        return 'el' in item && ['time', 'speed', 'loop', 'inPoint'].some((a) => a in item.el.attrs);
+      }),
+    )
+  )
+    throw Error('Keep the mapping: independent keys need the same unretimed clock');
+  const stops = v.kind === 'number' ? [{ at: 0, value: v.n }] : v.stops;
+  if (
+    stops.some(
+      (s) =>
+        typeof s.value !== 'number' ||
+        (m.clamp && (s.value < m.min || s.value > m.max || (s.ease !== undefined && !['linear', 'hold'].includes(String(s.ease))))),
+    )
+  )
+    throw Error('Keep the mapping: clipping the curve may change its motion');
+  return sourceOf({ kind: 'keys', numeric: true, stops: stops.map((s) => ({ ...s, value: mappedValue(m, Number(s.value)) })) });
+}
+
+/** A proposal, a graph edit and a batch edit all go through the same checks. */
+export function planMapping(tree: TsxTree, element: string, input: MappingInput): MappingPlan {
+  const found = findElement(tree, element);
+  if ('why' in found) throw Error(found.why);
+  const path = found.path.slice(1).join('/');
+  const target = mapTargets(tree).find((t) => t.element === path && t.attr === input.attr);
+  if (!target || target.locked) throw Error('Keep the original expression or keys. Choose an editable numeric target.');
+  const { expected, map: old } = target;
+  if (input.expected !== undefined && expected !== input.expected) throw Error('Source changed. Read element_params again.');
+  if (input.action === 'keys') {
+    if (!old) throw Error('No mapping to convert to keys');
+    if (['low', 'high', 'min', 'max', 'driver', 'clamp'].some((field) => field in input)) throw Error('Convert the existing mapping before changing keys');
+    return { element: path, attr: input.attr, expected, value: independentKeys(tree, path, old), before: old, after: null };
+  }
+  const driver = drivers(tree).find((d) => d.element === (input.driver ?? old?.element));
+  if (!driver) throw Error('Choose a declared Null slider from drivers');
+  const keep = driver.element === old?.element ? old : null;
+  const after: Mapping = {
+    element: driver.element,
+    attr: driver.attr,
+    min: input.min ?? keep?.min ?? driver.min,
+    max: input.max ?? keep?.max ?? driver.max,
+    low: input.low ?? old?.low ?? 0,
+    high: input.high ?? old?.high ?? 1,
+    clamp: input.clamp ?? old?.clamp ?? true,
+  };
+  const value = mapSource(after);
+  checkedMap(tree, path, input.attr, value);
+  return { element: path, attr: input.attr, expected, value, before: old, after };
 }
