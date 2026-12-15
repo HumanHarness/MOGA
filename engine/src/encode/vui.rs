@@ -532,28 +532,31 @@ mod tests {
                 .unwrap();
             String::from_utf8(out.stdout).unwrap()
         };
-        assert_eq!(transfer().trim(), "reserved");
+        // every SPS in the file, the repeated ones in the samples too, as ffmpeg reads them (ffprobe names 0
+        // "reserved" or "unknown" by its version)
+        let transfers = || {
+            let out = std::process::Command::new("ffmpeg")
+                .args(["-v", "info", "-i"])
+                .arg(&path)
+                .args(["-c", "copy", "-bsf:v", "trace_headers", "-f", "null", "-"])
+                .output()
+                .unwrap();
+            let trace = String::from_utf8_lossy(&out.stderr).into_owned();
+            let values: Vec<String> = trace
+                .lines()
+                .filter(|l| l.contains("transfer_characteristics"))
+                .filter_map(|l| l.rsplit("= ").next())
+                .map(|v| v.trim().to_owned())
+                .collect();
+            assert!(values.len() > 1, "{trace}");
+            values
+        };
+        assert!(transfers().iter().all(|v| v == "0"));
         let before = frames();
         set_transfer(&path, 18).unwrap();
+        assert!(transfers().iter().all(|v| v == "18"));
         assert_eq!(transfer().trim(), "arib-std-b67");
         assert_eq!(frames(), before);
-        // every SPS in the file was set: the repeated ones in the samples too
-        let out = std::process::Command::new("ffmpeg")
-            .args(["-v", "info", "-i"])
-            .arg(&path)
-            .args(["-c", "copy", "-bsf:v", "trace_headers", "-f", "null", "-"])
-            .output()
-            .unwrap();
-        let trace = String::from_utf8_lossy(&out.stderr);
-        let transfers: Vec<&str> = trace
-            .lines()
-            .filter(|l| l.contains("transfer_characteristics"))
-            .collect();
-        assert!(transfers.len() > 1, "{trace}");
-        assert!(
-            transfers.iter().all(|l| l.trim_end().ends_with("= 18")),
-            "{transfers:?}"
-        );
         std::fs::remove_dir_all(&dir).ok();
     }
 
