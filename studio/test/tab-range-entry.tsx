@@ -1,4 +1,5 @@
 import { keymap } from 'nsh';
+import { setTabs } from '../features/tab-layout';
 import { rpc } from '../api';
 import { loadProject, openTab } from '../store';
 import '../App';
@@ -31,6 +32,8 @@ const demo = {
 };
 keymap.bind(
   {
+    f8: () => setTabs({ width: 192 }),
+    f9: () => setTabs({ width: 290 }),
     f6: () =>
       void rpc('put_composition', { name: 'tab-range-demo', composition: demo })
         .then(() => loadProject())

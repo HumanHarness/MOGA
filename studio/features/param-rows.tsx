@@ -27,7 +27,7 @@ import { colorOf, tokenList, tokenTitle } from './choices';
 import { seek } from './feedback';
 import { holdParam, setHeldParam } from './held-param';
 import { layerFocus, openGroup } from './layer-focus';
-import { focusValues, valueFocus } from './adjusted';
+import { focusValues, toggleValues, valuesOpen, valueFocus } from './adjusted';
 import { KeyChips } from './param-chips';
 import {
   draft,
@@ -306,17 +306,21 @@ function LongStops(props: { p: Params; x: Param }) {
 
 /** One value: its colour, name (and unit), how many keyframes it has (a press unfolds them), its keyframe diamond, and
  * its control under them. */
-function ParamRow(props: { p: Params; x: Param; composition: string; showStops?: boolean }) {
+function ParamRow(props: { nested?: boolean; p: Params; x: Param; composition: string; showStops?: boolean }) {
   const x = () => props.x;
   const open = signal(!!props.showStops);
   const width = signal(0);
-  const inline = () => width() >= 240 && x().type === 'number' && (x().min === undefined || x().max === undefined || width() >= 340);
+  const inline = () => width() >= (props.nested ? 172 : 240) && x().type === 'number' && (x().min === undefined || x().max === undefined || width() >= 340);
   const atKey = () => !!stopHere(props.p, x());
   const n = () => x().stops?.length ?? 0;
   const look = () => PARAM_LOOK[lookOf(props.p, x().name)];
   const focus = () => {
     if (!x().keyable) return;
-    if (openGroup() !== null) focusValues({ composition: props.composition, scene: openGroup()!, layer: props.p.element });
+    if (openGroup() !== null) {
+      const row = { composition: props.composition, scene: openGroup()!, layer: props.p.element };
+      if (props.nested && !valuesOpen(row)) toggleValues(row);
+      focusValues(row);
+    }
     focusParam(x().name, props.p);
   };
   return (
@@ -335,7 +339,13 @@ function ParamRow(props: { p: Params; x: Param; composition: string; showStops?:
             class="min-w-0 flex-1 flex-row items-center gap-(--space-1)"
             tooltip={x().description ? <Hint>{x().description!}</Hint> : undefined}
           >
-            <Text class="min-w-0 shrink truncate text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-foreground">
+            <Text
+              class={
+                props.nested
+                  ? 'min-w-0 shrink truncate text-(length:--type-body-small) text-foreground'
+                  : 'min-w-0 shrink truncate text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-foreground'
+              }
+            >
               {x().label}
             </Text>
             <If when={x().unit}>
@@ -465,14 +475,14 @@ function Rows(props: { heading: JSX.Element }) {
   );
 }
 
-function InlineValues(props: { p: Params; composition: string; keyedOnly: boolean; showStops?: boolean }) {
+function InlineValues(props: { nested?: boolean; p: Params; composition: string; keyedOnly: boolean; showStops?: boolean }) {
   const visible = computed(() => props.p.params.filter((x) => !props.keyedOnly || !props.p.keys.length || x.stops?.length));
   return (
     <Each of={visible()} key={(x: Param) => JSON.stringify([props.p.element, x.name, x.type])}>
       {(x: () => Param) => (
-        <Branch last={visible().at(-1)?.name === x().name}>
+        <Branch nested={props.nested} last={visible().at(-1)?.name === x().name}>
           <View class="ml-(--space-8)">
-            <ParamRow p={props.p} x={x()} composition={props.composition} showStops={props.showStops} />
+            <ParamRow nested={props.nested} p={props.p} x={x()} composition={props.composition} showStops={props.showStops} />
           </View>
         </Branch>
       )}
@@ -482,7 +492,7 @@ function InlineValues(props: { p: Params; composition: string; keyedOnly: boolea
 
 /** An element's values: the chips of those with keyframes, then a row for each (with `keyedOnly`, only those with
  * keyframes, while it has any). */
-function Values(props: { keyedOnly?: boolean }) {
+function Values(props: { keyedOnly?: boolean; nested?: boolean }) {
   const p = () => params()!;
   const openStops = computed(() => p().params.reduce((n, x) => n + (x.stops?.length ?? 0), 0) <= INLINE_STOPS);
   const comp = () => valueFocus()?.composition ?? '';
@@ -503,7 +513,7 @@ function Values(props: { keyedOnly?: boolean }) {
           </Each>
         }
       >
-        <InlineValues p={p()} composition={comp()} keyedOnly={!!props.keyedOnly} showStops={openStops()} />
+        <InlineValues nested={props.nested} p={p()} composition={comp()} keyedOnly={!!props.keyedOnly} showStops={!props.nested && openStops()} />
       </If>
     </>
   );
@@ -524,7 +534,7 @@ export function showAnimated(id: string) {
  * (tab-elements.tsx), so with many elements they are where the element is, never a scroll away under the list. */
 // An expanded sibling keeps its own read and edit target. Only the active
 // element supplies chips to the shared play bar.
-function SiblingValues(props: { id: string }) {
+function SiblingValues(props: { id: string; trackOnly?: boolean }) {
   const data = signal<Params | null>(null);
   const failed = signal('');
   const w = currentWindow();
@@ -533,9 +543,14 @@ function SiblingValues(props: { id: string }) {
     latest++;
   });
   const current = computed(() => {
-    paramsVersion();
-    void timeline()?.paramsRequest;
+    const tl = timeline();
+    const version = paramsVersion();
     const n = ++latest;
+    const row = tl?.composition === composition() && tl?.paramsVersion === version ? tl?.rowParams?.[props.id] : undefined;
+    if (row?.element === props.id && row.keys) {
+      const cached = { ...row, keys: row.keys };
+      return () => cached;
+    }
     void rpc('element_params', { composition: composition(), element: props.id }, w).then(
       (p) =>
         w.run(() => {
@@ -556,15 +571,15 @@ function SiblingValues(props: { id: string }) {
   });
   return (
     <If when={current()()} else={<Text class="text-muted-foreground text-(length:--type-body-small)">{failed() || tr('common.loading')}</Text>}>
-      {(p) => <InlineValues p={p()} composition={composition()} keyedOnly={keyedOnly(props.id)} />}
+      {(p) => <InlineValues nested={props.trackOnly !== undefined} p={p()} composition={composition()} keyedOnly={props.trackOnly ?? keyedOnly(props.id)} />}
     </If>
   );
 }
-export function ElementValues(props: { id: string }) {
+export function ElementValues(props: { id: string; trackOnly?: boolean }) {
   const here = () => valueFocus()?.layer === props.id && params()?.element === props.id;
   return (
     <View class="gap-(--space-1)" testID={`element-values-${props.id}`}>
-      <If when={valueFocus()?.layer === props.id} else={<SiblingValues id={props.id} />}>
+      <If when={valueFocus()?.layer === props.id} else={<SiblingValues id={props.id} trackOnly={props.trackOnly} />}>
         <If
           when={here() && params()!.params.length > 0}
           else={
@@ -573,7 +588,7 @@ export function ElementValues(props: { id: string }) {
             </Text>
           }
         >
-          <If when={params()!.keys.length > 0}>
+          <If when={props.trackOnly === undefined && params()!.keys.length > 0}>
             <View class="flex-row px-(--space-1)">
               <Chip
                 label={keyedOnly(props.id) ? tr('preview.values_all', { n: params()!.params.length }) : tr('preview.values_keyed')}
@@ -584,7 +599,7 @@ export function ElementValues(props: { id: string }) {
               />
             </View>
           </If>
-          <Values keyedOnly={keyedOnly(props.id)} />
+          <Values nested={props.trackOnly !== undefined} keyedOnly={props.trackOnly ?? keyedOnly(props.id)} />
         </If>
       </If>
     </View>

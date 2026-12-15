@@ -17,6 +17,9 @@ export const adjustable = scopedComputed<LayerFocus | null>(
   { equals: same },
 );
 
+// A plain pick in the track tree already has its controls under the row.
+// Match the pick itself so another click on the canvas still has its toolbar.
+export const inlinePick = scoped<ReturnType<typeof selection>>(null);
 const expanded = scoped<ReadonlyMap<string, LayerFocus>>(new Map());
 const key = (row: LayerFocus) => JSON.stringify([row.composition, row.scene, row.layer]);
 // Editing an expanded sibling changes the play bar's target without opening a selection toolbar over its fields.

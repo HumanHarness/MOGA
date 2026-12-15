@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { columnSizes, trackGroups } from '../studio/features/preview-layout.ts';
+import { columnSizes, trackContents, trackGroups } from '../studio/features/preview-layout.ts';
 
 test('the split leaves space for content even in a short window', () => {
   assert.equal(columnSizes(800, 420, 0.25, true).top, 200);
@@ -35,4 +35,18 @@ test('tracks keep their identity, numeric order and chronological children acros
   const near = trackGroups(tracks, items.slice(0, 1), true);
   assert.deepEqual(near, [{ track: tracks[1], items: [items[0]] }]);
   assert.deepEqual(trackGroups(null, items, false), [{ items }]);
+});
+
+test('an animated track filters its own visible elements and keeps the way back after the last key is removed', () => {
+  const track = { id: 'sky', label: '1', clips: [] };
+  const items = [{ id: 'night' }, { id: 'orbit' }, { id: 'sun' }];
+  const counts = new Map([
+    ['orbit', 2],
+    ['sun', 3],
+    ['other', 10],
+  ]);
+  const group = { track, items };
+  assert.deepEqual(trackContents(group, counts, true), { track, items: items.slice(1), total: 3, keys: 5, only: true });
+  assert.deepEqual(trackContents({ track, items: items.slice(0, 2) }, counts, false), { track, items: items.slice(0, 2), total: 2, keys: 2, only: false });
+  assert.deepEqual(trackContents(group, new Map(), true), { track, items, total: 3, keys: 0, only: false });
 });

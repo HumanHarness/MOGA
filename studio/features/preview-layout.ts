@@ -31,3 +31,12 @@ export function trackGroups<T extends { id: string; start: number }>(tracks: rea
   if (remaining.size) groups.push({ items: [...remaining.values()] });
   return groups;
 }
+
+/** The track count follows the time window. Filtering animated elements must
+ * not change the count or hide the way back when the last key is removed. */
+export function trackContents<T extends { id: string }>(group: TrackGroup<T>, frames: ReadonlyMap<string, number>, animated: boolean) {
+  const total = group.items.length;
+  const keys = group.track ? group.items.reduce((n, x) => n + (frames.get(x.id) ?? 0), 0) : 0;
+  const only = animated && keys > 0;
+  return { ...group, total, keys, only, items: only ? group.items.filter((x) => frames.get(x.id)) : group.items };
+}

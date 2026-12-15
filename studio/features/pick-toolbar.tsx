@@ -10,6 +10,7 @@ import { launching, selection } from '../store';
 import { isFocused, pickedHidden, pickedTracks, quoteSelection, sayAboutIt, subject, toggleFocus, toggleHide, writing } from './feedback';
 import { CropToggle } from './crop-trim';
 import { keyPicked } from './key-picked';
+import { inlinePick } from './adjusted';
 import { AdjustToggle } from './adjust';
 import { comparing } from './compare';
 import { settingsOpen } from './settings-open';
@@ -33,7 +34,8 @@ export function PickToolbar() {
   // where the hand let go when what is picked last changed: worked out again only when the pick changes
   const hand = computed(() => (selection(), keyPicked(), lastUp));
   const size = signal({ w: 0, h: 0 });
-  const shown = () => (!!selection() || keyPicked().size > 0) && !writing() && !subject() && !launching() && !settingsOpen() && !comparing();
+  const shown = () =>
+    ((!!selection() && selection() !== inlinePick()) || keyPicked().size > 0) && !writing() && !subject() && !launching() && !settingsOpen() && !comparing();
   const place = () => {
     const a = area();
     const s = size();

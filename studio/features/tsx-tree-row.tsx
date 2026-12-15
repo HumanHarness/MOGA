@@ -1,10 +1,10 @@
 import { focusParam, lookOf, params, type Param } from './params';
 import { PARAM_LOOK } from '../ui/param-look';
-import { Text, View } from 'nsh';
+import { Text, View, type JSX } from 'nsh';
 import { TREE_SELECTION } from './preview-branch';
 import { t as tr } from 'nsh/i18n';
 import { Icon, type IconName, type Tone } from '../ui/icon';
-import { IconButton } from '../ui/button';
+import { Hint, IconButton } from '../ui/button';
 const LABEL = 'text-(length:--type-label-medium) leading-(--type-label-medium-line)';
 const SMALL = 'text-(length:--type-body-small) leading-(--type-body-small-line)';
 export function Row(props: {
@@ -15,6 +15,10 @@ export function Row(props: {
   picked: boolean;
   title: string;
   count?: number;
+  countIcon?: IconName;
+  hint?: string;
+  tools?: JSX.Element;
+  ids?: { fold?: string; keys?: string; properties?: string };
   keys?: number;
   only?: boolean;
   onKeys: () => void;
@@ -37,7 +41,7 @@ export function Row(props: {
               size="sm"
               label={props.title}
               onPress={() => props.fold?.()}
-              testID={props.testID + '-tree'}
+              testID={props.ids?.fold ?? props.testID + '-tree'}
             />
           </If>
         </View>
@@ -46,7 +50,8 @@ export function Row(props: {
         role="button"
         focusable
         onPress={props.onPress}
-        accessibilityLabel={props.count ? props.title + ' ' + tr('preview.tsx_nodes', { n: props.count }) : props.title}
+        tooltip={props.hint ? <Hint off={props.picked}>{props.hint}</Hint> : undefined}
+        accessibilityLabel={props.hint ?? (props.count ? props.title + ' ' + tr('preview.tsx_nodes', { n: props.count }) : props.title)}
         accessibilityState={{ selected: props.picked }}
         class="h-8 flex-1 min-w-0 flex-row items-center gap-(--space-1) pr-(--space-1)"
         testID={props.testID}
@@ -58,18 +63,19 @@ export function Row(props: {
             class="flex-row items-center gap-(--space-1) bg-surface-container-high rounded-(--radius-full) px-(--space-2) py-(--space-1)"
             testID={props.testID + '-count'}
           >
-            <Icon name="workflow" size={14} tone="muted-foreground" />
+            <Icon name={props.countIcon ?? 'workflow'} size={14} tone="muted-foreground" />
             <Text class={SMALL + ' tabular-nums text-muted-foreground'}>{props.count}</Text>
           </View>
         </If>
       </View>
+      {props.tools}
       <If when={props.keys}>
         <View
           role="button"
           focusable
           accessibilityLabel={tr('preview.params_keys', { n: props.keys ?? 0 })}
           accessibilityState={{ selected: !!props.only }}
-          testID={props.testID + '-keys'}
+          testID={props.ids?.keys ?? props.testID + '-keys'}
           onPress={props.onKeys}
           class={
             'h-6 flex-row items-center gap-(--space-1) rounded-(--radius-full) px-(--space-2) ' +
@@ -87,7 +93,7 @@ export function Row(props: {
         label={props.title + ' · ' + tr('panel.properties')}
         selected={props.properties}
         onPress={props.toggleProperties}
-        testID={props.testID + '-properties'}
+        testID={props.ids?.properties ?? props.testID + '-properties'}
       />
     </View>
   );
