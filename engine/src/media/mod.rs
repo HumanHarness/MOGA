@@ -1004,17 +1004,17 @@ impl Media {
         }
     }
 
-    /// A reader never waits for a seat on the drawing thread. Readers for what is coming (a cut pre-rolled, a clip
-    /// cued) are limited; a clip drawn now (`shown`) always reads ahead. Refusing it one made the drawing thread open a
-    /// decoder and decode from the key frame for it on every draw: eight tracks of cuts on the Mac mini filled the
-    /// seats with pre-rolled and retiring readers by the third cut and stalled each draw 1.7–2.5 s (#1534).
-    fn request(&mut self, key: &Stream, shown: bool) -> bool {
+    /// A reader never waits for a seat on the drawing thread. Seats bound the decoders at work, retiring ones too (a
+    /// retiring reader finishes the frame it is decoding, a seek from a key frame included). Letting a clip drawn now
+    /// past them (#1534, bcc000ee) put some 50 decoders on one 4K hardware decoder on the Mac mini, and none kept up.
+    /// A clip drawn beyond them is decoded on the drawing thread in exact; in real time it waits for a seat, its track
+    /// holding its picture ([`Media::still_for`]).
+    fn request(&mut self, key: &Stream) -> bool {
         if self.pace != Pace::Live || self.frames.contains_key(&key.src) {
             return true;
         }
         const READERS: usize = 16;
-        if !shown
-            && !self.requested.contains_key(key)
+        if !self.requested.contains_key(key)
             && self.requested.len() + self.retiring.len() >= READERS
         {
             return false;
@@ -1047,9 +1047,7 @@ impl Media {
             return;
         }
         let key = self.stream(src, element);
-        if !self.opening.contains_key(&key)
-            && !self.clips.contains_key(&key)
-            && self.request(&key, true)
+        if !self.opening.contains_key(&key) && !self.clips.contains_key(&key) && self.request(&key)
         {
             self.start_open(key, false);
         }
@@ -1062,23 +1060,22 @@ impl Media {
     }
 
     pub(crate) fn preroll_for(&mut self, src: &str, element: &str, k: i64, fps: f64) {
-        self.pin_start(src, element, k, fps, false, false);
+        self.pin_start(src, element, k, fps, false);
     }
 
     /// The initial playhead is exact. Asking for its predecessor as well can
     /// require decoding a whole previous GOP before the first draw.
     pub(crate) fn cue_at(&mut self, src: &str, element: &str, k: i64, fps: f64) {
-        self.pin_start(src, element, k, fps, self.pace == Pace::Live, true);
+        self.pin_start(src, element, k, fps, self.pace == Pace::Live);
     }
 
-    /// `shown`: the clip is on screen at the playhead cued, not one a coming cut shows.
-    fn pin_start(&mut self, src: &str, element: &str, k: i64, fps: f64, exact: bool, shown: bool) {
+    fn pin_start(&mut self, src: &str, element: &str, k: i64, fps: f64, exact: bool) {
         let key = self.stream(src, element);
         let rate = Rate::from_f64(fps);
         if self.given.contains_key(&(src.to_owned(), k)) {
             return;
         }
-        if !self.request(&key, shown) {
+        if !self.request(&key) {
             return;
         }
         let frame = self.frame;
@@ -1199,7 +1196,7 @@ impl Media {
         if self.given.keys().any(|(s, _)| s == src) {
             return Ok(());
         }
-        if !self.request(&key, true) {
+        if !self.request(&key) {
             return Ok(());
         }
         self.clip(&key).map(|_| ())
@@ -1362,7 +1359,12 @@ impl Media {
         }
         let (pace, frame, real_time, cut_waits) =
             (self.pace, self.frame, self.real_time, self.entering.1 > 0);
-        if !self.request(&key, true) {
+        if !self.request(&key) {
+            // no seat: in real time the clip waits for one, not the drawing thread
+            if self.real_time() {
+                self.entering.0 += 1;
+                return Err(err(PENDING));
+            }
             let mut decoder = self.backend.open_clip(&self.path(src))?;
             let frames = still_frames(decoder.timing(), rate);
             let index = frames
@@ -1846,24 +1848,21 @@ mod tests {
     }
 
     #[test]
-    fn a_clip_drawn_reads_ahead_even_when_coming_cuts_fill_the_seats() {
-        // #1534: refused a reader, a clip drawn was decoded from its key frame on the drawing thread at every draw
+    fn in_real_time_a_clip_with_no_seat_waits_for_one_off_the_drawing_thread() {
+        // #1534: past the seats, a clip drawn was decoded from its key frame on the drawing thread at every draw
         let (mut m, _) = counted(300, 0, Pace::Live);
+        m.set_real_time(true);
         m.next_frame();
         for k in 0..20 {
             m.preroll_for("c.mp4", &format!("cut{k}"), 30 + k, 30.0);
         }
+        let t = std::time::Instant::now();
         assert_eq!(
-            m.still_for("c.mp4", "drawn", 40, 30.0).unwrap().pixels[0],
-            40
+            m.still_for("c.mp4", "drawn", 40, 30.0).unwrap_err().0,
+            PENDING
         );
-        assert!(matches!(
-            m.clips.get(&m.stream("c.mp4", "drawn")),
-            Some(Ok(Clip {
-                decoder: Source::Ahead(_),
-                ..
-            }))
-        ));
+        assert!(!m.clips.contains_key(&m.stream("c.mp4", "drawn")));
+        assert!(t.elapsed().as_millis() < 30, "{:?}", t.elapsed());
     }
 
     #[test]
