@@ -29,6 +29,17 @@ const freePort = () =>
     });
   });
 
+/** The layer frame() nudges so that every frame has damage: fixed, one pixel, composited, its opacity alternating
+ * between two values whose share of a pixel (at most 0.0002 × 255 ≈ 0.05 of a level) rounds away. */
+const TICK = `(() => {
+  const d = document.createElement('div');
+  d.setAttribute('aria-hidden', 'true');
+  d.style.cssText = 'position:fixed;left:0;top:0;width:1px;height:1px;background:#fff;pointer-events:none;will-change:opacity;z-index:2147483647;opacity:0.0001';
+  document.documentElement.appendChild(d);
+  let on = false;
+  window.__mogaTick = () => { on = !on; d.style.opacity = on ? '0.0002' : '0.0001'; };
+})()`;
+
 /** How long one DevTools call may take; a frame of a heavy page takes well under a second. */
 const ANSWER_MS = Number(process.env.MOGA_GRAB_ANSWER_MS) || 30000;
 
@@ -100,15 +111,19 @@ export async function openGrabber(url: string, width: number, height: number, al
     const settle = Number(await evaluate('window.SETTLE | 0')) || 0;
     // and under begin-frame control its first drawing shows blank: let it draw before the first frame is asked for
     for (let k = 0; k < settle * 3; k++) await call('HeadlessExperimental.beginFrame', { interval: 1000 / 60 });
+    // A begin-frame draws, and brings its picture, only when something on the page changed: on Windows one for a frame
+    // that looks like the frame before it comes back with no damage and no picture, however often it is asked (#1536).
+    // So each frame also nudges a one-pixel layer whose opacity is too low to change any pixel (about a twentieth
+    // of one level) but is still a change the compositor draws: every frame then has damage, and a begin-frame without a
+    // picture always means the display has not drawn this frame yet.
+    await evaluate(TICK);
     return {
       errors,
       async frame(n, quality) {
-        await diag.span('render.paint', () => evaluate(`window.renderFrameIndex(${Math.floor(n)})`));
-        // A begin-frame that asks for a screenshot comes back with one whenever the display drew, unchanged page or
-        // not: on Linux, every begin-frame of 15 example compositions (2,700, JPEG and PNG) brought its picture at the
-        // first try (#1536). One without a picture means the display drew nothing, so the picture before it is not
-        // this frame: the frame is asked for until the display draws it, and fails, saying so, if it never does. With
-        // settle frames, the last picture among them is the frame.
+        await diag.span('render.paint', () => evaluate(`Promise.resolve(window.renderFrameIndex(${Math.floor(n)})).then(() => window.__mogaTick())`));
+        // With the tick every frame has damage, so a begin-frame without a picture means the display has not drawn this
+        // frame yet, never that it looks like the last one: the frame is asked for until it is drawn, and fails, saying
+        // so, if it never is. With settle frames, the last picture among them is the frame.
         let pic: Buffer | null = null;
         // what each begin-frame answered, for the error when none brings a picture
         const answers: string[] = [];
