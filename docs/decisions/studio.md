@@ -199,7 +199,7 @@ frames skipped 8–14 of 60 and the rest at most 3. A heavy second counts as lig
 row keep up (`studio/features/pace-book.ts`). A second not played yet plays live; bake, then play still bakes every
 second it waits for. A trial paint in the bake helper cannot tell them apart (36–400 ms a frame, mostly reading the
 picture back: 2.5–466× the live cost). Past the disk budget, the frames of a second seen playing live in time go
-first, before any farther from the playhead (`frameRank`, `ops/bake-frames.ts`). Reading a baked frame back is decoded
+first, before any farther from the playhead (`frameRank`). Reading a baked frame back is decoded
 on worker threads (`ops/frame-decode.ts`: one thread read 4K at 22 fps); the stage reads six at once and, while
 playing, starts only reads that arrive before their frame is due. A frame is written as MOG2
 (`ops/preview-rgba.ts`): eight chunks of rows, each its own Zstandard frame, so one frame decodes on eight threads at
@@ -234,8 +234,19 @@ about 10–20 Mbit/s, encoded and decoded by the platform (VideoToolbox, Media F
 - JPEG 4:2:0 at q97 misses 45 dB on colourful detail (41.4 dB on a depth-of-field wall); #531's frames move to the
   segments.
 
-**Capture (desktop): WKWebView, one per helper process, no waiting for the screen.** Each frame is painted with
-`renderFrameIndex(n)`, proved by a marker row and read back with `takeSnapshot` at full size (no screenshot):
+**Drawing (desktop): the engine** (_decided 2026-12-15, #1501; replaces the WKWebView capture helper, moga-capture,
+and the Chromium bake beside it). A baked frame is drawn by MOGA's engine, `moga-gpu --bake` (`ops/registry/bake.ts`):
+the frames the preview and an export draw, not a second renderer's look-alike. Each frame is kept losslessly as MOG2
+in `out/baked/engine/<key>.rgba.z` under the engine's frame key (`protocol::frame_key`: what the frame draws, the
+engine's version and the project's files, `bakedStamp`), the file and key the engine preview's own bake keeps a frame
+under (`runtime/engine-bake.ts`), so each shows what the other baked. A key is a frame's content, not its place: an
+edit bakes again only the frames it changed, and a still stretch is drawn once. One engine process bakes a run of
+seconds (it compiles, loads its faces and opens the device once); it draws on its own thread while the frames before
+are packed and written on the others. `--keys` lists the keys without drawing, which `bake_status` checks against the
+folder. Only a TSX composition bakes, as only one exports (#1497); one in JSON plays live until it is migrated. The
+DOM stage's seconds therefore no longer bake: its segments and frame preview go with the DOM stage.
+
+The WebKit capture it replaces, for comparison:
 
 | capture on a MacBook Air M3 | waiting 2 animation frames | not waiting |
 | --------------------------- | -------------------------- | ----------- |
@@ -243,12 +254,6 @@ about 10–20 Mbit/s, encoded and decoded by the platform (VideoToolbox, Media F
 | 4 views in one process      | 59 fps                     | 98 fps      |
 | 4 processes, one view each  | 104 fps                    | **119 fps** |
 | 8 processes                 | 109 fps                    | 105 fps     |
-
-Not waiting gives the same pixels (240 of 240 frames identical, largest channel difference 0). Views in one process
-share its main thread (held up to 210 ms with four), so each view gets a process of its own; four is the M3's best.
-The pipeline is about 2× real time end to end (the capture is the bottleneck): the sample's 94 s in under a minute.
-The views must stay on screen (WebKit stops painting a covered view): small windows now, an occlusion switch to come.
-Windows (WebView2 with Windows.Graphics.Capture) is not measured yet.
 
 **The iPad (web).** No capture runs in the page (it would hold the UI), and WebKit has no HTML-in-Canvas yet, so the
 iPad paints live (decision of 2026-12-05: drop frames, never crash) and plays baked segments only where a desktop made
@@ -292,7 +297,7 @@ mostly live (the read-ahead cannot keep up with 33 MiB frames); the switch in Se
 files), and a native component laid over the stage shows the decoded frame (nsh native components, no JavaScript on the
 way). The stage only asks `show(n)` before it paints and hides the picture on any live draw.
 
-Benches: `bench/bake-mac/run.ts` (capture modes, encode, PSNR, decode, seek; macOS), `scripts/stress-project.ts`.
+Benches: `scripts/stress-project.ts`; the engine's bake prints its time (`moga-gpu --bake`, `ms`).
 
 ## 9. No effects to sync state
 
