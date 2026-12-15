@@ -4,7 +4,7 @@
 import { untracked } from 'nsh';
 import { perScope } from '../scope';
 import { holder, type Adapter } from './held-value';
-import { draft, params, setParam, stored, undraft, type Param, type Params } from './params';
+import { draft, draftName, paramTarget, params, setParam, stored, undraft, type Param, type Params } from './params';
 import { tune, untune } from './preview-stage';
 
 /** This window's held values. */
@@ -12,24 +12,26 @@ export const held = perScope(() => holder());
 
 /** The adapter for one value of the element whose params are open. */
 export function paramHeld(p: Params, x: Param): Adapter {
+  const target = paramTarget(p);
+  const name = draftName(p, x);
   return {
-    key: `param:${p.element}:${x.name}`,
+    key: 'param:' + name,
     doc: () => {
       const now = untracked(params);
       const y = now?.element === p.element ? now.params.find((o) => o.name === x.name) : undefined;
-      return now && y ? stored(now, y) : undefined;
+      return now && y ? stored(now, y) : stored(p, x);
     },
     draw: (v) => {
-      draft.set({ ...draft(), [x.name]: v });
+      draft.set({ ...draft(), [name]: v });
       tune(p.element, x.prop, v);
     },
-    write: (v) => setParam(x, v),
+    write: (v) => setParam(p, x, v, {}, target),
     settle: (written) => untune(written),
     drop: (v) => {
-      if (untracked(draft)[x.name] === v) undraft(x.name);
+      if (untracked(draft)[name] === v) undraft(name);
     },
     undraw: () => {
-      undraft(x.name);
+      undraft(name);
       void untune();
     },
   };

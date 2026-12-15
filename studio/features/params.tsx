@@ -7,7 +7,7 @@
 import { signal, Storage, untracked } from 'nsh';
 import { base, rpc } from '../api';
 import { here, perScope, scoped, scopedComputed } from '../scope';
-import { activeTab, playhead, playing, tell, timeline, tsxOpen } from '../store';
+import { activeTab, composition, playhead, playing, tell, timeline, tsxOpen } from '../store';
 import { t as tr } from 'nsh/i18n';
 import { paramWrites, paramsVersion } from '../timeline-read';
 import { LABELS, type Label } from '../ui/labels';
@@ -292,19 +292,28 @@ export function stopHere(p: Params, x: Param): Stop | undefined {
   return undefined;
 }
 /** A value as the rows show it: being set, its keyframe here, where it is at the playhead, or where it rests. */
+export const draftName = (p: Params, x: Param) => JSON.stringify([composition(), p.element, x.name]);
 export function shown(p: Params, x: Param): unknown {
-  const d = draft();
-  if (x.name in d) return d[x.name];
+  const d = draft(),
+    key = draftName(p, x);
+  if (key in d) return d[key];
+  if (params()?.element === p.element && x.name in d) return d[x.name];
   return stored(p, x);
 }
 /** A value as the document has it: its keyframe here, where it is at the playhead, or where it rests. */
 export function stored(p: Params, x: Param): unknown {
   if (!x.stops?.length) return x.value;
-  return stopHere(p, x)?.v ?? now()?.[x.name] ?? x.stops[0]!.v;
+  if (params()?.element === p.element) return stopHere(p, x)?.v ?? now()?.[x.name] ?? x.stops[0]!.v;
+  let at = samplers.get(p);
+  if (!at) samplers.set(p, (at = nowOf(p.params, p.tokens ?? {}, p.theme ?? 'light')));
+  return stopHere(p, x)?.v ?? at(momentOf(p))[x.name] ?? x.stops[0]!.v;
 }
 
 /** The element a change is made on: its composition and id; for a composition in TSX, its file (`tsx`, also its id). */
 export type Target = { composition: string; layer: string; tsx?: string };
+export function paramTarget(p: Params): Target {
+  return p.tsx ? { composition: '', layer: p.tsx, tsx: p.tsx } : { composition: composition(), layer: p.element };
+}
 /** One change through set_param on `f` (the element in front unless named), then the answer asked for again at once (a
  * new version of the values here, so nothing shows the old value in between). `name` is the value drawn as being set
  * meanwhile. Resolves true once written and read again, false when it failed (said). */
@@ -374,11 +383,14 @@ function findNode(els: TsxEl[], layer: string, node: string): TsxEl | undefined 
 
 /** Sets a value: where it rests, or for one with keyframes its keyframe at the playhead. `key` starts keyframes on one
  * that has none (at the playhead); `remove` takes its keyframe at the playhead away. */
-export function setParam(x: Param, v: unknown, how: { remove?: boolean; key?: boolean } = {}): Promise<boolean> {
-  const p = params();
-  if (!p) return Promise.resolve(false);
+export function setParam(p: Params, x: Param, v: unknown, how: { remove?: boolean; key?: boolean } = {}, target: Target = paramTarget(p)): Promise<boolean> {
   const at = x.keyable && (x.stops?.length || how.key || how.remove) ? { t: momentOf(p) } : {};
-  return change({ name: x.name, ...(how.remove ? { remove: true } : { value: v }), ...at }, x.name, how.remove ? undefined : v);
+  return change(
+    { name: x.name, ...(how.remove ? { remove: true } : { value: v }), ...at },
+    target.tsx ? x.name : draftName(p, x),
+    how.remove ? undefined : v,
+    target,
+  );
 }
 /** Sets one value's keyframe (seconds from the element's start) on element `f` to v. */
 export const setStop = (f: Target, name: string, t: number, v: unknown) => change({ name, t, value: v }, name, v, f);

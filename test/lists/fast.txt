@@ -256,6 +256,7 @@ test/presets.test.ts
 test/preview-frames-ahead.test.ts
 test/preview-frames-budget.test.ts
 test/preview-framing.test.ts
+test/preview-layout.test.ts
 test/preview-steady-lint.test.ts
 test/preview-view.test.ts
 test/product-ui.test.ts

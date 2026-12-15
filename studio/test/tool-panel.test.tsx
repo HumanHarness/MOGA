@@ -229,12 +229,14 @@ for (const colorScheme of ['dark', 'light'] as const)
           await screenshot('graph');
           await app.keyboard.press('f1');
           await app.waitUntil(() => !app.shows('id:tsx-props'));
+          await app.press('id:preview-properties');
           await app.waitFor('id:console');
           expect(app.shows('id:console-light')).toBe(false);
           await app.waitFor('id:console-motion');
           await app.press('id:tsx-layer-meter');
           await app.waitFor('id:tsx-layer-meter');
-          expect(app.shows('id:console')).toBe(false);
+          // Picking a layer leaves the composition's expanded group in place.
+          expect(app.shows('id:console')).toBe(true);
         }
       } catch (error) {
         await screenshot('failure');

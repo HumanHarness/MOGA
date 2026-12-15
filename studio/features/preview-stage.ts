@@ -1,9 +1,8 @@
 // The preview's bridge to its stage page: loading, playback, diagnostics and picking.
 import { proxyFeedback } from './proxy-demand';
 import { Clipboard, platform, untracked, type WebViewRef } from 'nsh';
-import type { Region } from '../api';
 import type { PreviewCamera } from '../../runtime/protocol.ts';
-import { base, inAppStage, WEB } from '../api';
+import { base, inAppStage, WEB, type Region } from '../api';
 import { answerAsk, handsDoc, referenceFiles, stageDocument } from './stage-asks';
 import {
   activeTab,

@@ -51,6 +51,7 @@ import { PlayOptions } from './play-options';
 import { Clock } from './preview-clock';
 import { DRAG_SLOP, secondPressAt, type CanvasPress } from './double-press';
 import { picksAlone } from './pick-mode';
+import { PropertyTools } from './tsx-props-switch';
 import { PreviewTools } from './preview-tools';
 import { PresenceStack } from './presence';
 import { FollowChip } from './follow';
@@ -480,8 +481,6 @@ function Toolbar(props: { compactQuality: boolean }) {
   // the format is changed in Settings: the header keeps the title and its tools at the right end, export as an icon
   return (
     <PanelHeader icon="video" title={tr('panel.preview')} handle={PREVIEW}>
-      {/* the tabs are down the preview's side (tab-column.tsx): the header is the title, up a level to the compositions
-      that use this one (in an element's own tab, the composition holding it), and the tools at its right end */}
       <If when={composition()}>
         <UsedIn />
       </If>
@@ -506,8 +505,8 @@ function Toolbar(props: { compactQuality: boolean }) {
       </If>
       {/* what changed the element or composition in front, and the whole project's versions, taken back from here */}
       <HistoryButton />
-      {/* Every composition can switch between its preview and its authored source. */}
       <If when={(composition() || tsxShown()) && !comparing()}>
+        <PropertyTools />
         <SourceButton />
       </If>
       <If when={composition() && !reference() && !still() && !layerFocus()}>
@@ -659,7 +658,9 @@ export function PreviewPane() {
               <View
                 class={`flex-1 items-center pl-(--space-7) pr-(--space-5) pt-(--space-5) ${showing() && !comparing() ? 'justify-start' : 'justify-center'}`}
                 style={{ cursor: showing() ? scrubCursor(around.held()) : 'auto' }}
-                onLayout={bind((e) => room.set({ width: e.bounds.size.width - FRAME_LEFT - FRAME_RIGHT, height: e.bounds.size.height - FRAME_TOP }))}
+                onLayout={bind((e) =>
+                  room.set({ width: Math.max(0, e.bounds.size.width - FRAME_LEFT - FRAME_RIGHT), height: Math.max(0, e.bounds.size.height - FRAME_TOP) }),
+                )}
                 {...around.props}
                 ref={spot('preview-around', undefined, { drag: around.drag })}
                 testID="preview-around"

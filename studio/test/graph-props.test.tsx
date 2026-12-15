@@ -1,4 +1,4 @@
-// The tab column always owns navigation. Opening Properties moves just the selected editor.
+// The tab column always owns navigation. The independent panel and preview placement can coexist.
 // Pictures land
 // in out/studio-nsh/graph-props-*.png. Against `moga serve --project <a copy of examples/tobs with
 // engine/fixture/source/layers.tsx as compositions/layers.tsx>` on its default port: nsh test --target web test/graph-props.test.tsx
@@ -64,8 +64,18 @@ for (const colorScheme of ['light', 'dark'] as const)
     const app = await start(options.storage);
     await app.waitFor('id:tsx-layer-title');
     await shot(app, `graph-props-a-${colorScheme}`);
+    await app.press('id:preview-properties');
     await app.press('id:rail-properties');
     await app.waitFor('id:tsx-global');
+    // In a narrow three-panel window the column can fold to icons. The
+    // inspector remains available. Make room for the navigation tree again.
+    if (!app.shows('id:tsx-layer-title')) {
+      expect(app.shows('id:pin-grid')).toBe(true);
+      await app.keyboard.press('f2');
+      await app.waitUntil(() => !app.shows('id:panel-chat'));
+      if (!app.shows('id:tsx-layer-title')) await app.drag('label:调整面板宽度', { x: 440, y: 0 });
+    }
+    await app.waitFor('id:tsx-layer-title');
     expect(inPanel(app, 'id:tsx-layer-title')).toBe(false);
     await app.press('id:tsx-layer-title');
     await app.waitFor('id:tsx-node-title-draw');
@@ -77,9 +87,12 @@ for (const colorScheme of ['light', 'dark'] as const)
     await shot(app, `graph-props-b-${colorScheme}`);
     const again = await start(app.storage());
     await again.waitFor('id:tsx-global');
-    await again.rightClick('id:rail-properties');
-    await again.press('id:rail-close-properties');
+    await again.keyboard.press('f1');
     await again.waitUntil(() => !again.shows('id:panel-properties'));
+    await again.waitFor('id:tsx-layer-title');
     await again.press('id:tsx-layer-title');
+    expect(again.shows('id:tsx-value-title-scale-key')).toBe(false);
+    await again.press('id:preview-properties');
+    await again.press('id:tsx-layer-title-properties');
     await again.waitFor('id:tsx-value-title-scale-key');
   });

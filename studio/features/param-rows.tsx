@@ -5,10 +5,13 @@
 // changed, nothing moving), or its diamond starts keyframes at the playhead. Over them, a chip for all and one per value
 // with keyframes, in its colour: the play bar shows every keyframe, or that value's alone, and a press on one there
 // takes the playhead to it.
-import { computed, List, Scroll, signal, Text, View, type JSX, type ListRef } from 'nsh';
+import { cleanup, computed, List, Scroll, signal, Text, View, type JSX, type ListRef } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
-import { playhead, stamp } from '../store';
+import { rpc } from '../api';
+import { here as currentWindow } from '../scope';
+import { paramsVersion } from '../timeline-read';
+import { composition, timeline, playhead, stamp } from '../store';
 import { POINTER } from '../ui/cursors';
 import { Hint, IconButton } from '../ui/button';
 import { Chip } from '../ui/chip';
@@ -25,7 +28,23 @@ import { holdParam, setHeldParam } from './held-param';
 import { layerFocus, openGroup } from './layer-focus';
 import { valueFocus } from './adjusted';
 import { KeyChips } from './param-chips';
-import { draft, easeStop, filtered, frameOf, lookOf, momentOf, params, setParam, shown, stopHere, type Param, type Params, type Stop } from './params';
+import {
+  draft,
+  draftName,
+  easeStop,
+  paramTarget,
+  filtered,
+  frameOf,
+  lookOf,
+  momentOf,
+  params,
+  setParam,
+  shown,
+  stopHere,
+  type Param,
+  type Params,
+  type Stop,
+} from './params';
 import { iconsOnly, paramsOpen, setTabs } from './tab-layout';
 
 /** The design system's colours a colour value offers, by role, each set as its token so it follows the theme. */
@@ -162,8 +181,8 @@ export function Control(props: { p: Params; x: Param; composition: string; id?: 
     <TextField
       value={String(v() ?? '')}
       onChange={moving}
-      onSubmit={() => !props.onValue && x().name in draft() && set(draft()[x().name])}
-      onBlur={() => !props.onValue && x().name in draft() && set(draft()[x().name])}
+      onSubmit={() => !props.onValue && draftName(props.p, x()) in draft() && set(draft()[draftName(props.p, x())])}
+      onBlur={() => !props.onValue && draftName(props.p, x()) in draft() && set(draft()[draftName(props.p, x())])}
       label={label()}
       testID={`${id()}-text`}
     />
@@ -198,7 +217,7 @@ function StopLine(props: { p: Params; x: Param; s: Stop; first: boolean }) {
           value={easeName(props.s.ease)}
           onChange={(v) => {
             const e = EASES.find((x) => x.value === v);
-            if (e) void easeStop(props.x.name, props.s.t, e.ease);
+            if (e) void easeStop(props.x.name, props.s.t, e.ease, paramTarget(props.p));
           }}
           label={tr('preview.params_ease')}
           size="sm"
@@ -326,7 +345,7 @@ function ParamRow(props: { p: Params; x: Param; composition: string; showStops?:
             tone={n() ? look().ink : 'muted-foreground'}
             label={atKey() ? tr('preview.params_key_remove') : tr('preview.params_key_add')}
             disabled={automaticAnchor(props.p, x())}
-            onPress={() => (atKey() ? setParam(x(), undefined, { remove: true }) : setParam(x(), shown(props.p, x()), { key: true }))}
+            onPress={() => (atKey() ? setParam(props.p, x(), undefined, { remove: true }) : setParam(props.p, x(), shown(props.p, x()), { key: true }))}
             testID={`param-key-toggle-${x().name}`}
           />
         </If>
@@ -449,6 +468,48 @@ const keyedOnly = signal(true);
 
 /** The values of the element adjusted in a composition's tab, opened under its row in the element list
  * (tab-elements.tsx), so with many elements they are where the element is, never a scroll away under the list. */
+// An expanded sibling keeps its own read and edit target. Only the active
+// element supplies chips to the shared play bar.
+function SiblingValues(props: { id: string }) {
+  const data = signal<Params | null>(null);
+  const failed = signal('');
+  const w = currentWindow();
+  let latest = 0;
+  cleanup(() => {
+    latest++;
+  });
+  const current = computed(() => {
+    paramsVersion();
+    void timeline()?.paramsRequest;
+    const n = ++latest;
+    void rpc('element_params', { composition: composition(), element: props.id }, w).then(
+      (p) =>
+        w.run(() => {
+          if (n === latest) {
+            data.set({ ...p, keys: p.keys ?? [] });
+            failed.set('');
+          }
+        }),
+      (e: Error) =>
+        w.run(() => {
+          if (n === latest) {
+            data.set(null);
+            failed.set(e.message);
+          }
+        }),
+    );
+    return data;
+  });
+  return (
+    <If when={current()()} else={<Text class="text-muted-foreground text-(length:--type-body-small)">{failed() || tr('common.loading')}</Text>}>
+      {(p) => (
+        <Each of={p().params} key={(x) => x.name}>
+          {(x) => <ParamRow p={p()} x={x()} composition={composition()} />}
+        </Each>
+      )}
+    </If>
+  );
+}
 export function ElementValues(props: { id: string }) {
   const here = () => valueFocus()?.layer === props.id && params()?.element === props.id;
   return (
@@ -456,26 +517,28 @@ export function ElementValues(props: { id: string }) {
       class="ml-(--space-4) gap-(--space-1) rounded-(--radius-lg) bg-surface-container-low px-(--space-2) py-(--space-2)"
       testID={`element-values-${props.id}`}
     >
-      <If
-        when={here() && params()!.params.length > 0}
-        else={
-          <Text class="px-(--space-2) text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
-            {here() ? tr('preview.adjust_none') : tr('common.loading')}
-          </Text>
-        }
-      >
-        <If when={params()!.keys.length > 0}>
-          <View class="flex-row px-(--space-1)">
-            <Chip
-              label={keyedOnly() ? tr('preview.values_all', { n: params()!.params.length }) : tr('preview.values_keyed')}
-              icon={keyedOnly() ? 'list-filter' : 'diamond-filled'}
-              size="sm"
-              onPress={() => keyedOnly.set(!keyedOnly())}
-              testID={`element-values-toggle-${props.id}`}
-            />
-          </View>
+      <If when={valueFocus()?.layer === props.id} else={<SiblingValues id={props.id} />}>
+        <If
+          when={here() && params()!.params.length > 0}
+          else={
+            <Text class="px-(--space-2) text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
+              {here() ? tr('preview.adjust_none') : tr('common.loading')}
+            </Text>
+          }
+        >
+          <If when={params()!.keys.length > 0}>
+            <View class="flex-row px-(--space-1)">
+              <Chip
+                label={keyedOnly() ? tr('preview.values_all', { n: params()!.params.length }) : tr('preview.values_keyed')}
+                icon={keyedOnly() ? 'list-filter' : 'diamond-filled'}
+                size="sm"
+                onPress={() => keyedOnly.set(!keyedOnly())}
+                testID={`element-values-toggle-${props.id}`}
+              />
+            </View>
+          </If>
+          <Values keyedOnly={keyedOnly()} />
         </If>
-        <Values keyedOnly={keyedOnly()} />
       </If>
     </View>
   );

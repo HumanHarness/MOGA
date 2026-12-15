@@ -1,4 +1,4 @@
-import { computed, signal, Storage, Text, View } from 'nsh';
+import { computed, signal, Storage, Text, View, type JSX } from 'nsh';
 import { Popover } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
 import { playhead } from '../store';
@@ -58,7 +58,7 @@ function Seconds(props: { side: 'before' | 'after' }) {
   );
 }
 
-export function RangeHeader(props: { count: number; total: number; tracks: boolean; outside?: string; locate: () => void }) {
+export function RangeHeader(props: { action?: JSX.Element; count: number; total: number; tracks: boolean; outside?: string; locate: () => void }) {
   const open = signal(false);
   const active = () => range().enabled;
   const label = () => tr('preview.range_near');
@@ -74,7 +74,11 @@ export function RangeHeader(props: { count: number; total: number; tracks: boole
           <Text class={'flex-1 tabular-nums truncate ' + caption}>
             {props.tracks ? tr('preview.range_tracks') : tr('preview.tsx_layers')} {active() ? props.count + ' / ' + props.total : props.total}
           </Text>
-          <If when={liveWidth() >= 218} else={<IconButton icon="clock" size="sm" selected={active()} label={label()} onPress={toggle} testID="range-toggle" />}>
+          {props.action}
+          <If
+            when={liveWidth() >= (props.action ? 260 : 218)}
+            else={<IconButton icon="clock" size="sm" selected={active()} label={label()} onPress={toggle} testID="range-toggle" />}
+          >
             <Button icon="clock" size="sm" variant={active() ? 'tonal' : 'text'} label={label()} onPress={toggle} testID="range-toggle" />
           </If>
           <Popover
