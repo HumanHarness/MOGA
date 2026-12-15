@@ -273,6 +273,8 @@ const fileOf = (dir: string, id: string) => path.join(dir, DIR, `${id.replace(/[
 /** An agent in another process says where it is (written whole, then moved in, so a reader never sees half); stateAt:
  * when it last said its state (a heartbeat writes the same report again, with a later at). */
 export function writeReport(dir: string, r: Report, stateAt = stamp()) {
+  // A final presence report can follow deletion or a move of this project.
+  if (!fs.existsSync(dir)) return;
   const f = fileOf(dir, r.id);
   if (r.gone) {
     fs.rmSync(f, { force: true });

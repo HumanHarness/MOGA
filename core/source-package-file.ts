@@ -3,7 +3,7 @@
 export const NAME = /^(@[a-z0-9][a-z0-9-]{0,38}\/)?[a-z0-9][a-z0-9-]{0,63}$/;
 /** What a package may hold, by extension: code, text, data, fonts and pictures. Video and sound never. */
 const TEXT = ['ts', 'tsx', 'js', 'jsx', 'mjs', 'cjs', 'json', 'css', 'html', 'md', 'txt', 'yml', 'yaml', 'glsl', 'vert', 'frag', 'wgsl', 'cube'];
-const BINARY = ['svg', 'png', 'jpg', 'jpeg', 'webp', 'gif', 'avif', 'woff', 'woff2', 'ttf', 'otf'];
+export const BINARY = ['svg', 'png', 'jpg', 'jpeg', 'webp', 'gif', 'avif', 'woff', 'woff2', 'ttf', 'otf'];
 export const FILE_TYPES = [...TEXT, ...BINARY];
 export const PACKAGE_BYTES = new RegExp('^packages/.+\\.(' + BINARY.join('|') + ')$', 'i');
 

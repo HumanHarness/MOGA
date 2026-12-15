@@ -49,6 +49,18 @@ test('cloud_save keeps a private snapshot and sends only what the cloud lacks', 
   write(laptop, 'chats/c1.json', '{"messages":[]}');
   write(laptop, '.env', 'SECRET=1');
   write(laptop, 'out/render.mp4', 'not uploaded');
+  const privateFiles = [
+    'chats/c1.context',
+    'components/card/.build/component.js',
+    'library/waiting.json',
+    'history/written',
+    'media/clip.mp4.partial',
+    'media/dot.png.moga-tmp',
+    'packages/@moga/card/private.key',
+    'pages/.env',
+    'styles/blue/.secret',
+  ];
+  for (const rel of privateFiles) write(laptop, rel, 'device only');
   const first = await run(laptop, 'cloud_save');
   cloudId = first.project;
   assert.match(cloudId, /^pj[a-z2-7]{20}$/);
@@ -58,6 +70,10 @@ test('cloud_save keeps a private snapshot and sends only what the cloud lacks', 
   assert.ok(m.files['moga.json'] && m.files['chats/c1.json'], 'a cloud save keeps the chats');
   assert.ok(!m.files['.env'] && !m.files['out/render.mp4'], '.env files and out/ never leave the computer');
 
+  for (const rel of privateFiles) {
+    assert.ok(!m.files[rel], rel);
+    write(laptop, rel, 'changed on this device');
+  }
   const again = await run(laptop, 'cloud_save');
   assert.equal(again.uploaded, 0, 'nothing changed: nothing is sent');
   write(laptop, 'notes.md', 'one more file');

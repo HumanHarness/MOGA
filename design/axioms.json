@@ -588,6 +588,8 @@
         "hub/room-meta.ts",
         "hub/room-share.ts",
         "ops/cloud.ts",
+        "ops/sync-kinds.ts",
+        "ops/sync-source-kinds.ts",
         "ops/cloud-parallel.ts",
         "ops/cloud-renders.ts",
         "ops/cloud-share.ts",
@@ -635,7 +637,6 @@
         "ops/presence.ts",
         "ops/presence-live.ts",
         "ops/project-link.ts",
-        "ops/sync-kinds.ts",
         "ops/cloud-sync.ts"
       ]
     },

@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { projectDependency } from '../ops/sync-kinds.ts';
+import { projectDependency, sourceGroups } from '../ops/sync-kinds.ts';
 import { LiveSync, type Socket } from '../ops/live-sync.ts';
 import { forProject, joinedAs, LOG, RoomCore, type FromRoom, type RoomStore, type Seen, type ToRoom } from '../hub/room.ts';
 import type { Applied, Files } from '../core/sync-patch.ts';
@@ -16,6 +16,7 @@ export async function settle() {
 export function memoryRoom(owner = 'u1', keep = LOG, org?: string) {
   let saved = {
     dependencies: false,
+    sources: [] as string[],
     rev: 0,
     owner: null as string | null,
     files: {} as Files,
@@ -37,6 +38,7 @@ export function memoryRoom(owner = 'u1', keep = LOG, org?: string) {
       }
       saved = {
         dependencies: saved.dependencies || Object.keys(files).some(projectDependency),
+        sources: [...new Set([...saved.sources, ...sourceGroups(Object.keys(files))])],
         rev,
         owner: o,
         files: { ...saved.files, ...files },
@@ -55,7 +57,10 @@ export function memoryRoom(owner = 'u1', keep = LOG, org?: string) {
   let core = new RoomCore(store);
   /** What the room said to copies on hello, in order (state or catchup). */
   const joins: string[] = [];
-  const sockets = new Map<string, { s: Socket; joined: boolean; up: boolean; device?: string; keys?: boolean; projectFiles?: boolean }>();
+  const sockets = new Map<
+    string,
+    { s: Socket; joined: boolean; up: boolean; device?: string; keys?: boolean; projectFiles?: boolean; projectSources?: boolean }
+  >();
   let chain = Promise.resolve();
   let n = 0;
   return {
@@ -130,6 +135,7 @@ export function memoryRoom(owner = 'u1', keep = LOG, org?: string) {
             if (m.t === 'hello') {
               sockets.get(id)!.device = m.device?.id;
               sockets.get(id)!.projectFiles = m.projectFiles === true;
+              sockets.get(id)!.projectSources = m.projectSources === true;
             }
             // a copy from before (old: its hello leaves out keys) hears what it can apply, as Room sends it
             if (m.t === 'hello') sockets.get(id)!.keys = m.keys === true && !old;
@@ -143,7 +149,7 @@ export function memoryRoom(owner = 'u1', keep = LOG, org?: string) {
                 let say = t.keys || !legacy ? msg : legacy;
                 // a room from before, to a copy from before: it never said keys
                 if (!t.keys && (say.t === 'state' || say.t === 'catchup')) say = { ...say, keys: undefined };
-                const message = forProject(say, t.projectFiles);
+                const message = forProject(say, t);
                 if (message.t === 'error') t.joined = false;
                 deliver(t.s, message);
               }

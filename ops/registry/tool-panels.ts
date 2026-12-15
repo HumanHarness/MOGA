@@ -14,7 +14,7 @@ import { exclusive } from '../history.ts';
 import { heard, mayWrite } from '../live-sync.ts';
 import { compileTsx, controlTracks } from '../tsx-compile.ts';
 import { readTsx, writeTsxAttrs, prepareTsxAttrs } from '../tsx-nodes.ts';
-import { writeFileAtomic } from '../write-atomic.ts';
+import { atomicWrites, writeFileAtomic } from '../write-atomic.ts';
 import type { Operation } from '../operation.ts';
 
 // Only explicit publication evaluates source. A project on disk supplies inert data.
@@ -331,7 +331,10 @@ export const TOOL_PANELS: Operation[] = [
       exclusive(project, () => {
         mayWrite(project);
         if (current(project.dir)?.revision !== i.revision) throw Error('Tool panel changed');
-        fs.unlinkSync(path.join(project.dir, PANEL_FILE));
+        const file = path.join(project.dir, PANEL_FILE);
+        fs.unlinkSync(file);
+        // A panel just received and removed between two stamp checks looks absent at both checks.
+        for (const notify of atomicWrites) notify(file);
         heard.forEach((notify) => notify(path.resolve(project.dir), PANEL_FILE));
         return { removed: true };
       }),

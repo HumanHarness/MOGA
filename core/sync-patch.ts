@@ -40,11 +40,15 @@ export type Origin = {
   commits: { op: string; message: string; author: { kind: 'agent' | 'person'; [k: string]: unknown } }[];
 };
 
+/** Capabilities are repeated on writes and resync so an old socket cannot drop a file it never read.
+ * Copies that understand the first 1.0 project files still predate standalone fonts and style sources. */
+export type ProjectSupport = { projectFiles?: boolean; projectSources?: boolean };
+
 /** What a copy says to its room (hub/room.ts has the whole conversation). */
 export type ToRoom =
   /** copy: this copy's id for as long as it runs; seq: the last number it gave a change (sync.md#reconnect); keys: it
    * reads changes to a prop-keyed array (`@<prop>`, sync.md#keyframes) */
-  | {
+  | (ProjectSupport & {
       t: 'hello';
       token?: string;
       /** a public link's token (hub/shares.ts): follow the project read-only, as anyone holding the link may */
@@ -58,14 +62,11 @@ export type ToRoom =
       keys?: boolean;
       /** it reads items' birth stamps (BORN) and keeps them in its own changes */
       born?: boolean;
-      /** The copy carries the complete 1.0 file set. Repeated on writes and resync so an old socket cannot
-       * drop files after a conversion or a room restart. */
-      projectFiles?: boolean;
-    }
+    })
   /** over: values this change sets over newer ones another copy set while this one was away (sync.md#offline); seed:
    * this copy's first upload into a room it found empty, taken only while the room still is (sync.md#layers) */
-  | { t: 'change'; projectFiles?: boolean; recover?: string[]; seq: number; changes: Change[]; from?: Origin; over?: Over[]; seed?: true }
-  | { t: 'resync'; projectFiles?: boolean }
+  | (ProjectSupport & { t: 'change'; recover?: string[]; seq: number; changes: Change[]; from?: Origin; over?: Over[]; seed?: true })
+  | (ProjectSupport & { t: 'resync' })
   | { t: 'progress'; file: string; done: number; total: number; name?: string }
   | { t: 'ask'; ask: Ask }
   | { t: 'turn'; chat: string; messages: unknown[] }
@@ -130,6 +131,8 @@ export type FromRoom =
       t: 'state';
       /** The room has carried project dependencies, including files subsequently deleted. */
       dependencies?: true;
+      /** Source folders already carried by the room, even if every file has since been deleted. */
+      sources?: string[];
       you: string;
       rev: number;
       files: Files;

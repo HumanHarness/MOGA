@@ -7,7 +7,6 @@ import {
   applyAll,
   diffFiles,
   formatFile,
-  hasTsxParser,
   isBytes,
   readOnly,
   same,
@@ -22,13 +21,14 @@ import {
   type RoomPresence,
   type ToRoom,
 } from '../core/sync-patch.ts';
-import { keepView, needsProjectFiles, syncedBytes, syncedNow } from './sync-kinds.ts';
+import { keepView, needsProjectFiles, projectFont, syncedBytes, syncedNow } from './sync-kinds.ts';
+import { keepLegacy, skipLegacyWrite } from './sync-source-kinds.ts';
 import { TsxFiles } from './live-tsx.ts';
 import { hashFile, livePointer, type Cached } from './cloud.ts';
 import { trySealOf } from './seal.ts';
 import { dropLater } from './media-later.ts';
 import { flightOf, move, stateOf, unsureOf, type Link } from './live-link.ts';
-import { agreement, CopyKeep, resumeFiles } from './live-keep.ts';
+import { agreement, CopyKeep, resumeFiles, support } from './live-keep.ts';
 import { TurnStream } from './live-turn.ts';
 import type { LiveSyncOptions, Socket, SyncState, SyncStatus } from './live-options.ts';
 import { overlap, Overs } from './live-over.ts';
@@ -119,7 +119,7 @@ export class LiveSync {
     if (o.agreed && !o.agreed.rev && !Object.keys(o.agreed.files).length) this.base = o.agreed.base ?? null;
     else if (o.agreed) {
       const { shadow, fetching, away, needState } = resumeFiles(dir, o.agreed, o.media?.lazy);
-      this.shadow = o.agreed.projectFiles || o.share ? shadow : this.snapshot.resume(dir, room, shadow, (files) => this.read(files));
+      this.shadow = o.share ? shadow : this.snapshot.resume(dir, room, shadow, o.agreed, (files) => this.read(files));
       this.snapshot.pending = new Set(o.agreed.recover);
       this.needState = needState || this.snapshot.upgrading;
       this.fetching = fetching;
@@ -299,8 +299,9 @@ export class LiveSync {
       const local = this.read(ready);
       const all = diffFiles(shadow, local, ready, { keys: this.keys });
       for (const f of ready) if (same(shadow[f], local[f])) this.dirty.delete(f);
-      // Keep a snapshot repair together. Other media follow the documents in the next change.
-      const bytes = (c: (typeof all)[number]) => 'value' in c && isBytes(c.value) && !!this.o.media && !this.snapshot.pending.has(c.file);
+      // Keep font sheets with their faces and snapshot repairs together. Other media follow the documents in the next change.
+      const bytes = (c: (typeof all)[number]) =>
+        'value' in c && isBytes(c.value) && !!this.o.media && !projectFont(c.file) && !this.snapshot.pending.has(c.file);
       const changes = all.some(bytes) && !all.every(bytes) ? all.filter((c) => !bytes(c)) : all;
       let from = changes.length ? this.o.origin?.() : undefined;
       // the bytes' change, sent next, says it comes from the same commits as the documents it was held back from
@@ -402,7 +403,7 @@ export class LiveSync {
     if (!this.o.share) this.send({ t: 'presence', list, ...(this.o.device ? { device: this.o.device.name } : {}), ...(fresh ? { fresh: true } : {}) });
   }
   private send(m: ToRoom) {
-    if (m.t === 'change' || m.t === 'resync') m.projectFiles = hasTsxParser();
+    if (m.t === 'change' || m.t === 'resync') Object.assign(m, support(this.o));
     if (m.t === 'change' && this.snapshot.pending.size) m.recover = [...this.snapshot.pending];
     this.socket?.send(JSON.stringify(m));
   }
@@ -410,7 +411,7 @@ export class LiveSync {
     this.o.onState?.(this.status());
   }
   private agreed() {
-    if (this.shadow) this.o.onAgreed?.(agreement(this.rev, this.shadow, this.base, this.fetching, this.snapshot.pending));
+    if (this.shadow) this.o.onAgreed?.(agreement(this.o, this.rev, this.shadow, this.base, this.fetching, this.snapshot.pending));
   }
 
   /** What the room said. */
@@ -456,10 +457,10 @@ export class LiveSync {
         this.you = m.you;
         // The room's project with local edits since startup on top (formal/system, KeepBase).
         if (this.base && (m.rev > 0 || Object.keys(m.files).length) && !Object.keys(this.shadow ?? {}).length) {
-          this.shadow = this.o.share ? this.base : this.snapshot.base(this.dir, this.room, this.base, m.files, m.dependencies);
+          this.shadow = this.o.share ? this.base : this.snapshot.base(this.dir, this.room, this.base, m);
           for (const f of this.localPaths()) this.dirty.add(f);
         }
-        if (this.snapshot.upgrading && this.shadow) this.shadow = this.snapshot.base(this.dir, this.room, this.shadow, m.files, m.dependencies);
+        if (this.snapshot.upgrading && this.shadow) this.shadow = this.snapshot.base(this.dir, this.room, this.shadow, m);
         if (!this.shadow) {
           this.shadow = {};
           for (const f of this.localPaths()) this.dirty.add(f);
@@ -471,7 +472,8 @@ export class LiveSync {
           const here = new Set([...this.dirty, ...sent.map((c) => c.file)]);
           const files = new Set([...here, ...Object.keys(this.shadow), ...Object.keys(m.files)]);
           const base = pickFiles(this.shadow!, here, sent);
-          const [local, theirs] = [this.read(here), diffFiles(this.shadow, m.files, files)];
+          const local = this.read(here, true, (f) => base[f] === this.shadow?.[f] && m.files[f] !== base[f]);
+          const theirs = diffFiles(this.shadow, m.files, files);
           this.shadow = m.files;
           const next = pickFiles(this.shadow!, files, onWay ? sent : []);
           const mine = this.tsx.measure(base, local, here, next, sent);
@@ -615,7 +617,8 @@ export class LiveSync {
       const here = new Set([...this.dirty, ...sent.map((c) => c.file)]);
       const files = new Set([...here, ...m.changes.map((c) => c.file)]);
       // what changed here since this copy's change on its way was sent: an undo of it right after is a change too
-      const [base, local] = [pickFiles(this.shadow!, here, sent), this.read(here)];
+      const base = pickFiles(this.shadow!, here, sent);
+      const local = this.read(here, true, (f) => base[f] === shadow[f] && m.changes.some((c) => c.file === f));
       if (m.by !== this.you) this.overs.heard(m.over, this.o.device, m.from?.device, shadow);
       applyAll(shadow, m.changes);
       this.rev = m.rev;
@@ -638,20 +641,18 @@ export class LiveSync {
   }
 
   /** The files on disk at these paths (absent ones left out; one still to come from the Hub as the cloud names it). */
-  private read(files: Iterable<string>, repair = true): Files {
+  private read(files: Iterable<string>, repair = true, replaced?: (file: string) => boolean): Files {
     const out: Files = {};
     for (const f of files) {
       try {
         const abs = this.carries(f) && liveFile(this.dir, f);
         if (!abs) {
-          // A link or an unsupported path is not a deletion on this copy.
-          if (this.shadow?.[f] !== undefined) out[f] = this.shadow[f];
-          continue;
-        }
-        if (branchHash(f)) this.branches.load(out, this.dir, f, repair ? this.shadow?.[f] : undefined);
+          if (this.shadow?.[f] !== undefined) out[f] = this.shadow[f]; // unsupported here, keep the room's value
+        } else if (branchHash(f)) this.branches.load(out, this.dir, f, repair ? this.shadow?.[f] : undefined);
         else if (!syncedBytes(f)) this.tsx.load(out, f, abs, this.shadow?.[f]);
         else if (this.fetching.has(f)) out[f] = this.fetching.get(f);
         else if (this.away.has(f) && !fs.existsSync(abs)) out[f] = this.away.get(f);
+        else if (repair && keepLegacy(f, this.shadow?.[f], () => fs.readFileSync(abs), replaced)) out[f] = this.shadow![f];
         else out[f] = livePointer(this.dir, f, this.hashes, this.shadow?.[f]);
       } catch {}
     }
@@ -758,7 +759,7 @@ export class LiveSync {
     this.writing = true;
     try {
       for (const f of files) {
-        if (!this.carries(f) || same(have[f], want[f])) continue;
+        if (!this.carries(f) || same(have[f], want[f]) || skipLegacyWrite(f, want[f], have[f])) continue;
         if (branchHash(f)) {
           if (this.branches.write(this.dir, f, want[f])) wrote.push(f);
           continue;

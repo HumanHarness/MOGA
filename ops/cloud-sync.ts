@@ -12,10 +12,49 @@ import path from 'node:path';
 import { home } from './projects.ts';
 import { token } from './hub.ts';
 import { liveSyncStatus } from './live-sync.ts';
-import { bindingOf, changesHere, cloudPull, cloudSave, projectInfo, recordSync, type OwnCard, type SyncReport } from './cloud.ts';
+import { bindingOf, changesHere, cloudPull, cloudSave, projectInfo, recordSync, scan, type OwnCard, type SyncReport } from './cloud.ts';
 
 export const LOOK = 30_000;
 export const ASK = 5 * 60_000;
+
+/** Operations marked writes but not mutates that can change the current project's cloud save.
+ * An export, device setting or operation opening another project must never trigger its first save. */
+export const PROJECT_WRITES = new Set([
+  'rename_project',
+  'project_settings',
+  'set_cover',
+  'e2ee_project',
+  'add_font',
+  'put_tool_panel',
+  'remove_tool_panel',
+  'fork_branch',
+  'set_branch_attr',
+  'inbox',
+  'wait_feedback',
+  'hand_feedback',
+  'mark_read',
+  'fetch_media',
+  'refetch_media',
+  'describe',
+  'withdraw_message',
+  'create_assignment',
+  'send_to_assignment',
+  'resolve_assignment',
+  'answer_agent',
+  'ci',
+  'snapshot',
+]);
+
+/** Some of these calls only read (an empty inbox, for example). Compare the files a cloud save
+ * would take, without reading the media or hashing them. */
+export function projectStamp(dir: string) {
+  try {
+    return JSON.stringify(scan(dir).entries.map(({ rel, size, mtimeMs }) => [rel, size, mtimeMs]));
+  } catch {
+    // A missing or unreadable folder must not prevent a local command from running.
+    return undefined;
+  }
+}
 
 const file = () => path.join(home(), 'cloud', 'sync.json');
 

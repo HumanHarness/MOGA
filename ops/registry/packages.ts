@@ -37,6 +37,7 @@ const contentsOf = (ctx: Context, i: { folder?: string; items?: { kind: string; 
 export const PACKAGE_OPERATIONS: Operation[] = [
   {
     name: 'pack_folder',
+    writes: true,
     fr: 'FR1',
     description:
       "Pack a library folder (or the library items picked, items) into one bundle anyone can import with import_package: what is filed in it and every folder below that is this project's own, its compositions (each as export_item writes it, with the components, media and nested compositions it needs as items beside it: importing one copies it in as import_item does), components (components/<tag>/), skills (skills/<name>/), code rules (lint/<id>.ts), the rules written in TASTE.md and colour looks (.cube LUTs under media/luts/, which an adjustment element's lut names) and media (footage, sound and stills filed under media/: mp4, webm, mov, m4v, mp3, wav, m4a, aac, ogg, oga, flac, opus and pictures), at out/packages/<name>-<version>.mogapkg (or in `to`). Media files are at most 256 MB each and 1 GB together; everything else is code, text, data, fonts and pictures only (video and sound only as media), up to 32 MB and 500 files, and each component must build on its own. name defaults to the folder's name (give one when that is not lowercase letters, digits and -), title to the folder's name, license to MIT; the cover is the first component's (preview_component's last frame). Returns the file, the manifest (items) and skipped: what the folder holds that a bundle leaves out, with why.",

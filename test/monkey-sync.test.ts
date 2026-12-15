@@ -14,6 +14,7 @@ import type { Compiled } from '../core/types.ts';
 import { createContext } from '../ops/context.ts';
 import { frameKeys } from '../ops/frame-keys.ts';
 import * as history from '../ops/history.ts';
+import { scan } from '../ops/cloud.ts';
 import { livePaths } from '../ops/live-files.ts';
 import { commitOf, LiveSync, writes, type Agreed, type MediaMover } from '../ops/live-sync.ts';
 import { clearMemos } from '../ops/memo.ts';
@@ -190,6 +191,12 @@ for (const seed of SEEDS) {
           two.stop();
         }
         const { label } = await a.step(r, i);
+        // Comparing two live scans alone cannot detect a file the scanner overlooks on both copies.
+        const live = new Set(livePaths(a.dir, (rel) => syncedNow(rel) || syncedBytes(rel)));
+        for (const { rel } of scan(a.dir).entries) {
+          if (rel.startsWith('history/')) continue;
+          assert.ok(live.has(rel), label + ' wrote a file missing from live sync: ' + rel);
+        }
         if (process.env.MONKEY_TRACE) console.log('TRACE', label);
         // meanwhile the second copy changes the film too (offline, it sends its change when it comes back)
         if (r() < 0.3) await theirs(i);
