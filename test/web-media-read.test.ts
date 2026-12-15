@@ -12,8 +12,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { build, preview } from 'vite';
-import { chromium, type Page, type Worker } from 'playwright';
+import type { Page, Worker } from 'playwright';
 import { probeMedia, samplesOf, soundClip, stillOf, stripOf } from '../ops/media-read.ts';
+import { launchChromium } from './web-chromium.ts';
 
 const repo = path.resolve(import.meta.dirname, '..');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-web-media-read-'));
@@ -42,8 +43,7 @@ after(async () => {
   fs.rmSync(tmp, { recursive: true, force: true });
 });
 
-// CHROMIUM=<path> picks the browser (one Playwright did not install)
-const browser = await chromium.launch(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : {});
+const browser = await launchChromium();
 after(() => browser.close());
 
 // the files: a picture, a video with sound (VP9 and Opus, which every Chromium decodes) and a sound; the video counts its

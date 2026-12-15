@@ -1,5 +1,6 @@
 // The faces the engine draws with: the ones the stage loads, read from the stylesheets runtime/stage.html links
-// (fontsource's Roboto, Noto Sans SC, Noto Serif and JetBrains Mono, and Google Sans Flex in runtime/m3e.css), each
+// (fontsource's Roboto, Noto Sans SC, Noto Serif and JetBrains Mono, Google Sans Flex in runtime/m3e.css, and Noto
+// Color Emoji in runtime/emoji.css), each
 // with its @font-face family, weight, style and unicode-range, so the engine picks a face for each character as the
 // browser does (Fontique's overrides; engine/src/lib.rs add_font). The engine reads WOFF2 itself. Like the stage
 // (runtime/fonts-load.ts), only the subsets the text uses are loaded.

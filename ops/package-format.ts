@@ -33,12 +33,14 @@
 // lists it only when asked (kind source), as a MOGA from before it refuses one.
 import crypto from 'node:crypto';
 import { unzipSync, zipSync, type Zippable } from 'fflate';
+import { NAME, FILE_TYPES } from '../core/source-package-file.ts';
 import { TOKEN_TYPES } from '../core/types.ts';
 import { LICENSES } from '../core/library.ts';
 import { parseCube } from '../core/grade.ts';
 import { checkMediaInfo, checkMediaLicence, mediaTypeOf, type MediaInfo } from './media-meta.ts';
 import { normaliseTags } from './tags.ts';
 
+export { NAME, FILE_TYPES };
 export const EXT = '.mogapkg';
 export const MANIFEST = 'moga-package.json';
 export const PREFIX = 'component/';
@@ -59,11 +61,6 @@ const prefixOf = (kind: PackageKind) =>
         : kind === 'source'
           ? SOURCE_PREFIX
           : PROJECT_PREFIX;
-/** What a package may hold, by extension: code, text, data, fonts and pictures. Video and sound never. */
-// code and text, pictures, fonts
-export const FILE_TYPES = ['ts', 'tsx', 'js', 'jsx', 'mjs', 'cjs', 'json', 'css', 'html', 'md', 'txt', 'yml', 'yaml', 'glsl', 'vert', 'frag', 'wgsl', 'cube']
-  .concat(['svg', 'png', 'jpg', 'jpeg', 'webp', 'gif', 'avif'])
-  .concat(['woff', 'woff2', 'ttf', 'otf']);
 /** Video and sound a bundle's media item or a project's media may be (besides a picture). */
 export const MEDIA_TYPES = ['mp4', 'webm', 'mov', 'm4v', 'mp3', 'wav', 'm4a', 'aac', 'ogg', 'oga', 'flac', 'opus'];
 export const PICTURES = ['png', 'jpg', 'jpeg', 'webp', 'gif', 'avif', 'svg'];
@@ -140,7 +137,6 @@ export const MAX_FILES = 500;
 /** The most a package file itself may be: its files barely compress (fonts and pictures are compressed already), plus
  * its two covers. */
 export const MAX_PACKAGE_BYTES = MAX_BYTES + 8 * 1024 * 1024;
-export const NAME = /^(@[a-z0-9][a-z0-9-]{0,38}\/)?[a-z0-9][a-z0-9-]{0,63}$/;
 export const VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z.-]+)?$/;
 /** A custom element name: lowercase, at least one hyphen; moga- is MOGA's own. */
 export const TAG = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)+$/;

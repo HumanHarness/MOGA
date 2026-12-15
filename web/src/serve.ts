@@ -16,6 +16,8 @@ import { ensureProject, unloadedProjects } from './store.ts';
 import { HOME_OPS } from './home-ops.ts';
 import type { Context } from '../../ops/context.ts';
 import { stageDocAt } from '../../ops/review.ts';
+import { sendFile } from '../../ops/stage-server.ts';
+import { PROJECT_FILES } from './pages-host.ts';
 import { downloadEvents, type Download } from '../../ops/download.ts';
 import { bakeEvents, type BakeProgress } from '../../ops/registry/bake.ts';
 import { isPresenceFile, participants, presenceEvents, readFiles, type Participant } from '../../ops/presence.ts';
@@ -216,6 +218,17 @@ function projectServer(o: { ctx: () => Context; registry: typeof Registry; proje
       live.delete(res);
     });
     const u = new URL(w.url, 'http://x');
+    if (u.pathname.startsWith(PROJECT_FILES)) {
+      // a file of the project, and only of it: what an <Html> page an export draws reads (pages-host.ts), as CEF reads
+      // it from the project's folder on the desktop
+      const root = path.resolve(o.projectDir);
+      const f = path.resolve(root, decodeURIComponent(u.pathname.slice(PROJECT_FILES.length)));
+      if (!f.startsWith(root + path.sep) || !sendFile(res as never, f, w.headers.range)) {
+        res.writeHead(404, { 'content-type': 'text/plain' });
+        res.end('not a file of the project');
+      }
+      return;
+    }
     if (u.pathname === '/api/stage' && u.searchParams.get('inline')) {
       // for the Studio's preview, whose frame cannot ask for media itself (studio/features/preview.tsx)
       const p = o.ctx().project;
@@ -283,10 +296,10 @@ function projectServer(o: { ctx: () => Context; registry: typeof Registry; proje
       live.add(res);
       return;
     }
-    // baked seconds of the preview (ops/registry/bake.ts): out/baked/, its index.json and its videos, which the preview
-    // plays (runtime/baked.ts, asking the app: runtime/app-fetch.ts) by the index and byte ranges below
-    const baked = bakedFile(u, o.projectDir);
-    if (baked) return serveBaked(baked, u, req.headers.range, res);
+    // a frame the engine preview baked (ops/engine-baked.ts), read from storage; its PUT and the stamp its key takes
+    // are the handler's (server/http.ts)
+    const baked = bakedFile(u, w.method, o.projectDir);
+    if (baked) return serveBaked(baked, res);
     if (u.pathname === '/footage') {
       // a video layer's still for one frame, decoded here (media.ts)
       const src = (u.searchParams.get('src') ?? '').replace(/^\//, '');
@@ -303,7 +316,7 @@ function projectServer(o: { ctx: () => Context; registry: typeof Registry; proje
       );
       return;
     }
-    handler ??= createHandler(o.ctx().project, { registry: o.registry, ctx: o.ctx() });
+    handler ??= createHandler(o.ctx().project, { registry: o.registry, ctx: o.ctx(), inTab: true });
     // what ffprobe reads on the desktop is read ahead here, so the operations find it
     void ready(o.projectDir).then(() => handler!(req as never, res as never));
   }

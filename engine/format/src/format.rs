@@ -9103,7 +9103,7 @@ impl Node {
     /// a number at `at`: as written, keyed, or worked out (inlined so a caller's `At`, which is large, is not copied
     /// whole to read three of its fields)
     #[inline(always)]
-    fn num(&self, k: &str, at: impl Into<At>, d: f64) -> f64 {
+    pub(crate) fn num(&self, k: &str, at: impl Into<At>, d: f64) -> f64 {
         let at = at.into();
         self.num_when(k, at.t, at.i, at.unit, d)
     }
@@ -9186,7 +9186,7 @@ impl Node {
         }
     }
 
-    fn str(&self, k: &str) -> Option<String> {
+    pub(crate) fn str(&self, k: &str) -> Option<String> {
         match self.prop(k) {
             Some(Param::Fixed(Value::Str(s))) => Some(s.clone()),
             _ => None,
@@ -10899,15 +10899,20 @@ fn is_uniform(name: &str) -> bool {
 /// The stage's font families, as display-list.ts names them; any other is one family, or a stack when it lists several.
 fn family(font: &str) -> String {
     match font {
-        "sans" => "Roboto, 'Noto Sans SC', sans-serif".into(),
-        "serif" => "'Noto Serif', 'Noto Sans SC', serif".into(),
-        "mono" => "'JetBrains Mono', 'Noto Sans SC', monospace".into(),
-        "flex" => "'Google Sans Flex Variable', 'Noto Sans SC', sans-serif".into(),
+        "sans" => "Roboto, 'Noto Sans SC', 'Noto Color Emoji', sans-serif".into(),
+        "serif" => "'Noto Serif', 'Noto Sans SC', 'Noto Color Emoji', serif".into(),
+        "mono" => "'JetBrains Mono', 'Noto Sans SC', 'Noto Color Emoji', monospace".into(),
+        "flex" => {
+            "'Google Sans Flex Variable', 'Noto Sans SC', 'Noto Color Emoji', sans-serif".into()
+        }
         // a CSS font stack (a component's own `font`), read as one
         other if other.contains(',') => {
-            format!("{}, 'Noto Sans SC', sans-serif", apple_system(other))
+            format!(
+                "{}, 'Noto Sans SC', 'Noto Color Emoji', sans-serif",
+                apple_system(other)
+            )
         }
-        other => format!("\"{other}\", 'Noto Sans SC', sans-serif"),
+        other => format!("\"{other}\", 'Noto Sans SC', 'Noto Color Emoji', sans-serif"),
     }
 }
 
@@ -10933,9 +10938,12 @@ mod tests {
     fn a_font_stack_is_read_as_one_without_apple_system() {
         assert_eq!(
             family("Inter, -apple-system, 'PingFang SC'"),
-            "Inter, 'PingFang SC', 'Noto Sans SC', sans-serif"
+            "Inter, 'PingFang SC', 'Noto Sans SC', 'Noto Color Emoji', sans-serif"
         );
-        assert_eq!(family("Inter"), "\"Inter\", 'Noto Sans SC', sans-serif");
+        assert_eq!(
+            family("Inter"),
+            "\"Inter\", 'Noto Sans SC', 'Noto Color Emoji', sans-serif"
+        );
     }
 
     #[test]

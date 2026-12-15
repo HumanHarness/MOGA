@@ -69,7 +69,7 @@ function memoryRoom() {
   };
 }
 
-test('a composition deleted on another device closes its tabs here, and only its tabs', async () => {
+test('a composition deleted on another device closes its tabs here, and only its tabs', async (t) => {
   const connect = memoryRoom();
   const other = new LiveSync(tmpProject(), 'room-0600', { token: () => 'good', connect, gather: 0 }).start();
   await until(() => other.status().state === 'live', 'the other device starts the room');
@@ -85,7 +85,25 @@ test('a composition deleted on another device closes its tabs here, and only its
   let events = '';
   req.on('response', (res) => res.on('data', (d) => (events += d)));
   await new Promise((r) => req.once('response', r));
-  await new Promise((r) => setTimeout(r, 100));
+  t.after(async () => {
+    req.destroy();
+    here.stop();
+    other.stop();
+    await ctx.renderer.close();
+    srv.close();
+  });
+  const files = () => [...events.matchAll(/^data: (.*)\n/gm)].map((m) => (JSON.parse(m[1]!) as { file?: string }).file?.replace(/\\/g, '/'));
+  // The HTTP response can precede the first usable FSEvents batch. Probe an unrelated file until
+  // the stream sees a fresh write, then count only notifications from the single remote change.
+  let probe = 0;
+  await t.waitFor(
+    () => {
+      if (!files().includes('watch-ready.json')) fs.writeFileSync(path.join(dir, 'watch-ready.json'), JSON.stringify(++probe));
+      assert.ok(files().includes('watch-ready.json'), 'the project watch is ready');
+    },
+    { interval: 250, timeout: 20_000 },
+  );
+  events = '';
 
   // the other device (a cloud agent there) deletes teaser-slash and, in the same change, edits teaser and the
   // project's settings: here the files are removed and written together, the deleted one first
@@ -99,12 +117,8 @@ test('a composition deleted on another device closes its tabs here, and only its
   fs.writeFileSync(at('moga.json'), JSON.stringify({ ...moga, name: 'Edited elsewhere' }, null, 2) + '\n');
   other.noteWrite(at('moga.json'));
   await until(() => !fs.existsSync(path.join(dir, 'compositions', 'teaser-slash.json')), 'the delete reaches this device');
-  await until(() => /moga\.json/.test(events), 'the Studio hears of the change');
-  await new Promise((r) => setTimeout(r, 200));
-
-  // the Studio hears of the deleted composition's file, which is what makes it ask the project what is left
-  const files = [...events.matchAll(/^data: (.*)$/gm)].map((m) => (JSON.parse(m[1]!) as { file?: string }).file?.replace(/\\/g, '/'));
-  assert.ok(files.includes('compositions/teaser-slash.json'), `the stream named ${JSON.stringify(files)}`);
+  await until(() => files().includes('moga.json'), 'the Studio hears of the change');
+  await until(() => files().includes('compositions/teaser-slash.json'), 'the Studio hears of the deleted composition');
 
   // and what is left takes the deleted composition's tab, its elements' tabs and its pin, and nothing else
   const answer = await fetch(`http://127.0.0.1:${port}/api/ops/info`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
@@ -118,10 +132,4 @@ test('a composition deleted on another device closes its tabs here, and only its
     { kind: 'compare', name: 'abc..now' },
   ];
   assert.deepEqual(missing(open, info), [{ kind: 'composition', name: 'teaser-slash' }]);
-
-  req.destroy();
-  here.stop();
-  other.stop();
-  await ctx.renderer.close();
-  srv.close();
 });

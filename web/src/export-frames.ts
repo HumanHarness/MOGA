@@ -1,6 +1,6 @@
 // One bounded worker-local store for immutable preview and export pictures. The budget covers all projects together.
 // Each export admits at most a budget's worth of pictures, so scanning a long film again can reuse its prefix.
-import { bakeFrameKeyer, fingerprint } from '../../core/bake-key.ts';
+import { fingerprint } from '../../core/bake-key.ts';
 import { frameKeyer } from '../../core/frame-keyer.ts';
 import type { Compiled, CompiledLayer } from '../../core/types.ts';
 import type { ExportMedia, Pixels } from './stage-doc.ts';
@@ -67,23 +67,6 @@ export function exportFrames(c: Compiled, dir: string, scale: number, alpha: boo
       }),
   });
   return framePictures(key);
-}
-
-/** A preview picture belongs to the loaded project, view, pixel size and drawing backend.
- * Media-backed or scripted compositions keep their existing bake path until the stages
- * can all prove they loaded the same immutable inputs. */
-export function bakePictures(
-  c: Compiled,
-  dir: string,
-  variant: { fresh?: boolean; scale: number; motion?: string; group?: string; previewScale?: number; theme?: 'light' | 'dark' },
-  backend: 'stage' | 'host',
-  preparedFrame?: (n: number) => string,
-) {
-  const media = exportMedia(c);
-  if (!media || Object.keys(media).length) return;
-  const prefix = fingerprint([dir, variant.scale, variant.motion, variant.group, variant.previewScale, backend]);
-  const frame = preparedFrame ?? bakeFrameKeyer(c, variant.theme ?? c.meta.theme ?? 'light', variant.previewScale);
-  return framePictures((n) => 'bake-' + prefix + '-' + frame(n), !variant.fresh);
 }
 
 function framePictures(key: (n: number) => string, reuse = true) {

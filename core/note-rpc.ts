@@ -16,6 +16,18 @@ export const feedbackTags = {
   description: 'Free text or symbols. No verdict, choice or taste rule is implied.',
 } as const;
 const threadInputs = {
+  judge_feedback: {
+    type: 'object',
+    required: ['composition', 'id', 'text'],
+    properties: {
+      composition: timeFields.composition,
+      id: { type: 'string', minLength: 1 },
+      version: { type: 'string', minLength: 1, description: 'Full version from history. Defaults to the current composition.' },
+      text: { type: 'string', minLength: 1, description: 'Why you chose or judged this version' },
+      tags: feedbackTags,
+      selection: { enum: ['use', 'keep', 'pass'], description: 'A choice for this project, independent of the tags' },
+    },
+  },
   reply_note: {
     type: 'object',
     required: ['id', 'text'],

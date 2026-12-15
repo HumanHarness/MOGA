@@ -158,9 +158,9 @@ async function readHandle(h: FileSystemFileHandle): Promise<ByteSource | null> {
     return null; // another tab holds it, or this browser cannot: its bytes are read into memory
   }
 }
-/** A baked second of the preview (ops/registry/bake.ts): only ever read by range, asynchronously, as the preview plays
+/** A frame the engine preview baked (ops/engine-baked.ts): only ever read whole, asynchronously, as the preview plays
  * it (serve-baked.ts), so it stays in storage whatever its size, with no handle held open. */
-const BAKED = /\/out\/baked\/[^/]+\.mp4$/;
+const BAKED = /\/out\/baked\/engine\/[0-9a-f]{32}\.rgba\.z$/;
 const coldReader =
   (h: FileSystemFileHandle): ColdSource =>
   async (lo, hi) =>

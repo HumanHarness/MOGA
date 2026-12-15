@@ -13,6 +13,7 @@ pub mod apple_surface;
 pub mod baked;
 pub use moga_format::boxes;
 pub mod colour;
+pub mod colr;
 pub mod encode;
 pub mod mix;
 pub use moga_format::eval;
@@ -295,6 +296,8 @@ pub struct Painter {
     fonts: FontContext,
     layout: LayoutContext<Rgba>,
     outlines: HashMap<GlyphKey, Arc<BezPath>>,
+    /// a glyph's colour layers (an emoji's), or None for a plain glyph: read once, as outlines are
+    colours: HashMap<GlyphKey, Option<Arc<colr::ColourGlyph>>>,
     /// Where pictures and video frames come from; none draws their boxes only.
     pub media: Option<media::Media>,
     /// how many ops and segments the last frame had: the next is made that roomy, not grown as it goes
@@ -320,6 +323,7 @@ impl Painter {
             },
             layout: LayoutContext::new(),
             outlines: HashMap::new(),
+            colours: HashMap::new(),
             media: None,
             room: (0, 0),
             cuts: HashMap::new(),
@@ -351,10 +355,20 @@ impl Painter {
             style: italic.then_some(parley::FontStyle::Italic),
             ..Default::default()
         };
+        // a colour face (COLR: an emoji face) is where an emoji not in a text's own fonts is found, as a browser
+        // falls back to its emoji font
+        let colour = skrifa::FontRef::from_index(&data, 0)
+            .is_ok_and(|f| skrifa::raw::TableProvider::colr(&f).is_ok());
         let families = self
             .fonts
             .collection
             .register_fonts(Blob::new(Arc::new(data)), Some(over));
+        if colour {
+            self.fonts.collection.append_generic_families(
+                parley::GenericFamily::Emoji,
+                families.iter().map(|(id, _)| *id),
+            );
+        }
         Ok(families
             .iter()
             .filter_map(|(id, _)| self.fonts.collection.family_name(*id).map(str::to_owned))
@@ -1681,6 +1695,20 @@ impl Painter {
                         size: r.font_size().to_bits(),
                         coords: coords.clone(),
                     };
+                    let colour = self
+                        .colours
+                        .entry(key.clone())
+                        .or_insert_with(|| {
+                            colr::colour_glyph(
+                                font.data.as_ref(),
+                                font.index,
+                                gid,
+                                r.font_size(),
+                                &coords,
+                            )
+                            .map(Arc::new)
+                        })
+                        .clone();
                     let outline = self
                         .outlines
                         .entry(key)
@@ -1694,7 +1722,7 @@ impl Painter {
                             ))
                         })
                         .clone();
-                    if outline.elements().is_empty() {
+                    if outline.elements().is_empty() && colour.is_none() {
                         continue;
                     }
                     let mut at = m * Affine::translate((g.x as f64 + dx + swap_dx, g.y as f64));
@@ -1786,6 +1814,91 @@ impl Painter {
                         }
                         _ => run_brush,
                     };
+                    // an emoji: its layers, each a glyph outline in its own colour or gradient (colr.rs)
+                    if let Some(c) = &colour {
+                        // its layers overlap: faded, they fade as one picture
+                        let fills = c.layers().count();
+                        let layer = opacity < 1.0 && (fills > 1 || fills < c.steps.len());
+                        if layer {
+                            out.ops.push(Op::Push {
+                                opacity: opacity as f32,
+                                clip: None,
+                                grade: None,
+                                blend: scene::LayerBlend::Normal,
+                                mask: None,
+                                streak: None,
+                                blur: 0.0,
+                                warp: None,
+                                filter: None,
+                                displace: [0.0; 2],
+                            });
+                        }
+                        let alpha = if layer { 1.0 } else { opacity as f32 };
+                        for a in &c.approximated {
+                            let a = format!("emoji: {a}");
+                            if !out.missing.contains(&a) {
+                                out.missing.push(a);
+                            }
+                        }
+                        for step in &c.steps {
+                            let l = match step {
+                                colr::Step::Fill(l) => l,
+                                colr::Step::Push { blend, mask } => {
+                                    out.ops.push(Op::Push {
+                                        opacity: 1.0,
+                                        clip: None,
+                                        grade: None,
+                                        blend: *blend,
+                                        mask: *mask,
+                                        streak: None,
+                                        blur: 0.0,
+                                        warp: None,
+                                        filter: None,
+                                        displace: [0.0; 2],
+                                    });
+                                    continue;
+                                }
+                                colr::Step::MaskEnd => {
+                                    out.ops.push(Op::MaskEnd);
+                                    continue;
+                                }
+                                colr::Step::Pop => {
+                                    out.ops.push(Op::Pop);
+                                    continue;
+                                }
+                            };
+                            let (fill_color, paint) = match &l.fill {
+                                colr::Fill::Colour(c) => (*c, None),
+                                colr::Fill::Text(a) => (brush.map(|v| v * a), None),
+                                colr::Fill::Gradient(g) => {
+                                    out.gradients.push(paint::Laid {
+                                        from_px: g.from_px * at.inverse(),
+                                        ..g.clone()
+                                    });
+                                    ([0.0, 0.0, 0.0, 1.0], Some(out.gradients.len() as u32 - 1))
+                                }
+                            };
+                            let f = flatten(&(at * l.path.clone()), &mut out.segments);
+                            if f.1 == 0 {
+                                continue;
+                            }
+                            out.ops.push(Op::Path(PathPrim {
+                                paint,
+                                bounds: bounds_of(&out.segments, &[f]),
+                                fill: f,
+                                stroke: (0, 0),
+                                fill_color,
+                                stroke_color: [0.0; 4],
+                                opacity: alpha,
+                                text: false,
+                                matrix: IDENTITY,
+                            }));
+                        }
+                        if layer {
+                            out.ops.push(Op::Pop);
+                        }
+                        continue;
+                    }
                     let hollow = brush[3] <= 0.0;
                     // a unit turned in depth: its outline seen through perspective(6em) from in front of its origin
                     let outline = match turn {
@@ -2498,5 +2611,53 @@ mod span_tests {
             "{a:?} {h}"
         );
         assert!((b[0] + b[2] - w).abs() < 1.0, "{b:?} {w}");
+    }
+}
+
+#[cfg(test)]
+mod emoji_tests {
+    use super::*;
+
+    /// An emoji in a text whose own font does not have it is drawn from the colour face the painter was given, as a
+    /// browser falls back to its emoji font: its layers in their own colours, gradients among them, not the text's.
+    #[test]
+    fn an_emoji_falls_back_to_the_colour_face_and_draws_in_its_own_colours() {
+        let src = r##"export default (<Composition id="t" width={400} height={200} fps={10} duration={1}><Text id="hi" text={"😀"} size={80} color="#00ff00" font="sans" /></Composition>);"##;
+        let comp = crate::format::compile(src).comp.unwrap();
+        let frame = comp.frame(0.0);
+        let mut p = Painter::new(false);
+        let families = p
+            .add_font(
+                include_bytes!("../fixture/fonts/noto-color-emoji-subset.ttf"),
+                FaceInfo {
+                    family: Some("Noto Color Emoji"),
+                    ranges: &[],
+                    weight: None,
+                    italic: false,
+                },
+            )
+            .unwrap();
+        assert_eq!(families, ["Noto Color Emoji"]);
+        let (prims, _) = p.paint(&frame);
+        let paths: Vec<&PathPrim> = prims
+            .ops
+            .iter()
+            .filter_map(|o| match o {
+                Op::Path(p) => Some(p),
+                _ => None,
+            })
+            .collect();
+        assert!(paths.len() > 3, "{} layers", paths.len());
+        assert!(paths.iter().any(|p| p.paint.is_some()), "a gradient layer");
+        // none in the text's green: the face's own palette
+        assert!(
+            paths
+                .iter()
+                .all(|p| p.paint.is_some() || p.fill_color != [0.0, 1.0, 0.0, 1.0]),
+        );
+        // drawn about 80 px wide, where the text is
+        let x0 = paths.iter().map(|p| p.bounds[0]).fold(f32::MAX, f32::min);
+        let x1 = paths.iter().map(|p| p.bounds[2]).fold(f32::MIN, f32::max);
+        assert!((60.0..110.0).contains(&(x1 - x0)), "{x0}..{x1}");
     }
 }

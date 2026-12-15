@@ -80,6 +80,12 @@
       "url": "https://github.com/fontsource/font-files/tree/HEAD/fonts/google/jetbrains-mono"
     },
     {
+      "name": "@fontsource/noto-color-emoji",
+      "version": "5.3.4",
+      "license": "OFL-1.1",
+      "url": "https://github.com/fontsource/font-files/tree/HEAD/fonts/google/noto-color-emoji"
+    },
+    {
       "name": "@fontsource/noto-sans-sc",
       "version": "5.3.2",
       "license": "OFL-1.1",

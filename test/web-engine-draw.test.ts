@@ -1,7 +1,8 @@
 // The web version draws a TSX composition with MOGA's engine, as the desktop does (#1258, docs/decisions/web.md row
 // 13): its stills and its video come from the engine's Wasm build in the tab (web/src/engine-draw.ts), and look as
 // moga-gpu draws the same file on the desktop (ops/engine-draw.ts): the same frames, the same text in the same faces,
-// the same picture and video frames, the same colours in the film. A smaller export is the same film made smaller.
+// the same picture and video frames, the same colours in the film, the same sound under it (its <Audio>, placed by the
+// engine and mixed by its mixer). A smaller export is the same film made smaller.
 // Builds the tab like web-boot.test.ts (MOGA_WEB_DIST reuses one, built with engine/pkg) and runs it in Chromium over
 // SwiftShader's WebGPU; the desktop's side is engine/target/release/moga-gpu (or MOGA_GPU) with ffmpeg, so it is a
 // render test.
@@ -19,6 +20,10 @@ const repo = path.resolve(import.meta.dirname, '..');
 const gpu = process.env.MOGA_GPU ?? path.join(repo, 'engine/target/release/moga-gpu');
 const fixture = path.join(repo, 'engine/fixture/source/media');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-web-engine-draw-'));
+// a second of a 440 Hz tone at 44.1 kHz (ffmpeg's sine is at 1/8), so the tab resamples it to the mixer's 48 kHz
+const tone = path.join(tmp, 'tone.wav');
+spawnSync(ffmpeg(), ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=44100:duration=1', '-ac', '2', tone]);
+const mediaOf = (name: string) => (name === 'tone.wav' ? tone : path.join(fixture, name));
 // MOGA_KEEP=1 keeps the pictures and films compared (printed at the end)
 after(() => !process.env.MOGA_KEEP && fs.rmSync(tmp, { recursive: true, force: true }));
 
@@ -28,8 +33,30 @@ const film = `export default (
     <Video id="clip" src="media/testsrc.webm" x={470} y={130} w={240} h={135} radius={12} />
     <Rect id="bar" w={200} h={24} x={[{ at: 0, value: 340 }, { at: 2, value: 520 }]} y={300} fill="#3050c8" radius={12} />
     <Text id="title" text="Engine 引擎 draws" x={470} y={240} size={30} color="#1b1b1f" />
+    <Group id="later" start={0.5}>
+      <Audio id="tone" src="media/tone.wav" volume={0.5} fadeOut={0.5} />
+    </Group>
   </Composition>
 );
+`;
+
+// an <Html> page with its own stylesheet beside it, a box sliding 100 px a second by a CSS animation (the clock shim sets
+// it to the frame's time), drawn by the page around the kernel with HTML-in-Canvas
+const paged = `export default (
+  <Composition id="paged" width={320} height={180} fps={30} duration={2} background="#202020">
+    <Html id="box" src="pages/box.html" x={160} y={90} w={240} h={120} />
+  </Composition>
+);
+`;
+const boxPage = `<!doctype html>
+<html>
+  <head><meta charset="utf-8" /><link rel="stylesheet" href="box.css" /></head>
+  <body><div class="box"></div></body>
+</html>
+`;
+const boxCss = `html, body { margin: 0; overflow: hidden; background: #3050c8; }
+.box { position: absolute; left: 0; top: 40px; width: 40px; height: 40px; background: #ffd400; animation: slide 2s linear both; }
+@keyframes slide { from { transform: translateX(0); } to { transform: translateX(200px); } }
 `;
 
 const ready = fs.existsSync(path.join(repo, 'engine/pkg/moga_gpu_bg.wasm')) && fs.existsSync(gpu);
@@ -71,20 +98,31 @@ test(
       page.on('pageerror', (e) => errors.push(e.message));
       await page.goto(base);
       await started(page);
-      for (const name of ['picture.png', 'testsrc.webm']) {
-        const r = await op(page, 'import_file', { name, data: fs.readFileSync(path.join(fixture, name)).toString('base64') });
+      for (const name of ['picture.png', 'testsrc.webm', 'tone.wav']) {
+        const r = await op(page, 'import_file', { name, data: fs.readFileSync(mediaOf(name)).toString('base64') });
         assert.ok(r.ok, JSON.stringify(r));
         assert.equal(r.result.path, `media/${name}`);
       }
       // the composition, as a project read from browser storage has it
       await page.waitForTimeout(1500);
-      await page.evaluate(async (text) => {
-        let d = await navigator.storage.getDirectory();
-        for (const p of ['moga', 'project', 'compositions']) d = await d.getDirectoryHandle(p, { create: true });
-        const w = await (await d.getFileHandle('film.tsx', { create: true })).createWritable();
-        await w.write(text);
-        await w.close();
-      }, film);
+      await page.evaluate(
+        async (text) => {
+          let d = await navigator.storage.getDirectory();
+          for (const p of ['moga', 'project', 'compositions']) d = await d.getDirectoryHandle(p, { create: true });
+          const put = async (dir: FileSystemDirectoryHandle, name: string, body: string) => {
+            const w = await (await dir.getFileHandle(name, { create: true })).createWritable();
+            await w.write(body);
+            await w.close();
+          };
+          await put(d, 'film.tsx', text.film);
+          await put(d, 'paged.tsx', text.paged);
+          const root = await (await navigator.storage.getDirectory()).getDirectoryHandle('moga').then((m) => m.getDirectoryHandle('project'));
+          const pages = await root.getDirectoryHandle('pages', { create: true });
+          await put(pages, 'box.html', text.boxPage);
+          await put(pages, 'box.css', text.boxCss);
+        },
+        { film, paged, boxPage, boxCss },
+      );
       await page.reload();
       await started(page);
 
@@ -94,7 +132,7 @@ test(
       fs.mkdirSync(path.join(desk, 'media'), { recursive: true });
       fs.writeFileSync(path.join(desk, 'moga.json'), await stored(page, 'moga.json'));
       fs.writeFileSync(path.join(desk, 'compositions/film.tsx'), film);
-      for (const name of ['picture.png', 'testsrc.webm']) fs.copyFileSync(path.join(fixture, name), path.join(desk, 'media', name));
+      for (const name of ['picture.png', 'testsrc.webm', 'tone.wav']) fs.copyFileSync(mediaOf(name), path.join(desk, 'media', name));
       const native = (...args: string[]) => {
         const r = spawnSync(gpu, ['--source', path.join(desk, 'compositions/film.tsx'), '--media', desk, '--no-device-fonts', ...args], {
           cwd: repo,
@@ -138,6 +176,18 @@ test(
       seen['film, a frame off'] = psnr(a[30]!, b[31]!);
       assert.ok(seen['film, a frame off'] < films[30]! - 3, `a frame off: ${seen['film, a frame off']} dB`);
 
+      // its sound: the tone half as loud from 0.5 s, fading out over the last half second of its file, as the desktop's
+      // render hears it (test/engine-draw.test.ts), 50 ms at a time
+      const heard = loudness(webMp4);
+      const full = 0.5 / 8 / Math.SQRT2;
+      const expected = (t: number) => (t < 0.5 || t >= 1.5 ? 0 : t < 1 ? full : full * (1.5 - t) * 2);
+      assert.ok(Math.abs(heard.length * 0.05 - 2) < 0.1, `${heard.length * 0.05} s of sound`);
+      const off = heard.map((v, k) => Math.abs(v - expected(k * 0.05 + 0.025)) / full);
+      // the windows where it starts and stops are a codec's ramp and delay, not the mix
+      const steady = off.filter((_, k) => ![9, 10, 29, 30].includes(k));
+      seen['sound, worst off'] = +Math.max(...steady).toFixed(3);
+      assert.ok(Math.max(...steady) < 0.08, `the sound's level against the mix asked for: ${off.map((v) => v.toFixed(2)).join(' ')}`);
+
       // half the size: the same film made smaller (the desktop shrinks its film with ffmpeg)
       const half = await op(page, 'render', { composition: 'film', quality: 'final', scale: 0.5, out: 'out/half.mp4' });
       assert.ok(half.ok, JSON.stringify(half).slice(0, 600));
@@ -149,6 +199,44 @@ test(
       const halves = small.map((f, i) => psnr(f, shrunk[i]!));
       seen['half worst'] = Math.min(...halves);
       assert.ok(Math.min(...halves) >= 32, `the half-size film: ${halves.join(', ')} dB`);
+
+      // an <Html> page: in the still and the film, at its frame, its stylesheet loaded from beside it
+      const pagedStills = await op(page, 'still', { composition: 'paged', t: ['0f', '30f'] });
+      assert.ok(pagedStills.ok, JSON.stringify(pagedStills).slice(0, 600));
+      const [s0, s30] = (pagedStills.result as { file: string }[]).map((s) => s.file);
+      const pngAt = async (rel: string) => {
+        const f = path.join(tmp, path.basename(rel));
+        fs.writeFileSync(f, await stored(page, rel));
+        return raw(f, 'rgb24');
+      };
+      const px = (rgb: Buffer, x: number, y: number) => [...rgb.subarray((y * 320 + x) * 3, (y * 320 + x) * 3 + 3)];
+      const near = (got: number[], want: number[]) => got.every((v, k) => Math.abs(v - want[k]!) <= 12);
+      const [YELLOW, BLUE, GROUND] = [
+        [0xff, 0xd4, 0x00],
+        [0x30, 0x50, 0xc8],
+        [0x20, 0x20, 0x20],
+      ];
+      const f0 = await pngAt(s0!),
+        f30 = await pngAt(s30!);
+      // the page spans 40–280 × 30–150; its box starts at its left (40–80) and is 100 px on at 1 s (140–180)
+      assert.ok(near(px(f0, 60, 90), YELLOW) && near(px(f0, 160, 90), BLUE), `frame 0: ${px(f0, 60, 90)} ${px(f0, 160, 90)}`);
+      assert.ok(near(px(f30, 60, 90), BLUE) && near(px(f30, 160, 90), YELLOW), `frame 30: ${px(f30, 60, 90)} ${px(f30, 160, 90)}`);
+      assert.ok(near(px(f0, 20, 20), GROUND), `outside the page: ${px(f0, 20, 20)}`);
+      const pagedFilm = await op(page, 'render', { composition: 'paged', quality: 'final', out: 'out/paged.mp4' });
+      assert.ok(pagedFilm.ok, JSON.stringify(pagedFilm).slice(0, 600));
+      const pagedMp4 = path.join(tmp, 'paged.mp4');
+      fs.writeFileSync(pagedMp4, await stored(page, 'out/paged.mp4'));
+      const pagedFrames = frameList(pagedMp4, 320, 180);
+      assert.equal(pagedFrames.length, 60);
+      seen['page in the film, frame 30'] = psnr(pagedFrames[30]!, raw420(f30));
+      assert.ok(seen['page in the film, frame 30'] >= 35, `the film's frame 30 against its still: ${seen['page in the film, frame 30']} dB`);
+      // a browser without HTML-in-Canvas (Firefox and Safari today) says so, in place of a frame without the page
+      await page.addInitScript(() => delete (CanvasRenderingContext2D.prototype as { drawElementImage?: unknown }).drawElementImage);
+      await page.reload();
+      await started(page);
+      const refused = await op(page, 'still', { composition: 'paged', t: ['0f'] });
+      assert.equal(refused.ok, false);
+      assert.match(refused.error, /当前浏览器无法渲染.*Use a recent Chrome or Edge/);
       assert.deepEqual(errors, []);
       console.log(JSON.stringify({ ...seen, ...(process.env.MOGA_KEEP ? { kept: tmp } : {}) }));
     } finally {
@@ -194,6 +282,35 @@ function raw(file: string, pixFmt: string): Buffer {
   const r = spawnSync(ffmpeg(), ['-v', 'error', '-i', file, '-f', 'rawvideo', '-pix_fmt', pixFmt, '-'], { maxBuffer: 1 << 28 });
   assert.equal(r.status, 0, r.stderr?.toString());
   return r.stdout;
+}
+
+/** RGB pixels (320 × 180) as 4:2:0 planes, as ffmpeg makes them. */
+function raw420(rgb: Buffer): Buffer {
+  const r = spawnSync(
+    ffmpeg(),
+    ['-v', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', '320x180', '-i', '-', '-f', 'rawvideo', '-pix_fmt', 'yuv420p', '-'],
+    {
+      input: rgb,
+      maxBuffer: 1 << 26,
+    },
+  );
+  assert.equal(r.status, 0, r.stderr?.toString());
+  return r.stdout;
+}
+
+/** A film's sound, one channel at 48 kHz, as its loudness (RMS) every 50 ms. */
+function loudness(file: string): number[] {
+  const r = spawnSync(ffmpeg(), ['-v', 'error', '-i', file, '-map', '0:a', '-ac', '1', '-ar', '48000', '-f', 'f32le', '-'], { maxBuffer: 1 << 26 });
+  assert.equal(r.status, 0, r.stderr?.toString());
+  const x = new Float32Array(r.stdout.buffer.slice(r.stdout.byteOffset, r.stdout.byteOffset + r.stdout.byteLength));
+  const n = 2400;
+  const out: number[] = [];
+  for (let at = 0; at + n <= x.length; at += n) {
+    let sum = 0;
+    for (let i = at; i < at + n; i++) sum += x[i]! ** 2;
+    out.push(Math.sqrt(sum / n));
+  }
+  return out;
 }
 
 /** A film's frames as 4:2:0 planes at a size (ffmpeg's bicubic where it is not the film's own). */

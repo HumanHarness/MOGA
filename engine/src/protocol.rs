@@ -7,6 +7,9 @@
 //!   { op: "faces", css }                       → [CssFace, …]: the faces a stylesheet declares (fonts::faces_in)
 //!   { op: "load", entry, files: { path: text } } → the compile's output: { diagnostics, editable, params? }
 //!   { op: "meta" }                             → { width, height, rate: { num, den }, frames, duration } or null
+//!   { op: "sounds" }                           → { sounds: [Sound, …], unheard?: [id, …] }: what the loaded
+//!                                              composition plays, on the film's clock (moga_format::sounds), as
+//!                                              `mix` takes it; null when none is loaded
 //!   { op: "shown", solo: [id], hidden: [id] }  → {}: what later frames draw, as the Studio's solo and hide ask
 //!   { op: "draw", at }                         → { items, glyphs }: drawn and shown on the host's surface
 //!   { op: "pixels", at }                       → { width, height } + RGBA bytes, premultiplied, row by row
@@ -34,6 +37,14 @@
 //!   { op: "baked", name, size } + a baked frame's file → {} + its `size` bytes of RGBA (crate::baked: MOG2 or the
 //!                                              layouts before it), or { miss: "corrupt" | "unreadable" }: the host drops
 //!                                              that file and bakes it again
+//!   { op: "key", at, stamp }                   → { key }: the name a baked copy of frame `at` is kept under, 32 hex
+//!                                              digits of an XXH3-128 over the engine's version, everything the frame
+//!                                              draws and `stamp`, the host's word for the project's files (their
+//!                                              revision); a frame whose key is kept draws as that file does
+//!   { op: "encode", name, width } + RGBA → {} + the frame as a baked file named `name` (MOG2, crate::baked::encode)
+//!   { op: "show", name, width, height } + a baked frame's file → `draw`'s answer: those pixels drawn and shown in
+//!                                              place of a frame (a stretch played from its bake), or `{ miss }` as
+//!                                              `baked` answers it
 //!
 //! `draw` and `pixels` also answer `wants: [{ src, frames: [index, …], waited }]` when a fed clip asked for frames (the
 //! one a drawing waits on first, then those it shows next): a host decodes them and hands them in with `frame`.
@@ -56,6 +67,25 @@ use crate::gpu::Renderer;
 use crate::scene::Frame;
 use crate::time::Rate;
 use crate::{FaceInfo, Painter, Tally};
+
+/// The picture a baked frame shown (`show`) is drawn from: one at a time, each replacing the one before.
+const BAKED_SRC: &str = "moga:baked";
+
+/// What a baked frame's key covers beyond the frame: raise it when the same frame would draw differently (a change
+/// to the renderer's output), so frames baked before are not shown for it.
+const KEY_VERSION: &str = "moga-baked-frame-1";
+
+/// The key a baked copy of `frame` is kept under (`key`): everything it draws, the engine that draws it and the host's
+/// stamp for the project's files, which a frame names but does not hold (a clip, a picture, a page, a face).
+pub fn frame_key(frame: &Frame, stamp: &str) -> String {
+    let mut h = xxhash_rust::xxh3::Xxh3Default::new();
+    for part in [KEY_VERSION, env!("CARGO_PKG_VERSION"), stamp] {
+        h.update(part.as_bytes());
+        h.update(&[0]);
+    }
+    h.update(format!("{frame:?}").as_bytes());
+    format!("{:032x}", h.digest128())
+}
 
 /// Frame `frame` of a film at `rate`.
 #[derive(Clone, Copy, Debug, Deserialize)]
@@ -105,6 +135,7 @@ pub enum Request {
         files: HashMap<String, String>,
     },
     Meta,
+    Sounds,
     Shown {
         #[serde(default)]
         solo: Vec<String>,
@@ -181,6 +212,20 @@ pub enum Request {
     Baked {
         name: String,
         size: usize,
+    },
+    Key {
+        at: At,
+        #[serde(default)]
+        stamp: String,
+    },
+    Encode {
+        name: String,
+        width: usize,
+    },
+    Show {
+        name: String,
+        width: u32,
+        height: u32,
     },
     Mix {
         sounds: Vec<crate::mix::Sound>,
@@ -315,6 +360,11 @@ impl Session {
                 }),
                 None => Value::Null,
             },
+            Request::Sounds => match &self.comp {
+                Some(c) => serde_json::to_value(moga_format::sounds::track(c))
+                    .map_err(|e| e.to_string())?,
+                None => Value::Null,
+            },
             Request::Shown { solo, hidden } => {
                 self.solo = solo;
                 self.hidden = hidden;
@@ -429,6 +479,50 @@ impl Session {
                         crate::baked::Miss::Unreadable => "unreadable",
                     } })),
                 });
+            }
+            Request::Key { at, stamp } => {
+                let frame = self.frame_at(at)?;
+                json!({ "key": frame_key(&frame, &stamp) })
+            }
+            Request::Encode { name, width } => {
+                let px = bytes.ok_or("a frame to encode comes with its pixels")?;
+                return Ok(Step::Data(
+                    json!({}),
+                    crate::baked::encode(&name, px, width),
+                ));
+            }
+            Request::Show {
+                name,
+                width,
+                height,
+            } => {
+                let file = bytes.ok_or("a baked frame comes with its file's bytes")?;
+                let size = 4 * width as usize * height as usize;
+                let px = match crate::baked::decode(&name, file, size) {
+                    Ok(px) => px,
+                    Err(miss) => {
+                        return Ok(Step::Done(json!({ "miss": match miss {
+                            crate::baked::Miss::Corrupt => "corrupt",
+                            crate::baked::Miss::Unreadable => "unreadable",
+                        } })));
+                    }
+                };
+                // the pixels as a picture filling a frame of their size, drawn as any frame is
+                let picture = pixels(Some(&px), width, height, crate::media::Layout::Rgba8, 0)?;
+                self.media().insert(BAKED_SRC, -1, picture);
+                let frame: Frame = serde_json::from_value(json!({
+                    "width": width,
+                    "height": height,
+                    "items": [{
+                        "kind": "image",
+                        "place": { "x": width as f64 / 2.0, "y": height as f64 / 2.0 },
+                        "w": width,
+                        "h": height,
+                        "src": BAKED_SRC,
+                    }],
+                }))
+                .map_err(|e| e.to_string())?;
+                return Ok(Step::Show(frame));
             }
             Request::File { src } => {
                 let bytes = bytes.ok_or("a file comes with its bytes")?;
@@ -805,6 +899,29 @@ mod tests {
         assert_eq!(again["wants"][0]["waited"], json!(false), "{again}");
         assert_eq!(again["wants"][0]["frames"][0], json!(1));
         assert!(again["items"].as_u64().unwrap() >= 1);
+    }
+
+    #[test]
+    fn a_loaded_compositions_sounds_are_what_mix_takes() {
+        let mut s = Session::new(false);
+        let req: Request = serde_json::from_value(json!({ "op": "sounds" })).unwrap();
+        assert!(matches!(s.answer(req, None), Ok(Step::Done(Value::Null))));
+        let src = "export default (\n  <Composition id=\"c\" width={10} height={10} fps={30} duration={4}>\n    <Group id=\"g\" start={1}><Audio id=\"a\" src=\"a.wav\" volume={0.5} /></Group>\n  </Composition>\n);\n";
+        let req: Request = serde_json::from_value(
+            json!({ "op": "load", "entry": "c.tsx", "files": { "c.tsx": src } }),
+        )
+        .unwrap();
+        assert!(matches!(s.answer(req, None), Ok(Step::Done(_))));
+        let req: Request = serde_json::from_value(json!({ "op": "sounds" })).unwrap();
+        let Ok(Step::Done(v)) = s.answer(req, None) else {
+            panic!("the sounds")
+        };
+        assert_eq!(
+            v,
+            json!({ "sounds": [{ "id": "a", "src": "a.wav", "at": 1.0, "dur": 3.0, "volume": 0.5 }] })
+        );
+        // as `mix` reads it
+        let _: Vec<crate::mix::Sound> = serde_json::from_value(v["sounds"].clone()).unwrap();
     }
 
     #[test]

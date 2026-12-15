@@ -252,21 +252,6 @@ async function bakeRendered(ctx: Context, c: Compiled, target: BakeTarget, how: 
   });
 }
 
-/** The web version's renderer bakes a second itself (web/src/render.ts). */
-type BakeSecond = (
-  target: BakeTarget,
-  o: BakeLook & {
-    theme: string;
-    expectedKey: string;
-    fresh?: boolean;
-    fromFrame: number;
-    toFrame: number;
-    out: string;
-    signal?: AbortSignal;
-    onFrame?: (done: number) => void;
-  },
-) => Promise<boolean>;
-
 /** How far the second baking now got, for the Studio (`/api/events` `bake`): its project, composition and second, and
  * the share of its frames done, a few times a second. */
 export type BakeProgress = { project: string; composition: string; second: number; share: number; request?: string; framePart?: PreviewFrames };
@@ -301,9 +286,7 @@ function bakeSpan(c: Compiled, group?: string) {
 // Experimental desktop store. The media-stamped capture key names the bytes, and the
 // segment fingerprint lets the stage reject manifests for a different document or preview setting.
 function framePreviewBackend(ctx: Context, enabled?: boolean) {
-  return typeof process !== 'undefined' && (enabled ?? process.env.MOGA_FRAME_PREVIEW === '1') && !('bakeSecond' in ctx.renderer)
-    ? previewCaptureIdentity()
-    : null;
+  return typeof process !== 'undefined' && (enabled ?? process.env.MOGA_FRAME_PREVIEW === '1') ? previewCaptureIdentity() : null;
 }
 function framePreview(ctx: Context, i: In, backend: string, write: false): Promise<BakeStatus>;
 function framePreview(ctx: Context, i: In, backend: string, write: true): Promise<Baked>;
@@ -536,9 +519,8 @@ export const BAKE_OPERATIONS: Operation[] = [
       const touched = new Set<string>();
       const keys: Record<number, string> = {};
       const opaque = opaqueBake(c, i.group);
-      const inTab = (ctx.renderer as { bakeSecond?: BakeSecond }).bakeSecond?.bind(ctx.renderer);
       const counts = { drawn: 0, reused: 0, encodes: 0 };
-      const budget = bakeBudget(i.keep, !!inTab);
+      const budget = bakeBudget(i.keep);
       const framesDir = path.join(dir, 'frames');
       const cache: NativeCache = {
         fresh: !!i.fresh,
@@ -570,19 +552,6 @@ export const BAKE_OPERATIONS: Operation[] = [
           const told = progressOf(ctx, i.composition, s, to - from, i.request);
           // the store removes the temporary file when the bake fails or stops, and publishes it only once it is whole
           const draw = async (tmp: string) => {
-            if (inTab)
-              return !!(await inTab(target, {
-                theme,
-                ...look,
-                scale,
-                expectedKey: key,
-                fresh: i.fresh,
-                fromFrame: from,
-                toFrame: to,
-                out: tmp,
-                signal: ctx.signal,
-                onFrame: told,
-              }));
             // Every stage in this bake reads the same revision, even if the project changes while an encoder waits.
             pinned ??= holdPin(ctx.project, target, c);
             const how = { ...look, scale, theme, views: i.views, from, to, out: tmp, counts, told };
@@ -608,7 +577,7 @@ export const BAKE_OPERATIONS: Operation[] = [
       } finally {
         // what was baked before a stop counts too
         pinned?.release();
-        pruned = await store.settle(touched, budget, !inTab);
+        pruned = await store.settle(touched, budget, true);
       }
       return {
         composition: i.composition,
@@ -620,7 +589,7 @@ export const BAKE_OPERATIONS: Operation[] = [
         baked,
         kept,
         skipped,
-        ...(!inTab ? counts : {}),
+        ...counts,
         ...(i.keys ? { keys } : {}),
         ...(pruned ? { pruned } : {}),
         ms: Date.now() - t0,

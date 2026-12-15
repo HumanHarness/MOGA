@@ -2,7 +2,7 @@
 EXTENDS Naturals, Sequences, FiniteSets, Observed
 
 \* Each profile is a measured frame key and three rows of {layer, scratch} pairs,
-\* one row per depth. Slots with equal keys name the same texture (engine/src/gpu/targets.rs:161-170).
+\* one row per depth. Slots with equal keys name the same texture (engine/src/gpu/targets.rs:189-199).
 CONSTANT Fault
 VARIABLES profile, stack, phase
 vars == <<profile, stack, phase>>
@@ -17,7 +17,7 @@ Init ==
     /\ phase = 0
 
 \* A new pass clears a layer while keeping every lower texture for a later load.
-\* engine/src/gpu.rs:903-923 (Push), 925-942 (MaskEnd).
+\* engine/src/gpu.rs:917-945 (Push), 947-964 (MaskEnd).
 Open(kind) ==
     /\ phase = 0
     /\ depth < Len(profile.layers)
@@ -28,11 +28,11 @@ Open(kind) ==
 
 Push == Open("plain")
 Mask == Open("mask")
-Content == /\ top.kind = "mask"   \* engine/src/gpu.rs:926
+Content == /\ top.kind = "mask"   \* engine/src/gpu.rs:949
            /\ Open("content")
 
 \* Each effect on pop writes scratch then writes back, at most a filter followed by a blur.
-\* No new child opens until the final composite. engine/src/gpu.rs:1013-1071.
+\* No new child opens until the final composite. engine/src/gpu.rs:1034-1094.
 ToScratch ==
     /\ top.kind \in {"plain", "content"}
     /\ phase \in {0, 2}
@@ -45,7 +45,7 @@ WriteBack ==
     /\ UNCHANGED <<profile, stack>>
 
 \* The last use of content also consumes its mask. A mask alone contributes no draw.
-\* A subsequent sibling can obtain the same slot. engine/src/gpu.rs:960-973,1072-1082.
+\* A subsequent sibling can obtain the same slot. engine/src/gpu.rs:983-995,1095-1116.
 Pop ==
     /\ depth > 0
     /\ phase \in {0, 2, 4}

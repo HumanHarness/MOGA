@@ -4,8 +4,10 @@
 // engine's planes encoded by WebCodecs (runtime/engine-export.ts exportFilm). Anything else draws through the stage as
 // before (render.ts). The engine reads the project's files where this thread has them (its file system, a long video
 // a range at a time), with the stage's faces, the packs' (engine/library/<pack>/fonts.css) and the project's own
-// (fonts/fonts.css), as moga-gpu finds them. As on the desktop the file is drawn as written: no theme, no sound yet.
-// `<Html>` layers are drawn only where a page can draw them (the preview), so a film with one is refused here.
+// (fonts/fonts.css), as moga-gpu finds them. As on the desktop the file is drawn as written, with no theme; a video's
+// sound is its `<Audio>` elements as the engine places them (`sounds`), decoded here and mixed by the engine.
+// `<Html>` layers are drawn by the page around this thread with HTML-in-Canvas (pages-host.ts, web.md section 7a), as the
+// kernel has no document; where the browser cannot, a film with one is refused, saying so.
 import fs from 'node:fs';
 import path from 'node:path';
 import { Buffer } from 'buffer';
@@ -15,8 +17,12 @@ import type { Target } from '../../ops/project.ts';
 import { tsxTarget } from '../../ops/tsx-target.ts';
 import { mediabunnyFrom } from '../../runtime/engine-media.ts';
 import { exportFilm } from '../../runtime/engine-export.ts';
-import { serveEngine, type EngineServer, type Meta, type PlayEvent, type ProjectFiles } from '../../runtime/engine-serve.ts';
-import { fileSource } from './media-read.ts';
+import { serveEngine, type DrawPages, type EngineServer, type Meta, type PlayEvent, type ProjectFiles } from '../../runtime/engine-serve.ts';
+import { drawsPages, type PagesDrawn } from '../../runtime/engine-pages.ts';
+import { hasPage, page } from './page-link.ts';
+import { CANNOT_DRAW_PAGES, drawPagesHere, pagesDoneHere } from './pages-host.ts';
+import { heardFor, type PlacedSound } from '../../core/sound-track.ts';
+import { fileSource, floatSamplesOf } from './media-read.ts';
 import { probe } from './media.ts';
 import { Renderer, type Progress, type Still, type Theme, type VideoResult } from './render.ts';
 
@@ -41,13 +47,38 @@ const files: ProjectFiles = {
 
 /** What the engine could not draw in the work now: a clip or picture this browser cannot decode, or an `<Html>` page. */
 let unplayable: Extract<PlayEvent, { moga: 'unplayable' }>[] = [];
+/** The work now (a still or a video), whose `<Html>` pages the page draws; what went wrong drawing them. */
+let work = '';
+let pageErrors: string[] = [];
+/** The page's pages, drawn for this work: by the page around this worker, or here when MOGA runs in the page itself. */
+const drawPages: DrawPages = async (pages, budget, shim) => {
+  const r = hasPage() ? await page().call<PagesDrawn>('pages.draw', [work, pages, budget, shim]) : await drawPagesHere(work, pages, budget, shim);
+  for (const e of r.errors) pageErrors.push(`${pages.find((p) => p.key === e.key)?.src ?? e.key}: ${e.error}`);
+  // a page owed a frame that did not show it in time would leave the frame without it
+  for (const p of pages)
+    if (p.owed && !r.drawn.some((d) => d.key === p.key) && !r.errors.some((e) => e.key === p.key))
+      pageErrors.push(`${p.src}: frame ${p.frame} did not show within ${budget} ms`);
+  return r;
+};
+/** The work's pages let go, once it is over. */
+function pagesDone() {
+  if (!work) return;
+  if (hasPage())
+    void page()
+      .call('pages.done', [work])
+      .catch(() => {});
+  else pagesDoneHere(work);
+}
+/** Whether the page can draw `<Html>` pages here (HTML-in-Canvas). */
+const pagesDrawable = () => (hasPage() ? page().call<boolean>('pages.can') : Promise.resolve(drawsPages()));
 let engine: Promise<EngineServer> | null = null;
 /** The engine, opened the first time it is needed, headless: frames are only read back. */
 function open(): Promise<EngineServer> {
   engine ??= (async () => {
     mediabunnyFrom(() => import('mediabunny'));
     try {
-      return await serveEngine(undefined, (e) => e.moga === 'unplayable' && unplayable.push(e), { pages: 'none', files });
+      const pages = (await pagesDrawable().catch(() => false)) ? 'canvas' : 'none';
+      return await serveEngine(undefined, (e) => e.moga === 'unplayable' && unplayable.push(e), { pages, files }, drawPages);
     } catch (e) {
       const why = (e as Error)?.message ?? String(e);
       if (/WebGPU/.test(why)) throw new Error('this browser cannot draw a TSX composition (it has no WebGPU): use Chrome or Edge, or the desktop app');
@@ -62,7 +93,7 @@ function open(): Promise<EngineServer> {
 /** One work at a time: the engine holds one composition. */
 let queue: Promise<unknown> = Promise.resolve();
 function oneAtATime<A>(run: () => Promise<A>): Promise<A> {
-  const next = queue.then(run, run);
+  const next = queue.then(run, run).finally(pagesDone);
   queue = next.catch(() => {});
   return next;
 }
@@ -125,6 +156,8 @@ async function loaded(project: string, rel: string): Promise<{ e: EngineServer; 
   const e = await open();
   dir = project;
   unplayable = [];
+  pageErrors = [];
+  work = `${project}|${rel}|${Date.now()}`;
   const src = sourceFiles(path.join(project, rel));
   const chars = new Set<number>();
   for (const text of Object.values(src.files)) for (const ch of text) chars.add(ch.codePointAt(0)!);
@@ -141,9 +174,10 @@ async function loaded(project: string, rel: string): Promise<{ e: EngineServer; 
 
 /** Throws if anything the frames show could not be drawn here. */
 function drewAll(rel: string) {
+  if (pageErrors.length) throw new Error(`${rel}: an <Html> page could not be drawn: ${[...new Set(pageErrors)].join('; ')}`);
   if (!unplayable.length) return;
   const html = unplayable.filter((u) => u.html);
-  if (html.length) throw new Error(`${rel} has <Html> layers, which the web version draws only in the preview: export it from the desktop app`);
+  if (html.length) throw new Error(CANNOT_DRAW_PAGES);
   throw new Error(`this browser cannot decode ${unplayable.map((u) => `${u.src} (${u.error})`).join(', ')}`);
 }
 
@@ -196,6 +230,19 @@ export function engineVideo(project: string, rel: string, o: VideoItem['options'
     const { e, meta } = await loaded(project, rel);
     const range = o.range;
     const size = sized(meta.width, meta.height, o.scale ?? 1);
+    // each sound's file decoded once, at the mixer's 48 kHz stereo, and heard until it ends
+    const track = (await e.ask({ op: 'sounds' })).answer as { sounds: PlacedSound[]; unheard?: string[] };
+    if (track.unheard?.length) console.warn(`not heard in ${rel}, as its clock runs at another speed: ${track.unheard.join(', ')}`);
+    const decoded = new Map<string, Float32Array>();
+    const sounds = await heardFor(track.sounds, async (src) => {
+      let pcm = decoded.get(src);
+      if (!pcm) {
+        if (!fs.existsSync(fileOf(src))) throw new Error(`sound ${src} not found`);
+        pcm = await floatSamplesOf(fileOf(src), { rate: 48_000, channels: 2 });
+        decoded.set(src, pcm);
+      }
+      return pcm.length / 2 / 48_000;
+    });
     const film = await exportFilm(e.ask, {
       rate: meta.rate,
       from: range.fromFrame,
@@ -204,6 +251,9 @@ export function engineVideo(project: string, rel: string, o: VideoItem['options'
       bitrate: e0.bitrate ? Math.round(e0.bitrate * 1000) : undefined,
       keyframe: e0.keyframe ?? d.keyframe,
       size,
+      sounds,
+      decodeSound: async (src) => decoded.get(src) ?? null,
+      audioBitrate: (e0.audio ?? d.audio) * 1000,
       signal,
       onProgress: (n, total) => {
         drewAll(rel);

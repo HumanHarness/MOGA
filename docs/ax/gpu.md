@@ -12,6 +12,14 @@ pnpm --silent verify:gpu --seed 1 --count 6
 Both commands write a single JSON report to stdout. `MOGA_GPU` selects an alternate binary. Each side of each comparison
 starts a fresh process on the same adapter. No display is needed. Software Vulkan works for pixel and resource checks.
 
+## Compare sibling batching
+
+`pnpm --silent verify:gpu --batching --index 1 --budget 0` draws the same 4K composition twice. A uses
+`--no-layer-batching --observe --json` and B uses the default renderer. Both use the wider bar for a slots case
+and the full history for a playback case. The report checks the target RGBA bytes, item count and pass savings.
+Look for a positive `batchedLayers` on a case meant to exercise the optimization. Zero means both runs kept
+independent passes. Include `--batching` when replaying a case from this mode.
+
 ## Read a finding
 
 Each run creates a new directory in `out/gpu-verify/` (override with `--out DIR`). Start with `report.json`.
@@ -66,6 +74,8 @@ Read `frames[].work` on the initial traversal. Observation is opt-in for native 
 Missing draws fail the observed run. The extra `--repeat` traversals run with observation disabled.
 
 - `passes` covers the working texture stack, excluding presentation, picture preparation and standalone shaders.
+  `batchedLayers` counts absorbed siblings. Four layers sharing one pass save three clears and three parent
+  loads, so this counter is three. `--no-layer-batching` also applies to the timed repeat loop.
   `clearPixels` counts offscreen clears only. `loadPixels` and `storePixels` include the frame. `slots` lists
   each working texture's depth, size, scratch flag and clear and load counts.
 - `textureCount` and `textureBytes` count the live working textures once each, including the frame.

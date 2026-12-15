@@ -559,22 +559,61 @@ enum Source {
 struct Fed {
     timing: Timing,
     frames: std::collections::BTreeMap<usize, Arc<Picture>>,
+    /// All offsets used by this drawing, including hits on the last picture.
+    used: std::collections::BTreeSet<usize>,
     /// the frames asked for since the host last read them, in the order wanted
     wanted: Vec<usize>,
     /// a frame drawn since the host last read them was not here: it showed an earlier one, or nothing
     waited: bool,
 }
 
-/// How many decoded frames a fed clip keeps: those ahead of the one shown, and a few behind for a short step back.
+/// Normal cache budget. A drawing with more distinct offsets needs one picture per offset until it completes.
 const FED_KEEP: usize = 3 * AHEAD;
 
 impl Fed {
     fn ask(&mut self, frames: impl IntoIterator<Item = usize>) {
         for i in frames {
-            if !self.frames.contains_key(&i) && !self.wanted.contains(&i) {
+            if !self.wanted.contains(&i) {
                 self.wanted.push(i);
             }
         }
+    }
+
+    /// A readback shares one source across elements. Trimming while visiting one
+    /// element can evict a picture another element needs on this very draw.
+    fn finish_draw(&mut self) {
+        if self.used.len() > 1 {
+            // Spend spare slots on the nearest frames across all offsets. Do not
+            // send the decoder back to an earlier offset for speculative work.
+            self.wanted.retain(|i| !self.used.contains(i));
+            self.wanted.sort_unstable_by_key(|&i| {
+                let distance = self
+                    .used
+                    .range(..=i)
+                    .next_back()
+                    .map_or(usize::MAX, |start| i - start);
+                (distance, i)
+            });
+            self.wanted
+                .truncate(FED_KEEP.saturating_sub(self.used.len()));
+            self.frames
+                .retain(|i, _| self.used.contains(i) || self.wanted.contains(i));
+            if self.waited {
+                self.wanted.clear();
+                self.wanted.extend(&self.used);
+            } else {
+                self.wanted.sort_unstable();
+            }
+        } else if let Some(&index) = self.used.first() {
+            self.trim(index);
+        } else {
+            // A cut can leave an oversized drawing with no next sample from this source.
+            while self.frames.len() > FED_KEEP {
+                self.frames.pop_last();
+            }
+        }
+        self.used.clear();
+        self.wanted.retain(|i| !self.frames.contains_key(i));
     }
 
     /// Lets go of frames far behind `index`, and of the farthest ahead when more than [`FED_KEEP`] are kept.
@@ -792,6 +831,7 @@ impl Media {
                 drawn: self.frame,
                 decoder: Source::Fed(Fed {
                     timing,
+                    used: Default::default(),
                     frames: Default::default(),
                     wanted: vec![],
                     waited: false,
@@ -845,10 +885,14 @@ impl Media {
                     decoder: Source::Fed(f),
                     drawn,
                     ..
-                }) if !f.wanted.is_empty()
-                    || f.waited
-                    || (!src.element.is_empty() && *drawn == self.frame) =>
-                {
+                }) => {
+                    f.finish_draw();
+                    if f.wanted.is_empty()
+                        && !f.waited
+                        && (src.element.is_empty() || *drawn != self.frame)
+                    {
+                        return None;
+                    }
                     Some(Wanted {
                         src: src.src.clone(),
                         preview: src.element.clone(),
@@ -1307,6 +1351,9 @@ impl Media {
         };
         let k = k.max(0) as usize;
         let index = plan.get(k).copied().unwrap_or(last);
+        if let Source::Fed(f) = &mut clip.decoder {
+            f.used.insert(index);
+        }
         if let Some((i, p)) = &clip.last
             && *i == index
         {
@@ -1326,17 +1373,18 @@ impl Media {
             Source::Fed(f) => {
                 // this frame first, then the next ones the film shows
                 f.ask(std::iter::once(index).chain(next(k + 1).take(AHEAD)));
-                f.wanted.retain(|&i| !f.frames.contains_key(&i));
                 match (f.frames.get(&index).cloned(), &clip.last) {
-                    (Some(p), _) => {
-                        f.trim(index);
-                        (index, p)
-                    }
-                    // not handed in yet: the frame shown stays (a preview never waits; an export draws again once the
-                    // host has handed in what it wanted)
+                    (Some(p), _) => (index, p),
+                    // not handed in yet: the latest frame handed in before it shows, or the frame shown stays (a
+                    // preview never waits; an export draws again once the host has handed in what it wanted). A
+                    // host decoding behind the clock hands in frames the clock has passed: the film moves on with
+                    // them, rather than holding the last frame that came in time.
                     (None, Some((i, held))) if in_view => {
                         f.waited = true;
-                        (*i, held.clone())
+                        match f.frames.range(..index).next_back() {
+                            Some((&j, p)) if j > *i || *i > index => (j, p.clone()),
+                            _ => (*i, held.clone()),
+                        }
                     }
                     (None, _) => {
                         f.waited = true;
@@ -1840,6 +1888,38 @@ mod tests {
     }
 
     #[test]
+    fn a_fed_clip_decoded_behind_the_clock_plays_on_with_the_frames_that_come() {
+        // #1495: the host hands in frames the clock has already passed; the film moves on with them rather than
+        // holding the last frame that came in time
+        let mut m = fed(600);
+        m.put_frame("clip.mp4", 0, px(0)).unwrap();
+        m.next_frame();
+        assert_eq!(m.still("clip.mp4", 0, 30.0).unwrap().pixels[0], 0);
+        m.wants();
+        for (drawn, came) in [(10, 4), (20, 15), (30, 27)] {
+            m.put_frame("clip.mp4", came, px(came)).unwrap();
+            m.next_frame();
+            assert_eq!(
+                m.still("clip.mp4", drawn, 30.0).unwrap().pixels[0],
+                came as u8
+            );
+            assert_eq!(m.shown("clip.mp4"), Some(came));
+            assert_eq!(
+                m.wants()[0].frames.first(),
+                Some(&(drawn as usize)),
+                "the frame drawn is still asked for first"
+            );
+        }
+        // nothing newer came: the frame shown stays
+        m.next_frame();
+        assert_eq!(m.still("clip.mp4", 31, 30.0).unwrap().pixels[0], 27);
+        // and stepping back shows the latest frame before the one drawn, not one after it
+        m.put_frame("clip.mp4", 25, px(25)).unwrap();
+        m.next_frame();
+        assert_eq!(m.still("clip.mp4", 26, 30.0).unwrap().pixels[0], 25);
+    }
+
+    #[test]
     fn a_fed_clip_coming_back_after_a_cut_waits_rather_than_flash_an_old_frame() {
         let mut m = fed(600);
         m.put_frame("clip.mp4", 10, px(10)).unwrap();
@@ -1937,6 +2017,66 @@ mod tests {
     }
 
     #[test]
+    fn fed_offsets_converge_even_when_only_one_frame_arrives_per_draw() {
+        let mut m = fed(600);
+        let offsets = [180, 0, 120, 60, 120];
+        let mut delivered = vec![];
+        for _ in 0..=offsets.len() {
+            m.next_frame();
+            let shown = offsets.map(|i| m.still("clip.mp4", i, 30.).ok().map(|p| p.pixels[0]));
+            let asks = m.wants();
+            if !asks.iter().any(|w| w.waited) {
+                assert_eq!(shown, offsets.map(|i| Some(i as u8)));
+                assert_eq!(delivered.len(), 4);
+                return;
+            }
+            let index = asks[0].frames[0];
+            assert!(
+                offsets.contains(&(index as i64)),
+                "prefetch before a missing frame: {index}"
+            );
+            assert!(!delivered.contains(&index), "asked again for {index}");
+            delivered.push(index);
+            m.put_frame("clip.mp4", index, px(index)).unwrap();
+        }
+        panic!("never got all offsets in one draw: {delivered:?}");
+    }
+
+    #[test]
+    fn a_fed_draw_can_exceed_the_cache_budget_then_release_its_offsets() {
+        let mut m = fed(600);
+        let count = FED_KEEP + 2;
+        let indices: Vec<_> = (0..count).map(|n| n * 10).collect();
+        m.next_frame();
+        for &i in indices.iter().rev() {
+            assert_eq!(m.still("clip.mp4", i as i64, 30.).unwrap_err().0, PENDING);
+        }
+        assert_eq!(m.wants()[0].frames, indices);
+        for &i in &indices {
+            m.put_frame("clip.mp4", i, px(i)).unwrap();
+        }
+        m.next_frame();
+        for &i in indices.iter().rev() {
+            assert_eq!(
+                m.still("clip.mp4", i as i64, 30.).unwrap().pixels[0],
+                i as u8
+            );
+        }
+        assert!(m.wants().is_empty());
+        let cached = |m: &Media| {
+            let Source::Fed(f) = &m.clips[&Stream::file("clip.mp4")].as_ref().unwrap().decoder
+            else {
+                panic!("fed")
+            };
+            f.frames.len()
+        };
+        assert_eq!(cached(&m), count);
+        m.next_frame();
+        m.wants();
+        assert!(cached(&m) <= FED_KEEP);
+    }
+
+    #[test]
     fn a_fed_clip_keeps_a_bounded_number_of_frames() {
         let mut m = fed(600);
         for i in 0..200 {
@@ -1944,6 +2084,7 @@ mod tests {
         }
         m.next_frame();
         m.still("clip.mp4", 100, 30.0).unwrap();
+        m.wants();
         let Some(Ok(Clip {
             decoder: Source::Fed(f),
             ..

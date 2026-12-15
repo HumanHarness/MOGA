@@ -300,7 +300,7 @@ type Theme = 'light' | 'dark';
         e.style.letterSpacing = p.letterSpacing !== undefined ? `${p.letterSpacing}em` : '';
         // a font the stage does not bundle is a family name: a kept site's own face (meta.fonts), or one installed
         const font = String(p.font || 'sans');
-        e.style.fontFamily = font in FONTS ? FONTS[font] : `"${font.replace(/"/g, '')}", 'Noto Sans SC', sans-serif`;
+        e.style.fontFamily = font in FONTS ? FONTS[font] : `"${font.replace(/"/g, '')}", 'Noto Sans SC', 'Noto Color Emoji', sans-serif`;
         e.style.fontSize = unzoomed(p.fontSize);
         e.style.fontWeight = String(p.fontWeight || 700);
         e.style.color = p.color;

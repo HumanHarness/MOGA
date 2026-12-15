@@ -161,3 +161,33 @@ test('the engine draws a TSX composition’s frame', { skip: !fs.existsSync(real
     assert.ok(px(20, 20)[0]! < 60, `ground: ${[...px(20, 20)]}`);
   });
 });
+
+test('a TSX composition’s render carries its sounds, each faded out where it ends', { skip: !fs.existsSync(real) && 'moga-gpu is not built' }, async () => {
+  const { dir, ctx } = project();
+  // a second of a 440 Hz tone (ffmpeg's sine is at 1/8), half as loud, from 0.5 s, fading out over its last half second
+  spawnSync(ffmpeg(), ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000:duration=1', '-ac', '2', path.join(dir, 'tone.wav')]);
+  fs.writeFileSync(
+    path.join(dir, 'compositions', 'film.tsx'),
+    film.replace('  </Composition>', '    <Audio id="tone" src="tone.wav" start={0.5} volume={0.5} fadeOut={0.5} />\n  </Composition>'),
+  );
+  await withGpu(real, async () => {
+    const render = (await registry.run('render', { composition: 'film', to: 2 }, ctx)) as { out: string };
+    const pcm = spawnSync(ffmpeg(), ['-v', 'error', '-i', path.join(dir, render.out), '-map', '0:a', '-ac', '1', '-ar', '48000', '-f', 'f32le', '-'], {
+      encoding: 'buffer',
+      maxBuffer: 1 << 26,
+    }).stdout as Buffer;
+    const x = new Float32Array(pcm.buffer.slice(pcm.byteOffset, pcm.byteOffset + pcm.byteLength));
+    assert.ok(Math.abs(x.length / 48000 - 2) < 0.05, `${x.length / 48000} s of sound`);
+    const rms = (a: number, b: number) => {
+      let sum = 0;
+      for (let i = Math.round(a * 48000); i < Math.round(b * 48000); i++) sum += x[i]! ** 2;
+      return Math.sqrt(sum / ((b - a) * 48000));
+    };
+    const full = 0.5 / 8 / Math.SQRT2;
+    assert.ok(rms(0, 0.45) < full / 50, `before it starts: ${rms(0, 0.45)}`);
+    assert.ok(Math.abs(rms(0.6, 0.9) / full - 1) < 0.05, `at its volume: ${rms(0.6, 0.9)} against ${full}`);
+    // fading from 1 s to 0 at 1.5 s, where its file ends, not where the composition does
+    assert.ok(Math.abs(rms(1.2, 1.3) / full - 0.5) < 0.1, `half way out: ${rms(1.2, 1.3) / full}`);
+    assert.ok(rms(1.55, 1.95) < full / 50, `after it ends: ${rms(1.55, 1.95)}`);
+  });
+});

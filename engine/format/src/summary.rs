@@ -29,6 +29,9 @@ pub struct Composition {
     pub fps: f64,
     pub duration: f64,
     pub elements: Vec<Element>,
+    /// what it plays, on the film's clock ([`crate::sounds`])
+    #[serde(flatten)]
+    pub track: crate::sounds::Track,
 }
 
 #[derive(Debug, Serialize)]
@@ -63,6 +66,7 @@ fn composition(c: &Comp) -> Composition {
         fps: c.fps,
         duration: c.duration,
         elements: c.nodes.iter().map(element).collect(),
+        track: crate::sounds::track(c),
     }
 }
 

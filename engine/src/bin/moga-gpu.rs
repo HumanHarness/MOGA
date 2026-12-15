@@ -17,6 +17,7 @@
 //! `--observe --json` includes each drawn frame's logical GPU work in `frames[].work`. An incomplete frame fails
 //! the run. Only the initial traversal is observed, keeping the throughput loop free of instrumentation.
 //! With --observe, --ax-layout 50..150 varies the texture sharing budget for all traversals (100 is normal).
+//! --no-layer-batching keeps sibling passes separate for an observed reference draw.
 //!
 //! `--repeat N` draws the whole list N more times without reading pixels back, for a throughput figure.
 //!
@@ -37,7 +38,9 @@
 //! `--outside cef` draws `<Html>` pages (an http(s) URL or an .html file of the project) with an offscreen Chromium
 //! (engine/src/outside/cef.rs; built with `--features cef`, macOS only); a frame a page cannot give exactly fails the
 //! run. Without it such pages draw nothing. `--unexact` then draws every frame again in reverse order and fails on any
-//! that differs (html/unexact, docs/decisions/html-pages.md), naming its pages.
+//! that differs (html/unexact, docs/decisions/html-pages.md), naming its pages. `--page-cache <dir>` keeps every page
+//! frame drawn exactly in `dir` and reads it back instead of drawing it again (engine/src/outside/cache.rs; at most
+//! `--page-cache-budget` bytes, 1 GiB unless said; not with `--unexact`). `--pages` takes the same two.
 //!
 //!   moga-gpu --serve [--device-fonts]
 //!
@@ -62,6 +65,9 @@ use std::time::Instant;
 use moga_gpu::gpu::{self, Renderer};
 use moga_gpu::scene::{Frame, Item};
 use moga_gpu::{FaceInfo, Painter, encode, format};
+
+/// What `--page-cache` may hold unless `--page-cache-budget` says: as ops/disk-budget.ts PAGE_FRAME_BUDGET.
+const PAGE_BUDGET: u64 = 1 << 30;
 
 /// A face as engine/fonts.ts lists it: its file, its @font-face family and unicode-range.
 #[derive(serde::Deserialize)]
@@ -143,9 +149,12 @@ fn main() {
 fn run() -> Result<(), String> {
     let mode = std::env::args().nth(1);
     if matches!(mode.as_deref(), Some("--serve" | "--pages" | "--mix"))
-        && std::env::args()
-            .skip(2)
-            .any(|a| matches!(a.as_str(), "--observe" | "--ax-layout"))
+        && std::env::args().skip(2).any(|a| {
+            matches!(
+                a.as_str(),
+                "--observe" | "--ax-layout" | "--no-layer-batching"
+            )
+        })
     {
         return Err("--observe requires --json with --source or --frames".into());
     }
@@ -156,7 +165,19 @@ fn run() -> Result<(), String> {
         let project = std::env::args()
             .nth(2)
             .ok_or("--pages <the project's folder>")?;
-        return pages(&project);
+        // --page-cache <dir> [--page-cache-budget <bytes>]: the frames drawn kept, as an export keeps them
+        let rest: Vec<String> = std::env::args().skip(3).collect();
+        let after = |flag: &str| {
+            rest.iter()
+                .position(|a| a == flag)
+                .and_then(|i| rest.get(i + 1))
+        };
+        let cache = after("--page-cache").cloned();
+        let budget = match after("--page-cache-budget") {
+            Some(v) => v.parse().map_err(|_| "--page-cache-budget <bytes>")?,
+            None => PAGE_BUDGET,
+        };
+        return pages(&project, cache.as_deref(), budget);
     }
     if mode.as_deref() == Some("--mix") {
         let (spec, out) = (std::env::args().nth(2), std::env::args().nth(3));
@@ -177,6 +198,7 @@ fn run() -> Result<(), String> {
     // print each frame's display list (its items, as Debug) instead of drawing it
     let mut items = false;
     let mut observe = false;
+    let mut no_layer_batching = false;
     let mut ax_layout = None;
     let mut summary = false;
     let mut export = Export::default();
@@ -184,6 +206,8 @@ fn run() -> Result<(), String> {
     let mut outside = None::<String>;
     // html/unexact: draw the frames again in reverse order and fail on any that differs
     let mut unexact = false;
+    // <Html> frames kept on disk (outside/cache.rs): the folder, and the bytes it may hold
+    let (mut page_cache, mut page_budget) = (None::<String>, PAGE_BUDGET);
     while let Some(a) = args.next() {
         match a.as_str() {
             "--frames" => frames = args.next(),
@@ -201,6 +225,7 @@ fn run() -> Result<(), String> {
             "--repeat" => repeat = args.next().and_then(|v| v.parse().ok()).unwrap_or(0),
             "--json" => json = true,
             "--observe" => observe = true,
+            "--no-layer-batching" => no_layer_batching = true,
             "--ax-layout" => {
                 ax_layout = Some(
                     args.next()
@@ -219,8 +244,18 @@ fn run() -> Result<(), String> {
             "--media-backend" => media_backend = args.next(),
             "--outside" => outside = args.next(),
             "--unexact" => unexact = true,
+            "--page-cache" => page_cache = args.next(),
+            "--page-cache-budget" => {
+                page_budget = args
+                    .next()
+                    .and_then(|v| v.parse().ok())
+                    .ok_or("--page-cache-budget <bytes>")?
+            }
             _ => return Err(format!("unknown argument {a}")),
         }
+    }
+    if no_layer_batching && !observe {
+        return Err("--no-layer-batching requires --observe --json".into());
     }
     if ax_layout.is_some() && !observe {
         return Err("--ax-layout requires --observe --json".into());
@@ -404,21 +439,46 @@ fn run() -> Result<(), String> {
     let info = adapter.get_info();
     let mut gpu = Renderer::new(device, queue);
     gpu.output = colour;
-    match outside.as_deref() {
-        None => {}
-        #[cfg(all(
-            feature = "cef",
-            any(target_os = "macos", target_os = "linux", windows)
-        ))]
-        Some("cef") => {
-            gpu.outside = Some(Box::new(moga_gpu::outside::cef::Cef::new(project.clone())?));
+    // how many <Html> frames were read from disk, drawn and kept, said when the run ends
+    let page_counts: Option<std::rc::Rc<std::cell::Cell<moga_gpu::outside::cache::Counts>>> =
+        match outside.as_deref() {
+            None => None,
+            #[cfg(all(
+                feature = "cef",
+                any(target_os = "macos", target_os = "linux", windows)
+            ))]
+            Some("cef") => {
+                let cef = Box::new(moga_gpu::outside::cef::Cef::new(project.clone())?);
+                // html/unexact draws each frame twice to compare them: a frame kept from the first would pass unseen
+                match page_cache.as_deref().filter(|_| !unexact) {
+                    Some(dir) => {
+                        let cached =
+                            moga_gpu::outside::cache::Cached::new(cef, &project, dir, page_budget)?;
+                        let counts = cached.counts();
+                        gpu.outside = Some(Box::new(cached));
+                        Some(counts)
+                    }
+                    None => {
+                        gpu.outside = Some(cef);
+                        None
+                    }
+                }
+            }
+            Some(other) => {
+                return Err(format!(
+                    "--outside {other}: this moga-gpu has no such renderer (cef needs a build with --features cef, on macOS, Linux or Windows)"
+                ));
+            }
+        };
+    let say_pages = || {
+        if let Some(c) = &page_counts {
+            let c = c.get();
+            eprintln!(
+                "moga-gpu: html frames: {} read from disk, {} drawn, {} kept",
+                c.kept, c.drawn, c.written
+            );
         }
-        Some(other) => {
-            return Err(format!(
-                "--outside {other}: this moga-gpu has no such renderer (cef needs a build with --features cef, on macOS, Linux or Windows)"
-            ));
-        }
-    }
+    };
     let init_ms = t0.elapsed().as_secs_f64() * 1e3;
 
     let (w, h) = (
@@ -436,6 +496,7 @@ fn run() -> Result<(), String> {
             h,
             json,
         );
+        say_pages();
         return done.and_then(|()| outside_done(&mut gpu));
     }
     let target = gpu.target(w, h);
@@ -452,6 +513,7 @@ fn run() -> Result<(), String> {
         if let Some(percent) = ax_layout {
             gpu.set_ax_layout(percent)?;
         }
+        gpu.set_layer_batching(!no_layer_batching);
         gpu.observe(true);
     }
     for line in &list {
@@ -494,6 +556,7 @@ fn run() -> Result<(), String> {
     if observe {
         gpu.observe(false);
     }
+    say_pages();
     outside_done(&mut gpu)?;
     if unexact {
         unexact_check(&mut painter, &mut gpu, &target, &view, &list, &hashes, w, h)?;
@@ -984,7 +1047,7 @@ fn serve(device_fonts: bool) -> Result<(), String> {
     feature = "cef",
     any(target_os = "macos", target_os = "linux", windows)
 ))]
-fn pages(project: &str) -> Result<(), String> {
+fn pages(project: &str, cache: Option<&str>, budget: u64) -> Result<(), String> {
     use moga_gpu::outside::handed::Wanted;
     use moga_gpu::outside::{Got, OutsideRenderer};
     #[derive(serde::Deserialize)]
@@ -1000,7 +1063,13 @@ fn pages(project: &str) -> Result<(), String> {
     let instance =
         wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
     let (_, device, queue) = pollster::block_on(gpu::device(&instance, None))?;
-    let mut cef = moga_gpu::outside::cef::Cef::new(project)?;
+    let browser = Box::new(moga_gpu::outside::cef::Cef::new(project)?);
+    let mut cef: Box<dyn OutsideRenderer> = match cache {
+        Some(dir) => Box::new(moga_gpu::outside::cache::Cached::new(
+            browser, project, dir, budget,
+        )?),
+        None => browser,
+    };
     let mut held: std::collections::HashMap<String, Page> = Default::default();
     let (mut input, mut out) = (std::io::stdin().lock(), std::io::stdout().lock());
     while let Some((json, _)) = take(&mut input)? {
@@ -1022,8 +1091,10 @@ fn pages(project: &str) -> Result<(), String> {
                     sample_count: 1,
                     dimension: wgpu::TextureDimension::D2,
                     format: wgpu::TextureFormat::Rgba8Unorm,
+                    // COPY_DST: a frame kept on disk is written in (--page-cache)
                     usage: wgpu::TextureUsages::RENDER_ATTACHMENT
                         | wgpu::TextureUsages::COPY_SRC
+                        | wgpu::TextureUsages::COPY_DST
                         | wgpu::TextureUsages::TEXTURE_BINDING,
                     view_formats: &[],
                     texture_binding_view_dimension: None,
@@ -1091,7 +1162,7 @@ fn pages(project: &str) -> Result<(), String> {
     feature = "cef",
     any(target_os = "macos", target_os = "linux", windows)
 )))]
-fn pages(_project: &str) -> Result<(), String> {
+fn pages(_project: &str, _cache: Option<&str>, _budget: u64) -> Result<(), String> {
     Err("--pages needs a moga-gpu built with --features cef (macOS, Linux or Windows)".into())
 }
 
