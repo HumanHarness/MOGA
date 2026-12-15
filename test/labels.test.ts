@@ -45,6 +45,29 @@ test('set_label changes, keeps and takes away a label and an icon; unset ones re
   await assert.rejects(run('set_label', { composition: 'plain', icon: 'cat' }), /icon/);
 });
 
+test('track compositions default to the timeline icon in info and browse, respecting explicit icons', async () => {
+  const name = 'cut';
+  await run('put_composition', {
+    name,
+    composition: {
+      version: 2,
+      meta: { width: 1280, height: 720, fps: 30, duration: 4 },
+      timeline: 'tracks',
+      tracks: [{ id: 'v1' }],
+      elements: [],
+    },
+  });
+  const check = async (icon: string) => {
+    assert.equal((await run('info', {})).compositions.find((r: any) => r.name === name).icon, icon);
+    assert.equal((await run('browse', {})).items.find((r: any) => r.kind === 'composition' && r.name === name).icon, icon);
+  };
+  await check('track-composition');
+  await run('set_label', { composition: name, icon: 'layers' });
+  await check('layers');
+  await run('set_label', { composition: name, icon: null });
+  await check('track-composition');
+});
+
 test('an inline composition takes its own label and icon, shown on the timeline', async () => {
   const tl0 = await run('timeline', { composition: 'teaser' });
   const inline = tl0.compositions[0];

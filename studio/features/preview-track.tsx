@@ -45,7 +45,7 @@ export function TrackHeader(props: { id: string; title: string; name?: string; c
       <Row
         testID={'track-select-' + props.id}
         ids={{ fold: 'track-fold-' + props.id, keys: 'track-keys-' + props.id, properties: 'track-adjust-' + props.id }}
-        icon="rows-3"
+        icon="track-row"
         title={props.name || props.title}
         hint={(props.name || props.title) + ' · ' + tr('preview.elements', { n: props.count })}
         depth={0}
