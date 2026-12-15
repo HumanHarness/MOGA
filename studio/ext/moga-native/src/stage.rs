@@ -75,6 +75,13 @@ struct Loaded {
     tracks: bool,
 }
 
+/// The start of the frame that holds `t`, at `fps`. A frame's own start counts as in it, though `t * fps` comes out a
+/// hair under its number (123 / 30 * 30 is 122.99999…): exact playing clamps `t` to a frame's start, and without the
+/// allowance it drew the frame before again forever, as `render` takes film frames with the same allowance.
+fn frame_start(t: f64, fps: f64) -> f64 {
+    (t * fps + 1e-6).floor() / fps
+}
+
 /// Whether a composition's videos are on tracks: the converter writes `track` on every video of a track composition
 /// (`engine/convert-core.ts`), and only on theirs.
 fn on_tracks(nodes: &[format::Node]) -> bool {
@@ -355,7 +362,7 @@ impl Stage {
         }
         // the frame that holds t, drawn at its start as an export draws it
         let fps = self.comp().map_or(30.0, |c| c.fps).max(1.0);
-        (t * fps).floor() / fps
+        frame_start(t, fps)
     }
 }
 
@@ -637,6 +644,15 @@ mod tests {
         );
         let out = format::compile(&src);
         on_tracks(&out.comp.expect("compiles").nodes)
+    }
+
+    /// Every frame's own start is in that frame, so exact playing clamped to the next frame's start moves on to it.
+    #[test]
+    fn a_frames_start_is_in_that_frame() {
+        for f in 0..3000 {
+            let t = f as f64 / 30.0;
+            assert_eq!((frame_start(t, 30.0) * 30.0).round() as i64, f, "frame {f}");
+        }
     }
 
     /// A track composition (its videos on tracks, nested too) plays in real time, any other exact.
