@@ -59,6 +59,10 @@ export function checkKiko(server: string, colorScheme: 'dark' | 'light', reopen:
         if (!app.shows('id:graph-comp-parent-kiko')) await app.press('id:graph-crumb-comp');
         await app.waitFor('id:graph-ref-drift-kiko-parent');
         await shot('reopen-graph');
+        await app.keyboard.press('f9');
+        await app.wait(1200);
+        await shot('middle');
+        expect(app.texts()).toContain('16.00');
         return;
       }
       await shot('before');

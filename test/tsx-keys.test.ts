@@ -238,3 +238,11 @@ test('typed holds keep the preceding value through the last frame, including a b
     assert.deepEqual([1, 0, 0.5, 29 / 30, 1].map(read), [b, a, a, a, b]);
   }
 });
+
+test('the Studio samples plain TSX keys linearly without a document spring', () => {
+  const tree = parseTsx(FILE.replace("ease: 'out'", "ease: 'linear'"));
+  const row = tsxParams('keys.tsx', tree);
+  const sample = (prop: string, t: number) => sampler(row.params.find((p) => p.name === prop)!.stops!, {}, 'light')(t);
+  assert.equal(sample('card/bar/w', 0.5), 120);
+  assert.equal(sample('card/dot/fill', 1), '#fad292');
+});

@@ -66,7 +66,7 @@ export function tsxParams(path: string, tree: TsxTree, includeResting = false): 
         owner: binding.owner,
         keyable: true,
         node,
-        stops: track.stops.map((s) => ({ t: s.at + offset, v: s.value, ...(s.ease !== undefined ? { ease: s.ease } : {}) })),
+        stops: track.stops.map((s, i) => ({ t: s.at + offset, v: s.value, ...(s.ease !== undefined || i > 0 ? { ease: s.ease ?? 'linear' } : {}) })),
       });
     }
   }
@@ -100,10 +100,10 @@ export function tsxParams(path: string, tree: TsxTree, includeResting = false): 
         type,
         value: resting(v)!,
         keyable: true,
-        stops: stops.map((s) => ({
+        stops: stops.map((s, i) => ({
           t: s.at + offset,
           v: s.value,
-          ...(isDiscrete(type) ? { ease: 'hold' } : s.ease !== undefined ? { ease: s.ease } : {}),
+          ...(isDiscrete(type) ? { ease: 'hold' } : s.ease !== undefined || i > 0 ? { ease: s.ease ?? 'linear' } : {}),
         })),
         node,
       });
