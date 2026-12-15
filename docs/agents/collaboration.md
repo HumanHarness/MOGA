@@ -27,7 +27,15 @@ TLC explores every ordering within each configuration's bounds. The models below
 | Editors become viewers, a public link ends or participants leave.                                                                                                     | `access/Access`, `share/Share`, `presence/Remote`                                                         | `hub-plans`, `room-share`, `presence-cloud`                                                     |
 | Feedback follows an element through removal, rename or undo.                                                                                                          | `feedback/Feedback` models placement only.                                                                | `feedback-place`                                                                                |
 
-Auto sync compares private saves. Live sync sends edits to a room. A passing delivery check alone says nothing about whether the Hub can promote an old private save. Check both paths. Branch contents, chat request delivery and cancellation, upload progress, encryption, sign-in and membership changes need separate implementation checks. No single model composes all of these events.
+### Concurrent contributions and reversals
+
+| Situation                                                                                  | TLA+ scope                                                                                       | Implementation check                                                    |
+| ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------- |
+| Two writers create the first replies or translations, or change tags.                      | `sync/Collections` keeps independent additions and checks delivery of the room's resolved patch. | `sync-collections`, `collaboration-races`                               |
+| A peer edits a field after a reversal leaves the writer, including a change away and back. | `sync/Reversal` checks guarded and explicit patches together, with bounded history.              | `live-undo-delivery`, `collaboration-races`, `collaboration-schedule`   |
+| A member leaves while another is editing.                                                  | `access/Membership` starts at the Hub's decision. It excludes messages already in flight.        | `hub-orgs` checks active and idle copies, rejoining and missed notices. |
+
+Auto sync compares private saves. Live sync sends edits to a room. A passing delivery check alone says nothing about whether the Hub can promote an old private save. Check both paths. Branch contents, chat request delivery and cancellation, upload progress, encryption, sign-in and upstream membership events need separate implementation checks. No single model composes all of these events.
 
 ## Replay the random checks
 
@@ -39,3 +47,15 @@ SEEDS=24 COPIES=4 STEPS=60 DROPS=1 node --test test/tsx-sync-monkey.test.ts
 ```
 
 The first test runs `set_tsx_attrs`, `undo` and `redo` through the registry. It compares each copy against an independent record of edits and checks a new copy after the race. Save the failing seed, step count and trace. The seed reproduces the choices, while timing may vary. These walks use an in-memory room. They exercise a sample of the inventory and make no claim about deployed accounts or physical devices.
+
+### Replay delivery independently of editing
+
+```sh
+node --import ./test/home.ts --test test/collaboration-races.test.ts test/live-undo-delivery.test.ts
+SCHEDULE_SEEDS=30 node --import ./test/home.ts --test test/collaboration-schedule.test.ts
+SCHEDULE_SEED=3 SCHEDULE_TRACE=1 node --import ./test/home.ts --test test/collaboration-schedule.test.ts
+```
+
+The fixed cases try both room orders from the same revision. The seeded cases control when writes reach the room and when each copy receives its ordered answers. They repeat sends, interrupt acknowledgements, restart the in-memory room and both clients, and join from an empty directory. Check what each author contributed and how often each change landed before comparing copies. Save the seed, case and trace on failure.
+
+The collection model treats order as immaterial. The reversal model starts with one prepared reversal and checks the room's choice of fields. Real history, transport retries and on-disk contents are checked separately by the implementation tests. Neither model covers deployed identities or physical device failures.

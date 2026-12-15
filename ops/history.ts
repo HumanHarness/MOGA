@@ -23,15 +23,21 @@ import { signalWrite } from './write-signal.ts';
 /** A file's JSON as it is read today: a composition written before version 2 (scenes) as elements and compositions. */
 export const current = (file: string, v: unknown): unknown => (/^compositions\/.+\.json$/.test(file) && v && typeof v === 'object' ? migrate(v) : v);
 
-const dirOf = (p: Project) => path.join(p.dir, 'history');
-const logFile = (p: Project) => path.join(dirOf(p), 'commits.jsonl');
+const dirOf = (p: Pick<Project, 'dir'>) => path.join(p.dir, 'history');
+const logFile = (p: Pick<Project, 'dir'>) => path.join(dirOf(p), 'commits.jsonl');
 /** The commits after the one with this id, oldest first (all of them when it is not found). */
-export const commitsAfter = (p: Project, id: string | null): Commit[] => {
+export const commitsAfter = (p: Pick<Project, 'dir'>, id: string | null): Commit[] => {
   const list = log(p).list;
   const i = id ? list.findIndex((c) => c.id === id) : -1;
   return list.slice(i + 1);
 };
-const objFile = (p: Project, h: string) => path.join(dirOf(p), 'objects', h);
+const objFile = (p: Pick<Project, 'dir'>, h: string) => path.join(dirOf(p), 'objects', h);
+// The actual writes of one step in live sync's terms, before any later step in the same send.
+export function commitPatches(dir: string, change: Change): Patch[] {
+  const read = (hash: string | null) => (hash ? parseFile(change.path, fs.readFileSync(objFile({ dir }, hash), 'utf8')) : undefined);
+  return changesBetween(change.path, read(change.before), read(change.after));
+}
+
 /** Puts a file's body in the store under its hash, whole or not at all: written beside it, flushed to the disk, then
  * renamed in, so a reader in another process (a diff, which takes no lock) never opens one half written, and a power
  * cut after the commit names it never leaves it empty. One already there is the same body, unless its size says it was
@@ -139,7 +145,7 @@ function treeNow(p: Project) {
 
 // The log, read once per change of commits.jsonl, with its commits by id.
 const memo = fileMemo<{ list: Commit[]; byId: Map<string, Commit> }>();
-function log(p: Project): { list: Commit[]; byId: Map<string, Commit> } {
+function log(p: Pick<Project, 'dir'>): { list: Commit[]; byId: Map<string, Commit> } {
   const f = logFile(p);
   return memo(f, [f], () => {
     // each commit is one line ending in a newline; another process may be half way through appending the last, which
@@ -162,7 +168,7 @@ function log(p: Project): { list: Commit[]; byId: Map<string, Commit> } {
 }
 /** Every commit, oldest first (a new array; the commits in it are shared, never change one). */
 export const commits = (p: Project): Commit[] => log(p).list.slice();
-export const head = (p: Project): Commit | null => log(p).list.at(-1) ?? null;
+export const head = (p: Pick<Project, 'dir'>): Commit | null => log(p).list.at(-1) ?? null;
 export function get(p: Project, id: string): Commit {
   const { list, byId } = log(p);
   const c = byId.get(id) ?? list.find((x) => x.id.startsWith(id));
@@ -194,6 +200,7 @@ export function record(
     basis?: string[];
     device?: Device;
     synced?: boolean;
+    superseded?: Commit['superseded'];
   },
   base?: Record<string, string>,
 ): Commit | null {
@@ -211,7 +218,7 @@ export function record(
     });
   const { tree, bodies } = treeNow(p);
   const changes = diffTrees(last?.tree ?? {}, tree);
-  if (!changes.length && !c.snapshot) return null;
+  if (!changes.length && !c.snapshot && !c.superseded?.length) return null;
   // a project copied without its history (an example) starts one here
   fs.mkdirSync(path.join(dirOf(p), 'objects'), { recursive: true });
   for (const [h, b] of bodies) putObject(p, h, b);
@@ -469,16 +476,18 @@ export function restore(p: Project, id: string, o: { before?: boolean; paths?: s
 }
 
 // The original change names the step. Each time it crosses the stacks, only what actually changed crosses with it.
+type RemoteChange = Change | { path: string; field: NonNullable<Commit['superseded']>[number] };
 type Step = { original: Commit; latest: Commit; since: number };
 
 function replay(p: Project) {
   const device = thisDevice().id;
   const done: Step[] = [];
   const undone: Step[] = [];
-  const remote: Change[] = [];
+  const remote: RemoteChange[] = [];
   for (const c of commits(p)) {
     if (c.synced || (c.device && c.device.id !== device)) {
       remote.push(...c.changes);
+      for (const field of c.superseded ?? []) remote.push({ path: field.file, field });
       continue;
     }
     const since = remote.length;
@@ -508,13 +517,13 @@ export function stacks(p: Project): { done: Commit[]; undone: Commit[] } {
 
 // An order is independent of the elements' attributes. Replacing a parent, or changing a child of something
 // we would replace whole, does conflict. Check every intervening remote edit, even one back to an earlier value.
-function overlaps(a: Patch, b: Patch) {
+function overlaps(a: Patch, b: Patch | NonNullable<Commit['superseded']>[number]) {
   const [short, long] = a.path.length <= b.path.length ? [a, b] : [b, a];
   if (!short.path.every((k, i) => long.path[i] === k)) return false;
   return !('order' in short) || short.path.length === long.path.length;
 }
 
-function inverse(p: Project, ch: Change, later: Change[]): string | Buffer | null | undefined {
+function inverse(p: Project, ch: Change, later: RemoteChange[]): string | Buffer | null | undefined {
   const file = ch.path;
   const now = head(p)!.tree[file] ?? null;
   if (!later.length && now === ch.after) return ch.before ? fs.readFileSync(objFile(p, ch.before)) : null;
@@ -538,6 +547,10 @@ function inverse(p: Project, ch: Change, later: Change[]): string | Buffer | nul
     return 'order' in c ? same(order(actual), order(expected)) : same(actual, expected);
   });
   for (const other of later) {
+    if ('field' in other) {
+      patches = patches.filter((c) => !overlaps(c, other.field));
+      continue;
+    }
     if (!other.before || !other.after || !patches.length) return;
     const a = read(other.before, upgraded);
     const b = read(other.after, upgraded);
@@ -555,7 +568,7 @@ function inverse(p: Project, ch: Change, later: Change[]): string | Buffer | nul
 type Write = { file: string; text: string | Buffer | null };
 
 /** Work out every file before writing any. The preview and the operation skip the same superseded steps. */
-function next(p: Project, stack: Step[], remote: Change[]) {
+function next(p: Project, stack: Step[], remote: RemoteChange[]) {
   for (let i = stack.length - 1; i >= 0; i--) {
     const { original, latest, since } = stack[i];
     const plan: Write[] = [];
