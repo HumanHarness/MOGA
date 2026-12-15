@@ -1,3 +1,4 @@
+import { TREE_SELECTION } from './preview-branch';
 import { Text, View } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
@@ -32,7 +33,7 @@ export function TrackHeader(props: { id: string; title: string; count: number })
   }
   return (
     <View class="gap-(--space-1)">
-      <View class={`h-8 flex-row items-center rounded-(--radius-full) pr-(--space-2) ${picked() ? 'bg-secondary-container' : 'hover:bg-accent'}`}>
+      <View class={`h-10 flex-row items-center ${TREE_SELECTION} pr-(--space-2) ${picked() ? 'bg-secondary-container' : 'hover:bg-accent'}`}>
         <IconButton
           size="sm"
           icon={folded() ? 'chevron-right' : 'chevron-down'}

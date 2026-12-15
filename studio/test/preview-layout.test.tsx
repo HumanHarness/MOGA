@@ -64,6 +64,12 @@ for (const colorScheme of ['light', 'dark'] as const)
         await app.waitFor('id:tsx-value-badge-scale-key');
         expect(app.shows('id:tsx-value-badge-rotate-key')).toBe(false);
         await shot('tree');
+        // Expanded properties move the following sibling down without shifting the icon or key columns.
+        const box = (id: string) => app.layout('id:tsx-' + id)!;
+        expect(box('node-bar').x).toBe(box('layer-badge').x);
+        expect(box('value-bar-radius-focus').x > box('node-bar').x).toBe(true);
+        expect(box('value-bar-radius-key').x).toBe(box('value-badge-scale-key').x);
+        expect(box('node-spark').y >= box('value-bar-w').y + box('value-bar-w').height).toBe(true);
         await app.press('id:tsx-layer-badge-properties');
         await app.press('id:tsx-value-bar-radius-focus');
         await app.waitFor('id:playbar-property');

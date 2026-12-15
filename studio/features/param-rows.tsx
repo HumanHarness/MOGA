@@ -1,3 +1,4 @@
+import { Branch, TREE_SELECTION } from './preview-branch';
 // The tab column's part for an element's own tab, under its tabs (where a composition's tab lists its elements): the
 // values it tunes (params.tsx), folded to its heading on a press: every value, those with keyframes and those without.
 // A value with keyframes sets its keyframe at the playhead (a new one where there is none); unfolded, it lists its
@@ -321,12 +322,11 @@ function ParamRow(props: { p: Params; x: Param; composition: string; showStops?:
   return (
     // the value picked (its chip) is lit in its colour where it stands in the list, so it is found at a glance
     <View
-      class={`gap-(--space-1) rounded-(--radius-lg) px-(--space-3) py-(--space-2) ${params()?.element === props.p.element && filtered() === x().name ? look().fill : 'hover:bg-accent'}`}
+      class={`gap-(--space-1) ${TREE_SELECTION} p-(--space-2) ${params()?.element === props.p.element && filtered() === x().name ? look().fill : 'hover:bg-accent'}`}
       testID={`param-row-${x().name}`}
     >
       <View onLayout={(e) => width.set(e.bounds.size.width)} class={inline() ? 'flex-row items-center gap-(--space-1)' : 'gap-(--space-1)'}>
         <View class={(inline() ? 'flex-1 min-w-0 ' : '') + 'h-8 flex-row items-center gap-(--space-2)'}>
-          <View class={`h-2 w-2 rounded-(--radius-full) ${look().solid}`} />
           <View
             role={x().keyable ? 'button' : undefined}
             focusable={x().keyable}
@@ -367,7 +367,7 @@ function ParamRow(props: { p: Params; x: Param; composition: string; showStops?:
             <IconButton
               icon={atKey() ? 'diamond-filled' : n() ? 'diamond-plus' : 'diamond'}
               size="sm"
-              tone={n() ? look().ink : 'muted-foreground'}
+              tone={look().ink}
               label={atKey() ? tr('preview.params_key_remove') : tr('preview.params_key_add')}
               disabled={automaticAnchor(props.p, x())}
               onPress={() => {
@@ -465,6 +465,21 @@ function Rows(props: { heading: JSX.Element }) {
   );
 }
 
+function InlineValues(props: { p: Params; composition: string; keyedOnly: boolean; showStops?: boolean }) {
+  const visible = computed(() => props.p.params.filter((x) => !props.keyedOnly || !props.p.keys.length || x.stops?.length));
+  return (
+    <Each of={visible()} key={(x: Param) => JSON.stringify([props.p.element, x.name, x.type])}>
+      {(x: () => Param) => (
+        <Branch last={visible().at(-1)?.name === x().name}>
+          <View class="ml-(--space-8)">
+            <ParamRow p={props.p} x={x()} composition={props.composition} showStops={props.showStops} />
+          </View>
+        </Branch>
+      )}
+    </Each>
+  );
+}
+
 /** An element's values: the chips of those with keyframes, then a row for each (with `keyedOnly`, only those with
  * keyframes, while it has any). */
 function Values(props: { keyedOnly?: boolean }) {
@@ -480,12 +495,16 @@ function Values(props: { keyedOnly?: boolean }) {
           <KeyChips p={p()} pinned={(name) => <Pinned p={p()} name={name} composition={comp()} />} />
         </View>
       </If>
-      <Each
-        of={p().params.filter((x) => !props.keyedOnly || !p().keys.length || x.stops?.length)}
-        key={(x: Param) => JSON.stringify([p().element, x.name, x.type])}
+      <If
+        when={props.keyedOnly !== undefined}
+        else={
+          <Each of={p().params} key={(x: Param) => JSON.stringify([p().element, x.name, x.type])}>
+            {(x: () => Param) => <ParamRow p={p()} x={x()} composition={comp()} />}
+          </Each>
+        }
       >
-        {(x: () => Param) => <ParamRow p={p()} x={x()} composition={comp()} showStops={props.keyedOnly !== undefined && openStops()} />}
-      </Each>
+        <InlineValues p={p()} composition={comp()} keyedOnly={!!props.keyedOnly} showStops={openStops()} />
+      </If>
     </>
   );
 }
@@ -537,21 +556,14 @@ function SiblingValues(props: { id: string }) {
   });
   return (
     <If when={current()()} else={<Text class="text-muted-foreground text-(length:--type-body-small)">{failed() || tr('common.loading')}</Text>}>
-      {(p) => (
-        <Each of={p().params.filter((x) => !keyedOnly(props.id) || !p().keys.length || x.stops?.length)} key={(x) => x.name}>
-          {(x) => <ParamRow p={p()} x={x()} composition={composition()} />}
-        </Each>
-      )}
+      {(p) => <InlineValues p={p()} composition={composition()} keyedOnly={keyedOnly(props.id)} />}
     </If>
   );
 }
 export function ElementValues(props: { id: string }) {
   const here = () => valueFocus()?.layer === props.id && params()?.element === props.id;
   return (
-    <View
-      class="ml-(--space-6) gap-(--space-1) rounded-(--radius-lg) bg-surface-container-lowest px-(--space-2) py-(--space-2)"
-      testID={`element-values-${props.id}`}
-    >
+    <View class="gap-(--space-1)" testID={`element-values-${props.id}`}>
       <If when={valueFocus()?.layer === props.id} else={<SiblingValues id={props.id} />}>
         <If
           when={here() && params()!.params.length > 0}

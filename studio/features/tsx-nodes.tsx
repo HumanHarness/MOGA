@@ -24,6 +24,7 @@ import { held } from './held-param';
 import { Button, IconButton } from '../ui/button';
 import { ColorValue } from '../ui/color';
 import { TextField } from '../ui/field';
+import { Branch, NODE_HEIGHT, TREE_SELECTION } from './preview-branch';
 import { Row, PropertyName } from './tsx-tree-row';
 import { nodeIcon, nodeLabel } from './node-look';
 import { NumberField, Slider } from '../ui/scrub';
@@ -109,8 +110,6 @@ function GlobalValues(props: { inset?: boolean }) {
 
 export const tsxShown = () => activeTab()?.kind === 'tsx' && !iconsOnly();
 
-/** A node's row with the gap under it, before it is measured (an open one is taller). */
-const ROW_H = 34;
 const SMALL = 'text-(length:--type-body-small) leading-(--type-body-small-line)';
 
 /** The engine's own values at a time of the open nodes' values written as keyframes or an expression, by node/attr
@@ -444,11 +443,17 @@ function TsxRows() {
   );
 }
 
-function LayerValues(props: { only?: boolean; layer: TsxEl; inset?: boolean }) {
+function LayerValues(props: { only?: boolean; layer: TsxEl; more: boolean }) {
   return (
-    <View class="gap-(--space-2)" testID={'tsx-properties-' + props.layer.id}>
-      <InlineControls layer={props.layer.id} inset={props.inset} />
-      <NodeValues only={props.only} layer="" node={props.layer} inset={props.inset} />
+    <View testID={'tsx-properties-' + props.layer.id}>
+      <If when={sections()?.groups.get(props.layer.id)?.length || sections()?.consoleLayer === props.layer.id}>
+        <Branch last={false}>
+          <View class="ml-(--space-8)">
+            <InlineControls layer={props.layer.id} />
+          </View>
+        </Branch>
+      </If>
+      <NodeValues only={props.only} layer="" node={props.layer} more={props.more} />
     </View>
   );
 }
@@ -463,8 +468,9 @@ function LayerRow(props: { layer: TsxEl }) {
         )
       : opened().has(groupKey(props.layer.id));
   const nodes = () => (props.layer.tag === 'Layer' ? props.layer.children : []);
+  const visible = computed(() => (keys() ? nodes().filter((n) => count(props.layer.id + '/' + n.id)) : nodes()));
   return (
-    <View class="gap-(--space-1)">
+    <View>
       <Row
         icon={props.layer.tag === 'Layer' ? 'layers' : nodeIcon(props.layer)}
         keys={count(props.layer.id)}
@@ -504,21 +510,15 @@ function LayerRow(props: { layer: TsxEl }) {
         testID={`tsx-layer-${props.layer.id}`}
       />
       <If when={own()}>
-        <LayerValues only={keys()} layer={props.layer} />
+        <LayerValues only={keys()} layer={props.layer} more={open() && visible().length > 0} />
       </If>
       <If when={open()}>
         {/* a layer of hundreds of nodes: only the rows near the column's view are made, as the column scrolls */}
-        <List
-          viewport="parent"
-          each={keys() ? nodes().filter((n) => count(props.layer.id + '/' + n.id)) : nodes()}
-          keyExtractor={(n: TsxEl) => n.id}
-          estimatedItemSize={ROW_H}
-          contentClass="gap-(--space-1)"
-        >
+        <List viewport="parent" each={visible()} keyExtractor={(n: TsxEl) => n.id} estimatedItemSize={NODE_HEIGHT}>
           {(n: () => TsxEl) => {
             const key = () => `${props.layer.id}/${n().id}`;
             return (
-              <View class="gap-(--space-1)">
+              <Branch last={visible().at(-1)?.id === n().id}>
                 <Row
                   icon={nodeIcon(n())}
                   tone={nodeLabel(n()) ? `label-${nodeLabel(n())!}` : undefined}
@@ -541,7 +541,7 @@ function LayerRow(props: { layer: TsxEl }) {
                 <If when={keys() || only(key()) || opened().has(key())}>
                   <NodeValues only={keys() || only(key())} layer={props.layer.id} node={n()} />
                 </If>
-              </View>
+              </Branch>
             );
           }}
         </List>
@@ -550,8 +550,8 @@ function LayerRow(props: { layer: TsxEl }) {
   );
 }
 
-function NodeValues(props: { only?: boolean; layer: string; node: TsxEl; inset?: boolean }) {
-  // A name, the key button and the numeric field need 80 + 32 + 64 pt, plus gaps and insets.
+function NodeValues(props: { only?: boolean; layer: string; node: TsxEl; more?: boolean }) {
+  // Reserve 216 pt for label, field, key and gaps after one or two lanes.
   const compact = signal(false);
   const visibleNames = () => {
     const attrs = Object.keys(props.node.attrs).filter((a) => a !== 'id');
@@ -559,34 +559,41 @@ function NodeValues(props: { only?: boolean; layer: string; node: TsxEl; inset?:
     if (props.node.tag === 'Layer') return [...new Set([...TRANSFORM, ...attrs.filter((a) => !['start', 'duration', 'end', 'fps', 'time'].includes(a))])];
     return attrs.filter((a) => !['start', 'duration', 'end', 'fps', 'time', 'src', 'target'].includes(a));
   };
-  const names = () => visibleNames().filter((a) => !props.only || byName().get([props.layer, props.node.id, a].filter(Boolean).join('/'))?.stops?.length);
+  const names = computed(() =>
+    visibleNames().filter((a) => !props.only || byName().get([props.layer, props.node.id, a].filter(Boolean).join('/'))?.stops?.length),
+  );
   const sources = computed(() => attributes(props.node));
   return (
-    <View>
-      <View class={'absolute top-0 bottom-0 w-px bg-muted-foreground/30 ' + (props.layer ? 'left-(--space-9)' : 'left-(--space-5)')} />
-      <View
-        class={
-          props.inset
-            ? 'gap-(--space-2)'
-            : `${props.layer ? 'ml-(--space-10)' : 'ml-(--space-7)'} gap-(--space-1) rounded-(--radius-lg) bg-surface-container-lowest px-(--space-2) py-(--space-2)`
+    <View onLayout={(e) => compact.set(e.bounds.size.width < 216 + (props.layer ? 56 : 32))} testID={`tsx-values-${props.node.id}`}>
+      <If
+        when={names().length > 0}
+        else={
+          <Branch nested={!!props.layer} last={!props.more}>
+            <View class="ml-(--space-8) h-10 justify-center">
+              <Text class={SMALL + ' text-muted-foreground'}>{tr('preview.tsx_no_values')}</Text>
+            </View>
+          </Branch>
         }
-        onLayout={(e) => compact.set(e.bounds.size.width < 216)}
-        testID={`tsx-values-${props.node.id}`}
       >
-        <If when={names().length > 0} else={<Text class={`px-(--space-2) ${SMALL} text-muted-foreground`}>{tr('preview.tsx_no_values')}</Text>}>
-          {/* a row is made again when its source changes: its field is the kind the new source is */}
-          <Each of={names().map((name) => ({ name, src: sources()[name]! }))} key={(x: { name: string; src: string }) => `${x.name}=${x.src}`}>
-            {(x: () => { name: string; src: string }) => (
-              <ValueRow compact={compact()} layer={props.layer} node={props.node.id} name={x().name} src={x().src} />
-            )}
-          </Each>
-        </If>
-      </View>
+        {/* a row is made again when its source changes: its field is the kind the new source is */}
+        <Each of={names().map((name) => ({ name, src: sources()[name]! }))} key={(x: { name: string; src: string }) => `${x.name}=${x.src}`}>
+          {(x: () => { name: string; src: string }) => (
+            <ValueRow
+              last={!props.more && names().at(-1) === x().name}
+              compact={compact()}
+              layer={props.layer}
+              node={props.node.id}
+              name={x().name}
+              src={x().src}
+            />
+          )}
+        </Each>
+      </If>
     </View>
   );
 }
 
-function ValueRow(props: { compact: boolean; layer: string; node: string; name: string; src: string }) {
+function ValueRow(props: { last: boolean; compact: boolean; layer: string; node: string; name: string; src: string }) {
   const v = () => valueOf(props.src);
   const id = () => `tsx-value-${props.node}-${props.name}`;
   const at = { layer: props.layer, node: props.node, attr: props.name };
@@ -606,21 +613,26 @@ function ValueRow(props: { compact: boolean; layer: string; node: string; name: 
         : { layer: props.layer, edit: { edit: 'value', node: props.node, attr: props.name, value: src } },
     );
   return (
-    <View
-      class={
-        'rounded-(--radius-sm) px-(--space-1) gap-(--space-1) ' +
-        (stack() ? '' : 'min-h-8 flex-row items-center ') +
-        (x() && filtered() === x()!.name ? PARAM_LOOK[lookOf(params()!, x()!.name)].fill : 'hover:bg-accent')
-      }
-      testID={id()}
-    >
-      <View class={stack() ? 'h-6 flex-row' : 'min-w-0 flex-1 flex-row'}>
-        <PropertyName x={x()} label={props.name} id={id()} />
+    <Branch nested={!!props.layer} last={props.last} anchor={stack() ? 16 : 20}>
+      <View class="ml-(--space-8) py-(--space-1)">
+        <View
+          class={
+            TREE_SELECTION +
+            ' px-(--space-2) py-(--space-1) gap-(--space-1) ' +
+            (stack() ? '' : 'min-h-9 flex-row items-center ') +
+            (x() && filtered() === x()!.name ? PARAM_LOOK[lookOf(params()!, x()!.name)].fill : 'hover:bg-accent')
+          }
+          testID={id()}
+        >
+          <View class={stack() ? 'h-6 flex-row' : 'min-w-0 flex-1 flex-row'}>
+            <PropertyName x={x()} label={props.name} id={id()} />
+          </View>
+          <View class={(stack() || x() ? '' : 'flex-1 ') + 'flex-row items-center justify-end gap-(--space-1)'}>
+            <Field param={x()} slider={slider} v={v()} at={at} id={id()} source={source} />
+          </View>
+        </View>
       </View>
-      <View class={(stack() || x() ? '' : 'flex-1 ') + 'flex-row items-center justify-end gap-(--space-1)'}>
-        <Field param={x()} slider={slider} v={v()} at={at} id={id()} source={source} />
-      </View>
-    </View>
+    </Branch>
   );
 }
 

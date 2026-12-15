@@ -1,6 +1,7 @@
 import { focusParam, lookOf, params, type Param } from './params';
 import { PARAM_LOOK } from '../ui/param-look';
 import { Text, View } from 'nsh';
+import { TREE_SELECTION } from './preview-branch';
 import { t as tr } from 'nsh/i18n';
 import { Icon, type IconName, type Tone } from '../ui/icon';
 import { IconButton } from '../ui/button';
@@ -25,22 +26,22 @@ export function Row(props: {
   testID: string;
 }) {
   return (
-    <View class={`h-8 flex-row items-center rounded-(--radius-full) ${props.picked ? 'bg-secondary-container' : 'hover:bg-accent'}`}>
-      <View class="w-8 h-8 items-center justify-center">
-        <If when={props.depth}>
-          <View class="absolute left-(--space-5) top-0 h-full w-px bg-muted-foreground/30" />
-          <View class="absolute left-(--space-5) top-(--space-5) h-px w-3 bg-muted-foreground/30" />
-        </If>
-        <If when={props.fold}>
-          <IconButton
-            icon={props.open ? 'chevron-down' : 'chevron-right'}
-            size="sm"
-            label={props.title}
-            onPress={() => props.fold?.()}
-            testID={props.testID + '-tree'}
-          />
-        </If>
-      </View>
+    <View
+      class={`h-10 flex-row items-center pr-(--space-2) ${TREE_SELECTION} ${props.depth ? 'ml-(--space-7) pl-(--space-3)' : ''} ${props.picked ? 'bg-secondary-container' : 'hover:bg-accent'}`}
+    >
+      <If when={!props.depth}>
+        <View class="w-8 h-8 items-center justify-center">
+          <If when={props.fold}>
+            <IconButton
+              icon={props.open ? 'chevron-down' : 'chevron-right'}
+              size="sm"
+              label={props.title}
+              onPress={() => props.fold?.()}
+              testID={props.testID + '-tree'}
+            />
+          </If>
+        </View>
+      </If>
       <View
         role="button"
         focusable
@@ -81,6 +82,7 @@ export function Row(props: {
       </If>
       <IconButton
         size="sm"
+        inset
         icon="sliders-horizontal"
         label={props.title + ' · ' + tr('panel.properties')}
         selected={props.properties}
@@ -103,9 +105,6 @@ export function PropertyName(props: { x?: Param; label: string; id: string }) {
       testID={props.id + '-focus'}
       class="min-w-0 flex-1 flex-row items-center gap-(--space-1)"
     >
-      <If when={props.x}>
-        <View class={'h-2 w-2 rounded-(--radius-full) ' + look().solid} />
-      </If>
       <Text class={'min-w-0 flex-1 truncate ' + SMALL + ' text-foreground'}>{props.label}</Text>
       <If when={props.x?.stops?.length}>
         <Text class={SMALL + ' tabular-nums ' + look().on}>{props.x!.stops!.length}</Text>

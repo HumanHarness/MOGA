@@ -1,3 +1,4 @@
+import { TREE_SELECTION } from './preview-branch';
 // The tab column's third part: the elements of the composition in front, its own (not those inside a nested one), in
 // the order they come on, each with its kind's icon and colour as its chip and its box on the preview have them. A
 // press picks one as a click on the preview does (the selection toolbar comes up by it), a nested composition too;
@@ -344,7 +345,7 @@ export function ElementList() {
                                 if (diffHovered() === read().id) stress(null);
                               }}
                               {...sweep.row(read().id)}
-                              class={`flex-row items-center rounded-(--radius-full) ${fill(read())}`}
+                              class={`flex-row items-center ${TREE_SELECTION} ${iconsOnly() ? '' : 'pr-(--space-2) py-(--space-2)'} ${fill(read())}`}
                               testID={`element-item-${read().id}`}
                             >
                               {/* the name and its colours take what the row leaves: a button at its end (open, and any after it) keeps its room */}
@@ -353,7 +354,7 @@ export function ElementList() {
                                 focusable
                                 onPress={(e) => press(read(), e.modifiers)}
                                 accessibilityState={{ selected: picked().has(read().id), pressed: picked().has(read().id) }}
-                                class={`h-8 min-w-0 flex-1 flex-row items-center gap-(--space-2) rounded-(--radius-full) ${iconsOnly() ? 'justify-center' : group().track && liveWidth() >= 200 ? 'pl-(--space-7) pr-(--space-2)' : 'pl-(--space-4) pr-(--space-2)'}`}
+                                class={`h-8 min-w-0 flex-1 flex-row items-center gap-(--space-2) ${TREE_SELECTION} ${iconsOnly() ? 'justify-center' : group().track && liveWidth() >= 200 ? 'pl-(--space-7) pr-(--space-2)' : 'pl-(--space-4) pr-(--space-2)'}`}
                                 accessibilityLabel={read().removed ? tr('preview.element_removed', { name: read().name }) : read().name}
                                 tooltip={<Hint>{read().removed ? tr('preview.element_removed', { name: read().name }) : read().name}</Hint>}
                                 testID={`element-row-${read().id}`}
@@ -433,6 +434,7 @@ export function ElementList() {
                                 <IconButton
                                   icon="sliders-horizontal"
                                   size="sm"
+                                  inset
                                   selected={expanded(read())}
                                   label={expanded(read()) ? tr('preview.params_fold') : tr('preview.params_unfold')}
                                   onPress={() => toggleValues({ composition: composition()!, scene: read().scene, layer: read().id })}
