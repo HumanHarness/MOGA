@@ -70,4 +70,29 @@ const EXPECT = {
   DeafLate: 'temporal violated',
 };
 
-check(here, 'Room', EXPECT);
+// ops/history.ts after delivery. The room's wire protocol is checked separately above.
+const UNDO = {
+  // Both stacks must offer exactly the newest step and fields that survive every subsequent peer edit.
+  Undo: 'pass',
+  // Before #1558: applying the inverse patch over a newer value can replace a collaborator's edit.
+  UndoOverwrite: 'Exact violated',
+  // Checking only today's value still allows a peer change away and back to be undone.
+  UndoValueOnly: 'Exact violated',
+  // Reachability witness: at least one partial undo crosses the stacks and is actually redone.
+  UndoWitness: 'NoPartialRoundTrip violated',
+};
+
+// Private saves race both live changes and other private saves. Force bypasses only the base check.
+const SAVE = {
+  Save: 'pass',
+  SaveRequireNew: 'AcceptValid violated', // Legacy JSON still accepts a save from 0.3.
+  SaveBefore: 'Compatible violated', // A conversion in the room leaves the snapshot base unchanged.
+  SaveEarly: 'Compatible violated', // The conversion lands after preflight but before promotion.
+  SaveLiveOnly: 'Compatible violated', // The latest snapshot has sources the room lacks.
+  SaveForce: 'Compatible violated', // A stale forced save ignores support for the new snapshot.
+};
+
+check(here, 'Room', EXPECT, [
+  { module: 'Undo', expect: UNDO },
+  { module: 'Save', expect: SAVE },
+]);
