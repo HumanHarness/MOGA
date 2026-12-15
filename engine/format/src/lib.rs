@@ -222,6 +222,16 @@ mod web {
 
     #[cfg(feature = "compile")]
     #[wasm_bindgen]
+    pub fn control_tracks(entry: &str, files: &str, source: &str) -> Result<String, JsError> {
+        let files: std::collections::HashMap<String, String> = serde_json::from_str(files)?;
+        let out = super::format::compile_files(entry, &|p| files.get(p).cloned());
+        out.control_tracks(source)
+            .map(|v| v.to_string())
+            .map_err(|e| JsError::new(&e))
+    }
+
+    #[cfg(feature = "compile")]
+    #[wasm_bindgen]
     pub fn props(entry: &str, files: &str, id: &str, t: f64) -> Result<String, JsError> {
         super::props_json(entry, files, id, t).map_err(|e| JsError::new(&e))
     }

@@ -239,3 +239,33 @@ toolpad.overwrite:
   de: Beim Anwenden werden %{n} Keyframes in diesem Zeitraum ersetzt.
   fr: Appliquer remplacera %{n} images clés dans cet intervalle.
   pt: Aplicar substituirá %{n} quadros-chave neste intervalo.
+toolpad.bake:
+  en: Bake
+  zh: 烘焙
+  zh-Hant: 烘焙
+  ja: ベイク
+  ko: 베이크
+  es: Hornear
+  de: Backen
+  fr: Précalculer
+  pt: Converter
+toolpad.bakeConfirm:
+  en: Replace these expressions with %{n} keys and keep the control track?
+  zh: 用 %{n} 个关键帧替换以下表达式？控制参数轨道将保留。
+  zh-Hant: 用 %{n} 個關鍵影格取代以下運算式？控制參數軌道將保留。
+  ja: 以下の式を %{n} 個のキーフレームに置き換えますか？操作トラックは残ります。
+  ko: 다음 표현식을 키프레임 %{n}개로 바꿀까요? 제어 트랙은 유지됩니다.
+  es: ¿Sustituir estas expresiones por %{n} fotogramas clave y conservar la pista de control?
+  de: Diese Ausdrücke durch %{n} Keyframes ersetzen und die Steuerspur behalten?
+  fr: Remplacer ces expressions par %{n} images clés et garder la piste de contrôle ?
+  pt: Substituir as expressões por %{n} quadros-chave e manter a faixa de controle?
+toolpad.inputOnly:
+  en: Recording changes only this control.
+  zh: 录制只写入此控制参数。
+  zh-Hant: 錄製只寫入此控制參數。
+  ja: 記録されるのはこの操作値だけです。
+  ko: 이 컨트롤만 기록됩니다.
+  es: Solo se graba este control.
+  de: Nur dieser Regler wird aufgezeichnet.
+  fr: Seul ce contrôle est enregistré.
+  pt: Apenas este controle será gravado.

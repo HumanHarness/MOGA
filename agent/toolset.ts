@@ -138,6 +138,8 @@ export const AREAS: [string, string[]][] = [
       'tool_panel',
       'tool_gesture_target',
       'apply_tool_gesture',
+      'control_bake_target',
+      'bake_control',
       'tool_console_target',
       'apply_tool_console',
       'remove_tool_panel',

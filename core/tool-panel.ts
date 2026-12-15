@@ -94,7 +94,7 @@ export function previewTargets(at: PadTarget, element: string, p: Sample) {
 }
 
 function mapped(at: PadTarget) {
-  return at.binding && (at.binding.linked || at.sources || at.axes.some((a) => a.map));
+  return at.binding && (at.binding.owner !== undefined || at.binding.linked || at.sources || at.axes.some((a) => a.map));
 }
 
 export function gesturePath(at: PadTarget, raw: Sample[], recorded: boolean) {

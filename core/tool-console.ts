@@ -29,6 +29,11 @@ export function controlSections(path: string, tree: TsxTree) {
   function owner(items: typeof list) {
     const layers = new Set<string>();
     for (const it of items) {
+      if (it.at.binding?.owner !== undefined) {
+        if (!it.at.binding.owner) return '';
+        layers.add(it.at.binding.owner);
+        continue;
+      }
       const targets = it.at.binding ? Array.from(it.at.binding.tracks.values(), (t) => t.element) : [it.element];
       for (const name of new Set(targets)) {
         const found = findElement(tree, name);
@@ -51,7 +56,12 @@ export function controlSections(path: string, tree: TsxTree) {
     group.push(it);
     groups.set(key, group);
   }
-  return { groups, consoleLayer: config === undefined ? null : owner(members) };
+  return {
+    groups,
+    independent: list.filter((it) => it.at.binding?.owner !== undefined),
+    consoleMembers: members.filter((it) => it.at.binding?.owner !== undefined),
+    consoleLayer: config === undefined ? null : owner(members),
+  };
 }
 
 export function consolePlan(path: string, tree: TsxTree, track?: string): ConsolePlan {

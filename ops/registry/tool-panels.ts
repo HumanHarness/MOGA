@@ -1,3 +1,6 @@
+import { findElement } from '../../core/tsx-attr.ts';
+import { mappedTime } from '../../core/tool-panel.ts';
+import { sourceOf } from '../../core/tsx-values.ts';
 import { consoleLayout, consolePlan, consoleSets, originOf } from '../../core/tool-console.ts';
 import { hasMidi, timed } from '../../core/tool-sources.ts';
 import { musicOf, sourcePoints, type MidiEvent, type AudioSamples } from '../../core/tool-sources.ts';
@@ -9,7 +12,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { control, inlineTarget, gestureSets, PANEL_FILE, pullBack, target, type Gesture, type PadTarget, type ToolPanel } from '../../core/tool-panel.ts';
 import { exclusive } from '../history.ts';
 import { heard, mayWrite } from '../live-sync.ts';
-import { compileTsx } from '../tsx-compile.ts';
+import { compileTsx, controlTracks } from '../tsx-compile.ts';
 import { readTsx, writeTsxAttrs, prepareTsxAttrs } from '../tsx-nodes.ts';
 import { writeFileAtomic } from '../write-atomic.ts';
 import type { Operation } from '../operation.ts';
@@ -149,7 +152,71 @@ const snapshot = (file: string, text: string, track?: string) =>
     .update(JSON.stringify([file, text, track]))
     .digest('hex');
 
+const bakeInputs = {
+  path: pathInput,
+  element: { type: 'string', minLength: 1, description: 'The id of the Null holding the control value.' },
+  control: controlIndex,
+};
+async function bakePlan(dir: string, input: { path: string; element: string; control: number; before?: string }) {
+  const { path: file, element, control } = input;
+  const { text, tree } = readTsx(dir, file);
+  const before = snapshot(file, text, JSON.stringify([element, control]));
+  if (input.before !== undefined && input.before !== before) throw Error('Control target changed');
+  if (inlineTarget(file, tree, element, control)?.binding?.owner === undefined) throw Error('Choose an independent composition or layer control');
+  const { fps, tracks } = await controlTracks(dir, file, element, text);
+  if (!tracks.length) throw Error('No linked expressions to bake');
+  const seen = new Set<string>();
+  for (const track of tracks) {
+    const found = findElement(tree, track.element);
+    if ('why' in found || !(track.attr in found.el.attrs)) throw Error('Missing or ambiguous control destination');
+    const parent = tree.root[0]!.children.find((e) => e.id === found.path[1]);
+    if (
+      !parent ||
+      (found.path.length !== 2 && !(found.path.length === 3 && parent.tag === 'Layer')) ||
+      [parent, found.el].some((e) => ['time', 'fps', 'speed', 'offset', 'start'].some((k) => e.attrs[k] !== undefined))
+    )
+      throw Error('Bake on the composition clock only');
+    const key = JSON.stringify([found.path, track.attr]);
+    if (seen.has(key)) throw Error('Ambiguous control destination');
+    seen.add(key);
+  }
+  return { text, before, tracks, fps };
+}
+
 export const TOOL_PANELS: Operation[] = [
+  {
+    name: 'control_bake_target',
+    fr: 'FR6.3',
+    description:
+      'Preview the attributes and key counts bake_control would replace. In TSX use a preceding <Null id="wind" value={0.5} /> and a meta.controls entry {"element":"wind","attr":"value","type":"slider","min":0,"max":1,"step":0.01,"scope":"composition"} or scope {"layer":"badge"}. Read it on nodes with w={t => 80 + 240 * prop("wind","value")}. Key or record only wind via apply_tool_gesture. Baking is optional.',
+    input: {
+      type: 'object',
+      required: ['path', 'element', 'control'],
+      properties: bakeInputs,
+    },
+    async run({ project }, i) {
+      const { before, tracks, fps } = await bakePlan(project.dir, { path: i.path, element: i.element, control: i.control });
+      return { before, fps, targets: tracks.map(({ element, attr, values }) => ({ element, attr, keys: values.length })) };
+    },
+  },
+  {
+    name: 'bake_control',
+    fr: 'FR6.3',
+    mutates: true,
+    destructive: true,
+    description:
+      'Explicitly replace the linked expressions of one independent control with numeric keys, one per composition frame. Keep the input keys. Pass before from control_bake_target. One undo restores all links.',
+    input: { type: 'object', required: ['path', 'element', 'control', 'before'], properties: { ...bakeInputs, before: revision } },
+    async run({ project }, i) {
+      const { text, tracks, fps } = await bakePlan(project.dir, { path: i.path, element: i.element, control: i.control, before: i.before });
+      const sets = tracks.map(({ element, attr, values }) => ({
+        element,
+        attr,
+        value: sourceOf({ kind: 'keys', numeric: true, stops: values.map((value, frame) => ({ at: mappedTime(frame / fps), value })) }),
+      }));
+      return applySets(project.dir, i.path, text, sets);
+    },
+  },
   {
     name: 'tool_console_target',
     fr: 'FR6.3',

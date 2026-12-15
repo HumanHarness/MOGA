@@ -395,3 +395,34 @@ two coordinates and uses the theme's state colors. Independent automatic
 inputs show separately labeled levels. The wide layout shows the output
 paths alongside each name. Hover a name to see all paths in either layout.
 See test/tool-console.test.ts and studio/test/tool-panel.test.tsx.
+
+## 10. Record the control and bake its results on request
+
+<a id="independent-controls"></a>
+_New in #1535._
+
+A numeric control can own its recording. In [controls.tsx](../../examples/camera-pad/controls.tsx),
+Wind drives the width of the ring and the height of the bar in opposite directions.
+Size belongs to the badge layer and drives only the height of the ring.
+Key or record Wind once and edit either formula to try a different response.
+
+Declare an untimed top-level `<Null id="wind" value={0.5} />` before its readers.
+The value can also be ordinary numeric keys. In the composition's strict JSON
+`meta.controls`, use `{"element":"wind","attr":"value","type":"slider","min":0,"max":1,"step":0.01,"scope":"composition"}`.
+For a layer use `"scope":{"layer":"badge"}`. Scope chooses where the control
+appears. A node in either layer may read it with `w={t => 80 + 240 * prop("wind", "value")}`.
+The compiler shares the input keys with each reader. This limits dependencies to
+earlier numeric tracks and keeps evaluation independent of playback order.
+Existing direct controls still write their own targets.
+
+Use `tool_gesture_target` with `inline:true`, then `apply_tool_gesture` to key
+or record the input. A console can also address this track by its control id.
+Use `control_bake_target` with path, element and control index to see the affected
+properties and key counts. Confirm with `bake_control` and the returned `before`.
+A bake replaces all eligible expressions of this control in one history edit.
+It preserves the input, samples one key per composition frame and rejects stale
+writes, mixed dependencies, retimed targets and more than 36,000 output keys.
+The limit bounds the generated source in a single edit. The guarantee applies
+at the composition frame rate. Subframe motion can differ after sampling.
+
+Enforced by `test/tool-bindings.test.ts` and the compiler tests in `engine/format/src/format.rs`.

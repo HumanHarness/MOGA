@@ -1,3 +1,4 @@
+import { controlSections } from '../core/tool-console.ts';
 import { keyEdit, tsxParams } from '../studio/features/tsx-keys.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -53,7 +54,7 @@ function fixture(source = example('parameters')) {
     };
     return { path: rel, element, control, revision: snapshot.revision, before: snapshot.before, points: snapshot.points };
   };
-  return { dir, file, tree, read, keys, pick, apply, undo, sample };
+  return { ctx, dir, file, tree, read, keys, pick, apply, undo, sample };
 }
 
 test('recorded Code layer parameters drive the compiled instance on its local clock and undo together', async () => {
@@ -495,4 +496,83 @@ test('invalid sources cannot silently fall back to unrestricted gestures', () =>
     );
     assert.equal(inlineTarget(rel, parseTsx(s), 'bar'), null);
   }
+});
+
+test('independent composition and layer controls key and record at the source, remap, bake and undo', async () => {
+  const { ctx, dir, tree, keys, read, pick, apply, undo, file } = fixture(example('controls'));
+  const grouped = controlSections(rel, tree()).groups;
+  assert.equal(grouped.get('')?.[0]?.title, 'Wind');
+  assert.equal(grouped.get('badge')?.[0]?.title, 'Size');
+  const render = async (times: number[]) => {
+    const frames = await tsxBoxesAt(dir, rel, times);
+    assert.ok('frames' in frames, JSON.stringify('diagnostics' in frames ? frames.diagnostics : []));
+    return frames.frames.map((frame) =>
+      [frame.find((x) => x.id === 'ring')!.w, frame.find((x) => x.id === 'ring')!.h, frame.find((x) => x.id === 'bar')!.h].map((v) => +v.toFixed(8)),
+    );
+  };
+  assert.deepEqual(await render([0]), [[200, 140, 160]]);
+  const draft = tsxPreview(dir, rel, parseTsx, previewTargets(grouped.get('')![0]!.at, 'wind', points[1]!));
+  assert.ok('files' in draft);
+  assert.match(draft.files[draft.entry]!, /value=\{1\}/);
+  await apply({ ...(await pick('size')), keyTime: 1, points: [{ ...home, x: 0.75 }] });
+  assert.equal(keys('size', 'value')[0]?.value, 0.75);
+  await apply({ ...(await pick('wind')), recorded: true, points });
+  const input = keys('wind', 'value');
+  assert.ok(input.length >= 2);
+  assert.equal(tsxParams(rel, tree()).params.filter((p) => ['Wind', 'Size'].includes(p.label)).length, 2);
+  assert.equal(read().match(/prop\(/g)?.length, 3);
+  assert.deepEqual(await render([3, 0]), [
+    [320, 260, 40],
+    [200, 260, 160],
+  ]);
+  const spec = { path: rel, element: 'wind', control: 0 };
+  const plan = async () =>
+    (await registry.run('control_bake_target', spec, ctx)) as { before: string; targets: { element: string; attr: string; keys: number }[] };
+  const bake = (before: string) => registry.run('bake_control', { ...spec, before }, ctx);
+  const old = await plan();
+  assert.equal(old.targets.length, 2);
+  fs.writeFileSync(file, read().replace("240 * prop('wind'", "120 * prop('wind'"));
+  const linked = read();
+  await assert.rejects(bake(old.before), /changed/);
+  assert.equal(read(), linked);
+  const times = Array.from({ length: 120 }, (_, i) => i / 30);
+  const before = await render(times);
+  assert.equal(before[90]![0], 200);
+  const fresh = await plan();
+  await bake(fresh.before);
+  assert.equal(read().match(/prop\(/g)?.length, 1);
+  assert.deepEqual(keys('wind', 'value'), input);
+  assert.equal(keys('ring', 'w').length, 120);
+  assert.equal(keys('bar', 'h').length, 120);
+  const baked = await render(times);
+  for (const [i, frame] of before.entries())
+    for (const [j, n] of frame.entries()) assert.ok(Math.abs(n - baked[i]![j]!) < 0.001, `frame ${i}: ${frame} vs ${baked[i]}`);
+  await assert.rejects(plan(), /No linked/);
+  await undo();
+  assert.equal(read(), linked);
+});
+test('control baking refuses a mixed dependency without writing a partial take', async () => {
+  const { ctx, read } = fixture(example('controls').replace('1 - prop(', "prop('size', 'value') - prop("));
+  const before = read();
+  await assert.rejects(registry.run('control_bake_target', { path: rel, element: 'wind', control: 0 }, ctx), /other live dependencies/);
+  assert.equal(read(), before);
+});
+
+test('a layer control preserves input keys outside a take and bakes only its own targets', async () => {
+  const { ctx, tree, read, keys, pick, apply, undo } = fixture(example('controls'));
+  await apply({ ...(await pick('size')), keyTime: 3.5, points: [{ ...home, x: 0.125 }] });
+  await apply({ ...(await pick('size')), points, recorded: true });
+  const source = keys('size', 'value');
+  assert.deepEqual(source.at(-1), { at: 3.5, value: 0.125 });
+  const spec = { path: rel, element: 'size', control: 1 };
+  const { before } = (await registry.run('control_bake_target', spec, ctx)) as { before: string };
+  const text = read();
+  await registry.run('bake_control', { ...spec, before }, ctx);
+  assert.equal(keys('ring', 'h').length, 120);
+  assert.equal(keys('ring', 'h')[105]!.value, 110);
+  assert.deepEqual(keys('size', 'value'), source);
+  assert.equal(read().match(/prop\(/g)?.length, 2);
+  assert.ok(controlSections(rel, tree()).groups.has('badge'));
+  await undo();
+  assert.equal(read(), text);
 });

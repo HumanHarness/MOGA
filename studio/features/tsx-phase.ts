@@ -25,6 +25,7 @@ export type TsxEdit =
   | LayerEdit
   | AttrEdit
   | AttrsEdit
+  | { bake: { element: string; control: number; before: string } }
   | { gesture: import('../../core/tool-panel.ts').Gesture }
   | { consoleTake: import('../../core/tool-console.ts').ConsoleEdit };
 

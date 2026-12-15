@@ -2,6 +2,8 @@
 
 ## Sub-features
 
+- Independent composition and layer controls, with optional baking to node keys.
+
 - A native pad in the properties of a TSX composition or a replaceable project tool.
 - A numeric value shown as a slider that keeps its keyframe button.
 - Recording on the playback clock with a single undo for all mapped channels.
@@ -13,7 +15,20 @@ In the rows under the preview tabs open rig, press Record, drag diagonally while
 stop, replay and apply. Close rig and open badge for its recording slider. Open ring to see the w slider and its keyframe button.
 Try Cancel and Undo. See the [examples](../../../../docs/decisions/tool-panels.md#inline).
 
+Open [controls.tsx](../../../../examples/camera-pad/controls.tsx). Drag Wind and key it.
+The ring widens as the bar gets shorter. Select badge and record a change to Size.
+Only the height of the ring follows Size. Return to the composition and choose Bake.
+Check the two destinations, cancel, then confirm. Undo restores both expressions.
+
 ## Driving it with verify-moga
+
+Copy controls.tsx into compositions. Call `control_bake_target` with
+`{"path":"compositions/controls.tsx","element":"wind","control":0}`.
+Expect 120 keys for badge/ring.w and 120 for meter/bar.h. Send those inputs
+plus the returned before token to `bake_control`. Check that Size still
+drives ring.h and that Wind still has its input keys. Undo once and repeat
+with a changed formula. The old token must fail. Run test/tool-bindings.test.ts
+for the frame comparison.
 
 Launch an isolated project. Put the example under compositions/inline.tsx.
 Call CLI `tool-gesture-target` with path compositions/inline.tsx, element rig and inline true.

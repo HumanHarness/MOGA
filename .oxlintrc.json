@@ -59,6 +59,20 @@
       }
     },
     {
+      "files": ["examples/camera-pad/controls.tsx"],
+      "globals": {
+        "Composition": "readonly",
+        "Layer": "readonly",
+        "Ellipse": "readonly",
+        "Draw": "readonly",
+        "Output": "readonly",
+        "Null": "readonly",
+        "Rect": "readonly",
+        "prop": "readonly"
+      },
+      "rules": { "no-unused-vars": ["error", { "argsIgnorePattern": "^t$" }] }
+    },
+    {
       "files": ["examples/camera-pad/panel.tsx", "examples/camera-pad/orbit.tsx"],
       "globals": { "GesturePad": "readonly" },
       "rules": { "no-unused-vars": ["error", { "varsIgnorePattern": "^panel$" }] }
