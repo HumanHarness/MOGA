@@ -69,7 +69,8 @@ import {
   type Codebase,
 } from './codebases.ts';
 import { notesOf, placeNotes } from './feedback.ts';
-import { notesFor, notesOnFor, unreadOn, withUnread } from './inbox.ts';
+import { opening } from './registry/feedback-recall.ts';
+import { notesFor, notesOnFor, unreadOn, whoOf, withUnread } from './inbox.ts';
 import {
   componentFiles,
   componentsDir,
@@ -156,8 +157,6 @@ const LISTS: Record<string, { op: (i: In) => string; fixed?: In; rows?: (r: any)
 /** Every kind search takes: what its index holds and what it lists through LISTS. */
 const ALL_SEARCH_KINDS = [...new Set([...SEARCH_KINDS, 'feedback', 'element', ...Object.keys(LISTS)])];
 
-// Every judged case: review notes with a verdict, and the library's marks on a composition (one store for judgements).
-// A mark becomes a note-shaped case: its element, or its only circled element; with none it is judged on what is on screen.
 /** One kind of search, listed by the operation that lists it: words go to its own query when it has one, else every
  * word must match somewhere in an item; filter is checked against that operation's input. */
 async function listKind(ctx: Context, kind: string, i: In): Promise<unknown[]> {
@@ -1083,6 +1082,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
         fs.copyFileSync(f.file, out);
         e.still = rel(ctx, out);
       }
+      opening(ctx.project, e, whoOf(ctx.by ? { ...ctx, surface: 'mcp' } : ctx));
       lib.save(e);
       if (clip ?? still !== false) keepClip(ctx, e);
       const { snapshot: _s, ...shown } = e;

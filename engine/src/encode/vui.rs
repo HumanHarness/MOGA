@@ -1,158 +1,411 @@
-//! The colour description in an H.264 or HEVC stream's sequence parameter set (its VUI: primaries, transfer, matrix,
-//! ITU-T H.273 code points), set to what the film is tagged with, in place, in a finished MP4.
+//! The colour description an H.264 or HEVC stream's sequence parameter set (SPS) names in its video usability
+//! information (VUI): primaries, transfer and matrix (ITU-T H.273 code points), put right in a finished film.
 //!
-//! Players and ffprobe read the stream's own description before the `colr` box. Media Foundation's sink writer puts
-//! the media type's tags in `colr`, but NVIDIA's MFTs write a VUI of their own and know no `MFVideoPrimaries` past
-//! BT.2020: a Display P3 film came out with `colour_primaries` 0 (reserved) in its stream, so it read as untagged
-//! (#1525). [`describe`] rewrites the three codes in every SPS of the file (the sample entry's `avcC` or `hvcC`, and
-//! those repeated in the samples), parsing each SPS up to its VUI.
+//! Media Foundation's MP4 sink writes the tags it is given in the sample entry's `colr` box, but NVIDIA's encoders
+//! write a VUI of their own, and leave what they do not know as 0 (reserved): the transfer of an HLG film (given
+//! `MFVideoTransFunc_HLG`; PQ's 16 and the primaries and matrix come out as asked), and the primaries of a Display P3
+//! one (`MFVideoPrimaries_Display_P3`, #1525), in H.264 and HEVC alike. Players and decoders (ffmpeg's among them) take
+//! the stream's values over the box's, so such a film plays untagged. [`describe`] writes the codes the film was made
+//! in into every SPS of the file (in the `avcC` or `hvcC`, and in the samples when the encoder repeats it there), in
+//! place.
 //!
-//! The codes are 8 bits each and are written over the old ones, bit for bit, so nothing moves. An SPS is escaped
-//! (an emulation prevention byte after two zero bytes); a code changed in place could make one needed or one there
-//! stale, so each SPS written is unescaped again and must read back as before but for the codes, or the file is
-//! left as it is and the export fails with why.
+//! The fields are 8 bits each, together, at a bit offset that depends on everything before them in the SPS, so the SPS
+//! is read up to them (ITU-T H.264 7.3.2.1.1, H.265 7.3.2.2). The stream escapes its bytes (emulation prevention): the
+//! SPS is read and changed unescaped, then escaped again. A write in place needs the escaped SPS to keep its length,
+//! which it does unless an emulation prevention byte depended on the bits that change; such a file is an error, never
+//! a corrupted stream.
 
 use std::fs::OpenOptions;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::Path;
 
-use super::light::{child, children, moov, samples};
+/// `nal` (an SPS NAL unit, header included, escaped as in the stream; HEVC's when `hevc`, else H.264's) with its VUI's
+/// colour description set to `codes` (primaries, transfer, matrix): `Ok(None)` when it already names them, `Err` when
+/// it has no colour description to change or the change would alter its length.
+pub(crate) fn sps_with_codes(
+    nal: &[u8],
+    hevc: bool,
+    codes: [u8; 3],
+) -> Result<Option<Vec<u8>>, String> {
+    let mut rbsp = unescape(nal);
+    let at = codes_bit(&rbsp, hevc)?;
+    let want = u32::from_be_bytes([0, codes[0], codes[1], codes[2]]);
+    if read_bits(&rbsp, at, 24) == want {
+        return Ok(None);
+    }
+    write_bits(&mut rbsp, at, 24, want);
+    let out = escape(&rbsp);
+    if out.len() != nal.len() {
+        return Err(format!(
+            "the SPS would change from {} to {} bytes, which cannot be written in place",
+            nal.len(),
+            out.len()
+        ));
+    }
+    Ok(Some(out))
+}
 
-/// Sets the colour description (primaries, transfer, matrix: H.273 code points) of every sequence parameter set in
-/// the H.264 or HEVC MP4 at `path` that says another.
-pub fn describe(path: &Path, codes: [u8; 3]) -> Result<(), String> {
-    let fail = |e: std::io::Error| format!("{}: {e}", path.display());
-    let mut f = OpenOptions::new()
-        .read(true)
-        .write(true)
-        .open(path)
-        .map_err(fail)?;
-    let (moov_at, mut moov) = moov(&mut f).map_err(|e| format!("{}: {e}", path.display()))?;
-    let Some(track) = video_track(&moov) else {
-        return Err(format!("{}: no H.264 or HEVC track", path.display()));
-    };
-    let hevc = track.hevc;
-    // the parameter sets in the sample entry
-    let mut changed = false;
-    for (a, b) in track.sets.clone() {
-        if set_codes(&mut moov[a..b], hevc, codes)
-            .map_err(|e| format!("{}: {e}", path.display()))?
-        {
-            changed = true;
+/// The NAL unit's bytes without its emulation prevention bytes (each 3 after two zero bytes).
+fn unescape(nal: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(nal.len());
+    let mut zeros = 0;
+    for &b in nal {
+        if zeros >= 2 && b == 3 {
+            zeros = 0;
+            continue;
+        }
+        zeros = if b == 0 { zeros + 1 } else { 0 };
+        out.push(b);
+    }
+    out
+}
+
+/// The NAL unit's bytes with an emulation prevention byte before any byte of 0 to 3 that follows two zero bytes.
+fn escape(rbsp: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(rbsp.len() + 4);
+    let mut zeros = 0;
+    for &b in rbsp {
+        if zeros >= 2 && b <= 3 {
+            out.push(3);
+            zeros = 0;
+        }
+        zeros = if b == 0 { zeros + 1 } else { 0 };
+        out.push(b);
+    }
+    out
+}
+
+fn read_bits(data: &[u8], at: usize, n: usize) -> u32 {
+    (0..n).fold(0, |v, i| {
+        let bit = at + i;
+        (v << 1) | u32::from(data[bit / 8] >> (7 - bit % 8) & 1)
+    })
+}
+
+fn write_bits(data: &mut [u8], at: usize, n: usize, v: u32) {
+    for i in 0..n {
+        let bit = at + i;
+        let mask = 1 << (7 - bit % 8);
+        if v >> (n - 1 - i) & 1 == 1 {
+            data[bit / 8] |= mask;
+        } else {
+            data[bit / 8] &= !mask;
         }
     }
-    if changed {
-        f.seek(SeekFrom::Start(moov_at)).map_err(fail)?;
-        f.write_all(&moov).map_err(fail)?;
+}
+
+/// Reads an unescaped NAL unit bit by bit.
+struct Bits<'a> {
+    data: &'a [u8],
+    at: usize,
+}
+
+impl Bits<'_> {
+    fn u(&mut self, n: usize) -> Result<u32, String> {
+        if self.at + n > self.data.len() * 8 {
+            return Err("the SPS ends before its colour description".into());
+        }
+        let v = read_bits(self.data, self.at, n);
+        self.at += n;
+        Ok(v)
     }
-    // and any the encoder repeats in the samples, before each keyframe's slices
-    let stbl = &moov[track.stbl.0..track.stbl.1];
-    for (offset, size) in samples(stbl) {
-        let mut at = 0u64;
-        let n = track.nal_length as u64;
-        while at + n + 2 <= size {
-            f.seek(SeekFrom::Start(offset + at)).map_err(fail)?;
-            let mut head = [0u8; 6];
-            f.read_exact(&mut head[..track.nal_length + 2])
-                .map_err(fail)?;
-            let len = head[..track.nal_length]
-                .iter()
-                .fold(0u64, |v, &b| (v << 8) | b as u64);
-            if len < 2 || at + n + len > size {
-                break;
+
+    fn flag(&mut self) -> Result<bool, String> {
+        Ok(self.u(1)? == 1)
+    }
+
+    fn skip(&mut self, n: usize) -> Result<(), String> {
+        self.u(0)?;
+        if self.at + n > self.data.len() * 8 {
+            return Err("the SPS ends before its colour description".into());
+        }
+        self.at += n;
+        Ok(())
+    }
+
+    /// An unsigned Exp-Golomb number, ue(v).
+    fn ue(&mut self) -> Result<u32, String> {
+        let mut zeros = 0;
+        while !self.flag()? {
+            zeros += 1;
+            if zeros > 31 {
+                return Err("the SPS has a malformed number".into());
             }
-            let kind = nal_kind(head[track.nal_length], hevc);
-            if is_slice(kind, hevc) {
-                break;
-            }
-            if is_sps(kind, hevc) && len <= 4096 {
-                let body = offset + at + n;
-                let mut nal = vec![0u8; len as usize];
-                f.seek(SeekFrom::Start(body)).map_err(fail)?;
-                f.read_exact(&mut nal).map_err(fail)?;
-                if set_codes(&mut nal, hevc, codes)
-                    .map_err(|e| format!("{}: {e}", path.display()))?
-                {
-                    f.seek(SeekFrom::Start(body)).map_err(fail)?;
-                    f.write_all(&nal).map_err(fail)?;
+        }
+        Ok((1u32 << zeros) - 1 + self.u(zeros)?)
+    }
+
+    /// A signed Exp-Golomb number, se(v).
+    fn se(&mut self) -> Result<i32, String> {
+        let k = self.ue()?;
+        Ok(if k % 2 == 1 {
+            k.div_ceil(2) as i32
+        } else {
+            -((k / 2) as i32)
+        })
+    }
+}
+
+/// The bit offset, in the unescaped SPS (header included), of its VUI's colour description: `colour_primaries`, then
+/// `transfer_characteristics` and `matrix_coefficients`, 8 bits each.
+fn codes_bit(rbsp: &[u8], hevc: bool) -> Result<usize, String> {
+    if rbsp.len() < 3 || !is_sps(rbsp[0], hevc) {
+        return Err("not a sequence parameter set".into());
+    }
+    let mut b = if hevc {
+        hevc_to_vui(rbsp)?
+    } else {
+        avc_to_vui(rbsp)?
+    };
+    // vui_parameters_present_flag, then the start of the VUI, the same in both
+    if !b.flag()? {
+        return Err("the SPS has no video usability information".into());
+    }
+    if b.flag()? && b.u(8)? == 255 {
+        // aspect_ratio_info_present_flag, aspect_ratio_idc of EXTENDED_SAR: sar_width, sar_height
+        b.skip(32)?;
+    }
+    if b.flag()? {
+        b.skip(1)?; // overscan_info_present_flag: overscan_appropriate_flag
+    }
+    if !b.flag()? {
+        return Err("the SPS has no video signal type".into());
+    }
+    b.skip(4)?; // video_format, video_full_range_flag
+    if !b.flag()? {
+        return Err("the SPS has no colour description".into());
+    }
+    Ok(b.at)
+}
+
+/// An H.264 SPS read up to `vui_parameters_present_flag` (7.3.2.1.1).
+fn avc_to_vui(rbsp: &[u8]) -> Result<Bits<'_>, String> {
+    let mut b = Bits { data: rbsp, at: 8 };
+    let profile = b.u(8)?; // profile_idc
+    b.skip(16)?; // constraint flags, level_idc
+    b.ue()?; // seq_parameter_set_id
+    if matches!(
+        profile,
+        100 | 110 | 122 | 244 | 44 | 83 | 86 | 118 | 128 | 138 | 139 | 134 | 135
+    ) {
+        let chroma = b.ue()?; // chroma_format_idc
+        if chroma == 3 {
+            b.skip(1)?; // separate_colour_plane_flag
+        }
+        b.ue()?; // bit_depth_luma_minus8
+        b.ue()?; // bit_depth_chroma_minus8
+        b.skip(1)?; // qpprime_y_zero_transform_bypass_flag
+        if b.flag()? {
+            // seq_scaling_matrix_present_flag: a list present flag each, then the list (7.3.2.1.1.1)
+            for i in 0..if chroma == 3 { 12 } else { 8 } {
+                if b.flag()? {
+                    let (mut last, mut next) = (8i32, 8i32);
+                    for _ in 0..if i < 6 { 16 } else { 64 } {
+                        if next != 0 {
+                            next = (last + b.se()? + 256) % 256;
+                        }
+                        if next != 0 {
+                            last = next;
+                        }
+                    }
                 }
             }
-            at += n + len;
         }
     }
-    f.flush().map_err(fail)
-}
-
-/// The video track as [`describe`] needs it: its sample table, its NAL units' length field and the SPS units in its
-/// sample entry (ranges in the moov).
-struct Track {
-    hevc: bool,
-    stbl: (usize, usize),
-    nal_length: usize,
-    sets: Vec<(usize, usize)>,
-}
-
-fn video_track(moov: &[u8]) -> Option<Track> {
-    for (kind, a, b) in children(moov, 8, moov.len()) {
-        if &kind != b"trak" {
-            continue;
+    b.ue()?; // log2_max_frame_num_minus4
+    match b.ue()? {
+        // pic_order_cnt_type
+        0 => {
+            b.ue()?; // log2_max_pic_order_cnt_lsb_minus4
         }
-        let Some(stbl) = child(moov, a, b, b"mdia")
-            .and_then(|(a, b)| child(moov, a, b, b"minf"))
-            .and_then(|(a, b)| child(moov, a, b, b"stbl"))
-        else {
-            continue;
-        };
-        let Some((sa, sb)) = child(moov, stbl.0, stbl.1, b"stsd") else {
-            continue;
-        };
-        for (entry, ea, eb) in children(moov, (sa + 8).min(sb), sb) {
-            let hevc = match &entry {
-                b"hvc1" | b"hev1" => true,
-                b"avc1" | b"avc3" => false,
-                _ => continue,
-            };
-            // a video sample entry's own fields are 78 bytes; its boxes follow
-            let boxes = children(moov, (ea + 78).min(eb), eb);
-            let config: &[u8; 4] = if hevc { b"hvcC" } else { b"avcC" };
-            let (ca, cb) = boxes
-                .iter()
-                .find(|(k, ..)| k == config)
-                .map(|(_, a, b)| (*a, *b))?;
-            let (nal_length, sets) = if hevc {
-                hvcc_sets(&moov[ca..cb])?
+        1 => {
+            b.skip(1)?; // delta_pic_order_always_zero_flag
+            b.se()?; // offset_for_non_ref_pic
+            b.se()?; // offset_for_top_to_bottom_field
+            for _ in 0..b.ue()? {
+                b.se()?; // offset_for_ref_frame
+            }
+        }
+        _ => {}
+    }
+    b.ue()?; // max_num_ref_frames
+    b.skip(1)?; // gaps_in_frame_num_value_allowed_flag
+    b.ue()?; // pic_width_in_mbs_minus1
+    b.ue()?; // pic_height_in_map_units_minus1
+    if !b.flag()? {
+        b.skip(1)?; // frame_mbs_only_flag 0: mb_adaptive_frame_field_flag
+    }
+    b.skip(1)?; // direct_8x8_inference_flag
+    if b.flag()? {
+        // frame cropping: left, right, top, bottom offsets
+        for _ in 0..4 {
+            b.ue()?;
+        }
+    }
+    Ok(b)
+}
+
+/// An HEVC SPS read up to `vui_parameters_present_flag` (7.3.2.2).
+fn hevc_to_vui(rbsp: &[u8]) -> Result<Bits<'_>, String> {
+    let mut b = Bits { data: rbsp, at: 16 };
+    b.skip(4)?; // sps_video_parameter_set_id
+    let sub_layers = b.u(3)? as usize; // sps_max_sub_layers_minus1
+    b.skip(1)?; // sps_temporal_id_nesting_flag
+    profile_tier_level(&mut b, sub_layers)?;
+    b.ue()?; // sps_seq_parameter_set_id
+    if b.ue()? == 3 {
+        b.skip(1)?; // separate_colour_plane_flag
+    }
+    b.ue()?; // pic_width_in_luma_samples
+    b.ue()?; // pic_height_in_luma_samples
+    if b.flag()? {
+        // conformance window: left, right, top, bottom offsets
+        for _ in 0..4 {
+            b.ue()?;
+        }
+    }
+    b.ue()?; // bit_depth_luma_minus8
+    b.ue()?; // bit_depth_chroma_minus8
+    let poc_lsb_bits = b.ue()? as usize + 4; // log2_max_pic_order_cnt_lsb_minus4
+    let first = if b.flag()? { 0 } else { sub_layers }; // sps_sub_layer_ordering_info_present_flag
+    for _ in first..=sub_layers {
+        b.ue()?; // sps_max_dec_pic_buffering_minus1
+        b.ue()?; // sps_max_num_reorder_pics
+        b.ue()?; // sps_max_latency_increase_plus1
+    }
+    for _ in 0..6 {
+        // log2_min_luma_coding_block_size_minus3 to max_transform_hierarchy_depth_intra
+        b.ue()?;
+    }
+    if b.flag()? && b.flag()? {
+        // scaling_list_enabled_flag, sps_scaling_list_data_present_flag
+        scaling_list_data(&mut b)?;
+    }
+    b.skip(2)?; // amp_enabled_flag, sample_adaptive_offset_enabled_flag
+    if b.flag()? {
+        // pcm_enabled_flag: sample bit depths, then block sizes, then pcm_loop_filter_disabled_flag
+        b.skip(8)?;
+        b.ue()?;
+        b.ue()?;
+        b.skip(1)?;
+    }
+    let sets = b.ue()? as usize; // num_short_term_ref_pic_sets
+    if sets > 64 {
+        return Err("the SPS has more than 64 reference picture sets".into());
+    }
+    let mut deltas: Vec<Vec<i32>> = Vec::with_capacity(sets);
+    for i in 0..sets {
+        let set = st_ref_pic_set(&mut b, i, &deltas)?;
+        deltas.push(set);
+    }
+    if b.flag()? {
+        // long_term_ref_pics_present_flag
+        for _ in 0..b.ue()? {
+            b.skip(poc_lsb_bits + 1)?; // lt_ref_pic_poc_lsb_sps, used_by_curr_pic_lt_sps_flag
+        }
+    }
+    b.skip(2)?; // sps_temporal_mvp_enabled_flag, strong_intra_smoothing_enabled_flag
+    Ok(b)
+}
+
+/// Whether a NAL unit's first byte names a sequence parameter set.
+fn is_sps(first: u8, hevc: bool) -> bool {
+    if hevc {
+        (first >> 1) & 63 == 33
+    } else {
+        first & 31 == 7
+    }
+}
+
+/// profile_tier_level(1, sub_layers) (7.3.3).
+fn profile_tier_level(b: &mut Bits, sub_layers: usize) -> Result<(), String> {
+    // general profile space, tier, profile, compatibility flags, constraint flags, level
+    b.skip(2 + 1 + 5 + 32 + 4 + 43 + 1 + 8)?;
+    let mut present = Vec::with_capacity(sub_layers);
+    for _ in 0..sub_layers {
+        present.push((b.flag()?, b.flag()?));
+    }
+    if sub_layers > 0 {
+        b.skip(2 * (8 - sub_layers))?; // reserved_zero_2bits
+    }
+    for (profile, level) in present {
+        if profile {
+            b.skip(88)?;
+        }
+        if level {
+            b.skip(8)?;
+        }
+    }
+    Ok(())
+}
+
+/// scaling_list_data() (7.3.4).
+fn scaling_list_data(b: &mut Bits) -> Result<(), String> {
+    for size in 0..4 {
+        let step = if size == 3 { 3 } else { 1 };
+        for _ in (0..6).step_by(step) {
+            if !b.flag()? {
+                b.ue()?; // scaling_list_pred_matrix_id_delta
             } else {
-                avcc_sets(&moov[ca..cb])?
-            };
-            return Some(Track {
-                hevc,
-                stbl,
-                nal_length,
-                sets: sets.into_iter().map(|(a, b)| (ca + a, ca + b)).collect(),
-            });
+                let coefs = 64.min(1 << (4 + (size << 1)));
+                if size > 1 {
+                    b.se()?; // scaling_list_dc_coef_minus8
+                }
+                for _ in 0..coefs {
+                    b.se()?; // scaling_list_delta_coef
+                }
+            }
         }
     }
-    None
+    Ok(())
 }
 
-/// An `avcC`'s NAL length field and where its SPS units are in it.
-fn avcc_sets(c: &[u8]) -> Option<(usize, Vec<(usize, usize)>)> {
-    let nal_length = (*c.get(4)? & 3) as usize + 1;
-    let mut out = Vec::new();
-    let mut at = 6;
-    for _ in 0..(*c.get(5)? & 31) {
-        let len = u16::from_be_bytes([*c.get(at)?, *c.get(at + 1)?]) as usize;
-        at += 2;
-        c.get(at..at + len)?;
-        out.push((at, at + len));
-        at += len;
+/// st_ref_pic_set(idx) in an SPS (7.3.7), returning the set's picture order count deltas (7.4.8), which a later set
+/// predicted from it needs to know how many flags it has.
+fn st_ref_pic_set(b: &mut Bits, idx: usize, sets: &[Vec<i32>]) -> Result<Vec<i32>, String> {
+    if idx != 0 && b.flag()? {
+        // inter_ref_pic_set_prediction_flag: from the set before (delta_idx_minus1 is only in slice headers)
+        let sign = b.flag()?;
+        let abs = b.ue()? as i32 + 1;
+        let delta_rps = if sign { -abs } else { abs };
+        let base = &sets[idx - 1];
+        let mut out = Vec::new();
+        // a flag for each of the base set's deltas, then one for the base picture itself (delta 0)
+        for j in 0..=base.len() {
+            let used = b.flag()?;
+            let use_delta = used || b.flag()?;
+            let d = base.get(j).copied().unwrap_or(0) + delta_rps;
+            if use_delta && d != 0 {
+                out.push(d);
+            }
+        }
+        return Ok(out);
     }
-    Some((nal_length, out))
+    let negative = b.ue()?;
+    let positive = b.ue()?;
+    if negative > 16 || positive > 16 {
+        return Err("the SPS has a reference picture set too large".into());
+    }
+    let mut out = Vec::new();
+    let mut poc = 0;
+    for _ in 0..negative {
+        poc -= b.ue()? as i32 + 1;
+        b.skip(1)?;
+        out.push(poc);
+    }
+    poc = 0;
+    for _ in 0..positive {
+        poc += b.ue()? as i32 + 1;
+        b.skip(1)?;
+        out.push(poc);
+    }
+    Ok(out)
 }
 
-/// An `hvcC`'s NAL length field and where its SPS units are in it.
-fn hvcc_sets(c: &[u8]) -> Option<(usize, Vec<(usize, usize)>)> {
-    let nal_length = (*c.get(21)? & 3) as usize + 1;
+/// The SPS units of an `hvcC` payload's arrays: each one's byte range in the payload.
+fn hvcc_sets(c: &[u8]) -> Option<Vec<(usize, usize)>> {
+    // 22 bytes of profile and sizes, the count of arrays, then each: its NAL type, a count, and each unit's length and
+    // bytes
     let mut out = Vec::new();
     let mut at = 23;
     for _ in 0..*c.get(22)? {
@@ -169,314 +422,348 @@ fn hvcc_sets(c: &[u8]) -> Option<(usize, Vec<(usize, usize)>)> {
             at += len;
         }
     }
-    Some((nal_length, out))
+    Some(out)
 }
 
-fn nal_kind(first: u8, hevc: bool) -> u8 {
-    if hevc { (first >> 1) & 63 } else { first & 31 }
-}
-
-fn is_sps(kind: u8, hevc: bool) -> bool {
-    kind == if hevc { 33 } else { 7 }
-}
-
-/// A picture's coded slice: the parameter sets and SEI come before it.
-fn is_slice(kind: u8, hevc: bool) -> bool {
-    if hevc {
-        kind < 32
-    } else {
-        (1..=5).contains(&kind)
+/// The SPS units of an `avcC` payload: each one's byte range in the payload.
+fn avcc_sets(c: &[u8]) -> Option<Vec<(usize, usize)>> {
+    // version, profile, compatibility, level, the NAL length field, then the count of SPS units and each one
+    let mut out = Vec::new();
+    let mut at = 6;
+    for _ in 0..(*c.get(5)? & 31) {
+        let len = u16::from_be_bytes([*c.get(at)?, *c.get(at + 1)?]) as usize;
+        at += 2;
+        c.get(at..at + len)?;
+        out.push((at, at + len));
+        at += len;
     }
+    Some(out)
 }
 
-/// A NAL unit's payload without its emulation prevention bytes, and for each payload byte where it is in the unit.
-fn unescape(nal: &[u8]) -> (Vec<u8>, Vec<usize>) {
-    let (mut rbsp, mut at) = (Vec::with_capacity(nal.len()), Vec::with_capacity(nal.len()));
-    let mut zeros = 0;
-    for (i, &b) in nal.iter().enumerate() {
-        if zeros >= 2 && b == 3 {
-            zeros = 0;
+/// The H.264 or HEVC track of a film, as [`describe`] needs it.
+struct Track {
+    hevc: bool,
+    /// the sample table's range in the moov
+    stbl: (usize, usize),
+    /// the bytes of each NAL unit's length in the samples
+    nal_length: usize,
+    /// the SPS units in the sample entry, as ranges in the moov
+    sets: Vec<(usize, usize)>,
+}
+
+fn video_track(moov: &[u8]) -> Option<Track> {
+    use super::light::{child, children};
+    for (kind, a, b) in children(moov, 8, moov.len()) {
+        if &kind != b"trak" {
             continue;
         }
-        zeros = if b == 0 { zeros + 1 } else { 0 };
-        rbsp.push(b);
-        at.push(i);
-    }
-    (rbsp, at)
-}
-
-struct Bits<'a> {
-    data: &'a [u8],
-    at: usize,
-}
-
-impl Bits<'_> {
-    fn bit(&mut self) -> Option<u32> {
-        let b = *self.data.get(self.at / 8)?;
-        let v = (b >> (7 - self.at % 8)) & 1;
-        self.at += 1;
-        Some(v as u32)
-    }
-
-    fn bits(&mut self, n: usize) -> Option<u32> {
-        (0..n).try_fold(0u32, |v, _| Some((v << 1) | self.bit()?))
-    }
-
-    fn skip(&mut self, n: usize) -> Option<()> {
-        if (self.at + n).div_ceil(8) > self.data.len() {
-            return None;
-        }
-        self.at += n;
-        Some(())
-    }
-
-    /// ue(v)
-    fn ue(&mut self) -> Option<u32> {
-        let mut zeros = 0;
-        while self.bit()? == 0 {
-            zeros += 1;
-            if zeros > 31 {
-                return None;
-            }
-        }
-        Some(((1u64 << zeros) - 1 + self.bits(zeros)? as u64) as u32)
-    }
-
-    /// se(v)
-    fn se(&mut self) -> Option<i32> {
-        let k = self.ue()? as i64;
-        Some(if k % 2 == 1 { (k + 1) / 2 } else { -(k / 2) } as i32)
-    }
-}
-
-/// Where in an SPS's payload (header included) the colour description's three codes start, in bits; None when its
-/// VUI has no colour description, or it cannot be read.
-fn codes_at(rbsp: &[u8], hevc: bool) -> Option<usize> {
-    let mut r = Bits { data: rbsp, at: 0 };
-    if hevc {
-        r.skip(16)?; // NAL header
-        r.skip(4)?; // sps_video_parameter_set_id
-        let sub_layers = r.bits(3)? as usize;
-        r.skip(1)?;
-        // profile_tier_level: the general profile (88 bits) and level (8)
-        r.skip(96)?;
-        let mut present = Vec::new();
-        for _ in 0..sub_layers {
-            present.push((r.bit()?, r.bit()?));
-        }
-        if sub_layers > 0 {
-            r.skip(2 * (8 - sub_layers))?;
-        }
-        for (profile, level) in present {
-            r.skip(88 * profile as usize + 8 * level as usize)?;
-        }
-        r.ue()?; // sps_seq_parameter_set_id
-        if r.ue()? == 3 {
-            r.skip(1)?;
-        }
-        r.ue()?;
-        r.ue()?; // width, height
-        if r.bit()? == 1 {
-            (0..4).try_for_each(|_| r.ue().map(drop))?;
-        }
-        r.ue()?;
-        r.ue()?; // bit depths
-        let poc_bits = r.ue()? as usize + 4;
-        let all = r.bit()? == 1;
-        for _ in if all { 0 } else { sub_layers }..=sub_layers {
-            (0..3).try_for_each(|_| r.ue().map(drop))?;
-        }
-        (0..6).try_for_each(|_| r.ue().map(drop))?;
-        if r.bit()? == 1 && r.bit()? == 1 {
-            hevc_scaling_lists(&mut r)?;
-        }
-        r.skip(2)?; // amp, sample_adaptive_offset
-        if r.bit()? == 1 {
-            r.skip(8)?;
-            r.ue()?;
-            r.ue()?;
-            r.skip(1)?;
-        }
-        let sets = r.ue()? as usize;
-        let mut deltas: Vec<usize> = Vec::with_capacity(sets);
-        for i in 0..sets {
-            let n = short_term_set(&mut r, i, &deltas)?;
-            deltas.push(n);
-        }
-        if r.bit()? == 1 {
-            for _ in 0..r.ue()? {
-                r.skip(poc_bits + 1)?;
-            }
-        }
-        r.skip(2)?; // temporal_mvp, strong_intra_smoothing
-    } else {
-        r.skip(8)?; // NAL header
-        let profile = r.bits(8)?;
-        r.skip(16)?; // constraint flags, level
-        r.ue()?;
-        if matches!(
-            profile,
-            100 | 110 | 122 | 244 | 44 | 83 | 86 | 118 | 128 | 138 | 139 | 134 | 135
-        ) {
-            let chroma = r.ue()?;
-            if chroma == 3 {
-                r.skip(1)?;
-            }
-            r.ue()?;
-            r.ue()?;
-            r.skip(1)?;
-            if r.bit()? == 1 {
-                for i in 0..if chroma == 3 { 12 } else { 8 } {
-                    if r.bit()? == 1 {
-                        avc_scaling_list(&mut r, if i < 6 { 16 } else { 64 })?;
-                    }
-                }
-            }
-        }
-        r.ue()?; // log2_max_frame_num
-        match r.ue()? {
-            0 => {
-                r.ue()?;
-            }
-            1 => {
-                r.skip(1)?;
-                r.se()?;
-                r.se()?;
-                for _ in 0..r.ue()? {
-                    r.se()?;
-                }
-            }
-            _ => {}
-        }
-        r.ue()?;
-        r.skip(1)?;
-        r.ue()?;
-        r.ue()?; // size in macroblocks
-        if r.bit()? == 0 {
-            r.skip(1)?;
-        }
-        r.skip(1)?;
-        if r.bit()? == 1 {
-            (0..4).try_for_each(|_| r.ue().map(drop))?;
-        }
-    }
-    // vui_parameters_present_flag, then the VUI's start, the same in both
-    if r.bit()? == 0 {
-        return None;
-    }
-    if r.bit()? == 1 && r.bits(8)? == 255 {
-        r.skip(32)?;
-    }
-    if r.bit()? == 1 {
-        r.skip(1)?;
-    }
-    if r.bit()? == 0 {
-        return None;
-    }
-    r.skip(4)?; // video_format, video_full_range_flag
-    if r.bit()? == 0 {
-        return None;
-    }
-    r.skip(24)?;
-    Some(r.at - 24)
-}
-
-fn avc_scaling_list(r: &mut Bits, size: usize) -> Option<()> {
-    let (mut last, mut next) = (8i32, 8i32);
-    for _ in 0..size {
-        if next != 0 {
-            next = (last + r.se()? + 256) % 256;
-        }
-        if next != 0 {
-            last = next;
-        }
-    }
-    Some(())
-}
-
-fn hevc_scaling_lists(r: &mut Bits) -> Option<()> {
-    for size in 0..4 {
-        let mut matrix = 0;
-        while matrix < 6 {
-            if r.bit()? == 0 {
-                r.ue()?;
+        let Some(stbl) = child(moov, a, b, b"mdia")
+            .and_then(|(a, b)| child(moov, a, b, b"minf"))
+            .and_then(|(a, b)| child(moov, a, b, b"stbl"))
+        else {
+            continue;
+        };
+        let Some((sa, sb)) = child(moov, stbl.0, stbl.1, b"stsd") else {
+            continue;
+        };
+        // a full box (version, flags) and the entry count, then the entries
+        for (entry, ea, eb) in children(moov, (sa + 8).min(sb), sb) {
+            let hevc = match &entry {
+                b"hvc1" | b"hev1" => true,
+                b"avc1" | b"avc3" => false,
+                _ => continue,
+            };
+            // a video sample entry's own fields are 78 bytes; its boxes follow
+            let config: &[u8; 4] = if hevc { b"hvcC" } else { b"avcC" };
+            let (ca, cb) = child(moov, (ea + 78).min(eb), eb, config)?;
+            let c = &moov[ca..cb];
+            let (nal_length, sets) = if hevc {
+                ((*c.get(21)? & 3) as usize + 1, hvcc_sets(c)?)
             } else {
-                if size > 1 {
-                    r.se()?;
-                }
-                for _ in 0..64.min(1 << (4 + (size << 1))) {
-                    r.se()?;
-                }
-            }
-            matrix += if size == 3 { 3 } else { 1 };
+                ((*c.get(4)? & 3) as usize + 1, avcc_sets(c)?)
+            };
+            return Some(Track {
+                hevc,
+                stbl,
+                nal_length,
+                sets: sets.into_iter().map(|(a, b)| (ca + a, ca + b)).collect(),
+            });
         }
     }
-    Some(())
+    None
 }
 
-/// Reads short-term reference picture set `i` of an SPS; its count of delta POCs.
-fn short_term_set(r: &mut Bits, i: usize, deltas: &[usize]) -> Option<usize> {
-    if i != 0 && r.bit()? == 1 {
-        // predicted from the set before (delta_idx is only in slice headers)
-        r.skip(1)?;
-        r.ue()?;
-        let mut n = 0;
-        for _ in 0..=*deltas.get(i - 1)? {
-            let used = r.bit()? == 1;
-            if used || r.bit()? == 1 {
-                n += 1;
-            }
+/// Where, in the file, the sample at `offset` (`size` long) holds an SPS, and its length. Parameter sets come before
+/// the picture's slices, so only the NAL units up to the first slice are read.
+fn sample_sets(
+    f: &mut std::fs::File,
+    (offset, size): (u64, u64),
+    nal_length: usize,
+    hevc: bool,
+) -> std::io::Result<Vec<(u64, usize)>> {
+    let mut out = Vec::new();
+    let n = nal_length as u64;
+    let mut at = 0u64;
+    while at + n + 2 <= size {
+        f.seek(SeekFrom::Start(offset + at))?;
+        let mut head = [0u8; 6];
+        f.read_exact(&mut head[..nal_length + 1])?;
+        let len = head[..nal_length]
+            .iter()
+            .fold(0u64, |v, &b| (v << 8) | b as u64);
+        let first = head[nal_length];
+        // a coded slice: HEVC's types below 32, H.264's 1 to 5
+        let slice = if hevc {
+            (first >> 1) & 63 < 32
+        } else {
+            (1..=5).contains(&(first & 31))
+        };
+        if slice || len < 2 || at + n + len > size {
+            break;
         }
-        return Some(n);
+        if is_sps(first, hevc) {
+            out.push((offset + at + n, len as usize));
+        }
+        at += n + len;
     }
-    let (negative, positive) = (r.ue()? as usize, r.ue()? as usize);
-    for _ in 0..negative + positive {
-        r.ue()?;
-        r.skip(1)?;
-    }
-    Some(negative + positive)
+    Ok(out)
 }
 
-/// Writes `codes` into an SPS (header included, escaped) in place; whether it changed. An error when its VUI has no
-/// colour description to write over, or when the written unit would no longer read back as the same but for the codes.
-fn set_codes(nal: &mut [u8], hevc: bool, codes: [u8; 3]) -> Result<bool, String> {
-    let (rbsp, at) = unescape(nal);
-    let Some(start) = codes_at(&rbsp, hevc) else {
-        return Err("its stream's sequence parameter set has no colour description to tag".into());
+/// Sets the colour description (primaries, transfer, matrix: H.273 code points) of every SPS in the H.264 or HEVC film
+/// at `path` (in its `avcC` or `hvcC`, and in its samples) to `codes`, in place. A film with neither track is left as
+/// it is.
+pub fn describe(path: &Path, codes: [u8; 3]) -> Result<(), String> {
+    let fail = |e: std::io::Error| format!("{}: {e}", path.display());
+    let mut f = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(path)
+        .map_err(fail)?;
+    let (moov_at, moov) =
+        super::light::moov(&mut f).map_err(|e| format!("{}: {e}", path.display()))?;
+    let Some(track) = video_track(&moov) else {
+        return Ok(());
     };
-    let mut want = rbsp.clone();
-    for (k, code) in codes.iter().enumerate() {
-        for b in 0..8 {
-            let bit = start + k * 8 + b;
-            let mask = 0x80 >> (bit % 8);
-            if code >> (7 - b) & 1 == 1 {
-                want[bit / 8] |= mask;
-            } else {
-                want[bit / 8] &= !mask;
+    let mut writes: Vec<(u64, Vec<u8>)> = Vec::new();
+    let named = |e: String| format!("{}: {e}", path.display());
+    for (a, b) in &track.sets {
+        if let Some(nal) = sps_with_codes(&moov[*a..*b], track.hevc, codes).map_err(named)? {
+            writes.push((moov_at + *a as u64, nal));
+        }
+    }
+    for sample in super::light::samples(&moov[track.stbl.0..track.stbl.1]) {
+        for (at, len) in sample_sets(&mut f, sample, track.nal_length, track.hevc).map_err(fail)? {
+            let mut nal = vec![0u8; len];
+            f.seek(SeekFrom::Start(at)).map_err(fail)?;
+            f.read_exact(&mut nal).map_err(fail)?;
+            if let Some(nal) = sps_with_codes(&nal, track.hevc, codes).map_err(named)? {
+                writes.push((at, nal));
             }
         }
     }
-    if want == rbsp {
-        return Ok(false);
+    for (at, nal) in writes {
+        f.seek(SeekFrom::Start(at)).map_err(fail)?;
+        f.write_all(&nal).map_err(fail)?;
     }
-    let mut written = nal.to_vec();
-    for (i, (&new, &old)) in want.iter().zip(&rbsp).enumerate() {
-        if new != old {
-            written[at[i]] = new;
-        }
-    }
-    if unescape(&written).0 != want {
-        return Err(
-            "its colour description cannot be written in place (the escaping would change)".into(),
-        );
-    }
-    nal.copy_from_slice(&written);
-    Ok(true)
+    f.flush().map_err(fail)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn hex(s: &str) -> Vec<u8> {
+        (0..s.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap())
+            .collect()
+    }
+
+    /// SPS units of x265 HLG streams (1080p 10-bit, 720p 4:2:2 with a B-pyramid, 2160p with AMP, 360p with six
+    /// references, 480p with the default scaling list, 480p 4:4:4) and the same after ffmpeg's `hevc_metadata` set their
+    /// transfer to 0, as NVIDIA's encoder writes it.
+    const X265: [(&str, &str); 6] = [
+        (
+            "420101022000000300900000030000030078a003c08010e4d964a924caf016a120012080000003008000000f04",
+            "420101022000000300900000030000030078a003c08010e4d964a924caf016a122412080000003008000000f04",
+        ),
+        (
+            "4201010408000003009d0800000300005db00280802d1365998a924caf016a12001208000003000800000300f040",
+            "4201010408000003009d0800000300005db00280802d1365998a924caf016a12241208000003000800000300f040",
+        ),
+        (
+            "420101022000000300900000030000030096a001e020021c4d96566924daf016a120012080000003008000000f04",
+            "420101022000000300900000030000030096a001e020021c4d96566924daf016a122412080000003008000000f04",
+        ),
+        (
+            "42010101600000030090000003000003005aa005020169659d964932bc05a848004820000003002000000303c1",
+            "42010101600000030090000003000003005aa005020169659d964932bc05a848904820000003002000000303c1",
+        ),
+        (
+            "42010101600000030090000003000003005aa005a201e165959a4932bc29a848004820000003002000000303c1",
+            "42010101600000030090000003000003005aa005a201e165959a4932bc29a848904820000003002000000303c1",
+        ),
+        (
+            "4201010408000003009c0800000300005a9000b4403c26cb2b249272bc05a848004820000003002000000303c1",
+            "4201010408000003009c0800000300005a9000b4403c26cb2b249272bc05a848904820000003002000000303c1",
+        ),
+    ];
+
+    /// BT.2100 HLG's codes: BT.2020 primaries, HLG, BT.2020 non-constant luminance.
+    const HLG: [u8; 3] = [9, 18, 9];
+
+    #[test]
+    fn an_x265_sps_gets_hlg_back_bit_for_bit() {
+        for (bad, good) in X265 {
+            assert_eq!(
+                sps_with_codes(&hex(bad), true, HLG).unwrap(),
+                Some(hex(good)),
+                "{bad}"
+            );
+            assert_eq!(sps_with_codes(&hex(good), true, HLG).unwrap(), None);
+        }
+    }
+
+    /// The SPS NVIDIA's HEVC encoder for Media Foundation wrote for a 1080p HLG film (RTX 3090): primaries and matrix
+    /// 9, transfer 0. ffmpeg's trace_headers puts the transfer at bit 255.
+    const NVIDIA_HLG: &str = "420101222000000300900000030000030078a003c0801107cad96b4a421192c3014212001208000003000800000300f040";
+
+    #[test]
+    fn the_nvidia_sps_is_read_to_its_transfer_and_only_that_changes() {
+        let nal = hex(NVIDIA_HLG);
+        assert_eq!(codes_bit(&unescape(&nal), true).unwrap(), 247);
+        let fixed = sps_with_codes(&nal, true, HLG).unwrap().unwrap();
+        let rbsp = unescape(&fixed);
+        assert_eq!(read_bits(&rbsp, 247, 8), 9);
+        assert_eq!(read_bits(&rbsp, 255, 8), 18);
+        assert_eq!(read_bits(&rbsp, 263, 8), 9);
+        let changed: Vec<usize> = (0..nal.len()).filter(|&i| nal[i] != fixed[i]).collect();
+        // rbsp byte 33, after the two emulation prevention bytes in the profile
+        assert_eq!(changed, [35]);
+    }
+
+    #[test]
+    fn a_change_an_emulation_prevention_byte_depends_on_is_refused() {
+        // primaries, transfer and matrix all 0 leave bytes 31 and 32 zero and byte 33 at most 1, so the stream carries
+        // an emulation prevention byte there that setting the transfer would make wrong
+        let mut rbsp = unescape(&hex(NVIDIA_HLG));
+        write_bits(&mut rbsp, 247, 24, 0);
+        assert_eq!((rbsp[31], rbsp[32]), (0, 0));
+        assert!(rbsp[33] <= 3);
+        let nal = escape(&rbsp);
+        assert_eq!(nal.len(), hex(NVIDIA_HLG).len() + 1);
+        assert!(sps_with_codes(&nal, true, HLG).is_err());
+    }
+
+    /// An HLG film whose stream says transfer 0 (x265, its parameter sets in the `hvcC` and repeated in the samples, then
+    /// ffmpeg's `hevc_metadata` as NVIDIA's encoder writes it) reads as HLG once set, and decodes to the same pictures.
+    #[test]
+    fn a_film_set_to_hlg_reads_as_hlg_and_its_pictures_are_unchanged() {
+        let dir = std::env::temp_dir().join(format!("moga-vui-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (made, path) = (dir.join("made.hevc"), dir.join("hlg.mp4"));
+        let ffmpeg = |args: &[&str]| {
+            let ok = std::process::Command::new("ffmpeg")
+                .args(["-v", "error", "-y"])
+                .args(args)
+                .status()
+                .unwrap()
+                .success();
+            assert!(ok, "ffmpeg {args:?}");
+        };
+        ffmpeg(&[
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=s=64x64:r=30:d=0.2",
+            "-pix_fmt",
+            "yuv420p10le",
+            "-c:v",
+            "libx265",
+            "-x265-params",
+            "log-level=error:repeat-headers=1:colorprim=bt2020:transfer=arib-std-b67:colormatrix=bt2020nc",
+            // a raw stream, whose parameter sets are in its samples
+            "-f",
+            "hevc",
+            made.to_str().unwrap(),
+        ]);
+        ffmpeg(&[
+            "-i",
+            made.to_str().unwrap(),
+            "-c",
+            "copy",
+            // hev1: newer ffmpeg takes the parameter sets out of an hvc1's samples
+            "-tag:v",
+            "hev1",
+            "-bsf:v",
+            "hevc_metadata=transfer_characteristics=0",
+            path.to_str().unwrap(),
+        ]);
+        let probe = |args: &[&str]| {
+            let out = std::process::Command::new("ffprobe")
+                .args(["-v", "error", "-select_streams", "v:0"])
+                .args(args)
+                .arg(&path)
+                .output()
+                .unwrap();
+            String::from_utf8(out.stdout).unwrap()
+        };
+        let transfer = || probe(&["-show_entries", "stream=color_transfer", "-of", "csv=p=0"]);
+        let frames = || {
+            let out = std::process::Command::new("ffmpeg")
+                .args(["-v", "error", "-i"])
+                .arg(&path)
+                .args(["-f", "framemd5", "-"])
+                .output()
+                .unwrap();
+            String::from_utf8(out.stdout).unwrap()
+        };
+        // every SPS in the file, the repeated ones in the samples too, as ffmpeg reads them (ffprobe names 0
+        // "reserved" or "unknown" by its version)
+        let transfers = || {
+            let out = std::process::Command::new("ffmpeg")
+                .args(["-v", "info", "-i"])
+                .arg(&path)
+                .args(["-c", "copy", "-bsf:v", "trace_headers", "-f", "null", "-"])
+                .output()
+                .unwrap();
+            let trace = String::from_utf8_lossy(&out.stderr).into_owned();
+            let values: Vec<String> = trace
+                .lines()
+                .filter(|l| l.contains("transfer_characteristics"))
+                .filter_map(|l| l.rsplit("= ").next())
+                .map(|v| v.trim().to_owned())
+                .collect();
+            assert!(values.len() > 1, "{trace}");
+            values
+        };
+        assert!(transfers().iter().all(|v| v == "0"));
+        let before = frames();
+        describe(&path, HLG).unwrap();
+        assert!(transfers().iter().all(|v| v == "18"));
+        assert_eq!(transfer().trim(), "arib-std-b67");
+        assert_eq!(frames(), before);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn escaping_round_trips_and_adds_a_byte_only_after_two_zeros() {
+        let rbsp = [0x42, 0, 0, 1, 0, 0, 0, 0, 0, 3, 0xff, 0, 0];
+        let escaped = escape(&rbsp);
+        assert_eq!(
+            escaped,
+            [0x42, 0, 0, 3, 1, 0, 0, 3, 0, 0, 3, 0, 3, 0xff, 0, 0]
+        );
+        assert_eq!(unescape(&escaped), rbsp);
+    }
+
+    #[test]
+    fn bits_are_written_where_they_are_read() {
+        let mut data = [0u8; 3];
+        write_bits(&mut data, 5, 8, 18);
+        assert_eq!(read_bits(&data, 5, 8), 18);
+        assert_eq!(data, [0b0000_0000, 0b1001_0000, 0]);
+    }
 
     /// Bits written most significant first.
     struct Writer(Vec<u8>, usize);
@@ -548,99 +835,23 @@ mod tests {
         w.0
     }
 
-    /// An HEVC Main SPS with two short-term sets, the second predicted from the first.
-    fn hevc_sps(codes: [u8; 3]) -> Vec<u8> {
-        let mut w = Writer(Vec::new(), 0);
-        w.bits(33 << 1, 8);
-        w.bits(1, 8);
-        w.bits(0, 4);
-        w.bits(0, 3);
-        w.bits(1, 1);
-        w.bits(0x01, 8);
-        w.bits(0x6000_0000, 32);
-        w.bits(0, 32);
-        w.bits(0, 16);
-        w.bits(120, 8);
-        w.ue(0);
-        w.ue(1);
-        w.ue(1920);
-        w.ue(1080);
-        w.bits(0, 1);
-        w.ue(0);
-        w.ue(0);
-        w.ue(4);
-        w.bits(1, 1);
-        for v in [4, 2, 0] {
-            w.ue(v);
-        }
-        for v in [0, 3, 0, 3, 0, 0] {
-            w.ue(v);
-        }
-        w.bits(0, 1); // scaling lists
-        w.bits(0, 2);
-        w.bits(0, 1); // pcm
-        w.ue(2);
-        // set 0: one negative delta
-        w.ue(1);
-        w.ue(0);
-        w.ue(0);
-        w.bits(1, 1);
-        // set 1: predicted
-        w.bits(1, 1);
-        w.bits(0, 1);
-        w.ue(0);
-        w.bits(1, 1);
-        w.bits(0, 1);
-        w.bits(1, 1);
-        w.bits(0, 1); // long-term
-        w.bits(1, 2);
-        vui(&mut w, codes);
-        w.0
-    }
-
-    fn escape(rbsp: &[u8]) -> Vec<u8> {
-        let mut out = Vec::new();
-        let mut zeros = 0;
-        for &b in rbsp {
-            if zeros >= 2 && b <= 3 {
-                out.push(3);
-                zeros = 0;
-            }
-            zeros = if b == 0 { zeros + 1 } else { 0 };
-            out.push(b);
-        }
-        out
-    }
-
-    /// NVIDIA's MFT wrote primaries 0 for Display P3: both codecs' SPS come out tagged P3-D65, nothing else moved.
+    /// NVIDIA's H.264 encoder wrote primaries 0 for Display P3: the SPS comes out tagged P3-D65, nothing else moved.
     #[test]
-    fn a_reserved_primaries_code_becomes_p3() {
-        for (hevc, make) in [(false, avc_sps as fn(_) -> _), (true, hevc_sps)] {
-            let mut nal = escape(&make([0, 1, 1]));
-            let len = nal.len();
-            assert!(
-                set_codes(&mut nal, hevc, [12, 1, 1]).unwrap(),
-                "hevc {hevc}"
-            );
-            assert_eq!(nal.len(), len);
-            assert_eq!(unescape(&nal).0, make([12, 1, 1]), "hevc {hevc}");
-            // already right: left alone
-            assert!(!set_codes(&mut nal, hevc, [12, 1, 1]).unwrap());
-        }
-    }
-
-    #[test]
-    fn an_sps_without_a_colour_description_is_an_error() {
-        let mut sps = avc_sps([0, 1, 1]);
-        sps.truncate(sps.len() - 5);
-        assert!(set_codes(&mut sps, false, [12, 1, 1]).is_err());
+    fn an_h264_sps_gets_p3_primaries() {
+        let nal = escape(&avc_sps([0, 1, 1]));
+        let fixed = sps_with_codes(&nal, false, [12, 1, 1]).unwrap().unwrap();
+        assert_eq!(unescape(&fixed), avc_sps([12, 1, 1]));
+        assert_eq!(sps_with_codes(&fixed, false, [12, 1, 1]).unwrap(), None);
+        let mut cut = avc_sps([0, 1, 1]);
+        cut.truncate(cut.len() - 5);
+        assert!(sps_with_codes(&cut, false, [12, 1, 1]).is_err());
     }
 
     /// Files written by ffmpeg with primaries 0 in their stream (as NVIDIA's MFT writes Display P3), H.264 and HEVC
     /// with parameter sets repeated in the samples: ffprobe reads them as P3-D65 afterwards, and they decode as before.
     #[test]
     fn a_files_stream_is_retagged_where_ffprobe_reads_it() {
-        let dir = std::env::temp_dir().join(format!("moga-vui-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("moga-vui-p3-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         for (name, codec, filter) in [
             ("avc.mp4", "libx264", "h264_metadata=colour_primaries=0"),

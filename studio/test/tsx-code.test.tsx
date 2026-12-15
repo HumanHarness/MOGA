@@ -1,5 +1,5 @@
 // The code panel of a composition written in TSX (features/tsx-code-panel.tsx, docs/decisions/nodes.md TB12), on the
-// web target: the tab column's switch shows the file, numbered; a press on a node's line picks that node, its lines
+// web target: the preview header's source button shows the file, numbered; a press on a node's line picks that node, its lines
 // marked; a press on a layer's line picks the layer, all its lines marked; a write flashes the lines it changed, said on
 // each. Pictures land in out/studio-nsh/tsx-code-*.png.
 // Against `moga serve --project <a copy of examples/tobs with engine/fixture/source/layers.tsx as compositions/layers.tsx>`
@@ -27,10 +27,10 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.keyboard.press('f6');
     try {
       await app.waitFor('id:tsx-phase-ready', { timeout: 20000 });
-      await app.press('id:tsx-view-code');
+      await app.press('id:layer-source');
       await app.waitFor('id:tsx-code-line-9');
       expect(app.shows('id:tsx-code-unlined')).toBe(false);
-      expect(app.shows('id:tsx-rows')).toBe(false);
+      expect(app.shows('id:tsx-rows')).toBe(true);
 
       // line 8 writes the badge's bar: pressed, the bar is picked and only its line is marked
       await app.press('id:tsx-code-line-8');

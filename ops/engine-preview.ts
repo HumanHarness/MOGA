@@ -1,6 +1,7 @@
 // What the Studio's preview through the engine loads (docs/decisions/gpu-engine.md, "The Studio's preview through the
 // engine"): a composition converted to the engine's source, as an engine export converts it (ops/engine-render.ts), with
 // every file it imports, by path, as the Wasm engine's `loadFiles` reads them.
+import { findElement } from '../core/tsx-attr.ts';
 import { projectSheet } from './project-fonts.ts';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -63,7 +64,8 @@ export function tsxPreview(
   const tree = parse(got.files[got.entry]!);
   if (tune) {
     for (const [id, props] of Object.entries(tune)) {
-      const el = findEl(tree.root, id);
+      const found = id.includes('/') ? findElement(tree, id) : null;
+      const el = found ? ('why' in found ? null : found.el) : findEl(tree.root, id);
       if (!el) continue;
       for (const [prop, value] of Object.entries(props)) if (value !== undefined) el.attrs[prop] = attrSource(value);
     }
@@ -96,6 +98,13 @@ export const attrSource = (v: unknown) => (typeof v === 'string' ? JSON.stringif
  * `pick`, `hit` and `follow` (the engine's marks carry every id it drew, its own groups' too). */
 export function pickable(compiled: Compiled): Record<string, string> {
   return Object.fromEntries(compiled.groups.flatMap((g) => g.layers.map((l) => [l.id, g.id])));
+}
+
+/** The folders the Studio's native preview reads itself (studio/ext/moga-native/src/stage.rs, #1499): the runtime
+ * folder, whose `stage.html` links the stage's faces and beside which the packs' are, and the project's, its own faces
+ * and the clips and pictures its compositions name. A page fetches the same files over HTTP instead. */
+export function nativeFolders(dir: string): { runtime: string; dir: string } {
+  return { runtime: path.resolve(import.meta.dirname, '../runtime'), dir: path.resolve(dir) };
 }
 
 /** The packs' stylesheets of faces (engine/library/<pack>/fonts.css), as the stage server serves them, and the

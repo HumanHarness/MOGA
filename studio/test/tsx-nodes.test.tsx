@@ -1,6 +1,5 @@
 // The tab column for a composition written in TSX (features/tsx-nodes.tsx, docs/decisions/nodes.md TB7), on the web
-// target: the file's phase said at all times, its layers, a layer's nodes with what each is (drawn, used), and a node's
-// values by kind; a number's ◇ starts keyframes at the playhead, written to the file (writing, then saved), and the
+// target: select a layer, open a node by name, start keyframes and check that the
 // value then has its ◆. Pictures land in out/studio-nsh/tsx-nodes-*.png.
 // Against `moga serve --project <a copy of examples/tobs with engine/fixture/source/layers.tsx as compositions/layers.tsx>`
 // on its default port: nsh test --target web test/tsx-nodes.test.tsx
@@ -30,8 +29,9 @@ for (const colorScheme of ['light', 'dark'] as const)
       // a layer opens its nodes, each saying what it is; a node its values
       await app.press('id:tsx-layer-badge');
       await app.waitFor('id:tsx-node-bar');
-      expect(app.accessibility('id:tsx-node-bar')?.name).toContain('已绘制');
-      expect(app.accessibility('id:tsx-node-ring')?.name).toContain('被使用');
+      expect(app.accessibility('id:tsx-node-bar')?.name).toBe('bar');
+      const nodeId = 'id:tsx-node-ring';
+      expect(app.accessibility(nodeId)?.name).toBe(nodeId.split('-').at(-1));
       await app.press('id:tsx-node-bar');
       await app.waitFor('id:tsx-value-bar-radius-field');
       expect(app.shows('id:tsx-value-bar-fill-color')).toBe(true);

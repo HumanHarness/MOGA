@@ -7,8 +7,9 @@
 // seam, crate::files). A frame goes in as the decoder's own Y′CbCr planes (NV12) where the native
 // backends would take it so (8-bit 4:2:0, limited range, BT.709 or BT.601: untagged is BT.601, as ffmpeg's), and the
 // engine turns it into RGB in its shader as natively, so every browser shows the colours a render shows; anything
-// else, or `planes: false`, as the browser's own conversion to RGBA. One clip decodes one run of frames at a time; a newer ask replaces the
-// frames not yet started.
+// else, or `planes: false`, as the browser's own conversion to RGBA. A clip decodes on one stream (one decoder) that
+// each ask extends forward, so playing decodes each frame once from the key frame it started at; it seeks again only
+// when the frame asked for is behind the frames it is decoding, or past a key frame they do not reach.
 import type { Input, Source, VideoSampleSink } from 'mediabunny';
 
 /** What the engine asks for, as `draw` and `pixels` answer it. */
@@ -35,7 +36,56 @@ export function mediabunnyFrom(load: () => Promise<Mb>) {
 /** Mediabunny, loaded the first time it is needed. */
 export const load = () => (mb ??= from());
 
-type Clip = { input: Input; sink: VideoSampleSink; times: number[]; tagged: VideoColorSpaceInit; turn: number; next: number[]; busy: boolean };
+type Clip = {
+  input: Input;
+  sink: VideoSampleSink;
+  times: number[];
+  /** the frames (indices into `times`) a decoder can start at, ascending */
+  keys: number[];
+  tagged: VideoColorSpaceInit;
+  turn: number;
+  /** the frames being decoded, if any */
+  stream: Stream | null;
+};
+
+/** One run of a clip's decoder: the frames asked of it in order, extended as asks come (see `pump`). */
+type Stream = {
+  /** asked for and not yet given to the decoder, ascending */
+  pending: number[];
+  /** given to the decoder and not yet come out, in the order given */
+  flight: number[];
+  /** the last frame given to the decoder */
+  top: number;
+  /** the frame the latest ask was drawn at: those before it that come out are no longer wanted */
+  from: number;
+  /** frames handed in (those since `from`, roughly) */
+  out: Set<number>;
+  /** the frame being handed in: a draw made before it lands still asks for it */
+  handing: number | null;
+  /** wakes the frames given to the decoder, waiting for an ask or for `from` to come out */
+  wake: (() => void) | null;
+  /** given its last frame (it finishes what it was given), or `stopped`: what it was given is no longer wanted */
+  done: boolean;
+  stopped: boolean;
+  samples: AsyncGenerator<VideoSample | null, void, unknown>;
+};
+
+type VideoSample = import('mediabunny').VideoSample;
+
+/** The last of the ascending `xs` at or before `x` (else the first). */
+const atOrBefore = (xs: number[], x: number) => {
+  let lo = 0,
+    hi = xs.length - 1,
+    found = xs[0] ?? 0;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (xs[mid]! <= x) {
+      found = xs[mid]!;
+      lo = mid + 1;
+    } else hi = mid - 1;
+  }
+  return found;
+};
 
 const PICTURE = /\.(png|jpe?g|webp|gif|avif|bmp)$/i;
 /** Files the engine reads as they are (`file`): an SVG, drawn as shapes, and a grade's .cube table. */
@@ -58,21 +108,30 @@ function rgba(draw: (ctx: OffscreenCanvasRenderingContext2D) => void, w: number,
   return new Uint8Array(ctx.getImageData(0, 0, w, h).data.buffer);
 }
 
+/** The buffers a clip's frames are copied through, one frame at a time: a frame's bytes are copied into the engine
+ * before the next is decoded (`ask` resolves), so the same two serve every frame rather than two new ones for each. */
+type Buffers = { src?: Uint8Array; out?: Uint8Array };
+const sized = (b: Uint8Array | undefined, n: number) => (b?.length === n ? b : new Uint8Array(n));
+
 /** A frame's Y′CbCr planes as NV12 (Y′ rows, then Cb and Cr interleaved), with its matrix as the file tags it
  * (`tagged`: a browser fills in BT.709 for an untagged frame, where ffmpeg and the native backends take BT.601); null
  * when it is not 8-bit 4:2:0 in limited range with a matrix the engine knows, or the browser will not copy its planes. */
-async function nv12(frame: VideoFrame, tagged: VideoColorSpaceInit): Promise<{ bytes: Uint8Array; w: number; h: number; matrix: 'bt709' | 'bt601' } | null> {
+async function nv12(
+  frame: VideoFrame,
+  tagged: VideoColorSpaceInit,
+  keep: Buffers,
+): Promise<{ bytes: Uint8Array; w: number; h: number; matrix: 'bt709' | 'bt601' } | null> {
   const cs = frame.colorSpace;
   const m = tagged.matrix;
   const matrix = m === 'bt709' ? 'bt709' : m == null || m === 'smpte170m' || m === 'bt470bg' ? 'bt601' : null;
   const { width: w, height: h } = frame.visibleRect ?? { width: frame.displayWidth, height: frame.displayHeight };
   if (!matrix || cs.fullRange || (frame.format !== 'I420' && frame.format !== 'NV12') || w % 2 || h % 2) return null;
   try {
-    const src = new Uint8Array(frame.allocationSize());
+    const src = (keep.src = sized(keep.src, frame.allocationSize()));
     const planes = await frame.copyTo(src);
     const cw = w / 2,
       ch = h / 2;
-    const out = new Uint8Array(w * h + cw * 2 * ch);
+    const out = (keep.out = sized(keep.out, w * h + cw * 2 * ch));
     const y = planes[0]!;
     for (let r = 0; r < h; r++) out.set(src.subarray(y.offset + r * y.stride, y.offset + r * y.stride + w), r * w);
     if (frame.format === 'NV12') {
@@ -143,11 +202,17 @@ export function mediaDriver(
           if (!track) throw new Error('it has no video track');
           if (!(await track.canDecode())) throw new Error('this browser cannot decode ' + (await track.getCodecParameterString()));
           const times: number[] = [];
-          for await (const p of new m.EncodedPacketSink(track).packets(undefined, undefined, { metadataOnly: true })) times.push(p.timestamp);
+          const keyTimes: number[] = [];
+          for await (const p of new m.EncodedPacketSink(track).packets(undefined, undefined, { metadataOnly: true })) {
+            times.push(p.timestamp);
+            if (p.type === 'key') keyTimes.push(p.timestamp);
+          }
           times.sort((a, b) => a - b);
+          // a key frame's place among the frames in presentation order
+          const keys = keyTimes.map((t) => times.indexOf(t)).sort((a, b) => a - b);
           const end = Math.max(await track.computeDuration(), times.at(-1) ?? 0);
           const turn = Math.round(track.rotation / 90) & 3;
-          return { input, sink: new m.VideoSampleSink(track), times, end, tagged: await track.getColorSpace(), turn, next: [], busy: false };
+          return { input, sink: new m.VideoSampleSink(track), times, keys, end, tagged: await track.getColorSpace(), turn, stream: null };
         } catch (e) {
           input.dispose();
           throw e;
@@ -218,33 +283,112 @@ export function mediaDriver(
     }
   };
 
-  /** Decodes the clip's frames asked for, one run at a time, newest ask first. */
-  const pump = async (clip: Clip, w: Wanted) => {
-    const { src, preview } = w;
+  /**
+   * Decodes the clip's frames asked for. Each ask (the frame drawn, then those the film shows next) extends the clip's
+   * stream: a decoder starts at a key frame and decodes every frame up to the one asked for, so restarting it for each
+   * ask, as a preview asks at every frame drawn, would decode from the key frame again each time and never catch up
+   * with the clock (#1495). The stream gives the decoder the frames asked for in order, and decodes on past them while
+   * the frame drawn has not come out yet (a decoder holds back its last frames until more come in, mediabunny holds
+   * its last one until the next comes out); once it has, it waits for the next ask. It starts again only when the frame
+   * drawn is behind the frames in flight (a jump back) or past a key frame they do not reach (a jump ahead), as its
+   * frames in flight are then of no use.
+   */
+  const pump = (clip: Clip, w: Wanted) => {
     const key = keyOf(w);
     const current = clips.get(key);
-    if (clip.busy) return;
-    clip.busy = true;
-    try {
-      while (current && current === clips.get(key) && clip.next.length) {
-        const run = clip.next;
-        clip.next = [];
-        const times = run.map((i) => clip.times[i]!).filter((t) => t !== undefined);
-        let k = 0;
-        for await (const sample of clip.sink.samplesAtTimestamps(times)) {
-          if (current !== clips.get(key)) {
+    const from = w.frames[0]!;
+    const asked = [...new Set(w.frames)].sort((a, b) => a - b);
+    // A stream that has given the clip's last frame still brings out the frames in flight: it takes the ask (a frame
+    // it will bring out is not decoded again by a second stream). Once they are out, a new one takes the ask.
+    let s = clip.stream && !clip.stream.stopped && (!clip.stream.done || clip.stream.flight.length) ? clip.stream : null;
+    if (s) {
+      // The engine asks only for frames it does not hold (Media::wants), so a frame asked again after it was handed in
+      // was let go by the engine, which keeps only a few: it is no longer out. The frame drawn, given to this decoder
+      // already and neither out nor in flight, is then a jump back: the stream decodes again from there.
+      for (const i of asked) if (i !== s.handing) s.out.delete(i);
+      const behind = from <= s.top && !s.flight.includes(from) && from !== s.handing;
+      const past = s.flight.length > 0 && atOrBefore(clip.keys, from) > s.top;
+      if (behind || past) {
+        stop(s);
+        s = clip.stream = null;
+      }
+    }
+    if (s) {
+      s.from = from;
+      // the frames given come out anyway; what is asked past them is given next
+      s.pending = asked.filter((i) => i > s!.top);
+      for (const i of s.out) if (i < from - 64) s.out.delete(i);
+      s.wake?.();
+      return;
+    }
+    s = clip.stream = start(clip, w, current, key, asked, from);
+  };
+
+  const stop = (s: Stream) => {
+    s.done = s.stopped = true;
+    s.wake?.();
+    void s.samples.return(undefined).catch(() => {});
+  };
+
+  const start = (clip: Clip, w: Wanted, current: Promise<Clip | null> | undefined, key: string, asked: number[], from: number): Stream => {
+    const { src, preview } = w;
+    const last = clip.times.length - 1;
+    const s = { pending: asked, flight: [], top: -1, from, out: new Set(), handing: null, wake: null, done: false, stopped: false } as unknown as Stream;
+    const stamps: AsyncIterableIterator<number> = {
+      [Symbol.asyncIterator]: () => stamps,
+      next: async () => {
+        for (;;) {
+          if (s.done) return { done: true, value: undefined };
+          let i = s.pending.shift();
+          // the frame drawn is given but has not come out: decode on (at the clip's end, let the decoder finish)
+          if (i === undefined && !s.out.has(s.from) && s.from <= s.top) {
+            if (s.top >= last) {
+              s.done = true;
+              return { done: true, value: undefined };
+            }
+            i = s.top + 1;
+          }
+          if (i !== undefined && clip.times[i] !== undefined) {
+            s.flight.push(i);
+            s.top = i;
+            return { done: false, value: clip.times[i]! };
+          }
+          if (i !== undefined) continue;
+          await new Promise<void>((r) => (s.wake = r));
+          s.wake = null;
+        }
+      },
+      return: async () => {
+        s.done = true;
+        return { done: true, value: undefined };
+      },
+    };
+    s.samples = clip.sink.samplesAtTimestamps(stamps) as AsyncGenerator<VideoSample | null, void, unknown>;
+    const gone = () => current !== clips.get(key) || s.stopped;
+    const buffers: Buffers = {};
+    void (async () => {
+      try {
+        for await (const sample of s.samples) {
+          const index = s.flight.shift()!;
+          if (gone()) {
             sample?.close();
             return;
           }
-          const index = run[k++]!;
-          if (!sample) continue;
+          // a frame before the one drawn last is no longer wanted
+          if (!sample || index < s.from) {
+            if (!sample) s.out.add(index);
+            sample?.close();
+            s.wake?.();
+            continue;
+          }
           const frame = planes ? sample.toVideoFrame() : null;
-          const yuv = frame ? await nv12(frame, clip.tagged) : null;
+          const yuv = frame ? await nv12(frame, clip.tagged, buffers) : null;
           frame?.close();
-          if (current !== clips.get(key)) {
+          if (gone()) {
             sample.close();
             return;
           }
+          s.handing = index;
           if (yuv) {
             sample.close();
             await ask({ op: 'frame', src, preview, index, width: yuv.w, height: yuv.h, nv12: yuv.matrix, turn: clip.turn }, yuv.bytes);
@@ -258,16 +402,19 @@ export function mediaDriver(
             sample.close();
             await ask({ op: 'frame', src, preview, index, width: w, height: h, turn: clip.turn }, px);
           }
-          if (k === 1) changed();
-          // a newer ask came: the rest of this run is no longer what is wanted next
-          if (clip.next.length) break;
+          s.out.add(index);
+          s.handing = null;
+          if (index === s.from) changed();
+          s.wake?.();
         }
+      } catch (e) {
+        if (!gone()) fail(src, e, key);
+      } finally {
+        if (clip.stream === s) clip.stream = null;
+        s.done = true;
       }
-    } catch (e) {
-      if (current === clips.get(key)) fail(src, e, key);
-    } finally {
-      clip.busy = false;
-    }
+    })();
+    return s;
   };
 
   /** Takes what a drawing answered it wants. */
@@ -294,9 +441,8 @@ export function mediaDriver(
         continue;
       }
       void clips.get(key)?.then((clip) => {
-        if (!clip || !w.frames.length) return;
-        clip.next = w.frames;
-        void pump(clip, w);
+        if (!clip || !w.frames.length || clips.get(key) === undefined) return;
+        pump(clip, w);
       });
     }
   };

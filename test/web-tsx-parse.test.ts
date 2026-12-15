@@ -8,9 +8,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { build, preview } from 'vite';
-import { chromium } from 'playwright';
 import { parseTsx } from '../ops/tsx-parse.ts';
 import { printTree } from '../core/tsx-tree.ts';
+import { launchChromium } from './web-chromium.ts';
 
 const repo = path.resolve(import.meta.dirname, '..');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-web-tsx-'));
@@ -49,7 +49,7 @@ await build({
   build: { outDir: path.join(tmp, 'dist'), target: 'es2022' },
 });
 const server = await preview({ root: tmp, logLevel: 'error', build: { outDir: path.join(tmp, 'dist') }, preview: { port: 0, host: '127.0.0.1' } });
-const browser = await chromium.launch(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : {});
+const browser = await launchChromium();
 after(async () => {
   await browser.close();
   await server.close();

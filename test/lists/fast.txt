@@ -26,6 +26,7 @@ test/cache-bar.test.ts
 test/cache-store.test.ts
 test/call-touches.test.ts
 test/callouts.test.ts
+test/camera-pad.test.ts
 test/camera-view.test.ts
 test/carry-over.test.ts
 test/cef-download.test.ts
@@ -52,8 +53,10 @@ test/convert-core.test.ts
 test/convert-ids.test.ts
 test/convert-monkey.test.ts
 test/convert-packaged.test.ts
+test/convert-pages.test.ts
 test/convert-project.test.ts
 test/convert-space.test.ts
+test/convert-track.test.ts
 test/cost-lint.test.ts
 test/cover-still.test.ts
 test/crop-fit.test.ts
@@ -79,6 +82,7 @@ test/element-history.test.ts
 test/element-revert.test.ts
 test/element-search.test.ts
 test/encode.test.ts
+test/engine-bake.test.ts
 test/engine-build.test.ts
 test/engine-draw.test.ts
 test/engine-history.test.ts
@@ -97,6 +101,7 @@ test/feedback-export.test.ts
 test/feedback-favorites.test.ts
 test/feedback-filter.test.ts
 test/feedback-place.test.ts
+test/feedback-recall.test.ts
 test/feedback-share.test.ts
 test/feedback-state.test.ts
 test/feedback-targets.test.ts
@@ -179,6 +184,8 @@ test/live-delete-tabs.test.ts
 test/live-edit-again.test.ts
 test/live-first-join.test.ts
 test/live-pace.test.ts
+test/live-project-dependencies.test.ts
+test/live-project-files.test.ts
 test/live-read.test.ts
 test/live-retry.test.ts
 test/live-sync-fail.test.ts
@@ -224,6 +231,8 @@ test/orchestrate.test.ts
 test/org-life.test.ts
 test/org-rpc.test.ts
 test/packages.test.ts
+test/page-bake.test.ts
+test/page-frames.test.ts
 test/pages-relay.test.ts
 test/param-looks.test.ts
 test/params-sync.test.ts
@@ -323,6 +332,9 @@ test/timeline-track.test.ts
 test/timeline-transform.test.ts
 test/timeline-tree.test.ts
 test/tokens.test.ts
+test/tool-bindings.test.ts
+test/tool-console.test.ts
+test/tool-panel.test.ts
 test/toolset.test.ts
 test/trail.test.ts
 test/transitions.test.ts
@@ -369,7 +381,6 @@ test/video-sound.test.ts
 test/wait-feedback.test.ts
 test/web-alive.test.ts
 test/web-async-hooks.test.ts
-test/web-bake-pictures.test.ts
 test/web-crypto.test.ts
 test/web-handles.test.ts
 test/web.test.ts

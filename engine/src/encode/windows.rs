@@ -490,8 +490,8 @@ impl Backend for MediaFoundation {
             Vec::new()
         };
         super::faststart::faststart(&self.s.path, &extra)?;
-        // the stream's own colour description, which players read first: NVIDIA's MFTs write their own, and write
-        // reserved primaries for Display P3 (#1525)
+        // the stream's own colour description, which players read first: NVIDIA's encoders write their own, with
+        // HLG's transfer and Display P3's primaries as 0 (reserved), though the MP4 sink tags the box right
         super::vui::describe(&self.s.path, self.s.colour.h273())?;
         let bytes = std::fs::metadata(&self.s.path)
             .map(|m| m.len())

@@ -106,6 +106,7 @@ pub async fn create_engine(target: JsValue) -> Result<WebEngine, JsValue> {
     let config = wgpu::SurfaceConfiguration {
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
         format,
+        color_space: wgpu::SurfaceColorSpace::Auto,
         width: size.0.max(1),
         height: size.1.max(1),
         present_mode: wgpu::PresentMode::AutoVsync,
@@ -220,7 +221,7 @@ impl WebEngine {
             .texture
             .create_view(&wgpu::TextureViewDescriptor::default());
         self.gpu.draw(&prims, &view);
-        texture.present();
+        self.gpu.queue.present(texture);
         Ok(self.session.drawn(tally))
     }
 }

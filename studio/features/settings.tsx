@@ -38,7 +38,19 @@ import { CAMERA, cameraEnabled, setCameraEnabled } from './camera';
 import { ChangelogRow } from './changelog';
 import { AppearancePick, LanguagePick, PresetPick, SeedPick } from './setup';
 import { AppIconPick, appIconSupported } from './app-icon';
-import { BAKE_CACHES, bakeCache, setBakeCache, framePreview, setFramePreview, supportsFramePreview, enginePreview, setEnginePreview } from './preview-quality';
+import {
+  BAKE_CACHES,
+  bakeCache,
+  setBakeCache,
+  framePreview,
+  setFramePreview,
+  supportsFramePreview,
+  enginePreview,
+  setEnginePreview,
+  nativePreview,
+  setNativePreview,
+  supportsNativePreview,
+} from './preview-quality';
 import { ProviderSettings } from './providers';
 import { UsagePage } from './usage';
 import { CREDIT_COUNT, Credits, GitHubRow } from './about';
@@ -422,6 +434,11 @@ export function Page(props: { id: Section }) {
               <Switch checked={enginePreview()} onChange={setEnginePreview} label={tr('settings.engine_preview')} testID="settings-engine-preview" />
             </Row>
           )}
+          {supportsNativePreview && enginePreview() ? (
+            <Row title={tr('settings.native_preview')} body={tr('settings.native_preview_body')}>
+              <Switch checked={nativePreview()} onChange={setNativePreview} label={tr('settings.native_preview')} testID="settings-native-preview" />
+            </Row>
+          ) : null}
           {/* the memory MOGA's drawing may take (desktop: the web version can only go by what the browser says it has) */}
           {WEB ? null : (
             <Row title={tr('settings.memory')} body={tr('settings.memory_body')}>

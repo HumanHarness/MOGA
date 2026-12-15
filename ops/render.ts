@@ -25,7 +25,6 @@ import { ENCODE_DEFAULTS, encodeArgs, frameCrop, pixelFormat, rateArg, type Crop
 import { checkGrading, launchChromium } from './chromium.ts';
 import { drained, JobRunner, leasePages, RenderError, roomFor, within, type Progress } from './render-jobs.ts';
 import { frameKeys } from './frame-keys.ts';
-import { orEngine } from './engine-render.ts';
 import { frameCache, frameCacheDir } from './cache-store.ts';
 export { RenderError };
 export type { Job, JobStatus, Progress } from './render-jobs.ts';
@@ -478,7 +477,7 @@ export class Renderer extends JobRunner {
           return { r, encoded };
         }),
       );
-      const { r, encoded } = yield* orEngine({ ...o, dir: this.project.dir, target, compiled: c, range, out: partial }, chromium, RenderError);
+      const { r, encoded } = yield* chromium;
       if (encoded.code) return yield* new RenderError({ message: 'ffmpeg: ' + encoded.stderr.trim() });
       if (c.meta.sounds?.length)
         yield* attempt('sound', async () =>

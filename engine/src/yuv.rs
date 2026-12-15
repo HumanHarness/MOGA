@@ -373,7 +373,7 @@ impl Yuv {
 
     /// Converts an NV12 frame of `w`×`h` held in a GPU buffer (`rows` says where its planes are) into `target`, as
     /// [`Yuv::convert`] converts one in memory: the planes are copied into textures on the GPU, then converted. Returns
-    /// the submission that reads `buffer`, after which it can be written again.
+    /// the submission that reads `buffer`, after which it can be written again (none if the queue did not take it).
     #[allow(clippy::too_many_arguments)]
     pub fn convert_buffer(
         &mut self,
@@ -384,7 +384,7 @@ impl Yuv {
         (w, h): (u32, u32),
         matrix: YuvMatrix,
         target: &wgpu::Texture,
-    ) -> wgpu::SubmissionIndex {
+    ) -> Option<wgpu::SubmissionIndex> {
         let (y, uv) = self.plane_textures(device, w, h, false);
         let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("moga-gpu yuv planes"),
@@ -447,6 +447,7 @@ impl Yuv {
                 format,
                 usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
                 view_formats: &[],
+                texture_binding_view_dimension: None,
             })
         };
         (plane(w, h, yf), plane(w.div_ceil(2), h.div_ceil(2), uvf))

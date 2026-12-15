@@ -5,6 +5,7 @@
   "build": 4,
   "icon": "art/app-icon.png",
   "schemes": ["moga"],
+  "windows": { "removeOnUninstall": ["engine"] },
   "theme": "theme.json",
   "dependencies": {
     "moga-native": { "path": "ext/moga-native", "targets": ["macos", "windows"] }
@@ -30,7 +31,7 @@
     "application": true,
     "homeDir": true,
     "process": {
-      "execute": ["tar", "/bin/zsh", "/bin/bash", "powershell"]
+      "execute": ["tar", "/bin/zsh", "/bin/bash", "/usr/bin/swift", "powershell"]
     },
     "fs": {
       "read": ["${dataDir}"],

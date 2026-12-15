@@ -14,6 +14,14 @@ In the Studio, pick something on the preview (the toolbar and a comment's card a
 
 To give an external MCP agent a component to reuse, select the target element, type `@` in its feedback, and choose the component. Save the feedback, open **To agent** and choose **Outside agent**. In the stdio `inbox` result, check the target element, frame, JSON Pointer and `mentions` (for example, `component:dot-field`). Read its prop schema with `lookup`. Choosing **Built-in agent** puts a quote in the conversation draft. A quoted or @-mentioned composition note includes the target and the IDs mentioned in its text.
 
+## Recalling a version on another copy
+
+On a TSX composition, use `add_note` and keep the returned id. Edit a value. As a person, run
+`judge_feedback --composition main --id <id> --text "More space" --selection keep`. Edit it again and reopen the
+discussion. On a fresh live copy without the original history, call `recall_feedback {id}` over MCP. Check
+`before.files`, `judged.files` and `current.files` for the three values. A saved judgement remains available by its
+reply id. A held discussion is hidden from the agent and the agent cannot call `judge_feedback`.
+
 ## Driving it with verify-moga
 
 ```bash

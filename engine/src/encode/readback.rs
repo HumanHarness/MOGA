@@ -50,6 +50,7 @@ impl Readback {
                 format,
                 usage: usage | wgpu::TextureUsages::COPY_SRC,
                 view_formats: &[],
+                texture_binding_view_dimension: None,
             })
         };
         let (yf, uvf) = layout.formats();
@@ -133,7 +134,10 @@ impl Readback {
             cw,
             ch,
         );
-        let index = self.queue.submit([enc.finish()]);
+        let index = crate::gpu::taken(
+            self.queue.submit([enc.finish()]),
+            &format!("frame {n}'s copy"),
+        )?;
         buffer.slice(..).map_async(wgpu::MapMode::Read, |_| {});
         self.flight.push_back((n, buffer, index));
         Ok(())
@@ -159,7 +163,10 @@ impl Readback {
         let bytes = self.layout.bits().div_ceil(8);
         let (yrow, uvrow) = ((w * bytes) as usize, (cw * 2 * bytes) as usize);
         let result = {
-            let data = buffer.slice(..).get_mapped_range();
+            let data = buffer
+                .slice(..)
+                .get_mapped_range()
+                .map_err(|e| format!("frame {n}: the copy could not be read: {e}"))?;
             if (yrow, uvrow) == (self.rows.0 as usize, self.rows.1 as usize) {
                 // rows already a multiple of 256 bytes (1280 or 3840 wide): packed as copied, handed over in place
                 take(n, &data[..yrow * h as usize + uvrow * ch as usize])

@@ -2,6 +2,8 @@
 // still derived from the preceding version and the change, independent of the branch name.
 import fs from 'node:fs';
 import path from 'node:path';
+import { sourcePackageFile } from '../../core/source-package-file.ts';
+import { packageReader, type PackageSource } from '../branch-packages.ts';
 import { setAttr } from '../../core/tsx-attr.ts';
 import { printTree } from '../../core/tsx-tree.ts';
 import { formatFile, parseFile } from '../../core/sync-patch.ts';
@@ -25,6 +27,7 @@ import {
   saveStep,
   trackedTsx,
   type Root,
+  type PackagePins,
   type Edit,
 } from '../branch-migrate.ts';
 
@@ -123,21 +126,30 @@ function settings(p: Project, state: ReturnType<typeof resolve>) {
 
 // Resolve imports against the same immutable tree. A working file, even one with the right name,
 // cannot fill a gap in project history. Only a composition can be requested directly.
-function sources(p: Project, tree: ReturnType<typeof resolve>['tree'], entry?: string) {
+function sources(p: Project, tree: ReturnType<typeof resolve>['tree'], packages: PackageSource, entry?: string) {
+  const config = tree.get('moga.json')!;
+  const fromPackage = packageReader(p.dir, branchText(p.dir, 'moga.json', config.hash, config.local), packages);
   const files: Record<string, string> = {};
   const visiting = new Set<string>();
   const visit = (rel: string) => {
     if (visiting.has(rel)) throw new Error(`Circular branch import: ${rel}`);
     if (Object.hasOwn(files, rel)) return;
     const obj = tree.get(rel);
-    if (!obj || !trackedTsx(rel)) throw new Error(`Missing tracked TSX dependency: ${rel}`);
-    const text = branchText(p.dir, rel, obj.hash, obj.local);
+    const pack = sourcePackageFile(rel);
+    if (!pack && (!obj || !trackedTsx(rel))) throw new Error(`Missing tracked TSX dependency: ${rel}`);
+    const text = pack ? fromPackage.read(rel) : branchText(p.dir, rel, obj!.hash, obj!.local);
     visiting.add(rel);
     for (const top of parseTsx(text).tops) {
       if (!top.id.startsWith('import:')) continue;
       const spec = top.id.slice('import:'.length);
+      if (spec.startsWith('@')) {
+        visit('packages/' + spec);
+        continue;
+      }
       if (!/^\.\.?\//.test(spec)) throw new Error(`Missing tracked TSX dependency: ${spec}`);
-      visit(path.posix.join(path.posix.dirname(rel), spec));
+      const child = path.posix.join(path.posix.dirname(rel), spec);
+      if (pack?.name !== sourcePackageFile(child)?.name) throw new Error('Relative import crosses a package boundary: ' + spec);
+      visit(child);
     }
     visiting.delete(rel);
     files[rel] = text;
@@ -146,7 +158,18 @@ function sources(p: Project, tree: ReturnType<typeof resolve>['tree'], entry?: s
     if (!composition(entry)) throw new Error('Expected a tracked compositions/<name>.tsx');
     visit(entry);
   } else for (const rel of tree.keys()) if (composition(rel)) visit(rel);
+  // A standalone read needs a project root for named imports. Keep private settings and package URLs out.
+  if (Object.keys(fromPackage.used).length) files['moga.json'] = JSON.stringify({ packages: fromPackage.used });
   return files;
+}
+
+export function filesAt(p: Project, version: string, entry: string) {
+  const root = baseRecord(p, 'review', version);
+  return sources(p, baseTree(root, true), { capture: {} }, entry);
+}
+
+function retained(p: Project, state: ReturnType<typeof resolve>, entry: string) {
+  return sources(p, state.tree, { retained: state.root.packages ?? {} }, entry);
 }
 
 export function readBranch(p: Project, branch: string, version?: string, entry?: string) {
@@ -154,15 +177,14 @@ export function readBranch(p: Project, branch: string, version?: string, entry?:
   const { tree, head, versions } = state;
   const result = { branch, base: state.root.base, head, versions, version: version ?? head };
   if (entry === undefined) return { ...result, compositions: [...tree.keys()].filter(composition) };
-  settings(p, state);
-  return { ...result, entry, files: sources(p, tree, entry) };
+  return { ...result, entry, files: retained(p, state, entry) };
 }
 
 /** The project settings belong to the branch's base. Every TSX import must be in the pinned tree. */
 export function branchSource(p: Project, branch: string, version: string, entry: string) {
   if (!branch || !version) throw new Error('The branch and its full version are required');
   const state = resolve(load(p, branch, version), version);
-  const files = sources(p, state.tree, entry);
+  const files = retained(p, state, entry);
   files['moga.json'] = settings(p, state);
   return (rel: string): string => {
     if (!Object.hasOwn(files, rel)) throw new Error('Branch file not found: ' + rel);
@@ -184,8 +206,10 @@ export function forkBranch(p: Project, branch: string, base: string) {
   return write(p, () => {
     if (lines(p).some((b) => b.branch === branch)) throw new Error(`Project branch "${branch}" already exists`);
     const root = baseRecord(p, branch, base);
-    sources(p, baseTree(root, true));
-    saveBase(p.dir, root);
+    const capture: PackagePins = {};
+    const files = sources(p, baseTree(root, true), { capture });
+    if (Object.keys(capture).length) root.packages = capture;
+    saveBase(p.dir, root, files);
     return { branch, base, head: base };
   });
 }
@@ -193,11 +217,12 @@ export function forkBranch(p: Project, branch: string, base: string) {
 export function setBranchAttr(p: Project, branch: string, expected: string, change: Change) {
   return write(p, () => {
     const b = load(p, branch);
-    const { tree, head } = resolve(b);
+    const state = resolve(b);
+    const { tree, head } = state;
     const base = b.root.base;
     if (head !== expected) throw new Error(`Branch "${branch}" moved to ${head}. Read it with read_branch before editing again.`);
     const { path: rel, element, attr, value } = change;
-    const text = sources(p, tree, rel)[rel]!;
+    const text = retained(p, state, rel)[rel]!;
     const result = setAttr(parseTsx(text), element, attr, value);
     if (!result.ok) throw new Error(result.why);
     const next = printTree(result.tree);
@@ -221,7 +246,7 @@ export function listBranches(p: Project, name?: string) {
     const paths = changed(state);
     if (entry !== undefined) {
       if (!state.tree.has(entry) || !paths.length) continue;
-      const files = sources(p, state.tree, entry);
+      const files = retained(p, state, entry);
       if (!paths.some((rel) => Object.hasOwn(files, rel))) continue;
     }
     branches.push({ branch: b.branch, base: b.root.base, head: state.head, paths });
@@ -232,6 +257,8 @@ export function listBranches(p: Project, name?: string) {
 // Live sync writes the room's canonical spelling. Accept that exact representation of the
 // base as well as its original bytes. Never normalize the working file to excuse another edit.
 function matchesBase(p: Project, state: ReturnType<typeof resolve>, rel: string, data: Buffer) {
+  const pack = sourcePackageFile(rel);
+  if (pack) return hash(data) === state.root.packages?.[pack.name]?.hashes[pack.path];
   const id = state.base[rel]!;
   const actual = hash(data);
   if (actual === id) return true;
@@ -248,7 +275,7 @@ export async function adoptBranch(p: Project, branch: string, expected: string, 
   const paths = changed(state);
   if (paths.length !== 1) throw new Error('Choose a branch that changes exactly one TSX file');
   const rel = paths[0]!;
-  const files = sources(p, state.tree, entry);
+  const files = retained(p, state, entry);
   if (!Object.hasOwn(files, rel)) throw new Error('The changed file is outside the reviewed composition');
   files['moga.json'] = settings(p, state);
   const result = await compileTsxSources(entry, files);

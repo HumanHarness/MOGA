@@ -336,8 +336,24 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
     at 1280×720): drawn 72 ms a frame, read back 51–56 ms, the same bytes; 80 KiB a frame on disk. CEF still starts
     when every frame is kept. `outside_cef.rs` checks a second export reads all 30 frames back and an edit draws
     them again.
-  - **Next**: the web version keeps them in OPFS, under its tab budget; the preview bakes ahead of the playhead the
-    stretches whose pages cannot keep up live (live or bake, [studio.md](studio.md)), as it bakes slow seconds.
+  - **On the web** (Vain, 2026-12-15) the same frames, by the same names, in `out/baked/pages/` of the tab's OPFS
+    copy, under its tab budget. The engine names each frame a page asks for (`wants[].names`, from
+    `crate::outside::frame_name`) once the host has told it each page folder's hash (`pageFolders`;
+    ops/page-frames.ts hashes it the way `cache.rs` does). Before drawing a page with HTML-in-Canvas the preview reads
+    the kept frame (`outsideKept`); a frame it draws is kept (`encodePage`, then a PUT to `/baked/pages/`). Built in
+    runtime/engine-page-frames.ts.
+  - **Baked whole while the preview rests** (Vain, 2026-12-15; built on the web). A page cannot keep up live, so
+    every frame each `<Html>` element shows is drawn once and kept, and playing reads them back. When the preview
+    stops (a pause, a seek, the end) the web asks the engine which page frames a stretch of 10 frames shows
+    (`pageBake`: laid out only, named as an export names them), skips those kept (`/api/pages-kept`), and draws the
+    rest one at a time with HTML-in-Canvas, under a key of its own so the shown page is not stepped away. It goes
+    from the playhead to the end, then back from the playhead to the start, and waits while the preview plays or
+    draws its own pages. Built in runtime/engine-page-bake.ts.
+  - **The desktop bakes the same way**, through its page server: the same walk asks `moga-gpu --pages` with
+    `"bake": true`, which draws each frame with CEF as an export does and keeps it (`--page-cache`), sending nothing
+    back; playing reads the frames from their files (`outsideKept`) instead of asking CEF. The native wgpu preview
+    (studio/ext/moga-native) draws no pages yet; it takes this up when CEF is wired into it.
+    `outside_cef.rs` checks a bake keeps each frame.
 - **The first experiment, on the Mac (2026-12-13; M2 Pro, 1920×1080):**
   - **Setup.** CEF 158 (Chromium 158), windowless, with shared textures and external begin-frames. A shim makes
     `requestAnimationFrame`, `performance.now`, `Date` and `Math.random` virtual, and each begin-frame advances exactly
@@ -889,8 +905,9 @@ Required for 1.0, roughly in order (estimates are rough):
    gaps still to close: gradient fills, the dot grid, per-unit font weight, blend modes, `front` and lines in depth
    sorted piece by piece (2–3 weeks).
 5. Export and video decoding through the engine (the media thread), 2–3 weeks. MOGA leaves the Chromium stage at 1.0
-   (decided by the owner): the opt-in engine route in `ops/engine-render.ts` becomes the only one, and each of its
-   fallbacks to Chromium (assets, language variants, alpha, crop, scale, ProRes) goes as the engine covers it.
+   (decided by the owner): the engine's route for TSX (`ops/engine-draw.ts`) becomes the only one (the
+   export-time JSON route is gone, #1497: JSON reaches the engine only through migration), and each render Chromium still
+   takes (assets, language variants, alpha, crop, scale, ProRes) goes as the engine covers it.
 6. Cloud sync of TSX projects by element id: built in TypeScript ([tsx-format](tsx-format.md#built), PR 1085), with
    the web version; the engine's own parser replaces the stand-in when item 1 exposes it.
 7. Speed on real GPUs: Metal, Windows, Safari and Chrome; the Morph cache (1 week).

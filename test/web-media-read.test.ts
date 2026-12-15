@@ -12,8 +12,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { build, preview } from 'vite';
-import { chromium, type Page, type Worker } from 'playwright';
+import type { Page, Worker } from 'playwright';
 import { probeMedia, samplesOf, soundClip, stillOf, stripOf } from '../ops/media-read.ts';
+import { launchChromium } from './web-chromium.ts';
 
 const repo = path.resolve(import.meta.dirname, '..');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-web-media-read-'));
@@ -42,8 +43,7 @@ after(async () => {
   fs.rmSync(tmp, { recursive: true, force: true });
 });
 
-// CHROMIUM=<path> picks the browser (one Playwright did not install)
-const browser = await chromium.launch(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : {});
+const browser = await launchChromium();
 after(() => browser.close());
 
 // the files: a picture, a video with sound (VP9 and Opus, which every Chromium decodes) and a sound; the video counts its
@@ -186,6 +186,15 @@ test('the tab reads pictures, videos and sounds as the desktop does, and its ope
   const [a, b] = [env(tab), env(desk)];
   const worst = Math.max(...a.map((v, k) => Math.abs(v - b[k]) / 32768));
   assert.ok(worst < 0.03, `the waveforms' peaks differ by ${worst.toFixed(3)} at most`);
+
+  // An audio control reads a bounded window, including when it starts inside a decoded packet.
+  const window = { rate: 16000, channels: 1, from: 0.357, seconds: 1.2 };
+  const desktopWindow = await samplesOf(path.join(media, 'tone.wav'), window);
+  const browserWindow = (await inTab(w, 'samplesOf', at('tone.wav'), window)) as Int16Array;
+  assert.equal(desktopWindow.length, 19200);
+  assert.ok(Math.abs(browserWindow.length - desktopWindow.length) <= 2);
+  const peaks = env(desktopWindow);
+  assert.ok(env(browserWindow).every((v, i) => Math.abs(v - peaks[i]!) < 0.03 * 32768));
 
   // a sound clip to hear: 2 s from 1 s, which the browser plays
   const clip = (await inTab(w, 'soundClip', at('tone.wav'), { from: 1, seconds: 2 })) as Uint8Array;
