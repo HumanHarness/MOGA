@@ -20,7 +20,7 @@ type Ask = { id: number; ask: object };
 type Answer = { id: number; answer?: unknown; error?: string };
 const makeStage = () =>
   gpuView<
-    { load: string | null; t: number; playing: boolean; request: number; follow: string[]; asks: Ask[] },
+    { load: string | null; t: number; plays: number; playing: boolean; request: number; follow: string[]; asks: Ask[] },
     {
       loaded: Loaded;
       error: { message: string };
@@ -30,7 +30,7 @@ const makeStage = () =>
       answer: Answer;
     }
   >('moga/stage', {
-    props: ['load', 't', 'playing', 'request', 'follow', 'asks'],
+    props: ['load', 't', 'plays', 'playing', 'request', 'follow', 'asks'],
     events: ['loaded', 'error', 'time', 'ended', 'shown', 'answer'],
   });
 /** Made the first time it is shown: only where the native preview runs (macOS), never on the web. */
@@ -92,6 +92,9 @@ export function NativeStageView() {
   const w = here();
   const load = signal<string | null>(null);
   const t = signal(0);
+  /** how many plays were asked: each starts the renderer's clock again from `t`, the same time too (Home while playing
+   * from 0:00, a layer's stretch played over) */
+  const plays = signal(0);
   const playing = signal(false);
   const request = signal(0);
   const followIds = signal<string[]>([]);
@@ -249,6 +252,7 @@ export function NativeStageView() {
       } else if (m.type === 'play') {
         now = m.t ?? 0;
         t.set(now);
+        plays.set(untracked(plays) + 1);
         playing.set(true);
       } else if (m.type === 'pause') {
         // held where playing got to
@@ -274,6 +278,7 @@ export function NativeStageView() {
     <Stage
       load={load()}
       t={t()}
+      plays={plays()}
       playing={playing()}
       request={request()}
       follow={followIds()}

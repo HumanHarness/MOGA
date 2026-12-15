@@ -7,7 +7,8 @@
 //! Props: `load`, the Studio's load (its number, a space, then the URL of `/api/engine-source` for what is shown: its
 //! answer names the files, the runtime folder whose faces the stage uses and the project folder clips are opened
 //! from), each fetched and answered with `loaded` or `error`; `t`, the time shown while paused, in
-//! seconds; `playing`; `request`, the Studio's frame request (studio/features/frame-owed.ts); `follow`, the ids whose
+//! seconds; `plays`, how many plays the Studio asked, each starting the clock again from `t` (the same `t` too, so a
+//! play from where the last one started plays from there again); `playing`; `request`, the Studio's frame request (studio/features/frame-owed.ts); `follow`, the ids whose
 //! boxes each frame drawn while playing answers; `asks`, requests of the engine protocol (engine/src/protocol.rs:
 //! `boxes`, `hit`, `values`, `shown` …) as `[{ id, ask }]`, each answered once. Events: `loaded`
 //! `{ width, height, fps, rate, duration, pickable }` once a source is drawn, `error` `{ message }` when one cannot be,
@@ -339,6 +340,11 @@ impl GpuRenderer for Stage {
             "t" => {
                 self.t = value.and_then(JsonValue::as_f64).unwrap_or(0.0).max(0.0);
                 self.started = None;
+            }
+            // a play asked while playing (Home, a layer's stretch played over): from `t` again, its clips cued again
+            "plays" => {
+                self.started = None;
+                self.cued = false;
             }
             "request" => self.request = value.and_then(JsonValue::as_i64),
             "follow" => {
