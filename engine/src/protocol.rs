@@ -635,8 +635,9 @@ impl Session {
                         frame: at.frame + i,
                         rate: at.rate,
                     })?;
-                    // only what the frame lays out: nothing is drawn, and no page is asked for
-                    let (prims, _) = self.painter.paint(&frame);
+                    // only what the frame lays out: nothing is drawn, no page is asked for, and the clips of the
+                    // frame the preview shows stay as they are
+                    let prims = self.painter.layout_only(&frame);
                     let handed = self.handed.borrow();
                     for job in &prims.outside {
                         if crate::outside::kept(&job.src) && !handed.knows(&job.src) {
@@ -1004,6 +1005,86 @@ mod tests {
         assert_eq!(again["wants"][0]["waited"], json!(false), "{again}");
         assert_eq!(again["wants"][0]["frames"][0], json!(1));
         assert!(again["items"].as_u64().unwrap() >= 1);
+    }
+
+    /// A page bake lays out the frames ahead of the one a resting preview shows (runtime/engine-page-bake.ts). The
+    /// clips that frame shows stay as the host handed them in: drawn again (a seek back while paused), it is drawn
+    /// from them at once, its clip neither let go as out of view nor asked for again under another key (#1546).
+    #[test]
+    fn a_page_bake_leaves_the_clips_of_the_frame_shown_as_they_are() {
+        struct Host;
+        impl crate::media::Backend for Host {
+            fn name(&self) -> &'static str {
+                "host"
+            }
+            fn fed(&self) -> bool {
+                true
+            }
+            fn open_clip(
+                &self,
+                _: &std::path::Path,
+            ) -> Result<Box<dyn crate::media::Decoder>, crate::media::Error> {
+                panic!("never opened here")
+            }
+            fn open_picture(
+                &self,
+                _: &std::path::Path,
+            ) -> Result<crate::media::Picture, crate::media::Error> {
+                panic!("never opened here")
+            }
+        }
+        let mut s = Session::new(false);
+        done(ask(
+            &mut s,
+            json!({ "op": "load", "entry": "main.tsx", "files": { "main.tsx": CLIP } }),
+        ));
+        s.painter.media = Some(crate::media::Media::new(Box::new(Host), "/"));
+        let at = |f: i64| json!({ "frame": f, "rate": { "num": 30, "den": 1 } });
+        // a preview's draw, as the web page's host makes it (runtime/engine-serve.ts)
+        let draw = |s: &mut Session, f: i64| {
+            let Ok(Step::Show(frame)) =
+                ask(s, json!({ "op": "draw", "at": at(f), "preview": true }))
+            else {
+                panic!("a frame")
+            };
+            let (_, tally) = s.painter.paint(&frame);
+            s.drawn(tally)
+        };
+        let first = draw(&mut s, 0);
+        assert_eq!(
+            first["wants"],
+            json!([{ "src": "clip.mp4", "preview": "v", "frames": [], "waited": true, "open": true }])
+        );
+        let times: Vec<f64> = (0..60).map(|i| i as f64 / 30.0).collect();
+        done(ask(
+            &mut s,
+            json!({ "op": "clip", "src": "clip.mp4", "preview": "v", "times": times, "end": 2.0 }),
+        ));
+        draw(&mut s, 0);
+        let px = vec![200u8; 2 * 2 * 4];
+        for index in 0..4 {
+            let req: Request = serde_json::from_value(json!({
+                "op": "frame", "src": "clip.mp4", "preview": "v", "index": index, "width": 2, "height": 2
+            }))
+            .unwrap();
+            assert!(matches!(s.answer(req, Some(&px)), Ok(Step::Done(_))));
+        }
+        let shown = draw(&mut s, 0);
+        assert_eq!(shown["wants"][0]["waited"], json!(false), "{shown}");
+
+        // resting there, the page bake lays out the frames ahead; then the frame is drawn again
+        done(ask(
+            &mut s,
+            json!({ "op": "pageBake", "at": at(0), "count": 60 }),
+        ));
+        let again = draw(&mut s, 0);
+        let wants = again["wants"].as_array().cloned().unwrap_or_default();
+        assert!(
+            wants
+                .iter()
+                .all(|w| w["preview"] == "v" && w["open"].is_null() && w["waited"] == false),
+            "{again}"
+        );
     }
 
     #[test]
