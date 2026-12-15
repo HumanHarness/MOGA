@@ -269,7 +269,7 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.ui != 'false' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 45 # the first run of an NSH revision builds its CLI and web runtime (scripts/setup-nsh.ts); later runs restore them
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6

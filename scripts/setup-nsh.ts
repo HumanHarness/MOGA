@@ -51,6 +51,9 @@ function setup(): string {
     const { CARGO_TARGET_DIR: _, ...env } = process.env;
     execFileSync('cargo', ['build', '--release', '--locked', '-p', 'nsh-cli'], { cwd: dir, stdio: 'inherit', env });
   }
+  // the CLI builds the web runtime from the checkout when it first packages for the web, with the checkout's toolchain
+  // (rust-toolchain.toml), which names no wasm32 target
+  execFileSync('rustup', ['target', 'add', 'wasm32-unknown-unknown'], { cwd: dir, stdio: 'inherit' });
   if (process.env.GITHUB_PATH) fs.appendFileSync(process.env.GITHUB_PATH, `${bin}\n`);
   return bin;
 }
