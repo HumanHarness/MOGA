@@ -76,7 +76,8 @@ function opfsWriter(): Worker {
   w.onmessage = (e: MessageEvent<import('./opfs-writer.ts').WriteReply>) => {
     const p = pendingWrites.get(e.data.id);
     pendingWrites.delete(e.data.id);
-    if (e.data.error) p?.reject(new Error(e.data.error));
+    if (e.data.quota) p?.reject(new DOMException(e.data.error, 'QuotaExceededError'));
+    else if (e.data.error) p?.reject(new Error(e.data.error));
     else p?.resolve();
   };
   w.onerror = (e) => {
@@ -113,6 +114,8 @@ async function writeOpfs(root: FileSystemDirectoryHandle, rel: string, data: Uin
   try {
     await writeInWorker(`${OPFS_DIR}/${rel}`, data);
   } catch (err) {
+    // A full disk is temporary and affects only this write, not the worker.
+    if ((err as Error)?.name === 'QuotaExceededError') throw err;
     writerBroken = true;
     console.warn('[moga] this browser cannot write to OPFS; the project is kept in memory for this visit', err);
   }
@@ -227,11 +230,11 @@ export async function boot(): Promise<{ fresh: boolean }> {
       if (rel === 'project/moga.json') meta = true;
     }
   }
+  touched.clear();
   if (!meta) {
     if (any) log('warn', 'web.project.no-meta', { data: { dir: 'project' } });
     await seed(root);
   }
-  touched.clear();
   return { fresh: !any };
 }
 
@@ -316,8 +319,14 @@ async function seed(root: FileSystemDirectoryHandle) {
   put(`${PROJECT}/moga.json`, JSON.stringify({ name }, null, 2) + '\n');
   for (const f of listFiles(PROJECT)) {
     const data = fs.readFileSync(f) as Uint8Array;
-    await writeOpfs(root, f.slice(ROOT.length + 1), data);
-    remember(f, data);
+    try {
+      await writeOpfs(root, f.slice(ROOT.length + 1), data);
+      remember(f, data);
+      touched.delete(f);
+    } catch (err) {
+      if ((err as Error)?.name !== 'QuotaExceededError') throw err;
+      failed(f, err);
+    }
   }
 }
 
@@ -331,8 +340,8 @@ function listFiles(dir: string): string[] {
 
 /** Mirrors what the last operations wrote or removed to OPFS. One mirror runs at a time: the next waits for it and
  * then takes everything written meanwhile, so an older body never lands after a newer one. A file whose write failed
- * (storage full) is tried again by the next mirrors, alone (never the whole folder it was written with), and given up
- * after `TRIES` failures in a row: the mirror runs every second (moga.ts), so a file that never fits must not be
+ * (storage full) is tried again by the next mirrors, alone (never the whole folder it was written with), and put aside after
+ * `TRIES` failures until the tab resumes or the file changes: the mirror runs every second (moga.ts), so a file that never fits must not be
  * written again every second for as long as the tab is open (the lag and the iPad's memory running out after #513).
  * Never rejects. */
 export function flush(): Promise<void> {
@@ -349,6 +358,47 @@ let nextFlush: Promise<void> | null = null;
 export const TRIES = 3;
 /** Each file whose last write failed, with the failures in a row. */
 const failures = new Map<string, number>();
+const parked = new Set<string>();
+
+/** A return to the foreground gives failed writes a fresh, bounded retry budget. Read
+ * the current contents, so a new edit or deletion while full wins over the old one. */
+export function resumeMirror() {
+  if (!parked.size) return;
+  for (const p of parked) touched.add(p);
+  parked.clear();
+  void flush();
+}
+
+export const hubSession = (abs: string) => abs === HOME + '/hub.json' || abs === HOME + '/.moga/hub.json';
+
+function sessionKey(text: string | undefined | null) {
+  if (!text) return null;
+  try {
+    const { hub, token, user } = JSON.parse(text);
+    return JSON.stringify([hub, token, user?.id]);
+  } catch {
+    return null;
+  }
+}
+
+/** hub.json is one sign-in, never a collection of independently mergeable fields.
+ * A delayed refresh or sign-out belongs only to the session it started with. */
+async function mirrorSession(root: FileSystemDirectoryHandle, abs: string) {
+  const rel = abs.slice(ROOT.length + 1);
+  const mine = fs.existsSync(abs) ? fs.readFileSync(abs, 'utf8') : null;
+  const before = sessionKey(agreed(abs));
+  const current = await readOpfs(root, rel, true);
+  if (sessionKey(current) !== before && (!mine || sessionKey(mine) === before)) {
+    await intoMemory(new Map([[abs, { expect: mine, data: current }]]));
+    return false;
+  }
+  const data = mine === null ? null : new TextEncoder().encode(mine);
+  if (data === null) await removeOpfs(root, rel);
+  else await writeOpfs(root, rel, data);
+  remember(abs, data);
+  return true;
+}
+
 function flushOnce(): Promise<void> {
   // one tab's mirror at a time, so another tab's never lands in the middle of this one's (tabs.ts)
   return alone(mirror);
@@ -373,6 +423,16 @@ async function mirror(): Promise<void> {
   const told: string[] = [];
   const mergedHere = new Map<string, Take>();
   for (const p of paths) {
+    parked.delete(p);
+    if (hubSession(p)) {
+      try {
+        if (await mirrorSession(root, p)) told.push(p);
+        failures.delete(p);
+      } catch (err) {
+        failed(p, err);
+      }
+      continue;
+    }
     const files = !fs.existsSync(p) ? null : fs.statSync(p).isDirectory() ? listFiles(p) : [p];
     if (!files) {
       await removeOpfs(root, p.slice(ROOT.length + 1));
@@ -411,6 +471,7 @@ async function mirror(): Promise<void> {
         // a merged file is agreed as this tab had it, until the merge is in memory too (below): a write made here
         // meanwhile then still merges onto storage's
         remember(f, mergedHere.has(f) ? new TextEncoder().encode(mergedHere.get(f)!.expect!) : data);
+        parked.delete(f);
         failures.delete(f);
         told.push(f);
       } catch (err) {
@@ -456,11 +517,12 @@ async function storedNow(root: FileSystemDirectoryHandle, abs: string, size: num
 }
 
 /** A file's text in browser storage, or null when it is not there. */
-async function readOpfs(root: FileSystemDirectoryHandle, rel: string): Promise<string | null> {
+async function readOpfs(root: FileSystemDirectoryHandle, rel: string, strict = false): Promise<string | null> {
   try {
     const { dir, name } = await dirFor(root, rel, false);
     return await (await (await dir.getFileHandle(name)).getFile()).text();
-  } catch {
+  } catch (err) {
+    if (strict && (err as Error).name !== 'NotFoundError') throw err;
     return null;
   }
 }
@@ -532,7 +594,8 @@ function failed(p: string, err: unknown) {
   const n = (failures.get(p) ?? 0) + 1;
   if (n >= TRIES) {
     failures.delete(p);
-    console.warn(`[moga] could not save ${p.slice(ROOT.length + 1)} to browser storage; giving up until it changes`, err);
+    parked.add(p);
+    console.warn(`[moga] could not save ${p.slice(ROOT.length + 1)} to browser storage; retrying on resume or change`, err);
     return;
   }
   failures.set(p, n);
@@ -545,6 +608,8 @@ export async function reset(): Promise<void> {
   const top = await navigator.storage.getDirectory();
   await top.removeEntry(OPFS_DIR, { recursive: true }).catch(() => {});
   vol.reset();
+  parked.clear();
+  failures.clear();
   unloaded.clear();
 }
 

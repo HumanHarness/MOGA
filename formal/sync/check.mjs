@@ -112,9 +112,29 @@ const REVERSAL = {
   ReversalWitness: 'NoPartialABA violated', // Both intervening writes and the surviving inverse actually ran.
 };
 
+// #1619. Crash between file replacements or after recording the inverse, and lose its reply.
+const MULTI_FILE = {
+  MultiFile: 'pass',
+  MultiForget: 'Atomic violated', // A partial inverse becomes an outside edit.
+  MultiBlind: 'Atomic violated', // Recovery writes over another editor's post-crash changes.
+  MultiDuplicate: 'Once violated', // Restart has forgotten an accepted sequence number.
+  MultiWitness: 'NoLostAnswer violated', // A peer write, lost reply, replay and fresh join all ran.
+};
+
 check(here, 'Room', EXPECT, [
+  { module: 'MultiFile', expect: MULTI_FILE },
   { module: 'Undo', expect: UNDO },
   { module: 'Save', expect: SAVE },
   { module: 'Collections', expect: COLLECTIONS },
   { module: 'Reversal', expect: REVERSAL },
+  {
+    module: 'BranchPins',
+    expect: {
+      BranchPins: 'pass',
+      PinsLatest: 'Exact violated',
+      PinsPartial: 'ReadyOnly violated',
+      PinsOrder: 'Exact violated',
+      PinsWitness: 'NoReplay violated',
+    },
+  },
 ]);

@@ -57,7 +57,7 @@ export const historyInputs = {
       commit: { type: 'string', description: 'A commit id: what it changed, or with path that file as it was then' },
       from: { type: 'string', description: 'With to: what changed over that stretch of commits' },
       to: { type: 'string', description: 'Default: now' },
-      path: { type: 'string', description: 'A file, e.g. compositions/teaser.json or assets/botCard.json' },
+      path: { type: 'string', description: 'A project file such as compositions/teaser.tsx or assets/botCard.json' },
       composition: { type: 'string', description: 'Only the commits that changed this composition' },
       element: { type: 'string', description: "With composition: only the commits that changed this element (a component layer's code too)" },
       snapshots: { type: 'boolean', default: false },

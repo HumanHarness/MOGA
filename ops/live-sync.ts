@@ -9,7 +9,7 @@ import { applyAll, formatFile, isDevicesFull, isProjectDeleted, parseFile, type 
 import { fingerprint, thisDevice } from './device.ts';
 import { mediaTable, setUpload, type MediaUpload } from './media-ids.ts';
 import { liveMediaFrom } from './media-away.ts';
-import { hubUrl, token } from './hub.ts';
+import { hubUrl, session, token } from './hub.ts';
 import {
   bindingOf,
   cloudProjects,
@@ -223,7 +223,27 @@ export const host: { on: boolean; media: boolean | 'lazy'; keep?: (file: string,
  * chat whose reply another device is making, a media file on its way here or to the Hub. The Studio's event streams. */
 export const heard = new Set<(dir: string, file: string) => void>();
 
-const running = new Map<string, { sync: LiveSync; unwatch: () => void; at: number; paused?: boolean; resumed?: number }>();
+const running = new Map<
+  string,
+  { sync: LiveSync; unwatch: () => void; at: number; paused?: boolean; resumed?: number; account?: string; switched?: boolean }
+>();
+const OTHER_ACCOUNT = 'This copy is syncing with another account. Sign back in to that account to continue.';
+
+/** Browser tabs share their sign-in. Retain a live copy and its pending edits for
+ * its own account, even when another tab signs out or switches accounts. */
+export function syncAccountChanged() {
+  const account = session()?.user.id;
+  for (const r of running.values()) {
+    if (!r.account) continue;
+    if (r.account !== account && !r.switched) {
+      r.switched = true;
+      if (!r.paused) r.sync.stop();
+    } else if (r.account === account && r.switched) {
+      r.switched = false;
+      if (!r.paused) r.sync.start();
+    }
+  }
+}
 /** How long a project's link may stay offline, asking the room again and again, before it stops asking: the person
  * reconnects by hand (live_sync_reconnect, 重新连接 in the cloud panel), so a Hub that cannot be reached costs nothing for
  * as long as the Studio stays open (cost/reconnect-forever). */
@@ -250,7 +270,9 @@ function pinging(ws: WebSocket): Socket {
  * plan's devices all editing it. Edits made here meanwhile would be another version of the project; it edits again by
  * itself. null when it may. A reader takes no notes either. */
 export function refusedHere(dir: string): { why: string; read: boolean } | null {
-  const s = (running.get(dir) ?? running.get(path.resolve(dir)))?.sync.status();
+  const r = running.get(dir) ?? running.get(path.resolve(dir));
+  if (r?.switched) return { why: OTHER_ACCOUNT, read: true };
+  const s = r?.sync.status();
   if (s?.read) return { why: s.read, read: true };
   return isDevicesFull(s?.error) ? { why: s!.error!, read: false } : null;
 }
@@ -355,7 +377,7 @@ function begin(dir: string, room: string): LiveSync {
     watching();
     present?.stop();
   };
-  running.set(dir, { sync, unwatch, at: Date.now() });
+  running.set(dir, { sync, unwatch, at: Date.now(), account: view ? undefined : session()?.user.id });
   return sync.start();
 }
 /** Files on their way, here, or up to the Hub from here or another device, said to the Studio at most once a second
@@ -493,6 +515,7 @@ export async function setLiveSync(
       'a cloud project is always live-synced, as a Figma file is: to keep working without the cloud, work in a copy that was never saved there, or delete the cloud project (cloud_delete)',
     );
   }
+  if (running.get(dir)?.switched) throw new Error(OTHER_ACCOUNT);
   if (!token()) throw new Error('sign in to MOGA Hub first (hub_sign_in): a synced project is kept under your account');
   if (room !== undefined && !ROOM.test(room)) throw new Error('room is 8 to 64 letters, digits, - or _');
   // local or left: joining until it is in its room; a failed save or join leaves it local
@@ -573,7 +596,7 @@ function pause(dir: string) {
 /** 重新连接: a link that stopped asking (paused) starts again, with a fresh LINK_GIVE_UP_MS. */
 export function reconnectLiveSync(dir: string) {
   const r = running.get(path.resolve(dir)) ?? running.get(dir);
-  if (r?.paused) {
+  if (r?.paused && !r.switched) {
     r.paused = false;
     r.resumed = Date.now();
     r.sync.start();
@@ -585,6 +608,7 @@ export function liveSyncStatus(dir: string): SyncStatus | { state: 'off'; delete
   const room = roomOf(dir);
   const r = running.get(dir);
   const live = r?.sync.status();
+  if (live && r?.switched) return { ...live, read: OTHER_ACCOUNT };
   if (live) return r?.paused ? { ...live, paused: true } : live;
   const k = keptLink(dir);
   if (!room || k?.state === 'left') return { state: 'off', ...(k?.state === 'left' ? { deleted: k.at } : {}) };
@@ -629,6 +653,7 @@ export function resumeLiveSync(dir: string) {
   const room = roomOf(dir);
   const r = running.get(dir);
   // turned away for the plan's device limit: asked again now and then, a device may have closed it since
+  if (r?.switched) return;
   const again = !!r && isDevicesFull(r.sync.status().error) && Date.now() - r.at > AGAIN_MS;
   // a viewer needs no account: its link is its key
   if (room && (r?.sync.room !== room || again) && (token() || viewOf(dir))) begin(dir, room);

@@ -698,6 +698,7 @@ export async function signOut(): Promise<{ signedOut: boolean }> {
   const s = session();
   if (!s) return { signedOut: false };
   await call('/v1/auth/logout', { method: 'POST', headers: authed() }).catch(() => undefined);
+  if (session()?.token !== s.token) return { signedOut: false };
   saveSession(null);
   return { signedOut: true };
 }
@@ -708,9 +709,14 @@ export async function me(): Promise<HubUser | null> {
   if (!s) return null;
   try {
     const user = await call<HubUser>('/v1/me', { headers: authed() });
+    // A refresh can finish after a sign-out or another tab's sign-in.
+    const now = session();
+    if (now?.token !== s.token) return now?.user ?? null;
     saveSession({ ...s, user });
     return user;
   } catch (e) {
+    const now = session();
+    if (now?.token !== s.token) return now?.user ?? null;
     if (/not signed in/.test((e as Error).message)) {
       saveSession(null);
       return null;
@@ -728,6 +734,7 @@ export async function setProfile(o: { name?: string; avatar?: Uint8Array | null 
     body: JSON.stringify({ name: o.name, avatar: o.avatar === undefined ? undefined : o.avatar && Buffer.from(o.avatar).toString('base64') }),
     headers: { ...authed(), 'content-type': 'application/json' },
   });
+  if (session()?.token !== s.token) throw new Error('The account changed while updating the profile.');
   saveSession({ ...s, user });
   return user;
 }
