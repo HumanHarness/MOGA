@@ -2760,11 +2760,18 @@ mod hold_tests {
             m.set_real_time(real_time);
             p.media = Some(m);
             // a plays: drawn once its first frame is back
-            let mut k = 25;
+            let mut k = 0;
             while shown(&mut p, &comp.frame(k as f64 / 30.0)) != [100] {
-                assert!(real_time && k < 60, "a never shown");
+                assert!(
+                    real_time && k < 25,
+                    "a never shown (real time {real_time}, k {k})"
+                );
                 k += 1;
                 std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            // and plays on up to the cut
+            for k in k + 1..30 {
+                assert_eq!(shown(&mut p, &comp.frame(k as f64 / 30.0)), [100]);
             }
             if !real_time {
                 // exact: the cut waits for b

@@ -1004,14 +1004,17 @@ impl Media {
         }
     }
 
-    /// A reader never waits for a seat on the drawing thread. Limit speculative readers
-    /// first. A visible element beyond the limit can still draw synchronously.
-    fn request(&mut self, key: &Stream) -> bool {
+    /// A reader never waits for a seat on the drawing thread. Readers for what is coming (a cut pre-rolled, a clip
+    /// cued) are limited; a clip drawn now (`shown`) always reads ahead. Refusing it one made the drawing thread open a
+    /// decoder and decode from the key frame for it on every draw: eight tracks of cuts on the Mac mini filled the
+    /// seats with pre-rolled and retiring readers by the third cut and stalled each draw 1.7–2.5 s (#1534).
+    fn request(&mut self, key: &Stream, shown: bool) -> bool {
         if self.pace != Pace::Live || self.frames.contains_key(&key.src) {
             return true;
         }
         const READERS: usize = 16;
-        if !self.requested.contains_key(key)
+        if !shown
+            && !self.requested.contains_key(key)
             && self.requested.len() + self.retiring.len() >= READERS
         {
             return false;
@@ -1044,7 +1047,9 @@ impl Media {
             return;
         }
         let key = self.stream(src, element);
-        if !self.opening.contains_key(&key) && !self.clips.contains_key(&key) && self.request(&key)
+        if !self.opening.contains_key(&key)
+            && !self.clips.contains_key(&key)
+            && self.request(&key, true)
         {
             self.start_open(key, false);
         }
@@ -1057,22 +1062,23 @@ impl Media {
     }
 
     pub(crate) fn preroll_for(&mut self, src: &str, element: &str, k: i64, fps: f64) {
-        self.pin_start(src, element, k, fps, false);
+        self.pin_start(src, element, k, fps, false, false);
     }
 
     /// The initial playhead is exact. Asking for its predecessor as well can
     /// require decoding a whole previous GOP before the first draw.
     pub(crate) fn cue_at(&mut self, src: &str, element: &str, k: i64, fps: f64) {
-        self.pin_start(src, element, k, fps, self.pace == Pace::Live);
+        self.pin_start(src, element, k, fps, self.pace == Pace::Live, true);
     }
 
-    fn pin_start(&mut self, src: &str, element: &str, k: i64, fps: f64, exact: bool) {
+    /// `shown`: the clip is on screen at the playhead cued, not one a coming cut shows.
+    fn pin_start(&mut self, src: &str, element: &str, k: i64, fps: f64, exact: bool, shown: bool) {
         let key = self.stream(src, element);
         let rate = Rate::from_f64(fps);
         if self.given.contains_key(&(src.to_owned(), k)) {
             return;
         }
-        if !self.request(&key) {
+        if !self.request(&key, shown) {
             return;
         }
         let frame = self.frame;
@@ -1193,7 +1199,7 @@ impl Media {
         if self.given.keys().any(|(s, _)| s == src) {
             return Ok(());
         }
-        if !self.request(&key) {
+        if !self.request(&key, true) {
             return Ok(());
         }
         self.clip(&key).map(|_| ())
@@ -1356,7 +1362,7 @@ impl Media {
         }
         let (pace, frame, real_time, cut_waits) =
             (self.pace, self.frame, self.real_time, self.entering.1 > 0);
-        if !self.request(&key) {
+        if !self.request(&key, true) {
             let mut decoder = self.backend.open_clip(&self.path(src))?;
             let frames = still_frames(decoder.timing(), rate);
             let index = frames
@@ -1364,6 +1370,37 @@ impl Media {
                 .or_else(|| frames.last())
                 .ok_or_else(|| err(format!("{src} has no video frames")))?;
             return decoder.frame(*index).map(Arc::new);
+        }
+        // in real time a clip not open yet is opened off the drawing thread, as a coming cut's is
+        if self.real_time() && !self.clips.contains_key(&key) && !self.frames.contains_key(src) {
+            use std::sync::mpsc::TryRecvError;
+            match self.opening.get(&key).map(|o| o.try_recv()) {
+                // no thread to open it on: opened here below
+                None => {
+                    self.start_open(key.clone(), false);
+                    if self.opening.contains_key(&key) {
+                        self.entering.0 += 1;
+                        return Err(err(PENDING));
+                    }
+                }
+                Some(Err(TryRecvError::Empty)) => {
+                    self.entering.0 += 1;
+                    return Err(err(PENDING));
+                }
+                Some(got) => {
+                    self.opening.remove(&key);
+                    let got = got
+                        .unwrap_or_else(|_| Err(err("the thread opening the clip ended")))
+                        .map(|r| Clip {
+                            drawn: 0,
+                            decoder: Source::Ahead(Box::new(r)),
+                            plans: HashMap::new(),
+                            last: None,
+                            entering: None,
+                        });
+                    self.clips.insert(key.clone(), got);
+                }
+            }
         }
         let readers = self.requested.len().max(1);
         let clip = self.clip(&key)?;
@@ -1806,6 +1843,49 @@ mod tests {
         // then it plays on as any clip in view
         m.next_frame();
         assert!(m.still_for("c.mp4", "in", k + 1, 30.0).is_ok());
+    }
+
+    #[test]
+    fn a_clip_drawn_reads_ahead_even_when_coming_cuts_fill_the_seats() {
+        // #1534: refused a reader, a clip drawn was decoded from its key frame on the drawing thread at every draw
+        let (mut m, _) = counted(300, 0, Pace::Live);
+        m.next_frame();
+        for k in 0..20 {
+            m.preroll_for("c.mp4", &format!("cut{k}"), 30 + k, 30.0);
+        }
+        assert_eq!(
+            m.still_for("c.mp4", "drawn", 40, 30.0).unwrap().pixels[0],
+            40
+        );
+        assert!(matches!(
+            m.clips.get(&m.stream("c.mp4", "drawn")),
+            Some(Ok(Clip {
+                decoder: Source::Ahead(_),
+                ..
+            }))
+        ));
+    }
+
+    #[test]
+    fn in_real_time_a_clip_is_opened_off_the_drawing_thread() {
+        let freed = Arc::new(AtomicU64::new(0));
+        let mut m = Media::new(Box::new(Freed { ms: 80, freed }), "/").pace(Pace::Live);
+        m.set_real_time(true);
+        m.next_frame();
+        let t = std::time::Instant::now();
+        assert_eq!(m.still_for("c.mp4", "in", 0, 30.0).unwrap_err().0, PENDING);
+        assert!(t.elapsed().as_millis() < 40, "{:?}", t.elapsed());
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        let mut k = 0;
+        loop {
+            k += 1;
+            m.next_frame();
+            if m.still_for("c.mp4", "in", k, 30.0).is_ok() {
+                break;
+            }
+            assert!(std::time::Instant::now() < until);
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
     }
 
     #[test]
