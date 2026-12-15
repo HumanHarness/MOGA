@@ -163,7 +163,10 @@ impl Cached {
             }
             // '/' between names on every system, so a page names the same frames everywhere
             let rel = path.strip_prefix(folder).unwrap_or(&path);
-            let rel: Vec<_> = rel.components().map(|c| c.as_os_str().to_string_lossy()).collect();
+            let rel: Vec<_> = rel
+                .components()
+                .map(|c| c.as_os_str().to_string_lossy())
+                .collect();
             files.push((rel.join("/"), self.files[&path].hash));
         }
         let hash = super::folder_hash(files.iter().map(|(p, h)| (p.as_str(), *h)));

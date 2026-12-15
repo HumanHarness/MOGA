@@ -50,6 +50,10 @@
 //!   { op: "outsideKept", key, frame, name, width, height } + a kept page frame's file → {} with that frame handed in
 //!                                              as the page's, or `{ miss }` when the file does not decode
 //!   { op: "encodePage", name, width } + straight RGBA → {} + the page frame as a kept file (premultiplied, MOG2)
+//!   { op: "pageBake", at, count }              → { pages: [wanted], unhashed: [src] }: the page frames of `count` frames from `at`
+//!                                              (at most PAGE_BAKE_MOST), as an export asks for them, named, once each;
+//!                                              laid out only, for a host baking `<Html>` elements ahead of the playhead;
+//!                                              `unhashed`: pages whose folders it should hash first (`pageFolders`)
 //!
 //! `draw` and `pixels` also answer `wants: [{ src, frames: [index, …], waited }]` when a fed clip asked for frames (the
 //! one a drawing waits on first, then those it shows next): a host decodes them and hands them in with `frame`.
@@ -75,6 +79,9 @@ use crate::{FaceInfo, Painter, Tally};
 
 /// The picture a baked frame shown (`show`) is drawn from: one at a time, each replacing the one before.
 const BAKED_SRC: &str = "moga:baked";
+
+/// The most frames one `pageBake` lays out: a host asks again for the next ones, so the engine is not held long.
+const PAGE_BAKE_MOST: u32 = 120;
 
 /// What a baked frame's key covers beyond the frame: raise it when the same frame would draw differently (a change
 /// to the renderer's output), so frames baked before are not shown for it.
@@ -263,6 +270,12 @@ pub enum Request {
     EncodePage {
         name: String,
         width: usize,
+    },
+    /// The page frames of `count` frames from `at` on, for a host baking `<Html>` elements whole ahead of the
+    /// playhead: each frame's pages as an export asks for them, named as they are kept, once each.
+    PageBake {
+        at: At,
+        count: u32,
     },
 }
 
@@ -603,9 +616,40 @@ impl Session {
                 }
             }
             Request::EncodePage { name, width } => {
-                let mut px = bytes.ok_or("a page frame to keep comes with its pixels")?.to_vec();
+                let mut px = bytes
+                    .ok_or("a page frame to keep comes with its pixels")?
+                    .to_vec();
                 crate::outside::handed::premultiply(&mut px);
-                return Ok(Step::Data(json!({}), crate::baked::encode(&name, &px, width)));
+                return Ok(Step::Data(
+                    json!({}),
+                    crate::baked::encode(&name, &px, width),
+                ));
+            }
+            Request::PageBake { at, count } => {
+                let mut names = std::collections::HashSet::new();
+                let mut pages = Vec::new();
+                // pages kept whose folder the host has not hashed yet: none of their frames can be named until it has
+                let mut unhashed = std::collections::BTreeSet::new();
+                for i in 0..count.min(PAGE_BAKE_MOST) as i64 {
+                    let frame = self.frame_at(At {
+                        frame: at.frame + i,
+                        rate: at.rate,
+                    })?;
+                    // only what the frame lays out: nothing is drawn, and no page is asked for
+                    let (prims, _) = self.painter.paint(&frame);
+                    let handed = self.handed.borrow();
+                    for job in &prims.outside {
+                        if crate::outside::kept(&job.src) && !handed.knows(&job.src) {
+                            unhashed.insert(job.src.clone());
+                        }
+                    }
+                    for w in handed.to_bake(&prims.outside) {
+                        if names.insert(w.names[0].clone()) {
+                            pages.push(w);
+                        }
+                    }
+                }
+                json!({ "pages": pages, "unhashed": unhashed })
             }
             Request::Values { at, wants } => {
                 let t = at.seconds()?;

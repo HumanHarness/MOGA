@@ -127,6 +127,11 @@ impl Handed {
         self.folders.insert(src.to_owned(), hash);
     }
 
+    /// Whether the host has told the folder hash of the page `src` ([`Handed::folder`]).
+    pub fn knows(&self, src: &str) -> bool {
+        self.folders.contains_key(src)
+    }
+
     /// A page's frame handed in as a browser picture, copied to the texture on the GPU.
     #[cfg(target_arch = "wasm32")]
     pub fn hand_bitmap(&mut self, key: &str, frame: i64, bitmap: web_sys::ImageBitmap) {
@@ -145,6 +150,53 @@ impl Handed {
     /// The pages the frame drawn last wanted, once.
     pub fn take_wanted(&mut self) -> Vec<Wanted> {
         std::mem::take(&mut self.wanted)
+    }
+
+    /// The page frames `jobs` (one drawn frame's pages) would want, each as an export asks for it and named as it is
+    /// kept, for a host that bakes them ahead of being shown: a preview takes an export's frame, so one bake serves
+    /// both. Pages not kept (an http(s) src, or a folder not hashed yet) are left out. Keys are as a drawing gives
+    /// them (`src#n`); nothing is held or wanted by this.
+    pub fn to_bake(&self, jobs: &[crate::OutsideJob]) -> Vec<Wanted> {
+        let mut seen: HashMap<&str, usize> = HashMap::new();
+        let mut out = Vec::new();
+        for job in jobs {
+            let n = seen.entry(job.src.as_str()).or_insert(0);
+            let key = format!("{}#{}", job.src, n);
+            *n += 1;
+            let Some(&folder) = self.folders.get(&job.src) else {
+                continue;
+            };
+            if !super::kept(&job.src) {
+                continue;
+            }
+            let request = super::Request {
+                src: &job.src,
+                t: job.t,
+                fps: job.fps,
+                css: job.css,
+                scale: job.scale,
+                params: &job.params,
+                duration: job.duration,
+                mode: super::Mode::Export,
+            };
+            out.push(Wanted {
+                key,
+                src: job.src.clone(),
+                t: job.t,
+                frame: frame_of(job.t, job.fps),
+                fps: job.fps,
+                css: job.css,
+                scale: job.scale,
+                width: job.size[0],
+                height: job.size[1],
+                params: job.params.clone(),
+                duration: job.duration,
+                state: super::page_state(&request),
+                names: vec![super::frame_name(&request, folder, true)],
+                owed: true,
+            });
+        }
+        out
     }
 }
 

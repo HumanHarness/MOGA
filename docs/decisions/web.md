@@ -294,6 +294,8 @@ not run browsers to draw pages for web users, because it costs too much to run.
   export made on the web draws its pages the same way as its preview.
 - **Frames kept.** A page frame drawn on the web is kept in OPFS as the desktop keeps it, under the same name
   ([Html frames kept](gpu-engine.md#html-frames-kept)), and read back instead of drawn the next time it is asked.
+  While the preview rests, each element's frames are baked whole, nearest the playhead first, so playing reads them
+  back.
 
 ## 8. Fonts and colour
 

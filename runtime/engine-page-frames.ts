@@ -4,7 +4,8 @@
 // the page's folder (`pageFolders`, worked out by the host: /api/page-folder, ops/page-frames.ts); from then on each
 // page a frame wants carries its `names`. A page frame found there is handed in from its file (`outsideKept`) and not
 // drawn; one drawn exactly is kept (`encodePage`, then PUT /baked/pages/<name>.rgba.z). A page drawn ahead of the
-// frame shown (playing) is named only when the engine reaches that frame: its pixels wait until then.
+// frame shown (playing) is named only when the engine reaches that frame: its pixels wait until then. A frame baked
+// ahead of the playhead (runtime/engine-page-bake.ts) is kept the same way (`bake`).
 import type { Answered, Ask } from './engine-media.ts';
 import type { PageWanted } from './engine-pages.ts';
 
@@ -25,21 +26,23 @@ export function pageFrames(ask: (req: Ask, bytes?: Uint8Array) => Promise<Answer
   const held = new Map<string, Pixels>();
   let keeping = 0;
 
-  /** Tells the engine the folder of each page in `list` it does not know yet: their frames are named from then on. */
-  const learn = (list: PageWanted[]) => {
-    for (const w of list) {
-      if (told.has(w.src) || /^https?:/i.test(w.src)) continue;
+  /** Tells the engine the folder of each page in `srcs` it does not know yet: their frames are named from then on. */
+  const tell = (srcs: string[]): Promise<unknown> => {
+    for (const src of srcs) {
+      if (told.has(src) || /^https?:/i.test(src)) continue;
       told.set(
-        w.src,
-        fetch(url(`/api/page-folder?src=${encodeURIComponent(w.src)}`))
+        src,
+        fetch(url(`/api/page-folder?src=${encodeURIComponent(src)}`))
           .then((r) => r.json() as Promise<{ hash?: string | null }>)
           .then(async ({ hash }) => {
-            if (hash) await ask({ op: 'pageFolders', folders: { [w.src]: hash } });
+            if (hash) await ask({ op: 'pageFolders', folders: { [src]: hash } });
           })
           .catch(() => {}),
       );
     }
+    return Promise.all(srcs.map((s) => told.get(s)));
   };
+  const learn = (list: PageWanted[]) => void tell(list.map((w) => w.src));
 
   /** Hands in each page of `list` whose frame is kept; the pages that came. */
   const fromKept = async (list: PageWanted[]): Promise<{ key: string; frame: number }[]> => {
@@ -80,14 +83,21 @@ export function pageFrames(ask: (req: Ask, bytes?: Uint8Array) => Promise<Answer
     }
   };
 
-  /** A page frame this browser drew exactly: kept under its name, or held until the engine names it. */
-  const keep = (w: PageWanted, bitmap: ImageBitmap) => {
-    if (keeping >= KEEPING || /^https?:/i.test(w.src) || typeof OffscreenCanvas === 'undefined') return;
+  /** A drawn page's pixels, straight RGBA as the engine's `encodePage` takes them; null where they cannot be read. */
+  const pixels = (bitmap: ImageBitmap): Pixels | null => {
+    if (typeof OffscreenCanvas === 'undefined') return null;
     const c = new OffscreenCanvas(bitmap.width, bitmap.height);
     const g = c.getContext('2d', { colorSpace: 'srgb', willReadFrequently: true });
-    if (!g) return;
+    if (!g) return null;
     g.drawImage(bitmap, 0, 0);
-    const px = { width: bitmap.width, height: bitmap.height, rgba: new Uint8Array(g.getImageData(0, 0, bitmap.width, bitmap.height).data.buffer) };
+    return { width: bitmap.width, height: bitmap.height, rgba: new Uint8Array(g.getImageData(0, 0, bitmap.width, bitmap.height).data.buffer) };
+  };
+
+  /** A page frame this browser drew exactly: kept under its name, or held until the engine names it. */
+  const keep = (w: PageWanted, bitmap: ImageBitmap) => {
+    if (keeping >= KEEPING || /^https?:/i.test(w.src)) return;
+    const px = pixels(bitmap);
+    if (!px) return;
     const name = w.names?.[w.names.length - 1];
     if (name) return void put(name, px);
     held.set(`${w.key}@${w.frame}`, px);
@@ -106,11 +116,17 @@ export function pageFrames(ask: (req: Ask, bytes?: Uint8Array) => Promise<Answer
     }
   };
 
+  /** A page frame baked ahead (runtime/engine-page-bake.ts), kept under its name; done once it is written. */
+  const bake = async (name: string, bitmap: ImageBitmap) => {
+    const px = pixels(bitmap);
+    if (px) await put(name, px);
+  };
+
   /** A new composition, or the project's files changed: folders are hashed again. */
   const forget = () => {
     told.clear();
     held.clear();
   };
 
-  return { fromKept, keep, named, forget };
+  return { fromKept, keep, named, forget, tell, bake };
 }

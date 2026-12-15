@@ -9,6 +9,7 @@ import { mediaDriver, type Answered, type Ask, type ProjectFiles, type Wanted } 
 import type { PagesDrawn, PageWanted } from './engine-pages.ts';
 import { baker } from './engine-bake.ts';
 import { pageFrames } from './engine-page-frames.ts';
+import { pageBaker } from './engine-page-bake.ts';
 
 export type { Answered, Ask, ProjectFiles };
 
@@ -168,6 +169,19 @@ export async function serveEngine(
     for (const e of got.errors) console.warn(`moga: html ${e.key}: ${e.error}`);
     return [...fromFile, ...got.drawn.map(({ key, frame }) => ({ key, frame }))];
   };
+  // pages this browser draws: each baked whole while the preview rests (runtime/engine-page-bake.ts)
+  const pageBake = kept
+    ? pageBaker({
+        ask,
+        frames: kept,
+        draw: (list, budget) => drawPages!(list, budget, (shim ||= pkg.pageShim())),
+        keptOf: async (names) => {
+          const res = await fetch(new URL(`/api/pages-kept?names=${names.join(',')}`, originBase()).href).catch(() => null);
+          return res?.ok ? (((await res.json()) as { kept?: string[] }).kept ?? []) : [];
+        },
+        busy: () => playingNow || paging,
+      })
+    : null;
   const refused = new Set<string>();
   /** The frames of the pages in `list` drawn and handed in, by whoever draws them here; the pages that came. */
   const bring = (list: PageWanted[], budget: number): Promise<{ key: string; frame: number }[] | typeof WAITING> => {
@@ -289,6 +303,7 @@ export async function serveEngine(
     const run = ++playing;
     playingNow = true;
     bake?.stop();
+    pageBake?.stop();
     void ask({ op: 'meta' }).then(({ answer }) => {
       const meta = answer as Meta | null;
       if (!meta || run !== playing) return;
@@ -314,6 +329,7 @@ export async function serveEngine(
             playing++;
             playingNow = false;
             bake?.rest(frame, rate);
+            pageBake?.from(frame, rate);
             return emit({ moga: 'ended', frame });
           }
           const boxes = follow.length ? (await ask({ op: 'boxes', at, ids: follow })).answer : undefined;
@@ -328,7 +344,10 @@ export async function serveEngine(
   const pause = () => {
     playing++;
     playingNow = false;
-    if (restRate) bake?.rest(shown, restRate);
+    if (restRate) {
+      bake?.rest(shown, restRate);
+      pageBake?.from(shown, restRate);
+    }
     return shown;
   };
   return {
@@ -342,12 +361,14 @@ export async function serveEngine(
         shown = at.frame;
         // a still frame drawn (a scrub, a seek): a bake waits until the preview rests again
         bake?.rest(at.frame, (restRate = at.rate));
+        pageBake?.from(at.frame, at.rate);
         return draw(at);
       }
       // what frames draw changes: what the bake knew of them goes
       if (req.op === 'load' || req.op === 'shown') {
         bake?.forget();
         kept?.forget();
+        pageBake?.forget();
       }
       if (req.op === 'pixels' || req.op === 'planes') return exactly(req);
       return ask(req, bytes);
