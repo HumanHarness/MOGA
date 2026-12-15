@@ -303,7 +303,10 @@ impl Cached {
         for c in std::mem::take(&mut self.copies) {
             let row = (c.width * 4) as usize;
             let padded = row.div_ceil(256) * 256;
-            let data = c.buffer.slice(..).get_mapped_range();
+            // a copy whose map failed is not kept, as when the poll fails: the page draws that frame again
+            let Ok(data) = c.buffer.slice(..).get_mapped_range() else {
+                continue;
+            };
             let mut px = Vec::with_capacity(row * c.height as usize);
             for y in 0..c.height as usize {
                 px.extend_from_slice(&data[y * padded..y * padded + row]);
@@ -521,7 +524,7 @@ mod tests {
         device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
         let row = (copy.width * 4) as usize;
         let padded = row.div_ceil(256) * 256;
-        let data = copy.buffer.slice(..).get_mapped_range();
+        let data = copy.buffer.slice(..).get_mapped_range().unwrap();
         (0..copy.height as usize)
             .flat_map(|y| data[y * padded..y * padded + row].to_vec())
             .collect()
@@ -551,6 +554,7 @@ mod tests {
                     | wgpu::TextureUsages::COPY_DST
                     | wgpu::TextureUsages::TEXTURE_BINDING,
                 view_formats: &[],
+                texture_binding_view_dimension: None,
             })
         };
         let request = |t: f64, mode| Request {
