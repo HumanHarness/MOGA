@@ -435,6 +435,18 @@ pub trait Frames: Send + Sync {
 /// Reserve at most one extra hardware session per interval while a cut overlaps.
 pub const PREROLL_STEPS: usize = 3;
 
+/// EXPERIMENT (#1564): how many half-second steps a player reads cuts ahead, `MOGA_LEAD` or [`PREROLL_STEPS`]; to
+/// measure, reverted before review.
+pub fn lead_steps() -> usize {
+    static STEPS: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    *STEPS.get_or_init(|| {
+        std::env::var("MOGA_LEAD")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(PREROLL_STEPS)
+    })
+}
+
 /// A platform's decoders. Shared with the threads that decode ahead ([`Pace`]), each of which opens its own clip.
 pub trait Backend: Send + Sync {
     fn name(&self) -> &'static str;

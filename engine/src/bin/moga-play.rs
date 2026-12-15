@@ -298,7 +298,7 @@ impl App {
         if self.clips && self.frame_ms.len() % 2 == 0 {
             let comp = &self.comp;
             let painter = &mut self.painter;
-            for step in 1..=moga_gpu::media::PREROLL_STEPS {
+            for step in 1..=moga_gpu::media::lead_steps() {
                 let lead = PREROLL * step as f64;
                 if lead >= comp.duration {
                     break;
