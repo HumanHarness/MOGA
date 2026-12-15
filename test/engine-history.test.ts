@@ -149,3 +149,33 @@ export default (<Composition id="main" width={1280} height={720} fps={30} durati
   assert.equal((await request({ tsx, branch: 'A', version: a!.version })).status, 404);
   assert.deepEqual(notice(), saved);
 });
+
+test('a composition still in JSON at an older version is converted from that version, not from the files now', async (t) => {
+  const dir = tmpProject('depth');
+  const ctx = createContext(dir);
+  const server = await listen(createHandler(ctx.project, { ctx }));
+  t.after(async () => {
+    server.close();
+    await ctx.renderer.close();
+  });
+  const port = (server.address() as { port: number }).port;
+  const file = path.join(dir, 'compositions/depth.json');
+  const before = fs.readFileSync(file, 'utf8');
+  const old = checkpoint(ctx.project);
+  // the composition changes after the version: its title says something else now
+  fs.writeFileSync(file, before.replace('Depth, not layers', 'Depth, changed since'));
+  checkpoint(ctx.project);
+  const get = async (q: Record<string, string>) => {
+    const r = await fetch(`http://127.0.0.1:${port}/api/engine-source?${new URLSearchParams(q)}`);
+    return { status: r.status, ...((await r.json()) as { entry?: string; files?: Record<string, string>; version?: string; dir?: string; error?: string }) };
+  };
+  const then = await get({ composition: 'depth', version: old });
+  assert.equal(then.status, 200, then.error);
+  assert.equal(then.version, old);
+  assert.match(then.files![then.entry!]!, /text="Depth, not layers"/);
+  // clips and pictures still open from the project itself
+  assert.equal(then.dir, path.resolve(dir));
+  const now = await get({ composition: 'depth' });
+  assert.match(now.files![now.entry!]!, /text="Depth, changed since"/);
+  assert.equal((await get({ composition: 'depth', version: 'not-a-commit' })).status, 404);
+});

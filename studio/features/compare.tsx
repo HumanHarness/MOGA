@@ -7,6 +7,8 @@ import { cleanup, computed, effect, signal, Storage, Text, View, WebView, type J
 import { base, inAppStage, WEB, type Region } from '../api';
 import { tsxAt } from './history-list';
 import { handsDoc } from './stage-asks';
+import { EngineView } from './native-stage';
+import { supportsNativePreview } from './preview-quality';
 import { Box } from '../ui/pick-box';
 import { compareLength, duration, info, versions, lang, mode, playhead, playing, revision, selection, stamp, timeline } from '../store';
 import { Slider } from '../ui/scrub';
@@ -131,6 +133,11 @@ const sideLabel = (side: 'before' | 'after') => {
   return at;
 };
 
+/** Each version drawn by the engine natively, on a renderer of its own on the Studio's device (native-stage.tsx
+ * EngineView), as the preview draws: on the desktop. The web version and the phone app are handed their documents and
+ * draw on stage pages (the web's engine is its Wasm build in the page). */
+const native = () => supportsNativePreview && !handsDoc();
+
 /** NSH sets up its reply channel for a page it is handed as HTML. Each window shares one copy
  * of each page across all the frames in its comparison. */
 const html = scoped('');
@@ -146,11 +153,12 @@ function page(at: string, name: string, set: (page: string) => void) {
 }
 scopeEffect(() => {
   const at = base();
+  if (native()) return;
   if (inAppStage(at)) return html.set('in-app');
   return page(at, 'stage', html.set);
 });
 scopeEffect(() => {
-  if (comparing() && !handsDoc()) return page(base(), 'engine-stage', engineHtml.set);
+  if (comparing() && !handsDoc() && !native()) return page(base(), 'engine-stage', engineHtml.set);
 });
 
 /** The layers to solo: the element looked at, or every layer an asset is used by. */
@@ -316,17 +324,24 @@ function Stage(props: { composition?: string; branch?: string; version: string; 
   };
   return (
     <View class="absolute inset-0 overflow-hidden bg-surface-container-lowest">
-      <If when={documentHtml()}>
-        <WebView
-          ref={(r) => (web = r)}
-          src={stageSrc() || undefined}
-          html={stageSrc() ? undefined : documentHtml()}
-          baseUrl={`${base()}/runtime/${tsx() ? 'engine-stage' : 'stage'}.html`}
-          scrollable={false}
-          onMessage={bind((e) => message(e.data))}
-          class="absolute inset-0"
-          testID={props.testID}
-        />
+      <If
+        when={native()}
+        else={
+          <If when={documentHtml()}>
+            <WebView
+              ref={(r) => (web = r)}
+              src={stageSrc() || undefined}
+              html={stageSrc() ? undefined : documentHtml()}
+              baseUrl={`${base()}/runtime/${tsx() ? 'engine-stage' : 'stage'}.html`}
+              scrollable={false}
+              onMessage={bind((e) => message(e.data))}
+              class="absolute inset-0"
+              testID={props.testID}
+            />
+          </If>
+        }
+      >
+        <EngineView attach={(r) => (web = r)} onMessage={bind(message)} testID={props.testID} />
       </If>
       <If when={!ready()}>
         <View class="absolute inset-0 items-center justify-center bg-surface-container-lowest" style={{ pointerEvents: 'none' }}>

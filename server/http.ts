@@ -1,6 +1,8 @@
 // The full HTTP surface (DP6): the stage server, the operation API and the Studio app.
 //   GET  /api/stage, /runtime, /core, fonts       → ops/stage-server.ts
-//   GET  /api/engine-source?composition=x       → ops/engine-preview.ts (the preview through the engine; &tune=<JSON>)
+//   GET  /api/engine-source?composition=x       → ops/engine-preview.ts (the preview through the engine; &tune=<JSON>, or
+//                                                 &version=<id> for one still in JSON at an older version)
+//   GET  /api/engine-source?package=<name>&item=<kind:name> → a Hub item as the engine's source (ops/market-preview.ts)
 //   GET  /api/engine-source?tsx=compositions/x.tsx → the same for a TSX composition, as written (&tune=<JSON> or &version=<id> with optional &branch=<name>)
 //   POST /api/pages  { pages, budget }            → server/pages.ts (the <Html> pages an engine preview wants, drawn by CEF)
 //   GET  /api/baked-stamp                         → { stamp }: the project's files as a baked frame's key takes them
@@ -19,14 +21,15 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { RequestListener, ServerResponse } from 'node:http';
-import { REPO, type Project } from '../ops/project.ts';
+import { Project, REPO } from '../ops/project.ts';
 import type { Context } from '../ops/context.ts';
 import { UIStream, type registry as Registry } from '../ops/registry.ts';
 import { pipeUIMessageStreamToResponse } from 'ai';
 import { serveStage, sendFile, json, listen } from '../ops/stage-server.ts';
 import { enginePreview, nativeFolders, packSheets, pickable, tsxPreview } from '../ops/engine-preview.ts';
 import { branchSource } from '../ops/registry/branch-store.ts';
-import { versionSource } from '../ops/engine-history.ts';
+import { versionProject, versionSource } from '../ops/engine-history.ts';
+import { marketSource } from '../ops/market-source.ts';
 import { parseTsx } from '../ops/tsx-parse.ts';
 import { logError } from '../core/log.ts';
 import { downloadEvents, type Download } from '../ops/download.ts';
@@ -154,6 +157,16 @@ export function createHandler(
       if (serveStage(project, req, res, u)) return;
       // the composition as the engine's source, for the preview through the engine (runtime/engine-stage.html)
       if (u.pathname === '/api/engine-source') {
+        // a Hub item, played before it is imported (studio/features/market-stage.tsx): from its own throwaway project
+        const pkg = u.searchParams.get('package');
+        if (pkg !== null) {
+          try {
+            const { source, dir } = await marketSource(pkg, u.searchParams.get('item') ?? '', u.searchParams.get('theme') || undefined);
+            return json(res, 200, { ...source, sheets: packSheets(dir), ...nativeFolders(dir) });
+          } catch (e) {
+            return json(res, 404, { error: (e as Error).message });
+          }
+        }
         const tsx = u.searchParams.get('tsx');
         const branch = u.searchParams.get('branch');
         const version = u.searchParams.get('version');
@@ -175,15 +188,20 @@ export function createHandler(
         const composition = u.searchParams.get('composition') || '';
         const theme = u.searchParams.get('theme') || undefined;
         let compiled, tune;
+        // a composition still in JSON at an older version (the compare, studio/features/compare.tsx): converted from
+        // that version's files, written out as a project of their own
+        let dir = project.dir;
         try {
-          compiled = project.compiled({ composition });
+          if (version !== null) dir = versionProject(project, version);
+          compiled = dir === project.dir ? project.compiled({ composition }) : new Project(dir).compiled({ composition });
           // values the Studio tuned and has not written (&tune=<JSON>), converted in place of the elements' own
           tune = JSON.parse(u.searchParams.get('tune') || 'null');
         } catch (e) {
           return json(res, 404, { error: (e as Error).message });
         }
         return json(res, 200, {
-          ...enginePreview(project.dir, composition, compiled, theme, tune),
+          ...enginePreview(dir, composition, compiled, theme, tune),
+          ...(version !== null ? { version } : {}),
           sheets: packSheets(project.dir),
           ...nativeFolders(project.dir),
           pickable: pickable(compiled),

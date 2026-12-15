@@ -10,7 +10,9 @@
 // The cache keeps the KEEP versions used last and removes the rest.
 import fs from 'node:fs';
 import path from 'node:path';
-import type { Doc } from '../core/types.ts';
+import type { ComponentSchema, Doc } from '../core/types.ts';
+import { previewDoc, previewHint } from './component-build.ts';
+import { importPackage } from './packages.ts';
 import { importBundle } from './bundles.ts';
 import { download } from './download.ts';
 import { hubUrl, info } from './hub.ts';
@@ -68,7 +70,20 @@ export async function marketStage(name: string, item: string): Promise<MarketSta
       ...(one.doc.meta?.duration !== undefined ? { duration: Number(one.doc.meta.duration) } : {}),
     };
   }
-  // a composition: imported into this version's own throwaway project, never the open one
+  const { p, dir } = await previewProject(pkg, item);
+  // what it shows from the project's media/ is the bundle's media item of that name, played from the Hub
+  const media = new Set((pkg.items ?? []).filter((i) => i.kind === 'media').map((i) => i.name));
+  const doc = mapMedia(p.stageDoc(what), (src) => {
+    const rel = src.replace(/^\//, '').replace(/^media\//, '');
+    return src.replace(/^\//, '').startsWith('media/') && media.has(rel) && !fs.existsSync(path.join(dir, 'media', rel)) ? fileUrl(pkg.hash, rel) : null;
+  }) as Doc;
+  return { kind, name: what, doc, tokens: p.tokens(), duration: +MG.duration(p.compiled({ composition: what })).toFixed(3) };
+}
+
+/** This version's own throwaway project under the cache, with `item` imported as hub_import would, never into the
+ * open one: a composition as itself, a component (a component package's, or one a bundle carries) with a composition
+ * of its own that shows it as preview_component frames it (`component-<tag>`). Names that composition. */
+export async function previewProject(pkg: Awaited<ReturnType<typeof info>>, item: string): Promise<{ p: Project; dir: string; composition: string }> {
   const dir = path.join(cacheRoot(), pkg.hash.slice(7, 23));
   if (!fs.existsSync(path.join(dir, 'moga.json'))) {
     for (const sub of ['compositions', 'assets', 'media']) fs.mkdirSync(path.join(dir, sub), { recursive: true });
@@ -77,20 +92,25 @@ export async function marketStage(name: string, item: string): Promise<MarketSta
   const now = new Date();
   fs.utimesSync(dir, now, now);
   const p = new Project(dir);
-  if (!p.list('compositions').includes(what)) {
+  const [kind, ...rest] = item.split(':');
+  const what = rest.join(':');
+  const composition = kind === 'component' ? `component-${what}` : what;
+  if (!p.list('compositions').includes(composition)) {
     const bytes = await download(`${hubUrl()}/v1/blobs/${pkg.hash}?preview=1`, {
       label: `${pkg.name}@${pkg.version}`,
       key: `hub-preview-${pkg.hash.slice(7, 39)}`,
     });
-    if (readAny(bytes).manifest.hash !== pkg.hash) throw new Error(`${name} came back as another version`);
-    importBundle(p, bytes, { items: [item], replace: true, skipRemote: true });
+    const { manifest } = readAny(bytes);
+    if (manifest.hash !== pkg.hash) throw new Error(`${pkg.name} came back as another version`);
+    if (manifest.kind === 'bundle') importBundle(p, bytes, { items: [item], replace: true, skipRemote: true });
+    else importPackage(p, bytes, { replace: true });
+    if (kind === 'component') {
+      const schema = p.components()[what] as ComponentSchema | undefined;
+      if (!schema) throw new Error(`${pkg.name} has no component "${what}"`);
+      const doc = previewDoc(what, schema, { dur: previewHint(schema).dur ?? 3 });
+      fs.writeFileSync(path.join(dir, 'compositions', `${composition}.json`), JSON.stringify(doc, null, 2) + '\n');
+    }
   }
   prune(cacheRoot());
-  // what it shows from the project's media/ is the bundle's media item of that name, played from the Hub
-  const media = new Set((pkg.items ?? []).filter((i) => i.kind === 'media').map((i) => i.name));
-  const doc = mapMedia(p.stageDoc(what), (src) => {
-    const rel = src.replace(/^\//, '').replace(/^media\//, '');
-    return src.replace(/^\//, '').startsWith('media/') && media.has(rel) && !fs.existsSync(path.join(dir, 'media', rel)) ? fileUrl(pkg.hash, rel) : null;
-  }) as Doc;
-  return { kind, name: what, doc, tokens: p.tokens(), duration: +MG.duration(p.compiled({ composition: what })).toFixed(3) };
+  return { p, dir, composition };
 }
