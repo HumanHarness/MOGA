@@ -21,8 +21,13 @@ export function frame(json: unknown, bytes: Uint8Array = new Uint8Array()): Buff
   return Buffer.concat([head, j, len, bytes]);
 }
 
-/** A page server: asks go one at a time, each answered by one framed message (its bytes as they came). */
-export type PageServer = { ask(body: unknown): Promise<Buffer>; close(): void };
+/** A page server: asks go one at a time, each answered by one framed message (its bytes as they came). `close`
+ * resolves once it has ended. */
+export type PageServer = { ask(body: unknown): Promise<Buffer>; close(): Promise<void> };
+
+/** How long a page server told to stop (its stdin closed) has to end CEF's processes and itself before it is killed.
+ * Killed, it took 3–14 s to end on Windows and CEF's processes with it (#1550); told, it ends them at once. */
+const STOPPING_MS = 2000;
 
 /** Starts `command` as a page server (`moga-gpu --pages <dir>`, or a stand-in in tests). */
 export function pageServer(command: string, args: string[], cwd: string, env?: () => Record<string, string>): PageServer {
@@ -80,8 +85,16 @@ export function pageServer(command: string, args: string[], cwd: string, env?: (
     close() {
       const c = child;
       child = null;
-      c?.stdin.end();
-      c?.kill();
+      if (!c || c.exitCode !== null || c.signalCode !== null) return Promise.resolve();
+      return new Promise<void>((done) => {
+        const killing = setTimeout(() => c.kill(), STOPPING_MS);
+        c.once('exit', () => {
+          clearTimeout(killing);
+          done();
+        });
+        // told to stop: moga-gpu ends CEF's processes, then itself (engine/src/bin/moga-gpu.rs `pages`)
+        c.stdin.end();
+      });
     },
   };
 }
@@ -129,10 +142,14 @@ export function pagesWaiting(): Buffer | undefined {
 /** Stops the page server of a project no longer served. */
 export function closePages(dir: string) {
   const key = path.resolve(dir);
-  servers.get(key)?.close();
+  void servers.get(key)?.close();
   servers.delete(key);
 }
 
-process.on('exit', () => {
-  for (const s of servers.values()) s.close();
-});
+/** Stops every page server and waits for them (each killed past STOPPING_MS): what `moga serve --desktop` does before
+ * it ends with the app (cli/moga.ts). An exit without it kills them where they stand: Node's job ends its children. */
+export function endPages(): Promise<void> {
+  const all = [...servers.values()];
+  servers.clear();
+  return Promise.all(all.map((s) => s.close())).then(() => {});
+}

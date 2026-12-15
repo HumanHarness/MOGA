@@ -48,7 +48,7 @@ test('the relay frames asks for the page server and hands back its answers whole
     await assert.rejects(s.ask({ stop: true, pages: [] }), /page server stopped \(3\)/);
     assert.deepEqual(read(await s.ask({ pages: [{ key: 'c.html#0' }] })).json.pages, ['c.html#0']);
   } finally {
-    s.close();
+    await s.close();
   }
 });
 
@@ -56,4 +56,22 @@ test('a framed message is its JSON and its bytes, each after its length', () => 
   const b = frame({ error: 'x' }, new Uint8Array([1, 2]));
   assert.deepEqual(read(b).json, { error: 'x' });
   assert.deepEqual([...read(b).bytes], [1, 2]);
+});
+
+test('a page server is told to stop (its stdin closed) and given time to end, and killed if it does not', async () => {
+  // one that ends when told: closed before the kill would come
+  const told = pageServer(process.execPath, ['-e', `${STAND_IN}\nprocess.stdin.on('end', () => setTimeout(() => process.exit(0), 300));`], process.cwd());
+  await told.ask({ pages: [{ key: 'a.html#0' }] });
+  let began = Date.now();
+  await told.close();
+  const ms = Date.now() - began;
+  assert.ok(ms >= 250 && ms < 1500, `ended when told, in ${ms} ms`);
+  // one that does not: killed once its time is up
+  const deaf = pageServer(process.execPath, ['-e', `${STAND_IN}\nprocess.stdin.on('end', () => setInterval(() => {}, 1000));`], process.cwd());
+  await deaf.ask({ pages: [{ key: 'a.html#0' }] });
+  began = Date.now();
+  await deaf.close();
+  assert.ok(Date.now() - began >= 1900, 'killed only after its time to stop');
+  // closing one never started, or closed already, is done at once
+  await deaf.close();
 });

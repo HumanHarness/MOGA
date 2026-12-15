@@ -1203,6 +1203,17 @@ fn pages(project: &str, cache: Option<&str>, budget: u64) -> Result<(), String> 
             &bytes,
         )?;
     }
+    // stdin closed: the Studio's server stops this page server (server/pages.ts). On Windows CEF's processes are
+    // ended first, so they do not wait on this process's own end, which took seconds there (#1550); then it leaves
+    // without shutting CEF down, whose processes are gone. Frames still queued for the page cache are not written:
+    // they are drawn again when asked.
+    #[cfg(windows)]
+    {
+        moga_gpu::outside::cef::end_children();
+        let _ = std::fs::remove_dir_all(moga_gpu::outside::cef::cache_dir());
+        std::process::exit(0)
+    }
+    #[cfg(not(windows))]
     Ok(())
 }
 
