@@ -97,10 +97,8 @@ export function pickLayer(scene: string, layer: string, box?: Region) {
   });
 }
 /**
- * Only a composition opens, as in After Effects: a double click on an element, on the timeline or on the preview, or the
- * menu's 打开, opens the composition it nests in a tab of its own, or a composition nested inline as itself. A shape, a
- * text, a picture, a component or any other element does not open: it is seen and changed in the composition that
- * holds it ([decision](docs/decisions/studio.md#only-compositions-open)).
+ * The timeline, canvas and 打开 menu enter a nested composition. The tab column can also
+ * isolate a single element on its parent's clock ([decision](docs/decisions/studio.md#only-compositions-open)).
  */
 export function opensLayer(_scene: string, layer: string) {
   const tl = timeline();
