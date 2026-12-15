@@ -213,7 +213,8 @@ preview and choose the page:
    its own `EngineView` on the Studio's device (#1500): each version of a compare (`compare.tsx`: a TSX version by
    `tsx=…&version=`, a branch by `&branch=`, a composition still in JSON at an older version by
    `composition=…&version=`, converted from that version's files written out under `out/engine/versions/<id>/`,
-   `ops/engine-history.ts` `versionProject`), a Hub item before it is imported (`market-stage.tsx`:
+   `ops/engine-history.ts` `versionProject`, its clips and pictures named at the project's own paths, `convert.ts
+   --files`, so the engine opens them as it opens the project's: through their preview copies), a Hub item before it is imported (`market-stage.tsx`:
    `package=…&item=…`, the item converted in its throwaway copy under the cache, `ops/market-source.ts`; a component
    that builds its own DOM comes as an `<Html>` page) and the phone layout's stage (the preview's own). The web version
    and the phone app keep their pages: there the Studio hands the stage its document. Not yet natively: a compare's

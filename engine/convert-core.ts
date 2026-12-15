@@ -87,6 +87,9 @@ export type ConvertOptions = {
   live?: boolean;
   /** groups of shapes written as they were before explicit layers (test/explicit-frames.test.ts) */
   groups?: boolean;
+  /** where the clips and pictures it names are, when not in `dir`: an older version written out apart from its
+   * project (ops/engine-history.ts versionProject) names the project's own files, as a conversion of it now does */
+  files?: string;
 };
 
 export type ConvertResult = {
@@ -172,7 +175,7 @@ export async function convertComposition(o: ConvertOptions): Promise<ConvertResu
   const media = (src: string) => {
     const id = /^media:(.+)$/.exec(src)?.[1];
     const file = id ? (known[id]?.path ?? src) : src;
-    return path.relative(out, path.resolve(dir, file.replace(/^\.?\//, '')));
+    return path.relative(out, path.resolve(o.files ?? dir, file.replace(/^\.?\//, '')));
   };
 
   /** how far a written value may stray from the frame it stands for */

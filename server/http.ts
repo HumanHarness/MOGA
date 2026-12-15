@@ -200,7 +200,7 @@ export function createHandler(
           return json(res, 404, { error: (e as Error).message });
         }
         return json(res, 200, {
-          ...enginePreview(dir, composition, compiled, theme, tune),
+          ...enginePreview(dir, composition, compiled, theme, tune, dir === project.dir ? undefined : project.dir),
           ...(version !== null ? { version } : {}),
           sheets: packSheets(project.dir),
           ...nativeFolders(project.dir),
