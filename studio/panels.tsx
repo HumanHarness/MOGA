@@ -209,21 +209,17 @@ const KEY = 'moga.layout.v2';
  * and their marks), removed, History (反馈与历史), now a popover in the preview header, and the projects panel (工程),
  * now the start screen. The timeline came back as a panel of tracks (features/timeline-panel.tsx). A place left naming only one of them is an empty place that keeps its
  * room: closing the panel beside it left the column standing, blank. */
-const RETIRED = ['marks', 'history', 'projects'];
+const RETIRED = ['marks', 'history', 'projects', 'properties'];
 /** Where a window keeps its layout: the first window as it always has, a project's own window under its project. */
 const keyOf = (w = here()) => (w.win === 'main' ? KEY : `${KEY}@${projectId.of(w)()}`);
 /** Reads the window's layout: its own, else the one last saved in the first window (a project's window starts as the
  * person laid MOGA out). */
-// Snapshot once when restoring this window. Covering Properties with another
-// panel later must not move editors in the preview column.
-export const initialPropertiesPanel = scoped(false);
 export async function loadLayout() {
   const w = here();
   const own = await Storage.getItem(keyOf(w)).catch(() => null);
   const v = own ?? (w.win === 'main' ? null : await Storage.getItem(KEY).catch(() => null));
   w.run(() => {
     restore(v, !own);
-    initialPropertiesPanel.set(isShown('properties') || isFloating('properties'));
   });
 }
 onScope((w) => {
@@ -438,7 +434,6 @@ export function place(id: string, to: Target) {
  * a column at the right); a sub panel under the preview; the preview on the right. */
 function firstPlace(id: string): Target {
   const p = def(id);
-  if (id === 'properties') return { edge: 'right' };
   if (p?.place === 'sub') return isShown(PREVIEW) ? { near: PREVIEW, where: 'bottom' } : { edge: 'bottom' };
   if (id === PREVIEW) return { edge: 'right' };
   const side = stacks(layout()).find((s) => s.tabs.some((x) => def(x)?.place === 'side' && def(x)?.chrome !== false));

@@ -9,15 +9,19 @@ const SERVER = process.env.MOGA_SERVER ?? 'http://127.0.0.1:8790';
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
 
-for (const colorScheme of ['light', 'dark'] as const)
-  test(`a composition in TSX: layers, nodes and values in the tab column (${colorScheme})`, async () => {
+for (const [colorScheme, width] of [
+  ['light', 300],
+  ['dark', 300],
+  ['light', 232],
+] as const)
+  test(`a composition in TSX: layers, nodes and values in the tab column (${colorScheme}, ${width})`, async () => {
     const app = await open('./tsx-nodes-entry.tsx', {
       locale: 'zh-CN',
       width: 1440,
       height: 900,
       colorScheme,
       network: 'live',
-      storage: { 'moga.server': SERVER, 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.tabs': JSON.stringify({ width: 300 }) },
+      storage: { 'moga.server': SERVER, 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.tabs': JSON.stringify({ width }) },
     });
     await app.waitFor('id:rail-chat', { timeout: 60000 });
     await app.drag('id:rail-chat', { x: 0, y: 0 });
@@ -35,17 +39,27 @@ for (const colorScheme of ['light', 'dark'] as const)
       await app.press('id:tsx-node-bar');
       await app.waitFor('id:tsx-value-bar-radius-field');
       expect(app.shows('id:tsx-value-bar-fill-color')).toBe(true);
+      if (width === 232) {
+        await app.wait(300);
+        const label = app.layout('id:tsx-value-bar-radius-focus')!;
+        const field = app.layout('id:tsx-value-bar-radius-field')!;
+        const key = app.layout('id:tsx-value-bar-radius-key')!;
+        expect(label.y + label.height <= field.y).toBe(true);
+        expect(field.x + field.width <= key.x).toBe(true);
+        await app.screenshot(out('tsx-nodes-narrow-' + colorScheme));
+        return;
+      }
       await app.press('id:tsx-node-donut');
       // its wire, `in`, shows the nodes it takes
       await app.waitFor('id:tsx-value-donut-in-ref');
       await app.screenshot(out(`tsx-nodes-values-${colorScheme}`));
 
       // ◇ starts keyframes at the playhead: written, then saved, and the value has its ◆ lit where it stands
-      expect(app.accessibility('id:tsx-value-bar-radius-key')?.name).toBe('在此开始关键帧');
+      expect(app.accessibility('id:tsx-value-bar-radius-key')?.name).toBe('在这里加关键帧');
       await app.press('id:tsx-value-bar-radius-key');
       await app.waitFor('id:tsx-phase-ready', { timeout: 10000 });
       await app.wait(300);
-      expect(app.accessibility('id:tsx-value-bar-radius-key')?.name).toBe('在此设关键帧');
+      expect(app.accessibility('id:tsx-value-bar-radius-key')?.name).toBe('删掉这个关键帧');
       expect(app.shows('id:tsx-refused')).toBe(false);
       await app.screenshot(out(`tsx-nodes-keyed-${colorScheme}`));
     } finally {

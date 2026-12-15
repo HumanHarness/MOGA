@@ -15,7 +15,7 @@ const LAYOUT = JSON.stringify({
         axis: 'col',
         kids: [
           { t: 'stack', id: 'top', tabs: ['preview'] },
-          { t: 'stack', id: 'low', tabs: ['graph'] },
+          { t: 'stack', id: 'low', tabs: ['graph', 'properties'] },
         ],
       },
     ],
@@ -32,7 +32,6 @@ test('a saved graph stays independent of Properties', async () => {
   await app.waitFor('id:panel-graph', { timeout: 20000 });
   await app.waitFor('id:graph-pane');
   expect(app.shows('id:panel-properties')).toBe(false);
-  await app.press('id:rail-properties');
-  await app.waitFor('id:tsx-props');
+  expect(app.shows('id:rail-properties')).toBe(false);
   expect(app.shows('id:graph-pane')).toBe(true);
 }, 90000);

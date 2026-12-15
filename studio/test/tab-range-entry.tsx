@@ -1,4 +1,5 @@
 import { keymap } from 'nsh';
+import { setTabs } from '../features/tab-layout';
 import { rpc } from '../api';
 import { loadProject, openTab } from '../store';
 import '../App';
@@ -23,7 +24,7 @@ const demo = {
   ],
   elements: [
     circle('opener', 'sky', 0, 2, 640, 360, 160, colors.orbit),
-    circle('orbit', 'sky', 2, 6, 640, 360, 320, colors.orbit),
+    { ...circle('orbit', 'sky', 2, 6, 640, 360, 320, colors.orbit), anim: [{ prop: 'x', at: 0, from: 600, to: 640, dur: 1 }] },
     circle('night', 'sky', 6, 10, 640, 360, 260, colors.night),
     circle('sun', 'light', 1, 10, 640, 360, 176, colors.sun),
     circle('end', 'title', 8, 10, 260, 360, 72, colors.end),
@@ -31,6 +32,8 @@ const demo = {
 };
 keymap.bind(
   {
+    f8: () => setTabs({ width: 192 }),
+    f9: () => setTabs({ width: 290 }),
     f6: () =>
       void rpc('put_composition', { name: 'tab-range-demo', composition: demo })
         .then(() => loadProject())

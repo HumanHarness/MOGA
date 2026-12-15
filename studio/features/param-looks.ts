@@ -31,10 +31,8 @@ export type RowKey = { t: number; frame: number; name: string; names: string[]; 
 /** A moment of the keyframe row, as its keyframes make it, whatever the playhead: its frame, and each value with a
  * keyframe there (in the list's order) with that keyframe's own moment. */
 export type RowMoment = { frame: number; names: string[]; ts: number[] };
-/** The keyframe row worked out once per change of the keyframes (or of the value picked): every moment in time order
- * (`ts`: the first keyframe's moment of each, for binary search), and each value's keyframes' moments in time order.
- * What follows the playhead (the value followed, the moment at the playhead) is looked up in it, never rebuilt. */
-export type RowPlan = { picked: string | null; moments: RowMoment[]; ts: Float64Array; frames: Float64Array; values: { name: string; ts: Float64Array }[] };
+/** One entry per composition frame. Only an explicit selection filters the row. */
+export type RowPlan = { picked: string | null; moments: RowMoment[]; ts: Float64Array; frames: Float64Array };
 
 const sorted = (ts: readonly number[]) => Float64Array.from(ts).sort();
 /** The first of `ts` (in time order) at or after t. */
@@ -60,7 +58,7 @@ export function rowPlan(keyed: readonly { name: string; ts: readonly number[] }[
       const f = Math.round(t * fps);
       const m = byFrame.get(f);
       if (!m) byFrame.set(f, { frame: f, names: [x.name], ts: [t] });
-      else if (!m.names.includes(x.name)) {
+      else if (m.names.at(-1) !== x.name) {
         m.names.push(x.name);
         m.ts.push(t);
       }
@@ -71,28 +69,7 @@ export function rowPlan(keyed: readonly { name: string; ts: readonly number[] }[
     moments,
     ts: Float64Array.from(moments, (m) => m.ts[0]!),
     frames: Float64Array.from(moments, (m) => m.frame),
-    values: picked && !only ? [] : values,
   };
-}
-
-/** The value the row follows at the playhead: the picked one, or the one whose keyframe is nearest (at one distance,
- * the first in the list). A binary search per value. */
-export function rowFollows(plan: RowPlan, playhead: number): string | null {
-  if (plan.picked) return plan.picked;
-  let best = Infinity,
-    follows: string | null = null;
-  for (const x of plan.values) {
-    const i = lowerBound(x.ts, playhead);
-    for (const k of [i - 1, i]) {
-      if (k < 0 || k >= x.ts.length) continue;
-      const d = Math.abs(x.ts[k]! - playhead);
-      if (d < best - 1e-9) {
-        best = d;
-        follows = x.name;
-      }
-    }
-  }
-  return follows;
 }
 
 /** The moment on a frame (its place in the plan), or -1. */
@@ -148,8 +125,7 @@ export const DIAMOND_PX = 12;
 export const TICK_PX = 3;
 export const lookAt = (gap: number): RowLook => (gap >= DIAMOND_PX ? 'diamond' : gap >= TICK_PX ? 'tick' : 'band');
 
-/** The keyframe row at the playhead: the value it follows (the picked one, or the one whose keyframe is nearest the
- * playhead), and one diamond per moment, never two (rowPlan, rowFollows and rowKey together, for a whole row). */
+/** All moments, or one selected track. Time only marks the current frame. */
 export function keyRow(
   keyed: readonly { name: string; ts: readonly number[] }[],
   picked: string | null,
@@ -157,7 +133,7 @@ export function keyRow(
   fps: number,
 ): { follows: string | null; keys: RowKey[] } {
   const plan = rowPlan(keyed, picked, fps);
-  const follows = rowFollows(plan, playhead);
+  const follows = plan.picked;
   const at = Math.round(playhead * fps);
   return { follows, keys: plan.moments.map((_, i) => rowKey(plan, i, follows, at)) };
 }

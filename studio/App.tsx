@@ -96,9 +96,7 @@ import { addressReady, followLinks, incoming, offerDesktop, showPlace } from './
 import { opensProject } from '../core/place-link.ts';
 import { launcherReady, launchWindow, reloaded } from './launch';
 import { Splash, splashReady } from './features/splash';
-import { PropsPane } from './features/tsx-props';
 import { GraphPane } from './features/graph-view';
-import { PROPERTIES } from './features/tsx-props-switch';
 import { ensureEngine } from './features/engine';
 import { PhoneApp } from './features/phone';
 import { InAppMoga } from './features/in-app-view';
@@ -165,16 +163,6 @@ onScope(() => {
     order: 0,
     chrome: false,
     render: () => <PreviewPane />,
-  });
-  registerPanel({
-    id: PROPERTIES,
-    get title() {
-      return tr('panel.properties');
-    },
-    icon: 'sliders-horizontal',
-    place: 'sub',
-    order: 15,
-    render: () => <PropsPane />,
   });
   registerPanel({
     id: 'graph',
