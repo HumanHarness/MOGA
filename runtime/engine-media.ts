@@ -169,7 +169,12 @@ export function mediaDriver(
   const planes = opts.planes ?? true;
   const clips = new Map<string, Promise<Clip | null>>();
   const keyOf = ({ src, preview }: Pick<Wanted, 'src' | 'preview'>) => JSON.stringify([src, preview]);
+  // A preview's clip, by the draw its timing came in or the engine last asked for it: its decoder is let go two draws
+  // after, as the engine lets go of the clip (Media::next_frame). The engine starts that count when the timing comes
+  // in (Media::feed_for), not when it asks for the clip, so a clip being opened is kept until then: a rest bake's
+  // readbacks draw on meanwhile, and counting them from the ask let go of a decoder the engine still held (#1578).
   const previews = new Map<string, number>();
+  const opening = new Map<string, Promise<Clip | null>>();
   let draw = 0;
   /** A file's bytes: as the thread with the project's files reads it, from the project's folder in OPFS, or its route. */
   const blob = async (src: string): Promise<Blob> => {
@@ -243,13 +248,19 @@ export function mediaDriver(
         return null;
       }
       await ask({ op: 'clip', src, preview, times, end });
+      if (preview && clips.get(key) === kept) previews.set(key, draw);
       return clip;
     };
-    const kept: Promise<Clip | null> = start().catch((e: unknown) => {
-      if (clips.get(key) === kept) fail(src, e, key);
-      return null;
-    });
+    const kept: Promise<Clip | null> = start()
+      .catch((e: unknown) => {
+        if (clips.get(key) === kept) fail(src, e, key);
+        return null;
+      })
+      .finally(() => {
+        if (opening.get(key) === kept) opening.delete(key);
+      });
     clips.set(key, kept);
+    opening.set(key, kept);
     return kept;
   };
 
@@ -423,7 +434,7 @@ export function mediaDriver(
     // Expire before taking new requests, just like Media::next_frame. An element
     // returning on the expiry draw needs its timing handed in again.
     for (const [key, seen] of previews) {
-      if (seen + 2 >= draw) continue;
+      if (seen + 2 >= draw || opening.has(key)) continue;
       void clips.get(key)?.then((c) => c?.input.dispose());
       previews.delete(key);
       clips.delete(key);
