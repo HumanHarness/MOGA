@@ -718,8 +718,7 @@ const lastFrame = scopedComputed(() => Math.max(0, duration() - 1 / (reference()
 // <video> (the stage reports each frame); a sound in the app (sound-frame.tsx); compare mode stepped from here
 scopeEffect(() => {
   clearInterval(st().timer);
-  // a rewind while playing (feedback.ts `rewind`) plays on from the playhead again, whatever plays
-  playFrom();
+  playFrom(); // a rewind while playing (feedback.ts `rewind`) plays on from the playhead again
   if (soundPlays(playing(), st(), looping)) return;
   const own = st();
   if (!playing()) {
