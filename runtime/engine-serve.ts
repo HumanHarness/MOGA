@@ -7,6 +7,7 @@
 // there. docs/decisions/web.md, sections 1, 2 and 4.
 import { mediaDriver, type Answered, type Ask, type ProjectFiles, type Wanted } from './engine-media.ts';
 import type { PagesDrawn, PageWanted } from './engine-pages.ts';
+import { baker } from './engine-bake.ts';
 
 export type { Answered, Ask, ProjectFiles };
 
@@ -264,28 +265,39 @@ export async function serveEngine(
     if (pages) void askPages(pages, at);
     return a;
   };
+  // the preview's own bake (runtime/engine-bake.ts): what it cannot play in time is baked while it rests
+  const bake = target && !opts.opfs && !opts.files ? baker(ask, exactly, originBase()) : null;
+  let restRate: Rate | null = null;
   const later = (f: () => void) => (typeof requestAnimationFrame === 'function' ? requestAnimationFrame(f) : setTimeout(f, 1000 / 60));
   const play = (from: number, follow: string[]) => {
     const run = ++playing;
     playingNow = true;
+    bake?.stop();
     void ask({ op: 'meta' }).then(({ answer }) => {
       const meta = answer as Meta | null;
       if (!meta || run !== playing) return;
       const { rate } = meta;
       const last = Math.max(0, meta.frames - 1);
+      restRate = rate;
       const t0 = performance.now();
       let drawn = -1;
       const tick = async () => {
         if (run !== playing) return;
         const frame = Math.min(last, from + Math.floor(((performance.now() - t0) / 1000) * (rate.num / rate.den)));
         if (frame !== drawn) {
+          const skipped = drawn < 0 ? 0 : Math.max(0, frame - drawn - 1);
           drawn = shown = frame;
           const at: At = { frame, rate };
-          await draw(at);
+          if (!(await bake?.show(at))) {
+            const a = await draw(at);
+            const owed = ((a.answer as { pages?: PageWanted[] } | null)?.pages ?? []).some((p) => p.owed);
+            bake?.played(frame, rate, skipped, owed);
+          } else bake?.played(frame, rate, skipped, false);
           if (run !== playing) return;
           if (frame >= last) {
             playing++;
             playingNow = false;
+            bake?.rest(frame, rate);
             return emit({ moga: 'ended', frame });
           }
           const boxes = follow.length ? (await ask({ op: 'boxes', at, ids: follow })).answer : undefined;
@@ -300,6 +312,7 @@ export async function serveEngine(
   const pause = () => {
     playing++;
     playingNow = false;
+    if (restRate) bake?.rest(shown, restRate);
     return shown;
   };
   return {
@@ -309,9 +322,14 @@ export async function serveEngine(
         return { answer: {} };
       }
       if (req.op === 'draw' && typeof (req.at as At | undefined)?.frame === 'number') {
-        shown = (req.at as At).frame;
-        return draw(req.at as At);
+        const at = req.at as At;
+        shown = at.frame;
+        // a still frame drawn (a scrub, a seek): a bake waits until the preview rests again
+        bake?.rest(at.frame, (restRate = at.rate));
+        return draw(at);
       }
+      // what frames draw changes: what the bake knew of them goes
+      if (req.op === 'load' || req.op === 'shown') bake?.forget();
       if (req.op === 'pixels' || req.op === 'planes') return exactly(req);
       return ask(req, bytes);
     },

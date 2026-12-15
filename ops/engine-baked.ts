@@ -1,0 +1,91 @@
+// The engine preview's baked frames (docs/decisions/web.md section 7): a frame the preview could not draw in time,
+// read back once, kept losslessly as MOG2 (engine/src/baked.rs) under its key (the engine's `key`, an XXH3-128 of
+// everything it draws and the project's files), and shown from there the next time it plays. They live in
+// out/baked/engine/, this computer's cache (in OPFS on the web), kept to the preview's bake budget: past it, the
+// frames written longest ago go first. The preview reads them as files (/baked/engine/<key>.rgba.z) and writes them
+// here (PUT); `bakedStamp` is the word for the project's files that every key includes.
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { bakeBudget } from './disk-budget.ts';
+
+export const BAKED_ENGINE = path.join('out', 'baked', 'engine');
+const NAME = /^[0-9a-f]{32}\.rgba\.z$/;
+/** What a baked frame may weigh: a 4K frame is 1.3–2.7 MB as MOG2; one stored raw is 33 MB. */
+const MOST = 64 * 2 ** 20;
+// past the budget the folder drops a fifth at once, so a long bake does not drop a frame for every frame it writes
+const LOW_WATER = 0.8;
+
+/** The file a baked frame named `name` is kept in, or null for a name that is not a key's. */
+export function bakedFramePath(projectDir: string, name: string): string | null {
+  return NAME.test(name) ? path.join(projectDir, BAKED_ENGINE, name) : null;
+}
+
+/** Keeps a baked frame: written beside its name and renamed onto it, so a reader never finds half a file; then the
+ * folder is kept within `budget` (the preview's bake budget; at most a tab's in a browser). */
+export function putBakedFrame(projectDir: string, name: string, bytes: Uint8Array, inTab = false): void {
+  const file = bakedFramePath(projectDir, name);
+  if (!file) throw new Error(`not a baked frame's name: ${name}`);
+  if (!bytes.length || bytes.length > MOST) throw new Error(`a baked frame of ${bytes.length} bytes`);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const tmp = `${file}.${process.pid}.${Math.random().toString(36).slice(2)}.part`;
+  fs.writeFileSync(tmp, bytes);
+  fs.renameSync(tmp, file);
+  pruneBakedFrames(projectDir, bakeBudget(undefined, inTab));
+}
+
+/** Removes the frames written longest ago until out/baked/engine/ is within `budget`, then to a fifth under it. */
+export function pruneBakedFrames(projectDir: string, budget: number): { bytes: number; removed: number } {
+  const dir = path.join(projectDir, BAKED_ENGINE);
+  if (!fs.existsSync(dir)) return { bytes: 0, removed: 0 };
+  const files = fs
+    .readdirSync(dir)
+    .filter((n) => NAME.test(n))
+    .flatMap((n) => {
+      const st = fs.statSync(path.join(dir, n), { throwIfNoEntry: false });
+      return st ? [{ file: path.join(dir, n), size: st.size, time: st.mtimeMs }] : [];
+    })
+    .sort((a, b) => a.time - b.time);
+  let bytes = files.reduce((n, f) => n + f.size, 0);
+  let removed = 0;
+  if (bytes <= budget) return { bytes, removed };
+  for (const f of files) {
+    if (bytes <= budget * LOW_WATER) break;
+    fs.rmSync(f.file, { force: true });
+    bytes -= f.size;
+    removed++;
+  }
+  return { bytes, removed };
+}
+
+// The folders whose files a frame names without holding them: clips and pictures, faces, `<Html>` pages' sites
+const NAMED = ['media', 'fonts', 'sites'];
+let stamped: { dir: string; at: number; stamp: string } | null = null;
+
+/** The project's files as a baked frame's key takes them: a hash of every file a frame can name (its path, size and
+ * time), so a clip replaced under the same name bakes its frames again. Worked out at most once a second. */
+export function bakedStamp(projectDir: string): string {
+  if (stamped && stamped.dir === projectDir && Date.now() - stamped.at < 1000) return stamped.stamp;
+  const h = crypto.createHash('sha256');
+  const walk = (rel: string) => {
+    const abs = path.join(projectDir, rel);
+    let names: string[];
+    try {
+      names = fs.readdirSync(abs).sort();
+    } catch {
+      return;
+    }
+    for (const n of names) {
+      if (n.startsWith('.') || n === 'node_modules') continue;
+      const r = path.join(rel, n);
+      const st = fs.statSync(path.join(projectDir, r), { throwIfNoEntry: false });
+      if (!st) continue;
+      if (st.isDirectory()) walk(r);
+      else h.update(`${r}\0${st.size}\0${Math.round(st.mtimeMs)}\n`);
+    }
+  };
+  for (const d of NAMED) walk(d);
+  const stamp = h.digest('hex').slice(0, 32);
+  stamped = { dir: projectDir, at: Date.now(), stamp };
+  return stamp;
+}

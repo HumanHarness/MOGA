@@ -296,10 +296,10 @@ function projectServer(o: { ctx: () => Context; registry: typeof Registry; proje
       live.add(res);
       return;
     }
-    // baked seconds of the preview (ops/registry/bake.ts): out/baked/, its index.json and its videos, which the preview
-    // plays (runtime/baked.ts, asking the app: runtime/app-fetch.ts) by the index and byte ranges below
-    const baked = bakedFile(u, o.projectDir);
-    if (baked) return serveBaked(baked, u, req.headers.range, res);
+    // a frame the engine preview baked (ops/engine-baked.ts), read from storage; its PUT and the stamp its key takes
+    // are the handler's (server/http.ts)
+    const baked = bakedFile(u, w.method, o.projectDir);
+    if (baked) return serveBaked(baked, res);
     if (u.pathname === '/footage') {
       // a video layer's still for one frame, decoded here (media.ts)
       const src = (u.searchParams.get('src') ?? '').replace(/^\//, '');
@@ -316,7 +316,7 @@ function projectServer(o: { ctx: () => Context; registry: typeof Registry; proje
       );
       return;
     }
-    handler ??= createHandler(o.ctx().project, { registry: o.registry, ctx: o.ctx() });
+    handler ??= createHandler(o.ctx().project, { registry: o.registry, ctx: o.ctx(), inTab: true });
     // what ffprobe reads on the desktop is read ahead here, so the operations find it
     void ready(o.projectDir).then(() => handler!(req as never, res as never));
   }

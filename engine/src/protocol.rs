@@ -37,6 +37,14 @@
 //!   { op: "baked", name, size } + a baked frame's file → {} + its `size` bytes of RGBA (crate::baked: MOG2 or the
 //!                                              layouts before it), or { miss: "corrupt" | "unreadable" }: the host drops
 //!                                              that file and bakes it again
+//!   { op: "key", at, stamp }                   → { key }: the name a baked copy of frame `at` is kept under, 32 hex
+//!                                              digits of an XXH3-128 over the engine's version, everything the frame
+//!                                              draws and `stamp`, the host's word for the project's files (their
+//!                                              revision); a frame whose key is kept draws as that file does
+//!   { op: "encode", name, width } + RGBA → {} + the frame as a baked file named `name` (MOG2, crate::baked::encode)
+//!   { op: "show", name, width, height } + a baked frame's file → `draw`'s answer: those pixels drawn and shown in
+//!                                              place of a frame (a stretch played from its bake), or `{ miss }` as
+//!                                              `baked` answers it
 //!
 //! `draw` and `pixels` also answer `wants: [{ src, frames: [index, …], waited }]` when a fed clip asked for frames (the
 //! one a drawing waits on first, then those it shows next): a host decodes them and hands them in with `frame`.
@@ -59,6 +67,25 @@ use crate::gpu::Renderer;
 use crate::scene::Frame;
 use crate::time::Rate;
 use crate::{FaceInfo, Painter, Tally};
+
+/// The picture a baked frame shown (`show`) is drawn from: one at a time, each replacing the one before.
+const BAKED_SRC: &str = "moga:baked";
+
+/// What a baked frame's key covers beyond the frame: raise it when the same frame would draw differently (a change
+/// to the renderer's output), so frames baked before are not shown for it.
+const KEY_VERSION: &str = "moga-baked-frame-1";
+
+/// The key a baked copy of `frame` is kept under (`key`): everything it draws, the engine that draws it and the host's
+/// stamp for the project's files, which a frame names but does not hold (a clip, a picture, a page, a face).
+pub fn frame_key(frame: &Frame, stamp: &str) -> String {
+    let mut h = xxhash_rust::xxh3::Xxh3Default::new();
+    for part in [KEY_VERSION, env!("CARGO_PKG_VERSION"), stamp] {
+        h.update(part.as_bytes());
+        h.update(&[0]);
+    }
+    h.update(format!("{frame:?}").as_bytes());
+    format!("{:032x}", h.digest128())
+}
 
 /// Frame `frame` of a film at `rate`.
 #[derive(Clone, Copy, Debug, Deserialize)]
@@ -185,6 +212,20 @@ pub enum Request {
     Baked {
         name: String,
         size: usize,
+    },
+    Key {
+        at: At,
+        #[serde(default)]
+        stamp: String,
+    },
+    Encode {
+        name: String,
+        width: usize,
+    },
+    Show {
+        name: String,
+        width: u32,
+        height: u32,
     },
     Mix {
         sounds: Vec<crate::mix::Sound>,
@@ -436,6 +477,50 @@ impl Session {
                         crate::baked::Miss::Unreadable => "unreadable",
                     } })),
                 });
+            }
+            Request::Key { at, stamp } => {
+                let frame = self.frame_at(at)?;
+                json!({ "key": frame_key(&frame, &stamp) })
+            }
+            Request::Encode { name, width } => {
+                let px = bytes.ok_or("a frame to encode comes with its pixels")?;
+                return Ok(Step::Data(
+                    json!({}),
+                    crate::baked::encode(&name, px, width),
+                ));
+            }
+            Request::Show {
+                name,
+                width,
+                height,
+            } => {
+                let file = bytes.ok_or("a baked frame comes with its file's bytes")?;
+                let size = 4 * width as usize * height as usize;
+                let px = match crate::baked::decode(&name, file, size) {
+                    Ok(px) => px,
+                    Err(miss) => {
+                        return Ok(Step::Done(json!({ "miss": match miss {
+                            crate::baked::Miss::Corrupt => "corrupt",
+                            crate::baked::Miss::Unreadable => "unreadable",
+                        } })));
+                    }
+                };
+                // the pixels as a picture filling a frame of their size, drawn as any frame is
+                let picture = pixels(Some(&px), width, height, crate::media::Layout::Rgba8, 0)?;
+                self.media().insert(BAKED_SRC, -1, picture);
+                let frame: Frame = serde_json::from_value(json!({
+                    "width": width,
+                    "height": height,
+                    "items": [{
+                        "kind": "image",
+                        "place": { "x": width as f64 / 2.0, "y": height as f64 / 2.0 },
+                        "w": width,
+                        "h": height,
+                        "src": BAKED_SRC,
+                    }],
+                }))
+                .map_err(|e| e.to_string())?;
+                return Ok(Step::Show(frame));
             }
             Request::File { src } => {
                 let bytes = bytes.ok_or("a file comes with its bytes")?;

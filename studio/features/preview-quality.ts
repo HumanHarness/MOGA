@@ -125,8 +125,8 @@ export const bakeWhilePlaying = signal(platform.os === 'macos');
 
 export const BAKE_CACHES: readonly number[] = [1, 2, 5, 10, 16, 20, 32, 64];
 /** GiB of disk the baked seconds may hold: 16 on a computer, where frame preview keeps lossless frames (a 1080p second
- * of grainy footage takes about 100 MiB of them), 2 on a phone or tablet. The web version keeps at most 1 GiB, whatever
- * this says (ops/registry/bake.ts TAB_BUDGET). */
+ * of grainy footage takes about 100 MiB of them), 2 on a phone or tablet. The web version keeps at most 1 GiB of engine-baked
+ * frames, whatever this says (ops/disk-budget.ts TAB_BUDGET, ops/engine-baked.ts). */
 export const bakeCache = signal(platform.os === 'macos' || platform.os === 'windows' || platform.os === 'linux' ? 16 : 2);
 export function setBakeCache(g: number) {
   bakeCache.set(g);
