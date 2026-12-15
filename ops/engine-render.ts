@@ -96,6 +96,8 @@ export function engineSource(a: {
     .update(fingerprint(a.compiled))
     .update(theme)
     .update(String(fs.statSync(convert).mtimeMs))
+    // where its clips are named from: absolute paths into the project, for an older version
+    .update(a.files ? `files:${a.files}` : '')
     .digest('hex')
     .slice(0, 16);
   // tuned values change as a slider moves: they are converted every time, into one folder, never kept by their key

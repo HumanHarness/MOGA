@@ -184,8 +184,9 @@ test('a composition still in JSON at an older version is converted from that ver
   assert.equal(then.dir, path.resolve(dir));
   const picture = /src="([^"]*logo\.png)"/.exec(then.files![then.entry!]!)?.[1];
   assert.ok(picture, 'the picture is in the source');
-  const at = path.resolve(path.dirname(then.entry!), picture);
-  assert.equal(at, path.join(path.resolve(dir), 'media', 'logo.png'));
+  // as the engine opens it (engine/src/media/mod.rs Media::path): a path that is absolute and there, else from `dir`
+  const at = path.isAbsolute(picture) && fs.existsSync(picture) ? picture : path.join(then.dir!, picture.replace(/^\//, ''));
+  assert.equal(path.resolve(at), path.join(path.resolve(dir), 'media', 'logo.png'));
   const now = await get({ composition: 'depth' });
   assert.match(now.files![now.entry!]!, /text="Depth, changed since"/);
   assert.equal((await get({ composition: 'depth', version: 'not-a-commit' })).status, 404);
