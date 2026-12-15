@@ -45,7 +45,6 @@ const PERSON_ONLY = new Set([
   'update_original',
   'export_item',
   'show_in_studio',
-  'list_plugins',
   // the conversation is this engine's own
   'new_chat',
   'chat_send',

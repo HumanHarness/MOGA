@@ -147,7 +147,6 @@ const LISTS: Record<string, { op: (i: In) => string; fixed?: In; rows?: (r: any)
   style: { op: () => 'list_styles' },
   note: { op: () => 'list_notes' },
   feature: { op: () => 'list_features', rows: (r) => r.features },
-  plugin: { op: () => 'list_plugins' },
   computer_file: { op: () => 'find_media' },
   hub_package: { op: () => 'hub_search' },
   example: { op: () => 'list_examples' },
@@ -388,7 +387,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
           return {
             name: n,
             title: c.meta.title || n,
-            ...labelsOf(c.meta),
+            ...labelsOf(c.meta, c.doc),
             duration: MG.duration(c),
             elements: MG.layersOf(c).length,
             nested: c.groups.length - 1,
@@ -1099,7 +1098,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
     name: 'search',
     fr: 'FR1',
     description:
-      'Find or list anything in brief, each hit with a ref to open with lookup. Without kind, q looks through everything in the library: compositions (title, description, element ids, names and text), assets, reference videos and media (with what describe said of them), feedback, templates, tokens (id, name, type and value), components, skills, websites, documents (by every word in them) and codebases, each also by the library folder it is filed in; rules and commits only for words. Where something is used: kind element finds every element (and composition meta) with q in any field, its own or its asset\'s, as grep does (q is the text, any case, or /pattern/flags), each with its composition, JSON Patch path, the nested composition it is in, when it shows, its text and the fields that matched (no read needed after): a token (q primary), a preset (q pop), an asset, a word. q: words in any language, all must match (full-text; Chinese also by pinyin, 卡片 as "kapian"; ids like brand.primary too); without q, every item of kind. kind narrows, and token, component, skill, site and codebase asked for by kind come in full from their own list (token with resolved values). kind: composition, asset, reference (videos), media, document (PDF, Word, notes: read_document), feedback (comments, findings, good/bad marks), note (a composition\'s review notes), template, rule, commit (history), token (resolved values), preset (motion presets), component, package, skill, style, feature, plugin, codebase, code (files in linked codebases), site, project, computer_file (on this computer, to import), hub_package (MOGA Hub). filter: that kind\'s options, e.g. {verdict: "bad", open: true} for feedback, {status: "open"} for note, {role: "enter"} for preset, {type: "color"} for token, {missing: true} for reference, {outdated: true} for package. folder: what is filed in a library folder. #tag in q keeps tagged hits.',
+      'Find or list anything in brief, each hit with a ref to open with lookup. Without kind, q looks through everything in the library: compositions (title, description, element ids, names and text), assets, reference videos and media (with what describe said of them), feedback, templates, tokens (id, name, type and value), components, skills, websites, documents (by every word in them) and codebases, each also by the library folder it is filed in; rules and commits only for words. Where something is used: kind element finds every element (and composition meta) with q in any field, its own or its asset\'s, as grep does (q is the text, any case, or /pattern/flags), each with its composition, JSON Patch path, the nested composition it is in, when it shows, its text and the fields that matched (no read needed after): a token (q primary), a preset (q pop), an asset, a word. q: words in any language, all must match (full-text; Chinese also by pinyin, 卡片 as "kapian"; ids like brand.primary too); without q, every item of kind. kind narrows, and token, component, skill, site and codebase asked for by kind come in full from their own list (token with resolved values). kind: composition, asset, reference (videos), media, document (PDF, Word, notes: read_document), feedback (comments, findings, good/bad marks), note (a composition\'s review notes), template, rule, commit (history), token (resolved values), preset (motion presets), component, package, skill, style, feature, codebase, code (files in linked codebases), site, project, computer_file (on this computer, to import), hub_package (MOGA Hub). filter: that kind\'s options, e.g. {verdict: "bad", open: true} for feedback, {status: "open"} for note, {role: "enter"} for preset, {type: "color"} for token, {missing: true} for reference, {outdated: true} for package. folder: what is filed in a library folder. #tag in q keeps tagged hits.',
     input: {
       type: 'object',
       properties: {
@@ -2188,29 +2187,6 @@ export const OPERATIONS: Operation[] = tsxRouted([
     },
   },
   // ------------------------------------------------------------------ conversations with an agent
-  rpcOperation('list_plugins', {
-    fr: 'FR7',
-    description:
-      'Panels a project adds to the Studio: plugins/<id>/plugin.json { title, icon?, place: "side" | "sub", entry? (default index.html) }. The Studio shows each page in a panel; the page calls operations at /api/ops/<name> like any client, and gets what is open and the playhead over postMessage. A plugin with a built-in panel\'s id (chat, library, settings, timeline) replaces it. Returns each plugin\'s id, title, icon, place and entry; to add one, write plugins/<id>/ with your file tools.',
-    run: (ctx) => {
-      const root = path.join(ctx.project.dir, 'plugins');
-      if (!fs.existsSync(root)) return [];
-      return fs
-        .readdirSync(root, { withFileTypes: true })
-        .filter((d) => d.isDirectory() && fs.existsSync(path.join(root, d.name, 'plugin.json')))
-        .map((d) => {
-          const m = JSON.parse(fs.readFileSync(path.join(root, d.name, 'plugin.json'), 'utf8'));
-          return {
-            id: d.name,
-            title: m.title ?? d.name,
-            icon: m.icon ?? 'puzzle',
-            place: m.place === 'sub' ? 'sub' : 'side',
-            order: m.order ?? 50,
-            url: `/plugins/${d.name}/${m.entry ?? 'index.html'}`,
-          };
-        });
-    },
-  }),
   ...ENGINE_OPERATIONS,
   ...HOME_OPERATIONS,
   ...CHAT_OPERATIONS,

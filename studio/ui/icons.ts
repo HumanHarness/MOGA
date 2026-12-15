@@ -209,6 +209,8 @@ import minus from '../icons/minus.svg';
 import crown from '../icons/crown.svg';
 import receipt from '../icons/receipt.svg';
 import lock from '../icons/lock.svg';
+import trackComposition from '../icons/track-composition.svg';
+import trackRow from '../icons/track-row.svg';
 import starFilled from '../icons/star-filled.svg';
 import diamondFilled from '../icons/diamond-filled.svg';
 
@@ -423,6 +425,8 @@ export const ICONS = {
   crown: crown,
   receipt: receipt,
   lock: lock,
+  'track-composition': trackComposition,
+  'track-row': trackRow,
   'star-filled': starFilled,
   'diamond-filled': diamondFilled,
 };

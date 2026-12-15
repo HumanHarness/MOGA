@@ -53,7 +53,8 @@
 //!   { op: "pageBake", at, count }              → { pages: [wanted], unhashed: [src] }: the page frames of `count` frames from `at`
 //!                                              (at most PAGE_BAKE_MOST), as an export asks for them, named, once each;
 //!                                              laid out only, for a host baking `<Html>` elements ahead of the playhead;
-//!                                              `unhashed`: pages whose folders it should hash first (`pageFolders`)
+//!                                              `unhashed`: pages whose folders it should hash first (`pageFolders`);
+//!                                              `none: true` when the composition has no `<Html>` element at all
 //!
 //! `draw` and `pixels` also answer `wants: [{ src, frames: [index, …], waited }]` when a fed clip asked for frames (the
 //! one a drawing waits on first, then those it shows next): a host decodes them and hands them in with `frame`.
@@ -79,6 +80,13 @@ use crate::{FaceInfo, Painter, Tally};
 
 /// The picture a baked frame shown (`show`) is drawn from: one at a time, each replacing the one before.
 const BAKED_SRC: &str = "moga:baked";
+
+/// Whether any element under `nodes` is an `<Html>` page.
+fn has_pages(nodes: &[moga_format::format::Node]) -> bool {
+    nodes
+        .iter()
+        .any(|n| n.kind == moga_format::format::Kind::Html || has_pages(&n.children))
+}
 
 /// The most frames one `pageBake` lays out: a host asks again for the next ones, so the engine is not held long.
 const PAGE_BAKE_MOST: u32 = 120;
@@ -626,6 +634,14 @@ impl Session {
                 ));
             }
             Request::PageBake { at, count } => {
+                // a composition with no `<Html>` element has no page frames anywhere: the host stops at once, and no
+                // frame is laid out for nothing
+                let comp = self.comp()?;
+                if !has_pages(&comp.nodes) {
+                    return Ok(Step::Done(
+                        json!({ "pages": [], "unhashed": [], "none": true }),
+                    ));
+                }
                 let mut names = std::collections::HashSet::new();
                 let mut pages = Vec::new();
                 // pages kept whose folder the host has not hashed yet: none of their frames can be named until it has

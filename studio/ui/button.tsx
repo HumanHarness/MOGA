@@ -170,6 +170,8 @@ export function IconButton(props: {
   icon: IconName;
   label: string;
   variant?: IconVariant;
+  /** Nested in a selected row, with the same corners as its fields. */
+  inset?: boolean;
   selected?: boolean;
   disabled?: boolean;
   /** sm 32 px, md 40 px, lg 44 px (a finger's: ui/touch.ts). */
@@ -211,7 +213,7 @@ export function IconButton(props: {
       selected={props.selected}
       accessibilityLabel={props.label}
       testID={props.testID}
-      class={`items-center justify-center rounded-(--radius-full) ${box} ${surface()} disabled:opacity-40`}
+      class={`items-center justify-center ${props.inset ? 'rounded-(--radius-xs)' : 'rounded-(--radius-full)'} ${box} ${surface()} disabled:opacity-40`}
       // an icon alone says what it does on hover (and on keyboard focus)
       tooltip={<Hint>{props.hint ?? props.label}</Hint>}
     >
