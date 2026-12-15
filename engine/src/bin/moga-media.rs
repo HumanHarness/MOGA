@@ -202,7 +202,18 @@ fn upright_rgb(p: &media::Picture) -> Vec<u8> {
     let (w, h) = (p.width as usize, p.height as usize);
     let (sw, sh) = p.shown();
     let (sw, sh) = (sw as usize, sh as usize);
-    let pixels = p.packed();
+    // Y′CbCr that NV12 does not describe, as 16-bit RGBA by the GPU's sums
+    let (layout, pixels) = match p.layout {
+        Layout::Yuv420 { .. } => (
+            Layout::Rgba16,
+            std::borrow::Cow::Owned(moga_gpu::yuv::rgba16(
+                p.layout.yuv().expect("Y′CbCr"),
+                (w, h),
+                &p.packed(),
+            )),
+        ),
+        l => (l, p.packed()),
+    };
     let mut out = vec![0u8; sw * sh * 3];
     for y in 0..sh {
         for x in 0..sw {
@@ -213,15 +224,16 @@ fn upright_rgb(p: &media::Picture) -> Vec<u8> {
                 3 => (w - 1 - y, x),
                 _ => (x, y),
             };
-            let n = p.layout.bytes_per_pixel() as usize;
+            let n = layout.bytes_per_pixel() as usize;
             let i = (v * w + u) * n;
             let px = &pixels[i..i + n];
-            let rgb = match p.layout {
+            let rgb = match layout {
                 Layout::Rgba8 => [px[0], px[1], px[2]],
                 Layout::Bgra8 => [px[2], px[1], px[0]],
                 // the top byte of each 16-bit channel
                 Layout::Rgba16 => [px[1], px[3], px[5]],
                 Layout::Nv12(m) => nv12_rgb(&pixels, w, h, m, u, v),
+                Layout::Yuv420 { .. } => unreachable!("turned into RGBA above"),
             };
             out[(y * sw + x) * 3..(y * sw + x) * 3 + 3].copy_from_slice(&rgb);
         }

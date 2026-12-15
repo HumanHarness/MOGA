@@ -424,6 +424,17 @@ impl Output {
         }
     }
 
+    /// The code points of the tags a video in this space carries (ITU-T H.273, as an H.264 or HEVC stream's VUI and an
+    /// MP4's `colr` box write them): primaries, transfer, matrix. The same tags as [`Output::ffmpeg_tags`].
+    pub fn h273(self) -> [u8; 3] {
+        match self {
+            Self::Srgb | Self::ExtendedLinear => [1, 1, 1],
+            Self::DisplayP3 => [12, 1, 1],
+            Self::Pq => [9, 16, 9],
+            Self::Hlg => [9, 18, 9],
+        }
+    }
+
     /// ffmpeg's names for the tags a video in this space carries: primaries, transfer, matrix.
     pub fn ffmpeg_tags(self) -> [&'static str; 3] {
         match self {
