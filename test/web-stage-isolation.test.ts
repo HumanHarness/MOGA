@@ -8,8 +8,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { build, preview } from 'vite';
-import { chromium, type Page } from 'playwright';
+import type { Page } from 'playwright';
 import { ALL_FORMATS, BufferSource, EncodedPacketSink, Input } from 'mediabunny';
+import { launchChromium } from './web-chromium.ts';
 
 const repo = path.resolve(import.meta.dirname, '..');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-web-stage-'));
@@ -39,8 +40,7 @@ after(async () => {
 });
 
 test('a busy render stage does not hold up the Studio: the stage runs in a process of its own, so the page keeps drawing', { timeout: 120_000 }, async () => {
-  const chrome = await chromium.launch({
-    ...(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : {}),
+  const chrome = await launchChromium({
     args: ['--site-per-process'],
     ignoreDefaultArgs: ['--disable-site-isolation-trials'],
   });
@@ -97,8 +97,7 @@ test('a busy render stage does not hold up the Studio: the stage runs in a proce
 });
 
 test("a render's video is the stage's pixels, whole and one element alone", { timeout: 120_000 }, async () => {
-  const chrome = await chromium.launch({
-    ...(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : {}),
+  const chrome = await launchChromium({
     args: ['--site-per-process'],
     ignoreDefaultArgs: ['--disable-site-isolation-trials'],
   });
@@ -209,7 +208,7 @@ async function decodeMovie(page: Page, bytes: number[]) {
 }
 
 test('web export reuses unchanged frames after a one-second edit and matches an independent cold export', { timeout: 120_000 }, async (t) => {
-  const browser = await chromium.launch(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : {});
+  const browser = await launchChromium();
   try {
     const open = async () => {
       const p = await browser.newPage();

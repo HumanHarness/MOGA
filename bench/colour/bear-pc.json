@@ -1,0 +1,438 @@
+{
+  "machine": "bear-pc",
+  "date": "2026-12-14T23:19:54.763Z",
+  "commit": "54e1fa0a",
+  "platform": "win32 10.0.26300 x64",
+  "cpu": "12th Gen Intel(R) Core(TM) i5-12600KF × 16",
+  "memoryGB": 64,
+  "adapter": "NVIDIA GeForce RTX 3090",
+  "ffmpeg": "ffmpeg version N-113609-g66231e5871-20240211 Copyright (c) 2000-2024 the FFmpeg developers",
+  "settings": {
+    "runs": 3,
+    "frames": 60,
+    "encoder": "auto",
+    "backend": "native"
+  },
+  "cases": [
+    {
+      "size": 1080,
+      "space": "srgb",
+      "codec": "h264",
+      "encoder": "Media Foundation H.264, NVIDIA H.264 Encoder MFT at quality 67 (hardware)",
+      "bytes": 113131,
+      "exportFps": {
+        "median": 97.89569931140164,
+        "min": 16.093438503953955,
+        "max": 158.4712803819158
+      },
+      "exportPeakMB": 191,
+      "footageFps": {
+        "median": 50.63820169567082,
+        "min": 17.088826667205154,
+        "max": 61.03653463853858
+      },
+      "footagePeakMB": 266,
+      "psnr": 45.843294517319606,
+      "errors": []
+    },
+    {
+      "size": 1080,
+      "space": "srgb",
+      "codec": "h265",
+      "encoder": "Media Foundation HEVC, NVIDIA HEVC Encoder MFT at quality 67 (hardware)",
+      "bytes": 106064,
+      "exportFps": {
+        "median": 96.82430793615598,
+        "min": 89.4094106086948,
+        "max": 223.54877722544668
+      },
+      "exportPeakMB": 238,
+      "footageFps": {
+        "median": 36.905346459088854,
+        "min": 23.269200056869927,
+        "max": 58.17531946976687
+      },
+      "footagePeakMB": 263,
+      "psnr": 46.808103515114624,
+      "errors": []
+    },
+    {
+      "size": 1080,
+      "space": "srgb",
+      "codec": "prores",
+      "encoder": "ffmpeg prores_ks (software)",
+      "bytes": 7680211,
+      "exportFps": {
+        "median": 15.45222879085022,
+        "min": 8.725038736627187,
+        "max": 16.12263521248021
+      },
+      "exportPeakMB": 597,
+      "footageFps": {
+        "median": 10.998269678892319,
+        "min": 9.991743655688245,
+        "max": 28.089984955940395
+      },
+      "footagePeakMB": 212,
+      "psnr": 58.39761870726116,
+      "errors": []
+    },
+    {
+      "size": 1080,
+      "space": "p3",
+      "codec": "h264",
+      "encoder": "ffmpeg libx264 (software)",
+      "bytes": 120625,
+      "exportFps": {
+        "median": 25.57980900409277,
+        "min": 6.428691782865449,
+        "max": 45.03544289355723
+      },
+      "exportPeakMB": 275,
+      "footageFps": {
+        "median": 3.7776502513009427,
+        "min": 2.6082242666681874,
+        "max": 8.892668338804498
+      },
+      "footagePeakMB": 331,
+      "psnr": 44.991597784663746,
+      "errors": []
+    },
+    {
+      "size": 1080,
+      "space": "p3",
+      "codec": "h265",
+      "encoder": "ffmpeg libx265 (software)",
+      "bytes": 187315,
+      "exportFps": {
+        "median": 0.207388820197199,
+        "min": 0.08943568172706214,
+        "max": 0.505211361711449
+      },
+      "exportPeakMB": 713,
+      "footageFps": {
+        "median": 7.264706068600063,
+        "min": 3.7173573737643366,
+        "max": 10.437577338099086
+      },
+      "footagePeakMB": 314,
+      "psnr": 45.647231727579225,
+      "errors": []
+    },
+    {
+      "size": 1080,
+      "space": "p3",
+      "codec": "prores",
+      "encoder": "ffmpeg prores_ks (software)",
+      "bytes": 7569794,
+      "exportFps": {
+        "median": 14.712388618329424,
+        "min": 10.523678223384223,
+        "max": 15.046635164864101
+      },
+      "exportPeakMB": 541,
+      "footageFps": {
+        "median": 8.928139104692757,
+        "min": 2.890098596387972,
+        "max": 15.875457249550044
+      },
+      "footagePeakMB": 295,
+      "psnr": 50.220427412046,
+      "errors": []
+    },
+    {
+      "size": 1080,
+      "space": "pq",
+      "codec": "h265",
+      "encoder": "Media Foundation HEVC Main 10, NVIDIA HEVC Encoder MFT at quality 67 (hardware)",
+      "bytes": 52326,
+      "exportFps": {
+        "median": 138.07126410225374,
+        "min": 73.24155271603482,
+        "max": 156.80354919606822
+      },
+      "exportPeakMB": 240,
+      "footageFps": {
+        "median": 7.254249775281477,
+        "min": 5.577882217011467,
+        "max": 10.116921600163813
+      },
+      "footagePeakMB": 310,
+      "psnr": 48.576981387216264,
+      "errors": []
+    },
+    {
+      "size": 1080,
+      "space": "pq",
+      "codec": "prores",
+      "encoder": "ffmpeg prores_ks (software)",
+      "bytes": 6393974,
+      "exportFps": {
+        "median": 15.64965840056057,
+        "min": 11.7020788801641,
+        "max": 15.996434714630803
+      },
+      "exportPeakMB": 472,
+      "footageFps": {
+        "median": 11.50963764303722,
+        "min": 6.8313112101851114,
+        "max": 15.345565249292289
+      },
+      "footagePeakMB": 842,
+      "psnr": 54.317760180391836,
+      "errors": []
+    },
+    {
+      "size": 1080,
+      "space": "hlg",
+      "codec": "h265",
+      "encoder": "Media Foundation HEVC Main 10, NVIDIA HEVC Encoder MFT at quality 67 (hardware)",
+      "bytes": 87465,
+      "exportFps": {
+        "median": 79.05845595409656,
+        "min": 23.125046298269773,
+        "max": 104.36445179788642
+      },
+      "exportPeakMB": 237,
+      "footageFps": {
+        "median": 8.352321059212402,
+        "min": 7.0803868057794315,
+        "max": 10.123728497664676
+      },
+      "footagePeakMB": 311,
+      "psnr": 46.51714317890273,
+      "errors": []
+    },
+    {
+      "size": 1080,
+      "space": "hlg",
+      "codec": "prores",
+      "encoder": "ffmpeg prores_ks (software)",
+      "bytes": 7425198,
+      "exportFps": {
+        "median": 12.011301193066531,
+        "min": 10.455112074096634,
+        "max": 15.847749194366463
+      },
+      "exportPeakMB": 597,
+      "footageFps": {
+        "median": 14.395919850812204,
+        "min": 10.829058261777323,
+        "max": 16.612072934752483
+      },
+      "footagePeakMB": 746,
+      "psnr": 51.24423765786339,
+      "errors": []
+    },
+    {
+      "size": 2160,
+      "space": "srgb",
+      "codec": "h264",
+      "encoder": "Media Foundation H.264, NVIDIA H.264 Encoder MFT at quality 67 (hardware)",
+      "bytes": 252734,
+      "exportFps": {
+        "median": 58.508341534252544,
+        "min": 15.194089296675736,
+        "max": 63.359571587920755
+      },
+      "exportPeakMB": 404,
+      "footageFps": {
+        "median": 26.402267321108468,
+        "min": 4.492797293395141,
+        "max": 30.190269645902855
+      },
+      "footagePeakMB": 480,
+      "psnr": 47.47334672448037,
+      "errors": []
+    },
+    {
+      "size": 2160,
+      "space": "srgb",
+      "codec": "h265",
+      "encoder": "Media Foundation HEVC, NVIDIA HEVC Encoder MFT at quality 67 (hardware)",
+      "bytes": 223100,
+      "exportFps": {
+        "median": 65.33283157718682,
+        "min": 58.974440379248904,
+        "max": 92.91191996443332
+      },
+      "exportPeakMB": 309,
+      "footageFps": {
+        "median": 7.013836944282593,
+        "min": 3.322651930336172,
+        "max": 22.22485380954182
+      },
+      "footagePeakMB": 393,
+      "psnr": 48.69651310905938,
+      "errors": []
+    },
+    {
+      "size": 2160,
+      "space": "srgb",
+      "codec": "prores",
+      "encoder": "ffmpeg prores_ks (software)",
+      "bytes": 19807748,
+      "exportFps": {
+        "median": 4.338060766383939,
+        "min": 3.629337459002853,
+        "max": 4.51911066372585
+      },
+      "exportPeakMB": 1286,
+      "footageFps": {
+        "median": 6.26451219929702,
+        "min": 4.194262789563776,
+        "max": 7.687855142870779
+      },
+      "footagePeakMB": 1935,
+      "psnr": 61.323644443493784,
+      "errors": []
+    },
+    {
+      "size": 2160,
+      "space": "p3",
+      "codec": "h264",
+      "encoder": "ffmpeg libx264 (software)",
+      "bytes": 255356,
+      "exportFps": {
+        "median": 12.45414358386289,
+        "min": 11.990765192279513,
+        "max": 16.817236523864878
+      },
+      "exportPeakMB": 2268,
+      "footageFps": {
+        "median": 1.9553585452158495,
+        "min": 0.9975843528149398,
+        "max": 1.970415026251002
+      },
+      "footagePeakMB": 645,
+      "psnr": 45.64261582278962,
+      "errors": []
+    },
+    {
+      "size": 2160,
+      "space": "p3",
+      "codec": "h265",
+      "encoder": "ffmpeg libx265 (software)",
+      "bytes": 378616,
+      "exportFps": {
+        "median": 0.08713399423809617,
+        "min": 0.06007928817463384,
+        "max": 0.10211610006670346
+      },
+      "exportPeakMB": 1925,
+      "footageFps": {
+        "median": 2.6122614913285043,
+        "min": 2.6037694110141665,
+        "max": 2.8985447875217876
+      },
+      "footagePeakMB": 624,
+      "psnr": 46.14588334984507,
+      "errors": []
+    },
+    {
+      "size": 2160,
+      "space": "p3",
+      "codec": "prores",
+      "encoder": "ffmpeg prores_ks (software)",
+      "bytes": 19409755,
+      "exportFps": {
+        "median": 4.787778066569458,
+        "min": 2.5186041945925655,
+        "max": 4.8527619454172655
+      },
+      "exportPeakMB": 1757,
+      "footageFps": {
+        "median": 1.4321849232016972,
+        "min": 0.7613264631571665,
+        "max": 3.324198122939451
+      },
+      "footagePeakMB": 2855,
+      "psnr": 50.52242134746656,
+      "errors": []
+    },
+    {
+      "size": 2160,
+      "space": "pq",
+      "codec": "h265",
+      "encoder": "Media Foundation HEVC Main 10, NVIDIA HEVC Encoder MFT at quality 67 (hardware)",
+      "bytes": 117411,
+      "exportFps": {
+        "median": 32.68049683505728,
+        "min": 15.349534220942322,
+        "max": 57.13008720812595
+      },
+      "exportPeakMB": 440,
+      "footageFps": {
+        "median": 1.7748078747550977,
+        "min": 1.4511308153338836,
+        "max": 2.3342142969318527
+      },
+      "footagePeakMB": 623,
+      "psnr": 48.75776946513759,
+      "errors": []
+    },
+    {
+      "size": 2160,
+      "space": "pq",
+      "codec": "prores",
+      "encoder": "ffmpeg prores_ks (software)",
+      "bytes": 16019389,
+      "exportFps": {
+        "median": 4.179211498693662,
+        "min": 3.877457981199563,
+        "max": 4.703981759840328
+      },
+      "exportPeakMB": 1563,
+      "footageFps": {
+        "median": 2.820468705489478,
+        "min": 2.77378284986984,
+        "max": 3.3253994291054023
+      },
+      "footagePeakMB": 2854,
+      "psnr": 54.3802047293166,
+      "errors": []
+    },
+    {
+      "size": 2160,
+      "space": "hlg",
+      "codec": "h265",
+      "encoder": "Media Foundation HEVC Main 10, NVIDIA HEVC Encoder MFT at quality 67 (hardware)",
+      "bytes": 185980,
+      "exportFps": {
+        "median": 50.56439556964879,
+        "min": 35.86507915871284,
+        "max": 60.92227181182329
+      },
+      "exportPeakMB": 429,
+      "footageFps": {
+        "median": 2.442938852181923,
+        "min": 2.402741749388293,
+        "max": 2.520154314593022
+      },
+      "footagePeakMB": 684,
+      "psnr": 47.80640192612515,
+      "errors": []
+    },
+    {
+      "size": 2160,
+      "space": "hlg",
+      "codec": "prores",
+      "encoder": "ffmpeg prores_ks (software)",
+      "bytes": 18905454,
+      "exportFps": {
+        "median": 4.80425033949235,
+        "min": 4.314192517044583,
+        "max": 4.926523164984046
+      },
+      "exportPeakMB": 1499,
+      "footageFps": {
+        "median": 1.8046183504084716,
+        "min": 0.4994217370504301,
+        "max": 3.3724037549692367
+      },
+      "footagePeakMB": 2849,
+      "psnr": 51.49312999408682,
+      "errors": []
+    }
+  ]
+}
