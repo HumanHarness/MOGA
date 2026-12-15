@@ -125,7 +125,8 @@ const timesOf = (m: Msg) => (typeof m.t !== 'number' ? [t] : typeof m.to === 'nu
  * decode (`unplayable`, drawn without it), which the Studio tells the user of. */
 let reported = 0;
 function onPlay(e: PlayEvent) {
-  if (e.moga === 'unplayable') return reply({ type: 'unplayable', src: e.src, message: e.error, ...(e.html ? { html: true } : {}) });
+  if (e.moga === 'unplayable')
+    return reply({ type: 'unplayable', src: e.src, message: e.error, ...(e.html ? { html: true } : {}), ...(e.failed ? { failed: true } : {}) });
   if (!running) return;
   if (e.moga === 'ended') {
     running = false;
