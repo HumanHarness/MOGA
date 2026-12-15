@@ -1,0 +1,166 @@
+// node test/collaboration-operations.ts prints the live inventory. The coverage test checks the
+// operation names in both directions. The protocol tables are exhaustive at type-check time.
+import { createHash } from 'node:crypto';
+import type { FromRoom, ToRoom } from '../core/sync-patch.ts';
+import { registry } from '../ops/registry.ts';
+
+export const sampleHash = createHash('sha256').update('{}').digest('hex');
+export const outputs = {
+  'moga.json': 'rename_project project_settings set_cover e2ee_project link_codebase unlink_codebase cloud_pull',
+  'tokens.json brand.tokens.json': 'put_token delete_token import_tokens',
+  'components/card/component.tsx components/card/schema.json components/card/badge.png components/card.tsx': 'new_component put_component',
+  'packages/@moga/card/card.tsx packages/@moga/card/card.png': 'import_package hub_import import_item update_original',
+  'fonts/fonts.css fonts/card.woff2': 'add_font',
+  'compositions/main.json compositions/main.tsx': [
+    'separate_compositions put_composition new_composition set_format set_label nest_composition nest_elements add_adjustment add_sound move_element',
+    'set_props edit_elements set_param set_keyframe trim_elements move_elements delete_elements split_element set_layers move_keyframes paste_keyframes',
+    'delete_keyframes ease_keyframes set_track add_track move_track delete_track group_elements ungroup_elements set_group paste_elements slip_elements',
+    'separate_audio add_elements transform_elements delete_composition write_tsx_nodes set_tsx_attr set_tsx_attrs edit_tsx apply_preset apply_take',
+    'apply_tool_console apply_tool_gesture bake_control edit_change review_change restore undo redo revert adopt_branch use_template',
+  ].join(' '),
+  'compositions/main.graph.json': 'place_nodes',
+  'pages/card.html pages/card/style.css pages/card/data.json pages/card/icon.png': 'add_code convert_project',
+  'tool-panel.json': 'put_tool_panel remove_tool_panel',
+  'assets/card.json': 'put_asset delete_asset',
+  'presets/card.layer.tsx': 'save_preset',
+  ['.branches/objects/' + sampleHash + '.txt .branches/records/' + sampleHash + '.json']: 'fork_branch set_branch_attr',
+  'locales/en.json': 'put_strings',
+  'TASTE.md lint/rule.ts': 'accept_rule delete_lint_rule',
+  'library/notes.json':
+    'inbox wait_feedback hand_feedback mark_read add_note resolve_note set_note_status tag_note note reply_note seen_rebuilt judge_feedback review_note',
+  'library/folders.json': 'folder make_folder move_to_folder rename_folder remove_folder tag remove rename',
+  'library/media.json media/card.mp4':
+    'set_media_info link_reference move_media clip_height fetch_media relink_reference relink_media refetch_media import_file delete_reference clean',
+  'library/card.png': 'mark_example remove_example guard_example promote_example',
+  'descriptions.json': 'describe',
+  'sites/example/index.html documents/brief.md': 'add_site delete_site delete_document',
+  'chats/c1.json': 'new_chat chat_send withdraw_message create_assignment send_to_assignment resolve_assignment answer_agent rename_chat delete_chat',
+  'golden/card/a.png': 'ci',
+};
+// Registry writers outside the representative live paths. Some control the room directly.
+export const other = {
+  'private save history': 'snapshot',
+  'Cloud copies and lifecycle': 'cloud_save cloud_sync cloud_open cloud_move cloud_delete',
+  'Live connection and recovery': 'live_sync live_sync_reconnect live_sync_restore live_sync_seen set_cloud_sync',
+  'Public links and copies': 'cloud_share cloud_unshare cloud_share_reset share_open copy_shared hub_org_share_policy',
+  'Organization and membership': [
+    'hub_org_create hub_org_checkout hub_org_cancel hub_org_rename hub_org_delete hub_org_invite',
+    'hub_org_revoke hub_org_role hub_org_remove hub_org_leave',
+  ].join(' '),
+  'Remote chat control': 'stop_chat',
+  'Cloud renders': 'cloud_render cloud_render_delete',
+  'Market and packages': 'open_pack hub_publish hub_yank hub_request_public hub_creator hub_review hub_trust',
+  'Account plans': 'hub_plan hub_checkout hub_cancel_plan hub_test_checkout hub_test_change hub_test_cancel',
+  'Services and diagnostics': 'share_feedback beta_redeem beta_apply beta_invites beta_sign_out save_curve_preset delete_curve_preset doctor track',
+  'Other projects': 'new_project duplicate_project',
+  'Exports and jobs':
+    'pack_folder pack_component pack_project_package pack_media export_logs pin cut_still render bake_status bake export_html create_proxy proxy_demand jobs cancel export_project pack_project export_feedback export_item',
+  'Device and Studio': [
+    'set_orchestration downloads link e2ee_setup e2ee_unlock set_provider add_model remove_model remove_provider set_memory',
+    'record_activity set_analytics set_feedback_text set_price proxy_settings open_project index_folder reveal move_project forget_project delete_project project_cover show_in_studio',
+  ].join(' '),
+};
+
+// A service or a presence update can affect other people without writing a project file.
+// Check names explicitly rather than treating every new read as local by default.
+export const remaining = {
+  'Live participants': 'presence presence_set',
+  'Current connection': 'cloud_sync_status live_sync_status e2ee_status',
+  'Cloud projects, spaces and links': 'cloud_projects hub_orgs hub_org cloud_share_info cloud_renders cloud_render_link',
+  'Account and session': 'hub_sign_in hub_sign_in_check hub_sign_out hub_me hub_profile hub_users hub_billing_portal hub_test_portal',
+  Marketplace: [
+    'market_preview hub_search hub_hot_tags hub_items hub_info hub_outdated hub_mine hub_favorites hub_favorite hub_unfavorite',
+    'hub_update hub_cover hub_unlist hub_relist hub_delete',
+  ].join(' '),
+  'Other services and model discovery': 'list_models list_agent_models beta beta_tags beta_related_tags curve_presets',
+  'Chats and assignments': 'list_chats get_chat chat_context wait_assignments orchestration list_assignments read_assignment',
+  'Project history and branches': 'list_branches read_branch history diff changes lookup pending_changes show undo_state',
+  Review:
+    'list_feedback_tags list_notes feedback_state features list_features cases distill check_lint_rule recall_feedback trail list_examples get_example check_examples',
+  'Media, files and staging': [
+    'read_picture media_credits list_references list_media find_media media_state upload_part missing_references missing_media',
+    'list_codebases list_sites read_document reference_frame',
+  ].join(' '),
+  'Project and library': [
+    'info list_assets get_asset list_compositions get_composition list_fonts list_tokens list_components folder_bundle package_tags list_packages',
+    'taste list_styles list_motion used_in element_params timeline_rows read_item timeline search read_tsx list_presets performance_keys',
+    'control_bake_target tool_console_target tool_panel tool_gesture_target browse list_templates get_template list_skills list_strings',
+  ].join(' '),
+  'Inspect and render': 'preview_component lint motion elements_at still look profile sheet preview compare',
+  'Device and settings':
+    'list_plugins list_engines list_providers memory usage activity logs analytics list_prices list_projects working_projects indexed_folders',
+};
+
+// Relayed tags have the same meaning in both directions, although the payloads can differ.
+const relay = {
+  progress: 'Announce upload progress. MediaQuota covers storage. Progress notices are unmodeled.',
+  ask: 'Keep a request for the home device and report whether that device is online. No queue model.',
+  turn: 'Relay a chat update. No streaming model.',
+  done: 'Remove a queued request by id. No queue model.',
+  stop: 'Request a chat stop. No cancellation model.',
+  presence: 'Relay current participants, send a fresh list on join and clear on departure. See presence/Remote.',
+} satisfies Record<ToRoom['t'] & FromRoom['t'], string>;
+
+const toRoom = {
+  hello: 'Join or reconnect with supported features, copy id and sequence. See Room.Back, Access and Share.',
+  change: 'Seed, recover or send a numbered batch. See Room.Flush and Take, System.Join and Send.',
+  resync: 'Request full state. Room models reconnect. This explicit request is unmodeled.',
+  ...relay,
+} satisfies Record<ToRoom['t'], string>;
+
+const fromRoom = {
+  state: 'Replace the agreed files, including after a refused seed. See Room.Hear and System.Join.',
+  catchup: 'Apply missed revisions. See Room.Hear.',
+  applied: 'Deliver a numbered revision. See Room.Hear. The model abstracts away dropped and overwritten field reports.',
+  error: 'Reject a call or require an update. See the codes below. A rejection need not include a code.',
+  read: 'Switch between editing and viewing. See Access and Room.Promote.',
+  ...relay,
+} satisfies Record<FromRoom['t'], string>;
+
+const errors = {
+  devices: 'Device limit. See Access.',
+  read: 'Write refused. See Access and System.ReaderNoEffect.',
+  deleted: 'Project gone. See Delete and System.Delete.',
+  retry: 'Storage failed. Reconnect to resolve the pending write. See Room.TakeFail and HearRetry.',
+} satisfies Record<NonNullable<Extract<FromRoom, { t: 'error' }>['code']>, string>;
+
+function table(label: string, rows: Record<string, string>) {
+  return ['| ' + label + ' | Meaning |', '| --- | --- |', ...Object.entries(rows).map(([key, value]) => '| `' + key + '` | ' + value + ' |')].join('\n');
+}
+
+function section(title: string, groups: Record<string, string>) {
+  const rows = Object.entries(groups).map(([scope, names]) => {
+    const ops = names.split(' ').map((name) => '`' + name + '`');
+    return '| ' + scope + ' | ' + ops.length + ' | ' + ops.join(' ') + ' |';
+  });
+  return ['## ' + title, '', '| Scope | Count | Operations |', '| --- | ---: | --- |', ...rows].join('\n');
+}
+
+if (import.meta.main) {
+  const operations = registry.operations;
+  const external = operations.filter((o) => o.openWorld).map((o) => '`' + o.name + '`');
+  console.log(
+    [
+      '# Live sync and network operations',
+      'The first three tables partition all ' +
+        operations.length +
+        ' registry operations by their primary effect. A single operation can cause several network events. See docs/agents/collaboration.md for the model bounds and test commands.',
+      section('Writes that can travel through the room, by sample path', outputs),
+      section('Other declared writers, including direct Hub actions', other),
+      section('Operations without a registry write flag, including service calls', remaining),
+      '## Operations that declare openWorld (' + external.length + ')',
+      'This cross-cutting list repeats names from the tables. A missing hint does not establish that an operation stays offline.',
+      external.join(' '),
+      '## What the models check',
+      'Room.Edit stands for a changed property. Tsx checks tree edits and Keyframes checks changes per property. Undo checks which fields each copy can still undo or redo after delivery.',
+      'Save checks private snapshot promotion while another copy converts the project or saves. Room checks delivery separately. The registry entries above are not individual TLA+ actions.',
+      'The seeded walk in test/collaboration-monkey.test.ts drives set_tsx_attrs, undo and redo. Other operations need their own implementation checks.',
+      '## Live protocol',
+      table('Copy to room', toRoom),
+      table('Room to copy', fromRoom),
+      table('Error code', errors),
+      'WebSocket ping and pong run outside these unions. Change batches set a value (including add), delete it or reorder items. A path may name a whole file, property, item id or keyframed property.',
+      'Edits outside the registry, delayed file scans, automatic saves, upload completion, dropped sockets, timeouts, restarts, role changes and deletion can also change what another copy sees.',
+    ].join('\n\n'),
+  );
+}

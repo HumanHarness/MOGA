@@ -14,9 +14,9 @@ import type { Author, Change, Commit } from '../core/history.ts';
 export type { Author, Change, Commit } from '../core/history.ts';
 import type { Project } from './project.ts';
 import { fileMemo, kept } from './memo.ts';
-import { guarded } from './disk-guard.ts';
+import { ChangedOnDisk, guarded } from './disk-guard.ts';
 import { migrate } from '../core/migrate.ts';
-import { applyAll, diff as changesBetween, formatFile, parseFile } from '../core/sync-patch.ts';
+import { applyAll, diff as changesBetween, formatFile, parseFile, same, valueAt, type Change as Patch } from '../core/sync-patch.ts';
 import { isTree, isTsxPath } from '../core/tsx-tree.ts';
 import { signalWrite } from './write-signal.ts';
 
@@ -74,6 +74,7 @@ export function tracked(p: Project): string[] {
     ...inDir('compositions', '.json'),
     // compositions written in TSX, in folders too, and where the graph view draws their nodes (graph.json beside each)
     ...tsxFiles(p),
+    ...(fs.lstatSync(path.join(p.dir, 'pages'), { throwIfNoEntry: false })?.isDirectory() ? inDir('pages', '.html').filter((file) => pagePath(p, file)) : []),
     ...inDir('assets', '.json'),
     ...inDir('library/templates', '.json'),
     ...one('library/composition-note-addresses.json'),
@@ -93,6 +94,17 @@ export function tracked(p: Project): string[] {
           .filter((f) => !/\/(node_modules|\.[^/]*)(\/|$)/.test(f) && fs.statSync(path.join(p.dir, f)).isFile())
       : []),
   ].sort();
+}
+
+// add_code writes pages/<id>.html beside the composition. Neither the folder nor the page may lead elsewhere,
+// including when a link has taken its place since the version we are restoring.
+function pagePath(p: Project, file: string) {
+  if (!/^pages\/[^./\\][^/\\]*\.html$/.test(file)) return false;
+  const dir = fs.lstatSync(path.join(p.dir, 'pages'), { throwIfNoEntry: false });
+  if (!dir) return true;
+  if (!dir.isDirectory()) return false;
+  const page = fs.lstatSync(path.join(p.dir, file), { throwIfNoEntry: false });
+  return !page || page.isFile();
 }
 
 /** The project's compositions written in TSX (any .tsx under compositions/, as core/tsx-tree.ts isTsxPath names them) and
@@ -397,9 +409,9 @@ export function undoState(p: Project) {
   const last = head(p);
   if (last && diffTrees(last.tree, treeNow(p).tree).length)
     return { undo: { id: null, message: '在 MOGA 之外改的', op: 'outside', author: 'person' }, redo: null };
-  const { done, undone } = stacks(p);
+  const { done, undone, remote } = replay(p);
   const brief = (c?: Commit) => (c ? { id: c.id, message: c.message, op: c.op, author: c.author.kind } : null);
-  return { undo: brief(done.at(-1)), redo: brief(undone.at(-1)) };
+  return { undo: brief(next(p, done, remote)?.original), redo: brief(next(p, undone, remote)?.original) };
 }
 
 /** The version the project is at now, recorded first if it changed outside MOGA: where a conversation turn starts.
@@ -438,6 +450,7 @@ export function restore(p: Project, id: string, o: { before?: boolean; paths?: s
   const now = treeNow(p).tree;
   const files = o.paths ?? [...new Set([...Object.keys(now), ...Object.keys(to)])];
   const done: string[] = [];
+  for (const f of files) if (f.startsWith('pages/') && !pagePath(p, f)) throw new Error(`cannot restore page: ${f}`);
   for (const f of files) {
     if (now[f] === to[f]) continue;
     const abs = path.join(p.dir, f);
@@ -455,91 +468,158 @@ export function restore(p: Project, id: string, o: { before?: boolean; paths?: s
   return { to: o.before ? c.parent : c.id, files: done };
 }
 
-// ---- undo and redo: one line of changes, whoever made them (the person in the Studio, an agent, an edit outside)
-/** What undo would take back and what redo would put back now, newest last. A new change empties the redo side. */
-export function stacks(p: Project): { done: Commit[]; undone: Commit[] } {
-  const all = commits(p);
-  const byId = new Map(all.map((c) => [c.id, c]));
-  const done: Commit[] = [];
-  let undone: Commit[] = [];
-  for (const c of all) {
-    if (c.undoes) {
-      const x = byId.get(c.undoes);
-      if (x && done.at(-1)?.id === x.id) undone.push(done.pop()!);
-    } else if (c.redoes) {
-      const x = byId.get(c.redoes);
-      if (x && undone.at(-1)?.id === x.id) done.push(undone.pop()!);
-    } else if (c.synced) {
-      // another device's change (live sync): never this copy's to undo, and it does not end this copy's redo
+// The original change names the step. Each time it crosses the stacks, only what actually changed crosses with it.
+type Step = { original: Commit; latest: Commit; since: number };
+
+function replay(p: Project) {
+  const device = thisDevice().id;
+  const done: Step[] = [];
+  const undone: Step[] = [];
+  const remote: Change[] = [];
+  for (const c of commits(p)) {
+    if (c.synced || (c.device && c.device.id !== device)) {
+      remote.push(...c.changes);
       continue;
+    }
+    const since = remote.length;
+    if (c.undoes || c.redoes) {
+      const [from, to] = c.undoes ? [done, undone] : [undone, done];
+      const i = from.findLastIndex((s) => s.original.id === (c.undoes ?? c.redoes));
+      if (i < 0) continue;
+      to.push({ original: from[i].original, latest: c, since });
+      // Entries passed over on the way to this one had nothing left to take back.
+      from.length = i;
     } else if (c.op !== 'start' && c.changes.length) {
-      done.push(c);
-      undone = [];
+      done.push({ original: c, latest: c, since });
+      undone.length = 0;
     }
   }
-  return { done, undone };
+  return { done, undone, remote };
 }
-/** Puts each file a commit changed back to one side of it: before (undo) or after (redo). A JSON document changed
- * since by someone else (another device, live sync) goes back property by property, so their later change stays;
- * otherwise exactly. Every file's new content is worked out before any is written, and each is written beside itself
- * and moved in: a file that cannot be read leaves the project as it was, never half taken back
- * (docs/decisions/sync.md#atomic). */
-function apply(p: Project, c: Commit, side: 'before' | 'after') {
-  const plan: { abs: string; text: string | Buffer | null }[] = [];
-  for (const ch of c.changes) {
-    const abs = path.join(p.dir, ch.path);
-    const h = ch[side];
-    const other = ch[side === 'before' ? 'after' : 'before'];
-    if (h && other && (ch.path.endsWith('.json') || isTsxPath(ch.path)) && fs.existsSync(abs)) {
-      const now = fs.readFileSync(abs, 'utf8');
-      if (now !== fs.readFileSync(objFile(p, other), 'utf8')) {
-        // JSON property by property; a composition in TSX element by element and attribute by attribute, as live sync
-        // diffs its tree (core/sync-patch.ts), wherever the TSX reader is loaded (ops/tsx-parse.ts registers it)
-        const read = (text: string) => {
-          const v = parseFile(ch.path, text);
-          if (isTsxPath(ch.path) ? !isTree(v) : typeof v === 'string') throw new Error('not parsed');
-          return v;
-        };
-        try {
-          const files = { [ch.path]: read(now) };
-          applyAll(files, changesBetween(ch.path, read(fs.readFileSync(objFile(p, other), 'utf8')), read(fs.readFileSync(objFile(p, h), 'utf8'))));
-          plan.push({ abs, text: formatFile(ch.path, files[ch.path]) });
-          continue;
-        } catch {
-          // a side that does not parse: the whole file, as below
-        }
+
+export function stacks(p: Project): { done: Commit[]; undone: Commit[] } {
+  const { done, undone, remote } = replay(p);
+  const available = (steps: Step[]) => {
+    const top = next(p, steps, remote);
+    return top ? steps.slice(0, top.index + 1).map((s) => s.original) : [];
+  };
+  return { done: available(done), undone: available(undone) };
+}
+
+// An order is independent of the elements' attributes. Replacing a parent, or changing a child of something
+// we would replace whole, does conflict. Check every intervening remote edit, even one back to an earlier value.
+function overlaps(a: Patch, b: Patch) {
+  const [short, long] = a.path.length <= b.path.length ? [a, b] : [b, a];
+  if (!short.path.every((k, i) => long.path[i] === k)) return false;
+  return !('order' in short) || short.path.length === long.path.length;
+}
+
+function inverse(p: Project, ch: Change, later: Change[]): string | Buffer | null | undefined {
+  const file = ch.path;
+  const now = head(p)!.tree[file] ?? null;
+  if (!later.length && now === ch.after) return ch.before ? fs.readFileSync(objFile(p, ch.before)) : null;
+  // A file added, removed, replaced, or no longer readable as a document cannot go back whole over another edit.
+  if (!now || !ch.before || !ch.after || !(file.endsWith('.json') || isTsxPath(file))) return;
+  const read = (h: string, migrateOld = false) => {
+    const v = parseFile(file, fs.readFileSync(objFile(p, h), 'utf8'));
+    if (isTsxPath(file) ? !isTree(v) : typeof v === 'string') return undefined;
+    return migrateOld ? current(file, v) : v;
+  };
+  const here = read(now);
+  // A first edit may also have upgraded the composition. Compare its old properties in the current file's format.
+  const upgraded = !!here && typeof here === 'object' && 'elements' in here;
+  const before = read(ch.before, upgraded);
+  const after = read(ch.after, upgraded);
+  if (here === undefined || before === undefined || after === undefined) return;
+  const order = (v: unknown) => Array.isArray(v) && v.map((x) => x?.id ?? '@' + x?.prop);
+  let patches = changesBetween(file, after, before).filter((c) => {
+    const actual = valueAt(here, c.path);
+    const expected = valueAt(after, c.path);
+    return 'order' in c ? same(order(actual), order(expected)) : same(actual, expected);
+  });
+  for (const other of later) {
+    if (!other.before || !other.after || !patches.length) return;
+    const a = read(other.before, upgraded);
+    const b = read(other.after, upgraded);
+    if (a === undefined || b === undefined) return;
+    const touched = changesBetween(file, a, b);
+    patches = patches.filter((c) => !touched.some((d) => overlaps(c, d)));
+  }
+  const files = { [file]: structuredClone(here) };
+  applyAll(files, patches);
+  if (same(files[file], here)) return;
+  const text = formatFile(file, files[file]);
+  if (same(parseFile(file, text), files[file])) return text;
+}
+
+type Write = { file: string; text: string | Buffer | null };
+
+/** Work out every file before writing any. The preview and the operation skip the same superseded steps. */
+function next(p: Project, stack: Step[], remote: Change[]) {
+  for (let i = stack.length - 1; i >= 0; i--) {
+    const { original, latest, since } = stack[i];
+    const plan: Write[] = [];
+    for (const ch of latest.changes) {
+      const later = remote.slice(since).filter((c) => c.path === ch.path);
+      const text = inverse(p, ch, later);
+      if (text !== undefined && ch.path.startsWith('pages/') && !pagePath(p, ch.path)) throw new Error(`cannot restore page: ${ch.path}`);
+      if (text !== undefined) plan.push({ file: ch.path, text });
+    }
+    if (plan.length) return { original, plan, index: i };
+  }
+}
+
+// Stage all the new bytes first. Check each file against the checkpoint just before replacing it, and put
+// already replaced files back from history if a later rename fails.
+function applyPlan(p: Project, plan: Write[]) {
+  const tree = head(p)!.tree;
+  const writes = plan.map(({ file, text }) => {
+    const abs = path.join(p.dir, file);
+    return { abs, text, old: tree[file], tmp: `${abs}.${crypto.randomBytes(8).toString('hex')}.moga-tmp` };
+  });
+  let applied = 0;
+  try {
+    for (const { abs, text, tmp } of writes) {
+      if (text === null) continue;
+      fs.mkdirSync(path.dirname(abs), { recursive: true });
+      fs.writeFileSync(tmp, text, { flag: 'wx' });
+    }
+    for (const { abs, text, old, tmp } of writes) {
+      const now = fs.existsSync(abs) ? hash(fs.readFileSync(abs)) : undefined;
+      if (now !== old) throw new ChangedOnDisk(abs, p.dir);
+      if (text === null) fs.rmSync(abs);
+      else fs.renameSync(tmp, abs);
+      applied++;
+    }
+  } catch (error) {
+    for (const { abs, old, tmp } of writes.slice(0, applied).reverse()) {
+      if (!old) fs.rmSync(abs, { force: true });
+      else {
+        fs.copyFileSync(objFile(p, old), tmp);
+        fs.renameSync(tmp, abs);
       }
     }
-    plan.push({ abs, text: h ? fs.readFileSync(objFile(p, h)) : null });
+    throw error;
+  } finally {
+    for (const { tmp, text } of writes) if (text !== null && fs.existsSync(tmp)) fs.rmSync(tmp, { force: true });
   }
-  for (const { abs, text } of plan) {
-    if (text === null) {
-      fs.rmSync(abs, { force: true });
-      continue;
-    }
-    fs.mkdirSync(path.dirname(abs), { recursive: true });
-    const tmp = `${abs}.moga-undo`;
-    fs.writeFileSync(tmp, text);
-    fs.renameSync(tmp, abs);
-  }
-  // moga.json going back or forward needs nothing more: Project.config reads it again when it changes
 }
-/** Takes back the last change, recorded as a commit of its own (so it can be redone). */
-export function undo(p: Project, author: Author): Commit {
+
+function take(p: Project, author: Author, op: 'undo' | 'redo') {
   checkpoint(p);
-  const x = stacks(p).done.at(-1);
-  if (!x) throw new Error('nothing to undo');
-  apply(p, x, 'before');
-  return record(p, { author, op: 'undo', message: `撤回：${x.message}`, undoes: x.id }) ?? head(p)!;
+  const { done, undone, remote } = replay(p);
+  const step = next(p, op === 'undo' ? done : undone, remote);
+  if (!step) throw new Error(`nothing to ${op}`);
+  const { original, plan } = step;
+  applyPlan(p, plan);
+  const action = op === 'undo' ? { message: `撤回：${original.message}`, undoes: original.id } : { message: `重做：${original.message}`, redoes: original.id };
+  const result = record(p, { author, op, ...action });
+  if (!result) throw new Error(`nothing to ${op}`);
+  return result;
 }
-/** Puts back the change the last undo took back. */
-export function redo(p: Project, author: Author): Commit {
-  checkpoint(p);
-  const x = stacks(p).undone.at(-1);
-  if (!x) throw new Error('nothing to redo');
-  apply(p, x, 'after');
-  return record(p, { author, op: 'redo', message: `重做：${x.message}`, redoes: x.id }) ?? head(p)!;
-}
+
+export const undo = (p: Project, author: Author): Commit => take(p, author, 'undo');
+export const redo = (p: Project, author: Author): Commit => take(p, author, 'redo');
 
 export type FieldChange = { path: string; before?: unknown; after?: unknown };
 /** What changed inside a JSON document, field by field (arrays of items with ids are matched by id). */

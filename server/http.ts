@@ -34,7 +34,7 @@ import { bakeEvents, type BakeProgress } from '../ops/registry/bake.ts';
 import { isPresenceFile, participants, presenceEvents, readFiles, type Participant } from '../ops/presence.ts';
 import { presenceHost } from '../ops/presence-agent.ts';
 import { onClosed, projectById } from '../ops/projects.ts';
-import { heard } from '../ops/live-sync.ts';
+import { heard, remoteWrites } from '../ops/live-sync.ts';
 import { closePages, frame, pagesFor, pagesWaiting } from './pages.ts';
 import { bakedFramePath, bakedStamp, keptFrames, putBakedFrame, type BakedKind } from '../ops/engine-baked.ts';
 import { pageFolderHash } from '../ops/page-frames.ts';
@@ -218,6 +218,14 @@ export function createHandler(
         // removes a composition and writes other files at once, and the Studio closes the tabs of what is gone only
         // when it hears of that composition's file (studio/features/live.ts)
         const pending = new Set<string>();
+        const changed = (f: string) => {
+          pending.add(f);
+          clearTimeout(timer);
+          timer = setTimeout(() => {
+            for (const file of pending) res.write(`data: ${JSON.stringify({ file })}\n\n`);
+            pending.clear();
+          }, 60);
+        };
         const w = fs.watch(project.dir, { recursive: true }, (_, f) => {
           if (f === path.join('out', 'show.json')) {
             // an agent pointing the Studio at something (the show_in_studio operation)
@@ -232,12 +240,7 @@ export function createHandler(
           if (f && isPresenceFile(f)) return readFiles(project.dir);
           // a project component's code is drawn too (components/<tag>/component.js)
           if (!f || f.startsWith('out') || !(f.endsWith('.json') || /^components[\\/]/.test(f))) return;
-          pending.add(f);
-          clearTimeout(timer);
-          timer = setTimeout(() => {
-            for (const file of pending) res.write(`data: ${JSON.stringify({ file })}\n\n`);
-            pending.clear();
-          }, 60);
+          changed(f);
         });
         // On Linux the recursive watch lists each new folder itself, and one that is gone by then (another process's
         // footage stills, made in a .part folder and removed) is an error event: without a listener it ends the server
@@ -247,6 +250,12 @@ export function createHandler(
         ctx?.renderer.on('job', onJob);
         // and downloads for this project (hub_import, import_package url) theirs
         const mine = path.resolve(project.dir);
+        // The room knows every file it wrote, even if the system drops the entire watch batch.
+        // Queue JSON alongside native events so a burst still delivers each path once.
+        const onRemote = (dir: string, files: string[]) => {
+          if (path.resolve(dir) === mine) for (const file of files) if (file.endsWith('.json')) changed(path.normalize(file));
+        };
+        remoteWrites.add(onRemote);
         const onDownload = (download: Download) => {
           if (download.project === mine) res.write(`data: ${JSON.stringify({ download })}\n\n`);
         };
@@ -271,6 +280,8 @@ export function createHandler(
         const ends = streams.get(mine) ?? streams.set(mine, new Set()).get(mine)!;
         const end = () => {
           ends.delete(end);
+          remoteWrites.delete(onRemote);
+          clearTimeout(timer);
           w.close();
           ctx?.renderer.off('job', onJob);
           downloadEvents.off('download', onDownload);

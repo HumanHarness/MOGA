@@ -162,6 +162,23 @@ test('a deleted file goes in every copy; its chunks are kept 30 days outside the
   assert.equal(r.status, 200, 'the owner can still bring it back');
 });
 
+test('project fonts use the same Hub chunks and release their space on deletion from the peer', async () => {
+  const before = await usage(env, 'user_ana');
+  const font = 'fonts/emoji.ttf';
+  const sheet = 'fonts/fonts.css';
+  const bytes = fs.readFileSync(path.join(import.meta.dirname, '../engine/fixture/fonts/noto-color-emoji-subset.ttf'));
+  write(one, font, bytes);
+  write(one, sheet, Buffer.from('@font-face { font-family: "Emoji"; src: url("emoji.ttf"); }'));
+  await until(() => has(two, sheet) && has(two, font), 'the peer has the sheet and the face');
+  await two.idle();
+  assert.deepEqual(fs.readFileSync(path.join(two.dir, font)), bytes);
+  assert.equal(await usage(env, 'user_ana'), before + bytes.length);
+  for (const file of [font, sheet]) fs.unlinkSync(path.join(two.dir, file));
+  two.noteWrite(path.join(two.dir, 'fonts'));
+  await until(() => !has(one, sheet) && !has(one, font), 'the author receives the deletion');
+  assert.equal(await usage(env, 'user_ana'), before);
+});
+
 test('a full space stops the upload, says so, and sends nothing the other copy could not fetch', async () => {
   await ownQuota(env, 'user_ana', 0);
   write(one, 'media/big.mp4', crypto.randomBytes(50_000));

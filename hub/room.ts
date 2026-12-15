@@ -14,13 +14,7 @@
 // sends nothing but resync. Every minute it is checked again, so a stopped link, a lapsed plan or a stricter policy
 // closes it.
 //
-// Wire messages live in core/sync-patch.ts (ToRoom, FromRoom). Only a copy that says projectFiles on
-// hello, change and resync may sync a project containing files introduced in 1.0 (ops/sync-kinds.ts).
-//
-// A copy that says hello with its id (copy) is named by it, not by its socket, and the room keeps the last number of
-// its changes it applied, with the files (sync.md#reconnect): back on a new socket, the copy hears from that number
-// whether the change it had on its way was applied, and the room ignores any number up to the one the hello said, so a
-// change still on its way on the socket the copy gave up is never applied after it.
+// A hello fences pending changes by copy id and sequence number, including across reconnects (sync.md#reconnect).
 //
 // An element's keyframes (`anim`) are said per prop (`@<prop>`, sync.md#keyframes) by a copy whose hello says `keys`. A
 // copy from before cannot apply that: it hears such a change as the whole array as the room has it after the change
@@ -41,6 +35,7 @@ import {
   type Ask,
   type Files,
   type FromRoom,
+  type ProjectSupport,
   type ToRoom,
 } from '../core/sync-patch.ts';
 
@@ -51,12 +46,12 @@ import { keepRoomBytes } from './space.ts';
 import { DELETED } from './project-life.ts';
 import { alive, devicesOf } from './plans.ts';
 import { fits, forReader, netOf, recheck, seatFor, takenOver } from './room-seat.ts';
-import { projectDependency } from '../ops/sync-kinds.ts';
+import { projectDependency, sourceGroups, requiresUpgrade, UPGRADE } from '../ops/sync-kinds.ts';
 import { publicChanges, publicFiles, viewerMay } from './shares.ts';
 import { ShareCore, type ShareAsk, type ShareRec } from './room-share.ts';
 import { MetaCore, type MetaAsk } from './room-meta.ts';
 import { applyFor, type Applies, type Applying } from './room-apply.ts';
-import { changesProjectFiles, forProject, requiresUpgrade, UPGRADE, legacyChanges, origin, overs, PATH, validChanges } from './room-check.ts';
+import { incompatible, recoverable, forProject, legacyChanges, origin, overs, PATH, validChanges } from './room-check.ts';
 
 export { forProject, legacyChanges };
 import { resumeDeletion } from './project-delete.ts';
@@ -78,7 +73,7 @@ const doneOf = (s: Seen | undefined) => (s ? (s.done ?? s.seq) : undefined);
 
 /** Where a room keeps the project between wake-ups: its revision, owner and files, and the last changes it applied. */
 export interface RoomStore {
-  load(): Promise<{ dependencies?: boolean; rev: number; owner: string | null; files: Files; asks?: Ask[]; seen?: Record<string, Seen> }>;
+  load(): Promise<{ dependencies?: boolean; sources?: string[]; rev: number; owner: string | null; files: Files; asks?: Ask[]; seen?: Record<string, Seen> }>;
   /** Keeps an ask until its home device ran it (null: done). */
   ask?(id: string, ask: Ask | null): Promise<void>;
   /** Keeps the new revision and the files that changed (undefined: removed), and the change that made it, to send
@@ -113,6 +108,7 @@ export class RoomCore {
   private owner: string | null = null;
   private files: Files = {};
   private dependencies = false;
+  private sources = new Set<string>();
   private asks = new Map<string, Ask>();
   /** Per copy id that said hello with it: the last number of its changes applied or fenced. */
   private seen = new Map<string, Seen>();
@@ -129,6 +125,7 @@ export class RoomCore {
       this.owner = s.owner;
       this.files = s.files;
       this.dependencies = !!s.dependencies;
+      this.sources = new Set(s.sources);
       for (const a of s.asks ?? []) this.asks.set(a.id, a);
       for (const [k, v] of Object.entries(s.seen ?? {})) this.seen.set(k, v);
     }));
@@ -164,7 +161,7 @@ export class RoomCore {
       if (known === false) return back({ t: 'error', error: DELETED.error, code: 'deleted' });
       const owner = known ?? this.owner;
       if (owner && !may(who, owner)) return back({ t: 'error', error: 'this project is not yours' });
-      if (m.projectFiles !== true && requiresUpgrade(this.files)) return back(UPGRADE);
+      if (requiresUpgrade(this.files, m)) return back(UPGRADE);
       if (this.owner !== (owner ?? who.id)) {
         this.owner = owner ?? who.id;
         await this.store.save(this.rev, this.owner, {});
@@ -190,7 +187,7 @@ export class RoomCore {
       ];
     }
     if (!who || !may(who, this.owner)) return back({ t: 'error', error: 'say hello first' });
-    if ((m.t === 'resync' || m.t === 'change') && m.projectFiles !== true && requiresUpgrade(this.files)) return back(UPGRADE);
+    if ((m.t === 'resync' || m.t === 'change') && requiresUpgrade(this.files, m)) return back(UPGRADE);
     if (m.t === 'resync') return back(this.state(copy, doneOf(this.seen.get(copy))));
     if (m.t === 'ask') {
       const a = m.ask;
@@ -233,7 +230,7 @@ export class RoomCore {
     }
     if (m.t === 'change') {
       if (!(await validChanges(m.changes))) return back({ t: 'error', error: 'a change is not one this room takes' });
-      if (m.projectFiles !== true && changesProjectFiles(m.changes)) return back(UPGRADE);
+      if (incompatible(m.changes, m)) return back(UPGRADE);
       // a copy with an id: a number applied already, or given up at its hello, is not applied (again)
       const had = this.seen.get(copy);
       if (had && !(Number.isSafeInteger(m.seq) && m.seq > had.seq)) return [];
@@ -263,9 +260,8 @@ export class RoomCore {
     const chunks = media ? chunksOf(this.files) : null;
     let counted: [string[], string[]] | null = null;
     try {
-      // Two old snapshots can join at once. Only the first can supply missing dependencies.
-      const skip = this.dependencies && Array.isArray(m.recover) ? new Set(m.recover) : null;
-      const applied = applyAll(this.files, stamp(skip ? m.changes.filter((c) => !skip.has(c.file)) : m.changes, rev + 1));
+      const changes = recoverable(m.changes, m.recover, this.dependencies, this.sources);
+      const applied = applyAll(this.files, stamp(changes, rev + 1));
       if (chunks) {
         const has = chunksOf(this.files);
         const added = [...has].filter((c) => !chunks.has(c));
@@ -292,6 +288,7 @@ export class RoomCore {
       const seen: Seen | undefined = had && { ...had, seq: m.seq, done: m.seq, at: Date.now() };
       await this.store.save(this.rev, this.owner, Object.fromEntries([...touched].map((f) => [f, this.files[f]])), msg, seen && [copy, seen]);
       this.dependencies ||= applied.some((c) => projectDependency(c.file));
+      for (const group of sourceGroups(touched)) this.sources.add(group);
       if (seen) this.seen.set(copy, seen);
       return [{ to: 'all', msg, ...(applied.some(byProp) ? { legacy: { ...msg, changes: legacyChanges(applied, this.files) } } : {}) }];
     } catch (e) {
@@ -318,7 +315,7 @@ export class RoomCore {
         applied &&
         JSON.stringify(applied).length <= MAX_CATCHUP &&
         (hello.keys === true || !applied.some((a) => a.changes.some(byProp))) &&
-        (hello.projectFiles === true || !applied.some((a) => changesProjectFiles(a.changes)))
+        !applied.some((a) => incompatible(a.changes, hello))
       )
         return { t: 'catchup', you: copy, rev: this.rev, applied, ...(last === undefined ? {} : { last }), keys: true };
     }
@@ -327,7 +324,7 @@ export class RoomCore {
 
   /** last: the last of the copy's numbers the room applied (or fenced), for a copy that has an id. */
   private state(copy: string, last: number | undefined): Extract<FromRoom, { t: 'state' }> {
-    const flags = this.dependencies ? { dependencies: true as const } : {};
+    const flags = { ...(this.dependencies && { dependencies: true as const }), ...(this.sources.size && { sources: [...this.sources] }) };
     return { t: 'state', ...flags, you: copy, rev: this.rev, files: this.files, ...(last === undefined ? {} : { last }), keys: true };
   }
 }
@@ -373,7 +370,7 @@ type DOState = {
 declare const WebSocketPair: { new (): [Socket, Socket] };
 /** A socket's own record: who and which device it is, its copy, whether it reads keyframes per prop, a viewer's link;
  * when it joined and was last heard from (a ping answered by Cloudflare counts too), and when its plan was last read. */
-type Attachment = {
+type Attachment = ProjectSupport & {
   id: string;
   who: Who | null;
   device: string | null;
@@ -386,7 +383,6 @@ type Attachment = {
   net?: string;
   fp?: string;
   copy?: string | null;
-  projectFiles?: boolean;
   keys?: boolean;
   /** reads birth stamps (BORN); a copy from before gets none */ born?: boolean;
   view?: Viewer;
@@ -449,8 +445,9 @@ export class Room {
           else seen[k.slice(2)] = v;
         if (old.length) await sealed.delete(old);
         const dependencies = await sealed.get<boolean>('dependencies');
+        const sources = [...(await sealed.list<string>({ prefix: 'source:' })).values()];
         const rev = (await sealed.get<number>('rev')) ?? 0;
-        return { rev, dependencies, owner: (await sealed.get<string>('owner')) ?? null, files, asks, seen };
+        return { rev, dependencies, sources, owner: (await sealed.get<string>('owner')) ?? null, files, asks, seen };
       },
       async ask(id, ask) {
         if (ask) await sealed.put({ [`a:${id}`]: ask });
@@ -465,6 +462,7 @@ export class Room {
         await sealed.put({
           rev,
           ...(Object.keys(files).some(projectDependency) && { dependencies: true }),
+          ...Object.fromEntries(sourceGroups(Object.keys(files)).map((g) => ['source:' + g, g])),
           // when the project last changed here, so a public link shows the room or the newest save, whichever is newer
           ...(applied || Object.keys(files).length ? { at: new Date().toISOString() } : {}),
           ...(applied ? { [`l:${logKey(rev)}`]: applied } : {}),
@@ -500,7 +498,7 @@ export class Room {
     if ((at === '/meta' || at === '/share') && req.method === 'POST') {
       const a = (await req.json()) as MetaAsk | ShareAsk;
       const answer = async () => {
-        if (at === '/meta') return this.meta.answer(a as MetaAsk);
+        if (at === '/meta') return this.meta.answer(a as MetaAsk, this.core);
         const out = (await this.share.answer(a as ShareAsk)) as { share?: ShareRec | null };
         return a.op === 'check' && out.share ? { ...out, meta: await this.meta.get() } : out;
       };
@@ -636,6 +634,7 @@ export class Room {
       a.keys = m.keys === true;
       a.born = m.born === true;
       a.projectFiles = m.projectFiles === true;
+      a.projectSources = m.projectSources === true;
       // how many devices edit the project at once is the owner's plan's (plans.ts); one more is turned away. A copy gone
       // silent is closed and counts no more
       const limit = a.who ? await this.limit() : null;
@@ -700,7 +699,7 @@ export class Room {
       for (const s of this.state.getWebSockets()) {
         const x = s.deserializeAttachment() as Attachment;
         if (x.who) {
-          if (forProject(msg, x.projectFiles) === UPGRADE) {
+          if (forProject(msg, x) === UPGRADE) {
             s.serializeAttachment({ ...x, who: null });
             s.send(JSON.stringify(UPGRADE));
           } else s.send(JSON.stringify(unbornFor(x.keys ? msg : (legacy ?? msg), x.born)));

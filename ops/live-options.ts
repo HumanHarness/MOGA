@@ -1,5 +1,5 @@
 // What live sync's copy (ops/live-copy.ts) is given and what it tells: its socket, options and status.
-import type { Bytes, Device, Files, Origin, RoomPresence } from '../core/sync-patch.ts';
+import type { Bytes, Device, Files, Origin, ProjectSupport, RoomPresence } from '../core/sync-patch.ts';
 import type { ManifestFile } from './cloud.ts';
 import type { Flight, SyncState } from './live-link.ts';
 
@@ -56,7 +56,7 @@ export type MediaMover = {
 };
 /** What the room and this copy last agreed on; fetching: files whose bytes were still on their way here; base: the
  * documents as this copy started, while its first upload is not in the room yet. */
-export type Agreed = { projectFiles?: boolean; recover?: string[]; rev: number; files: Files; fetching?: Record<string, Bytes>; base?: Files };
+export type Agreed = ProjectSupport & { recover?: string[]; rev: number; files: Files; fetching?: Record<string, Bytes>; base?: Files };
 /** Who this copy is to its room, kept where it outlives the process (sync.md#reconnect): its id, the last number it gave
  * a change, and the change on its way (`unsure`) when it was sent. A copy that starts again with it says hello as the
  * same copy, so the room's answer says whether that change landed, as after a dropped socket. */

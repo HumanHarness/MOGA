@@ -6,7 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { hasTsxParser, isBytes, type Bytes, type Change, type Files, type ToRoom } from '../core/sync-patch.ts';
-import { needsProjectFiles } from './sync-kinds.ts';
+import { needsProjectFiles, unsupported } from './sync-kinds.ts';
 import { flightOf, unsureOf, type Flight, type Link } from './live-link.ts';
 import type { Agreed, CopyRecord, LiveSyncOptions } from './live-options.ts';
 
@@ -14,7 +14,8 @@ import type { Agreed, CopyRecord, LiveSyncOptions } from './live-options.ts';
  * other offline edits but request full state to recover missing files instead of sending deletions.
  * Once the copy has agreed as 1.0, missing files are again ordinary offline deletions. */
 export function resumeFiles(dir: string, agreed: Agreed, lazy?: boolean) {
-  const missing = agreed.projectFiles ? [] : Object.keys(agreed.files).filter((f) => needsProjectFiles(f) && !fs.existsSync(path.join(dir, f)));
+  const missing =
+    agreed.projectFiles && agreed.projectSources ? [] : Object.keys(agreed.files).filter((f) => unsupported(f, agreed) && !fs.existsSync(path.join(dir, f)));
   const shadow = missing.length ? { ...agreed.files } : agreed.files;
   for (const f of missing) delete shadow[f];
   // A file still on its way, or deliberately left in the cloud, is not an offline edit.
@@ -26,10 +27,13 @@ export function resumeFiles(dir: string, agreed: Agreed, lazy?: boolean) {
   return { shadow, fetching, away, needState: !!missing.length };
 }
 
+/** A copy without a media mover cannot fetch binary project sources. */
+export const support = (o: LiveSyncOptions) => ({ projectFiles: hasTsxParser(), projectSources: !!o.media });
+
 /** What to measure offline edits against after a restart. */
-export function agreement(rev: number, files: Files, base: Files | null, fetching: Map<string, Bytes>, recover: Set<string>): Agreed {
+export function agreement(o: LiveSyncOptions, rev: number, files: Files, base: Files | null, fetching: Map<string, Bytes>, recover: Set<string>): Agreed {
   return {
-    projectFiles: hasTsxParser(),
+    ...support(o),
     ...(recover.size && { recover: [...recover] }),
     rev,
     files,
@@ -49,7 +53,7 @@ export class CopyKeep {
       seq: this.seq,
       keys: true,
       born: true,
-      projectFiles: hasTsxParser(),
+      ...support(o),
       ...(rev === undefined ? {} : { rev }),
       ...(o.device ? { device: o.device } : {}),
       ...(o.fp ? { fp: o.fp } : {}),

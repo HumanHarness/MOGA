@@ -168,7 +168,7 @@ export const rooms = (view: (name: string) => unknown = () => null, env?: Env) =
         const a = at === '/purge' ? null : await req.json();
         // one ask at a time per room, as a Durable Object answers them
         const run = (turns.get(name) ?? Promise.resolve()).then(async () => {
-          if (at === '/meta') return r.meta.answer(a as MetaAsk);
+          if (at === '/meta') return r.meta.answer(a as MetaAsk, r.core);
           if (at === '/apply') {
             const m = await r.meta.get();
             return m?.life === 'live' ? (await applyFor(r.core, a as Applying)).said : { error: 'this cloud project was deleted' };

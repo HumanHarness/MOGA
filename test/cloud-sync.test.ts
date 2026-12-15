@@ -3,15 +3,17 @@
 import { seedPerson, seedSession } from '../hub/people.ts';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { promisify } from 'node:util';
 import { d1, r2, serve } from '../hub/local.ts';
 import type { Env } from '../hub/worker.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { keepSynced } from '../ops/cloud-sync.ts';
-import { tmpProject } from './helpers.ts';
+import { REPO, tmpProject } from './helpers.ts';
 
 process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
 const env: Env = { DB: d1(), BLOBS: r2(), HUB_ADMIN_TOKEN: 'secret' };
@@ -164,4 +166,53 @@ test('every cloud project is live: one saved to the cloud (or opened from it) sy
   const s = await run(p, 'cloud_sync_status');
   assert.equal(s.liveSync.room, s.project);
   assert.equal('live' in s, false, 'no setting for every project any more');
+});
+
+test('CLI auto sync saves edits and Hub imports before exit, without saving for local output or a cloud pull', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-cli-'));
+  write(dir, 'moga.json', JSON.stringify({ name: 'CLI', lang: 'zh' }));
+  process.env.MOGA_HUB_TOKEN = 'mh_user_cli.' + '1'.repeat(64);
+  await seedPerson(env, 'user_cli', 'CLI', null);
+  await seedSession(env, 'user_cli', process.env.MOGA_HUB_TOKEN);
+  const cli = (name: string, input: Record<string, unknown> = {}) =>
+    promisify(execFile)(process.execPath, ['cli/moga.ts', name, '--project', dir, '--input', JSON.stringify(input)], {
+      cwd: REPO,
+      env: { ...process.env, MOGA_ANALYTICS: '0', NO_PROXY: '127.0.0.1' },
+    });
+  const status = () => run(dir, 'cloud_sync_status');
+  const edit = (lang: string) => cli('put_strings', { lang, strings: { 你好: 'Hello' } });
+  await run(dir, 'set_cloud_sync', { auto: false });
+  await edit('en');
+  assert.equal((await status()).project, null);
+  await cli('set_cloud_sync', { auto: true });
+  assert.equal((await status()).project, null, 'turning on auto sync only changes the setting');
+  await assert.rejects(edit('zh'), /source language/);
+  await cli('pack_project');
+  assert.equal((await status()).project, null, 'a failed edit and an export under out/ leave the project local');
+
+  await edit('fr');
+  const first = await status();
+  assert.equal(first.last?.state, 'saved');
+  await cli('project_settings', { about: 'A project setting' });
+  const second = await status();
+  assert.notEqual(second.snapshot, first.snapshot);
+  await cli('cloud_pull');
+  assert.deepEqual((await status()).last, second.last, 'no automatic sync after an explicit cloud operation');
+
+  const author = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-author-'));
+  write(author, 'moga.json', '{}');
+  write(author, 'components/cli-tile/component.js', 'export default class extends HTMLElement { renderAt() {} }');
+  write(author, 'components/cli-tile/schema.json', '{"title":"Tile","properties":{}}');
+  await run(author, 'hub_publish', { name: 'cli-tile', tag: 'cli-tile', version: '1.0.0', preview: false });
+  await cli('hub_import', { name: 'cli-tile' });
+  const opened = await run(dir, 'cloud_open', { id: first.project, name: 'from-cli' });
+  assert.equal(JSON.parse(read(opened.dir, 'locales/fr.json')).你好, 'Hello');
+  assert.equal(JSON.parse(read(opened.dir, 'moga.json')).about, 'A project setting');
+  assert.equal(read(opened.dir, 'components/cli-tile/component.js'), read(author, 'components/cli-tile/component.js'));
+
+  await cli('cloud_delete', { id: first.project });
+  assert.equal((await status()).project, null, 'deleting the cloud project does not immediately recreate it');
+  const local = await run(dir, 'open_project', { dir });
+  await cli('delete_project', { id: local.id, close: true, trash: false });
+  assert.equal(fs.existsSync(dir), false, 'a final presence report must not recreate the deleted project folder');
 });

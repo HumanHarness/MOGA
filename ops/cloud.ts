@@ -21,6 +21,7 @@ import { addLater, comesLater, comingPointer, comingPointers, dropLater, mediaLa
 import { download, downloadGroup, type Download } from './download.ts';
 import { writeFileAtomic } from './write-atomic.ts';
 import { openFile, SEAL_OVERHEAD, sealChunk, sealOf, type Seal } from './seal.ts';
+import { projectSource, syncKind } from './sync-kinds.ts';
 import { branchHash } from '../core/branch-file.ts';
 import { checkBranchSnapshot, checkedPath, materializeBranches, publish } from './branch-migrate.ts';
 import type { Bytes } from '../core/sync-patch.ts';
@@ -134,7 +135,8 @@ export function changesHere(dir: string, name: string): { any: boolean; work: bo
   const mine = Object.fromEntries(Object.entries(now.manifest.files).map(([r, f]) => [r, f.sha256]));
   const differ = (keep: (r: string) => boolean) => {
     const a = Object.entries(mine).filter(([r]) => keep(r));
-    const b = Object.entries(s.baseFiles).filter(([r]) => keep(r));
+    // A save from an older version may include device metadata. Ignoring it is not a local deletion.
+    const b = Object.entries(s.baseFiles).filter(([r]) => keep(r) && !leftOut(r));
     return a.length !== b.length || a.some(([r, h]) => s.baseFiles[r] !== h);
   };
   const work = differ((r) => !r.startsWith('history/'));
@@ -148,7 +150,12 @@ const needAccount = (what: string) => {
 /** What an upload leaves out, by path relative to the project. */
 export function leftOut(rel: string, folder = false): boolean {
   const s = rel.split('/');
-  if (s[0] === 'out') return true;
+  if (s[0] === 'out' || s.includes('.build') || rel === 'history/written' || rel === 'library/waiting.json') return true;
+  if (!folder && (rel.endsWith('.partial') || rel.endsWith('.moga-tmp') || (s[0] === 'chats' && !rel.endsWith('.json')))) return true;
+  if (s[0] === 'fonts' || s[0] === 'pages' || s[0] === 'styles')
+    return folder ? s.some((part) => part.startsWith('.') || part === 'node_modules') : !projectSource(rel);
+  if (!folder && s[0] === 'packages') return syncKind(rel)?.when !== 'live';
+  if (!folder && s[0] === 'components' && syncKind(rel)?.when === 'local') return true;
   if (s[0] === '.branches') return folder ? !['.branches', '.branches/records', '.branches/objects'].includes(rel) : !branchHash(rel);
   const name = s.at(-1)!;
   return (
@@ -432,7 +439,7 @@ async function commit(project: string, manifest: Manifest, entries: Entry[], o: 
   for (let again = 0; ; again++) {
     const r = await raw(`/v1/projects/${project}/snapshots`, {
       method: 'POST',
-      body: JSON.stringify({ manifest, base: o.base ?? null, ...(o.force ? { force: true } : {}) }),
+      body: JSON.stringify({ manifest, projectFiles: true, projectSources: true, base: o.base ?? null, ...(o.force ? { force: true } : {}) }),
       headers: { 'content-type': 'application/json' },
     });
     if (r.status === 201)
@@ -616,6 +623,7 @@ export async function cloudOpen(id: string, o: Progress & { snapshot?: string; n
   const sid = o.snapshot ?? (own ? (p as OwnCard).latest : p.snapshot);
   if (!sid) throw new Error(own ? 'this cloud project has no snapshot yet' : 'this project is not public');
   const manifest = await call<Manifest>(`/v1/projects/${encodeURIComponent(id)}/snapshots/${sid}${own ? '' : '?open=1'}`, { headers: authed() });
+  for (const rel of Object.keys(manifest.files)) if (leftOut(rel)) delete manifest.files[rel];
   const dir = freeDir(o.name || (own ? p.name : p.title || p.name));
   // the project opens before its large media are in (fetch_media brings them), one's own too: until one is here, the
   // manifest and live sync take it as the cloud names it (manifestOf, live-copy.ts read), never as removed
@@ -702,6 +710,7 @@ export async function cloudPull(
   saveState(s);
   const mine = Object.fromEntries(Object.entries(now.manifest.files).map(([r, f]) => [r, f.sha256]));
   const theirs = await call<Manifest>(`/v1/projects/${s.project}/snapshots/${p.latest}`, { headers: authed() });
+  for (const rel of Object.keys(theirs.files)) if (leftOut(rel)) delete theirs.files[rel];
   // version history grows by itself with every change (history.ts): it is not what decides whether this folder
   // changed, and its files are only ever added to, so a pull adds the cloud's and removes none of this folder's. A
   // file changed here to just what the cloud now has (both computers found a moved file, and wrote the media table the
@@ -709,7 +718,7 @@ export async function cloudPull(
   // Immutable branch records and objects also grow by union. An offline fork is retained and included in the next save.
   const additive = (r: string) => r.startsWith('history/') || !!branchHash(r);
   const changedHere = [...new Set([...Object.keys(mine), ...Object.keys(s.baseFiles)])].some(
-    (r) => !additive(r) && mine[r] !== s.baseFiles[r] && mine[r] !== theirs.files[r]?.sha256,
+    (r) => !additive(r) && !leftOut(r) && mine[r] !== s.baseFiles[r] && mine[r] !== theirs.files[r]?.sha256,
   );
   // open: false (auto sync) leaves both as they are, for the person to choose
   if (changedHere)

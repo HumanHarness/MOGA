@@ -35,3 +35,7 @@ Use disposable projects. Run `node --test test/live-project-files.test.ts test/l
 2. Import a source package, save a layer preset and use a named token file and a flat TSX component. Verify a new live copy compiles the importing composition and can list the preset. Change the project while connected and check again on a fresh copy.
 3. Reopen four pinned branches from the same Chat after moving a branch forward. Check the four sources, order and times. Recall feedback on a peer without local history after changing the composition. Compile the saved version using its own sources.
 4. Compare with a full private cloud save opened in a new folder. Record the client and Hub revisions separately. A local room test cannot confirm that the deployed Hub has the compatibility check.
+
+## Project write coverage
+
+Run `node --import ./test/home.ts --test test/sync-coverage.test.ts test/live-project-*.test.ts test/live-undo.test.ts test/live-delete-tabs.test.ts test/live-sync-media.test.ts test/cloud-sync.test.ts`. Use two clean copies and the local Hub to verify a new file type. Check the second copy can use it and follow edits and deletion in both directions. Reconnect with an older save and confirm it cannot resurrect deleted files. On a mixed-version room verify that a client missing required support cannot edit it. Keep deployment and cross-device evidence separate from these local checks.

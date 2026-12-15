@@ -44,6 +44,7 @@ test/cloud-sync-rpc.test.ts
 test/cloud-sync.test.ts
 test/cloud.test.ts
 test/codebase.test.ts
+test/collaboration-monkey.test.ts
 test/component-lint.test.ts
 test/component-upgrades.test.ts
 test/components.test.ts
@@ -186,6 +187,8 @@ test/live-first-join.test.ts
 test/live-pace.test.ts
 test/live-project-dependencies.test.ts
 test/live-project-files.test.ts
+test/live-project-fonts.test.ts
+test/live-project-sources.test.ts
 test/live-read.test.ts
 test/live-retry.test.ts
 test/live-sync-fail.test.ts
@@ -193,6 +196,7 @@ test/live-sync-media.test.ts
 test/live-sync-order.test.ts
 test/live-sync-restart.test.ts
 test/live-sync.test.ts
+test/live-undo.test.ts
 test/live-unheard.test.ts
 test/live-view.test.ts
 test/locales.test.ts
@@ -310,6 +314,7 @@ test/state-tables.test.ts
 test/studio-base64.test.ts
 test/studio-log.test.ts
 test/switch-sweep.test.ts
+test/sync-coverage.test.ts
 test/sync-kinds.test.ts
 test/sync-patch.test.ts
 test/tab-range.test.ts

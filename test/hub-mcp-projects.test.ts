@@ -317,3 +317,10 @@ test('ChatGPT signs in for its own URL and only calls individually listed tools'
   assert.equal(doc.elements[0].props.text, 'Hello');
   assert.equal((await invoke('open_in_moga', { project })).web, `https://app.trymoga.app/?project=${project}`);
 });
+
+test('the Hub compiler adapter exports the same entry points and keeps control baking on the client', async () => {
+  const client = await import('../ops/tsx-compile.ts');
+  const worker = await import('../hub/engine/tsx-compile.ts');
+  assert.deepEqual(Object.keys(worker).sort(), Object.keys(client).sort());
+  await assert.rejects(worker.controlTracks('project', 'main.tsx', 'wind', ''), /bake_control.*MOGA/);
+});

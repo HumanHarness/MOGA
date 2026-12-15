@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // MOGA CLI, generated from the operation registry: `moga <operation> [args] [--flag value]`.
 // Extra commands: `moga serve` (Studio + HTTP API) and `moga mcp` (MCP server over stdio).
-import { autoSync, keepSynced, syncNow } from '../ops/cloud-sync.ts';
+import { autoSync, keepSynced, PROJECT_WRITES, projectStamp, syncNow } from '../ops/cloud-sync.ts';
 import { ANY_PROJECT, clipsSettled, registry, OPS } from '../ops/registry.ts';
 import { findProject } from '../ops/project.ts';
 import type { Context } from '../ops/context.ts';
@@ -10,7 +10,7 @@ import { asks, host as liveHost, isLive, keepLive } from '../ops/live-sync.ts';
 import { writeFileAtomic } from '../ops/write-atomic.ts';
 import { createHandler, listen, servedProjects, withProjects } from '../server/http.ts';
 import { endPages } from '../server/pages.ts';
-import { listProjects, newProject, openProject, projectById } from '../ops/projects.ts';
+import { idOf, listProjects, newProject, openProject, projectById } from '../ops/projects.ts';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
@@ -98,6 +98,16 @@ function serveStart(): string {
   const lang = (process.env.LC_ALL || process.env.LANG || Intl.DateTimeFormat().resolvedOptions().locale || 'en').replace('_', '-');
   const name = lang.startsWith('zh') ? '我的工程' : 'My project';
   return newProject(name).dir;
+}
+
+function writesProject(dir: string, name: string, input: Record<string, unknown>) {
+  if (!PROJECT_WRITES.has(name)) return false;
+  if (name === 'rename_project') return input.id === idOf(dir);
+  if (name === 'project_settings') return input.name !== undefined || input.about !== undefined;
+  if (name === 'ci') return !!input.update;
+  if (name === 'fetch_media') return !input.list;
+  if (name === 'inbox') return !input.peek;
+  return true;
 }
 
 // behind a proxy (HTTPS_PROXY, as on a company network or in an agent's sandbox) Node's fetch and WebSocket go direct
@@ -223,13 +233,20 @@ if ((process.env.HTTPS_PROXY || process.env.https_proxy) && !process.env.NODE_US
     drawn = false;
   };
   try {
+    const auto = !free && cmd !== 'cloud_pull' && (op.mutates || (op.writes && writesProject(ctx.project.dir, cmd, input))) && autoSync();
+    const before = auto && !op.mutates ? projectStamp(ctx.project.dir) : undefined;
     const r = (await registry.run(cmd, input, ctx).finally(stop)) as CheckResult & { verdict?: string; ok?: boolean };
     if (cmd === 'lint' && !flags.json) printLint(r);
     else if (cmd === 'doctor' && !flags.json) printDoctor(r as unknown as Doctor);
     else console.log(JSON.stringify(r, null, 2));
     if ((cmd === 'lint' && r.errors) || (cmd === 'ci' && r.verdict === 'fail') || (cmd === 'doctor' && !r.ok)) process.exitCode = 1;
-    // auto sync: a change made from the command line reaches the cloud before the command ends
-    if (op.writes && !free && !/^(cloud|hub)/.test(op.name) && autoSync()) await syncNow(ctx.project.dir);
+    // hub_import can edit this project or open a whole project beside it. A cloud pull already synced.
+    if (auto && !process.exitCode && autoSync() && fs.existsSync(path.join(ctx.project.dir, 'moga.json'))) {
+      await clipsSettled();
+      const edited = op.mutates && !(cmd === 'clean' && input.dry_run) && !(cmd === 'hub_import' && 'opened' in r && r.opened);
+      const after = before !== undefined ? projectStamp(ctx.project.dir) : undefined;
+      if (edited || (after !== undefined && before !== after)) await syncNow(ctx.project.dir);
+    }
   } catch (e) {
     const ref = (e as LoggedError).ref;
     console.error('error: ' + (e as Error).message + (ref ? ` (${ref}: moga logs ${ref})` : ''));
