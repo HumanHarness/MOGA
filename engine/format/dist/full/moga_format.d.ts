@@ -7,6 +7,8 @@ export function check(text: string): string;
 
 export function compile(entry: string, files: string): string;
 
+export function control_tracks(entry: string, files: string, source: string): string;
+
 export function lines(text: string): string;
 
 export function print(tree: string): string;
@@ -22,6 +24,7 @@ export interface InitOutput {
     readonly at: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number, number, number];
     readonly check: (a: number, b: number) => [number, number];
     readonly compile: (a: number, b: number, c: number, d: number) => [number, number, number, number];
+    readonly control_tracks: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number, number, number];
     readonly lines: (a: number, b: number) => [number, number];
     readonly print: (a: number, b: number) => [number, number, number, number];
     readonly props: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number, number, number];

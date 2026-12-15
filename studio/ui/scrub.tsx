@@ -195,6 +195,8 @@ export function Slider(
     size?: 'sm' | 'lg';
     onStart?: () => void;
     time?: boolean;
+    /** A device owns the value. Show the same scale without offering pointer or keyboard edits. */
+    readOnly?: boolean;
     /** Stretches of the range to light up on the track (where a compared version plays differently), cut around the
      * handle, each in its label's container colour, the same on both sides of the handle (none: the tertiary colour);
      * `dashed`: what is gone there, a dashed outline alone, so what else changed there shows through it. */
@@ -285,14 +287,16 @@ export function Slider(
   return (
     <View
       class={`${lg ? 'h-11' : 'h-7'} min-w-0 flex-1 justify-center rounded-(--radius-xs) focus-visible:bg-surface-container-high`}
-      focusable
-      onKeyDown={stepKeys(s)}
-      {...adjustable(s)}
+      focusable={!props.readOnly}
+      onKeyDown={(e) => {
+        if (!props.readOnly) stepKeys(s)(e);
+      }}
+      {...(props.readOnly ? {} : adjustable(s))}
       accessibilityLabel={props.label}
       accessibilityValue={{ min: props.min, max: props.max, now: props.value, text: props.text ?? fmt(props.value, props.step) }}
       onLayout={(e) => width.set(e.bounds.size.width)}
       style={props.time ? { cursor: scrubCursor(held()) } : undefined}
-      onStartShouldSetResponder={() => true}
+      onStartShouldSetResponder={() => !props.readOnly}
       onResponderGrant={(e) => {
         x0 = inContent(e).pageX;
         at = e.locationX;

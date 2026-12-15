@@ -24,6 +24,18 @@ export function frame(json: unknown, bytes: Uint8Array = new Uint8Array()): Buff
 /** A page server: asks go one at a time, each answered by one framed message (its bytes as they came). */
 export type PageServer = { ask(body: unknown): Promise<Buffer>; close(): void };
 
+/** Windows' exit for a process whose DLL the loader did not find (STATUS_DLL_NOT_FOUND, 0xC0000135), as Node reports
+ * it either way round. The process writes nothing: the only DLL a page server can miss is CEF's. */
+const DLL_NOT_FOUND = [0xc0000135, 0xc0000135 - 2 ** 32];
+
+/** Why a page server stopped, said to the preview (#1548): its exit and the last line it wrote; a missing libcef.dll
+ * by name, where Windows says nothing else. (On Linux the loader writes which library it did not find.) */
+export function stoppedWhy(code: number | null, stderr: string, platform: string = process.platform): string {
+  if (platform === 'win32' && code !== null && DLL_NOT_FOUND.includes(code))
+    return "the page server could not start: libcef.dll was not found. Set MOGA_CEF_PATH to CEF's folder (engine/README.md)";
+  return `the page server stopped (${code}): ${stderr.trim().split('\n').at(-1) ?? ''}`;
+}
+
 /** Starts `command` as a page server (`moga-gpu --pages <dir>`, or a stand-in in tests). */
 export function pageServer(command: string, args: string[], cwd: string, env?: () => Record<string, string>): PageServer {
   let child: ChildProcessWithoutNullStreams | null = null;
@@ -59,7 +71,7 @@ export function pageServer(command: string, args: string[], cwd: string, env?: (
     c.stderr.on('data', (d: Buffer) => (stderr = (stderr + d.toString()).slice(-4000)));
     c.on('error', (e) => fail(e));
     c.on('exit', (code) => {
-      if (child === c) fail(new Error(`the page server stopped (${code}): ${stderr.trim().split('\n').at(-1) ?? ''}`));
+      if (child === c) fail(new Error(stoppedWhy(code, stderr)));
     });
     c.stdin.on('error', () => {});
     return c;
@@ -97,11 +109,13 @@ export function pagesFor(dir: string): PageServer | undefined {
   const key = path.resolve(dir);
   if (!servers.has(key)) {
     if (!fs.existsSync(pagesBinary())) return undefined;
+    // the CEF found (downloaded, or named by MOGA_CEF_PATH or CEF_PATH) on the page server's library path, so a build
+    // whose libcef is not beside it (a shared cargo target folder) still starts
     const env = () => {
       const found = cefFound();
       return found ? cefEnv(found) : {};
     };
-    servers.set(key, pageServer(pagesBinary(), ['--pages', key, ...pageCacheArgs(key)], key, downloadsCef() ? env : undefined));
+    servers.set(key, pageServer(pagesBinary(), ['--pages', key, ...pageCacheArgs(key)], key, env));
   }
   return servers.get(key);
 }

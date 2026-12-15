@@ -37,12 +37,13 @@ export const hasPages = (elements: SummaryElement[] | undefined): boolean => (el
 
 /** How moga-gpu is started to draw a source: with `<Html>` layers, the build with CEF drawing them (`--outside cef`,
  * docs/decisions/gpu-engine.md: pages are drawn by CEF, never translated); without, the plain build, so a composition
- * with no page never starts CEF. The desktop app's build finds the CEF the app carries on its library path, as the page
- * server's does (server/pages.ts); a build from source finds the CEF it was built with. With `project`, the frames
+ * with no page never starts CEF. It finds the CEF found (ops/cef.ts: the one the desktop app downloaded, or MOGA_CEF_PATH
+ * or CEF_PATH) on its library path, as the page server does (server/pages.ts); a build from source with none named finds
+ * the CEF beside it. With `project`, the frames
  * the pages give are kept in its out/baked/pages/ and read back next time (pageCacheArgs). */
 export function engineCommand(pages: boolean, project?: string): { bin: string; outside: string[]; env: NodeJS.ProcessEnv } {
   if (!pages || !fs.existsSync(pagesBinary())) return { bin: engineBinary(), outside: [], env: process.env };
-  const cef = process.env.MOGA_DESKTOP === '1' ? cefFound() : undefined;
+  const cef = cefFound();
   return {
     bin: pagesBinary(),
     outside: ['--outside', 'cef', ...(project ? pageCacheArgs(project) : [])],

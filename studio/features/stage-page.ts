@@ -46,10 +46,16 @@ export function refusedByEngine(reason: string): boolean {
 /** The engine page's `unplayable`: a clip its browser cannot decode (HEVC where the system has no decoder), or an
  * `<Html>` page where it has no HTML-in-Canvas (`html`, web.md section 7a), is drawn without it, so the user is told
  * which and where it plays. False for any other message. */
-export function unplayable(m: { type?: string; src?: string; message?: string; html?: boolean }): boolean {
+export function unplayable(m: { type?: string; src?: string; message?: string; html?: boolean; failed?: boolean }): boolean {
   if (m.type !== 'unplayable') return false;
-  note('warn', 'stage.unplayable', { data: { src: m.src ?? null, message: m.message ?? null, html: !!m.html } });
-  tell(m.html ? tr('preview.no_html') : tr('preview.unplayable', { file: (m.src ?? '').split('/').pop() ?? '' }), undefined, true);
+  note('warn', 'stage.unplayable', { data: { src: m.src ?? null, message: m.message ?? null, html: !!m.html, failed: !!m.failed } });
+  // an <Html> page that could not be drawn here, or the page server that draws them (#1548): what went wrong, said
+  const text = m.failed
+    ? tr('preview.html_failed', { error: m.message ?? '' })
+    : m.html
+      ? tr('preview.no_html')
+      : tr('preview.unplayable', { file: (m.src ?? '').split('/').pop() ?? '' });
+  tell(text, undefined, true);
   return true;
 }
 

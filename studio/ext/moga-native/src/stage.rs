@@ -8,23 +8,27 @@
 //! answer names the files, the runtime folder whose faces the stage uses and the project folder clips are opened
 //! from), each fetched and answered with `loaded` or `error`; `t`, the time shown while paused, in
 //! seconds; `playing`; `request`, the Studio's frame request (studio/features/frame-owed.ts); `follow`, the ids whose
-//! boxes each frame drawn while playing answers; `asks`, requests of the engine protocol (engine/src/protocol.rs:
+//! boxes each frame drawn while playing answers; `realTime`, the Studio's choice of how it plays, or null for the
+//! composition's own (real time for a track composition, exact for a layer composition: #1534); `asks`, requests of the engine protocol (engine/src/protocol.rs:
 //! `boxes`, `hit`, `values`, `shown` …) as `[{ id, ask }]`, each answered once. Events: `loaded`
-//! `{ width, height, fps, rate, duration, pickable }` once a source is drawn, `error` `{ message }` when one cannot be,
+//! `{ width, height, fps, rate, duration, pickable, tracks }` (`tracks`: its videos are on tracks) once a source is drawn, `error` `{ message }` when one cannot be,
 //! `shown` `{ request, t }` once a frame is drawn for a request, `time` `{ t, boxes? }` each film frame drawn while
-//! playing (at the composition's rate, not the display's), `answer` `{ id, answer }` or `{ id, error }`, and `ended`.
+//! playing (at the composition's rate, not the display's), `waiting` `{ waiting }` when exact playing starts or stops
+//! falling behind the clock for a frame not drawn in time (what mutes its sound while it waits), `answer` `{ id, answer }` or `{ id, error }`, and `ended`.
 //!
 //! The engine's protocol `Session` keeps what the web's engine worker keeps (the composition, its faces and clips,
 //! solo and hide), so a request is answered here as it is there: one protocol on every platform (docs/decisions/web.md,
 //! rule 1).
 //!
-//! A source is fetched and compiled, and its faces read, on a thread of its own, so the render thread keeps drawing
-//! the frame before until it lands, and wakes the view when it has. Playing, the view is drawn at the film's rate,
+//! A source is fetched and compiled, and its faces read, on a thread of its own (`Loader`), one at a time and the newest
+//! of those asked, so the render thread keeps drawing the frame before until it lands, and wakes the view when it has.
+//! The same source again keeps what is drawn, compiled once. Playing, the view is drawn at the film's rate,
 //! not the display's: each film frame drawn asks for the next at its time (`Ticker`, through NSH's `GpuWaker`), and
 //! no display frame in between draws or presents anything. The frame is drawn at the view's size in pixels, the composition fitted and
 //! centred, as moga-play draws it into its window.
 
-use std::sync::mpsc::{Receiver, TryRecvError, channel};
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
@@ -69,12 +73,32 @@ struct Compiled {
 struct Loaded {
     session: Session,
     rate: RateIn,
+    /// its videos are on tracks (`<Video track>`): it plays in real time unless the Studio says otherwise
+    tracks: bool,
+}
+
+/// The start of the frame that holds `t`, at `fps`. A frame's own start counts as in it, though `t * fps` comes out a
+/// hair under its number (123 / 30 * 30 is 122.99999…): exact playing clamps `t` to a frame's start, and without the
+/// allowance it drew the frame before again forever, as `render` takes film frames with the same allowance.
+fn frame_start(t: f64, fps: f64) -> f64 {
+    (t * fps + 1e-6).floor() / fps
+}
+
+/// Whether a composition's videos are on tracks: the converter writes `track` on every video of a track composition
+/// (`engine/convert-core.ts`), and only on theirs.
+fn on_tracks(nodes: &[format::Node]) -> bool {
+    nodes.iter().any(|n| {
+        (n.kind == format::Kind::Video
+            && matches!(n.props.get("track"), Some(format::Param::Fixed(format::Value::Str(t))) if !t.is_empty()))
+            || on_tracks(&n.children)
+    })
 }
 
 impl Compiled {
     /// The session for it, on the render thread: its faces registered (only those its text uses) and its clips opened
     /// from the project's folder, against the clock.
-    fn open(self) -> Result<Loaded, String> {
+    fn open(self, real_time: Option<bool>) -> Result<Loaded, String> {
+        let tracks = on_tracks(&self.comp.nodes);
         // the page's faces, never the device's: what the stage, the web version and an export draw with
         let mut session = Session::new(false);
         session.painter.media = Some(
@@ -82,24 +106,104 @@ impl Compiled {
                 // a frame not decoded in time is skipped, the one before held
                 .pace(moga_gpu::media::Pace::Live),
         );
+        if let Some(media) = &mut session.painter.media {
+            media.set_real_time(real_time.unwrap_or(tracks));
+        }
         moga_gpu::fonts::add_used(&mut session.painter, &self.faces, &self.comp.chars())?;
         let rate = RateIn {
             num: self.comp.rate.num,
             den: self.comp.rate.den,
         };
         session.comp = Some(self.comp);
-        Ok(Loaded { session, rate })
+        Ok(Loaded {
+            session,
+            rate,
+            tracks,
+        })
     }
 }
 
-/// Fetches and compiles `url`'s source and finds the faces it may use. Runs on a thread of its own.
-fn load(url: &str) -> Result<Compiled, String> {
-    let got: Source = ureq::get(url)
+/// What the loader answers a load with.
+enum Fetched {
+    /// the source compiled, by its hash
+    Compiled(u64, Box<Compiled>),
+    /// the same source as the one compiled before it (by its hash): nothing compiled again
+    Unchanged(u64),
+    Failed(String),
+}
+
+/// Fetches and compiles the sources asked for, one at a time, on a thread of its own: a load asked while one compiles
+/// waits for it, and of those waiting only the newest is fetched. A source the same as the last one compiled is not compiled
+/// again (the Studio loads the same URL again for its own reasons, and a TSX composition's compile takes as much memory
+/// as the composition many times over: two at once held 65 MB more at their peak).
+struct Loader {
+    asks: Sender<String>,
+    answers: Receiver<Fetched>,
+}
+
+impl Loader {
+    fn new(waker: Option<GpuWaker>) -> Option<Self> {
+        let (asks, asked) = channel::<String>();
+        let (answer, answers) = channel();
+        std::thread::Builder::new()
+            .name("moga-stage-load".into())
+            .spawn(move || {
+                // the last source compiled, by its hash: the render thread takes the answers in order, so one the
+                // same as it is drawn by the time it reads this answer (or it did not open, and is told so again)
+                let mut last = 0;
+                // ends once the stage lets its loader go
+                while let Ok(first) = asked.recv() {
+                    let url = asked.try_iter().last().unwrap_or(first);
+                    let fetched = match fetch(&url) {
+                        Ok(body) => {
+                            let hash = hash_of(&body);
+                            if hash == last {
+                                Fetched::Unchanged(hash)
+                            } else {
+                                match compile(&body) {
+                                    Ok(compiled) => {
+                                        last = hash;
+                                        Fetched::Compiled(hash, Box::new(compiled))
+                                    }
+                                    Err(message) => Fetched::Failed(message),
+                                }
+                            }
+                        }
+                        Err(message) => Fetched::Failed(message),
+                    };
+                    if answer.send(fetched).is_err() {
+                        return;
+                    }
+                    if let Some(waker) = &waker {
+                        waker.wake();
+                    }
+                }
+            })
+            .ok()?;
+        Some(Self { asks, answers })
+    }
+}
+
+/// A source's hash, never 0 (no source drawn).
+fn hash_of(body: &str) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    body.hash(&mut hasher);
+    hasher.finish().max(1)
+}
+
+/// `url`'s source, as `/api/engine-source` answers it.
+fn fetch(url: &str) -> Result<String, String> {
+    ureq::get(url)
         .call()
         .map_err(|e| format!("engine source: {e}"))?
         .body_mut()
-        .read_json()
-        .map_err(|e| format!("engine source: {e}"))?;
+        .read_to_string()
+        .map_err(|e| format!("engine source: {e}"))
+}
+
+/// Compiles a source and finds the faces it may use. Runs on the loader's thread.
+fn compile(body: &str) -> Result<Compiled, String> {
+    let got: Source = serde_json::from_str(body).map_err(|e| format!("engine source: {e}"))?;
     let entry = got.entry.ok_or_else(|| {
         got.skipped
             .or(got.error)
@@ -207,8 +311,14 @@ pub struct Stage {
     shown: Option<Loaded>,
     /// the load last taken (`load`)
     source: Option<String>,
-    /// the source being fetched and compiled
-    pending: Option<Receiver<Result<Compiled, String>>>,
+    /// fetches and compiles the sources loaded (made with the first)
+    loader: Option<Loader>,
+    /// the hash of the source drawn (0: none)
+    drawn: u64,
+    /// why the last source compiled did not open, said again when the same source loads again
+    opened: Option<String>,
+    /// what the source drawn lets the Studio pick, answered again when the same source loads again
+    pickable: JsonValue,
     /// the time shown while paused, and where playing started from
     t: f64,
     playing: bool,
@@ -223,6 +333,12 @@ pub struct Stage {
     last: Option<(i64, (u32, u32), moga_gpu::Prims)>,
     /// the ids whose boxes each frame drawn while playing answers (`follow`)
     follow: Vec<String>,
+    /// the Studio's choice of real time (`realTime`), or None for the composition's own
+    real_time: Option<bool>,
+    /// exact playing fell behind the clock at the last frame drawn (`waiting`)
+    behind: bool,
+    /// the `behind` last told
+    told: bool,
     /// the protocol requests the Studio asked (`asks`), and the newest id answered
     asks: Vec<(u64, JsonValue)>,
     answered: u64,
@@ -240,18 +356,87 @@ impl Stage {
     }
 
     fn fetch(&mut self, url: String) {
-        let (tx, rx) = channel();
-        let to = url.clone();
-        let waker = self.waker.clone();
-        let spawned = std::thread::Builder::new()
-            .name("moga-stage-load".into())
-            .spawn(move || {
-                let _ = tx.send(load(&to));
-                if let Some(waker) = waker {
-                    waker.wake();
+        if self.loader.is_none() {
+            self.loader = Loader::new(self.waker.clone());
+        }
+        if let Some(loader) = &self.loader {
+            let _ = loader.asks.send(url);
+        }
+    }
+
+    /// What the loader answered since the last frame, in order: a source compiled is drawn from now on, the same one
+    /// again keeps what is drawn; each is answered with `loaded` or `error`.
+    fn take_loaded(&mut self, events: &mut Vec<(&'static str, JsonValue)>) {
+        loop {
+            let Some(loader) = &self.loader else {
+                return;
+            };
+            let fetched = match loader.answers.try_recv() {
+                Ok(fetched) => fetched,
+                Err(TryRecvError::Empty) => return,
+                Err(TryRecvError::Disconnected) => {
+                    self.loader = None;
+                    return;
                 }
-            });
-        self.pending = spawned.is_ok().then_some(rx);
+            };
+            match fetched {
+                Fetched::Compiled(hash, mut compiled) => {
+                    let pickable = std::mem::take(&mut compiled.pickable);
+                    match compiled.open(self.real_time) {
+                        Ok(loaded) => {
+                            self.shown = Some(loaded);
+                            self.pickable = pickable;
+                            self.cued = false;
+                            self.last = None;
+                            self.drawn = hash;
+                            self.loaded(events);
+                        }
+                        Err(message) => {
+                            self.drawn = 0;
+                            self.opened = Some(message.clone());
+                            events.push(("error", json!({ "message": message })));
+                        }
+                    }
+                }
+                Fetched::Unchanged(hash) if self.shown.is_some() && self.drawn == hash => {
+                    self.last = None;
+                    self.loaded(events);
+                }
+                // the same source as one that did not open: answered as it was
+                Fetched::Unchanged(_) => events.push((
+                    "error",
+                    json!({ "message": self.opened.clone().unwrap_or_else(|| "the source did not open".into()) }),
+                )),
+                Fetched::Failed(message) => events.push(("error", json!({ "message": message }))),
+            }
+        }
+    }
+
+    /// Answers a load with what is drawn.
+    fn loaded(&self, events: &mut Vec<(&'static str, JsonValue)>) {
+        let Some(loaded) = &self.shown else {
+            return;
+        };
+        let c = loaded.session.comp.as_ref().expect("set by open");
+        events.push((
+            "loaded",
+            json!({
+                "width": c.width,
+                "height": c.height,
+                "fps": c.fps,
+                "rate": { "num": loaded.rate.num, "den": loaded.rate.den },
+                "duration": c.duration,
+                "pickable": self.pickable,
+                "tracks": loaded.tracks,
+            }),
+        ));
+    }
+
+    /// Whether what is shown plays in real time: the Studio's choice, or the composition's own.
+    fn real_time_now(&self) -> bool {
+        self.shown
+            .as_ref()
+            .is_some_and(|s| self.real_time.unwrap_or(s.tracks))
     }
 
     fn comp(&self) -> Option<&Comp> {
@@ -297,7 +482,20 @@ impl Stage {
             return self.t.clamp(0.0, duration);
         }
         let started = *self.started.get_or_insert(clock);
-        let t = self.t + (clock.saturating_sub(started)).as_secs_f64();
+        let mut t = self.t + (clock.saturating_sub(started)).as_secs_f64();
+        self.behind = false;
+        // exact plays every frame: past the frame after the one last drawn, the film falls behind the clock (its start
+        // moved on by as much) rather than skip, as a layer composition is previewed (#1534)
+        if !self.real_time_now()
+            && let (Some((last, ..)), Some(shown)) = (&self.last, &self.shown)
+        {
+            let most = (*last + 1) as f64 * shown.rate.den as f64 / shown.rate.num.max(1) as f64;
+            self.behind = t > most;
+            if self.behind {
+                self.started = Some(started + Duration::from_secs_f64(t - most));
+                t = most;
+            }
+        }
         if t >= duration {
             self.playing = false;
             self.started = None;
@@ -307,7 +505,7 @@ impl Stage {
         }
         // the frame that holds t, drawn at its start as an export draws it
         let fps = self.comp().map_or(30.0, |c| c.fps).max(1.0);
-        (t * fps).floor() / fps
+        frame_start(t, fps)
     }
 }
 
@@ -332,13 +530,15 @@ impl GpuRenderer for Stage {
                 Some(_) => {}
                 None => {
                     self.source = None;
-                    self.pending = None;
+                    // a compile under way ends unanswered: the loader's thread ends with it
+                    self.loader = None;
                     self.shown = None;
                 }
             },
             "t" => {
                 self.t = value.and_then(JsonValue::as_f64).unwrap_or(0.0).max(0.0);
                 self.started = None;
+                self.last = None;
             }
             "request" => self.request = value.and_then(JsonValue::as_i64),
             "follow" => {
@@ -361,11 +561,20 @@ impl GpuRenderer for Stage {
                     })
                     .unwrap_or_default();
             }
+            "realTime" => {
+                self.real_time = value.and_then(JsonValue::as_bool);
+                if let Some(shown) = &mut self.shown
+                    && let Some(media) = &mut shown.session.painter.media
+                {
+                    media.set_real_time(self.real_time.unwrap_or(shown.tracks));
+                }
+            }
             "playing" => {
                 let playing = value.and_then(JsonValue::as_bool).unwrap_or(false);
                 if playing != self.playing {
                     self.playing = playing;
                     self.started = None;
+                    self.last = None;
                     self.cued = false;
                 }
             }
@@ -375,40 +584,7 @@ impl GpuRenderer for Stage {
 
     fn render(&mut self, frame: &mut GpuFrame<'_>) {
         let mut events: Vec<(&'static str, JsonValue)> = vec![];
-        if let Some(rx) = &self.pending {
-            match rx.try_recv() {
-                Ok(Ok(mut compiled)) => {
-                    self.pending = None;
-                    let pickable = std::mem::take(&mut compiled.pickable);
-                    match compiled.open() {
-                        Ok(loaded) => {
-                            let c = loaded.session.comp.as_ref().expect("set by open");
-                            events.push((
-                                "loaded",
-                                json!({
-                                    "width": c.width,
-                                    "height": c.height,
-                                    "fps": c.fps,
-                                    "rate": { "num": loaded.rate.num, "den": loaded.rate.den },
-                                    "duration": c.duration,
-                                    "pickable": pickable,
-                                }),
-                            ));
-                            self.shown = Some(loaded);
-                            self.cued = false;
-                            self.last = None;
-                        }
-                        Err(message) => events.push(("error", json!({ "message": message }))),
-                    }
-                }
-                Ok(Err(message)) => {
-                    events.push(("error", json!({ "message": message })));
-                    self.pending = None;
-                }
-                Err(TryRecvError::Empty) => {}
-                Err(TryRecvError::Disconnected) => self.pending = None,
-            }
-        }
+        self.take_loaded(&mut events);
         self.answer(&mut events);
         let t = self.now(frame.time(), &mut events);
         let (width, height, format) = (frame.width(), frame.height(), frame.format());
@@ -445,7 +621,7 @@ impl GpuRenderer for Stage {
             }
             return;
         };
-        let Loaded { session, rate } = shown;
+        let Loaded { session, rate, .. } = shown;
         let film = (t * rate.num as f64 / rate.den.max(1) as f64 + 1e-6).floor() as i64;
         let at = At {
             frame: film,
@@ -553,8 +729,49 @@ impl GpuRenderer for Stage {
         if let Some(request) = self.request.take() {
             events.push(("shown", json!({ "request": request, "t": t })));
         }
+        let behind = self.playing && self.behind;
+        if behind != self.told {
+            self.told = behind;
+            events.push(("waiting", json!({ "waiting": behind })));
+        }
         for (name, data) in events {
             frame.emit(name, data);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tracks(videos: &str) -> bool {
+        let src = format!(
+            r#"export default (
+  <Composition id="c" width={{200}} height={{200}} fps={{30}}>
+    <Group id="g">{videos}</Group>
+  </Composition>
+);"#
+        );
+        let out = format::compile(&src);
+        on_tracks(&out.comp.expect("compiles").nodes)
+    }
+
+    /// Every frame's own start is in that frame, so exact playing clamped to the next frame's start moves on to it.
+    #[test]
+    fn a_frames_start_is_in_that_frame() {
+        for f in 0..3000 {
+            let t = f as f64 / 30.0;
+            assert_eq!((frame_start(t, 30.0) * 30.0).round() as i64, f, "frame {f}");
+        }
+    }
+
+    /// A track composition (its videos on tracks, nested too) plays in real time, any other exact.
+    #[test]
+    fn a_composition_with_videos_on_tracks_plays_in_real_time() {
+        assert!(tracks(
+            r#"<Video id="a" src="a.mp4" w={100} h={100} track="v1" />"#
+        ));
+        assert!(!tracks(r#"<Video id="a" src="a.mp4" w={100} h={100} />"#));
+        assert!(!tracks(r#"<Rect id="r" w={10} h={10} />"#));
     }
 }
