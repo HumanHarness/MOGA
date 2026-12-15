@@ -76,6 +76,14 @@ pub enum Layout {
     /// 8-bit Y′CbCr 4:2:0, limited range, in this matrix: Y′ rows (width bytes each), then Cb and Cr interleaved at half
     /// width and height (rounded up). A video decoder's own output, turned into RGB on the GPU (`crate::yuv`).
     Nv12(YuvMatrix),
+    /// Y′CbCr 4:2:0 laid out as [`Layout::Nv12`] but of what NV12 does not describe: 16 bits a sample, little-endian,
+    /// the value in the top bits (P010, 10-bit video), or full range. A decoder's own output of a clip of more than 8
+    /// bits or in its own colour, turned into 16-bit RGB on the GPU (`crate::yuv`) as NV12 is.
+    Yuv420 {
+        matrix: YuvMatrix,
+        sixteen: bool,
+        full_range: bool,
+    },
 }
 
 /// The matrix a Y′CbCr picture was made with.
@@ -100,11 +108,13 @@ impl YuvMatrix {
 }
 
 impl Layout {
-    /// Bytes a pixel of an RGB layout; NV12's are 1.5 (see [`Layout::bytes`]).
+    /// Bytes a pixel of an RGB layout; a Y′CbCr one's luma sample (its pixels take 1.5 times that: see
+    /// [`Layout::bytes`]).
     pub fn bytes_per_pixel(self) -> u32 {
         match self {
             Self::Rgba16 => 8,
             Self::Nv12(_) => 1,
+            Self::Yuv420 { sixteen, .. } => 1 + u32::from(sixteen),
             _ => 4,
         }
     }
@@ -112,8 +122,28 @@ impl Layout {
     /// Bytes a picture of `w` × `h` takes.
     pub fn bytes(self, w: u32, h: u32) -> usize {
         match self {
-            Self::Nv12(_) => (w * h + w.div_ceil(2) * 2 * h.div_ceil(2)) as usize,
+            Self::Nv12(_) | Self::Yuv420 { .. } => {
+                ((w * h + w.div_ceil(2) * 2 * h.div_ceil(2)) * self.bytes_per_pixel()) as usize
+            }
             _ => (w * h * self.bytes_per_pixel()) as usize,
+        }
+    }
+
+    /// How a Y′CbCr layout's planes are read (`crate::yuv`); None for an RGB one.
+    pub fn yuv(self) -> Option<crate::yuv::Planes> {
+        match self {
+            Self::Nv12(matrix) => Some(crate::yuv::Planes::nv12(matrix)),
+            Self::Yuv420 {
+                matrix,
+                sixteen,
+                full_range,
+            } => Some(crate::yuv::Planes {
+                matrix,
+                sixteen,
+                full_range,
+                chroma: crate::yuv::Chroma::Linear,
+            }),
+            _ => None,
         }
     }
 }
@@ -309,7 +339,7 @@ impl Picture {
                 }
                 Cow::Owned(out)
             }
-            Layout::Nv12(_) => packed,
+            Layout::Nv12(_) | Layout::Yuv420 { .. } => packed,
         }
     }
 

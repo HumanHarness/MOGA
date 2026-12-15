@@ -298,9 +298,11 @@ frame. The one SDR change is light pushed past white by an exposure grade: `exam
    display's peak (`MF_MT_MAX_LUMINANCE_LEVEL`, `MF_MT_MAX_MASTERING_LUMINANCE`; an AV1 decoder says them only on its
    output type, after the first frame). A clip in its own colour, or HEVC Main 10, is read by a reader with no video
    processor as the decoder's P010 (else NV12), on the GPU's video engine by the same rules as an SDR clip's NV12
-   (`mediafoundation-hw`, copied back from its texture; in software where the GPU does not take it), and turned into
-   rgba64le on the CPU (`yuv_to_rgba16`: its matrix, limited range, chroma bilinear from the middle of its four pixels
-   as `yuv.wgsl` takes NV12's). Not the video processor: it would make 8-bit RGB32, and its P010 from the H.264 decoder
+   (`mediafoundation-hw`, copied back from its texture; in software where the GPU does not take it), and handed over as
+   those planes (`Layout::Yuv420` for P010 or full range, else `Layout::Nv12`), turned into R′G′B′ on the GPU by
+   `yuv.wgsl` as NV12 is (its matrix and range, chroma bilinear from the middle of its four pixels). Until #1526 they
+   were turned into rgba64le on the CPU by the same sums, which drew 10-bit and P3 footage 5 to 10 times slower than
+   sRGB on BEAR-PC and uploaded 8 bytes a pixel instead of 3. Not the video processor: it would make 8-bit RGB32, and its P010 from the H.264 decoder
    came with its chroma all zero. Plain sRGB clips go through NV12 or RGB32 exactly as before (SDR H.264, AV1 8- and
    10-bit and VP9 frames byte-identical to the build before). Measured on BEAR-PC (1280×720 clips drawn into an sRGB
    frame, frames 15 and 45, PSNR of the Media Foundation frame, decoded on the GPU, against the ffmpeg backend's;
