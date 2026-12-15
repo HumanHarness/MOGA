@@ -59,6 +59,16 @@ export const seek = (t: number) => {
   playing.set(false);
   playhead.set(Math.max(0, t));
 };
+/** Counts each time playing starts over from the playhead without stopping (Home while playing): the play effect
+ * (preview-stage.ts) reads it, so whatever plays (the stage, a reference video, a sound, the compare clock) plays on
+ * from where the playhead now is. */
+export const playFrom = scoped(0);
+/** Back to the start (Home): paused, the playhead moves there; playing, it plays on from there, as a video player does. */
+export const rewind = () =>
+  batch(() => {
+    playhead.set(0);
+    if (untracked(playing)) playFrom.set(untracked(playFrom) + 1);
+  });
 
 const secs = (a: number, b: number) => (b > a ? `${a.toFixed(2)} – ${b.toFixed(2)} s` : `${a.toFixed(2)} s`);
 

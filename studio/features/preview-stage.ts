@@ -26,7 +26,7 @@ import { directElements, layerSpan, openGroup } from './layer-focus';
 import { bakeScale, previewMotion, previewScale } from './preview-quality';
 import { loadRevision, loadWhat, nativeStageShown, refusedByEngine, stagePage, tsxShown, unplayable } from './stage-page';
 import { drawFrame, frameReset, shown } from './frame-owed';
-import { looking, picksOf } from './feedback';
+import { looking, picksOf, playFrom } from './feedback';
 import { othersPicks } from './presence';
 import { landedPicks } from './presence-changed';
 import { litPicks } from './feedback-lit';
@@ -718,6 +718,8 @@ const lastFrame = scopedComputed(() => Math.max(0, duration() - 1 / (reference()
 // <video> (the stage reports each frame); a sound in the app (sound-frame.tsx); compare mode stepped from here
 scopeEffect(() => {
   clearInterval(st().timer);
+  // a rewind while playing (feedback.ts `rewind`) plays on from the playhead again, whatever plays
+  playFrom();
   if (soundPlays(playing(), st(), looping)) return;
   const own = st();
   if (!playing()) {

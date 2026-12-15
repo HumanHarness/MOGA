@@ -536,6 +536,20 @@ impl Painter {
         all
     }
 
+    /// What `frame` lays out, as [`Painter::paint`] would draw it, without drawing it: no clip is asked for, opened or
+    /// moved on to a new frame, and the pictures tracks hold stay as the frame drawn last left them. A page bake lays
+    /// out the frames ahead of the one a preview rests on (protocol.rs `PageBake`); painting them would count each as
+    /// a frame drawn, so the clips the preview shows would be let go as out of view and the preview's host asked for
+    /// them again under other keys (#1546).
+    pub fn layout_only(&mut self, frame: &Frame) -> Prims {
+        let media = self.media.take();
+        let held = std::mem::take(&mut self.held);
+        let (prims, _) = self.paint(frame);
+        self.media = media;
+        self.held = held;
+        prims
+    }
+
     pub fn paint(&mut self, frame: &Frame) -> (Prims, Tally) {
         if let Some(m) = &mut self.media {
             m.next_frame();

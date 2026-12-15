@@ -19,6 +19,7 @@ import {
   sayAboutIt,
   subject,
   quoteSelection,
+  rewind,
   seek,
   setEnd,
   toggleFocus,
@@ -213,7 +214,7 @@ export const ACTIONS: Action[] = [
       return tr('shortcut.start');
     },
     keys: 'home',
-    run: () => seek(0),
+    run: rewind,
   },
   {
     id: 'end',
