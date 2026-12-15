@@ -312,6 +312,7 @@ test/studio-log.test.ts
 test/switch-sweep.test.ts
 test/sync-kinds.test.ts
 test/sync-patch.test.ts
+test/tab-range.test.ts
 test/tabs-gone.test.ts
 test/tags.test.ts
 test/take-recording.test.ts

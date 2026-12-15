@@ -21,7 +21,9 @@ import { Hint, IconButton } from '../ui/button';
 import { Icon, type IconName } from '../ui/icon';
 import { iconOfComposition, labelOf, LOOK, type Label } from '../ui/labels';
 import { here } from '../scope';
-import { composition, playhead, playing, selection, timeline } from '../store';
+import { nearbyRows, RangeHeader } from './tab-range-header';
+import { rows as timelineRows, rowsOf as timelineName } from './timeline-rows';
+import { activeTab, composition, playhead, playing, selection, timeline } from '../store';
 import { scoped } from '../scope';
 import { changeStart } from './change-ranges';
 import { DIFF_LOOK, diffStatus, diffUnits, insideUnits, removedElements, type DiffStatus } from './diff-status';
@@ -136,13 +138,48 @@ export function ElementList() {
   // a nested composition something inside was changed in counts as changed
   const status = (r: Row): DiffStatus | undefined => diffStatus().get(r.id) ?? (insideUnits().has(r.id) ? 'changed' : undefined);
   const diffing = () => diffStatus().size > 0;
-  const rows = computed(() => (diffing() && onlyChanged() ? all().filter((r) => status(r)) : all()));
+  // A track's number and the order of the elements on it come from timeline_rows,
+  // independently of whether the timeline panel is visible. Keep comparison's own filter.
+  const shown = elementsShown;
+  const available = () => shown() && !activeTab()?.compare && !diffing() && !openGroup();
+  const tracks = computed(() => {
+    const model = timelineRows();
+    return available() && timelineName() === composition() && model?.layout === 'tracks' ? model.rows : null;
+  });
+  const near = nearbyRows(all, (r) => r, timeline, available);
+  const groups = computed(() => {
+    const parts = near(),
+      numbered = tracks();
+    if (!numbered) return null;
+    const byId = new Map(parts.map((r) => [r.id, r]));
+    const ordered: Row[] = [];
+    const headings = new Map<string, string>();
+    for (const track of numbered) {
+      const first = ordered.length;
+      for (const clip of track.clips) {
+        const row = byId.get(clip.element);
+        if (row) {
+          ordered.push(row);
+          byId.delete(clip.element);
+        }
+      }
+      if (ordered.length > first) headings.set(ordered[first]!.id, track.name ? track.label + ' · ' + track.name : track.label);
+    }
+    // Keep unmatched rows visible during a refresh from an older server.
+    return { ordered: ordered.concat([...byId.values()]), headings };
+  });
+  const rows = computed(() => (diffing() && onlyChanged() ? all().filter((r) => status(r)) : (groups()?.ordered ?? near())));
   const count = (s: DiffStatus) => [...diffStatus().values()].filter((x) => x === s).length;
   const unchanged = () => all().filter((r) => !status(r)).length;
-  const shown = elementsShown;
+
   const picked = computed(() => {
     const s = selection();
     return new Set([...elementsOf(s).map((k) => k.layer), ...(s?.scope === 'scene' && s.scene ? [s.scene] : [])]);
+  });
+  const outside = computed(() => {
+    const ids = picked();
+    if (!ids.size || near() === all()) return;
+    return all().find((r) => ids.has(r.id) && !near().includes(r));
   });
   // where each is drawn on the frame shown, asked again when the playhead settles (not on every frame while it plays)
   const boxes = signal<Near[]>([]);
@@ -229,19 +266,35 @@ export function ElementList() {
   return (
     <If when={shown()}>
       <View class={`gap-(--space-1) ${elementsOpen() ? 'flex-1' : ''}`} testID="element-list">
-        <Press
-          onPress={() => setTabs({ elements: !elementsOpen() })}
-          accessibilityLabel={elementsOpen() ? tr('preview.elements_fold') : tr('preview.elements_unfold')}
-          class={`h-8 flex-row items-center gap-(--space-2) rounded-(--radius-full) px-(--space-3) hover:bg-accent ${iconsOnly() ? 'justify-center' : ''}`}
-          testID="element-list-toggle"
-        >
-          <Icon name={elementsOpen() ? 'chevron-down' : 'chevron-right'} size={16} tone="muted-foreground" />
-          <If when={!iconsOnly()}>
-            <Text class="flex-1 tabular-nums text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium text-muted-foreground">
-              {tr('preview.elements', { n: all().filter((r) => !r.removed).length })}
-            </Text>
+        <View class="flex-row items-start">
+          <Press
+            onPress={() => setTabs({ elements: !elementsOpen() })}
+            accessibilityLabel={elementsOpen() ? tr('preview.elements_fold') : tr('preview.elements_unfold')}
+            class={`h-8 flex-row items-center gap-(--space-2) rounded-(--radius-full) hover:bg-accent ${available() && elementsOpen() && !iconsOnly() ? 'w-7 justify-center' : 'flex-1 justify-center px-(--space-3)'}`}
+            testID="element-list-toggle"
+          >
+            <Icon name={elementsOpen() ? 'chevron-down' : 'chevron-right'} size={16} tone="muted-foreground" />
+            <If when={!iconsOnly() && (!available() || !elementsOpen())}>
+              <Text class="flex-1 tabular-nums text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium text-muted-foreground">
+                {tr('preview.elements', { n: all().filter((r) => !r.removed).length })}
+              </Text>
+            </If>
+          </Press>
+          <If when={available() && elementsOpen() && !iconsOnly()}>
+            <View class="flex-1 min-w-0">
+              <RangeHeader
+                count={groups()?.headings.size ?? near().length}
+                total={tracks()?.length ?? all().length}
+                tracks={!!tracks()}
+                outside={outside()?.name}
+                locate={() => {
+                  const r = outside();
+                  if (r) seek(onFrame(r.start, previewTime.length(), previewTime.fps()));
+                }}
+              />
+            </View>
           </If>
-        </Press>
+        </View>
         {/* compare mode: how many rows the version changed, added and removed, and a filter to only those */}
         <If when={elementsOpen() && diffing() && !iconsOnly()}>
           <View class="flex-row items-center gap-(--space-1) pl-(--space-3)" testID="element-diff-summary">
@@ -372,6 +425,14 @@ export function ElementList() {
                   // Keep the row mounted when its menu selects it or its disclosure changes.
                   return (
                     <View class="gap-(--space-1)">
+                      <If when={!iconsOnly() && groups()?.headings.has(read().id)}>
+                        <Text
+                          class="px-(--space-3) text-(length:--type-label-medium) leading-(--type-label-medium-line) text-muted-foreground"
+                          testID={'range-track-' + read().id}
+                        >
+                          {tr('preview.range_tracks')} {groups()?.headings.get(read().id)}
+                        </Text>
+                      </If>
                       {item}
                       <If when={!read().removed && !iconsOnly() && adjusted()?.layer === read().id}>
                         <View class="ml-(--space-4) gap-(--space-1)" testID={`element-details-${read().id}`}>
