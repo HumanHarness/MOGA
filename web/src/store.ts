@@ -386,13 +386,18 @@ async function mirror(): Promise<void> {
         let data = fs.readFileSync(f) as Uint8Array;
         // another tab wrote this file since this one last read it: this tab's changes go on top of that tab's
         if (merges(f, data.length) && !ownOnly(f)) {
-          const theirs = await readOpfs(root, f.slice(ROOT.length + 1));
+          const rel = f.slice(ROOT.length + 1);
+          const theirs = await readOpfs(root, rel);
           const was = agreed(f);
-          if (theirs !== null && was !== undefined && theirs !== was) {
+          if (theirs !== null && theirs !== was) {
+            const folder = projectFolder(rel);
+            const file = folder ? rel.slice(folder.length + 1) : f;
             const mine = new TextDecoder().decode(data);
-            const merged = merge(f, was, mine, theirs);
-            if (merged !== mine) mergedHere.set(f, { expect: mine, data: merged });
-            data = new TextEncoder().encode(merged);
+            const merged = merge(file, was, mine, theirs);
+            if (merged !== mine) {
+              mergedHere.set(f, { expect: mine, data: merged });
+              data = new TextEncoder().encode(merged);
+            }
           }
         }
         await writeOpfs(root, f.slice(ROOT.length + 1), data);

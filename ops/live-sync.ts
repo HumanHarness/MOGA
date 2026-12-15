@@ -321,11 +321,11 @@ function begin(dir: string, room: string): LiveSync {
       sent = history.head(project)?.id ?? sent;
       return { device: thisDevice(), commits: commits.map((c) => ({ op: c.op, message: c.message, author: c.author })) };
     },
-    commit: (from) => {
+    commit: (from, superseded) => {
       // a copy that has no history yet (one that just joined) starts it with the project as it came, so what changes
       // from here on is recorded, with its device
       if (!history.head(project)) history.checkpoint(project);
-      else history.record(project, { ...commitOf(from), synced: true });
+      else history.record(project, { ...commitOf(from), synced: true, superseded });
       sent = history.head(project)!.id;
     },
     agreed: kept,

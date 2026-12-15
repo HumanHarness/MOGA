@@ -1,5 +1,7 @@
 // What live sync's copy (ops/live-copy.ts) is given and what it tells: its socket, options and status.
 import type { Bytes, Device, Files, Origin, ProjectSupport, RoomPresence } from '../core/sync-patch.ts';
+import type { Commit } from '../core/history.ts';
+import type { UndoState } from './live-undo.ts';
 import type { ManifestFile } from './cloud.ts';
 import type { Flight, SyncState } from './live-link.ts';
 
@@ -56,7 +58,7 @@ export type MediaMover = {
 };
 /** What the room and this copy last agreed on; fetching: files whose bytes were still on their way here; base: the
  * documents as this copy started, while its first upload is not in the room yet. */
-export type Agreed = ProjectSupport & { recover?: string[]; rev: number; files: Files; fetching?: Record<string, Bytes>; base?: Files };
+export type Agreed = ProjectSupport & { undo?: UndoState; recover?: string[]; rev: number; files: Files; fetching?: Record<string, Bytes>; base?: Files };
 /** Who this copy is to its room, kept where it outlives the process (sync.md#reconnect): its id, the last number it gave
  * a change, and the change on its way (`unsure`) when it was sent. A copy that starts again with it says hello as the
  * same copy, so the room's answer says whether that change landed, as after a dropped socket. */
@@ -73,7 +75,7 @@ export type LiveSyncOptions = {
   origin?: () => Origin | undefined;
   /** Records another copy's change in this project's history, inside the lock: `from` is where it came from, absent
    * for the room's own project taken in whole. */
-  commit?: (from: Origin | undefined) => void;
+  commit?: (from: Origin | undefined, superseded?: Commit['superseded']) => void;
   /** What the room and this copy last agreed on, from before a restart. */
   agreed?: Agreed | null;
   /** This copy as it was before a restart (keep): its id, last number and the change it had on its way. */
