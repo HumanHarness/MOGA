@@ -546,6 +546,9 @@ pub enum Pace {
 
 /// How many frames are asked for ahead of the one drawn: the stage reads up to 6 at once.
 pub const AHEAD: usize = 6;
+/// A clip coming into view in real time shows a frame from the one it came in at for this many frames; past them (a
+/// jump), from the one drawn. As far as a native reader decodes forward rather than seek (ahead.rs `FORWARD`).
+const ENTERING: usize = 48;
 
 enum Source {
     Asked(Box<dyn Decoder>),
@@ -690,6 +693,8 @@ struct Clip {
     last: Option<(usize, Arc<Picture>)>,
     /// the drawn frame ([`Media::next_frame`]) it was last asked for in
     drawn: u64,
+    /// in a real-time preview, the frame it came into view at while none from there is back yet
+    entering: Option<usize>,
 }
 
 /// The pictures and clips a project's frames draw, opened once and kept, with a backend to decode them.
@@ -716,6 +721,10 @@ pub struct Media {
     /// clips and pictures a fed backend was asked for that the host has not handed in
     unopened: std::collections::BTreeSet<Stream>,
     pub(crate) host_preview: bool,
+    /// a live preview that never waits on a clip coming into view ([`Media::set_real_time`])
+    real_time: bool,
+    /// clips coming into view that had no frame yet: in the draw being drawn, and in the one before
+    entering: (usize, usize),
 }
 
 /// Clips still opening are waited for, so their decode threads are joined (their readers dropped) before the media
@@ -749,6 +758,8 @@ impl Media {
             svgs: HashMap::new(),
             unopened: Default::default(),
             host_preview: false,
+            real_time: false,
+            entering: (0, 0),
         }
     }
 
@@ -828,6 +839,7 @@ impl Media {
         self.clips.insert(
             key,
             Ok(Clip {
+                entering: None,
                 drawn: self.frame,
                 decoder: Source::Fed(Fed {
                     timing,
@@ -929,10 +941,23 @@ impl Media {
         }
     }
 
+    /// How a live preview ([`Pace::Live`]) treats a clip coming into view whose frame is not decoded yet. Exact (the
+    /// default): the drawing thread waits for it, so every frame shows every clip at its own frame. Real time: nothing
+    /// waits; the clip is drawn from the first draw its frame is back in, and while a clip waits so, clips playing on
+    /// read no further ahead than the frame they show next. An export is exact whatever this says.
+    pub fn set_real_time(&mut self, on: bool) {
+        self.real_time = on;
+    }
+
+    pub fn real_time(&self) -> bool {
+        self.real_time && self.pace == Pace::Live
+    }
+
     /// A new frame is being drawn: a clip not asked for in the one before comes back into view (after a cut) rather
     /// than playing on.
     pub fn next_frame(&mut self) {
         self.frame += 1;
+        self.entering = (0, self.entering.0);
         if self.backend.fed() {
             self.clips.retain(|key, c| {
                 key.element.is_empty() || c.as_ref().is_ok_and(|clip| clip.drawn + 2 >= self.frame)
@@ -1085,6 +1110,7 @@ impl Media {
                             decoder: Source::Ahead(Box::new(r)),
                             plans: HashMap::new(),
                             last: None,
+                            entering: None,
                         });
                     self.clips.insert(key.clone(), got);
                 }
@@ -1298,6 +1324,7 @@ impl Media {
                 decoder,
                 plans: HashMap::new(),
                 last: None,
+                entering: None,
             });
             self.clips.insert(key.clone(), got);
         }
@@ -1327,7 +1354,8 @@ impl Media {
         if let Some(p) = self.given.get(&(src.to_owned(), k)) {
             return Ok(p.clone());
         }
-        let (pace, frame) = (self.pace, self.frame);
+        let (pace, frame, real_time, cut_waits) =
+            (self.pace, self.frame, self.real_time, self.entering.1 > 0);
         if !self.request(&key) {
             let mut decoder = self.backend.open_clip(&self.path(src))?;
             let frames = still_frames(decoder.timing(), rate);
@@ -1399,10 +1427,39 @@ impl Media {
                     });
                     depth = depth.min(r.live_depth(frame == 1 && clip.last.is_none(), budget));
                 }
+                // A cut waited on in the draw before: clips playing on read only what the clock shows next, so the
+                // decoders (one GPU, a few cores) go to the clip coming into view first.
+                if pace == Pace::Live && real_time && cut_waits && in_view {
+                    depth = 1;
+                }
                 match (pace, &clip.last) {
                     // a clip coming back into view waits for its frame: the one it showed last time is from
                     // somewhere else in it, and would flash up wrong
-                    (Pace::Live, Some(held)) if in_view => r.live(index, plan, held, depth),
+                    (Pace::Live, Some(held)) if in_view => {
+                        clip.entering = None;
+                        r.live(index, plan, held, depth)
+                    }
+                    // in real time it is not waited on: the element is drawn without it (its track holds the picture
+                    // it showed before, crate::Painter) until a frame from the one it came into view at is back
+                    (Pace::Live, _) if real_time => {
+                        let first = match clip.entering {
+                            Some(first) if first <= index && index <= first + ENTERING => first,
+                            _ => index,
+                        };
+                        clip.entering = Some(first);
+                        match r.enter(first, index, next(k + 1).take(depth))? {
+                            Some(got) => {
+                                clip.entering = None;
+                                got
+                            }
+                            None => {
+                                // shown nothing yet: the next draw is not playing on from an older picture
+                                clip.last = None;
+                                self.entering.0 += 1;
+                                return Err(err(PENDING));
+                            }
+                        }
+                    }
                     _ => (index, r.frame(index, next(k + 1).take(depth))?),
                 }
             }
@@ -1721,6 +1778,41 @@ mod tests {
         assert_eq!(m.shown_for("c.mp4", "a"), Some(118));
         assert_eq!(m.shown_for("c.mp4", "b"), Some(60));
         assert_eq!(m.shown_for("c.mp4", "next"), Some(39));
+    }
+
+    #[test]
+    fn in_real_time_a_clip_coming_into_view_is_not_waited_on() {
+        // #1534: eight 4K clips on one GPU left a cut's first frame undecoded, and the drawing thread waited ~400 ms
+        let (mut m, _) = counted(300, 60, Pace::Live);
+        m.set_real_time(true);
+        m.next_frame();
+        let t = std::time::Instant::now();
+        assert_eq!(m.still_for("c.mp4", "in", 39, 30.0).unwrap_err().0, PENDING);
+        assert!(t.elapsed().as_millis() < 30, "{:?}", t.elapsed());
+        // drawn from the first draw a frame from the one it came in at is back, never one before it
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        let mut k = 39;
+        let shown = loop {
+            k += 1;
+            m.next_frame();
+            match m.still_for("c.mp4", "in", k, 30.0) {
+                Ok(p) => break p.pixels[0] as i64,
+                Err(e) => assert_eq!(e.0, PENDING),
+            }
+            assert!(std::time::Instant::now() < until);
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        };
+        assert!((39..=k).contains(&shown), "{shown} at {k}");
+        // then it plays on as any clip in view
+        m.next_frame();
+        assert!(m.still_for("c.mp4", "in", k + 1, 30.0).is_ok());
+    }
+
+    #[test]
+    fn exact_waits_for_a_clip_coming_into_view() {
+        let (mut m, _) = counted(300, 20, Pace::Live);
+        m.next_frame();
+        assert_eq!(m.still_for("c.mp4", "in", 39, 30.0).unwrap().pixels[0], 39);
     }
 
     #[test]

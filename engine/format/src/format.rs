@@ -3193,6 +3193,8 @@ const VIDEO: &[Spec] = &[
     p("start", Type::Number, false, None),
     p("offset", Type::Number, false, Some((0.0, 1e6))),
     p("speed", Type::Number, false, Some((0.0, 100.0))),
+    // the track composition's track it is on: what a real-time preview holds while it is not decoded yet
+    p("track", Type::String, false, None),
 ];
 const REPEAT: &[Spec] = &[
     p("count", Type::Number, true, Some((0.0, 100000.0))),
@@ -9897,6 +9899,7 @@ impl Node {
                     self.num("offset", t, 0.0) + (t.t - start).max(0.0) * self.num("speed", t, 1.0);
                 items.push(Item::Video {
                     id: self.id.clone(),
+                    track: self.str("track").unwrap_or_default(),
                     place,
                     w: self.num("w", t, 100.0),
                     h: self.num("h", t, 100.0),

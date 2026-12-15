@@ -387,6 +387,36 @@ impl Reader {
         }
     }
 
+    /// A clip coming into view in a real-time preview ([`super::Media::set_real_time`]): the latest frame back from
+    /// `first` (the frame it came into view at) to `index` (the frame drawn now), else None at once (an error once
+    /// `first` failed to decode). Nothing waits:
+    /// `first` is decoded as fast as it can be, with `next` asked for behind it, and a later draw takes it up.
+    pub fn enter(
+        &mut self,
+        first: usize,
+        index: usize,
+        next: impl IntoIterator<Item = usize>,
+    ) -> Result<Option<(usize, Arc<Picture>)>, Error> {
+        self.drain();
+        let ready = self
+            .ready
+            .range(first..=index)
+            .next_back()
+            .map(|(&i, p)| (i, p.clone()));
+        if let Some((i, _)) = &ready {
+            self.live = Some((index, *i));
+            self.shown(*i);
+            self.let_go(*i);
+            return Ok(ready);
+        }
+        if let Some(e) = self.failed.remove(&first) {
+            return Err(e);
+        }
+        self.ask(std::iter::once(first).chain(next));
+        self.urge(first);
+        Ok(None)
+    }
+
     /// Keep the decoder moving forward from the picture it reached. A worker that falls behind
     /// still returns each picture it decodes. Chasing the clock on every read would instead spend
     /// the whole read decoding intervening pictures and throwing them away.

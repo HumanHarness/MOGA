@@ -5,6 +5,10 @@
 //!   moga-play --baked frames.txt --width 3840 --height 2160 --fps 30 [--report frames.jsonl] …
 //!   moga-play --source engine/fixture/outside/pages.tsx --outside cef --vsync [--window-scale 1]
 //!
+//! `--real-time` plays as a track composition's preview does: a clip coming into view whose frame is not decoded yet
+//! is not waited on, its track holding the picture it showed (media::Media::set_real_time). Without it the drawing
+//! thread waits for it, as a layer composition's preview does.
+//!
 //! `--outside cef` (a build with `--features cef`, on macOS, Linux or Windows) draws `<Html>` pages with no baked frames live, through the
 //! CEF outside renderer in its preview mode: each frame gives the film's pages, together, half the frame interval
 //! (`Mode::Preview`); a page that is late or still loading keeps the picture it had (`Got::Stale`), so the player never
@@ -503,7 +507,7 @@ fn run() -> Result<(), String> {
     let mut args = std::env::args().skip(1);
     let (mut source, mut seconds, mut vsync, mut device_fonts) =
         (None::<String>, 10.0, false, true);
-    let mut hdr = false;
+    let (mut hdr, mut real_time) = (false, false);
     let mut outside = None::<String>;
     let mut window_scale = 0.5;
     let (mut baked, mut width, mut height, mut fps, mut report) =
@@ -523,6 +527,7 @@ fn run() -> Result<(), String> {
             "--seconds" => seconds = args.next().and_then(|v| v.parse().ok()).unwrap_or(10.0),
             "--vsync" => vsync = true,
             "--hdr" => hdr = true,
+            "--real-time" => real_time = true,
             "--outside" => outside = args.next(),
             "--window-scale" => window_scale = num(args.next(), &a)?,
             "--no-device-fonts" => device_fonts = false,
@@ -588,6 +593,9 @@ fn run() -> Result<(), String> {
         // against the clock: a frame not decoded in time is skipped, the one before held
         .pace(moga_gpu::media::Pace::Live),
     );
+    if let Some(m) = painter.media.as_mut() {
+        m.set_real_time(real_time);
+    }
     if let (Some(files), Some(m)) = (frames, painter.media.as_mut()) {
         m.insert_frames(
             BAKED,
