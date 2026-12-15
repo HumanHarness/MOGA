@@ -832,6 +832,7 @@ fn open_video(path: &Path, on_gpu: bool, overlap: bool) -> Result<Box<dyn Decode
         staging: None,
         ring: Vec::new(),
         query: None,
+        stop: super::Stop::default(),
     }))
 }
 
@@ -859,6 +860,8 @@ struct Clip {
     /// waited on with
     ring: Vec<Arc<Shared>>,
     query: Option<ID3D11Query>,
+    /// set once the reader decoding it went ([`Decoder::cancel_with`])
+    stop: super::Stop,
 }
 
 /// Which frame a presentation time is: the nearest one.
@@ -943,6 +946,7 @@ impl Clip {
             self.seek(index)?;
         }
         loop {
+            self.stop.check()?;
             let (mut flags, mut ts, mut sample) = (0u32, 0i64, None::<IMFSample>);
             unsafe {
                 self.reader
@@ -1337,6 +1341,10 @@ impl Decoder for Clip {
 
     fn backend(&self) -> Option<&'static str> {
         self.seat.as_ref().map(|_| "mediafoundation-hw")
+    }
+
+    fn cancel_with(&mut self, stop: std::sync::Arc<std::sync::atomic::AtomicBool>) {
+        self.stop.set(stop);
     }
 
     fn frame(&mut self, index: usize) -> Result<Picture, Error> {

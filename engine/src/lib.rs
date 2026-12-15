@@ -2706,6 +2706,10 @@ mod hold_tests {
         fn name(&self) -> &'static str {
             "slow"
         }
+        // it only sleeps, so it takes turns with no other backend's decoders (the tests running beside it)
+        fn turns(&self) -> std::sync::Arc<media::Turns> {
+            media::Turns::new(4)
+        }
         fn open_clip(&self, path: &Path) -> Result<Box<dyn Decoder>, Error> {
             let n = 300;
             let timing = Timing {

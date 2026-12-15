@@ -26,6 +26,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use crate::time::{Rate, ticks};
 
 mod ahead;
+pub use ahead::Turns;
 #[cfg(target_os = "android")]
 mod android;
 #[cfg(target_vendor = "apple")]
@@ -371,6 +372,24 @@ pub trait Decoder {
 /// What a decoder answers when its reader went while it decoded ([`Decoder::cancel_with`]).
 pub const CANCELLED: &str = "no longer wanted";
 
+/// A backend's copy of the flag [`Decoder::cancel_with`] hands it, checked between the frames it decodes forward.
+#[derive(Default)]
+pub(crate) struct Stop(Option<Arc<std::sync::atomic::AtomicBool>>);
+
+impl Stop {
+    pub(crate) fn set(&mut self, stop: Arc<std::sync::atomic::AtomicBool>) {
+        self.0 = Some(stop);
+    }
+
+    /// Err([`CANCELLED`]) once nothing being decoded is wanted any more.
+    pub(crate) fn check(&self) -> Result<(), Error> {
+        match &self.0 {
+            Some(s) if s.load(std::sync::atomic::Ordering::Relaxed) => Err(err(CANCELLED)),
+            _ => Ok(()),
+        }
+    }
+}
+
 /// Frames that decode each on its own (baked preview frames): several decoded at once, each by a decoder of its own.
 pub trait Frames: Send + Sync {
     fn timing(&self) -> &Timing;
@@ -406,6 +425,11 @@ pub trait Backend: Send + Sync {
     }
     fn open_picture(&self, path: &Path) -> Result<Picture, Error> {
         decode_picture(&crate::files::read(path).map_err(err)?)
+    }
+    /// Where its clips' decoders take turns with others' ([`ahead::Turns`]): the process's own, which every backend
+    /// decoding on this computer's cores and decoders shares.
+    fn turns(&self) -> Arc<Turns> {
+        Turns::shared()
     }
 }
 
@@ -1692,11 +1716,16 @@ mod tests {
         n: usize,
         ms: u64,
         decoded: Arc<std::sync::Mutex<Vec<usize>>>,
+        turns: Arc<ahead::Turns>,
     }
     struct CountedClip(Timing, u64, Arc<std::sync::Mutex<Vec<usize>>>);
     impl Backend for Counted {
         fn name(&self) -> &'static str {
             "counted"
+        }
+        // it only sleeps, so it takes turns with no other backend's decoders (the tests running beside it)
+        fn turns(&self) -> Arc<ahead::Turns> {
+            self.turns.clone()
         }
         fn open_clip(&self, _: &Path) -> Result<Box<dyn Decoder>, Error> {
             Ok(Box::new(CountedClip(
@@ -1722,6 +1751,7 @@ mod tests {
             n,
             ms,
             decoded: decoded.clone(),
+            turns: ahead::Turns::new(4),
         };
         (Media::new(Box::new(b), "/").pace(pace), decoded)
     }
@@ -2687,6 +2717,7 @@ mod tests {
                 n: 0,
                 ms: 0,
                 decoded: Default::default(),
+                turns: ahead::Turns::new(4),
             }),
             "/",
         )

@@ -119,7 +119,7 @@ fn open(path: &Path) -> Result<Option<Box<dyn Decoder>>, Error> {
         lit: colour.transfer != crate::colour::Transfer::Pq || colour.peak > 0,
         request,
         reader: None,
-        stop: None,
+        stop: super::Stop::default(),
     })))
 }
 
@@ -349,7 +349,7 @@ struct Clip {
     request: Option<u32>,
     reader: Option<Reader>,
     /// set once the reader decoding it went ([`Decoder::cancel_with`])
-    stop: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+    stop: super::Stop,
 }
 
 // An AVAssetReader is used from one thread at a time, which `&mut self` guarantees.
@@ -453,7 +453,7 @@ impl Decoder for Clip {
     }
 
     fn cancel_with(&mut self, stop: std::sync::Arc<std::sync::atomic::AtomicBool>) {
-        self.stop = Some(stop);
+        self.stop.set(stop);
     }
 
     fn frame(&mut self, index: usize) -> Result<Picture, Error> {
@@ -467,13 +467,9 @@ impl Decoder for Clip {
             self.reader = Some(self.reader_at(index)?);
         }
         loop {
-            if self
-                .stop
-                .as_ref()
-                .is_some_and(|s| s.load(std::sync::atomic::Ordering::Relaxed))
-            {
+            if let Err(e) = self.stop.check() {
                 self.reader = None;
-                return Err(err(super::CANCELLED));
+                return Err(e);
             }
             let r = self.reader.as_mut().unwrap();
             let got = autoreleasepool(|_| unsafe { r.output.copyNextSampleBuffer() });

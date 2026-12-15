@@ -247,6 +247,8 @@ struct Clip {
     /// the demuxer reached its end and the decoder was asked to drain
     drained: bool,
     pool: Pool,
+    /// set once the reader decoding it went ([`Decoder::cancel_with`])
+    stop: super::Stop,
     /// its frames left on the GPU now ([`CudaFrame`])
     #[cfg(target_os = "linux")]
     held: Arc<AtomicUsize>,
@@ -296,6 +298,7 @@ impl Clip {
             next: None,
             drained: false,
             pool: Pool::default(),
+            stop: super::Stop::default(),
             #[cfg(target_os = "linux")]
             held: Arc::default(),
         };
@@ -574,6 +577,7 @@ impl Clip {
         }
         let mut retried = false;
         loop {
+            self.stop.check()?;
             let got = unsafe { self.receive() };
             let got = match got {
                 Ok(i) => i,
@@ -951,6 +955,10 @@ impl Decoder for Clip {
         } else {
             "libav"
         })
+    }
+
+    fn cancel_with(&mut self, stop: std::sync::Arc<std::sync::atomic::AtomicBool>) {
+        self.stop.set(stop);
     }
 
     fn frame(&mut self, index: usize) -> Result<Picture, Error> {

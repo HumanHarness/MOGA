@@ -81,28 +81,37 @@ pub(super) enum Due {
 /// before this nothing chose between them: eight tracks cutting between 4K files had some 40 decoders queued in one
 /// hardware decoder at once (Mac mini, AVFoundation), each seeking from a key frame to its cut, and none came back in
 /// time. As many decode at once as the computer has cores, and a frame starts only while no frame due sooner waits, so
-/// what the playhead waits on goes first, then what clips on screen show next, then coming cuts.
-struct Turns {
+/// what the playhead waits on goes first, then what clips on screen show next, then coming cuts. One set is shared by
+/// every backend decoding on the computer's own hardware ([`Turns::shared`], [`super::Backend::turns`]).
+pub struct Turns {
     state: Mutex<([usize; 3], usize)>,
     free: Condvar,
     cap: usize,
 }
 
-static TURNS: std::sync::OnceLock<Turns> = std::sync::OnceLock::new();
+static TURNS: std::sync::OnceLock<Arc<Turns>> = std::sync::OnceLock::new();
 
 /// A turn to decode a frame, given back when dropped.
-struct Turn(&'static Turns);
+struct Turn<'a>(&'a Turns);
 
 impl Turns {
-    fn get() -> &'static Turns {
-        TURNS.get_or_init(|| Turns {
+    /// Turns for `cap` frames decoding at once.
+    pub fn new(cap: usize) -> Arc<Self> {
+        Arc::new(Turns {
             state: Mutex::new(([0; 3], 0)),
             free: Condvar::new(),
-            cap: crate::parallel::available().max(1),
+            cap: cap.max(1),
         })
     }
 
-    fn take(&'static self, due: Due) -> Turn {
+    /// The process's turns, as many as the computer has cores.
+    pub fn shared() -> Arc<Turns> {
+        TURNS
+            .get_or_init(|| Turns::new(crate::parallel::available()))
+            .clone()
+    }
+
+    fn take(&self, due: Due) -> Turn<'_> {
         let d = due as usize;
         let mut s = self.state.lock().unwrap();
         s.0[d] += 1;
@@ -115,7 +124,7 @@ impl Turns {
     }
 }
 
-impl Drop for Turn {
+impl Drop for Turn<'_> {
     fn drop(&mut self) {
         self.0.state.lock().unwrap().1 -= 1;
         self.0.free.notify_all();
@@ -126,10 +135,10 @@ impl Drop for Turn {
 type Read = (usize, Result<Picture, Error>, f64);
 
 /// A worker's loop: take a frame, decode it, hand it back.
-fn work(mut decoder: Box<dyn Decoder>, wanted: &Wanted, put: &Sender<Read>) {
+fn work(mut decoder: Box<dyn Decoder>, wanted: &Wanted, turns: &Turns, put: &Sender<Read>) {
     decoder.cancel_with(wanted.cancel.clone());
     while let Some((i, urgent, due)) = wanted.take() {
-        let turn = Turns::get().take(due);
+        let turn = turns.take(due);
         let t = Instant::now();
         let got = if urgent {
             decoder.urgent(i)
@@ -240,6 +249,7 @@ impl Reader {
         let (put, read) = channel::<Read>();
         let (opened, open) = channel::<Result<(Timing, Option<&'static str>), Error>>();
         let w = wanted.clone();
+        let turns = backend.turns();
         let thread = crate::parallel::spawn("moga-decode".into(), move || {
             let open = |file: &std::path::Path| {
                 if overlap && project.is_some() {
@@ -254,7 +264,7 @@ impl Reader {
                         d.start_preview();
                     }
                     let _ = opened.send(Ok((timing, d.backend())));
-                    work(d, &w, &put);
+                    work(d, &w, &turns, &put);
                 }
                 Err(e) => {
                     let _ = opened.send(Err(e));
@@ -276,7 +286,7 @@ impl Reader {
             .map(|k| {
                 let (f, w, put) = (frames.clone(), wanted.clone(), put.clone());
                 crate::parallel::spawn(format!("moga-decode-{k}"), move || {
-                    work(f.decoder(), &w, &put)
+                    work(f.decoder(), &w, &Turns::shared(), &put)
                 })
                 .map_err(|e| err(format!("decode thread: {e}")))
             })
