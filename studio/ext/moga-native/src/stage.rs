@@ -11,11 +11,12 @@
 //! play from where the last one started plays from there again); `playing`; `request`, the Studio's frame request (studio/features/frame-owed.ts); `follow`, the ids whose
 //! boxes each frame drawn while playing answers; `realTime`, the Studio's choice of how it plays, or null for the
 //! composition's own (real time for a track composition, exact for a layer composition: #1534); `asks`, requests of the engine protocol (engine/src/protocol.rs:
-//! `boxes`, `hit`, `values`, `shown` …) as `[{ id, ask }]`, each answered once. Events: `loaded`
+//! `boxes`, `hit`, `values`, `shown` …) as `[{ id, ask }]`, each answered once; `tune` `{ over, url, asWritten }`, values
+//! tuned and not yet written, drawn in place of the source's own (`url`: the load's source fetched with them). Events: `loaded`
 //! `{ width, height, fps, rate, duration, pickable, tracks }` (`tracks`: its videos are on tracks) once a source is drawn, `error` `{ message }` when one cannot be,
 //! `shown` `{ request, t }` once a frame is drawn for a request, `time` `{ t, boxes? }` each film frame drawn while
 //! playing (at the composition's rate, not the display's), `waiting` `{ waiting }` when exact playing starts or stops
-//! falling behind the clock for a frame not drawn in time (what mutes its sound while it waits), `answer` `{ id, answer }` or `{ id, error }`, and `ended`.
+//! falling behind the clock for a frame not drawn in time (what mutes its sound while it waits), `answer` `{ id, answer }` or `{ id, error }`, `tuned` `{}` or `{ error }` once a tune is drawn or cannot be, and `ended`.
 //!
 //! The engine's protocol `Session` keeps what the web's engine worker keeps (the composition, its faces and clips,
 //! solo and hide), so a request is answered here as it is there: one protocol on every platform (docs/decisions/web.md,
