@@ -6,7 +6,7 @@ import { t as tr } from 'nsh/i18n';
 import { note } from '../log';
 import { scoped, scopedComputed } from '../scope';
 import { activeTab, asset, composition, previewRevision, reference, tell, tsxOpen } from '../store';
-import { enginePreview } from './preview-quality';
+import { enginePreview, nativePreview, supportsNativePreview } from './preview-quality';
 import { handsDoc } from './stage-asks';
 
 /** The file of the composition in TSX in front (studio/features/tsx-open.ts), which the preview loads; null otherwise. */
@@ -52,3 +52,6 @@ export function unplayable(m: { type?: string; src?: string; message?: string; h
   tell(m.html ? tr('preview.no_html') : tr('preview.unplayable', { file: (m.src ?? '').split('/').pop() ?? '' }), undefined, true);
   return true;
 }
+
+/** Whether the preview is the engine drawn natively (#1499, native-stage.tsx) rather than a stage page in a web view. */
+export const nativeStageShown = () => supportsNativePreview && nativePreview() && stagePage() === 'engine-stage';
