@@ -20,13 +20,15 @@
 //! solo and hide), so a request is answered here as it is there: one protocol on every platform (docs/decisions/web.md,
 //! rule 1).
 //!
-//! A source is fetched and compiled, and its faces read, on a thread of its own, so the render thread keeps drawing
-//! the frame before until it lands, and wakes the view when it has. Playing, the view is drawn at the film's rate,
+//! A source is fetched and compiled, and its faces read, on a thread of its own (`Loader`), one at a time and the newest
+//! of those asked, so the render thread keeps drawing the frame before until it lands, and wakes the view when it has.
+//! The same source again keeps what is drawn, compiled once. Playing, the view is drawn at the film's rate,
 //! not the display's: each film frame drawn asks for the next at its time (`Ticker`, through NSH's `GpuWaker`), and
 //! no display frame in between draws or presents anything. The frame is drawn at the view's size in pixels, the composition fitted and
 //! centred, as moga-play draws it into its window.
 
-use std::sync::mpsc::{Receiver, TryRecvError, channel};
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
@@ -121,14 +123,87 @@ impl Compiled {
     }
 }
 
-/// Fetches and compiles `url`'s source and finds the faces it may use. Runs on a thread of its own.
-fn load(url: &str) -> Result<Compiled, String> {
-    let got: Source = ureq::get(url)
+/// What the loader answers a load with.
+enum Fetched {
+    /// the source compiled, by its hash
+    Compiled(u64, Box<Compiled>),
+    /// the same source as the one compiled before it (by its hash): nothing compiled again
+    Unchanged(u64),
+    Failed(String),
+}
+
+/// Fetches and compiles the sources asked for, one at a time, on a thread of its own: a load asked while one compiles
+/// waits for it, and of those waiting only the newest is fetched. A source the same as the last one compiled is not compiled
+/// again (the Studio loads the same URL again for its own reasons, and a TSX composition's compile takes as much memory
+/// as the composition many times over: two at once held 65 MB more at their peak).
+struct Loader {
+    asks: Sender<String>,
+    answers: Receiver<Fetched>,
+}
+
+impl Loader {
+    fn new(waker: Option<GpuWaker>) -> Option<Self> {
+        let (asks, asked) = channel::<String>();
+        let (answer, answers) = channel();
+        std::thread::Builder::new()
+            .name("moga-stage-load".into())
+            .spawn(move || {
+                // the last source compiled, by its hash: the render thread takes the answers in order, so one the
+                // same as it is drawn by the time it reads this answer (or it did not open, and is told so again)
+                let mut last = 0;
+                // ends once the stage lets its loader go
+                while let Ok(first) = asked.recv() {
+                    let url = asked.try_iter().last().unwrap_or(first);
+                    let fetched = match fetch(&url) {
+                        Ok(body) => {
+                            let hash = hash_of(&body);
+                            if hash == last {
+                                Fetched::Unchanged(hash)
+                            } else {
+                                match compile(&body) {
+                                    Ok(compiled) => {
+                                        last = hash;
+                                        Fetched::Compiled(hash, Box::new(compiled))
+                                    }
+                                    Err(message) => Fetched::Failed(message),
+                                }
+                            }
+                        }
+                        Err(message) => Fetched::Failed(message),
+                    };
+                    if answer.send(fetched).is_err() {
+                        return;
+                    }
+                    if let Some(waker) = &waker {
+                        waker.wake();
+                    }
+                }
+            })
+            .ok()?;
+        Some(Self { asks, answers })
+    }
+}
+
+/// A source's hash, never 0 (no source drawn).
+fn hash_of(body: &str) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    body.hash(&mut hasher);
+    hasher.finish().max(1)
+}
+
+/// `url`'s source, as `/api/engine-source` answers it.
+fn fetch(url: &str) -> Result<String, String> {
+    ureq::get(url)
         .call()
         .map_err(|e| format!("engine source: {e}"))?
         .body_mut()
-        .read_json()
-        .map_err(|e| format!("engine source: {e}"))?;
+        .read_to_string()
+        .map_err(|e| format!("engine source: {e}"))
+}
+
+/// Compiles a source and finds the faces it may use. Runs on the loader's thread.
+fn compile(body: &str) -> Result<Compiled, String> {
+    let got: Source = serde_json::from_str(body).map_err(|e| format!("engine source: {e}"))?;
     let entry = got.entry.ok_or_else(|| {
         got.skipped
             .or(got.error)
@@ -236,8 +311,14 @@ pub struct Stage {
     shown: Option<Loaded>,
     /// the load last taken (`load`)
     source: Option<String>,
-    /// the source being fetched and compiled
-    pending: Option<Receiver<Result<Compiled, String>>>,
+    /// fetches and compiles the sources loaded (made with the first)
+    loader: Option<Loader>,
+    /// the hash of the source drawn (0: none)
+    drawn: u64,
+    /// why the last source compiled did not open, said again when the same source loads again
+    opened: Option<String>,
+    /// what the source drawn lets the Studio pick, answered again when the same source loads again
+    pickable: JsonValue,
     /// the time shown while paused, and where playing started from
     t: f64,
     playing: bool,
@@ -275,18 +356,80 @@ impl Stage {
     }
 
     fn fetch(&mut self, url: String) {
-        let (tx, rx) = channel();
-        let to = url.clone();
-        let waker = self.waker.clone();
-        let spawned = std::thread::Builder::new()
-            .name("moga-stage-load".into())
-            .spawn(move || {
-                let _ = tx.send(load(&to));
-                if let Some(waker) = waker {
-                    waker.wake();
+        if self.loader.is_none() {
+            self.loader = Loader::new(self.waker.clone());
+        }
+        if let Some(loader) = &self.loader {
+            let _ = loader.asks.send(url);
+        }
+    }
+
+    /// What the loader answered since the last frame, in order: a source compiled is drawn from now on, the same one
+    /// again keeps what is drawn; each is answered with `loaded` or `error`.
+    fn take_loaded(&mut self, events: &mut Vec<(&'static str, JsonValue)>) {
+        loop {
+            let Some(loader) = &self.loader else {
+                return;
+            };
+            let fetched = match loader.answers.try_recv() {
+                Ok(fetched) => fetched,
+                Err(TryRecvError::Empty) => return,
+                Err(TryRecvError::Disconnected) => {
+                    self.loader = None;
+                    return;
                 }
-            });
-        self.pending = spawned.is_ok().then_some(rx);
+            };
+            match fetched {
+                Fetched::Compiled(hash, mut compiled) => {
+                    let pickable = std::mem::take(&mut compiled.pickable);
+                    match compiled.open(self.real_time) {
+                        Ok(loaded) => {
+                            self.shown = Some(loaded);
+                            self.pickable = pickable;
+                            self.cued = false;
+                            self.last = None;
+                            self.drawn = hash;
+                            self.loaded(events);
+                        }
+                        Err(message) => {
+                            self.drawn = 0;
+                            self.opened = Some(message.clone());
+                            events.push(("error", json!({ "message": message })));
+                        }
+                    }
+                }
+                Fetched::Unchanged(hash) if self.shown.is_some() && self.drawn == hash => {
+                    self.last = None;
+                    self.loaded(events);
+                }
+                // the same source as one that did not open: answered as it was
+                Fetched::Unchanged(_) => events.push((
+                    "error",
+                    json!({ "message": self.opened.clone().unwrap_or_else(|| "the source did not open".into()) }),
+                )),
+                Fetched::Failed(message) => events.push(("error", json!({ "message": message }))),
+            }
+        }
+    }
+
+    /// Answers a load with what is drawn.
+    fn loaded(&self, events: &mut Vec<(&'static str, JsonValue)>) {
+        let Some(loaded) = &self.shown else {
+            return;
+        };
+        let c = loaded.session.comp.as_ref().expect("set by open");
+        events.push((
+            "loaded",
+            json!({
+                "width": c.width,
+                "height": c.height,
+                "fps": c.fps,
+                "rate": { "num": loaded.rate.num, "den": loaded.rate.den },
+                "duration": c.duration,
+                "pickable": self.pickable,
+                "tracks": loaded.tracks,
+            }),
+        ));
     }
 
     /// Whether what is shown plays in real time: the Studio's choice, or the composition's own.
@@ -387,7 +530,8 @@ impl GpuRenderer for Stage {
                 Some(_) => {}
                 None => {
                     self.source = None;
-                    self.pending = None;
+                    // a compile under way ends unanswered: the loader's thread ends with it
+                    self.loader = None;
                     self.shown = None;
                 }
             },
@@ -440,41 +584,7 @@ impl GpuRenderer for Stage {
 
     fn render(&mut self, frame: &mut GpuFrame<'_>) {
         let mut events: Vec<(&'static str, JsonValue)> = vec![];
-        if let Some(rx) = &self.pending {
-            match rx.try_recv() {
-                Ok(Ok(mut compiled)) => {
-                    self.pending = None;
-                    let pickable = std::mem::take(&mut compiled.pickable);
-                    match compiled.open(self.real_time) {
-                        Ok(loaded) => {
-                            let c = loaded.session.comp.as_ref().expect("set by open");
-                            events.push((
-                                "loaded",
-                                json!({
-                                    "width": c.width,
-                                    "height": c.height,
-                                    "fps": c.fps,
-                                    "rate": { "num": loaded.rate.num, "den": loaded.rate.den },
-                                    "duration": c.duration,
-                                    "pickable": pickable,
-                                    "tracks": loaded.tracks,
-                                }),
-                            ));
-                            self.shown = Some(loaded);
-                            self.cued = false;
-                            self.last = None;
-                        }
-                        Err(message) => events.push(("error", json!({ "message": message }))),
-                    }
-                }
-                Ok(Err(message)) => {
-                    events.push(("error", json!({ "message": message })));
-                    self.pending = None;
-                }
-                Err(TryRecvError::Empty) => {}
-                Err(TryRecvError::Disconnected) => self.pending = None,
-            }
-        }
+        self.take_loaded(&mut events);
         self.answer(&mut events);
         let t = self.now(frame.time(), &mut events);
         let (width, height, format) = (frame.width(), frame.height(), frame.format());
