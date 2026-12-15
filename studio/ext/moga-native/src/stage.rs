@@ -85,6 +85,21 @@ fn frame_start(t: f64, fps: f64) -> f64 {
     (t * fps + 1e-6).floor() / fps
 }
 
+/// Exact playing's time, and how far the clock ran ahead of the film: `t` on the clock, `last` the film frame last
+/// drawn. The frame after `last` is drawn whenever the clock is in it, however late in its span the display asks for
+/// it (the ticker asks at its start, and the frame comes a few milliseconds after); only a clock already past it would
+/// skip it, so the film is held at its start and falls behind by the rest. Holding it whenever the clock was past its
+/// start moved the film's start on by each frame's lateness, every frame: it played at about three quarters speed.
+fn exact(t: f64, last: i64, rate: RateIn) -> (f64, f64) {
+    let per = rate.den as f64 / rate.num.max(1) as f64;
+    let next = (last + 1) as f64 * per;
+    if (t / per + 1e-6).floor() as i64 > last + 1 {
+        (next, t - next)
+    } else {
+        (t, 0.0)
+    }
+}
+
 /// Whether a composition's videos are on tracks: the converter writes `track` on every video of a track composition
 /// (`engine/convert-core.ts`), and only on theirs.
 fn on_tracks(nodes: &[format::Node]) -> bool {
@@ -485,16 +500,15 @@ impl Stage {
         let started = *self.started.get_or_insert(clock);
         let mut t = self.t + (clock.saturating_sub(started)).as_secs_f64();
         self.behind = false;
-        // exact plays every frame: past the frame after the one last drawn, the film falls behind the clock (its start
-        // moved on by as much) rather than skip, as a layer composition is previewed (#1534)
+        // exact plays every frame (#1534): the film falls behind the clock rather than skip one
         if !self.real_time_now()
             && let (Some((last, ..)), Some(shown)) = (&self.last, &self.shown)
         {
-            let most = (*last + 1) as f64 * shown.rate.den as f64 / shown.rate.num.max(1) as f64;
-            self.behind = t > most;
+            let (held, lag) = exact(t, *last, shown.rate);
+            self.behind = lag > 0.0;
             if self.behind {
-                self.started = Some(started + Duration::from_secs_f64(t - most));
-                t = most;
+                self.started = Some(started + Duration::from_secs_f64(lag));
+                t = held;
             }
         }
         if t >= duration {
@@ -770,6 +784,37 @@ mod tests {
             let t = f as f64 / 30.0;
             assert_eq!((frame_start(t, 30.0) * 30.0).round() as i64, f, "frame {f}");
         }
+    }
+
+    /// Exact playing keeps the clock's pace when each frame comes late in its span, and falls behind only when a frame
+    /// takes longer than one.
+    #[test]
+    fn exact_playing_falls_behind_only_for_a_frame_slower_than_one() {
+        let rate = RateIn { num: 30, den: 1 };
+        let run = |late: f64| {
+            // the clock when each frame is drawn: asked at the next frame's start, drawn `late` seconds after
+            let (mut start, mut last, mut behind) = (0.0, 0_i64, 0);
+            let mut clock = 0.0_f64;
+            for _ in 0..300 {
+                let next = (last + 1) as f64 / 30.0 + start;
+                clock = clock.max(next) + late;
+                let (t, lag) = exact(clock - start, last, rate);
+                start += lag;
+                behind += (lag > 0.0) as i32;
+                last = (t * 30.0 + 1e-6).floor() as i64;
+            }
+            (last, clock, behind)
+        };
+        // 12 ms late each frame: still 300 frames in 10 s, never behind
+        let (last, clock, behind) = run(0.012);
+        assert_eq!(last, 300);
+        assert!((clock - 10.012).abs() < 1e-9, "{clock}");
+        assert_eq!(behind, 0);
+        // 50 ms a frame: every frame drawn, each behind the clock
+        let (last, clock, behind) = run(0.05);
+        assert_eq!(last, 300);
+        assert!(clock > 14.0, "{clock}");
+        assert_eq!(behind, 300);
     }
 
     /// A track composition (its videos on tracks, nested too) plays in real time, any other exact.
