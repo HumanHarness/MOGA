@@ -95,7 +95,7 @@ for (const colorScheme of ['light', 'dark'] as const)
       await app.wait(400);
       await app.press('id:param-stop-angle-45');
       await app.wait(1500);
-      expect(app.texts()).toContain('90');
+      expect(app.texts().some((t) => t.includes('90°'))).toBe(true);
       // the column's heading no longer names the keyframe at the playhead
       expect(app.texts()).not.toContain('在关键帧 B');
       expect(app.shows('id:param-ease-angle-45')).toBe(true);

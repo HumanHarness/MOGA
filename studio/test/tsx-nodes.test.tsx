@@ -67,3 +67,49 @@ for (const [colorScheme, width] of [
       await app.wait(1000);
     }
   });
+
+for (const colorScheme of ['light', 'dark'] as const)
+  test(
+    'layer hover ' + colorScheme,
+    async () => {
+      const app = await open('./tsx-nodes-entry.tsx', {
+        locale: 'zh-CN',
+        width: 1380,
+        height: 928,
+        colorScheme,
+        network: 'live',
+        storage: {
+          'moga.server': SERVER,
+          'moga.ask-analytics': 'off',
+          'moga.settings': ZH,
+          'moga.launcher': 'off',
+          'moga.tabs': JSON.stringify({ width: 358 }),
+        },
+      });
+      await app.waitFor('id:rail-chat', { timeout: 30000 });
+      await app.keyboard.press('f6');
+      await app.waitFor('id:tsx-layer-title', { timeout: 20000 });
+      if (app.shows('id:error-notice-close')) await app.press('id:error-notice-close');
+      await app.press('id:tsx-layer-title-properties');
+      await app.waitFor('id:tsx-value-title-opacity-key');
+      const shot = async (name: string) => {
+        await app.wait(460);
+        await app.screenshot(out('adapt-after-' + name + '-' + colorScheme));
+      };
+      await app.hover('id:tsx-value-title-x-focus');
+      await shot('hover');
+      await app.press('id:tsx-value-title-x-focus');
+      await app.waitFor('id:playbar-property');
+      await shot('select');
+      expect(app.shows('id:param-stops-title/opacity')).toBe(false);
+      await app.press('id:param-stops-toggle-title/opacity');
+      await app.waitFor('id:param-stop-title/opacity-24');
+      await shot('expanded');
+      await app.press('id:param-stop-title/opacity-24');
+      await app.waitFor('id:param-ease-title/opacity-24');
+      await shot('seek');
+      await app.press('id:param-stops-toggle-title/opacity');
+      await app.waitUntil(() => !app.shows('id:param-stops-title/opacity'));
+    },
+    90000,
+  );
