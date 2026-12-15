@@ -1,0 +1,438 @@
+{
+  "machine": "vm",
+  "date": "2026-12-14T11:46:11.282Z",
+  "commit": "4a6726e7",
+  "platform": "linux 6.18.44-fc-v1607 x64",
+  "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz × 4",
+  "memoryGB": 16,
+  "adapter": "llvmpipe (LLVM 20.1.2, 256 bits)",
+  "ffmpeg": "ffmpeg version 6.1.1-3ubuntu5 Copyright (c) 2000-2023 the FFmpeg developers",
+  "settings": {
+    "runs": 3,
+    "frames": 60,
+    "encoder": "auto",
+    "backend": "native"
+  },
+  "cases": [
+    {
+      "size": 1080,
+      "space": "srgb",
+      "codec": "h264",
+      "encoder": "ffmpeg libx264 (software)",
+      "bytes": 116564,
+      "exportFps": {
+        "median": 16.015726076331667,
+        "min": 15.545158430819102,
+        "max": 16.67083830778298
+      },
+      "exportPeakMB": 545,
+      "footageFps": {
+        "median": 14.360035050567099,
+        "min": 14.311772865289251,
+        "max": 15.403933999356532
+      },
+      "footagePeakMB": 762,
+      "psnr": 47.49846946273042,
+      "errors": []
+    },
+    {
+      "size": 1080,
+      "space": "srgb",
+      "codec": "h265",
+      "encoder": "ffmpeg libx265 (software)",
+      "bytes": 188272,
+      "exportFps": {
+        "median": 13.493501869198704,
+        "min": 12.81095961128392,
+        "max": 14.45176305089025
+      },
+      "exportPeakMB": 621,
+      "footageFps": {
+        "median": 14.80116126250445,
+        "min": 14.750701854374158,
+        "max": 14.95465470164019
+      },
+      "footagePeakMB": 772,
+      "psnr": 49.157937255303,
+      "errors": []
+    },
+    {
+      "size": 1080,
+      "space": "srgb",
+      "codec": "prores",
+      "encoder": "ffmpeg prores_ks (software)",
+      "bytes": 7679862,
+      "exportFps": {
+        "median": 11.324028534225949,
+        "min": 10.84077158406155,
+        "max": 12.000670868703304
+      },
+      "exportPeakMB": 337,
+      "footageFps": {
+        "median": 15.273880701211857,
+        "min": 15.095894309869962,
+        "max": 15.591551209692458
+      },
+      "footagePeakMB": 900,
+      "psnr": 58.38287012574511,
+      "errors": []
+    },
+    {
+      "size": 1080,
+      "space": "p3",
+      "codec": "h264",
+      "encoder": "ffmpeg libx264 (software)",
+      "bytes": 115849,
+      "exportFps": {
+        "median": 15.144333276526519,
+        "min": 13.834246331490817,
+        "max": 15.29013936206186
+      },
+      "exportPeakMB": 555,
+      "footageFps": {
+        "median": 13.696459870378927,
+        "min": 13.104847692839146,
+        "max": 13.891140153945505
+      },
+      "footagePeakMB": 1216,
+      "psnr": 44.933875316475984,
+      "errors": []
+    },
+    {
+      "size": 1080,
+      "space": "p3",
+      "codec": "h265",
+      "encoder": "ffmpeg libx265 (software)",
+      "bytes": 187171,
+      "exportFps": {
+        "median": 12.385707493516154,
+        "min": 11.798254014064218,
+        "max": 13.56036795044118
+      },
+      "exportPeakMB": 631,
+      "footageFps": {
+        "median": 13.544512210192423,
+        "min": 13.388693175600197,
+        "max": 13.637042342663046
+      },
+      "footagePeakMB": 1226,
+      "psnr": 45.720248539959925,
+      "errors": []
+    },
+    {
+      "size": 1080,
+      "space": "p3",
+      "codec": "prores",
+      "encoder": "ffmpeg prores_ks (software)",
+      "bytes": 7577185,
+      "exportFps": {
+        "median": 10.290056937879443,
+        "min": 10.18341927923373,
+        "max": 10.386675295027864
+      },
+      "exportPeakMB": 337,
+      "footageFps": {
+        "median": 14.21614186167032,
+        "min": 14.194119802982808,
+        "max": 15.057128707507296
+      },
+      "footagePeakMB": 1187,
+      "psnr": 50.21511104414198,
+      "errors": []
+    },
+    {
+      "size": 1080,
+      "space": "pq",
+      "codec": "h265",
+      "encoder": "ffmpeg libx265 (software)",
+      "bytes": 99212,
+      "exportFps": {
+        "median": 7.14787029232636,
+        "min": 6.4733097837948455,
+        "max": 8.263078091030382
+      },
+      "exportPeakMB": 873,
+      "footageFps": {
+        "median": 12.460909620296677,
+        "min": 11.645383411260331,
+        "max": 12.72741681937237
+      },
+      "footagePeakMB": 1263,
+      "psnr": 52.545293708227405,
+      "errors": []
+    },
+    {
+      "size": 1080,
+      "space": "pq",
+      "codec": "prores",
+      "encoder": "ffmpeg prores_ks (software)",
+      "bytes": 6401727,
+      "exportFps": {
+        "median": 7.082228346066116,
+        "min": 7.081516006683639,
+        "max": 7.1726969300218055
+      },
+      "exportPeakMB": 330,
+      "footageFps": {
+        "median": 11.900428847642257,
+        "min": 11.83482906854005,
+        "max": 12.232993204648526
+      },
+      "footagePeakMB": 1177,
+      "psnr": 54.286993663106244,
+      "errors": []
+    },
+    {
+      "size": 1080,
+      "space": "hlg",
+      "codec": "h265",
+      "encoder": "ffmpeg libx265 (software)",
+      "bytes": 152047,
+      "exportFps": {
+        "median": 10.849782078546523,
+        "min": 10.236461160928252,
+        "max": 11.333493017842484
+      },
+      "exportPeakMB": 876,
+      "footageFps": {
+        "median": 11.688631674470804,
+        "min": 11.602165187636409,
+        "max": 13.29392415691217
+      },
+      "footagePeakMB": 1256,
+      "psnr": 49.870681977903374,
+      "errors": []
+    },
+    {
+      "size": 1080,
+      "space": "hlg",
+      "codec": "prores",
+      "encoder": "ffmpeg prores_ks (software)",
+      "bytes": 7428838,
+      "exportFps": {
+        "median": 10.238344461338738,
+        "min": 9.992486572736894,
+        "max": 10.295469650909121
+      },
+      "exportPeakMB": 345,
+      "footageFps": {
+        "median": 12.139682147297181,
+        "min": 11.900923025910473,
+        "max": 12.337549876889511
+      },
+      "footagePeakMB": 1171,
+      "psnr": 51.25413379911387,
+      "errors": []
+    },
+    {
+      "size": 2160,
+      "space": "srgb",
+      "codec": "h264",
+      "encoder": "ffmpeg libx264 (software)",
+      "bytes": 253545,
+      "exportFps": {
+        "median": 3.942681093044378,
+        "min": 3.7882711107056903,
+        "max": 4.075522490011998
+      },
+      "exportPeakMB": 1465,
+      "footageFps": {
+        "median": 4.192041631769099,
+        "min": 4.1181997443234355,
+        "max": 4.30043840533344
+      },
+      "footagePeakMB": 2151,
+      "psnr": 49.150516371065166,
+      "errors": []
+    },
+    {
+      "size": 2160,
+      "space": "srgb",
+      "codec": "h265",
+      "encoder": "ffmpeg libx265 (software)",
+      "bytes": 377766,
+      "exportFps": {
+        "median": 3.491801077614542,
+        "min": 3.391375952939839,
+        "max": 3.572674545078715
+      },
+      "exportPeakMB": 1729,
+      "footageFps": {
+        "median": 4.24577750775136,
+        "min": 3.894704486799909,
+        "max": 4.298216271595612
+      },
+      "footagePeakMB": 2148,
+      "psnr": 50.400365427697096,
+      "errors": []
+    },
+    {
+      "size": 2160,
+      "space": "srgb",
+      "codec": "prores",
+      "encoder": "ffmpeg prores_ks (software)",
+      "bytes": 19809287,
+      "exportFps": {
+        "median": 2.757613064180861,
+        "min": 2.585726855023644,
+        "max": 2.840322412094016
+      },
+      "exportPeakMB": 717,
+      "footageFps": {
+        "median": 4.62090128264635,
+        "min": 4.329082459572415,
+        "max": 4.7529470926297215
+      },
+      "footagePeakMB": 2666,
+      "psnr": 61.32412037332253,
+      "errors": []
+    },
+    {
+      "size": 2160,
+      "space": "p3",
+      "codec": "h264",
+      "encoder": "ffmpeg libx264 (software)",
+      "bytes": 255539,
+      "exportFps": {
+        "median": 3.761696868043275,
+        "min": 3.7338922290597805,
+        "max": 3.9300996487789877
+      },
+      "exportPeakMB": 1499,
+      "footageFps": {
+        "median": 3.9060347113696285,
+        "min": 3.709246929391038,
+        "max": 4.035907812980831
+      },
+      "footagePeakMB": 3765,
+      "psnr": 45.753514507935556,
+      "errors": []
+    },
+    {
+      "size": 2160,
+      "space": "p3",
+      "codec": "h265",
+      "encoder": "ffmpeg libx265 (software)",
+      "bytes": 379522,
+      "exportFps": {
+        "median": 3.3520350263333416,
+        "min": 3.1390878017870847,
+        "max": 3.386043810742974
+      },
+      "exportPeakMB": 1766,
+      "footageFps": {
+        "median": 3.8056781333508316,
+        "min": 3.680124556396605,
+        "max": 3.859131121024938
+      },
+      "footagePeakMB": 3801,
+      "psnr": 46.19013246564488,
+      "errors": []
+    },
+    {
+      "size": 2160,
+      "space": "p3",
+      "codec": "prores",
+      "encoder": "ffmpeg prores_ks (software)",
+      "bytes": 19426190,
+      "exportFps": {
+        "median": 2.6651548187436993,
+        "min": 2.5353109285357185,
+        "max": 2.6868429239314695
+      },
+      "exportPeakMB": 812,
+      "footageFps": {
+        "median": 3.591152616348532,
+        "min": 3.5070015218298183,
+        "max": 3.890209104938439
+      },
+      "footagePeakMB": 3629,
+      "psnr": 50.510842518083365,
+      "errors": []
+    },
+    {
+      "size": 2160,
+      "space": "pq",
+      "codec": "h265",
+      "encoder": "ffmpeg libx265 (software)",
+      "bytes": 191452,
+      "exportFps": {
+        "median": 1.7126958450593275,
+        "min": 1.6404028471948933,
+        "max": 2.126416469816329
+      },
+      "exportPeakMB": 2594,
+      "footageFps": {
+        "median": 3.199112418629353,
+        "min": 3.0619549347678263,
+        "max": 3.481143976819862
+      },
+      "footagePeakMB": 3900,
+      "psnr": 53.31014484834611,
+      "errors": []
+    },
+    {
+      "size": 2160,
+      "space": "pq",
+      "codec": "prores",
+      "encoder": "ffmpeg prores_ks (software)",
+      "bytes": 16041148,
+      "exportFps": {
+        "median": 1.8402404122904503,
+        "min": 1.7016101280083253,
+        "max": 1.8425792814105904
+      },
+      "exportPeakMB": 781,
+      "footageFps": {
+        "median": 3.41488559527882,
+        "min": 3.342626077282779,
+        "max": 3.4620128285335423
+      },
+      "footagePeakMB": 3592,
+      "psnr": 54.35425745969692,
+      "errors": []
+    },
+    {
+      "size": 2160,
+      "space": "hlg",
+      "codec": "h265",
+      "encoder": "ffmpeg libx265 (software)",
+      "bytes": 293911,
+      "exportFps": {
+        "median": 2.7695722369927562,
+        "min": 2.761160123542799,
+        "max": 2.8049444874025533
+      },
+      "exportPeakMB": 2619,
+      "footageFps": {
+        "median": 3.2759688902246564,
+        "min": 3.247620491469879,
+        "max": 3.4228510808261903
+      },
+      "footagePeakMB": 3922,
+      "psnr": 50.60009157664501,
+      "errors": []
+    },
+    {
+      "size": 2160,
+      "space": "hlg",
+      "codec": "prores",
+      "encoder": "ffmpeg prores_ks (software)",
+      "bytes": 18916617,
+      "exportFps": {
+        "median": 2.685832507451252,
+        "min": 2.5918152194865227,
+        "max": 2.7826246617556305
+      },
+      "exportPeakMB": 749,
+      "footageFps": {
+        "median": 3.400109538291564,
+        "min": 3.3584025356137066,
+        "max": 3.5300524029766276
+      },
+      "footagePeakMB": 3592,
+      "psnr": 51.49834603246404,
+      "errors": []
+    }
+  ]
+}
