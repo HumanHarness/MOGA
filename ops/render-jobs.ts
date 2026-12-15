@@ -5,7 +5,7 @@ import { EventEmitter } from 'node:events';
 import { Effect, Data, Fiber, Exit, Cause } from 'effect';
 // a page past a job's first waits while the device is short of memory (ops/memory.ts)
 export { roomFor } from './memory.ts';
-// a job's pages come from the process's one memory pool, shared with any render, bake or capture beside it
+// a job's pages come from the process's one memory pool, shared with any render beside it
 export { leasePages } from './memory-lease.ts';
 
 export class RenderError extends Data.TaggedError('RenderError')<{ message: string }> {}

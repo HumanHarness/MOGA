@@ -1,5 +1,7 @@
 // Baking the preview: the inputs the operation registry and the Studio's Hono client share for bake_status and bake, and
-// what each answers, video segments on most engines or independent lossless frames on the experimental macOS one.
+// what each answers. The engine bakes a TSX composition's frames (ops/registry/bake.ts); the DOM stage's settings below
+// (motion, scale, previewScale, group, framePreview and the frame preview's playhead, live, frame and expectedSegment)
+// are still taken from the Studio's DOM stage, whose seconds no longer bake, until that stage goes (1.0).
 import { timeFields } from './timeline-rpc.ts';
 import { renderFields } from './render-rpc.ts';
 import { BAKE_SCALES, PREVIEW_SCALES } from './bake-scale.ts';
@@ -63,12 +65,6 @@ export const bakeInputs = {
         description:
           'Seconds the experimental lossless desktop preview was seen playing live in time: past the disk budget their frames go first, before any farther from the playhead.',
       },
-      views: {
-        type: 'integer',
-        minimum: 1,
-        description:
-          "Paint with at most this many of the Mac's WebKit capture views (one per performance core by default): fewer while the preview plays, so playing keeps the cores it needs.",
-      },
       fresh: {
         type: 'boolean',
         description: 'Bake again even the seconds already baked as the composition is now (for measuring how long baking takes).',
@@ -77,7 +73,7 @@ export const bakeInputs = {
         type: 'number',
         minimum: 0.25,
         maximum: 1024,
-        description: 'GiB of disk out/baked/ may hold (2 by default); past it the segments used least recently are removed.',
+        description: 'GiB of disk out/baked/engine/ may hold (2 by default); past it the frames written longest ago are removed.',
       },
       request: { type: 'string', maxLength: 128, description: 'An optional identifier echoed in progress events for this call.' },
     },
@@ -95,6 +91,8 @@ export type BakeStatus = {
   segments?: Record<number, string>;
   span?: BakeSpan;
   frameParts?: PreviewFrames[];
+  /** With keys, each second's frame keys: the engine's baked frames, out/baked/engine/<key>.rgba.z. */
+  frames?: Record<number, string[]>;
 };
 /** What one bake did: seconds asked for, newly baked, already baked and skipped (not opaque, or no longer current). */
 export type Baked = {
@@ -108,6 +106,8 @@ export type Baked = {
   drawn?: number;
   reused?: number;
   encodes?: number;
+  /** With keys, each second's frame keys (out/baked/engine/<key>.rgba.z). */
+  frames?: Record<number, string[]>;
 } & (
   | { theme: string; motion: string; scale: number; previewScale: number; ms: number; frameParts?: undefined; full?: undefined }
   | { frameParts: PreviewFrames[]; full?: boolean }
