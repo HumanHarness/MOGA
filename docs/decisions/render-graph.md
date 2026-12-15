@@ -329,15 +329,11 @@ What the first runs found:
   loaded would fail this way. A third time at seed 7, step 42 (a relinked video); its steps 41 and 42 rendered 30
   times one after the other, and 80 times over four processes at once, without a failure. The error now says what each
   begin-frame answered (damage, a picture) and the page's errors, so the next one tells more. It said (#1536, CI,
-  seed 7, step 38): five begin-frames, none with damage, for the first frame a fresh page was asked for. On Windows
-  (BEAR-PC, 15 renders of motion, transitions and tobs) the same happens far more often: a begin-frame for a frame
-  that looks like what the page already shows comes back with no damage and no picture, however often it is asked,
-  so the old rule ("a frame that changed nothing is the picture before it") had nothing to stand in for a first frame,
-  and for a later frame it could not tell "unchanged" from "not drawn yet" and could return the frame before.
-  Every frame now also nudges a one-pixel layer whose opacity is too low to change a pixel (0.0001 and 0.0002, under
-  a twentieth of one level; the corner is identical in renders with and without it), so every frame has damage: a
-  begin-frame without a picture then always means the display has not drawn this frame, the frame is asked for until
-  it does, within the answer time, and no earlier picture stands in for it.
+  seed 7, step 38): five begin-frames, none with damage. A begin-frame that asks for a screenshot brings one whenever
+  the display draws, unchanged page or not (2,700 of 15 example compositions, all at the first try), so none of the
+  five drew at all, and the rule it relied on ("a frame that changed nothing is the picture before it") was wrong:
+  for any later frame the same stall returned the frame before it, silently. The grabber now asks for the frame until
+  the display draws it, within its answer time, and never stands the previous picture in for it.
 - **Undo after an edit that names a file by its path took back nothing, forever.** `edit_elements` wrote
   `/media/clip2.mp4`, its commit recorded that, and the next read wrote `media:clip2` after the commit: undo then took
   back that rewrite (recorded as made outside MOGA), the next read made it again, and redo was lost each time
