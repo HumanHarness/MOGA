@@ -138,9 +138,19 @@ function adjustable(s: () => Scrub) {
  * `time`: it moves time (a play bar), under the hand cursor (cursors.ts scrubCursor).
  */
 /** The played position (px) of a bar whose value advances by itself, one unit a second (a film playing), as one
- * animated value: the native animation moves it on every frame, with no render. The values coming in (a few a second)
- * only set it again when it drifted from them by more than two frames, when it starts and when the bar changes width. */
-function glider(value: () => number, on: () => boolean, max: () => number, width: () => number, x: (v: number) => number, min: () => number) {
+ * animated value: the native animation moves it with no render, at `rate` frames a second when given (the film's: the
+ * handle moves with the picture, and the screen is not redrawn at its own rate for it alone). The values coming in (a few
+ * a second) only set it again when it drifted from them by more than two frames, when it starts and when the bar changes
+ * width. */
+function glider(
+  value: () => number,
+  on: () => boolean,
+  max: () => number,
+  width: () => number,
+  x: (v: number) => number,
+  min: () => number,
+  rate: () => number | undefined,
+) {
   const glide = createAnimatedValue(0);
   let run: { stop(): void } | null = null;
   let from = 0,
@@ -154,7 +164,7 @@ function glider(value: () => number, on: () => boolean, max: () => number, width
     range = `${min()}:${max()}`;
     since = performance.now();
     glide.set(x(v));
-    const anim = Animated.timing(glide, { toValue: width(), duration: Math.max(0, (max() - v) * 1000), easing: Easing.linear });
+    const anim = Animated.timing(glide, { toValue: width(), duration: Math.max(0, (max() - v) * 1000), easing: Easing.linear, frameRate: rate() });
     run = anim;
     void anim.start();
   };
@@ -270,6 +280,8 @@ export function Slider(
     width,
     x,
     () => props.min,
+    // a play bar's step is a film frame
+    () => (props.time && props.step > 0 ? 1 / props.step : undefined),
   );
   const clip = `absolute left-0 right-0 ${lg ? 'h-4' : 'h-2'} overflow-hidden ${lg ? 'rounded-(--radius-sm)' : 'rounded-(--radius-full)'}`;
   return (

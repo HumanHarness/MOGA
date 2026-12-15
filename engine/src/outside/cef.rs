@@ -169,9 +169,11 @@ wrap_app! {
                 line.append_switch(Some(&s.into()));
             }
             // Linux and Windows paint in software (on_paint), the same pixels each run; Linux with no display either,
-            // on Chromium's headless platform
+            // on Chromium's headless platform. WebGL (three.js) then runs on SwiftShader, which Chromium no longer falls
+            // back to by itself: without enable-unsafe-swiftshader a page has no WebGL context and draws blank (#1547).
+            // "Unsafe" is about untrusted sites reaching a software GPU; these are the project's own pages.
             #[cfg(not(target_os = "macos"))]
-            for s in ["disable-gpu", "disable-gpu-compositing"] {
+            for s in ["disable-gpu", "disable-gpu-compositing", "enable-unsafe-swiftshader"] {
                 line.append_switch(Some(&s.into()));
             }
             #[cfg(target_os = "linux")]
@@ -794,6 +796,97 @@ pub struct Cef {
     frames: u64,
 }
 
+/// CEF's own cache for this process: removed when CEF shuts down, or by a page server leaving without that.
+pub fn cache_dir() -> PathBuf {
+    std::env::temp_dir().join(format!("moga-cef-{}", std::process::id()))
+}
+
+/// The job [`end_children_with_this_process`] made, as its raw handle: [`end_children`] ends the processes in it.
+#[cfg(windows)]
+static JOB: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+
+/// Ends CEF's processes (every other process in this one's job) now, for a page server told to stop (its stdin
+/// closed). Measured on Windows (BEAR-PC, #1550): this process, killed, took 3–14 s to end in the kernel, and the job
+/// only ended CEF's processes then; ended here first, they go at once, whatever this process takes after. Elsewhere
+/// CEF's processes end with this one, and nothing is done.
+pub fn end_children() {
+    #[cfg(windows)]
+    if let Some(&job) = JOB.get() {
+        use windows::Win32::Foundation::{CloseHandle, HANDLE};
+        use windows::Win32::System::JobObjects::{
+            JOBOBJECT_BASIC_PROCESS_ID_LIST, JobObjectBasicProcessIdList, QueryInformationJobObject,
+        };
+        use windows::Win32::System::Threading::{
+            GetCurrentProcessId, OpenProcess, PROCESS_TERMINATE, TerminateProcess,
+        };
+        // room for this many processes: CEF starts a handful (GPU, network, storage, a renderer a page)
+        const MOST: usize = 256;
+        let mut buf = vec![0usize; 2 + MOST];
+        // SAFETY: the buffer is a JOBOBJECT_BASIC_PROCESS_ID_LIST (two u32 counts, then ULONG_PTR ids) with room for
+        // MOST ids, its size is passed with it, and the job handle stays open for the life of the process.
+        unsafe {
+            let list = buf.as_mut_ptr() as *mut JOBOBJECT_BASIC_PROCESS_ID_LIST;
+            if QueryInformationJobObject(
+                Some(HANDLE(job as *mut std::ffi::c_void)),
+                JobObjectBasicProcessIdList,
+                list as *mut std::ffi::c_void,
+                (buf.len() * std::mem::size_of::<usize>()) as u32,
+                None,
+            )
+            .is_err()
+            {
+                return;
+            }
+            let n = ((*list).NumberOfProcessIdsInList as usize).min(MOST);
+            let ids = std::slice::from_raw_parts((*list).ProcessIdList.as_ptr(), n);
+            let me = GetCurrentProcessId() as usize;
+            for &id in ids.iter().filter(|&&id| id != me) {
+                if let Ok(h) = OpenProcess(PROCESS_TERMINATE, false, id as u32) {
+                    let _ = TerminateProcess(h, 0);
+                    let _ = CloseHandle(h);
+                }
+            }
+        }
+    }
+}
+
+/// Puts this process in a job of its own that ends every process in it once this one ends (#1550). CEF's renderer,
+/// GPU and utility processes are this process's children; on Windows a child outlives its parent, and Node starts
+/// this process in a job that lets its children break away (libuv: JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK). So when the
+/// desktop's server killed the page server, CEF's processes lived on for 30 s to minutes, holding the engine's folder
+/// open. Jobs nest (Windows 8 on), so this works inside Node's. The job's handle is kept for the life of the process:
+/// the system closes it when the process ends, which ends the rest. Failing only costs that, so it is logged, not fatal.
+#[cfg(windows)]
+fn end_children_with_this_process() {
+    use windows::Win32::System::JobObjects::{
+        AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+        JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
+        SetInformationJobObject,
+    };
+    use windows::Win32::System::Threading::GetCurrentProcess;
+    // SAFETY: plain Win32 calls on a job handle created here and the current process's pseudo handle; the info struct
+    // outlives the call that reads it, and its size is passed with it.
+    let made = unsafe {
+        CreateJobObjectW(None, None).and_then(|job| {
+            let mut info = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+            info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+            SetInformationJobObject(
+                job,
+                JobObjectExtendedLimitInformation,
+                &info as *const _ as *const std::ffi::c_void,
+                std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+            )?;
+            AssignProcessToJobObject(job, GetCurrentProcess())?;
+            // the handle is not closed: closing it would end this process
+            let _ = JOB.set(job.0 as usize);
+            Ok(())
+        })
+    };
+    if let Err(e) = made {
+        eprintln!("moga-gpu: CEF's processes may outlive this one: {e}");
+    }
+}
+
 /// How many frames a page may go unasked before its browser is closed. A film of many pages (kumomado-launch converted
 /// with live components: 104) cannot keep a browser open for each: Chromium ran out of shared images.
 const IDLE_FRAMES: u64 = 30;
@@ -807,8 +900,10 @@ impl Cef {
             return Err("CEF runs once a process".into());
         }
         let runtime = load()?;
+        #[cfg(windows)]
+        end_children_with_this_process();
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-        let cache = std::env::temp_dir().join(format!("moga-cef-{}", std::process::id()));
+        let cache = cache_dir();
         let path = |p: &Path| CefString::from(p.to_string_lossy().as_ref());
         let settings = Settings {
             windowless_rendering_enabled: 1,

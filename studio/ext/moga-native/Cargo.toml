@@ -42,5 +42,5 @@ windows = { version = "0.101", features = [
 # alone (`cargo check` here, the cloud, editors); the nsh CLI's workspace patches these to its own checkout instead.
 # scripts/setup-nsh.ts builds the CLI from this revision: the one place it is written.
 [patch.crates-io]
-nsh-core = { git = "https://github.com/HumanHarness/nsh", rev = "c189b21c5f71e7968bfbbf892fd0c13dae754aec" }
-nsh-gpu = { git = "https://github.com/HumanHarness/nsh", rev = "c189b21c5f71e7968bfbbf892fd0c13dae754aec" }
+nsh-core = { git = "https://github.com/HumanHarness/nsh", rev = "3c27f81853c668006dddc8b7116c9c273aa03fcf" }
+nsh-gpu = { git = "https://github.com/HumanHarness/nsh", rev = "3c27f81853c668006dddc8b7116c9c273aa03fcf" }

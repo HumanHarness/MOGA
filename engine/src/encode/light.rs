@@ -301,7 +301,7 @@ pub(super) fn moov(f: &mut File) -> Result<(u64, Vec<u8>), String> {
 
 #[cfg(not(target_arch = "wasm32"))]
 /// The boxes in `data[from..to]`: each one's type and its payload's range.
-fn children(data: &[u8], from: usize, to: usize) -> Vec<([u8; 4], usize, usize)> {
+pub(super) fn children(data: &[u8], from: usize, to: usize) -> Vec<([u8; 4], usize, usize)> {
     let mut out = Vec::new();
     let mut at = from;
     while at + 8 <= to {
@@ -316,7 +316,7 @@ fn children(data: &[u8], from: usize, to: usize) -> Vec<([u8; 4], usize, usize)>
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn child(data: &[u8], from: usize, to: usize, kind: &[u8; 4]) -> Option<(usize, usize)> {
+pub(super) fn child(data: &[u8], from: usize, to: usize, kind: &[u8; 4]) -> Option<(usize, usize)> {
     children(data, from, to)
         .into_iter()
         .find(|(k, ..)| k == kind)

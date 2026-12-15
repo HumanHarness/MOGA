@@ -23,7 +23,7 @@ export type At = { frame: number; rate: Rate };
 export type PlayEvent =
   | { moga: 'time'; frame: number; boxes?: unknown; decodedSamples?: number; decodeLate?: number }
   | { moga: 'ended'; frame: number }
-  | { moga: 'unplayable'; src: string; error: string; html?: boolean };
+  | { moga: 'unplayable'; src: string; error: string; html?: boolean; failed?: boolean };
 /** The composition loaded, as `meta` answers it. */
 export type Meta = {
   width: number;
@@ -145,7 +145,7 @@ export async function serveEngine(
     for (const p of head.pages ?? [])
       await ask({ op: 'outside', key: p.key, frame: p.frame, width: p.width, height: p.height }, bytes.slice(p.offset, p.offset + p.len));
     stats.handMs += performance.now() - fetched;
-    for (const e of head.errors ?? []) console.warn(`moga: html ${e.key}: ${e.error}`);
+    for (const e of head.errors ?? []) pageFailed(e.key.split('#')[0]!, e.error);
     return head.pages ?? [];
   };
   let shim = '';
@@ -167,7 +167,7 @@ export async function serveEngine(
       await run;
     }
     stats.handMs += performance.now() - drawn;
-    for (const e of got.errors) console.warn(`moga: html ${e.key}: ${e.error}`);
+    for (const e of got.errors) pageFailed(e.key.split('#')[0]!, e.error);
     return [...fromFile, ...got.drawn.map(({ key, frame }) => ({ key, frame }))];
   };
   /** One page frame drawn exactly here and kept: by this browser, or by the desktop's page server. */
@@ -202,6 +202,15 @@ export async function serveEngine(
       })
     : null;
   const refused = new Set<string>();
+  /** A page that could not be drawn, or the page server itself (`src` empty), said to the Studio once (#1548): the
+   * frames go on without it, and the person is told why. */
+  const failedSaid = new Set<string>();
+  const pageFailed = (src: string, error: string) => {
+    console.warn(`moga: html ${src || 'pages'}: ${error}`);
+    if (failedSaid.has(src + '\n' + error)) return;
+    failedSaid.add(src + '\n' + error);
+    emit({ moga: 'unplayable', src, error, html: true, failed: true });
+  };
   /** The frames of the pages in `list` drawn and handed in, by whoever draws them here; the pages that came. */
   const bring = (list: PageWanted[], budget: number): Promise<{ key: string; frame: number }[] | typeof WAITING> => {
     if (opts.pages === 'canvas' && drawPages) return fromCanvas(list, budget);
@@ -240,8 +249,8 @@ export async function serveEngine(
         setTimeout(() => lastAt === at && !playingNow && void askPages(pages, at), 30);
       }
     } catch (e) {
-      noPages = String(e);
-      console.warn(`moga: ${noPages}`);
+      noPages = e instanceof Error ? e.message : String(e);
+      pageFailed('', noPages);
     } finally {
       paging = false;
     }
