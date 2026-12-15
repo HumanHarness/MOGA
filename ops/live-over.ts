@@ -2,7 +2,7 @@
 // and on its way back its change to a value is kept on top of what other copies set there meanwhile (the later change
 // wins, per property). The room passes on what was overwritten, so either device can put the other's value
 // back. Additions that merged with another copy's work must not offer to replace the whole collection.
-import { valueAt, type Change, type Device, type Files, type Over } from '../core/sync-patch.ts';
+import { mergedCurve, same, valueAt, type Change, type Device, type Files, type Over } from '../core/sync-patch.ts';
 
 const key = (o: { file: string; path: string[] }) => JSON.stringify([o.file, o.path]);
 /** One path holds the other (or they are the same value): a change to either changes what the other said. */
@@ -13,6 +13,11 @@ const touches = (a: Change, b: Change) => a.file === b.file && (within(a.path, b
 // element does not change the order of the elements. Adding or removing one can change that order.
 export function undoConflict(a: Change, b: Change): boolean {
   if (!touches(a, b)) return false;
+  // The room checks every intervening published value. A later change back to the
+  // original recording cannot excuse an earlier overlap. Local unsent changes
+  // still supersede the pending reversal normally.
+  if ('curve' in a && 'value' in b && !('curve' in b) && a.path.length === b.path.length && !same(a.curve, b.value) && mergedCurve(a, b.value) !== undefined)
+    return false;
   const [short, long] = a.path.length <= b.path.length ? [a, b] : [b, a];
   if (!('order' in short) || short.path.length === long.path.length) return true;
   return short.path.length + 1 === long.path.length && 'order' in a;
@@ -27,7 +32,7 @@ export function overlap(mine: Change[], theirs: Change[], by: Device | undefined
       out.set(key(over), over);
     };
     if (!('merge' in m)) {
-      if (theirs.some((t) => touches(m, t))) note(m.path);
+      if (theirs.some((t) => touches(m, t) && (m.path.length !== t.path.length || !('value' in t) || mergedCurve(m, t.value) === undefined))) note(m.path);
       continue;
     }
     // Reply ids and tag membership merge. The first translation file can still replace a peer's

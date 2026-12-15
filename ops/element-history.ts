@@ -6,6 +6,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import * as MG from '../core/core.ts';
+import { findElement as tsxElement } from '../core/tsx-attr.ts';
+import { isTree } from '../core/tsx-tree.ts';
+import { same } from '../core/sync-patch.ts';
 import type { Doc, Layer } from '../core/types.ts';
 import { conflictsIn, type Conflict } from './change-conflicts.ts';
 import { changes, fileAt, record, setAt, textOf, type Version } from './review.ts';
@@ -20,11 +23,11 @@ const fileOf = (composition: string) => `compositions/${composition}.json`;
 /** `history`'s list: every commit newest first, or those that changed a file, a composition or one element of it. */
 export function listed(p: Project, i: { path?: string; composition?: string; element?: string; snapshots?: boolean; limit?: number }): ListedCommit[] {
   if (i.composition && i.element) return elementCommits(p, i.composition, i.element, i.limit ?? 50);
-  const file = i.path ?? (i.composition ? fileOf(i.composition) : undefined);
+  const files = i.path ? [i.path] : i.composition ? [fileOf(i.composition), `compositions/${i.composition}.tsx`] : undefined;
   return history
     .commits(p)
     .reverse()
-    .filter((c) => (!file || c.changes.some((x) => x.path === file)) && (!i.snapshots || c.snapshot))
+    .filter((c) => (!files || c.changes.some((x) => files.includes(x.path))) && (!i.snapshots || c.snapshot))
     .slice(0, i.limit ?? 50)
     .map(({ tree: _t, ...c }) => c);
 }
@@ -78,7 +81,17 @@ export function elementCommits(p: Project, composition: string, id: string, limi
   for (const c of history.commits(p).reverse()) {
     if (out.length >= limit) break;
     const start = c.op === 'start' && !!elementAt(p, c.id, composition, id);
-    if (start || (code && c.changes.some((x) => x.path.startsWith(code))) || changed(p, c, composition, id)) {
+    const tsx = `compositions/${composition}.tsx`;
+    // Id paths are local to the TSX tree. Compare just the addressed element and its path,
+    // including appearance, disappearance and moves. Leave unrelated siblings out.
+    const at = (version: string | null) => {
+      const tree = version && fileAt(p, version, tsx);
+      if (!isTree(tree)) return;
+      const hit = tsxElement(tree, id);
+      return 'el' in hit ? hit : undefined;
+    };
+    const edited = (c.op === 'start' ? !!c.tree[tsx] : c.changes.some((x) => x.path === tsx)) && !same(at(c.parent), at(c.id));
+    if (edited || start || (code && c.changes.some((x) => x.path.startsWith(code))) || changed(p, c, composition, id)) {
       const { tree: _t, ...rest } = c;
       out.push(rest);
     }

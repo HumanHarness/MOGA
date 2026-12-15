@@ -11,13 +11,13 @@ import { idOf, listProjects, onClosed, openProject } from '../../ops/projects.ts
 import type { Context } from '../../ops/context.ts';
 // the tab's engine module (agent/engines.ts is swapped for it in the bundle, so this is the same instance)
 import { bindEngine } from './engines.ts';
-import { boot, ensureProject, flush, HOME, keepThrough, loadLibrary, PROJECT, unloadedProjects } from './store.ts';
+import { boot, ensureProject, flush, HOME, hubSession, keepThrough, loadLibrary, PROJECT, resumeMirror, unloadedProjects } from './store.ts';
 import { HOME_OPS } from './home-ops.ts';
 import { ready } from './media.ts';
 import { runFlightInWorker } from './flight.ts';
 import { written } from './node/fs.ts';
 import { formatReady, loadFormat } from './node/format-load.ts';
-import { host, resumeLiveSync, setLiveSync, writes } from '../../ops/live-sync.ts';
+import { host, resumeLiveSync, setLiveSync, syncAccountChanged, writes } from '../../ops/live-sync.ts';
 import { setHubUrl } from '../../ops/hub-session.ts';
 import { configureWebHub, isUatRuntime } from './hub-config.ts';
 import { disableAnalytics } from '../../ops/analytics.ts';
@@ -27,6 +27,9 @@ import { setStageBase } from './stage-doc.ts';
 // the tab keeps its projects in sync, hearing every write in its file system (ops/live-sync.ts)
 host.on = true;
 host.media = 'lazy';
+written.add((file) => {
+  if (hubSession(file)) syncAccountChanged();
+});
 writes.watch = (_dir, f) => {
   written.add(f);
   return () => written.delete(f);
@@ -58,6 +61,10 @@ export async function start(step: (s: 'worker' | 'project') => void = () => {}, 
   const r = await boot();
   // writes that no operation reports (a conversation's turn as it streams) reach browser storage within a second
   setInterval(() => void flush(), 1000);
+  if (typeof document !== 'undefined')
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) resumeMirror();
+    });
   ctx = contextOf(PROJECT);
   // listed with the others the person makes, so the Studio's project list switches back to it (as `moga serve` does);
   // once only: marked opened on every load, it went to the top of 最近 over the project the person was really in

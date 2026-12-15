@@ -12,6 +12,7 @@
 // is in what the room sent, and what changed here is measured from the room's files with it (an undo of it is a change
 // here); not applied, it can never be, and what changed here is measured from the room's files alone (it is sent again
 // if still on disk). A room from before (no `last`) leaves it as before: measured from the room's files alone.
+import type { Refactor } from '../core/tsx-refactor.ts';
 import type { Change } from '../core/sync-patch.ts';
 import { machine } from '../core/machine.ts';
 
@@ -19,7 +20,7 @@ import { machine } from '../core/machine.ts';
 export type SyncState = 'connecting' | 'live' | 'offline' | 'error';
 
 /** A change this copy sent, or is about to: its number and what it carries. */
-export type Flight = { seq: number; changes: Change[] };
+export type Flight = { seq: number; changes: Change[]; refactor?: Refactor };
 /** Where this copy's link to the room is (see the drawing at the top); a state object is replaced, never changed, so
  * work that awaited checks it is still in the state it started in. */
 export type Link =

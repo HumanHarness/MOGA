@@ -93,10 +93,10 @@ export const remaining = {
 // Relayed tags have the same meaning in both directions, although the payloads can differ.
 const relay = {
   progress: 'Announce upload progress. MediaQuota covers storage. Progress notices are unmodeled.',
-  ask: 'Keep a request for the home device and report whether that device is online. No queue model.',
+  ask: 'Keep a request for the home device and report whether that device is online. See agent/Handoff and access/InFlight.',
   turn: 'Relay a chat update. No streaming model.',
-  done: 'Remove a queued request by id. No queue model.',
-  stop: 'Request a chat stop. No cancellation model.',
+  done: 'Remove a queued request by id. See agent/Handoff and access/InFlight.',
+  stop: 'Request a chat stop. See agent/Handoff for pending work, excluding running tool effects.',
   presence: 'Relay current participants, send a fresh list on join and clear on departure. See presence/Remote.',
 } satisfies Record<ToRoom['t'] & FromRoom['t'], string>;
 

@@ -31,6 +31,7 @@ import { logError } from '../core/log.ts';
 import { downloadEvents, type Download } from '../ops/download.ts';
 import { bakeEvents, type BakeProgress } from '../ops/registry/bake.ts';
 import { isPresenceFile, participants, presenceEvents, readFiles, type Participant } from '../ops/presence.ts';
+import { watchPresenceRequests } from '../ops/presence-view.ts';
 import { presenceHost } from '../ops/presence-agent.ts';
 import { onClosed, projectById } from '../ops/projects.ts';
 import { heard, remoteWrites } from '../ops/live-sync.ts';
@@ -277,8 +278,9 @@ export function createHandler(
         };
         heard.add(onHeard);
         const ends = streams.get(mine) ?? streams.set(mine, new Set()).get(mine)!;
+        if (!ends.size) watchPresenceRequests(mine, true);
         const end = () => {
-          ends.delete(end);
+          if (ends.delete(end) && !ends.size) watchPresenceRequests(mine, false);
           remoteWrites.delete(onRemote);
           clearTimeout(timer);
           w.close();
