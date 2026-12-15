@@ -118,8 +118,21 @@ _New in #1422._
 `fork_branch` starts a project branch at a full project commit. Its head initially names that commit.
 `set_branch_attr` changes one tracked TSX composition under the project lock, provided the expected head still matches.
 Each version after the base is the hash of its predecessor, path and replacement hash.
-`read_branch` resolves a composition and its relative TSX imports at the requested version. Missing or corrupt
-objects fail the read. Imports outside the tracked compositions and components are unsupported.
+`read_branch` resolves a composition, its relative TSX imports and its [source packages](tsx-format.md#refs)
+at the requested version. Missing or corrupt objects fail the read.
+
+### How a branch keeps its source packages
+
+The base commit records the package hash in `moga.json`. When a composition imports a package by name,
+`fork_branch` checks the whole local copy against that hash. A missing or modified package blocks the fork.
+The root record keeps each imported package's file hashes and lists the TSX files the composition reaches.
+Those sources share the branch object store. Relative imports inside a package stay inside it.
+
+A reader verifies the file hashes against the base settings and loads the imported TSX from those objects.
+A second device can therefore preview an old comparison after the package has been upgraded or removed.
+When a standalone read needs packages to compile, it includes a minimal `moga.json` with only their names,
+versions and hashes. The project's other settings and package URLs stay out of that response.
+Adoption also checks that each imported TSX file in the open project still matches its reviewed bytes.
 
 ### Why branches travel separately from history
 

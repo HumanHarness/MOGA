@@ -121,12 +121,28 @@ void Storage.getItem(ENGINE_PREVIEW).then((value) => {
   if (!choseEnginePreview) enginePreview.set(value === 'true');
 });
 
+// The engine's preview drawn natively in a GPU view on the Studio's own device (features/native-stage.tsx, #1499), in
+// place of its page in a web view: a prototype on macOS, on unless turned off in Settings while the two are compared.
+export const supportsNativePreview = platform.os === 'macos';
+export const nativePreview = signal(supportsNativePreview);
+const NATIVE_PREVIEW = 'moga.native-preview';
+let choseNativePreview = false;
+export function setNativePreview(on: boolean) {
+  choseNativePreview = true;
+  nativePreview.set(on);
+  void Storage.setItem(NATIVE_PREVIEW, String(on));
+}
+if (supportsNativePreview)
+  void Storage.getItem(NATIVE_PREVIEW).then((value) => {
+    if (!choseNativePreview) nativePreview.set(value !== 'false');
+  });
+
 export const bakeWhilePlaying = signal(platform.os === 'macos');
 
 export const BAKE_CACHES: readonly number[] = [1, 2, 5, 10, 16, 20, 32, 64];
 /** GiB of disk the baked seconds may hold: 16 on a computer, where frame preview keeps lossless frames (a 1080p second
- * of grainy footage takes about 100 MiB of them), 2 on a phone or tablet. The web version keeps at most 1 GiB, whatever
- * this says (ops/registry/bake.ts TAB_BUDGET). */
+ * of grainy footage takes about 100 MiB of them), 2 on a phone or tablet. The web version keeps at most 1 GiB of engine-baked
+ * frames, whatever this says (ops/disk-budget.ts TAB_BUDGET, ops/engine-baked.ts). */
 export const bakeCache = signal(platform.os === 'macos' || platform.os === 'windows' || platform.os === 'linux' ? 16 : 2);
 export function setBakeCache(g: number) {
   bakeCache.set(g);

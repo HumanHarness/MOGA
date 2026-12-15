@@ -37,6 +37,23 @@
 //!   { op: "baked", name, size } + a baked frame's file → {} + its `size` bytes of RGBA (crate::baked: MOG2 or the
 //!                                              layouts before it), or { miss: "corrupt" | "unreadable" }: the host drops
 //!                                              that file and bakes it again
+//!   { op: "key", at, stamp }                   → { key }: the name a baked copy of frame `at` is kept under, 32 hex
+//!                                              digits of an XXH3-128 over the engine's version, everything the frame
+//!                                              draws and `stamp`, the host's word for the project's files (their
+//!                                              revision); a frame whose key is kept draws as that file does
+//!   { op: "encode", name, width } + RGBA → {} + the frame as a baked file named `name` (MOG2, crate::baked::encode)
+//!   { op: "show", name, width, height } + a baked frame's file → `draw`'s answer: those pixels drawn and shown in
+//!                                              place of a frame (a stretch played from its bake), or `{ miss }` as
+//!                                              `baked` answers it
+//!   { op: "pageFolders", folders: { src: hash } } → {}: each `<Html>` page folder's XXH3-128 (hex, as
+//!                                              crate::outside::folder_hash makes it), so `wants` can name page frames
+//!   { op: "outsideKept", key, frame, name, width, height } + a kept page frame's file → {} with that frame handed in
+//!                                              as the page's, or `{ miss }` when the file does not decode
+//!   { op: "encodePage", name, width } + straight RGBA → {} + the page frame as a kept file (premultiplied, MOG2)
+//!   { op: "pageBake", at, count }              → { pages: [wanted], unhashed: [src] }: the page frames of `count` frames from `at`
+//!                                              (at most PAGE_BAKE_MOST), as an export asks for them, named, once each;
+//!                                              laid out only, for a host baking `<Html>` elements ahead of the playhead;
+//!                                              `unhashed`: pages whose folders it should hash first (`pageFolders`)
 //!
 //! `draw` and `pixels` also answer `wants: [{ src, frames: [index, …], waited }]` when a fed clip asked for frames (the
 //! one a drawing waits on first, then those it shows next): a host decodes them and hands them in with `frame`.
@@ -59,6 +76,28 @@ use crate::gpu::Renderer;
 use crate::scene::Frame;
 use crate::time::Rate;
 use crate::{FaceInfo, Painter, Tally};
+
+/// The picture a baked frame shown (`show`) is drawn from: one at a time, each replacing the one before.
+const BAKED_SRC: &str = "moga:baked";
+
+/// The most frames one `pageBake` lays out: a host asks again for the next ones, so the engine is not held long.
+const PAGE_BAKE_MOST: u32 = 120;
+
+/// What a baked frame's key covers beyond the frame: raise it when the same frame would draw differently (a change
+/// to the renderer's output), so frames baked before are not shown for it.
+const KEY_VERSION: &str = "moga-baked-frame-1";
+
+/// The key a baked copy of `frame` is kept under (`key`): everything it draws, the engine that draws it and the host's
+/// stamp for the project's files, which a frame names but does not hold (a clip, a picture, a page, a face).
+pub fn frame_key(frame: &Frame, stamp: &str) -> String {
+    let mut h = xxhash_rust::xxh3::Xxh3Default::new();
+    for part in [KEY_VERSION, env!("CARGO_PKG_VERSION"), stamp] {
+        h.update(part.as_bytes());
+        h.update(&[0]);
+    }
+    h.update(format!("{frame:?}").as_bytes());
+    format!("{:032x}", h.digest128())
+}
 
 /// Frame `frame` of a film at `rate`.
 #[derive(Clone, Copy, Debug, Deserialize)]
@@ -186,6 +225,20 @@ pub enum Request {
         name: String,
         size: usize,
     },
+    Key {
+        at: At,
+        #[serde(default)]
+        stamp: String,
+    },
+    Encode {
+        name: String,
+        width: usize,
+    },
+    Show {
+        name: String,
+        width: u32,
+        height: u32,
+    },
     Mix {
         sounds: Vec<crate::mix::Sound>,
         #[serde(default)]
@@ -197,6 +250,32 @@ pub enum Request {
         frame: i64,
         width: u32,
         height: u32,
+    },
+    /// The hash of each page's folder, by src, as the host read its files (crate::outside::folder_hash): 32 hex
+    /// digits. From then on the pages a frame wants carry the names their frames are kept under.
+    PageFolders {
+        folders: std::collections::HashMap<String, String>,
+    },
+    /// A page's frame from where it was kept (out/baked/pages/<name>.rgba.z), in the bytes: shown as `outside` shows
+    /// one drawn, or `{ miss }` for a file that does not read (the host drops it and draws the page).
+    OutsideKept {
+        key: String,
+        frame: i64,
+        name: String,
+        width: u32,
+        height: u32,
+    },
+    /// A page's frame the host drew, straight RGBA in the bytes, as the file it is kept under (MOG2): premultiplied
+    /// first, as a kept frame holds what the texture holds.
+    EncodePage {
+        name: String,
+        width: usize,
+    },
+    /// The page frames of `count` frames from `at` on, for a host baking `<Html>` elements whole ahead of the
+    /// playhead: each frame's pages as an export asks for them, named as they are kept, once each.
+    PageBake {
+        at: At,
+        count: u32,
     },
 }
 
@@ -216,7 +295,9 @@ pub struct Session {
     pub painter: Painter,
     /// pages handed in by the host, drawn by an engine with no outside renderer of its own ([`Session::attach`])
     pub handed: std::rc::Rc<std::cell::RefCell<crate::outside::handed::Handed>>,
-    comp: Option<Comp>,
+    /// the composition loaded (`load`), or one a host compiled on a thread of its own and set here (the Studio's
+    /// native preview, studio/ext/moga-native/src/stage.rs)
+    pub comp: Option<Comp>,
     solo: Vec<String>,
     hidden: Vec<String>,
     /// sounds the host decoded (`sound`), by src: interleaved stereo at crate::mix::RATE
@@ -437,6 +518,50 @@ impl Session {
                     } })),
                 });
             }
+            Request::Key { at, stamp } => {
+                let frame = self.frame_at(at)?;
+                json!({ "key": frame_key(&frame, &stamp) })
+            }
+            Request::Encode { name, width } => {
+                let px = bytes.ok_or("a frame to encode comes with its pixels")?;
+                return Ok(Step::Data(
+                    json!({}),
+                    crate::baked::encode(&name, px, width),
+                ));
+            }
+            Request::Show {
+                name,
+                width,
+                height,
+            } => {
+                let file = bytes.ok_or("a baked frame comes with its file's bytes")?;
+                let size = 4 * width as usize * height as usize;
+                let px = match crate::baked::decode(&name, file, size) {
+                    Ok(px) => px,
+                    Err(miss) => {
+                        return Ok(Step::Done(json!({ "miss": match miss {
+                            crate::baked::Miss::Corrupt => "corrupt",
+                            crate::baked::Miss::Unreadable => "unreadable",
+                        } })));
+                    }
+                };
+                // the pixels as a picture filling a frame of their size, drawn as any frame is
+                let picture = pixels(Some(&px), width, height, crate::media::Layout::Rgba8, 0)?;
+                self.media().insert(BAKED_SRC, -1, picture);
+                let frame: Frame = serde_json::from_value(json!({
+                    "width": width,
+                    "height": height,
+                    "items": [{
+                        "kind": "image",
+                        "place": { "x": width as f64 / 2.0, "y": height as f64 / 2.0 },
+                        "w": width,
+                        "h": height,
+                        "src": BAKED_SRC,
+                    }],
+                }))
+                .map_err(|e| e.to_string())?;
+                return Ok(Step::Show(frame));
+            }
             Request::File { src } => {
                 let bytes = bytes.ok_or("a file comes with its bytes")?;
                 if src.to_ascii_lowercase().ends_with(".cube") {
@@ -458,6 +583,73 @@ impl Session {
                     .borrow_mut()
                     .hand(&key, frame, width, height, bytes.to_vec())?;
                 json!({})
+            }
+            Request::PageFolders { folders } => {
+                let mut handed = self.handed.borrow_mut();
+                for (src, hex) in folders {
+                    let hash = u128::from_str_radix(&hex, 16)
+                        .map_err(|_| format!("pageFolders {src}: {hex} is not 32 hex digits"))?;
+                    handed.folder(&src, hash);
+                }
+                json!({})
+            }
+            Request::OutsideKept {
+                key,
+                frame,
+                name,
+                width,
+                height,
+            } => {
+                let file = bytes.ok_or("a kept page frame comes with its file's bytes")?;
+                let size = 4 * width as usize * height as usize;
+                match crate::baked::decode(&name, file, size) {
+                    Ok(px) => {
+                        self.handed
+                            .borrow_mut()
+                            .hand_kept(&key, frame, width, height, px);
+                        json!({})
+                    }
+                    Err(miss) => json!({ "miss": match miss {
+                        crate::baked::Miss::Corrupt => "corrupt",
+                        crate::baked::Miss::Unreadable => "unreadable",
+                    } }),
+                }
+            }
+            Request::EncodePage { name, width } => {
+                let mut px = bytes
+                    .ok_or("a page frame to keep comes with its pixels")?
+                    .to_vec();
+                crate::outside::handed::premultiply(&mut px);
+                return Ok(Step::Data(
+                    json!({}),
+                    crate::baked::encode(&name, &px, width),
+                ));
+            }
+            Request::PageBake { at, count } => {
+                let mut names = std::collections::HashSet::new();
+                let mut pages = Vec::new();
+                // pages kept whose folder the host has not hashed yet: none of their frames can be named until it has
+                let mut unhashed = std::collections::BTreeSet::new();
+                for i in 0..count.min(PAGE_BAKE_MOST) as i64 {
+                    let frame = self.frame_at(At {
+                        frame: at.frame + i,
+                        rate: at.rate,
+                    })?;
+                    // only what the frame lays out: nothing is drawn, and no page is asked for
+                    let (prims, _) = self.painter.paint(&frame);
+                    let handed = self.handed.borrow();
+                    for job in &prims.outside {
+                        if crate::outside::kept(&job.src) && !handed.knows(&job.src) {
+                            unhashed.insert(job.src.clone());
+                        }
+                    }
+                    for w in handed.to_bake(&prims.outside) {
+                        if names.insert(w.names[0].clone()) {
+                            pages.push(w);
+                        }
+                    }
+                }
+                json!({ "pages": pages, "unhashed": unhashed })
             }
             Request::Values { at, wants } => {
                 let t = at.seconds()?;
@@ -511,7 +703,8 @@ impl Session {
         v
     }
 
-    fn frame_at(&mut self, at: At) -> Result<Frame, String> {
+    /// The frame at `at`, with what solo and hide leave out (`shown`): what `draw` shows.
+    pub fn frame_at(&mut self, at: At) -> Result<Frame, String> {
         let t = at.seconds()?;
         let comp = self.comp.as_ref().ok_or("no source loaded")?;
         if self.solo.is_empty() && self.hidden.is_empty() {
@@ -585,6 +778,7 @@ pub async fn planes(
             format,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         })
     };
     let (y, uv) = (plane(w, h, yf), plane(cw, ch, uvf));
@@ -671,7 +865,11 @@ impl Copy {
         rx.await
             .map_err(|_| "read back dropped".to_string())?
             .map_err(|e| format!("map: {e}"))?;
-        let data = self.buffer.slice(..).get_mapped_range();
+        let data = self
+            .buffer
+            .slice(..)
+            .get_mapped_range()
+            .map_err(|e| format!("map: {e}"))?;
         let mut out = Vec::with_capacity(self.parts.iter().map(|p| (p.2 * p.3) as usize).sum());
         for &(offset, padded, row, height) in &self.parts {
             for y in 0..height as usize {

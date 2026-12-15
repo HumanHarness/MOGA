@@ -100,6 +100,13 @@ export function pickable(compiled: Compiled): Record<string, string> {
   return Object.fromEntries(compiled.groups.flatMap((g) => g.layers.map((l) => [l.id, g.id])));
 }
 
+/** The folders the Studio's native preview reads itself (studio/ext/moga-native/src/stage.rs, #1499): the runtime
+ * folder, whose `stage.html` links the stage's faces and beside which the packs' are, and the project's, its own faces
+ * and the clips and pictures its compositions name. A page fetches the same files over HTTP instead. */
+export function nativeFolders(dir: string): { runtime: string; dir: string } {
+  return { runtime: path.resolve(import.meta.dirname, '../runtime'), dir: path.resolve(dir) };
+}
+
 /** The packs' stylesheets of faces (engine/library/<pack>/fonts.css), as the stage server serves them, and the
  * project's own (fonts/fonts.css, ops/project-fonts.ts), beside the stage's (which the page reads from runtime/stage.html). */
 export function packSheets(dir?: string): string[] {

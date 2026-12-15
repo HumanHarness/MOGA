@@ -3,11 +3,59 @@
 // waits until it is kept before sending it; a copy that starts again with it says hello as the same copy, so the room's
 // answer says whether that change landed and fences a message still on the wire under that id (formal/sync Quit.cfg).
 // Without a keep (a browser tab, whose storage the other tabs share) the id is new each start, as before.
-import type { Change } from '../core/sync-patch.ts';
+import fs from 'node:fs';
+import path from 'node:path';
+import { hasTsxParser, isBytes, type Bytes, type Change, type Files, type ToRoom } from '../core/sync-patch.ts';
+import { needsProjectFiles } from './sync-kinds.ts';
 import { flightOf, unsureOf, type Flight, type Link } from './live-link.ts';
-import type { CopyRecord } from './live-options.ts';
+import type { Agreed, CopyRecord, LiveSyncOptions } from './live-options.ts';
+
+/** A pre-1.0 copy could remember files without ever materializing them. On upgrade, keep its
+ * other offline edits but request full state to recover missing files instead of sending deletions.
+ * Once the copy has agreed as 1.0, missing files are again ordinary offline deletions. */
+export function resumeFiles(dir: string, agreed: Agreed, lazy?: boolean) {
+  const missing = agreed.projectFiles ? [] : Object.keys(agreed.files).filter((f) => needsProjectFiles(f) && !fs.existsSync(path.join(dir, f)));
+  const shadow = missing.length ? { ...agreed.files } : agreed.files;
+  for (const f of missing) delete shadow[f];
+  // A file still on its way, or deliberately left in the cloud, is not an offline edit.
+  const fetching = new Map(Object.entries(agreed.fetching ?? {}));
+  const away = new Map<string, Bytes>();
+  if (lazy)
+    for (const [f, v] of Object.entries(shadow))
+      if (isBytes(v) && !needsProjectFiles(f) && !fetching.has(f) && !fs.existsSync(path.join(dir, f))) away.set(f, v);
+  return { shadow, fetching, away, needState: !!missing.length };
+}
+
+/** What to measure offline edits against after a restart. */
+export function agreement(rev: number, files: Files, base: Files | null, fetching: Map<string, Bytes>, recover: Set<string>): Agreed {
+  return {
+    projectFiles: hasTsxParser(),
+    ...(recover.size && { recover: [...recover] }),
+    rev,
+    files,
+    ...(base && !Object.keys(files).length ? { base } : {}),
+    ...(fetching.size ? { fetching: Object.fromEntries(fetching) } : {}),
+  };
+}
 
 export class CopyKeep {
+  /** A new copy or a copy upgrading a partial shadow needs the entire project. Every other
+   * returning copy asks for changes since its revision. Both fence their last attempted write. */
+  hello(o: LiveSyncOptions, rev?: number): ToRoom {
+    return {
+      t: 'hello',
+      ...(o.share ? { share: o.share } : { token: o.token() }),
+      copy: this.id,
+      seq: this.seq,
+      keys: true,
+      born: true,
+      projectFiles: hasTsxParser(),
+      ...(rev === undefined ? {} : { rev }),
+      ...(o.device ? { device: o.device } : {}),
+      ...(o.fp ? { fp: o.fp } : {}),
+    };
+  }
+
   /** Said on hello: the room names the copy by it and keeps the last of its numbers it applied. */
   readonly id: string;
   /** The last number this copy gave a change. */

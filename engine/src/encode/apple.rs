@@ -972,6 +972,7 @@ pub(super) mod tests {
             format: crate::gpu::WORK,
             usage: wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         let mut s = Settings::new(path, w, h, fps);
         s.codec = codec;

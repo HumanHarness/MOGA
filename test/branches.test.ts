@@ -2,7 +2,11 @@ import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { createHash } from 'node:crypto';
-import { materializeBranches } from '../ops/branch-migrate.ts';
+import { checkBranchSnapshot, materializeBranches } from '../ops/branch-migrate.ts';
+import { packSource } from '../ops/source-packages.ts';
+import { tsxPreview } from '../ops/engine-preview.ts';
+import { parseTsx } from '../ops/tsx-parse.ts';
+import { compileTsxSources } from '../ops/tsx-compile.ts';
 import { branchSource } from '../ops/registry/branch-store.ts';
 import { atomicWrites } from '../ops/write-atomic.ts';
 import { formatFile, parseFile } from '../core/sync-patch.ts';
@@ -10,7 +14,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
-import { scan } from '../ops/cloud.ts';
+import { manifestOf, scan } from '../ops/cloud.ts';
 import * as history from '../ops/history.ts';
 import { REPO } from './helpers.ts';
 
@@ -361,4 +365,132 @@ test('a damaged record, missing parent or untracked path fails closed', async ()
   await a.edit('A', a.base, 15);
   fs.unlinkSync(path.join(folder, original));
   await assert.rejects(a.read('A'), /Missing project branch parent/);
+});
+
+const sourcePath = 'packages/@moga/callouts/arrow-note.tsx';
+const imported = `import Arrow from '@moga/callouts/arrow-note.tsx';
+export default (
+  <Composition id="main" width={1920} height={1080} fps={30} duration={4}>
+    <Arrow id="note" text="Hello" />
+  </Composition>
+);
+`;
+
+async function packageFixture() {
+  const f = await fixture();
+  const pkg = packSource(path.join(REPO, 'engine/library/callouts'), {
+    name: '@moga/callouts',
+    version: '2.0.0',
+    title: 'Callouts',
+    description: 'Notes that point.',
+  });
+  await f.run('import_package', { data: Buffer.from(pkg.bytes).toString('base64') });
+  fs.writeFileSync(f.file(entry), imported);
+  const { id: base } = await f.run('snapshot', { name: 'with callouts' });
+  const source = fs.readFileSync(f.file(sourcePath), 'utf8');
+  const fork = (branch: string) => f.run('fork_branch', { branch, base });
+  const editCard = (branch: string, n: number) =>
+    f.run('set_branch_attr', { branch, expected: base, path: entry, element: 'note', attr: 'text', value: JSON.stringify('Version ' + n) });
+  return { ...f, source, base, fork, editCard };
+}
+
+test('a saved four-way comparison keeps its source package after edits and on a copy with no history or package', async () => {
+  const a = await packageFixture();
+  const compare = [];
+  for (const branch of ['A', 'B', 'C', 'D']) {
+    await a.fork(branch);
+    const { head } = await a.editCard(branch, compare.length);
+    compare.push({ branch, version: head, composition: 'main' });
+  }
+  const saved = { compare, t: 1.5 };
+  await a.run('show_in_studio', saved);
+  const b = await fixture();
+  exchange(a, b);
+  assert.throws(() => history.get(b.project, a.base), /not found/);
+  assert.ok(!fs.existsSync(b.file(sourcePath)));
+  fs.writeFileSync(a.file(sourcePath), a.source + '\n// later\n');
+  for (const f of [a, b]) {
+    await f.run('show_in_studio', saved);
+    for (const [i, pin] of compare.entries()) {
+      const { files } = await f.read(pin.branch, pin.version);
+      assert.equal(files[sourcePath], a.source);
+      assert.deepEqual(Object.keys(JSON.parse(files['moga.json'])), ['packages']);
+      assert.deepEqual(Object.keys(JSON.parse(files['moga.json']).packages['@moga/callouts']).sort(), ['hash', 'name', 'version']);
+      assert.ok((await compileTsxSources(entry, files)).composition);
+      assert.match(files[entry], new RegExp('Version ' + i));
+      const preview = tsxPreview(f.dir, entry, parseTsx, null, branchSource(f.project, pin.branch, pin.version, entry));
+      assert.ok('files' in preview);
+      assert.equal(preview.files[f.file(sourcePath).split(path.sep).join('/')], a.source);
+      const result = await compileTsxSources(preview.entry, preview.files);
+      assert.ok(result.composition, JSON.stringify(result.diagnostics));
+    }
+  }
+  const head = compare[0]!.version;
+  await assert.rejects(a.adopt('A', head), /changed since/);
+  assert.equal(fs.readFileSync(a.file(entry), 'utf8'), imported);
+  fs.writeFileSync(a.file(sourcePath), a.source);
+  await a.adopt('A', head);
+  assert.match(fs.readFileSync(a.file(entry), 'utf8'), /Version 0/);
+  const object = a.file('.branches/objects/' + digest(a.source) + '.txt');
+  fs.writeFileSync(object, 'changed');
+  await assert.rejects(a.read('A', head), /Hash mismatch/);
+  fs.unlinkSync(object);
+  await assert.rejects(a.read('A', head), /Missing branch object/);
+  assert.throws(() => checkBranchSnapshot(a.dir, manifestOf(a.dir, 'Test').manifest.files), /Missing branch dependency/);
+});
+
+test('only exact packages proven by the base settings can enter a project branch', async () => {
+  const f = await packageFixture();
+  fs.writeFileSync(f.file(sourcePath), f.source + '\n');
+  await assert.rejects(f.fork('modified'), /package version/i);
+  fs.writeFileSync(f.file(sourcePath), f.source);
+  fs.writeFileSync(f.file('moga.json'), '{}');
+  const { id: unlisted } = await f.run('snapshot', { name: 'no longer installed' });
+  await assert.rejects(f.run('fork_branch', { branch: 'unlisted', base: unlisted }), /package.*not found/i);
+  await f.fork('historical');
+  assert.equal((await f.read('historical')).files[sourcePath], f.source);
+  if (process.platform !== 'win32') {
+    fs.renameSync(f.file('packages'), f.file('saved'));
+    fs.symlinkSync(f.file('saved'), f.file('packages'));
+    await assert.rejects(f.fork('link'), /symbolic link/);
+  }
+});
+
+test('a package can import its own nested TSX, without retaining unrelated bytes or walking into another folder', async () => {
+  const f = await fixture();
+  const folder = fs.mkdtempSync(path.join(root, 'pack-'));
+  fs.mkdirSync(path.join(folder, 'inner'));
+  const inner = 'export default () => (<Rect id="r" w={100} h={40} fill="#6b4f8a" />);';
+  const unused = 'export default () => (<Rect id="unused" w={40} h={60} fill="#111111" />);';
+  fs.writeFileSync(path.join(folder, 'inner/plate.tsx'), inner);
+  fs.writeFileSync(path.join(folder, 'unused.tsx'), unused);
+  fs.writeFileSync(path.join(folder, 'fonts.css'), '/* Preserved by hash */');
+  const install = async (spec: string) => {
+    const card = `import Plate from '${spec}';\nexport default () => (<Plate id="plate" />);\n`;
+    fs.writeFileSync(path.join(folder, 'card.tsx'), card);
+    const pkg = packSource(folder, { name: '@acme/tiles', version: '1.0.0', title: 'Tiles', description: 'Cards' });
+    await f.run('import_package', { data: Buffer.from(pkg.bytes).toString('base64'), replace: true });
+    return (await f.run('snapshot', { name: 'tiles' })).id;
+  };
+  fs.writeFileSync(f.file(entry), imported.replace('@moga/callouts/arrow-note.tsx', '@acme/tiles/card.tsx').replace(' text="Hello"', ''));
+  const base = await install('./inner/plate.tsx');
+  await f.run('fork_branch', { branch: 'nested', base });
+  assert.equal((await f.read('nested')).files['packages/@acme/tiles/inner/plate.tsx'], inner);
+  assert.ok(!fs.existsSync(f.file('.branches/objects/' + digest(unused) + '.txt')));
+  fs.writeFileSync(f.file('packages/@acme/tiles/fonts.css'), 'changed');
+  await assert.rejects(f.run('fork_branch', { branch: 'invalid', base }), /package version/i);
+  const bad = await install('../../../compositions/nested/layers.tsx');
+  await assert.rejects(f.run('fork_branch', { branch: 'unsafe', base: bad }), /package boundary/);
+  assert.equal((await f.read('nested')).files['packages/@acme/tiles/inner/plate.tsx'], inner);
+
+  // Rehashing the record and the altered object together does not prove membership in the original package.
+  const records = f.file('.branches/records');
+  const file = path.join(records, fs.readdirSync(records)[0]!);
+  const record = JSON.parse(fs.readFileSync(file, 'utf8'));
+  record.packages['@acme/tiles'].hashes['inner/plate.tsx'] = digest(unused);
+  const forged = JSON.stringify(record);
+  fs.unlinkSync(file);
+  fs.writeFileSync(path.join(records, digest(forged) + '.json'), forged);
+  fs.writeFileSync(f.file('.branches/objects/' + digest(unused) + '.txt'), unused);
+  await assert.rejects(f.read('nested'), /Invalid retained package version/);
 });

@@ -9,6 +9,7 @@ import type { Note } from '../../core/types.ts';
 import { checkShape, feedbackShape, pathOf, type FeedbackShape, type FeedbackTime, type Target } from '../../core/feedback-targets.ts';
 import type { Context } from '../context.ts';
 import { asNote, fixOf, lookIn, onFeedback, readerKind, statusOf, trackElements, worldIn } from '../feedback.ts';
+import { feedbackVersion, opening, recallFeedback } from './feedback-recall.ts';
 import * as history from '../history.ts';
 import { feedbackState, inbox, listFeedbackTags, listNotes, markRead, reply, waitFeedback, whoOf, withIds } from '../inbox.ts';
 import { Library, type Example } from '../library.ts';
@@ -267,6 +268,7 @@ export const NOTE_OPERATIONS: Operation[] = [
         Object.assign(e, given);
       }
       Object.assign(e, withKeys(feedbackShape(e, lookIn(ctx.project, i.composition)), i.composition, i.keys, !!i.element));
+      opening(ctx.project, e, me);
       new Library(ctx.project).save(e);
       markRead(ctx.project, me, [e.id]);
       return asNote(e);
@@ -417,6 +419,43 @@ export const NOTE_THREAD_OPERATIONS: Operation[] = [
       });
     },
   }),
+  rpcOperation('judge_feedback', {
+    fr: 'FR7',
+    description:
+      'A person records a reason, tags or a choice for one version in the discussion. Keeps the discussion status, tags on the feedback and Taste unchanged. Read with recall_feedback.',
+    mutates: true,
+    run: (ctx, i) => {
+      personOnly(ctx);
+      if (!i.tags?.length && !i.selection) throw new Error('give tags or a selection for this version');
+      if (!i.text.trim()) throw new Error('say why you chose or judged this version');
+      const me = whoOf(ctx);
+      // Like add_note --verdict, this CLI command is an explicit personal action.
+      if (ctx.surface === 'cli') me.kind = 'person';
+      const composition = i.composition;
+      const tags = [...new Set(i.tags?.map(tagText))];
+      return onNote(ctx, i, i.id, (note) => {
+        const at = feedbackVersion(ctx.project, note, composition, i.version ?? history.checkpoint(ctx.project));
+        const judgement = { ...at, ...(tags.length ? { tags } : {}), ...(i.selection ? { selection: i.selection } : {}) };
+        note.thread = [...withIds(note.thread), { ...reply(me, i.text), judgement }];
+      });
+    },
+  }),
+  {
+    name: 'recall_feedback',
+    fr: 'FR7',
+    description:
+      'Read the original feedback, the latest explicit human judgement or choice (reply for a particular one), and the current composition. Each saved version gives its source files or says unavailable. Tags do not imply a judgement.',
+    input: {
+      type: 'object',
+      required: ['id'],
+      properties: {
+        id: { type: 'string', minLength: 1, description: 'Feedback id from list_notes' },
+        reply: { type: 'string', minLength: 1, description: 'A judgement id, including the feedback id for an opening verdict' },
+      },
+    },
+    positional: ['id'],
+    run: (ctx, i) => recallFeedback(ctx.project, ctx.by ? 'chat' : readerKind(whoOf(ctx)), i.id, i.reply),
+  },
   rpcOperation('review_note', {
     fr: 'FR7',
     description:

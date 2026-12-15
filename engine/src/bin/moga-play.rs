@@ -5,6 +5,10 @@
 //!   moga-play --baked frames.txt --width 3840 --height 2160 --fps 30 [--report frames.jsonl] …
 //!   moga-play --source engine/fixture/outside/pages.tsx --outside cef --vsync [--window-scale 1]
 //!
+//! `--real-time` plays as a track composition's preview does: a clip coming into view whose frame is not decoded yet
+//! is not waited on, its track holding the picture it showed (media::Media::set_real_time). Without it the drawing
+//! thread waits for it, as a layer composition's preview does.
+//!
 //! `--outside cef` (a build with `--features cef`, on macOS, Linux or Windows) draws `<Html>` pages with no baked frames live, through the
 //! CEF outside renderer in its preview mode: each frame gives the film's pages, together, half the frame interval
 //! (`Mode::Preview`); a page that is late or still loading keeps the picture it had (`Got::Stale`), so the player never
@@ -170,7 +174,7 @@ impl App {
             caps.formats
                 .iter()
                 .copied()
-                .find(|f| !f.is_srgb())
+                .find(|f| !f.has_srgb_suffix())
                 .unwrap_or(caps.formats[0])
         };
         let size = window.inner_size();
@@ -184,6 +188,12 @@ impl App {
         let config = wgpu::SurfaceConfiguration {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
             format,
+            // with --hdr the system takes it as extended linear sRGB (on Metal, EDR)
+            color_space: if wide {
+                wgpu::SurfaceColorSpace::ExtendedSrgbLinear
+            } else {
+                wgpu::SurfaceColorSpace::Auto
+            },
             width: size.width.max(1),
             height: size.height.max(1),
             present_mode,
@@ -192,9 +202,6 @@ impl App {
             view_formats: vec![],
         };
         surface.configure(&device, &config);
-        if wide {
-            extended_linear(&surface);
-        }
         let info = adapter.get_info();
         window.request_redraw();
         Ok(Run {
@@ -372,7 +379,7 @@ impl App {
             writeln!(out, "{line}").map_err(|e| e.to_string())?;
         }
         r.window.pre_present_notify();
-        texture.present();
+        r.gpu.queue.present(texture);
         Ok(())
     }
 }
@@ -503,7 +510,7 @@ fn run() -> Result<(), String> {
     let mut args = std::env::args().skip(1);
     let (mut source, mut seconds, mut vsync, mut device_fonts) =
         (None::<String>, 10.0, false, true);
-    let mut hdr = false;
+    let (mut hdr, mut real_time) = (false, false);
     let mut outside = None::<String>;
     let mut window_scale = 0.5;
     let (mut baked, mut width, mut height, mut fps, mut report) =
@@ -523,6 +530,7 @@ fn run() -> Result<(), String> {
             "--seconds" => seconds = args.next().and_then(|v| v.parse().ok()).unwrap_or(10.0),
             "--vsync" => vsync = true,
             "--hdr" => hdr = true,
+            "--real-time" => real_time = true,
             "--outside" => outside = args.next(),
             "--window-scale" => window_scale = num(args.next(), &a)?,
             "--no-device-fonts" => device_fonts = false,
@@ -588,6 +596,9 @@ fn run() -> Result<(), String> {
         // against the clock: a frame not decoded in time is skipped, the one before held
         .pace(moga_gpu::media::Pace::Live),
     );
+    if let Some(m) = painter.media.as_mut() {
+        m.set_real_time(real_time);
+    }
     if let (Some(files), Some(m)) = (frames, painter.media.as_mut()) {
         m.insert_frames(
             BAKED,
@@ -695,24 +706,4 @@ fn run() -> Result<(), String> {
     });
     println!("{summary}");
     Ok(())
-}
-
-/// Tells the system how to read a 16-bit float surface: extended linear sRGB. wgpu turns EDR on for such a surface on
-/// macOS and iOS but leaves the layer's colour space unset, which Core Animation would not colour-match; Windows (scRGB)
-/// and Vulkan (EXTENDED_SRGB_LINEAR) already take an RGBA16F swap chain that way.
-fn extended_linear(surface: &wgpu::Surface<'_>) {
-    #[cfg(target_vendor = "apple")]
-    // SAFETY: the hal surface is only used to reach its layer, which is set while no frame is being presented
-    unsafe {
-        use objc2_core_graphics::{CGColorSpace, kCGColorSpaceExtendedLinearSRGB};
-        if let Some(hal) = surface.as_hal::<wgpu::hal::api::Metal>()
-            && let Some(space) = CGColorSpace::with_name(Some(kCGColorSpaceExtendedLinearSRGB))
-        {
-            let layer = hal.render_layer().lock();
-            layer.setColorspace(Some(&space));
-            layer.setWantsExtendedDynamicRangeContent(true);
-        }
-    }
-    #[cfg(not(target_vendor = "apple"))]
-    let _ = surface;
 }

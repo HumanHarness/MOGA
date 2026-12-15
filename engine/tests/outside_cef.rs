@@ -221,6 +221,14 @@ fn a_page_that_is_not_exact_or_fails_is_named() {
 
 #[test]
 #[ignore = "needs CEF"]
+fn a_page_whose_file_does_not_load_is_named() {
+    let (ok, said) = run("missing.tsx", &[]);
+    assert!(!ok, "a page whose module is missing exported");
+    assert!(said.contains("gone.js did not load"), "{said}");
+}
+
+#[test]
+#[ignore = "needs CEF"]
 fn a_page_with_seek_goes_back_in_time_without_a_reload() {
     // --unexact draws every frame again in reverse order: each an earlier frame than the one before
     let (ok, said) = run("seek.tsx", &["--unexact"]);
@@ -447,4 +455,59 @@ fn a_page_drawn_once_is_read_back_the_same_and_drawn_again_once_edited() {
     assert!(said.contains("0 read from disk, 30 drawn"), "{said}");
     let _ = std::fs::remove_dir_all(project);
     let _ = std::fs::remove_dir_all(outs);
+}
+
+/// A page baked ahead (`"bake": true`, runtime/engine-page-bake.ts): each frame drawn as an export draws it and kept
+/// by `--page-cache`, under the name an export reads it back by; nothing is sent back.
+#[test]
+#[ignore = "needs CEF"]
+fn the_page_server_bakes_a_page_s_frames_into_its_cache() {
+    use std::io::Write;
+    use std::process::Stdio;
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixture/outside");
+    let cache = scratch("bake");
+    let log = std::env::temp_dir().join(format!("moga-pages-bake-{}.log", std::process::id()));
+    let mut child = Command::new(env!("CARGO_BIN_EXE_moga-gpu"))
+        .arg("--pages")
+        .arg(&dir)
+        .arg("--page-cache")
+        .arg(&cache)
+        .current_dir(&dir)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(std::fs::File::create(&log).unwrap())
+        .spawn()
+        .expect("moga-gpu --pages runs");
+    let (mut stdin, mut stdout) = (child.stdin.take().unwrap(), child.stdout.take().unwrap());
+    let page = |frame: i64| {
+        serde_json::json!({
+            "key": "bake:page.html#0", "src": "page.html", "t": frame as f64 / 30.0, "frame": frame, "fps": 30.0,
+            "css": [320, 180], "scale": 1.0, "width": 320, "height": 180, "params": [], "duration": 2.0, "owed": true,
+        })
+    };
+    let ask = serde_json::json!({ "bake": true, "pages": [page(3), page(4)] });
+    stdin.write_all(&framed(&ask, &[])).unwrap();
+    stdin.flush().unwrap();
+    let (json, bytes) = read_framed(&mut stdout).expect("the page server answers a bake");
+    drop(stdin);
+    let _ = child.wait();
+    let _ = std::fs::remove_file(&log);
+    assert_eq!(json["errors"], serde_json::json!([]), "{json}");
+    assert_eq!(
+        json["baked"],
+        serde_json::json!(["bake:page.html#0", "bake:page.html#0"])
+    );
+    assert!(bytes.is_empty());
+    let kept = std::fs::read_dir(&cache)
+        .unwrap()
+        .filter(|e| {
+            e.as_ref()
+                .unwrap()
+                .path()
+                .to_string_lossy()
+                .ends_with(".rgba.z")
+        })
+        .count();
+    assert_eq!(kept, 2, "each frame baked is kept");
+    let _ = std::fs::remove_dir_all(cache);
 }

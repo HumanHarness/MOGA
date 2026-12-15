@@ -78,7 +78,19 @@ function fail(error: string) {
   }
 }
 
-(globalThis as { mogaBoot?: { step: typeof step; fail: typeof fail } }).mogaBoot = { step, fail };
+/** This browser cannot draw MOGA (no WebGPU adapter, web/src/boot.ts): the start stops and names the browsers that can.
+ * Reloading does not change that, so no Reload. */
+function noWebGpu() {
+  console.error(`[moga boot] no WebGPU adapter +${Math.round(performance.now())} ms`);
+  if (failed || !log?.isConnected) return;
+  failed = true;
+  log.dataset.failed = '';
+  log.dataset.noWebgpu = '';
+  line!.textContent = say('web.boot.no_webgpu');
+  wait!.textContent = say('web.boot.browsers');
+}
+
+(globalThis as { mogaBoot?: { step: typeof step; fail: typeof fail; noWebGpu: typeof noWebGpu } }).mogaBoot = { step, fail, noWebGpu };
 step('download');
 
 // a step that takes long says so, once a second, until the tile goes

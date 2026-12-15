@@ -13,6 +13,7 @@ pub mod apple_surface;
 pub mod baked;
 pub use moga_format::boxes;
 pub mod colour;
+pub mod colr;
 pub mod encode;
 pub mod mix;
 pub use moga_format::eval;
@@ -295,6 +296,8 @@ pub struct Painter {
     fonts: FontContext,
     layout: LayoutContext<Rgba>,
     outlines: HashMap<GlyphKey, Arc<BezPath>>,
+    /// a glyph's colour layers (an emoji's), or None for a plain glyph: read once, as outlines are
+    colours: HashMap<GlyphKey, Option<Arc<colr::ColourGlyph>>>,
     /// Where pictures and video frames come from; none draws their boxes only.
     pub media: Option<media::Media>,
     /// how many ops and segments the last frame had: the next is made that roomy, not grown as it goes
@@ -304,6 +307,9 @@ pub struct Painter {
     cuts: HashMap<(String, String, i64), Option<i64>>,
     /// `<Shader>`s read, by source
     shaders: shader::Cache,
+    /// The picture each video's track (else the video itself) showed: in the frame drawn before, and in this one. In a
+    /// real-time preview a clip not decoded yet shows its track's picture from the draw before ([`media::Media::set_real_time`]).
+    held: [HashMap<String, Arc<media::Picture>>; 2],
 }
 
 impl Painter {
@@ -320,10 +326,12 @@ impl Painter {
             },
             layout: LayoutContext::new(),
             outlines: HashMap::new(),
+            colours: HashMap::new(),
             media: None,
             room: (0, 0),
             cuts: HashMap::new(),
             shaders: shader::Cache::default(),
+            held: Default::default(),
         }
     }
 
@@ -351,10 +359,20 @@ impl Painter {
             style: italic.then_some(parley::FontStyle::Italic),
             ..Default::default()
         };
+        // a colour face (COLR: an emoji face) is where an emoji not in a text's own fonts is found, as a browser
+        // falls back to its emoji font
+        let colour = skrifa::FontRef::from_index(&data, 0)
+            .is_ok_and(|f| skrifa::raw::TableProvider::colr(&f).is_ok());
         let families = self
             .fonts
             .collection
             .register_fonts(Blob::new(Arc::new(data)), Some(over));
+        if colour {
+            self.fonts.collection.append_generic_families(
+                parley::GenericFamily::Emoji,
+                families.iter().map(|(id, _)| *id),
+            );
+        }
         Ok(families
             .iter()
             .filter_map(|(id, _)| self.fonts.collection.family_name(*id).map(str::to_owned))
@@ -522,6 +540,9 @@ impl Painter {
         if let Some(m) = &mut self.media {
             m.next_frame();
         }
+        let [before, now] = &mut self.held;
+        std::mem::swap(before, now);
+        now.clear();
         let mut out = Prims {
             width: frame.width.round() as u32,
             height: frame.height.round() as u32,
@@ -1070,8 +1091,32 @@ impl Painter {
                     }
                     let got = match (&mut self.media, item) {
                         (None, _) => Err(media::Error("no media to draw from".into())),
-                        (Some(m), Item::Video { id, still, fps, .. }) => {
-                            m.still_for(src, id, *still, *fps)
+                        (
+                            Some(m),
+                            Item::Video {
+                                id,
+                                track,
+                                still,
+                                fps,
+                                ..
+                            },
+                        ) => {
+                            let hold = if track.is_empty() {
+                                format!("#{id}")
+                            } else {
+                                track.clone()
+                            };
+                            let got = match m.still_for(src, id, *still, *fps) {
+                                // not decoded yet in a real-time preview: the track holds what it showed
+                                Err(e) if e.0 == media::PENDING && m.real_time() => {
+                                    self.held[0].get(&hold).cloned().ok_or(e)
+                                }
+                                got => got,
+                            };
+                            if let Ok(p) = &got {
+                                self.held[1].insert(hold, p.clone());
+                            }
+                            got
                         }
                         (Some(m), _) => m.picture(src),
                     };
@@ -1681,6 +1726,20 @@ impl Painter {
                         size: r.font_size().to_bits(),
                         coords: coords.clone(),
                     };
+                    let colour = self
+                        .colours
+                        .entry(key.clone())
+                        .or_insert_with(|| {
+                            colr::colour_glyph(
+                                font.data.as_ref(),
+                                font.index,
+                                gid,
+                                r.font_size(),
+                                &coords,
+                            )
+                            .map(Arc::new)
+                        })
+                        .clone();
                     let outline = self
                         .outlines
                         .entry(key)
@@ -1694,7 +1753,7 @@ impl Painter {
                             ))
                         })
                         .clone();
-                    if outline.elements().is_empty() {
+                    if outline.elements().is_empty() && colour.is_none() {
                         continue;
                     }
                     let mut at = m * Affine::translate((g.x as f64 + dx + swap_dx, g.y as f64));
@@ -1786,6 +1845,91 @@ impl Painter {
                         }
                         _ => run_brush,
                     };
+                    // an emoji: its layers, each a glyph outline in its own colour or gradient (colr.rs)
+                    if let Some(c) = &colour {
+                        // its layers overlap: faded, they fade as one picture
+                        let fills = c.layers().count();
+                        let layer = opacity < 1.0 && (fills > 1 || fills < c.steps.len());
+                        if layer {
+                            out.ops.push(Op::Push {
+                                opacity: opacity as f32,
+                                clip: None,
+                                grade: None,
+                                blend: scene::LayerBlend::Normal,
+                                mask: None,
+                                streak: None,
+                                blur: 0.0,
+                                warp: None,
+                                filter: None,
+                                displace: [0.0; 2],
+                            });
+                        }
+                        let alpha = if layer { 1.0 } else { opacity as f32 };
+                        for a in &c.approximated {
+                            let a = format!("emoji: {a}");
+                            if !out.missing.contains(&a) {
+                                out.missing.push(a);
+                            }
+                        }
+                        for step in &c.steps {
+                            let l = match step {
+                                colr::Step::Fill(l) => l,
+                                colr::Step::Push { blend, mask } => {
+                                    out.ops.push(Op::Push {
+                                        opacity: 1.0,
+                                        clip: None,
+                                        grade: None,
+                                        blend: *blend,
+                                        mask: *mask,
+                                        streak: None,
+                                        blur: 0.0,
+                                        warp: None,
+                                        filter: None,
+                                        displace: [0.0; 2],
+                                    });
+                                    continue;
+                                }
+                                colr::Step::MaskEnd => {
+                                    out.ops.push(Op::MaskEnd);
+                                    continue;
+                                }
+                                colr::Step::Pop => {
+                                    out.ops.push(Op::Pop);
+                                    continue;
+                                }
+                            };
+                            let (fill_color, paint) = match &l.fill {
+                                colr::Fill::Colour(c) => (*c, None),
+                                colr::Fill::Text(a) => (brush.map(|v| v * a), None),
+                                colr::Fill::Gradient(g) => {
+                                    out.gradients.push(paint::Laid {
+                                        from_px: g.from_px * at.inverse(),
+                                        ..g.clone()
+                                    });
+                                    ([0.0, 0.0, 0.0, 1.0], Some(out.gradients.len() as u32 - 1))
+                                }
+                            };
+                            let f = flatten(&(at * l.path.clone()), &mut out.segments);
+                            if f.1 == 0 {
+                                continue;
+                            }
+                            out.ops.push(Op::Path(PathPrim {
+                                paint,
+                                bounds: bounds_of(&out.segments, &[f]),
+                                fill: f,
+                                stroke: (0, 0),
+                                fill_color,
+                                stroke_color: [0.0; 4],
+                                opacity: alpha,
+                                text: false,
+                                matrix: IDENTITY,
+                            }));
+                        }
+                        if layer {
+                            out.ops.push(Op::Pop);
+                        }
+                        continue;
+                    }
                     let hollow = brush[3] <= 0.0;
                     // a unit turned in depth: its outline seen through perspective(6em) from in front of its origin
                     let outline = match turn {
@@ -2498,5 +2642,155 @@ mod span_tests {
             "{a:?} {h}"
         );
         assert!((b[0] + b[2] - w).abs() < 1.0, "{b:?} {w}");
+    }
+}
+
+#[cfg(test)]
+mod emoji_tests {
+    use super::*;
+
+    /// An emoji in a text whose own font does not have it is drawn from the colour face the painter was given, as a
+    /// browser falls back to its emoji font: its layers in their own colours, gradients among them, not the text's.
+    #[test]
+    fn an_emoji_falls_back_to_the_colour_face_and_draws_in_its_own_colours() {
+        let src = r##"export default (<Composition id="t" width={400} height={200} fps={10} duration={1}><Text id="hi" text={"😀"} size={80} color="#00ff00" font="sans" /></Composition>);"##;
+        let comp = crate::format::compile(src).comp.unwrap();
+        let frame = comp.frame(0.0);
+        let mut p = Painter::new(false);
+        let families = p
+            .add_font(
+                include_bytes!("../fixture/fonts/noto-color-emoji-subset.ttf"),
+                FaceInfo {
+                    family: Some("Noto Color Emoji"),
+                    ranges: &[],
+                    weight: None,
+                    italic: false,
+                },
+            )
+            .unwrap();
+        assert_eq!(families, ["Noto Color Emoji"]);
+        let (prims, _) = p.paint(&frame);
+        let paths: Vec<&PathPrim> = prims
+            .ops
+            .iter()
+            .filter_map(|o| match o {
+                Op::Path(p) => Some(p),
+                _ => None,
+            })
+            .collect();
+        assert!(paths.len() > 3, "{} layers", paths.len());
+        assert!(paths.iter().any(|p| p.paint.is_some()), "a gradient layer");
+        // none in the text's green: the face's own palette
+        assert!(
+            paths
+                .iter()
+                .all(|p| p.paint.is_some() || p.fill_color != [0.0, 1.0, 0.0, 1.0]),
+        );
+        // drawn about 80 px wide, where the text is
+        let x0 = paths.iter().map(|p| p.bounds[0]).fold(f32::MAX, f32::min);
+        let x1 = paths.iter().map(|p| p.bounds[2]).fold(f32::MIN, f32::max);
+        assert!((60.0..110.0).contains(&(x1 - x0)), "{x0}..{x1}");
+    }
+}
+
+#[cfg(test)]
+mod hold_tests {
+    use super::*;
+    use media::{Backend, Decoder, Error, Layout, Pace, Picture, Timing};
+    use std::path::Path;
+
+    /// A clip whose frames are one pixel of 100 (a.mp4) or 200 (anything else), taking 40 ms each to decode.
+    struct Slow;
+    struct SlowClip(Timing, u8);
+    impl Backend for Slow {
+        fn name(&self) -> &'static str {
+            "slow"
+        }
+        // it only sleeps, so it takes turns with no other backend's decoders (the tests running beside it)
+        fn turns(&self) -> std::sync::Arc<media::Turns> {
+            media::Turns::new(4)
+        }
+        fn open_clip(&self, path: &Path) -> Result<Box<dyn Decoder>, Error> {
+            let n = 300;
+            let timing = Timing {
+                times: (0..n).map(|i| i as f64 / 30.0).collect(),
+                end: n as f64 / 30.0,
+            };
+            let v = if path.ends_with("a.mp4") { 100 } else { 200 };
+            Ok(Box::new(SlowClip(timing, v)))
+        }
+    }
+    impl Decoder for SlowClip {
+        fn timing(&self) -> &Timing {
+            &self.0
+        }
+        fn frame(&mut self, _: usize) -> Result<Picture, Error> {
+            std::thread::sleep(std::time::Duration::from_millis(40));
+            Ok(Picture::new(1, 1, Layout::Rgba8, vec![self.1; 4], 0))
+        }
+    }
+
+    fn shown(p: &mut Painter, frame: &Frame) -> Vec<u8> {
+        let (prims, _) = p.paint(frame);
+        prims
+            .ops
+            .iter()
+            .filter_map(|o| match o {
+                Op::Picture(q) => Some(prims.pictures[q.picture as usize].pixels[0]),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// #1534: in a real-time preview, a cut on a track whose incoming clip is not decoded yet shows the track's picture
+    /// from the frame before, and nothing waits; exact waits and shows the incoming clip.
+    #[test]
+    fn in_real_time_a_track_holds_its_picture_until_the_clip_cut_to_is_decoded() {
+        let src = r#"export default (<Composition id="t" width={64} height={64} fps={30} duration={4}>
+            <Group id="ga" duration={1}><Video id="a" src="a.mp4" track="v1" w={64} h={64} x={32} y={32} /></Group>
+            <Group id="gb" start={1} duration={3}><Video id="b" src="b.mp4" track="v1" w={64} h={64} x={32} y={32} /></Group>
+        </Composition>);"#;
+        let compiled = crate::format::compile(src);
+        assert_eq!(
+            compiled.errors(),
+            0,
+            "{}",
+            serde_json::to_string(&compiled).unwrap()
+        );
+        let comp = compiled.comp.unwrap();
+        for real_time in [true, false] {
+            let mut p = Painter::new(false);
+            let mut m = media::Media::new(Box::new(Slow), "/").pace(Pace::Live);
+            m.set_real_time(real_time);
+            p.media = Some(m);
+            // a plays: drawn once its first frame is back
+            let mut k = 0;
+            while shown(&mut p, &comp.frame(k as f64 / 30.0)) != [100] {
+                assert!(
+                    real_time && k < 25,
+                    "a never shown (real time {real_time}, k {k})"
+                );
+                k += 1;
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            // and plays on up to the cut
+            for k in k + 1..30 {
+                assert_eq!(shown(&mut p, &comp.frame(k as f64 / 30.0)), [100]);
+            }
+            if !real_time {
+                // exact: the cut waits for b
+                assert_eq!(shown(&mut p, &comp.frame(1.0)), [200]);
+                continue;
+            }
+            let t = std::time::Instant::now();
+            assert_eq!(shown(&mut p, &comp.frame(1.0)), [100], "the track holds a");
+            assert!(t.elapsed().as_millis() < 30, "{:?}", t.elapsed());
+            let mut k = 31;
+            while shown(&mut p, &comp.frame(k as f64 / 30.0)) != [200] {
+                assert!(k < 60, "b never shown");
+                k += 1;
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+        }
     }
 }

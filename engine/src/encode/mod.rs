@@ -37,6 +37,8 @@ pub mod sound;
 mod tests;
 #[cfg(target_vendor = "apple")]
 mod timecode;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod vui;
 #[cfg(windows)]
 pub mod windows;
 
@@ -593,8 +595,11 @@ impl Encoder {
         } else {
             (queue.submit([commands]), None)
         };
+        #[cfg(target_vendor = "apple")]
+        let index = crate::gpu::taken(index, &format!("frame {n}'s conversion"))?;
         #[cfg(not(target_vendor = "apple"))]
-        let index = queue.submit([commands]);
+        let index =
+            crate::gpu::taken(queue.submit([commands]), &format!("frame {n}'s conversion"))?;
         if wait {
             self.pending = Some(Pending {
                 index,

@@ -1,6 +1,6 @@
 import type { FeedbackTime, Target } from './feedback-targets.ts';
 import type { Label } from './labels.ts';
-import type { Attempt, CloseReason, NoteReply, Who } from './types.ts';
+import type { Attempt, CloseReason, FeedbackVersion, NoteReply, Who } from './types.ts';
 
 /**
  * The licences a package may carry (SPDX ids): open ones only, so anything on the Hub is free to install, copy and
@@ -258,6 +258,7 @@ export type Example = {
   review?: 'waiting' | 'accepted' | 'rejected';
   keep?: { path: string; rejected: unknown; accepted: unknown }[];
   anchor?: { offset: number; version: string; in?: string };
+  opening?: FeedbackVersion;
   attempts?: Attempt[];
   /** A person's note kept for the batch they hand an agent at once (hand_feedback): agents see none of it until then. */
   held?: boolean;

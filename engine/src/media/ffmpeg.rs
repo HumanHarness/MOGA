@@ -159,7 +159,10 @@ impl Backend for Ffmpeg {
                 && w % 2 == 0
                 && h % 2 == 0
         });
-        let packets = probe(&["-show_entries", "packet=pts,duration,flags"])?;
+        // read once per file (#1542): every packet of the stream, from an ffprobe process
+        let packets = super::scanned("ffmpeg", path, || {
+            probe(&["-show_entries", "packet=pts,duration,flags"])
+        })?;
         let mut keys = Vec::new();
         let samples: Vec<(f64, f64)> = packets["packets"]
             .as_array()
@@ -190,6 +193,7 @@ impl Backend for Ffmpeg {
             nv12,
             run: None,
             pool: Pool::default(),
+            stop: super::Stop::default(),
         }))
     }
 }
@@ -222,6 +226,8 @@ struct Clip {
     run: Option<Run>,
     /// buffers of frames let go, to decode the next into (as `windows::Clip`'s)
     pool: Pool,
+    /// set once the reader decoding it went ([`Decoder::cancel_with`])
+    stop: super::Stop,
 }
 
 impl Clip {
@@ -313,6 +319,10 @@ impl Decoder for Clip {
         Some("ffmpeg")
     }
 
+    fn cancel_with(&mut self, stop: std::sync::Arc<std::sync::atomic::AtomicBool>) {
+        self.stop.set(stop);
+    }
+
     fn frame(&mut self, index: usize) -> Result<Picture, Error> {
         let index = index.min(self.timing.times.len() - 1);
         let reuse = self
@@ -328,6 +338,7 @@ impl Decoder for Clip {
         let mut buf = self.pool.take(layout.bytes(w, h));
         let run = self.run.as_mut().unwrap();
         while run.next <= index {
+            self.stop.check()?;
             if let Err(e) = run.out.read_exact(&mut buf) {
                 self.run = None;
                 return Err(err(format!("{}: frame {index}: {e}", self.path.display())));
@@ -355,6 +366,20 @@ mod tests {
             assert_eq!((p.width, p.height), (1440, 880), "frame {i}");
             assert_eq!(p.packed().len(), p.layout.bytes(1440, 880), "frame {i}");
         }
+    }
+
+    /// A decoder whose reader went gives up decoding forward to a frame (#1542), and decodes again once wanted.
+    #[test]
+    fn a_decoder_no_longer_wanted_gives_up() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../examples/sample/media/app.webm");
+        let mut clip = Ffmpeg::default().open_clip(&path).unwrap();
+        let stop = std::sync::Arc::new(AtomicBool::new(true));
+        clip.cancel_with(stop.clone());
+        let gave_up = clip.frame(5).err().map(|e| e.to_string());
+        assert!(gave_up.is_some_and(|e| e.contains(super::super::CANCELLED)));
+        stop.store(false, Ordering::Relaxed);
+        assert_eq!(clip.frame(5).unwrap().width, 1440);
     }
 
     #[test]

@@ -99,7 +99,8 @@ fn open(path: &Path) -> Result<Option<Box<dyn Decoder>>, Error> {
     // quarter turns clockwise, from the track's display matrix (an upright phone recording: 0 1 -1 0, a quarter)
     let turn = ((t.b.atan2(t.a).to_degrees() / 90.0).round() as i64).rem_euclid(4) as u8;
     let start = unsafe { track.timeRange().start.seconds() };
-    let timing = times(&asset, &track, start)?;
+    // read once per file (#1542): a 4K clip's times take reading it through
+    let timing = super::scanned("avfoundation", path, || times(&asset, &track, start))?;
     if timing.times.is_empty() {
         return Err(err(format!("{} has no video frames", path.display())));
     }
@@ -118,6 +119,7 @@ fn open(path: &Path) -> Result<Option<Box<dyn Decoder>>, Error> {
         lit: colour.transfer != crate::colour::Transfer::Pq || colour.peak > 0,
         request,
         reader: None,
+        stop: super::Stop::default(),
     })))
 }
 
@@ -346,6 +348,8 @@ struct Clip {
     /// AVFoundation's own conversion, where the engine has no sums for the clip's matrix or cannot read its planes
     request: Option<u32>,
     reader: Option<Reader>,
+    /// set once the reader decoding it went ([`Decoder::cancel_with`])
+    stop: super::Stop,
 }
 
 // An AVAssetReader is used from one thread at a time, which `&mut self` guarantees.
@@ -448,6 +452,10 @@ impl Decoder for Clip {
         &self.timing
     }
 
+    fn cancel_with(&mut self, stop: std::sync::Arc<std::sync::atomic::AtomicBool>) {
+        self.stop.set(stop);
+    }
+
     fn frame(&mut self, index: usize) -> Result<Picture, Error> {
         let index = index.min(self.timing.times.len() - 1);
         let reuse = self
@@ -459,6 +467,10 @@ impl Decoder for Clip {
             self.reader = Some(self.reader_at(index)?);
         }
         loop {
+            if let Err(e) = self.stop.check() {
+                self.reader = None;
+                return Err(e);
+            }
             let r = self.reader.as_mut().unwrap();
             let got = autoreleasepool(|_| unsafe { r.output.copyNextSampleBuffer() });
             let Some(buf) = got else {

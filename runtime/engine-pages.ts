@@ -20,6 +20,8 @@ export type PageWanted = {
   height: number;
   /** what the page reads at the frame, as the shim's `__moga.goto(frame, fps, state)` takes it */
   state?: unknown;
+  /** the names its frame may be kept under (out/baked/pages/, runtime/engine-page-frames.ts), in the order to look */
+  names?: string[];
   owed: boolean;
 };
 /** The pages drawn, and those that could not be, with why. */
@@ -169,5 +171,11 @@ export function pageDrawer(url: (src: string) => string, shim: string) {
     return run;
   };
 
-  return { draw };
+  /** Lets every page go, and the canvas they were drawn on. */
+  const dispose = () => {
+    for (const key of pages.keys()) close(key);
+    canvas.remove();
+  };
+
+  return { draw, dispose };
 }

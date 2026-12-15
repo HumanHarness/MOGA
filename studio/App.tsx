@@ -276,38 +276,54 @@ function KeptPreview() {
 }
 
 /** What a part of the layout wants along its split's axis: the preview's part takes what the others leave. */
+/** The layout's root part, which a new root draws again. */
+const rootId = scopedComputed(() => layout()?.id ?? null);
 const holdsPreview = (n: Node): boolean => (n.t === 'stack' ? n.tabs.includes(PREVIEW) : n.kids.some(holdsPreview));
 const want = (n: Node, axis: 'row' | 'col', all: Node[]) => (holdsPreview(n) || !all.some(holdsPreview) ? null : axis === 'row' ? 400 : 300);
 
+/** The part of the layout `id` names, as the layout is now. */
+const find = (n: Node | null, id: string): Node | null =>
+  !n ? null : n.id === id ? n : n.t === 'split' ? n.kids.reduce<Node | null>((f, k) => f ?? find(k, id), null) : null;
+
 /** A part of the layout: a place, or places side by side (a row) or one over another (a column), each resizable.
- * One gap (--panel-gap) everywhere: the handles sit inside it. */
-function Part(props: { n: Node }) {
-  const n = props.n;
-  if (n.t === 'stack') return <Place s={n} />;
-  const saved = () => (sizes()[n.id]?.length === n.kids.length ? sizes()[n.id] : null);
+ * One gap (--panel-gap) everywhere: the handles sit inside it. A part is kept while its id is in the layout: it reads
+ * itself from the layout, and a split's kids are keyed by their ids, so a change elsewhere leaves it as it is.
+ * A part's id names one kind of part for good (panels.tsx makes a new id for a new split or place). */
+function Part(props: { id: string }) {
+  const id = props.id;
+  const node = computed(() => find(layout(), id));
+  const first = untracked(node);
+  if (!first) return null;
+  if (first.t === 'stack') return <Place s={(node() ?? first) as Stack} />;
+  const split = () => (node() ?? first) as Extract<Node, { t: 'split' }>;
+  const axis = first.axis;
+  const kids = computed(() => split().kids);
+  const saved = () => (sizes()[id]?.length === kids().length ? sizes()[id] : null);
   return (
     <ResizablePanelGroup
-      axis={n.axis === 'row' ? 'horizontal' : 'vertical'}
+      axis={axis === 'row' ? 'horizontal' : 'vertical'}
       class="flex-1 gap-(--panel-gap)"
-      handleClass={n.axis === 'row' ? H_HANDLE : V_HANDLE}
-      handleAccessibilityLabel={n.axis === 'row' ? tr('layout.resize_width') : tr('layout.resize_height')}
-      onResize={(e) => setSizes(n.id, e.sizes)}
+      handleClass={axis === 'row' ? H_HANDLE : V_HANDLE}
+      handleAccessibilityLabel={axis === 'row' ? tr('layout.resize_width') : tr('layout.resize_height')}
+      onResize={(e) => setSizes(id, e.sizes)}
       // held near where a part can shrink, the part is drawn going away; let go then, it closes (ui/collapse.tsx)
       renderHandle={bind((h: ResizeHandleContext) => {
-        handleState(n.id, n.axis, MIN_SIZE(n.axis), h);
+        handleState(id, axis, MIN_SIZE(axis), h);
         return <View />;
       })}
     >
-      {n.kids.map((k, i) => (
-        <ResizablePanel
-          ref={bind((r: ViewRef) => refs().parts.set(`${n.id}:${i}`, r))}
-          size={saved()?.[i] ?? want(k, n.axis, n.kids)}
-          minSize={MIN_SIZE(n.axis)}
-          class="flex"
-        >
-          <Part n={k} />
-        </ResizablePanel>
-      ))}
+      <Each of={kids()} key={(k) => k.id}>
+        {(k, i) => (
+          <ResizablePanel
+            ref={bind((r: ViewRef) => refs().parts.set(`${id}:${i()}`, r))}
+            size={saved()?.[i()] ?? want(k(), axis, kids())}
+            minSize={MIN_SIZE(axis)}
+            class="flex"
+          >
+            <Part id={k().id} />
+          </ResizablePanel>
+        )}
+      </Each>
     </ResizablePanelGroup>
   );
 }
@@ -526,9 +542,11 @@ function App() {
                 {/* a project opened from a public link: whose it is, what it shows, and a copy of one's own (public-share.tsx) */}
                 <ViewBanner onRefresh={(t) => void openShared(t)} onDownload={() => void packProject()} />
                 <View class="flex-1" ref={bind((r: ViewRef) => (refs().area = r))} testID="layout">
-                  {/* drawn again as a whole when the layout changes: a part's kids are fixed for as long as it is drawn */}
-                  {/* nothing of a project behind a start screen that opened none: its panels would ask for one (start) */}
-                  {layout() && !beforeProject() ? <Part n={layout()!} /> : null}
+                  {/* each part is kept while its id is in the layout (Part); nothing of a project behind a start screen
+                    that opened none: its panels would ask for one (start) */}
+                  <Each of={rootId() && !beforeProject() ? [rootId()!] : []} key={(x) => x}>
+                    {(x) => <Part id={x()} />}
+                  </Each>
                   <KeptPreview />
                   {/* Settings is a screen of its own over the panels, which stay as they were behind it (over the start
                     screen it is the start screen's own: features/home-settings.tsx) */}

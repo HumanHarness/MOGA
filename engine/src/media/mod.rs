@@ -26,6 +26,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use crate::time::{Rate, ticks};
 
 mod ahead;
+pub use ahead::Turns;
 #[cfg(target_os = "android")]
 mod android;
 #[cfg(target_vendor = "apple")]
@@ -360,6 +361,33 @@ pub trait Decoder {
     fn urgent(&mut self, index: usize) -> Result<Picture, Error> {
         self.frame(index)
     }
+    /// A flag that, once set, means nothing this decoder is decoding is wanted any more (its reader went): a backend
+    /// that decodes forward through many frames to reach one (a seek from a key frame) checks it between them and
+    /// gives up ([`CANCELLED`]), so the hardware goes to frames still wanted (#1542). None by default.
+    fn cancel_with(&mut self, stop: Arc<std::sync::atomic::AtomicBool>) {
+        let _ = stop;
+    }
+}
+
+/// What a decoder answers when its reader went while it decoded ([`Decoder::cancel_with`]).
+pub const CANCELLED: &str = "no longer wanted";
+
+/// A backend's copy of the flag [`Decoder::cancel_with`] hands it, checked between the frames it decodes forward.
+#[derive(Default)]
+pub(crate) struct Stop(Option<Arc<std::sync::atomic::AtomicBool>>);
+
+impl Stop {
+    pub(crate) fn set(&mut self, stop: Arc<std::sync::atomic::AtomicBool>) {
+        self.0 = Some(stop);
+    }
+
+    /// Err([`CANCELLED`]) once nothing being decoded is wanted any more.
+    pub(crate) fn check(&self) -> Result<(), Error> {
+        match &self.0 {
+            Some(s) if s.load(std::sync::atomic::Ordering::Relaxed) => Err(err(CANCELLED)),
+            _ => Ok(()),
+        }
+    }
 }
 
 /// Frames that decode each on its own (baked preview frames): several decoded at once, each by a decoder of its own.
@@ -397,6 +425,11 @@ pub trait Backend: Send + Sync {
     }
     fn open_picture(&self, path: &Path) -> Result<Picture, Error> {
         decode_picture(&crate::files::read(path).map_err(err)?)
+    }
+    /// Where its clips' decoders take turns with others' ([`ahead::Turns`]): the process's own, which every backend
+    /// decoding on this computer's cores and decoders shares.
+    fn turns(&self) -> Arc<Turns> {
+        Turns::shared()
     }
 }
 
@@ -520,6 +553,56 @@ pub fn still_frames(timing: &Timing, rate: Rate) -> Vec<usize> {
 
 /// The frame times and end of a clip from its samples' presentation times and durations, in any order: sorted, the
 /// last one lasting as long as its own duration, or as the gap before it when it has none.
+/// What a backend read from a file once without decoding it (its frames' times, a sample table), kept for the process
+/// and shared by every clip that opens the file again while it is unchanged (the same length and modification time).
+/// A preview opens a file once per element that shows it: eight tracks cutting between four 4K files opened them 104
+/// times, each read through to the end for its times, and some 40 of those reads at once kept every reader waiting
+/// (#1542). Readers of one file that come together wait for the first one's read rather than read it again. A read
+/// that fails is not kept. `backend` keeps one backend's reading apart from another's of the same file.
+pub(crate) fn scanned<T: Clone + Send + Sync + 'static>(
+    backend: &'static str,
+    path: &Path,
+    scan: impl FnOnce() -> Result<T, Error>,
+) -> Result<T, Error> {
+    use std::any::{Any, TypeId};
+    use std::sync::{Mutex, OnceLock};
+    type Key = (
+        TypeId,
+        &'static str,
+        PathBuf,
+        u64,
+        Option<std::time::SystemTime>,
+    );
+    type Slot = Arc<Mutex<Option<Arc<dyn Any + Send + Sync>>>>;
+    /// Files kept at most; past them, the ones kept are dropped (a film rarely shows more).
+    const KEEP: usize = 256;
+    static SCANNED: OnceLock<Mutex<HashMap<Key, Slot>>> = OnceLock::new();
+    let Ok(meta) = std::fs::metadata(path) else {
+        return scan();
+    };
+    let key = (
+        TypeId::of::<T>(),
+        backend,
+        path.to_path_buf(),
+        meta.len(),
+        meta.modified().ok(),
+    );
+    let slot = {
+        let mut all = SCANNED.get_or_init(Default::default).lock().unwrap();
+        if all.len() >= KEEP && !all.contains_key(&key) {
+            all.clear();
+        }
+        all.entry(key).or_default().clone()
+    };
+    let mut kept = slot.lock().unwrap();
+    if let Some(t) = kept.as_ref().and_then(|v| v.downcast_ref::<T>()) {
+        return Ok(t.clone());
+    }
+    let t = scan()?;
+    *kept = Some(Arc::new(t.clone()));
+    Ok(t)
+}
+
 pub fn timing_of(mut samples: Vec<(f64, f64)>) -> Timing {
     samples.sort_by(|a, b| a.0.total_cmp(&b.0));
     let times: Vec<f64> = samples.iter().map(|s| s.0).collect();
@@ -546,6 +629,9 @@ pub enum Pace {
 
 /// How many frames are asked for ahead of the one drawn: the stage reads up to 6 at once.
 pub const AHEAD: usize = 6;
+/// A clip coming into view in real time shows a frame from the one it came in at for this many frames; past them (a
+/// jump), from the one drawn. As far as a native reader decodes forward rather than seek (ahead.rs `FORWARD`).
+const ENTERING: usize = 48;
 
 enum Source {
     Asked(Box<dyn Decoder>),
@@ -559,22 +645,61 @@ enum Source {
 struct Fed {
     timing: Timing,
     frames: std::collections::BTreeMap<usize, Arc<Picture>>,
+    /// All offsets used by this drawing, including hits on the last picture.
+    used: std::collections::BTreeSet<usize>,
     /// the frames asked for since the host last read them, in the order wanted
     wanted: Vec<usize>,
     /// a frame drawn since the host last read them was not here: it showed an earlier one, or nothing
     waited: bool,
 }
 
-/// How many decoded frames a fed clip keeps: those ahead of the one shown, and a few behind for a short step back.
+/// Normal cache budget. A drawing with more distinct offsets needs one picture per offset until it completes.
 const FED_KEEP: usize = 3 * AHEAD;
 
 impl Fed {
     fn ask(&mut self, frames: impl IntoIterator<Item = usize>) {
         for i in frames {
-            if !self.frames.contains_key(&i) && !self.wanted.contains(&i) {
+            if !self.wanted.contains(&i) {
                 self.wanted.push(i);
             }
         }
+    }
+
+    /// A readback shares one source across elements. Trimming while visiting one
+    /// element can evict a picture another element needs on this very draw.
+    fn finish_draw(&mut self) {
+        if self.used.len() > 1 {
+            // Spend spare slots on the nearest frames across all offsets. Do not
+            // send the decoder back to an earlier offset for speculative work.
+            self.wanted.retain(|i| !self.used.contains(i));
+            self.wanted.sort_unstable_by_key(|&i| {
+                let distance = self
+                    .used
+                    .range(..=i)
+                    .next_back()
+                    .map_or(usize::MAX, |start| i - start);
+                (distance, i)
+            });
+            self.wanted
+                .truncate(FED_KEEP.saturating_sub(self.used.len()));
+            self.frames
+                .retain(|i, _| self.used.contains(i) || self.wanted.contains(i));
+            if self.waited {
+                self.wanted.clear();
+                self.wanted.extend(&self.used);
+            } else {
+                self.wanted.sort_unstable();
+            }
+        } else if let Some(&index) = self.used.first() {
+            self.trim(index);
+        } else {
+            // A cut can leave an oversized drawing with no next sample from this source.
+            while self.frames.len() > FED_KEEP {
+                self.frames.pop_last();
+            }
+        }
+        self.used.clear();
+        self.wanted.retain(|i| !self.frames.contains_key(i));
     }
 
     /// Lets go of frames far behind `index`, and of the farthest ahead when more than [`FED_KEEP`] are kept.
@@ -651,6 +776,8 @@ struct Clip {
     last: Option<(usize, Arc<Picture>)>,
     /// the drawn frame ([`Media::next_frame`]) it was last asked for in
     drawn: u64,
+    /// in a real-time preview, the frame it came into view at while none from there is back yet
+    entering: Option<usize>,
 }
 
 /// The pictures and clips a project's frames draw, opened once and kept, with a backend to decode them.
@@ -677,6 +804,10 @@ pub struct Media {
     /// clips and pictures a fed backend was asked for that the host has not handed in
     unopened: std::collections::BTreeSet<Stream>,
     pub(crate) host_preview: bool,
+    /// a live preview that never waits on a clip coming into view ([`Media::set_real_time`])
+    real_time: bool,
+    /// clips coming into view that had no frame yet: in the draw being drawn, and in the one before
+    entering: (usize, usize),
 }
 
 /// Clips still opening are waited for, so their decode threads are joined (their readers dropped) before the media
@@ -710,6 +841,8 @@ impl Media {
             svgs: HashMap::new(),
             unopened: Default::default(),
             host_preview: false,
+            real_time: false,
+            entering: (0, 0),
         }
     }
 
@@ -789,9 +922,11 @@ impl Media {
         self.clips.insert(
             key,
             Ok(Clip {
+                entering: None,
                 drawn: self.frame,
                 decoder: Source::Fed(Fed {
                     timing,
+                    used: Default::default(),
                     frames: Default::default(),
                     wanted: vec![],
                     waited: false,
@@ -845,10 +980,14 @@ impl Media {
                     decoder: Source::Fed(f),
                     drawn,
                     ..
-                }) if !f.wanted.is_empty()
-                    || f.waited
-                    || (!src.element.is_empty() && *drawn == self.frame) =>
-                {
+                }) => {
+                    f.finish_draw();
+                    if f.wanted.is_empty()
+                        && !f.waited
+                        && (src.element.is_empty() || *drawn != self.frame)
+                    {
+                        return None;
+                    }
                     Some(Wanted {
                         src: src.src.clone(),
                         preview: src.element.clone(),
@@ -885,10 +1024,23 @@ impl Media {
         }
     }
 
+    /// How a live preview ([`Pace::Live`]) treats a clip coming into view whose frame is not decoded yet. Exact (the
+    /// default): the drawing thread waits for it, so every frame shows every clip at its own frame. Real time: nothing
+    /// waits; the clip is drawn from the first draw its frame is back in, and while a clip waits so, clips playing on
+    /// read no further ahead than the frame they show next. An export is exact whatever this says.
+    pub fn set_real_time(&mut self, on: bool) {
+        self.real_time = on;
+    }
+
+    pub fn real_time(&self) -> bool {
+        self.real_time && self.pace == Pace::Live
+    }
+
     /// A new frame is being drawn: a clip not asked for in the one before comes back into view (after a cut) rather
     /// than playing on.
     pub fn next_frame(&mut self) {
         self.frame += 1;
+        self.entering = (0, self.entering.0);
         if self.backend.fed() {
             self.clips.retain(|key, c| {
                 key.element.is_empty() || c.as_ref().is_ok_and(|clip| clip.drawn + 2 >= self.frame)
@@ -935,8 +1087,11 @@ impl Media {
         }
     }
 
-    /// A reader never waits for a seat on the drawing thread. Limit speculative readers
-    /// first. A visible element beyond the limit can still draw synchronously.
+    /// A reader never waits for a seat on the drawing thread. Seats bound the decoders at work, retiring ones too (a
+    /// retiring reader finishes the frame it is decoding, a seek from a key frame included). Letting a clip drawn now
+    /// past them (#1534, bcc000ee) put some 50 decoders on one 4K hardware decoder on the Mac mini, and none kept up.
+    /// A clip drawn beyond them is decoded on the drawing thread in exact; in real time it waits for a seat, its track
+    /// holding its picture ([`Media::still_for`]).
     fn request(&mut self, key: &Stream) -> bool {
         if self.pace != Pace::Live || self.frames.contains_key(&key.src) {
             return true;
@@ -1041,6 +1196,7 @@ impl Media {
                             decoder: Source::Ahead(Box::new(r)),
                             plans: HashMap::new(),
                             last: None,
+                            entering: None,
                         });
                     self.clips.insert(key.clone(), got);
                 }
@@ -1254,6 +1410,7 @@ impl Media {
                 decoder,
                 plans: HashMap::new(),
                 last: None,
+                entering: None,
             });
             self.clips.insert(key.clone(), got);
         }
@@ -1283,8 +1440,14 @@ impl Media {
         if let Some(p) = self.given.get(&(src.to_owned(), k)) {
             return Ok(p.clone());
         }
-        let (pace, frame) = (self.pace, self.frame);
+        let (pace, frame, real_time, cut_waits) =
+            (self.pace, self.frame, self.real_time, self.entering.1 > 0);
         if !self.request(&key) {
+            // no seat: in real time the clip waits for one, not the drawing thread
+            if self.real_time() {
+                self.entering.0 += 1;
+                return Err(err(PENDING));
+            }
             let mut decoder = self.backend.open_clip(&self.path(src))?;
             let frames = still_frames(decoder.timing(), rate);
             let index = frames
@@ -1292,6 +1455,37 @@ impl Media {
                 .or_else(|| frames.last())
                 .ok_or_else(|| err(format!("{src} has no video frames")))?;
             return decoder.frame(*index).map(Arc::new);
+        }
+        // in real time a clip not open yet is opened off the drawing thread, as a coming cut's is
+        if self.real_time() && !self.clips.contains_key(&key) && !self.frames.contains_key(src) {
+            use std::sync::mpsc::TryRecvError;
+            match self.opening.get(&key).map(|o| o.try_recv()) {
+                // no thread to open it on: opened here below
+                None => {
+                    self.start_open(key.clone(), false);
+                    if self.opening.contains_key(&key) {
+                        self.entering.0 += 1;
+                        return Err(err(PENDING));
+                    }
+                }
+                Some(Err(TryRecvError::Empty)) => {
+                    self.entering.0 += 1;
+                    return Err(err(PENDING));
+                }
+                Some(got) => {
+                    self.opening.remove(&key);
+                    let got = got
+                        .unwrap_or_else(|_| Err(err("the thread opening the clip ended")))
+                        .map(|r| Clip {
+                            drawn: 0,
+                            decoder: Source::Ahead(Box::new(r)),
+                            plans: HashMap::new(),
+                            last: None,
+                            entering: None,
+                        });
+                    self.clips.insert(key.clone(), got);
+                }
+            }
         }
         let readers = self.requested.len().max(1);
         let clip = self.clip(&key)?;
@@ -1307,6 +1501,9 @@ impl Media {
         };
         let k = k.max(0) as usize;
         let index = plan.get(k).copied().unwrap_or(last);
+        if let Source::Fed(f) = &mut clip.decoder {
+            f.used.insert(index);
+        }
         if let Some((i, p)) = &clip.last
             && *i == index
         {
@@ -1326,17 +1523,18 @@ impl Media {
             Source::Fed(f) => {
                 // this frame first, then the next ones the film shows
                 f.ask(std::iter::once(index).chain(next(k + 1).take(AHEAD)));
-                f.wanted.retain(|&i| !f.frames.contains_key(&i));
                 match (f.frames.get(&index).cloned(), &clip.last) {
-                    (Some(p), _) => {
-                        f.trim(index);
-                        (index, p)
-                    }
-                    // not handed in yet: the frame shown stays (a preview never waits; an export draws again once the
-                    // host has handed in what it wanted)
+                    (Some(p), _) => (index, p),
+                    // not handed in yet: the latest frame handed in before it shows, or the frame shown stays (a
+                    // preview never waits; an export draws again once the host has handed in what it wanted). A
+                    // host decoding behind the clock hands in frames the clock has passed: the film moves on with
+                    // them, rather than holding the last frame that came in time.
                     (None, Some((i, held))) if in_view => {
                         f.waited = true;
-                        (*i, held.clone())
+                        match f.frames.range(..index).next_back() {
+                            Some((&j, p)) if j > *i || *i > index => (j, p.clone()),
+                            _ => (*i, held.clone()),
+                        }
                     }
                     (None, _) => {
                         f.waited = true;
@@ -1356,10 +1554,39 @@ impl Media {
                     });
                     depth = depth.min(r.live_depth(frame == 1 && clip.last.is_none(), budget));
                 }
+                // A cut waited on in the draw before: clips playing on read only what the clock shows next, so the
+                // decoders (one GPU, a few cores) go to the clip coming into view first.
+                if pace == Pace::Live && real_time && cut_waits && in_view {
+                    depth = 1;
+                }
                 match (pace, &clip.last) {
                     // a clip coming back into view waits for its frame: the one it showed last time is from
                     // somewhere else in it, and would flash up wrong
-                    (Pace::Live, Some(held)) if in_view => r.live(index, plan, held, depth),
+                    (Pace::Live, Some(held)) if in_view => {
+                        clip.entering = None;
+                        r.live(index, plan, held, depth)
+                    }
+                    // in real time it is not waited on: the element is drawn without it (its track holds the picture
+                    // it showed before, crate::Painter) until a frame from the one it came into view at is back
+                    (Pace::Live, _) if real_time => {
+                        let first = match clip.entering {
+                            Some(first) if first <= index && index <= first + ENTERING => first,
+                            _ => index,
+                        };
+                        clip.entering = Some(first);
+                        match r.enter(first, index, next(k + 1).take(depth))? {
+                            Some(got) => {
+                                clip.entering = None;
+                                got
+                            }
+                            None => {
+                                // shown nothing yet: the next draw is not playing on from an older picture
+                                clip.last = None;
+                                self.entering.0 += 1;
+                                return Err(err(PENDING));
+                            }
+                        }
+                    }
                     _ => (index, r.frame(index, next(k + 1).take(depth))?),
                 }
             }
@@ -1494,11 +1721,16 @@ mod tests {
         n: usize,
         ms: u64,
         decoded: Arc<std::sync::Mutex<Vec<usize>>>,
+        turns: Arc<ahead::Turns>,
     }
     struct CountedClip(Timing, u64, Arc<std::sync::Mutex<Vec<usize>>>);
     impl Backend for Counted {
         fn name(&self) -> &'static str {
             "counted"
+        }
+        // it only sleeps, so it takes turns with no other backend's decoders (the tests running beside it)
+        fn turns(&self) -> Arc<ahead::Turns> {
+            self.turns.clone()
         }
         fn open_clip(&self, _: &Path) -> Result<Box<dyn Decoder>, Error> {
             Ok(Box::new(CountedClip(
@@ -1524,6 +1756,7 @@ mod tests {
             n,
             ms,
             decoded: decoded.clone(),
+            turns: ahead::Turns::new(4),
         };
         (Media::new(Box::new(b), "/").pace(pace), decoded)
     }
@@ -1678,6 +1911,108 @@ mod tests {
         assert_eq!(m.shown_for("c.mp4", "a"), Some(118));
         assert_eq!(m.shown_for("c.mp4", "b"), Some(60));
         assert_eq!(m.shown_for("c.mp4", "next"), Some(39));
+    }
+
+    #[test]
+    fn in_real_time_a_clip_coming_into_view_is_not_waited_on() {
+        // #1534: eight 4K clips on one GPU left a cut's first frame undecoded, and the drawing thread waited ~400 ms
+        let (mut m, _) = counted(300, 60, Pace::Live);
+        m.set_real_time(true);
+        m.next_frame();
+        let t = std::time::Instant::now();
+        assert_eq!(m.still_for("c.mp4", "in", 39, 30.0).unwrap_err().0, PENDING);
+        assert!(t.elapsed().as_millis() < 30, "{:?}", t.elapsed());
+        // drawn from the first draw a frame from the one it came in at is back, never one before it
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        let mut k = 39;
+        let shown = loop {
+            k += 1;
+            m.next_frame();
+            match m.still_for("c.mp4", "in", k, 30.0) {
+                Ok(p) => break p.pixels[0] as i64,
+                Err(e) => assert_eq!(e.0, PENDING),
+            }
+            assert!(std::time::Instant::now() < until);
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        };
+        assert!((39..=k).contains(&shown), "{shown} at {k}");
+        // then it plays on as any clip in view
+        m.next_frame();
+        assert!(m.still_for("c.mp4", "in", k + 1, 30.0).is_ok());
+    }
+
+    #[test]
+    fn in_real_time_a_clip_with_no_seat_waits_for_one_off_the_drawing_thread() {
+        // #1534: past the seats, a clip drawn was decoded from its key frame on the drawing thread at every draw
+        let (mut m, _) = counted(300, 0, Pace::Live);
+        m.set_real_time(true);
+        m.next_frame();
+        for k in 0..20 {
+            m.preroll_for("c.mp4", &format!("cut{k}"), 30 + k, 30.0);
+        }
+        let t = std::time::Instant::now();
+        assert_eq!(
+            m.still_for("c.mp4", "drawn", 40, 30.0).unwrap_err().0,
+            PENDING
+        );
+        assert!(!m.clips.contains_key(&m.stream("c.mp4", "drawn")));
+        assert!(t.elapsed().as_millis() < 30, "{:?}", t.elapsed());
+    }
+
+    #[test]
+    fn in_real_time_a_clip_is_opened_off_the_drawing_thread() {
+        let freed = Arc::new(AtomicU64::new(0));
+        let mut m = Media::new(Box::new(Freed { ms: 80, freed }), "/").pace(Pace::Live);
+        m.set_real_time(true);
+        m.next_frame();
+        let t = std::time::Instant::now();
+        assert_eq!(m.still_for("c.mp4", "in", 0, 30.0).unwrap_err().0, PENDING);
+        assert!(t.elapsed().as_millis() < 40, "{:?}", t.elapsed());
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        let mut k = 0;
+        loop {
+            k += 1;
+            m.next_frame();
+            if m.still_for("c.mp4", "in", k, 30.0).is_ok() {
+                break;
+            }
+            assert!(std::time::Instant::now() < until);
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    }
+
+    #[test]
+    fn a_file_is_scanned_once_until_it_changes() {
+        let dir = std::env::temp_dir().join(format!("moga-scanned-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("clip.mp4");
+        std::fs::write(&file, b"one").unwrap();
+        let scans = AtomicU64::new(0);
+        let scan = || {
+            scans.fetch_add(1, Ordering::Relaxed);
+            Ok(std::fs::read(&file).unwrap().len())
+        };
+        // eight readers of one file at once read it once
+        std::thread::scope(|s| {
+            for _ in 0..8 {
+                s.spawn(|| assert_eq!(scanned("test", &file, scan).unwrap(), 3));
+            }
+        });
+        assert_eq!(scans.load(Ordering::Relaxed), 1);
+        // a failed read is not kept
+        assert!(scanned::<usize>("test", &file.with_extension("mov"), || Err(err("no"))).is_err());
+        // changed (another length): read again
+        std::fs::write(&file, b"three").unwrap();
+        assert_eq!(scanned("test", &file, scan).unwrap(), 5);
+        assert_eq!(scans.load(Ordering::Relaxed), 2);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn exact_waits_for_a_clip_coming_into_view() {
+        let (mut m, _) = counted(300, 20, Pace::Live);
+        m.next_frame();
+        assert_eq!(m.still_for("c.mp4", "in", 39, 30.0).unwrap().pixels[0], 39);
     }
 
     #[test]
@@ -1840,6 +2175,38 @@ mod tests {
     }
 
     #[test]
+    fn a_fed_clip_decoded_behind_the_clock_plays_on_with_the_frames_that_come() {
+        // #1495: the host hands in frames the clock has already passed; the film moves on with them rather than
+        // holding the last frame that came in time
+        let mut m = fed(600);
+        m.put_frame("clip.mp4", 0, px(0)).unwrap();
+        m.next_frame();
+        assert_eq!(m.still("clip.mp4", 0, 30.0).unwrap().pixels[0], 0);
+        m.wants();
+        for (drawn, came) in [(10, 4), (20, 15), (30, 27)] {
+            m.put_frame("clip.mp4", came, px(came)).unwrap();
+            m.next_frame();
+            assert_eq!(
+                m.still("clip.mp4", drawn, 30.0).unwrap().pixels[0],
+                came as u8
+            );
+            assert_eq!(m.shown("clip.mp4"), Some(came));
+            assert_eq!(
+                m.wants()[0].frames.first(),
+                Some(&(drawn as usize)),
+                "the frame drawn is still asked for first"
+            );
+        }
+        // nothing newer came: the frame shown stays
+        m.next_frame();
+        assert_eq!(m.still("clip.mp4", 31, 30.0).unwrap().pixels[0], 27);
+        // and stepping back shows the latest frame before the one drawn, not one after it
+        m.put_frame("clip.mp4", 25, px(25)).unwrap();
+        m.next_frame();
+        assert_eq!(m.still("clip.mp4", 26, 30.0).unwrap().pixels[0], 25);
+    }
+
+    #[test]
     fn a_fed_clip_coming_back_after_a_cut_waits_rather_than_flash_an_old_frame() {
         let mut m = fed(600);
         m.put_frame("clip.mp4", 10, px(10)).unwrap();
@@ -1937,6 +2304,66 @@ mod tests {
     }
 
     #[test]
+    fn fed_offsets_converge_even_when_only_one_frame_arrives_per_draw() {
+        let mut m = fed(600);
+        let offsets = [180, 0, 120, 60, 120];
+        let mut delivered = vec![];
+        for _ in 0..=offsets.len() {
+            m.next_frame();
+            let shown = offsets.map(|i| m.still("clip.mp4", i, 30.).ok().map(|p| p.pixels[0]));
+            let asks = m.wants();
+            if !asks.iter().any(|w| w.waited) {
+                assert_eq!(shown, offsets.map(|i| Some(i as u8)));
+                assert_eq!(delivered.len(), 4);
+                return;
+            }
+            let index = asks[0].frames[0];
+            assert!(
+                offsets.contains(&(index as i64)),
+                "prefetch before a missing frame: {index}"
+            );
+            assert!(!delivered.contains(&index), "asked again for {index}");
+            delivered.push(index);
+            m.put_frame("clip.mp4", index, px(index)).unwrap();
+        }
+        panic!("never got all offsets in one draw: {delivered:?}");
+    }
+
+    #[test]
+    fn a_fed_draw_can_exceed_the_cache_budget_then_release_its_offsets() {
+        let mut m = fed(600);
+        let count = FED_KEEP + 2;
+        let indices: Vec<_> = (0..count).map(|n| n * 10).collect();
+        m.next_frame();
+        for &i in indices.iter().rev() {
+            assert_eq!(m.still("clip.mp4", i as i64, 30.).unwrap_err().0, PENDING);
+        }
+        assert_eq!(m.wants()[0].frames, indices);
+        for &i in &indices {
+            m.put_frame("clip.mp4", i, px(i)).unwrap();
+        }
+        m.next_frame();
+        for &i in indices.iter().rev() {
+            assert_eq!(
+                m.still("clip.mp4", i as i64, 30.).unwrap().pixels[0],
+                i as u8
+            );
+        }
+        assert!(m.wants().is_empty());
+        let cached = |m: &Media| {
+            let Source::Fed(f) = &m.clips[&Stream::file("clip.mp4")].as_ref().unwrap().decoder
+            else {
+                panic!("fed")
+            };
+            f.frames.len()
+        };
+        assert_eq!(cached(&m), count);
+        m.next_frame();
+        m.wants();
+        assert!(cached(&m) <= FED_KEEP);
+    }
+
+    #[test]
     fn a_fed_clip_keeps_a_bounded_number_of_frames() {
         let mut m = fed(600);
         for i in 0..200 {
@@ -1944,6 +2371,7 @@ mod tests {
         }
         m.next_frame();
         m.still("clip.mp4", 100, 30.0).unwrap();
+        m.wants();
         let Some(Ok(Clip {
             decoder: Source::Fed(f),
             ..
@@ -2326,6 +2754,7 @@ mod tests {
                 n: 0,
                 ms: 0,
                 decoded: Default::default(),
+                turns: ahead::Turns::new(4),
             }),
             "/",
         )

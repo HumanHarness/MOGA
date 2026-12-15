@@ -1,12 +1,13 @@
 // The page's side of MOGA's engine in a worker (engine-worker.ts, docs: "Web engine in a worker"), for the web
 // Studio's tab (boot.ts) and the phone app's engine page (engine.ts): the page starts the worker, answers what needs
-// its document (a stage in an iframe, sound decoded by Web Audio), and hands it each request the service worker
+// its document (a stage in an iframe, sound decoded by Web Audio, an export's <Html> pages), and hands it each request the service worker
 // forwards, with the port its answer streams back on.
 import { addSink } from '../../core/log.ts';
 import { channel } from './rpc.ts';
 import { stageHandlers } from './stage-host.ts';
 import { netHandlers } from './app-net.ts';
 import { mixHandlers } from './audio-mix.ts';
+import { pagesHandlers } from './pages-host.ts';
 import { registerServiceWorker } from './sw-register.ts';
 import { settingsText } from './words.ts';
 
@@ -25,7 +26,7 @@ export const engineInWorker = () => new URLSearchParams(location.search).get('en
 export async function startEngineWorker({ app = false, starting }: { app?: boolean; starting?: () => void } = {}): Promise<Worker> {
   await registerServiceWorker();
   const worker = new Worker(new URL('./engine-worker.ts', import.meta.url), { type: 'module', name: 'moga-engine' });
-  channel(worker, { ...stageHandlers, ...mixHandlers, ...(app ? netHandlers : {}) });
+  channel(worker, { ...stageHandlers, ...mixHandlers, ...pagesHandlers, ...(app ? netHandlers : {}) });
   // this page's own log lines (a crash noticed at start, a stage's error) go to the engine, whose log a report sends
   addSink((e) => worker.postMessage({ moga: 'log', entry: e }));
   starting?.();
