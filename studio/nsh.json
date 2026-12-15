@@ -8,7 +8,7 @@
   "windows": { "removeOnUninstall": ["engine"] },
   "theme": "theme.json",
   "dependencies": {
-    "moga-native": { "path": "ext/moga-native", "targets": ["macos", "windows"] }
+    "moga-native": { "path": "ext/moga-native", "targets": ["macos", "windows", "linux"] }
   },
   "updater": {
     "url": "https://download.trymoga.app/latest.json",

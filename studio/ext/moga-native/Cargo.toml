@@ -13,9 +13,9 @@ description = "The Studio's own native code: the app icon in the Dock and the ta
 # this crate share one core.
 nsh-core = "0.9"
 
-# The preview drawn natively by MOGA's engine in a GPU view on the Studio's own device (src/stage.rs, #1499). macOS for
-# now; Linux too so the cloud can check it (the app links this crate on macOS and Windows only).
-[target.'cfg(any(target_os = "macos", target_os = "linux"))'.dependencies]
+# The preview drawn natively by MOGA's engine in a GPU view on the Studio's own device (src/stage.rs, #1499), on every
+# desktop the app links this crate on.
+[target.'cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))'.dependencies]
 nsh-gpu = "0.9"
 moga-gpu = { path = "../../../engine" }
 serde = { version = "1", features = ["derive"] }
