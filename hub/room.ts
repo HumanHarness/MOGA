@@ -46,12 +46,12 @@ import { keepRoomBytes } from './space.ts';
 import { DELETED } from './project-life.ts';
 import { alive, devicesOf } from './plans.ts';
 import { fits, forReader, netOf, recheck, seatFor, takenOver } from './room-seat.ts';
-import { projectDependency, sourceGroups } from '../ops/sync-kinds.ts';
+import { projectDependency, sourceGroups, requiresUpgrade, UPGRADE } from '../ops/sync-kinds.ts';
 import { publicChanges, publicFiles, viewerMay } from './shares.ts';
 import { ShareCore, type ShareAsk, type ShareRec } from './room-share.ts';
 import { MetaCore, type MetaAsk } from './room-meta.ts';
 import { applyFor, type Applies, type Applying } from './room-apply.ts';
-import { incompatible, recoverable, forProject, requiresUpgrade, UPGRADE, legacyChanges, origin, overs, PATH, validChanges } from './room-check.ts';
+import { incompatible, recoverable, forProject, legacyChanges, origin, overs, PATH, validChanges } from './room-check.ts';
 
 export { forProject, legacyChanges };
 import { resumeDeletion } from './project-delete.ts';

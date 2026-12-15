@@ -32,7 +32,7 @@
 //   POST   /v1/projects/<id>/move { space }     to another space: yours or an organization's (orgs.ts)  (owner; org admin)
 //   (cloud renders, a render's video kept in a space to download, /v1/me/renders… and /v1/renders/…: renders.ts)
 import type { ProjectSupport } from '../core/sync-patch.ts';
-import { UPGRADE } from './room-check.ts';
+import { UPGRADE } from '../ops/sync-kinds.ts';
 import { LEGACY_HELD, legacyOwnedBy } from './legacy.ts';
 import { holds, listAsk, reads, release, reserve, spaceUsed } from './space.ts';
 import { renderRoute } from './renders.ts';

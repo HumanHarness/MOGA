@@ -149,3 +149,9 @@ export function keepView<F extends Record<string, unknown>>(have: F, want: F): F
   if (!view || !room || typeof room !== 'object') return want;
   return { ...want, 'moga.json': { ...room, view } };
 }
+
+// A 0.3 copy keeps the room's shadow even for files it cannot put on disk. On restart it then
+// tells the room to delete them. Refuse the whole batch, never just the apparently missing files.
+export const UPGRADE = { t: 'error', error: 'Update MOGA to sync this project. This version cannot read all of its files.' } as const;
+export const requiresUpgrade = (files: Record<string, unknown>, copy: ProjectSupport) =>
+  !(copy.projectFiles === true && copy.projectSources === true) && Object.keys(files).some((f) => unsupported(f, copy));

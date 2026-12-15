@@ -8,7 +8,7 @@
 // when the room is emptied, its life `deleting`, then `gone`, so a room whose project is gone refuses everyone however
 // long after. formal/delete/Delete.tla checks it (Tomb).
 import type { Files, ProjectSupport } from '../core/sync-patch.ts';
-import { requiresUpgrade } from './room-check.ts';
+import { requiresUpgrade } from '../ops/sync-kinds.ts';
 import { PROJECT, RESUME_AFTER_MS, type ProjectLife } from './project-life.ts';
 import type { Env, Row } from './base.ts';
 import type { ShareStore } from './room-share.ts';

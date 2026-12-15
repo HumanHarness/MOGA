@@ -2,14 +2,9 @@
 // for the shape the room keeps; and, for a copy from before keyframes changed alone, changes it can apply.
 import { branchHash } from '../core/branch-file.ts';
 import { hex } from './base.ts';
-import { projectSource, sourceGroup, unsupported, syncKind } from '../ops/sync-kinds.ts';
+import { projectSource, sourceGroup, unsupported, syncKind, UPGRADE } from '../ops/sync-kinds.ts';
 import { byProp, isBytes, type ProjectSupport, type Change, type Files, type FromRoom, type Origin, type Over } from '../core/sync-patch.ts';
 
-// A 0.3 copy keeps the room's shadow even for files it cannot put on disk. On restart it then
-// tells the room to delete them. Refuse the whole batch, never just the apparently missing files.
-export const UPGRADE = { t: 'error', error: 'Update MOGA to sync this project. This version cannot read all of its files.' } as const;
-export const requiresUpgrade = (files: Files, copy: ProjectSupport) =>
-  !(copy.projectFiles === true && copy.projectSources === true) && Object.keys(files).some((f) => unsupported(f, copy));
 export const incompatible = (changes: Change[], copy: ProjectSupport) => changes.some((c) => unsupported(c.file, copy));
 
 /** Even before a reconnect, keep an older copy's JSON intact when another one converts the project. */
