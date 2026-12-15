@@ -10,6 +10,7 @@ import '../App';
 keymap.bind(
   {
     f1: () => hide('properties'),
+    f2: () => hide('chat'),
     f6: () => openTab({ kind: 'tsx', name: 'compositions/layers.tsx' }),
     f7: () => void editTsx({ layer: 'badge', edit: { edit: 'value', node: 'bar', attr: 'radius', value: '{30}' } }),
   },

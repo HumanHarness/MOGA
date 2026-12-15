@@ -67,6 +67,15 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.press('id:preview-properties');
     await app.press('id:rail-properties');
     await app.waitFor('id:tsx-global');
+    // In a narrow three-panel window the column can fold to icons. The
+    // inspector remains available. Make room for the navigation tree again.
+    if (!app.shows('id:tsx-layer-title')) {
+      expect(app.shows('id:pin-grid')).toBe(true);
+      await app.keyboard.press('f2');
+      await app.waitUntil(() => !app.shows('id:panel-chat'));
+      if (!app.shows('id:tsx-layer-title')) await app.drag('label:调整面板宽度', { x: 440, y: 0 });
+    }
+    await app.waitFor('id:tsx-layer-title');
     expect(inPanel(app, 'id:tsx-layer-title')).toBe(false);
     await app.press('id:tsx-layer-title');
     await app.waitFor('id:tsx-node-title-draw');
@@ -80,6 +89,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await again.waitFor('id:tsx-global');
     await again.keyboard.press('f1');
     await again.waitUntil(() => !again.shows('id:panel-properties'));
+    await again.waitFor('id:tsx-layer-title');
     await again.press('id:tsx-layer-title');
     expect(again.shows('id:tsx-value-title-scale-key')).toBe(false);
     await again.press('id:preview-properties');
