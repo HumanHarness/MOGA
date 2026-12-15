@@ -59,7 +59,9 @@ export function pageBaker(o: PageBakeOptions) {
     for (const [start, count] of stretches(at, frames)) {
       if (!(await waitIdle(me))) return;
       const ask = () => o.ask({ op: 'pageBake', at: { frame: start, rate }, count });
-      let a = (await ask()).answer as { pages?: PageWanted[]; unhashed?: string[] } | null;
+      let a = (await ask()).answer as { pages?: PageWanted[]; unhashed?: string[]; none?: boolean } | null;
+      // no `<Html>` element in the composition: nothing to bake anywhere, and the engine is left to the preview
+      if (a?.none) return;
       if (a?.unhashed?.length) {
         await o.frames.tell(a.unhashed);
         if (me !== run) return;
