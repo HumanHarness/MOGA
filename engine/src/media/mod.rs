@@ -520,6 +520,56 @@ pub fn still_frames(timing: &Timing, rate: Rate) -> Vec<usize> {
 
 /// The frame times and end of a clip from its samples' presentation times and durations, in any order: sorted, the
 /// last one lasting as long as its own duration, or as the gap before it when it has none.
+/// What a backend read from a file once without decoding it (its frames' times, a sample table), kept for the process
+/// and shared by every clip that opens the file again while it is unchanged (the same length and modification time).
+/// A preview opens a file once per element that shows it: eight tracks cutting between four 4K files opened them 104
+/// times, each read through to the end for its times, and some 40 of those reads at once kept every reader waiting
+/// (#1542). Readers of one file that come together wait for the first one's read rather than read it again. A read
+/// that fails is not kept. `backend` keeps one backend's reading apart from another's of the same file.
+pub(crate) fn scanned<T: Clone + Send + Sync + 'static>(
+    backend: &'static str,
+    path: &Path,
+    scan: impl FnOnce() -> Result<T, Error>,
+) -> Result<T, Error> {
+    use std::any::{Any, TypeId};
+    use std::sync::{Mutex, OnceLock};
+    type Key = (
+        TypeId,
+        &'static str,
+        PathBuf,
+        u64,
+        Option<std::time::SystemTime>,
+    );
+    type Slot = Arc<Mutex<Option<Arc<dyn Any + Send + Sync>>>>;
+    /// Files kept at most; past them, the ones kept are dropped (a film rarely shows more).
+    const KEEP: usize = 256;
+    static SCANNED: OnceLock<Mutex<HashMap<Key, Slot>>> = OnceLock::new();
+    let Ok(meta) = std::fs::metadata(path) else {
+        return scan();
+    };
+    let key = (
+        TypeId::of::<T>(),
+        backend,
+        path.to_path_buf(),
+        meta.len(),
+        meta.modified().ok(),
+    );
+    let slot = {
+        let mut all = SCANNED.get_or_init(Default::default).lock().unwrap();
+        if all.len() >= KEEP && !all.contains_key(&key) {
+            all.clear();
+        }
+        all.entry(key).or_default().clone()
+    };
+    let mut kept = slot.lock().unwrap();
+    if let Some(t) = kept.as_ref().and_then(|v| v.downcast_ref::<T>()) {
+        return Ok(t.clone());
+    }
+    let t = scan()?;
+    *kept = Some(Arc::new(t.clone()));
+    Ok(t)
+}
+
 pub fn timing_of(mut samples: Vec<(f64, f64)>) -> Timing {
     samples.sort_by(|a, b| a.0.total_cmp(&b.0));
     let times: Vec<f64> = samples.iter().map(|s| s.0).collect();
@@ -1885,6 +1935,33 @@ mod tests {
             assert!(std::time::Instant::now() < until);
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
+    }
+
+    #[test]
+    fn a_file_is_scanned_once_until_it_changes() {
+        let dir = std::env::temp_dir().join(format!("moga-scanned-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("clip.mp4");
+        std::fs::write(&file, b"one").unwrap();
+        let scans = AtomicU64::new(0);
+        let scan = || {
+            scans.fetch_add(1, Ordering::Relaxed);
+            Ok(std::fs::read(&file).unwrap().len())
+        };
+        // eight readers of one file at once read it once
+        std::thread::scope(|s| {
+            for _ in 0..8 {
+                s.spawn(|| assert_eq!(scanned("test", &file, scan).unwrap(), 3));
+            }
+        });
+        assert_eq!(scans.load(Ordering::Relaxed), 1);
+        // a failed read is not kept
+        assert!(scanned::<usize>("test", &file.with_extension("mov"), || Err(err("no"))).is_err());
+        // changed (another length): read again
+        std::fs::write(&file, b"three").unwrap();
+        assert_eq!(scanned("test", &file, scan).unwrap(), 5);
+        assert_eq!(scans.load(Ordering::Relaxed), 2);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

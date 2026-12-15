@@ -402,7 +402,10 @@ impl Clip {
                     && cw % 2 == 0
                     && ch % 2 == 0
             });
-            clip.timing = clip.scan()?;
+            // read once per file (#1542)
+            let path = std::path::PathBuf::from(&clip.path);
+            let timing = super::scanned("libav", &path, || clip.scan())?;
+            clip.timing = timing;
             clip.open_decoder(hardware == Hardware::Auto && clip.nv12.is_some(), overlap)?;
         }
         Ok(clip)

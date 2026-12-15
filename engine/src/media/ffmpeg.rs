@@ -159,7 +159,10 @@ impl Backend for Ffmpeg {
                 && w % 2 == 0
                 && h % 2 == 0
         });
-        let packets = probe(&["-show_entries", "packet=pts,duration,flags"])?;
+        // read once per file (#1542): every packet of the stream, from an ffprobe process
+        let packets = super::scanned("ffmpeg", path, || {
+            probe(&["-show_entries", "packet=pts,duration,flags"])
+        })?;
         let mut keys = Vec::new();
         let samples: Vec<(f64, f64)> = packets["packets"]
             .as_array()
