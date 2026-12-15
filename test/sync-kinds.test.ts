@@ -56,3 +56,40 @@ test('only content-addressed branch files go live, including records as exact te
   for (const rel of ['.branches/records/current.json', '.branches/private.txt', `.branches/objects/${hash}.txt.tmp`, `history/branches/${hash}.json`])
     assert.equal(syncKind(rel)?.when, 'local', rel);
 });
+
+test('only source package paths and project files can travel, never private or temporary files', () => {
+  for (const f of [
+    'packages/@moga/title/more/shape.tsx',
+    'packages/@moga/title/data.json',
+    'packages/@moga/title/fonts.css',
+    'components/card.tsx',
+    'presets/test.layer.tsx',
+    'custom.tokens.json',
+  ])
+    assert.ok(syncedNow(f), f);
+  for (const f of ['packages/@moga/title/media/font.WOFF2', 'packages/@moga/title/media/photo.jpg']) assert.ok(syncedBytes(f) && !syncedNow(f), f);
+  for (const f of [
+    'packages/test/card.tsx',
+    'packages/@moga/no.path/card.tsx',
+    'packages/@moga/title/.env',
+    'packages/@moga/title/.env.json',
+    'packages/@moga/title/private.key',
+    'packages/@moga/title/../../card.tsx',
+    'packages/@moga/title\\card.tsx',
+    'packages/@moga/title/node_modules/pkg/token.js',
+    'packages/@moga/title/.git/config.json',
+    'packages/@moga/title/.build/component.js',
+    'packages/@moga/title.importing-21/card.tsx',
+    'presets/temp.tsx',
+    'presets/../card.layer.tsx',
+    'components/.local.tsx',
+    'components/card.tsx.partial',
+    '.env.tokens.json',
+    'hub.json',
+    'secret.json',
+    'components/my-card/.env',
+    'library/.env.local',
+    'media/.env',
+  ])
+    assert.ok(!syncedNow(f) && !syncedBytes(f), f);
+});

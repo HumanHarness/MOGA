@@ -49,7 +49,10 @@ const PRELUDE = `(function (cfg) {
 export function codePage(html: string, cfg: CodePageConfig, base: string): string {
   const three = threeRoot(base);
   const imports = { three: `${three}build/three.module.js`, 'three/addons/': `${three}examples/jsm/` };
-  const body = html.replace(/(["'(=]\s*)\/media\//g, `$1${base}media/`);
+  // a project file ("/media/x") as "./media/x": <base> already points at the project and every relative URL of the page
+  // resolves against it, so `base` is not put in front again (#1496); "./", since a module import of a bare "media/x"
+  // is a package name, not a path
+  const body = html.replace(/(["'(=]\s*)\/media\//g, '$1./media/');
   return (
     '<!doctype html><html><head><meta charset="utf-8"><meta name="color-scheme" content="light dark">' +
     `<base href="${base}">` +

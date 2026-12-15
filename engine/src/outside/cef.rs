@@ -206,7 +206,7 @@ enum Load {
     Loading,
     /// its document loaded: its pictures carry its frame marker
     Ready,
-    /// its document did not load (CEF's reason); for good, as a reload of it would not either
+    /// its document, or a file it asked for, did not load (CEF's reason); for good, as a reload of it would not either
     Failed(String),
 }
 
@@ -379,11 +379,13 @@ fn copy_in(want: &Want, src: &wgpu::Texture, origin: [i32; 2]) {
         pass.set_bind_group(0, &group, &[]);
         pass.draw(0..3, 0..1);
     }
-    let idx = want.queue.submit([enc.finish()]);
-    let _ = want.device.poll(wgpu::PollType::Wait {
-        submission_index: Some(idx),
-        timeout: None,
-    });
+    // waited on only when the queue took it (wgpu 31: no index otherwise)
+    if let Some(idx) = want.queue.submit([enc.finish()]) {
+        let _ = want.device.poll(wgpu::PollType::Wait {
+            submission_index: Some(idx),
+            timeout: None,
+        });
+    }
 }
 
 /// The frame marker under the page: frame + 1, read from the 16 cells' centres. `green(x, y)` is a pixel's green byte
@@ -446,6 +448,8 @@ unsafe fn wrap(
                 height: h,
                 depth: 1,
             },
+            // the texture is ours (an IOSurface's): nothing else to release with it
+            None,
         );
         drop(hal);
         Some(device.create_texture_from_hal::<wgpu::hal::api::Metal>(
@@ -463,7 +467,11 @@ unsafe fn wrap(
                 format: wgpu::TextureFormat::Bgra8Unorm,
                 usage: wgpu::TextureUsages::TEXTURE_BINDING,
                 view_formats: &[],
+                texture_binding_view_dimension: None,
             },
+            // the frame decoded (or the page drawn) is its contents: wgpu never clears it; its state unknown to wgpu
+            wgpu::TextureUses::UNINITIALIZED,
+            true,
         ))
     }
 }
@@ -613,6 +621,7 @@ wrap_render_handler! {
                     format: wgpu::TextureFormat::Bgra8Unorm,
                     usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
                     view_formats: &[],
+                    texture_binding_view_dimension: None,
                 });
                 want.queue.write_texture(
                     src.as_image_copy(),
@@ -651,6 +660,62 @@ wrap_load_handler! {
     }
 }
 
+wrap_resource_request_handler! {
+    struct Fetches { _x: (), }
+    impl ResourceRequestHandler {
+        // every load goes ahead: the trait's default answer is RV_CANCEL (0), which would cancel the page itself
+        fn on_before_resource_load(&self, _browser: Option<&mut Browser>, _frame: Option<&mut Frame>, _request: Option<&mut cef::Request>, _callback: Option<&mut Callback>) -> ReturnValue {
+            ReturnValue::CONTINUE
+        }
+        // A file a page asks for (a module, a picture, a stylesheet, a fetch) that does not come is a failure of the
+        // page, as its document not loading is: Chromium tells the page's script nothing of a missing module, and
+        // CEF's console gets no network error, so the page would draw without it and nothing would say why (#1515).
+        // A load cancelled (by a reload going back in time) is no failure; the document itself is on_load_error's.
+        fn on_resource_load_complete(&self, browser: Option<&mut Browser>, _frame: Option<&mut Frame>, request: Option<&mut cef::Request>, response: Option<&mut Response>, status: UrlrequestStatus, _received_content_length: i64) {
+            let (Some(b), Some(request)) = (browser, request) else { return };
+            if request.resource_type() == ResourceType::MAIN_FRAME || status == UrlrequestStatus::CANCELED {
+                return;
+            }
+            let http = response.as_ref().map(|r| r.status()).unwrap_or(0);
+            let failed = status == UrlrequestStatus::FAILED || http >= 400;
+            if !failed {
+                return;
+            }
+            let url = CefString::from(&request.url()).to_string();
+            let error = response.map(|r| r.error()).unwrap_or_default();
+            // Chromium's name for it (ERR_FILE_NOT_FOUND), as the document's own load error says it
+            let why = if http >= 400 { format!("HTTP {http}") } else { format!("{:?}", error.as_ref()) };
+            // this runs on CEF's IO thread; the pages' state is the UI thread's (the one that pumps CEF's message loop)
+            let mut task = FetchFailed::new(b.identifier(), format!("{url} did not load ({why})"));
+            post_task(ThreadId::UI, Some(&mut task));
+        }
+    }
+}
+
+wrap_task! {
+    struct FetchFailed { id: i32, why: String, }
+    impl Task {
+        fn execute(&self) {
+            PAGES.with_borrow_mut(|p| {
+                if let Some(s) = p.get_mut(&self.id)
+                    && !matches!(s.load, Load::Failed(_))
+                {
+                    s.load = Load::Failed(self.why.clone());
+                }
+            });
+        }
+    }
+}
+
+wrap_request_handler! {
+    struct Requests { fetches: ResourceRequestHandler, }
+    impl RequestHandler {
+        fn resource_request_handler(&self, _browser: Option<&mut Browser>, _frame: Option<&mut Frame>, _request: Option<&mut cef::Request>, _is_navigation: ::std::os::raw::c_int, _is_download: ::std::os::raw::c_int, _request_initiator: Option<&CefString>, _disable_default_handling: Option<&mut ::std::os::raw::c_int>) -> Option<ResourceRequestHandler> {
+            Some(self.fetches.clone())
+        }
+    }
+}
+
 wrap_display_handler! {
     struct Says { _x: (), }
     impl DisplayHandler {
@@ -671,8 +736,9 @@ wrap_display_handler! {
 }
 
 wrap_client! {
-    struct PageClient { paints: RenderHandler, loads: LoadHandler, says: DisplayHandler, }
+    struct PageClient { paints: RenderHandler, loads: LoadHandler, says: DisplayHandler, requests: RequestHandler, }
     impl Client {
+        fn request_handler(&self) -> Option<RequestHandler> { Some(self.requests.clone()) }
         fn render_handler(&self) -> Option<RenderHandler> { Some(self.paints.clone()) }
         fn load_handler(&self) -> Option<LoadHandler> { Some(self.loads.clone()) }
         fn display_handler(&self) -> Option<DisplayHandler> { Some(self.says.clone()) }
@@ -827,7 +893,12 @@ impl Cef {
             background_color: 0,
             ..Default::default()
         };
-        let mut client = PageClient::new(Paints::new(()), Loads::new(()), Says::new(()));
+        let mut client = PageClient::new(
+            Paints::new(()),
+            Loads::new(()),
+            Says::new(()),
+            Requests::new(Fetches::new(())),
+        );
         // the page's size must be known before CEF first asks for it: held under a placeholder id until the
         // browser has one
         PAGES.with_borrow_mut(|p| {

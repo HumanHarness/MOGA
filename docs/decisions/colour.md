@@ -118,8 +118,8 @@ SEI in the HEVC stream, so a player or remux that reads only the stream (to .ts,
 carry both. Not yet run on Windows.
 
 **`render` takes it** as `encode.colour`: `sdr` (the default), `p3`, `pq` or `hlg`. Only the engine writes anything
-but `sdr`, so such a render takes the engine route without `MOGA_ENGINE_RENDER` and never falls back to Chromium: a
-composition the engine cannot draw exactly fails with the reason, and so do a transparent, scaled, `alone` or
+but `sdr`, so such a render is of a TSX composition and never falls back to Chromium: one still in JSON is refused
+with the advice to convert the project, a composition the engine cannot draw fails with the reason, and so do a transparent, scaled, `alone` or
 translated render. HDR needs `h265` or `prores` (H.264 is 8-bit on every hardware encoder; `p3` may be H.264), never
 `vp9`. ProRes goes through the engine route too (422 HQ; a clear ground is black there, as in an MP4) when it takes
 it. The web version refuses anything but `sdr`. Checked: `el-ch1` and `moga-promo` (`examples/sample`) as `pq` H.265,

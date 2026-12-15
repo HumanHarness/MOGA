@@ -591,6 +591,7 @@ impl Renderer {
                 | wgpu::TextureUsages::TEXTURE_BINDING
                 | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         })
     }
 
@@ -1421,6 +1422,7 @@ impl Renderer {
                         | wgpu::TextureUsages::COPY_SRC
                         | wgpu::TextureUsages::COPY_DST,
                     view_formats: &[],
+                    texture_binding_view_dimension: None,
                 });
                 let group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
                     label: None,
@@ -1518,6 +1520,7 @@ impl Renderer {
                     usage: wgpu::TextureUsages::TEXTURE_BINDING
                         | wgpu::TextureUsages::RENDER_ATTACHMENT,
                     view_formats: &[],
+                    texture_binding_view_dimension: None,
                 });
                 let group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
                     label: None,
@@ -1717,6 +1720,7 @@ impl Renderer {
                 format,
                 usage,
                 view_formats: &[],
+                texture_binding_view_dimension: None,
             }),
         };
         let device = &self.device;
@@ -1954,6 +1958,7 @@ impl Renderer {
                 format,
                 usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
                 view_formats: &[],
+                texture_binding_view_dimension: None,
             }),
         };
         if pic.width > 0 && pic.height > 0 {
@@ -2033,6 +2038,7 @@ impl Renderer {
                 format,
                 usage: Yuv::TARGET,
                 view_formats: &[],
+                texture_binding_view_dimension: None,
             }),
         }
     }
@@ -2200,7 +2206,7 @@ mod tests {
         r.queue.submit([enc.finish()]);
         buffer.slice(..).map_async(wgpu::MapMode::Read, |_| {});
         r.device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
-        let data = buffer.slice(..).get_mapped_range();
+        let data = buffer.slice(..).get_mapped_range().unwrap();
         (0..size as usize)
             .flat_map(|y| data[y * padded as usize..][..row as usize].to_vec())
             .collect()
@@ -2518,6 +2524,15 @@ fn clamp_bounds(b: [f32; 4], full: [f32; 4]) -> [f32; 4] {
 }
 
 /// The first adapter wgpu offers (the high-performance one), and a device on it.
+/// A submission the queue took, or why not: since wgpu 31 a submission that could not start (the device lost, a
+/// command buffer invalid) returns no index to wait on.
+pub fn taken(
+    index: Option<wgpu::SubmissionIndex>,
+    what: &str,
+) -> Result<wgpu::SubmissionIndex, String> {
+    index.ok_or_else(|| format!("the GPU did not take {what}"))
+}
+
 pub async fn device(
     instance: &wgpu::Instance,
     surface: Option<&wgpu::Surface<'_>>,
@@ -2527,6 +2542,7 @@ pub async fn device(
             power_preference: wgpu::PowerPreference::HighPerformance,
             force_fallback_adapter: false,
             compatible_surface: surface,
+            apply_limit_buckets: false,
         })
         .await
         .map_err(|e| format!("no GPU adapter: {e}"))?;

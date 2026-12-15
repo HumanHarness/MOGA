@@ -138,18 +138,14 @@ platform's encoder: VideoToolbox and AVAssetWriter on Apple with nothing read ba
 hardware backend exists yet. Measurements and the CRF to Quality mapping are in
 [gpu-engine.md](gpu-engine.md#export-the-platforms-hardware-encoder).
 
-`render` (`ops/render.ts`) moves to it project by project: a project the engine draws exactly goes through the engine
-and the hardware encoder; anything else keeps today's route (Chromium capture, ffmpeg). The engine draws a project when it converts with `engine/convert.ts` reporting
-nothing missing or approximated, and `moga-gpu --source <tsx> --check` passes with no diagnostics and no missing media.
-Until projects are TSX themselves, the conversion runs at export time, cached by the project's content hash.
-
-Built in `ops/engine-render.ts`, opt-in while the engine is a prototype: with `MOGA_ENGINE_RENDER=1` and `moga-gpu`
-built, `render` tries the engine for an H.264 or H.265 MP4 of a whole composition (no transparency, crop, scale or
-language version) and says on stderr why it fell back to Chromium otherwise. The conversion is cached under
-`out/engine/<composition>-<hash>/`, keyed by the compiled composition, theme and converter. Sound is mixed in afterwards
-as for a Chromium render. Today `examples/sample` goes through it (about 2× faster than Chromium on the Mac mini,
-VideoToolbox at CRF 18 losing no more than x264 does); the transitions slideshow falls back for its transitions, and the
-other examples miss components.
+`render` draws a TSX composition through it (`ops/engine-draw.ts`). A project still in JSON reaches the engine only
+by being migrated to TSX (`convert_project`, run on open by `moga serve` and MCP): its JSON is never converted and drawn
+at export. The prototype's export-time route (`MOGA_ENGINE_RENDER=1`, a JSON composition converted under `out/engine/`
+and drawn when it converted exactly) is gone (#1497); it looked up the files the cached source named in the project's
+folder instead of beside the source, so a JSON film with clips exported black. A composition left in JSON (one the
+converter's own bakes render, or one that would not convert) renders through Chromium until that route goes, and a
+colour only the engine writes is refused for it with the advice to convert. Measured when the route was built: about
+2× faster than Chromium on the Mac mini for `examples/sample`, VideoToolbox at CRF 18 losing no more than x264 does.
 
 ## 5. Time is counted in integer ticks, frame rates are fractions
 

@@ -414,6 +414,14 @@ export type Tuned = {
   agent: unknown;
   person: unknown;
 };
+/** A feedback target and clock at the moment the person saw them. The tree names only its source and imports. */
+export type FeedbackVersion = {
+  composition: string;
+  version: string;
+  targets: Target[];
+  time: FeedbackTime;
+  tree?: Record<string, string>;
+};
 export type NoteReply = {
   closeReason?: CloseReason;
   /** Its own id, so two copies answering the same note at once both land (live sync merges the thread by id). */
@@ -424,6 +432,8 @@ export type NoteReply = {
   text: string;
   at: string;
   commit?: string;
+  /** A person's decision about a version, separate from the change that fixed the feedback. */
+  judgement?: FeedbackVersion & { tags?: string[]; selection?: 'use' | 'keep' | 'pass' };
   /** What it did to the note, when it did more than speak: resolved (fixed, or closed), opened again, a fix accepted. */
   status?: 'resolved' | 'open' | 'accepted';
 };

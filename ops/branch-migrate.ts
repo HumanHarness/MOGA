@@ -3,11 +3,13 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { sourcePackageFile } from '../core/source-package-file.ts';
 import { get } from './history.ts';
 import { Project } from './project.ts';
 import { atomicWrites } from './write-atomic.ts';
 
-export type Root = { branch: string; base: string; tree: Record<string, string> };
+export type PackagePins = Record<string, { hashes: Record<string, string>; sources: string[] }>;
+export type Root = { branch: string; base: string; tree: Record<string, string>; packages?: PackagePins };
 export type Edit = { path: string; hash: string };
 export type Step = Edit & { parent: string };
 export type BranchRecord = Root | Step;
@@ -70,6 +72,11 @@ function put(dir: string, folder: 'records' | 'objects', text: string, id = hash
   return id;
 }
 
+/** Feedback and branches keep the same exact sources, without making feedback a branch. */
+export function saveSource(dir: string, text: string) {
+  return put(dir, 'objects', text);
+}
+
 function validate(r: BranchRecord) {
   if (r && typeof r === 'object' && 'branch' in r) {
     if (
@@ -84,6 +91,13 @@ function validate(r: BranchRecord) {
     if (!digest(r.tree?.['moga.json'])) throw new Error('Missing base project settings');
     for (const [name, id] of Object.entries(r.tree))
       if ((name !== 'moga.json' && !trackedTsx(name)) || !digest(id)) throw new Error('Invalid branch base tree');
+    for (const [name, pin] of Object.entries(r.packages ?? {})) {
+      if (!pin || !Array.isArray(pin.sources) || !pin.hashes) throw new Error('Invalid branch package');
+      for (const [file, id] of Object.entries(pin.hashes))
+        if (!digest(id) || sourcePackageFile('packages/' + name + '/' + file)?.name !== name) throw new Error('Invalid branch package file');
+      for (const key of pin.sources)
+        if (typeof key !== 'string' || !key.endsWith('.tsx') || !digest(pin.hashes[key])) throw new Error('Invalid branch package source');
+    }
   } else if (!r || !digest(r.parent) || typeof r.path !== 'string' || !composition(r.path) || !digest(r.hash)) throw new Error('Invalid branch composition');
 }
 
@@ -105,8 +119,13 @@ export function baseRecord(p: Project, branch: string, base: string): Root {
 function copyBase(dir: string, root: Root) {
   for (const [rel, id] of Object.entries(root.tree)) put(dir, 'objects', branchText(dir, rel, id, 'base'), id);
 }
-export function saveBase(dir: string, root: Root) {
+function* packageSources(root: Root) {
+  for (const [name, pin] of Object.entries(root.packages ?? {}))
+    for (const key of pin.sources) yield { rel: 'packages/' + name + '/' + key, id: pin.hashes[key]! };
+}
+export function saveBase(dir: string, root: Root, files: Record<string, string>) {
   copyBase(dir, root);
+  for (const { rel, id } of packageSources(root)) put(dir, 'objects', files[rel]!, id);
   put(dir, 'records', JSON.stringify(root));
 }
 
@@ -170,6 +189,7 @@ export function checkBranchSnapshot(dir: string, files: Record<string, unknown>)
     if (!rel.startsWith('.branches/records/')) continue;
     const record = readRecord(dir, path.basename(rel));
     if ('branch' in record) {
+      for (const { id } of packageSources(record)) need(`.branches/objects/${id}.txt`);
       for (const id of Object.values(record.tree)) need(`.branches/objects/${id}.txt`);
     } else {
       need(`.branches/records/${record.parent}.json`);

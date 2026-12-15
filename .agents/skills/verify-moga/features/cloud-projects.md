@@ -26,3 +26,12 @@ Studio: `studio/test/cloud-open-shots.test.tsx` (a cloud card on the Home opened
 
 - `hub/local.ts` keeps everything in memory: restarting the local Hub forgets sessions and projects, and the homes' bindings point at nothing.
 - The Agent's file tools see only its own project: after `cloud_open` it cannot read the opened project's files from the same conversation.
+
+### Verify a fresh 1.0 copy
+
+Use disposable projects. Run `node --test test/live-project-files.test.ts test/live-project-dependencies.test.ts test/branches.test.ts test/feedback-recall.test.ts`.
+
+1. Start two live copies of a JSON composition. Convert one to TSX. Check that a pre-1.0 peer cannot remove the new file, including after restart. A current peer can still delete it deliberately. Run the old peer only against an isolated candidate room.
+2. Import a source package, save a layer preset and use a named token file and a flat TSX component. Verify a new live copy compiles the importing composition and can list the preset. Change the project while connected and check again on a fresh copy.
+3. Reopen four pinned branches from the same Chat after moving a branch forward. Check the four sources, order and times. Recall feedback on a peer without local history after changing the composition. Compile the saved version using its own sources.
+4. Compare with a full private cloud save opened in a new folder. Record the client and Hub revisions separately. A local room test cannot confirm that the deployed Hub has the compatibility check.

@@ -1,0 +1,71 @@
+// The hash of an `<Html>` page's folder, as the engine names the page's kept frames with it (engine/src/outside/mod.rs
+// `folder_hash`, `frame_name`; docs/decisions/gpu-engine.md, "Html frames kept"): every file in the folder of the
+// page's src, by its path there ('/' between names) and the XXH3-128 of its bytes, in the order of their paths compared
+// name by name. Hidden files, `node_modules` and the project's own `out/` are left out, as the desktop's engine leaves
+// them (cache.rs). A host whose engine has pages handed in (the web) works it out here and gives it to the engine
+// (`pageFolders`); the desktop's engine hashes the folder itself. Both come to the same names, so a page frame kept on
+// one computer is found on another.
+import fs from 'node:fs';
+import path from 'node:path';
+import { xxhash128 } from 'hash-wasm';
+
+/** A file hashed before, by its size and time: hashed again only when either changes. */
+const seen = new Map<string, { size: number; time: number; hash: string }>();
+
+/** XXH3-128 as hex (big-endian, as the engine prints it) to its 16 bytes little-endian, as the engine feeds a u128. */
+const le = (hex: string) => {
+  const b = new Uint8Array(16);
+  for (let i = 0; i < 16; i++) b[i] = parseInt(hex.slice(30 - 2 * i, 32 - 2 * i), 16);
+  return b;
+};
+
+/** Paths compared name by name, as Rust's `Path` orders them: "a/x" before "a-b/x", though '-' sorts before '/'. */
+const byNames = (a: string, b: string) => {
+  const x = a.split('/'),
+    y = b.split('/');
+  for (let i = 0; i < Math.min(x.length, y.length); i++) if (x[i] !== y[i]) return x[i]! < y[i]! ? -1 : 1;
+  return x.length - y.length;
+};
+
+/** The folder hash of files given as (path in the folder, XXH3-128 hex of the bytes). */
+export async function folderHashOf(files: [string, string][]): Promise<string> {
+  const sorted = [...files].sort((a, b) => byNames(a[0], b[0]));
+  const enc = new TextEncoder();
+  const parts: Uint8Array[] = [];
+  for (const [p, h] of sorted) parts.push(enc.encode(p), new Uint8Array([0]), le(h));
+  const all = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let at = 0;
+  for (const p of parts) {
+    all.set(p, at);
+    at += p.length;
+  }
+  return xxhash128(all);
+}
+
+/** The hash of the folder of the page `src` (relative to the project), or null for a page whose frames are not kept
+ * (on the web: an http(s) src) or that is not in the project. */
+export async function pageFolderHash(projectDir: string, src: string): Promise<string | null> {
+  if (/^https?:/i.test(src)) return null;
+  const base = path.resolve(projectDir);
+  const file = path.resolve(base, src);
+  if (!file.startsWith(base + path.sep) || !fs.existsSync(file)) return null;
+  const folder = path.dirname(file);
+  const out = path.join(base, 'out');
+  const files: [string, string][] = [];
+  const walk = async (dir: string) => {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      const abs = path.join(dir, e.name);
+      if (e.name.startsWith('.') || e.name === 'node_modules' || abs === out) continue;
+      if (e.isDirectory()) await walk(abs);
+      else if (e.isFile()) {
+        const st = fs.statSync(abs);
+        let s = seen.get(abs);
+        if (!s || s.size !== st.size || s.time !== st.mtimeMs)
+          seen.set(abs, (s = { size: st.size, time: st.mtimeMs, hash: await xxhash128(fs.readFileSync(abs)) }));
+        files.push([path.relative(folder, abs).split(path.sep).join('/'), s.hash]);
+      }
+    }
+  };
+  await walk(folder);
+  return folderHashOf(files);
+}
