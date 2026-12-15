@@ -13,7 +13,7 @@
 //! come apart by more than [`SLIP`] (a seek, a play from elsewhere, a frame the stage dropped); exact playing that
 //! falls behind the clock (#1534) mutes it until the stage catches up.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -27,6 +27,10 @@ const WINDOW: f64 = 2.0;
 const AHEAD: f64 = 6.0;
 /// How far the sound may come apart from the stage before it moves to where the stage is (seconds).
 const SLIP: f64 = 0.04;
+/// Frames between the points a sound's gain is worked out at, joined by straight lines.
+const GAIN_STEP: usize = 32;
+/// How many windows are read at once (and sounds first opened, which the server decodes then).
+const READERS: usize = 6;
 /// Frames a window holds.
 const PER_WIN: usize = (WINDOW * RATE as f64) as usize;
 
@@ -35,8 +39,8 @@ const PER_WIN: usize = (WINDOW * RATE as f64) as usize;
 struct State {
     /// counts the loads, so a window read for one is never played for the next
     load: u64,
-    /// the composition's sounds, each with its samples' address
-    sounds: Vec<(Sound, String)>,
+    /// the composition's sounds
+    sounds: Vec<Voice>,
     playing: bool,
     /// exact playing is behind the clock
     muted: bool,
@@ -56,12 +60,22 @@ impl State {
     }
 }
 
+/// One sound of the composition, with its samples' address and the file it reads: the first voice with the same
+/// address, so a file several sounds play is read once.
+#[derive(Clone)]
+struct Voice {
+    sound: Sound,
+    url: String,
+    file: usize,
+}
+
 /// The samples read: each sound's length (None: it has no sound, or could not be read), and its windows.
 #[derive(Default)]
 struct Cache {
     load: u64,
     frames: HashMap<String, Option<usize>>,
-    windows: HashMap<(String, usize), Arc<Vec<f32>>>,
+    /// by the file (`Voice::file`) and the window: no address is copied to find one on the sound card's thread
+    windows: HashMap<(usize, usize), Arc<Vec<f32>>>,
 }
 
 struct Shared {
@@ -127,14 +141,7 @@ impl Speaker {
     pub fn sounds(&self, sounds: &[Sound], origin: &str) {
         let mut state = self.shared.state.lock().expect("sound state");
         state.load += 1;
-        state.sounds = sounds
-            .iter()
-            .filter(|s| s.src.trim_start_matches('/').starts_with("media/"))
-            .map(|s| {
-                let src = s.src.trim_start_matches('/');
-                (s.clone(), format!("{origin}/sound?src={}", encode(src)))
-            })
-            .collect();
+        state.sounds = voices(sounds, origin);
         drop(state);
         let _ = self.nudge.send(());
     }
@@ -157,6 +164,25 @@ impl Speaker {
     pub fn volume(&self, volume: f32) {
         self.shared.state.lock().expect("sound state").volume = volume.max(0.0);
     }
+}
+
+/// The voices of `sounds` (those under media/, which the stage server reads), their samples read from `origin`.
+fn voices(sounds: &[Sound], origin: &str) -> Vec<Voice> {
+    let mut out: Vec<Voice> = vec![];
+    for s in sounds {
+        let src = s.src.trim_start_matches('/');
+        if !src.starts_with("media/") {
+            continue;
+        }
+        let url = format!("{origin}/sound?src={}", encode(src));
+        let file = out.iter().position(|v| v.url == url).unwrap_or(out.len());
+        out.push(Voice {
+            sound: s.clone(),
+            url,
+            file,
+        });
+    }
+    out
 }
 
 /// The default output device's stream, mixing what `shared` holds.
@@ -223,6 +249,8 @@ struct Mixer {
     /// the film's time of the next sample, None while nothing plays
     pos: Option<f64>,
     load: u64,
+    /// buffers played silent because the reading thread held the state or the samples at that moment
+    busy: usize,
 }
 
 impl Mixer {
@@ -231,6 +259,7 @@ impl Mixer {
             rate: rate.max(1.0),
             pos: None,
             load: 0,
+            busy: 0,
         }
     }
 
@@ -239,6 +268,7 @@ impl Mixer {
     fn fill(&mut self, shared: &Shared, heard: Instant, out: &mut [f32]) {
         let Ok(state) = shared.state.try_lock() else {
             self.pos = None;
+            self.busy += 1;
             return;
         };
         if !state.playing || state.muted || state.sounds.is_empty() || state.volume == 0.0 {
@@ -254,18 +284,19 @@ impl Mixer {
         let frames = out.len() / CHANNELS;
         self.pos = Some(pos + frames as f64 / self.rate);
         let Ok(cache) = shared.cache.try_lock() else {
+            self.busy += 1;
             return;
         };
         if cache.load != state.load {
             return;
         }
         let volume = state.volume;
-        for (s, url) in &state.sounds {
-            let Some(Some(have)) = cache.frames.get(url) else {
+        for v in &state.sounds {
+            let Some(Some(have)) = cache.frames.get(&v.url) else {
                 continue;
             };
-            mix_one(s, *have, pos, self.rate, out, volume, |win| {
-                cache.windows.get(&(url.clone(), win)).map(|w| w.as_slice())
+            mix_one(&v.sound, *have, pos, self.rate, out, volume, |win| {
+                cache.windows.get(&(v.file, win)).map(|w| w.as_slice())
             });
         }
     }
@@ -299,6 +330,10 @@ fn mix_one<'a>(
         w.and_then(|w| w.get((frame % PER_WIN) * CHANNELS + ch).copied())
             .unwrap_or(0.0)
     };
+    // its gain and fade, worked out every GAIN_STEP frames and joined by straight lines between (both change slowly:
+    // working them out at every sample was most of a mix's cost)
+    let gain = |t: f64| (s.level(t) * s.fade(t, dur)) as f32 * volume;
+    let (mut g0, mut g1, mut block) = (0f32, 0f32, usize::MAX);
     for (n, lr) in out.chunks_mut(CHANNELS).enumerate() {
         // seconds since the sound began
         let t = from + n as f64 / rate - s.at;
@@ -311,7 +346,12 @@ fn mix_one<'a>(
             continue;
         }
         let f = (x - i as f64) as f32;
-        let g = (s.level(t) * s.fade(t, dur)) as f32 * volume;
+        if n / GAIN_STEP != block {
+            block = n / GAIN_STEP;
+            let a = from + (block * GAIN_STEP) as f64 / rate - s.at;
+            (g0, g1) = (gain(a), gain(a + GAIN_STEP as f64 / rate));
+        }
+        let g = g0 + (g1 - g0) * ((n % GAIN_STEP) as f32 / GAIN_STEP as f32);
         for (ch, o) in lr.iter_mut().enumerate() {
             let (a, b) = (sample(i, ch), sample(i + 1, ch));
             *o += (a + (b - a) * f) * g;
@@ -333,10 +373,12 @@ fn windows_of(s: &Sound, have: usize, from: f64, to: f64) -> std::ops::Range<usi
 }
 
 /// The reading thread: the windows from a little behind the stage to [`AHEAD`] seconds on, read when the stage says
-/// something new and every so often while it plays; those outside let go.
+/// something new and every so often while it plays, the soonest first and [`READERS`] at a time; those outside let go.
+/// A sound first heard of is opened first, all of them at once, as an editor conforms its clips' sound before it plays
+/// them (the server decodes each file once, then answers by range).
 fn fetcher(shared: &Shared, nudged: &std::sync::mpsc::Receiver<()>) {
     loop {
-        let (load, sounds, film) = {
+        let (load, voices, film) = {
             let state = shared.state.lock().expect("sound state");
             (
                 state.load,
@@ -344,77 +386,101 @@ fn fetcher(shared: &Shared, nudged: &std::sync::mpsc::Receiver<()>) {
                 state.film_at(Instant::now()),
             )
         };
-        {
+        let unknown: Vec<String> = {
             let mut cache = shared.cache.lock().expect("sound cache");
             if cache.load != load {
                 cache.load = load;
                 cache.windows.clear();
             }
-        }
-        let mut wanted: HashSet<(String, usize)> = HashSet::new();
-        for (s, url) in &sounds {
-            let known = shared
+            let mut unknown: Vec<String> = voices
+                .iter()
+                .filter(|v| !cache.frames.contains_key(&v.url))
+                .map(|v| v.url.clone())
+                .collect();
+            unknown.dedup();
+            unknown
+        };
+        in_parallel(unknown, |url| {
+            let have = frames_of(&url);
+            shared
                 .cache
                 .lock()
                 .expect("sound cache")
                 .frames
-                .get(url)
-                .copied();
-            let have = match known {
-                Some(have) => have,
-                None => {
-                    let have = frames_of(url);
-                    shared
-                        .cache
-                        .lock()
-                        .expect("sound cache")
-                        .frames
-                        .insert(url.clone(), have);
-                    have
+                .insert(url, have);
+        });
+        // each window wanted, with the film's time it starts playing at
+        let mut wanted: HashMap<(usize, usize), (f64, String)> = HashMap::new();
+        {
+            let cache = shared.cache.lock().expect("sound cache");
+            for v in &voices {
+                let Some(Some(have)) = cache.frames.get(&v.url) else {
+                    continue;
+                };
+                for win in windows_of(&v.sound, *have, film - 0.5, film + AHEAD) {
+                    let at = v.sound.at + win as f64 * WINDOW - v.sound.skip;
+                    let e = wanted.entry((v.file, win)).or_insert((at, v.url.clone()));
+                    e.0 = e.0.min(at);
                 }
-            };
-            let Some(have) = have else { continue };
-            for win in windows_of(s, have, film - 0.5, film + AHEAD) {
-                wanted.insert((url.clone(), win));
             }
         }
-        // nearest first, so what plays next comes in first
-        let mut missing: Vec<(String, usize)> = {
+        // the soonest first, so what plays next comes in first
+        let mut missing: Vec<((usize, usize), f64, String)> = {
             let cache = shared.cache.lock().expect("sound cache");
             wanted
                 .iter()
-                .filter(|k| !cache.windows.contains_key(*k))
-                .cloned()
+                .filter(|(k, _)| !cache.windows.contains_key(*k))
+                .map(|(k, (at, url))| (*k, *at, url.clone()))
                 .collect()
         };
-        missing.sort_by_key(|(_, win)| *win);
-        for (url, win) in missing {
+        missing.sort_by(|a, b| a.1.total_cmp(&b.1));
+        in_parallel(missing, |(key, _, url)| {
             if shared.state.lock().expect("sound state").load != load {
-                break;
+                return;
             }
-            match read_window(&url, win) {
+            match read_window(&url, key.1) {
                 Ok(samples) => {
                     let mut cache = shared.cache.lock().expect("sound cache");
                     if cache.load == load {
-                        cache.windows.insert((url, win), Arc::new(samples));
+                        cache.windows.insert(key, Arc::new(samples));
                     }
                 }
                 Err(e) => log::warn!("stage sound: {url}: {e}"),
             }
-        }
+        });
         shared
             .cache
             .lock()
             .expect("sound cache")
             .windows
-            .retain(|k, _| wanted.contains(k));
-        match nudged.recv_timeout(Duration::from_millis(500)) {
+            .retain(|k, _| wanted.contains_key(k));
+        match nudged.recv_timeout(Duration::from_millis(250)) {
             Ok(()) | Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => return,
         }
         // the nudges that came meanwhile are one
         while nudged.try_recv().is_ok() {}
     }
+}
+
+/// `work` done on each of `items`, [`READERS`] at a time, taken in order.
+fn in_parallel<T: Send>(items: Vec<T>, work: impl Fn(T) + Sync) {
+    if items.is_empty() {
+        return;
+    }
+    let queue = Mutex::new(std::collections::VecDeque::from(items));
+    std::thread::scope(|scope| {
+        for _ in 0..READERS {
+            scope.spawn(|| {
+                loop {
+                    let Some(item) = queue.lock().expect("read queue").pop_front() else {
+                        return;
+                    };
+                    work(item);
+                }
+            });
+        }
+    });
 }
 
 /// How many frames the sound at `url` has: None when it has no sound (a video with none) or cannot be read.
@@ -556,7 +622,11 @@ mod tests {
         let shared = Shared {
             state: Mutex::new(State {
                 load: 1,
-                sounds: vec![(s, url.clone())],
+                sounds: vec![Voice {
+                    sound: s,
+                    url: url.clone(),
+                    file: 0,
+                }],
                 playing: true,
                 film: 0.9,
                 at: Some(start),
@@ -566,10 +636,7 @@ mod tests {
             cache: Mutex::new(Cache {
                 load: 1,
                 frames: HashMap::from([(url.clone(), Some(PER_WIN))]),
-                windows: HashMap::from([(
-                    (url.clone(), 0),
-                    Arc::new(vec![1f32; PER_WIN * CHANNELS]),
-                )]),
+                windows: HashMap::from([((0, 0), Arc::new(vec![1f32; PER_WIN * CHANNELS]))]),
             }),
         };
         let mut mixer = Mixer::new(RATE as f64);
@@ -600,6 +667,103 @@ mod tests {
         let mut out = vec![0f32; buffer * CHANNELS];
         mixer.fill(&shared, start + Duration::from_millis(300), &mut out);
         assert!(out.iter().all(|v| *v == 0.0));
+    }
+
+    /// A stress run against a running stage server (`MOGA_STRESS_SOURCE`: an `/api/engine-source` URL): its sounds read
+    /// and mixed as a 30 s play from 0 would, the card asking 10 ms at a time on the wall clock. Prints how long until
+    /// every sound playing at 0 s was read, how many buffers played a sound whose window was not in yet, and what a
+    /// buffer's mix costs. `cargo test --release stress -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn stress() {
+        let Ok(source) = std::env::var("MOGA_STRESS_SOURCE") else {
+            return;
+        };
+        let origin = source
+            .split("/api/engine-source")
+            .next()
+            .unwrap()
+            .to_string();
+        let got: serde_json::Value = ureq::get(&source)
+            .call()
+            .unwrap()
+            .body_mut()
+            .read_json()
+            .unwrap();
+        let sounds: Vec<Sound> = serde_json::from_value(got["sounds"].clone()).unwrap();
+        let shared = Arc::new(Shared {
+            state: Mutex::new(State {
+                volume: 1.0,
+                ..State::default()
+            }),
+            cache: Mutex::new(Cache::default()),
+        });
+        let (nudge, nudged) = channel::<()>();
+        let read = shared.clone();
+        std::thread::spawn(move || fetcher(&read, &nudged));
+        let start = Instant::now();
+        {
+            let mut state = shared.state.lock().unwrap();
+            state.load = 1;
+            state.sounds = voices(&sounds, &origin);
+            state.playing = true;
+            state.film = 0.0;
+            state.at = Some(start);
+        }
+        nudge.send(()).unwrap();
+        let mut mixer = Mixer::new(RATE as f64);
+        let buffer = 480;
+        let (mut late, mut buffers, mut first_full) = (0usize, 0usize, None);
+        let mut cost = Duration::ZERO;
+        let mut worst = Duration::ZERO;
+        let mut out = vec![0f32; buffer * CHANNELS];
+        let end = start + Duration::from_secs(30);
+        let mut next = start;
+        while next < end {
+            std::thread::sleep(next.saturating_duration_since(Instant::now()));
+            let now = Instant::now();
+            out.iter_mut().for_each(|o| *o = 0.0);
+            let t0 = Instant::now();
+            mixer.fill(&shared, now, &mut out);
+            let took = t0.elapsed();
+            cost += took;
+            worst = worst.max(took);
+            buffers += 1;
+            // every sound playing now has its window in
+            let film = (now - start).as_secs_f64();
+            let state = shared.state.lock().unwrap();
+            let cache = shared.cache.lock().unwrap();
+            let mut missing = 0;
+            for v in &state.sounds {
+                let Some(Some(have)) = cache.frames.get(&v.url) else {
+                    if !cache.frames.contains_key(&v.url) {
+                        missing += 1;
+                    }
+                    continue;
+                };
+                for win in windows_of(&v.sound, *have, film, film + 0.01) {
+                    if !cache.windows.contains_key(&(v.file, win)) {
+                        missing += 1;
+                    }
+                }
+            }
+            drop((state, cache));
+            if missing > 0 {
+                late += 1;
+            } else if first_full.is_none() {
+                first_full = Some(now - start);
+            }
+            next += Duration::from_millis(10);
+        }
+        println!(
+            "sounds {} | all in after {:?} | buffers late {late}/{buffers} | busy {} | mix avg {:?} worst {:?}",
+            sounds.len(),
+            first_full,
+            mixer.busy,
+            cost / buffers as u32,
+            worst
+        );
+        drop(nudge);
     }
 
     #[test]
