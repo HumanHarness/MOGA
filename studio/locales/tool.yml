@@ -782,16 +782,6 @@ tool.list_notes:
   de: 'Notizen auflisten'
   fr: 'Lister les notes'
   pt: 'Listar notas'
-tool.list_plugins:
-  en: 'List plugins'
-  zh: '列出插件'
-  zh-Hant: '列出外掛'
-  ja: 'プラグインを一覧'
-  ko: '플러그인 목록'
-  es: 'Listar plugins'
-  de: 'Plugins auflisten'
-  fr: 'Lister les plugins'
-  pt: 'Listar plugins'
 tool.list_projects:
   en: 'List projects'
   zh: '列出项目'

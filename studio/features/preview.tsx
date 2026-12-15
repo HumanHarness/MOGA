@@ -51,7 +51,6 @@ import { PlayOptions } from './play-options';
 import { Clock } from './preview-clock';
 import { DRAG_SLOP, secondPressAt, type CanvasPress } from './double-press';
 import { picksAlone } from './pick-mode';
-import { PropertyTools } from './tsx-props-switch';
 import { PreviewTools } from './preview-tools';
 import { PresenceStack } from './presence';
 import { FollowChip } from './follow';
@@ -506,7 +505,6 @@ function Toolbar(props: { compactQuality: boolean }) {
       {/* what changed the element or composition in front, and the whole project's versions, taken back from here */}
       <HistoryButton />
       <If when={(composition() || tsxShown()) && !comparing()}>
-        <PropertyTools />
         <SourceButton />
       </If>
       <If when={composition() && !reference() && !still() && !layerFocus()}>

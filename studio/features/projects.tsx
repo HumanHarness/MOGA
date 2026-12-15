@@ -13,7 +13,6 @@ import { launching, loadProject, switchProject, tell, tellError } from '../store
 import { finishSignIn, linkedCloud, openCloud, signInAway } from './cloud-link';
 import { linkedShare, openShare } from './public-share';
 import { loadAccount, requireSignIn } from './account';
-import { loadPlugins } from './plugins';
 import { t as tr } from 'nsh/i18n';
 import { here, scoped } from '../scope';
 import { moved, openProject, windowOf } from '../windows';
@@ -26,7 +25,6 @@ export async function goTo(id: string) {
   if (other && other !== w) return void (await openProject(id));
   await switchProject(id);
   moved();
-  await w.run(loadPlugins);
 }
 
 /** Copies this project into the chosen folder (the first indexed folder when no system picker is available). */

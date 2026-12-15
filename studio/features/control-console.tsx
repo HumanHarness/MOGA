@@ -413,6 +413,13 @@ export function ConsoleControl(props: { inset?: boolean }) {
               {((phase() === 'idle' ? current().recordMs : elapsed()) / 1000).toFixed(2)} s
             </Text>
           </View>
+          <If when={phase() === 'take'}>
+            <Text class={hint} testID="console-destinations">
+              {current()
+                .members.flatMap((m) => m.outputs.map((o) => o.name))
+                .join(' · ')}
+            </Text>
+          </If>
           <If when={phase() === 'take' && replaced() > 0}>
             <Text class={hint + ' tabular-nums'} testID="console-overwrite">
               {tr('toolpad.overwrite', { n: replaced() })}
