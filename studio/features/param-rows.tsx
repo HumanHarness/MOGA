@@ -3,10 +3,8 @@ import { Branch, TREE_SELECTION } from './preview-branch';
 // values it tunes (params.tsx), folded to its heading on a press: every value, those with keyframes and those without.
 // A value with keyframes sets its keyframe at the playhead (a new one where there is none); unfolded, it lists its
 // keyframes, each a press away, with the curve into it. A value without keyframes just sets where it rests (a colour
-// changed, nothing moving), or its diamond starts keyframes at the playhead. Over them, a chip for all and one per value
-// with keyframes, in its colour: the play bar shows every keyframe, or that value's alone, and a press on one there
-// takes the playhead to it.
-import { cleanup, computed, List, Scroll, signal, Text, View, type JSX, type ListRef } from 'nsh';
+// changed, nothing moving). The only property chips are above the play bar.
+import { cleanup, computed, List, Scroll, signal, Text, View, type ListRef } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
 import { rpc } from '../api';
@@ -28,7 +26,6 @@ import { seek } from './feedback';
 import { holdParam, setHeldParam } from './held-param';
 import { layerFocus, openGroup } from './layer-focus';
 import { focusValues, toggleValues, valuesOpen, valueFocus } from './adjusted';
-import { KeyChips } from './param-chips';
 import {
   draft,
   draftName,
@@ -306,11 +303,12 @@ function LongStops(props: { p: Params; x: Param }) {
 
 /** One value: its colour, name (and unit), how many keyframes it has (a press unfolds them), its keyframe diamond, and
  * its control under them. */
-function ParamRow(props: { nested?: boolean; p: Params; x: Param; composition: string; showStops?: boolean }) {
+function ParamRow(props: { flat?: boolean; nested?: boolean; p: Params; x: Param; composition: string; showStops?: boolean }) {
   const x = () => props.x;
   const open = signal(!!props.showStops);
   const width = signal(0);
-  const inline = () => width() >= (props.nested ? 172 : 240) && x().type === 'number' && (x().min === undefined || x().max === undefined || width() >= 340);
+  const inline = () =>
+    !props.flat && width() >= (props.nested ? 172 : 240) && x().type === 'number' && (x().min === undefined || x().max === undefined || width() >= 340);
   const atKey = () => !!stopHere(props.p, x());
   const n = () => x().stops?.length ?? 0;
   const look = () => PARAM_LOOK[lookOf(props.p, x().name)];
@@ -426,52 +424,54 @@ export const paramsShown = () => {
   return !!p && p.params.length > 0 && !iconsOnly() && ((openGroup() === null && !!layerFocus()) || valueFocus()?.layer.endsWith('@camera'));
 };
 
-/** The column's part for an element's own tab: its values, folded to its heading on a press. Open, the heading and the
- * chips scroll away with the values (nothing stays fixed over them), so many keyframed values still leave room. */
+/** Filter the isolated element's rows independently of the play bar selection. */
 export function ParamList() {
+  const selected = signal<string | null>(null);
+  const target = () => elementKey(params()?.element ?? '');
+  const count = computed(() => params()?.params.reduce((n, x) => n + (x.stops?.length ?? 0), 0) ?? 0);
+  const only = () => count() > 0 && selected() === target();
+  const visible = computed(() => params()?.params.filter((x) => !only() || x.stops?.length) ?? []);
+  const comp = () => valueFocus()?.composition ?? '';
   const heading = () => (
-    <Press
-      onPress={() => setTabs({ params: !paramsOpen() })}
-      accessibilityLabel={paramsOpen() ? tr('preview.params_fold') : tr('preview.params_unfold')}
-      class="h-8 flex-row items-center gap-(--space-2) rounded-(--radius-full) px-(--space-3) hover:bg-accent"
-      testID="param-list-toggle"
-    >
-      <Icon name={paramsOpen() ? 'chevron-down' : 'chevron-right'} size={16} tone="muted-foreground" />
-      <Text class="flex-1 tabular-nums text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium text-muted-foreground">
-        {tr('preview.params', { n: params()!.params.length })}
-      </Text>
-    </Press>
+    <View class="flex-row items-center gap-(--space-1)">
+      <Press
+        onPress={() => setTabs({ params: !paramsOpen() })}
+        accessibilityLabel={paramsOpen() ? tr('preview.params_fold') : tr('preview.params_unfold')}
+        class="h-8 flex-1 min-w-0 flex-row items-center gap-(--space-2) rounded-(--radius-full) px-(--space-3) hover:bg-accent"
+        testID="param-list-toggle"
+      >
+        <Icon name={paramsOpen() ? 'chevron-down' : 'chevron-right'} size={16} tone="muted-foreground" />
+        <Text class="flex-1 tabular-nums text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium text-muted-foreground">
+          {tr('preview.params', { n: params()!.params.length })}
+        </Text>
+      </Press>
+      <If when={paramsOpen() && count() > 0}>
+        <Press
+          testID="param-keyed-only"
+          onPress={() => selected.set(only() ? null : target())}
+          accessibilityLabel={only() ? tr('preview.values_all', { n: params()!.params.length }) : tr('preview.values_keyed')}
+          tooltip={<Hint>{only() ? tr('preview.values_all', { n: params()!.params.length }) : tr('preview.values_keyed')}</Hint>}
+          class={'h-7 flex-row items-center gap-(--space-1) px-(--space-2) rounded-(--radius-full) ' + (only() ? 'bg-primary-container' : 'bg-accent')}
+        >
+          <Icon name="diamond-filled" size={14} tone="muted-foreground" />
+          <Text class="tabular-nums text-(length:--type-label-medium) text-foreground">{String(count())}</Text>
+        </Press>
+      </If>
+    </View>
   );
   return (
     <If when={paramsShown()}>
       <View class={`min-h-0 gap-(--space-1) ${paramsOpen() ? 'flex-1' : ''}`} testID="param-list">
         <If when={paramsOpen()} else={heading()}>
-          <Rows heading={heading()} />
+          <Scroll class="min-h-0 flex-1" contentClass="gap-(--space-1) pb-(--space-2)" testID="param-rows">
+            {heading()}
+            <Each of={visible()} key={(x: Param) => JSON.stringify([target(), x.name, x.type])}>
+              {(x: () => Param) => <ParamRow flat p={params()!} x={x()} composition={comp()} />}
+            </Each>
+          </Scroll>
         </If>
       </View>
     </If>
-  );
-}
-
-/** The picked value's control, pinned under its chip in its colour: tuned there without finding its row in the list
- * (which stays where it is, lit). */
-function Pinned(props: { p: Params; name: string; composition: string }) {
-  const x = () => props.p.params.find((v) => v.name === props.name);
-  return (
-    <If when={x()}>
-      <View class={`rounded-(--radius-lg) px-(--space-3) py-(--space-2) ${PARAM_LOOK[lookOf(props.p, props.name)].fill}`} testID={`param-pin-${props.name}`}>
-        <Control p={props.p} x={x()!} composition={props.composition} id={`param-pin-${props.name}`} />
-      </View>
-    </If>
-  );
-}
-
-function Rows(props: { heading: JSX.Element }) {
-  return (
-    <Scroll class="min-h-0 flex-1" contentClass="gap-(--space-1) pb-(--space-2)" testID="param-rows">
-      {props.heading}
-      <Values />
-    </Scroll>
   );
 }
 
@@ -490,33 +490,12 @@ function InlineValues(props: { nested?: boolean; p: Params; composition: string;
   );
 }
 
-/** An element's values: the chips of those with keyframes, then a row for each (with `keyedOnly`, only those with
- * keyframes, while it has any). */
-function Values(props: { keyedOnly?: boolean; nested?: boolean }) {
+function Values(props: { keyedOnly: boolean; nested?: boolean }) {
   const p = () => params()!;
   const openStops = computed(() => p().params.reduce((n, x) => n + (x.stops?.length ?? 0), 0) <= INLINE_STOPS);
   const comp = () => valueFocus()?.composition ?? '';
-  // the colours a value offers are the composition's: asked for once
   tokenList(comp());
-  return (
-    <>
-      <If when={props.keyedOnly === undefined && p().keys.length > 0}>
-        <View class="pb-(--space-1)">
-          <KeyChips p={p()} pinned={(name) => <Pinned p={p()} name={name} composition={comp()} />} />
-        </View>
-      </If>
-      <If
-        when={props.keyedOnly !== undefined}
-        else={
-          <Each of={p().params} key={(x: Param) => JSON.stringify([p().element, x.name, x.type])}>
-            {(x: () => Param) => <ParamRow p={p()} x={x()} composition={comp()} />}
-          </Each>
-        }
-      >
-        <InlineValues nested={props.nested} p={p()} composition={comp()} keyedOnly={!!props.keyedOnly} showStops={!props.nested && openStops()} />
-      </If>
-    </>
-  );
+  return <InlineValues nested={props.nested} p={p()} composition={comp()} keyedOnly={props.keyedOnly} showStops={!props.nested && openStops()} />;
 }
 
 /** Under an element's row in a composition's tab: only its values with keyframes (the ones a person comes back to), or

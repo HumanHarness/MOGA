@@ -527,26 +527,20 @@ guard taken out must fail: a key without the theme (`NoTheme`), a key of every e
 **Next.** A run redraws only the boxes of its dirty elements (dirty rectangles) when few of them changed; the stage
 measured on the Mac's GPU; other components that draw many of themselves (texts, simple boxes) learn `paint`.
 
-## 20. Only a composition opens
+## 20. Previewing a source and editing an element
 
 <a id="only-compositions-open"></a>
-_Accepted 2026-12-09._
+_Revised 2026-12-16._
 
-As in After Effects, where a shape, text or solid layer cannot be opened and a precomp opens as a composition, only a
-composition opens in a preview tab of its own: a composition of the project, a composition element nested in the one in
-front (it opens the composition it shows), or an inline one. A shape, a text, a picture, a video or a component element
-does not: a double press on its row in the tab column's element list does nothing, and the preview's right-click menu
-has no 打开 for it (`opensLayer` in `studio/features/feedback.ts`). It is looked at where it plays, in its composition,
-and its values and keyframes are tuned there with 调整 ([21](#adjust-in-composition)). Animation made once to be used in
-several places lives in a composition, nested where it is used; elements already placed move into one with 预合成
-(`nest_elements`, [document model §8](document-model.md#nest-elements)). A library component does not open a tab of its
-own either: it is seen in a composition.
+A media tab previews the source. Its list of direct uses (`source_uses`) leads to a particular element or node in
+its composition. Two uses of the same file can have different keyframes. This list follows literal sources in TSX,
+not expressions, and skips files that cannot be read.
 
-- **Why.** An element's own tab showed one element on its own clock, so the same thing had two places to be tuned, and
-  a component's tab had a timeline it does not own. With only compositions opening, every tab is a composition, every
-  element has its time range in one, and what is reused is a composition.
-- **Tabs already open.** An element's tab kept from before still shows (its values list stays at the column's foot);
-  nothing opens a new one.
+The default is to adjust values in the composition ([21](#adjust-in-composition)). Double pressing a nested
+composition still opens it. Double pressing another element in the list isolates it, as does **单独查看** on its expanded row. Its tab plays the
+same element on its parent's clock, with a flat list of values and just one set of property chips above the
+play bar. The count filters the list to animated values. This view owns no document or keyframes. The TSX node
+tree edits values in place. To reuse an animation, nest the composition that owns it.
 
 ## 21. An element's values and keyframes are tuned in its composition (调整)
 

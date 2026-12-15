@@ -33,8 +33,11 @@ for (const colorScheme of ['light', 'dark'] as const)
       await app.waitFor('id:param-row-angle', { timeout: 10000 });
       await app.wait(2000);
       for (const n of ['angle', 'size', 'fade', 'tint', 'glow', 'shape']) expect(app.shows(`id:param-row-${n}`)).toBe(true);
-      // a chip for all and one per value with keyframes
-      for (const n of ['all', 'angle', 'size', 'fade']) expect(app.shows(`id:param-filter-${n}`)).toBe(true);
+      await app.press('id:param-keyed-only');
+      await app.waitUntil(() => !app.shows('id:param-row-glow'));
+      expect(app.shows('id:param-row-angle')).toBe(true);
+      await app.press('id:param-keyed-only');
+      await app.waitFor('id:param-row-glow');
       // All moments share the same neutral overview until a property is picked.
       for (const f of [0, 45, 90]) expect(app.shows(`id:playbar-key-${f}`)).toBe(true);
       expect(app.shows('id:playbar-property')).toBe(false);
@@ -71,12 +74,9 @@ for (const colorScheme of ['light', 'dark'] as const)
       expect(app.shows('id:playbar-key-75-focus')).toBe(true);
       expect(app.shows('id:playbar-key-0-size')).toBe(true);
       expect(app.shows('id:playbar-key-45')).toBe(false);
-      // its control pinned under its chip in the column, its row still in the list
-      expect(app.shows('id:param-pin-size')).toBe(true);
+      expect(app.shows('id:param-pin-size')).toBe(false);
+      expect(app.shows('id:param-filters')).toBe(false);
       expect(app.shows('id:param-row-size')).toBe(true);
-      const chip = app.layout('id:param-filter-size')!;
-      const pin = app.layout('id:param-pin-size')!;
-      expect(pin.y >= chip.y + chip.height - 1).toBe(true);
       await app.screenshot(out(`params-focus-${colorScheme}`));
       // 全部 in the line over the row: every value's moments again
       await app.press('id:key-chip-all');
@@ -85,7 +85,7 @@ for (const colorScheme of ['light', 'dark'] as const)
       expect(app.shows('id:param-pin-size')).toBe(false);
 
       // the angle's chip: the row shows its keyframes alone, in its colour, nothing muted
-      await app.press('id:param-filter-angle');
+      await app.press('id:key-chip-angle');
       await app.wait(600);
       for (const f of [0, 45, 90]) expect(app.shows(`id:playbar-key-${f}-angle`)).toBe(true);
       expect(app.shows('id:playbar-key-75')).toBe(false);
@@ -100,7 +100,7 @@ for (const colorScheme of ['light', 'dark'] as const)
       expect(app.texts()).not.toContain('在关键帧 B');
       expect(app.shows('id:param-ease-angle-45')).toBe(true);
       await app.screenshot(out(`params-attr-${colorScheme}`));
-      await app.press('id:param-filter-all');
+      await app.press('id:key-chip-all');
 
       // the colour picker, with the design system's colours
       await app.press('id:param-tint-color');

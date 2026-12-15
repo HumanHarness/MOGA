@@ -43,7 +43,6 @@ import { pickTsx, tsxPick } from './tsx-picked';
 import { valuesAt } from './stage-values';
 import { keyAt, sourceOf, valueAt, valueOf, type Value } from '../../core/tsx-values.ts';
 
-// Each file keeps its tree and its expanded property groups independently.
 const files = scoped<ReadonlyMap<string, ReadonlySet<string>>>(new Map());
 const empty = new Set<string>();
 const path = () => tsxOpen()?.path ?? '';
@@ -60,10 +59,11 @@ function toggle(key: string) {
   if (!next.delete(key)) next.add(key);
   remember(next);
 }
-export function reveal(layer: string, node?: string) {
+export function reveal(layer: string, node?: string, properties = false) {
   const next = new Set(opened());
   next.add(layer);
   if (node) next.add(layer + '/' + node);
+  else if (properties) next.add(groupKey(layer));
   remember(next);
 }
 
@@ -348,7 +348,7 @@ function elements() {
   return [...new Set([...direct, ...layersOf(direct)])].filter((el) => el.tag !== 'Null' || !inputs.has(el.id));
 }
 
-function locate(id: string) {
+export function locate(id: string) {
   const tree = tsxOpen()?.tree;
   if (!tree) return;
   const at = findElement(tree, id);
