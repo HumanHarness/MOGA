@@ -1375,11 +1375,16 @@ impl Media {
                 f.ask(std::iter::once(index).chain(next(k + 1).take(AHEAD)));
                 match (f.frames.get(&index).cloned(), &clip.last) {
                     (Some(p), _) => (index, p),
-                    // not handed in yet: the frame shown stays (a preview never waits; an export draws again once the
-                    // host has handed in what it wanted)
+                    // not handed in yet: the latest frame handed in before it shows, or the frame shown stays (a
+                    // preview never waits; an export draws again once the host has handed in what it wanted). A
+                    // host decoding behind the clock hands in frames the clock has passed: the film moves on with
+                    // them, rather than holding the last frame that came in time.
                     (None, Some((i, held))) if in_view => {
                         f.waited = true;
-                        (*i, held.clone())
+                        match f.frames.range(..index).next_back() {
+                            Some((&j, p)) if j > *i || *i > index => (j, p.clone()),
+                            _ => (*i, held.clone()),
+                        }
                     }
                     (None, _) => {
                         f.waited = true;
@@ -1880,6 +1885,38 @@ mod tests {
         assert_eq!(wants[0].frames.first(), Some(&3), "{wants:?}");
         assert!(wants[0].waited);
         assert_eq!(m.shown("clip.mp4"), Some(2));
+    }
+
+    #[test]
+    fn a_fed_clip_decoded_behind_the_clock_plays_on_with_the_frames_that_come() {
+        // #1495: the host hands in frames the clock has already passed; the film moves on with them rather than
+        // holding the last frame that came in time
+        let mut m = fed(600);
+        m.put_frame("clip.mp4", 0, px(0)).unwrap();
+        m.next_frame();
+        assert_eq!(m.still("clip.mp4", 0, 30.0).unwrap().pixels[0], 0);
+        m.wants();
+        for (drawn, came) in [(10, 4), (20, 15), (30, 27)] {
+            m.put_frame("clip.mp4", came, px(came)).unwrap();
+            m.next_frame();
+            assert_eq!(
+                m.still("clip.mp4", drawn, 30.0).unwrap().pixels[0],
+                came as u8
+            );
+            assert_eq!(m.shown("clip.mp4"), Some(came));
+            assert_eq!(
+                m.wants()[0].frames.first(),
+                Some(&(drawn as usize)),
+                "the frame drawn is still asked for first"
+            );
+        }
+        // nothing newer came: the frame shown stays
+        m.next_frame();
+        assert_eq!(m.still("clip.mp4", 31, 30.0).unwrap().pixels[0], 27);
+        // and stepping back shows the latest frame before the one drawn, not one after it
+        m.put_frame("clip.mp4", 25, px(25)).unwrap();
+        m.next_frame();
+        assert_eq!(m.still("clip.mp4", 26, 30.0).unwrap().pixels[0], 25);
     }
 
     #[test]

@@ -1,0 +1,10 @@
+<!doctype html>
+<!-- A page that imports a module that is not there: Chromium tells its script nothing, so the engine must say so. -->
+<html>
+  <body style="margin: 0; background: #000">
+    <script type="module">
+      import draw from './gone.js';
+      draw();
+    </script>
+  </body>
+</html>
