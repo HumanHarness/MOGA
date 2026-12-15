@@ -848,7 +848,8 @@ mod tests {
     }
 
     /// Files written by ffmpeg with primaries 0 in their stream (as NVIDIA's MFT writes Display P3), H.264 and HEVC
-    /// with parameter sets repeated in the samples: ffprobe reads them as P3-D65 afterwards, and they decode as before.
+    /// with parameter sets repeated in the samples where the muxer keeps them: every SPS reads P3-D65 afterwards, and
+    /// the pictures decode as before.
     #[test]
     fn a_files_stream_is_retagged_where_ffprobe_reads_it() {
         let dir = std::env::temp_dir().join(format!("moga-vui-p3-{}", std::process::id()));
@@ -897,16 +898,40 @@ mod tests {
                     .unwrap();
                 String::from_utf8_lossy(&out.stdout).trim().to_string()
             };
-            let frames = probe("stream=nb_read_frames -count_frames");
-            assert_eq!(probe("stream=color_primaries"), "reserved", "{name}");
+            let frames = || {
+                let out = std::process::Command::new("ffmpeg")
+                    .args(["-v", "error", "-i"])
+                    .arg(&path)
+                    .args(["-f", "framemd5", "-"])
+                    .output()
+                    .unwrap();
+                String::from_utf8(out.stdout).unwrap()
+            };
+            // every SPS in the file as ffmpeg reads it (ffprobe names 0 "reserved" or "unknown" by its version)
+            let primaries = || {
+                let out = std::process::Command::new("ffmpeg")
+                    .args(["-v", "info", "-i"])
+                    .arg(&path)
+                    .args(["-c", "copy", "-bsf:v", "trace_headers", "-f", "null", "-"])
+                    .output()
+                    .unwrap();
+                let trace = String::from_utf8_lossy(&out.stderr).into_owned();
+                let values: Vec<String> = trace
+                    .lines()
+                    .filter(|l| l.contains("colour_primaries"))
+                    .filter_map(|l| l.rsplit("= ").next())
+                    .map(|v| v.trim().to_owned())
+                    .collect();
+                assert!(!values.is_empty(), "{trace}");
+                values
+            };
+            assert!(primaries().iter().all(|v| v == "0"), "{name}");
+            let before = frames();
             describe(&path, [12, 1, 1]).unwrap();
+            assert!(primaries().iter().all(|v| v == "12"), "{name}");
             assert_eq!(probe("stream=color_primaries"), "smpte432", "{name}");
             assert_eq!(probe("stream=color_transfer"), "bt709", "{name}");
-            assert_eq!(
-                probe("stream=nb_read_frames -count_frames"),
-                frames,
-                "{name}"
-            );
+            assert_eq!(frames(), before, "{name}");
             let decoded = std::process::Command::new("ffmpeg")
                 .args(["-v", "error", "-xerror", "-i"])
                 .arg(&path)
