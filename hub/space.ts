@@ -84,12 +84,12 @@ export type Ask =
   | { op: 'login' | 'session' | 'logout'; hash: string }
   /** an organization: make or change its profile (set), and read it with its members */
   | { op: 'org'; set?: Partial<OrgProfile> }
-  /** an organization's member: their role, or null to let them go */
-  | { op: 'member'; user: string; role: Role | null; membership?: string }
+  /** an organization's member: omit role to check, give a role to set it or null to remove */
+  | { op: 'member'; user: string; role?: Role | null; membership?: string }
   /** an organization's members as WorkOS has them: new ones join as members, ones gone leave, roles stay */
   | { op: 'members'; list: { user: string; membership: string }[] }
-  /** a person's organizations and their role in each (set: as just read from WorkOS) */
-  | { op: 'orgs'; set?: Record<string, Role>; staff?: boolean }
+  /** a person's organizations and roles (set refreshes the timestamp, remove preserves it) */
+  | { op: 'orgs'; set?: Record<string, Role>; staff?: boolean; remove?: string }
   /** a person's plan (plans.ts): read it, or change it */
   | { op: 'plan'; set?: Partial<PlanRecord> }
   /** a person's Waffo Test Mode subscription (billing.ts): read it, or apply one verified test event atomically */
@@ -222,6 +222,7 @@ export class SpaceCore {
 
   private orgAnswer(a: Extract<Ask, { op: 'org' | 'member' | 'members' | 'orgs' }>): Answer {
     if (a.op === 'orgs') {
+      if (a.remove) this.setMeta('orgs', JSON.stringify({ ...this.orgs().orgs, [a.remove]: undefined }));
       if (a.set) this.sql.tx(() => (this.setMeta('orgs', JSON.stringify(a.set)), this.setMeta('orgs_at', new Date().toISOString())));
       if (a.staff !== undefined) this.setMeta('staff', a.staff ? '1' : '0');
       return { used: this.used(), ...this.orgs() };
@@ -234,6 +235,8 @@ export class SpaceCore {
       return this.org();
     }
     if (a.op === 'member') {
+      // A live room checks one person. Do not return the organization's entire roster on every edit.
+      if (a.role === undefined) return { used: this.used(), ok: this.sql.all('SELECT 1 FROM members WHERE user = ?', a.user).length > 0 };
       if (a.role === null) this.sql.all(`DELETE FROM members WHERE user = ?`, a.user);
       else
         this.sql.all(
