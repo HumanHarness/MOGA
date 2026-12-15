@@ -9,11 +9,13 @@
 //! from), each fetched and answered with `loaded` or `error`; `t`, the time shown while paused, in
 //! seconds; `plays`, how many plays the Studio asked, each starting the clock again from `t` (the same `t` too, so a
 //! play from where the last one started plays from there again); `playing`; `request`, the Studio's frame request (studio/features/frame-owed.ts); `follow`, the ids whose
-//! boxes each frame drawn while playing answers; `asks`, requests of the engine protocol (engine/src/protocol.rs:
+//! boxes each frame drawn while playing answers; `realTime`, the Studio's choice of how it plays, or null for the
+//! composition's own (real time for a track composition, exact for a layer composition: #1534); `asks`, requests of the engine protocol (engine/src/protocol.rs:
 //! `boxes`, `hit`, `values`, `shown` …) as `[{ id, ask }]`, each answered once. Events: `loaded`
-//! `{ width, height, fps, rate, duration, pickable }` once a source is drawn, `error` `{ message }` when one cannot be,
+//! `{ width, height, fps, rate, duration, pickable, tracks }` (`tracks`: its videos are on tracks) once a source is drawn, `error` `{ message }` when one cannot be,
 //! `shown` `{ request, t }` once a frame is drawn for a request, `time` `{ t, boxes? }` each film frame drawn while
-//! playing (at the composition's rate, not the display's), `answer` `{ id, answer }` or `{ id, error }`, and `ended`.
+//! playing (at the composition's rate, not the display's), `waiting` `{ waiting }` when exact playing starts or stops
+//! falling behind the clock for a frame not drawn in time (what mutes its sound while it waits), `answer` `{ id, answer }` or `{ id, error }`, and `ended`.
 //!
 //! The engine's protocol `Session` keeps what the web's engine worker keeps (the composition, its faces and clips,
 //! solo and hide), so a request is answered here as it is there: one protocol on every platform (docs/decisions/web.md,
@@ -70,12 +72,32 @@ struct Compiled {
 struct Loaded {
     session: Session,
     rate: RateIn,
+    /// its videos are on tracks (`<Video track>`): it plays in real time unless the Studio says otherwise
+    tracks: bool,
+}
+
+/// The start of the frame that holds `t`, at `fps`. A frame's own start counts as in it, though `t * fps` comes out a
+/// hair under its number (123 / 30 * 30 is 122.99999…): exact playing clamps `t` to a frame's start, and without the
+/// allowance it drew the frame before again forever, as `render` takes film frames with the same allowance.
+fn frame_start(t: f64, fps: f64) -> f64 {
+    (t * fps + 1e-6).floor() / fps
+}
+
+/// Whether a composition's videos are on tracks: the converter writes `track` on every video of a track composition
+/// (`engine/convert-core.ts`), and only on theirs.
+fn on_tracks(nodes: &[format::Node]) -> bool {
+    nodes.iter().any(|n| {
+        (n.kind == format::Kind::Video
+            && matches!(n.props.get("track"), Some(format::Param::Fixed(format::Value::Str(t))) if !t.is_empty()))
+            || on_tracks(&n.children)
+    })
 }
 
 impl Compiled {
     /// The session for it, on the render thread: its faces registered (only those its text uses) and its clips opened
     /// from the project's folder, against the clock.
-    fn open(self) -> Result<Loaded, String> {
+    fn open(self, real_time: Option<bool>) -> Result<Loaded, String> {
+        let tracks = on_tracks(&self.comp.nodes);
         // the page's faces, never the device's: what the stage, the web version and an export draw with
         let mut session = Session::new(false);
         session.painter.media = Some(
@@ -83,13 +105,20 @@ impl Compiled {
                 // a frame not decoded in time is skipped, the one before held
                 .pace(moga_gpu::media::Pace::Live),
         );
+        if let Some(media) = &mut session.painter.media {
+            media.set_real_time(real_time.unwrap_or(tracks));
+        }
         moga_gpu::fonts::add_used(&mut session.painter, &self.faces, &self.comp.chars())?;
         let rate = RateIn {
             num: self.comp.rate.num,
             den: self.comp.rate.den,
         };
         session.comp = Some(self.comp);
-        Ok(Loaded { session, rate })
+        Ok(Loaded {
+            session,
+            rate,
+            tracks,
+        })
     }
 }
 
@@ -224,6 +253,12 @@ pub struct Stage {
     last: Option<(i64, (u32, u32), moga_gpu::Prims)>,
     /// the ids whose boxes each frame drawn while playing answers (`follow`)
     follow: Vec<String>,
+    /// the Studio's choice of real time (`realTime`), or None for the composition's own
+    real_time: Option<bool>,
+    /// exact playing fell behind the clock at the last frame drawn (`waiting`)
+    behind: bool,
+    /// the `behind` last told
+    told: bool,
     /// the protocol requests the Studio asked (`asks`), and the newest id answered
     asks: Vec<(u64, JsonValue)>,
     answered: u64,
@@ -253,6 +288,13 @@ impl Stage {
                 }
             });
         self.pending = spawned.is_ok().then_some(rx);
+    }
+
+    /// Whether what is shown plays in real time: the Studio's choice, or the composition's own.
+    fn real_time_now(&self) -> bool {
+        self.shown
+            .as_ref()
+            .is_some_and(|s| self.real_time.unwrap_or(s.tracks))
     }
 
     fn comp(&self) -> Option<&Comp> {
@@ -298,7 +340,20 @@ impl Stage {
             return self.t.clamp(0.0, duration);
         }
         let started = *self.started.get_or_insert(clock);
-        let t = self.t + (clock.saturating_sub(started)).as_secs_f64();
+        let mut t = self.t + (clock.saturating_sub(started)).as_secs_f64();
+        self.behind = false;
+        // exact plays every frame: past the frame after the one last drawn, the film falls behind the clock (its start
+        // moved on by as much) rather than skip, as a layer composition is previewed (#1534)
+        if !self.real_time_now()
+            && let (Some((last, ..)), Some(shown)) = (&self.last, &self.shown)
+        {
+            let most = (*last + 1) as f64 * shown.rate.den as f64 / shown.rate.num.max(1) as f64;
+            self.behind = t > most;
+            if self.behind {
+                self.started = Some(started + Duration::from_secs_f64(t - most));
+                t = most;
+            }
+        }
         if t >= duration {
             self.playing = false;
             self.started = None;
@@ -308,7 +363,7 @@ impl Stage {
         }
         // the frame that holds t, drawn at its start as an export draws it
         let fps = self.comp().map_or(30.0, |c| c.fps).max(1.0);
-        (t * fps).floor() / fps
+        frame_start(t, fps)
     }
 }
 
@@ -340,10 +395,12 @@ impl GpuRenderer for Stage {
             "t" => {
                 self.t = value.and_then(JsonValue::as_f64).unwrap_or(0.0).max(0.0);
                 self.started = None;
+                self.last = None;
             }
             // a play asked while playing (Home, a layer's stretch played over): from `t` again, its clips cued again
             "plays" => {
                 self.started = None;
+                self.last = None;
                 self.cued = false;
             }
             "request" => self.request = value.and_then(JsonValue::as_i64),
@@ -367,11 +424,20 @@ impl GpuRenderer for Stage {
                     })
                     .unwrap_or_default();
             }
+            "realTime" => {
+                self.real_time = value.and_then(JsonValue::as_bool);
+                if let Some(shown) = &mut self.shown
+                    && let Some(media) = &mut shown.session.painter.media
+                {
+                    media.set_real_time(self.real_time.unwrap_or(shown.tracks));
+                }
+            }
             "playing" => {
                 let playing = value.and_then(JsonValue::as_bool).unwrap_or(false);
                 if playing != self.playing {
                     self.playing = playing;
                     self.started = None;
+                    self.last = None;
                     self.cued = false;
                 }
             }
@@ -386,7 +452,7 @@ impl GpuRenderer for Stage {
                 Ok(Ok(mut compiled)) => {
                     self.pending = None;
                     let pickable = std::mem::take(&mut compiled.pickable);
-                    match compiled.open() {
+                    match compiled.open(self.real_time) {
                         Ok(loaded) => {
                             let c = loaded.session.comp.as_ref().expect("set by open");
                             events.push((
@@ -398,6 +464,7 @@ impl GpuRenderer for Stage {
                                     "rate": { "num": loaded.rate.num, "den": loaded.rate.den },
                                     "duration": c.duration,
                                     "pickable": pickable,
+                                    "tracks": loaded.tracks,
                                 }),
                             ));
                             self.shown = Some(loaded);
@@ -451,7 +518,7 @@ impl GpuRenderer for Stage {
             }
             return;
         };
-        let Loaded { session, rate } = shown;
+        let Loaded { session, rate, .. } = shown;
         let film = (t * rate.num as f64 / rate.den.max(1) as f64 + 1e-6).floor() as i64;
         let at = At {
             frame: film,
@@ -559,8 +626,49 @@ impl GpuRenderer for Stage {
         if let Some(request) = self.request.take() {
             events.push(("shown", json!({ "request": request, "t": t })));
         }
+        let behind = self.playing && self.behind;
+        if behind != self.told {
+            self.told = behind;
+            events.push(("waiting", json!({ "waiting": behind })));
+        }
         for (name, data) in events {
             frame.emit(name, data);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tracks(videos: &str) -> bool {
+        let src = format!(
+            r#"export default (
+  <Composition id="c" width={{200}} height={{200}} fps={{30}}>
+    <Group id="g">{videos}</Group>
+  </Composition>
+);"#
+        );
+        let out = format::compile(&src);
+        on_tracks(&out.comp.expect("compiles").nodes)
+    }
+
+    /// Every frame's own start is in that frame, so exact playing clamped to the next frame's start moves on to it.
+    #[test]
+    fn a_frames_start_is_in_that_frame() {
+        for f in 0..3000 {
+            let t = f as f64 / 30.0;
+            assert_eq!((frame_start(t, 30.0) * 30.0).round() as i64, f, "frame {f}");
+        }
+    }
+
+    /// A track composition (its videos on tracks, nested too) plays in real time, any other exact.
+    #[test]
+    fn a_composition_with_videos_on_tracks_plays_in_real_time() {
+        assert!(tracks(
+            r#"<Video id="a" src="a.mp4" w={100} h={100} track="v1" />"#
+        ));
+        assert!(!tracks(r#"<Video id="a" src="a.mp4" w={100} h={100} />"#));
+        assert!(!tracks(r#"<Rect id="r" w={10} h={10} />"#));
     }
 }

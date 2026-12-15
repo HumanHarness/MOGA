@@ -283,6 +283,19 @@ export type LoadTrace = {
 export const trace = scoped<LoadTrace | null>(null);
 /** Playing on from the start when it reaches the end, instead of stopping there: off until the loop button is pressed. */
 export const looping = scoped(false);
+/** Whether what is shown has its videos on tracks (the stage's `loaded`): a track composition, which plays in real time
+ * unless the person chose otherwise; a layer composition plays every frame (#1534). */
+export const stageTracks = scoped(false);
+/** How the person chose each thing shown to play, by what it is (`target`): real time, or every frame. */
+const paceChoices = scoped<Record<string, boolean>>({});
+/** Whether the preview plays in real time: holding a track's picture while its clip decodes, the clock going on,
+ * rather than waiting for every frame. */
+export const realTime = scopedComputed(() => paceChoices()[target()] ?? stageTracks());
+/** Plays what is shown in real time, or every frame, from now on. */
+export function choosePace(on: boolean) {
+  paceChoices.set({ ...paceChoices(), [target()]: on });
+  post({ type: 'pace', realTime: on });
+}
 export const failed = scopedComputed(() => !!trace()?.error);
 /** No answer after SLOW_MS: the load may still land, but the person sees where it waits and can retry or report it. */
 export const slow = scoped(false);
@@ -495,6 +508,9 @@ export function onMessage(data: string) {
     clearTimeout(st().slowTimer);
     slow.set(false);
     st().drawnKey = st().loadKey;
+    stageTracks.set(!!(m as { tracks?: boolean }).tracks);
+    const chosen = paceChoices()[target()];
+    post({ type: 'pace', realTime: chosen ?? null });
     st().componentTags = m.seq !== undefined && Array.isArray(m.componentTags) ? new Set(m.componentTags) : null;
     // a page starts with the frame filling it: zoomed in, it is told where the frame is (preview-zoom.tsx)
     sendView();

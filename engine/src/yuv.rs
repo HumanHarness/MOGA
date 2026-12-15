@@ -168,6 +168,40 @@ pub fn to_rgb(
     }
 }
 
+/// A Y′CbCr 4:2:0 picture packed as NV12 lays it out (`w` × `h`, 8 or 16 bits a sample as `planes` says) turned into
+/// 16-bit RGBA (rgba64le) on the CPU by the sums the GPU does: for a reader of its pixels, or a GPU without 16-bit
+/// textures to upload its planes into.
+pub fn rgba16(planes: Planes, (w, h): (usize, usize), packed: &[u8]) -> Vec<u8> {
+    let (cw, ch) = (w.div_ceil(2), h.div_ceil(2));
+    let wide = planes.sixteen;
+    let at = |i: usize| {
+        if wide {
+            u16::from_le_bytes([packed[2 * i], packed[2 * i + 1]]) as f64 / 65535.0
+        } else {
+            packed[i] as f64 / 255.0
+        }
+    };
+    let mut out = vec![0u8; w * h * 8];
+    to_rgb(
+        planes,
+        (w, h),
+        (cw, ch),
+        |x, y| at(y * w + x),
+        |x, y| {
+            let i = w * h + (y * cw + x) * 2;
+            [at(i), at(i + 1)]
+        },
+        |x, y, rgb| {
+            let px = &mut out[(y * w + x) * 8..(y * w + x + 1) * 8];
+            for (k, v) in rgb.into_iter().chain([1.0]).enumerate() {
+                let v = (v * 65535.0).round() as u16;
+                px[k * 2..k * 2 + 2].copy_from_slice(&v.to_le_bytes());
+            }
+        },
+    );
+    out
+}
+
 pub struct Yuv {
     /// one for each format converted into
     pipelines: Vec<(wgpu::TextureFormat, wgpu::RenderPipeline)>,
@@ -296,20 +330,22 @@ impl Yuv {
         .union(wgpu::TextureUsages::RENDER_ATTACHMENT)
         .union(wgpu::TextureUsages::COPY_DST);
 
-    /// Uploads `pic` (NV12, its bytes or its surface's) and converts it into `target` (its size, [`Yuv::TARGET`]);
-    /// submitted before anything submitted after, so a frame drawn next samples it converted.
+    /// Uploads `pic` (Y′CbCr 4:2:0 packed as NV12 lays it out, 8 or 16 bits a sample as `planes` says: its bytes or its
+    /// surface's) and converts it into `target` (its size, [`Yuv::TARGET`]); submitted before anything submitted after,
+    /// so a frame drawn next samples it converted. 16-bit planes need `TEXTURE_FORMAT_16BIT_NORM`.
     pub fn convert(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         pic: &Picture,
-        matrix: YuvMatrix,
+        planes: Planes,
         target: &wgpu::Texture,
     ) {
         let (w, h) = (pic.width, pic.height);
         let (cw, ch) = (w.div_ceil(2), h.div_ceil(2));
-        let (y, uv) = self.plane_textures(device, w, h);
-        let luma = (w * h) as usize;
+        let b = 1 + u32::from(planes.sixteen);
+        let (y, uv) = self.plane_textures(device, w, h, planes.sixteen);
+        let luma = (w * h * b) as usize;
         let write = |t: &wgpu::Texture, bytes: &[u8], row, w, h| {
             queue.write_texture(
                 t.as_image_copy(),
@@ -327,9 +363,9 @@ impl Yuv {
             )
         };
         let pixels = pic.packed();
-        write(&y, &pixels[..luma], w, w, h);
-        write(&uv, &pixels[luma..], cw * 2, cw, ch);
-        self.convert_planes(device, queue, &y, &uv, Planes::nv12(matrix), target);
+        write(&y, &pixels[..luma], w * b, w, h);
+        write(&uv, &pixels[luma..], cw * 2 * b, cw, ch);
+        self.convert_planes(device, queue, &y, &uv, planes, target);
         // the planes are free again once that is submitted: a later write to them is ordered after it
         self.planes.push((y, uv));
         self.planes.truncate(4);
@@ -349,7 +385,7 @@ impl Yuv {
         matrix: YuvMatrix,
         target: &wgpu::Texture,
     ) -> Option<wgpu::SubmissionIndex> {
-        let (y, uv) = self.plane_textures(device, w, h);
+        let (y, uv) = self.plane_textures(device, w, h, false);
         let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("moga-gpu yuv planes"),
         });
@@ -374,19 +410,31 @@ impl Yuv {
         read
     }
 
-    /// Spare Y′ and CbCr textures for a `w`×`h` frame (R8, and RG8 at half size), or new ones.
+    /// Spare Y′ and CbCr textures for a `w`×`h` frame (R8, and RG8 at half size; R16 and RG16 when `sixteen`), or new
+    /// ones.
     fn plane_textures(
         &mut self,
         device: &wgpu::Device,
         w: u32,
         h: u32,
+        sixteen: bool,
     ) -> (wgpu::Texture, wgpu::Texture) {
+        use wgpu::TextureFormat as F;
         let size = |w, h| wgpu::Extent3d {
             width: w,
             height: h,
             depth_or_array_layers: 1,
         };
-        if let Some(i) = self.planes.iter().position(|(y, _)| y.size() == size(w, h)) {
+        let (yf, uvf) = if sixteen {
+            (F::R16Unorm, F::Rg16Unorm)
+        } else {
+            (F::R8Unorm, F::Rg8Unorm)
+        };
+        if let Some(i) = self
+            .planes
+            .iter()
+            .position(|(y, _)| y.size() == size(w, h) && y.format() == yf)
+        {
             return self.planes.swap_remove(i);
         }
         let plane = |w, h, format| {
@@ -402,10 +450,7 @@ impl Yuv {
                 texture_binding_view_dimension: None,
             })
         };
-        (
-            plane(w, h, wgpu::TextureFormat::R8Unorm),
-            plane(w.div_ceil(2), h.div_ceil(2), wgpu::TextureFormat::Rg8Unorm),
-        )
+        (plane(w, h, yf), plane(w.div_ceil(2), h.div_ceil(2), uvf))
     }
 
     /// Converts a picture's two planes, Y′ and Cb Cr interleaved (any size, as [`Planes`] reads them), into `target`
@@ -536,5 +581,38 @@ mod tests {
             let sum: f64 = (-1..=2).map(|i| cubic(t - i as f64)).sum();
             assert!((sum - 1.0).abs() < 1e-9);
         }
+    }
+
+    /// P010 in BT.2020's matrix, limited range: black, white and BT.2020's own red come out as ffmpeg's rgba64le has
+    /// them, and an 8-bit sample (NV12) is read as a tenth bit's worth of 10.
+    #[test]
+    fn p010_turns_into_rgba16() {
+        let one = |y: u16, cb: u16, cr: u16, sixteen: bool| -> [u16; 4] {
+            // a 2 × 2 picture of one colour: four Y′ samples, then one Cb Cr pair
+            let mut packed = Vec::new();
+            for v in [y, y, y, y, cb, cr] {
+                if sixteen {
+                    packed.extend_from_slice(&(v << 6).to_le_bytes());
+                } else {
+                    packed.push((v >> 2) as u8);
+                }
+            }
+            let planes = Planes {
+                matrix: YuvMatrix::Bt2020,
+                sixteen,
+                full_range: false,
+                chroma: Chroma::Linear,
+            };
+            let out = rgba16(planes, (2, 2), &packed);
+            assert!(out.chunks(8).all(|px| px == &out[..8]), "every pixel alike");
+            std::array::from_fn(|k| u16::from_le_bytes([out[k * 2], out[k * 2 + 1]]))
+        };
+        assert_eq!(one(64, 512, 512, true), [0, 0, 0, 65535]);
+        assert_eq!(one(940, 512, 512, true), [65535, 65535, 65535, 65535]);
+        // R′ = 1, G′ = B′ = 0: Y′ 0.2627, Cb −0.1396, Cr 0.5
+        let red = one(294, 387, 960, true);
+        assert!(red[0] > 65000 && red[1] < 300 && red[2] < 300, "{red:?}");
+        assert_eq!(one(940, 512, 512, false), [65535, 65535, 65535, 65535]);
+        assert_eq!(one(64, 512, 512, false), [0, 0, 0, 65535]);
     }
 }
