@@ -6,6 +6,7 @@
 //   GET  /api/baked-stamp                         → { stamp }: the project's files as a baked frame's key takes them
 //   PUT  /baked/engine/<key>.rgba.z  body = MOG2  → kept in out/baked/engine/ (ops/engine-baked.ts); GET reads it back
 //   PUT  /baked/pages/<name>.rgba.z   body = MOG2  → an <Html> page's frame, kept in out/baked/pages/; GET reads it back
+//   GET  /api/pages-kept?names=<name>,…           → { kept: [name] }: which page frames are kept (runtime/engine-page-bake.ts)
 //   GET  /api/page-folder?src=<page>              → { hash }: the page's folder as its frames' names take it (ops/page-frames.ts)
 //   GET  /api/events                              → server-sent events: project files changed, render job and download progress
 //   GET  /api/ops                                 → every operation with its JSON schema
@@ -35,7 +36,7 @@ import { presenceHost } from '../ops/presence-agent.ts';
 import { onClosed, projectById } from '../ops/projects.ts';
 import { heard } from '../ops/live-sync.ts';
 import { closePages, frame, pagesFor, pagesWaiting } from './pages.ts';
-import { bakedFramePath, bakedStamp, putBakedFrame, type BakedKind } from '../ops/engine-baked.ts';
+import { bakedFramePath, bakedStamp, keptFrames, putBakedFrame, type BakedKind } from '../ops/engine-baked.ts';
 import { pageFolderHash } from '../ops/page-frames.ts';
 
 export { listen };
@@ -187,6 +188,8 @@ export function createHandler(
         });
       }
       if (u.pathname === '/api/baked-stamp') return json(res, 200, { stamp: bakedStamp(project.dir) });
+      if (u.pathname === '/api/pages-kept')
+        return json(res, 200, { kept: keptFrames(project.dir, (u.searchParams.get('names') ?? '').split(',').filter(Boolean), 'pages') });
       if (u.pathname === '/api/page-folder') return json(res, 200, { hash: await pageFolderHash(project.dir, u.searchParams.get('src') ?? '') });
       if (u.pathname === '/api/pages' && req.method === 'POST') {
         const chunks: Buffer[] = [];

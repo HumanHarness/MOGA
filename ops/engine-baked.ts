@@ -30,6 +30,14 @@ export function bakedFramePath(projectDir: string, name: string, kind: BakedKind
   return NAME.test(name) ? path.join(projectDir, FOLDER[kind], name) : null;
 }
 
+/** Which of `names` (without `.rgba.z`) are kept, for a baker that skips frames it has already. */
+export function keptFrames(projectDir: string, names: string[], kind: BakedKind = 'engine'): string[] {
+  return names.filter((n) => {
+    const f = bakedFramePath(projectDir, `${n}.rgba.z`, kind);
+    return !!f && fs.existsSync(f);
+  });
+}
+
 /** Keeps a baked frame: written beside its name and renamed onto it, so a reader never finds half a file; then the
  * folder is kept within `budget` (the preview's bake budget; at most a tab's in a browser). */
 export function putBakedFrame(projectDir: string, name: string, bytes: Uint8Array, inTab = false, kind: BakedKind = 'engine'): void {

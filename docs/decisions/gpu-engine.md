@@ -342,8 +342,14 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
     ops/page-frames.ts hashes it the way `cache.rs` does). Before drawing a page with HTML-in-Canvas the preview reads
     the kept frame (`outsideKept`); a frame it draws is kept (`encodePage`, then a PUT to `/baked/pages/`). Built in
     runtime/engine-page-frames.ts.
-  - **Next**: each `<Html>` element is baked whole in the background, nearest the playhead first, on the web
-    (HTML-in-Canvas) and on the desktop (CEF), so a preview plays its frames back instead of drawing them live.
+  - **Baked whole while the preview rests** (Vain, 2026-12-15; built on the web). A page cannot keep up live, so
+    every frame each `<Html>` element shows is drawn once and kept, and playing reads them back. When the preview
+    stops (a pause, a seek, the end) the web asks the engine which page frames a stretch of 10 frames shows
+    (`pageBake`: laid out only, named as an export names them), skips those kept (`/api/pages-kept`), and draws the
+    rest one at a time with HTML-in-Canvas, under a key of its own so the shown page is not stepped away. It goes
+    from the playhead to the end, then back from the playhead to the start, and waits while the preview plays or
+    draws its own pages. Built in runtime/engine-page-bake.ts.
+  - **Next**: the desktop bakes the same way with CEF.
 - **The first experiment, on the Mac (2026-12-13; M2 Pro, 1920×1080):**
   - **Setup.** CEF 158 (Chromium 158), windowless, with shared textures and external begin-frames. A shim makes
     `requestAnimationFrame`, `performance.now`, `Date` and `Math.random` virtual, and each begin-frame advances exactly
