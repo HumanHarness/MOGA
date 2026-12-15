@@ -24,6 +24,10 @@ export function pinnedRev(manifest = fs.readFileSync(path.join(ROOT, 'studio/ext
   return [...revs][0]!;
 }
 
+function onPath(tool: string): boolean {
+  return (process.env.PATH ?? '').split(path.delimiter).some((d) => d && fs.existsSync(path.join(d, tool)));
+}
+
 function setup(): string {
   const rev = pinnedRev();
   const dir = process.env.MOGA_NSH_DIR ?? path.join(os.homedir(), '.cache', 'moga-nsh', rev);
@@ -54,6 +58,12 @@ function setup(): string {
   // the CLI builds the web runtime from the checkout when it first packages for the web, with the checkout's toolchain
   // (rust-toolchain.toml), which names no wasm32 target
   execFileSync('rustup', ['target', 'add', 'wasm32-unknown-unknown'], { cwd: dir, stdio: 'inherit' });
+  // and the runtime's C code (zstd) is compiled for wasm32 by clang and archived by llvm-ar, as NSH's own website
+  // workflow installs them: GitHub's Ubuntu runners have clang but no llvm-ar
+  if (process.platform === 'linux' && !onPath('llvm-ar')) {
+    if (process.env.GITHUB_ACTIONS) execFileSync('sh', ['-c', 'sudo apt-get update -q && sudo apt-get install -y -q clang llvm'], { stdio: 'inherit' });
+    else console.warn('packaging for the web needs clang and llvm (llvm-ar): install them from your distribution');
+  }
   if (process.env.GITHUB_PATH) fs.appendFileSync(process.env.GITHUB_PATH, `${bin}\n`);
   return bin;
 }
