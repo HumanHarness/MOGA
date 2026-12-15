@@ -94,6 +94,7 @@ for (const colorScheme of ['light', 'dark'] as const)
         await app.keyboard.press('f8');
         await app.waitFor('id:key-chip-badge/bar/radius', { timeout: 15000 });
         await app.press('id:key-chip-all');
+        expect(app.shows('id:playbar-property')).toBe(false);
         await app.press('id:tsx-layer-badge-tree');
         await app.waitUntil(() => !app.shows('id:tsx-node-bar'));
         await app.press('id:key-chip-badge/bar/radius');
@@ -106,7 +107,8 @@ for (const colorScheme of ['light', 'dark'] as const)
         await app.clear('id:tsx-value-bar-radius-field-input');
         await app.type('id:tsx-value-bar-radius-field-input', '72');
         await app.submit('id:tsx-value-bar-radius-field-input');
-        await app.waitUntil(() => app.shows('text:badge/bar/radius   72'), { timeout: 10000 });
+        await app.waitUntil(() => app.accessibility('id:playbar-property')?.value === '72', { timeout: 10000 });
+        expect(app.shows('text:badge/bar/radius   72')).toBe(false);
         await shot('linked');
         await app.press('id:tsx-node-bar-keys');
         await app.waitUntil(() => !app.shows('id:tsx-value-bar-h'));
@@ -118,7 +120,7 @@ for (const colorScheme of ['light', 'dark'] as const)
         await app.waitFor('id:playbar-key-18');
         await app.drag('id:playbar-key-18', { x: 0, y: 0 });
         await app.waitFor('id:playbar-key-18-focus');
-        await app.waitUntil(() => app.shows('text:badge/bar/radius   72'));
+        await app.waitUntil(() => app.accessibility('id:playbar-property')?.value === '72');
         await shot('reopen');
       } catch (error) {
         await shot('failure');

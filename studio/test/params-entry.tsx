@@ -162,6 +162,27 @@ const dense = (name: string, every: number, from: number, v: (k: number) => numb
     dur: every / 30,
     ease: { bezier: [0.33, 0, 0.67, 1] },
   }));
+// More animated properties than fit in the play bar. Stagger their keys so
+// moving the playhead changes the shortlist. The last entry is a colour.
+const extras = Array.from({ length: 12 }, (_, i) => 'channel' + i);
+const spinner = DEMO.elements[0]!;
+const MANY = {
+  ...DEMO,
+  elements: [
+    {
+      ...spinner,
+      props: {
+        ...spinner.props,
+        params: { ...spinner.props.params, ...Object.fromEntries(extras.map((name, i) => [name, { type: 'number', label: 'Channel ' + i, default: 0 }])) },
+      },
+      anim: [
+        ...spinner.anim,
+        ...extras.map((name, i) => ({ prop: 'param:' + name, at: (i + 1) / 4, dur: 0.1, from: 0, to: 100, ease: 'linear' })),
+        { prop: 'param:tint', at: 3, dur: 0.5, from: '{md.sys.color.primary}', to: '{md.sys.color.tertiary}', ease: 'linear' },
+      ],
+    },
+  ],
+};
 const DENSE = {
   ...DEMO,
   meta: { ...DEMO.meta, title: '密集的关键帧', duration: 60 },
@@ -252,6 +273,10 @@ keymap.bind(
         .then(() => loadProject())
         .then(() => openTab({ kind: 'doc', name: 'layer:params-baked##spinner' })),
     f11: () => void rpc('delete_composition', { name: 'params-baked' }).then(() => loadProject()),
+    'shift+f4': () =>
+      void rpc('put_composition', { name: 'params-demo', composition: MANY })
+        .then(() => loadProject())
+        .then(() => openTab({ kind: 'doc', name: 'layer:params-demo##spinner' })),
     f9: () =>
       void rpc('put_composition', { name: 'params-dense', composition: DENSE })
         .then(() => loadProject())

@@ -2172,6 +2172,16 @@ preview.key_press_focus:
   de: '%{what} · noch einmal drücken, um nur %{name} zu zeigen'
   fr: '%{what} · appuyez encore pour n’afficher que %{name}'
   pt: '%{what} · pressione de novo para ver só %{name}'
+preview.nearby_keys:
+  en: 'Nearby properties'
+  zh: '附近属性'
+  zh-Hant: '附近屬性'
+  ja: '付近のプロパティ'
+  ko: '주변 속성'
+  es: 'Propiedades cercanas'
+  de: 'Nahe Eigenschaften'
+  fr: 'Propriétés proches'
+  pt: 'Propriedades próximas'
 preview.keys_chips:
   en: 'Values with keyframes'
   zh: '有关键帧的参数'

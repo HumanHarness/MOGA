@@ -15,8 +15,8 @@ import type { RpcInput } from '../../core/operation-rpc.ts';
 import { findElement } from '../../core/tsx-attr.ts';
 import type { TsxEl } from '../../core/tsx-tree.ts';
 import { valueFocus } from './adjusted';
-import { nowOf } from './param-now';
-import { paramLooks, rowFollows, rowPlan } from './param-looks';
+import { nowOf, sampler } from './param-now';
+import { paramLooks, rowPlan } from './param-looks';
 import { aim, answer, dataOf, fail, IDLE, seqOf, sends, type ParamsSync, type Want } from './params-sync';
 import { clampHeight, PLOT_DEFAULT } from './curve-zoom';
 import { editTsx } from './tsx-open';
@@ -167,8 +167,8 @@ export const lookOf = (p: Params, name: string): Label => {
 /** The values that have keyframes, in the list's order. */
 export const keyed = (p: Params) => p.params.filter((x) => x.stops?.length);
 
-/** The value whose keyframes the play bar shows alone (its chip pressed); none: the row follows the value whose
- * keyframe is nearest the playhead. */
+/** The value whose keyframes the play bar shows alone (its chip pressed); none: all
+ * keyframes are shown. */
 const focus = scoped<{ target: string; name: string } | null>(null);
 const identity = (f: Target) => JSON.stringify([base(), f.tsx, f.composition, f.layer]);
 export function focusParam(name: string | null, p = params()) {
@@ -189,21 +189,27 @@ export function toggleKey(p: Params, x: Param) {
 
 /** Dragging time stops at keyframes near the pointer (the magnet in the tool row). Kept on this device. */
 export const snapping = signal(true);
+export const chipLimit = signal(5);
 /** The curve area under the play bar is open (curve-area.tsx). Kept on this device, closed at first. */
 export const curvesOpen = signal(false);
 /** The curve area's plot height (points), dragged by its grip (curve-tools.tsx). Kept on this device. */
 export const curveHeight = signal(PLOT_DEFAULT);
-const save = () => void Storage.setItem('moga.params', JSON.stringify({ snap: snapping(), curves: curvesOpen(), curveH: curveHeight() })).catch(() => {});
+const save = () =>
+  void Storage.setItem('moga.params', JSON.stringify({ chipLimit: chipLimit(), snap: snapping(), curves: curvesOpen(), curveH: curveHeight() })).catch(
+    () => {},
+  );
 void Storage.getItem('moga.params')
   .then((v) => {
     if (!v) return;
-    const s = JSON.parse(v) as { snap?: boolean; curves?: boolean; curveH?: number };
+    const s = JSON.parse(v) as { chipLimit?: number; snap?: boolean; curves?: boolean; curveH?: number };
+    if (s.chipLimit && [3, 5, 8].includes(s.chipLimit)) chipLimit.set(s.chipLimit);
     snapping.set(s.snap !== false);
     curvesOpen.set(s.curves === true);
     if (typeof s.curveH === 'number') curveHeight.set(clampHeight(s.curveH));
   })
   .catch(() => {});
-export function setParamsView(s: { snap?: boolean; curves?: boolean; curveH?: number }) {
+export function setParamsView(s: { chipLimit?: number; snap?: boolean; curves?: boolean; curveH?: number }) {
+  if (s.chipLimit !== undefined) chipLimit.set(s.chipLimit);
   if (s.snap !== undefined) snapping.set(s.snap);
   if (s.curves !== undefined) curvesOpen.set(s.curves);
   if (s.curveH !== undefined) curveHeight.set(clampHeight(s.curveH));
@@ -236,9 +242,6 @@ export const rowPlanned = scopedComputed(() => {
     p.fps,
   );
 });
-/** The value the keyframe row follows at the playhead: the picked one, or the one whose keyframe is nearest (a binary
- * search per value). It changes, and the row is drawn again, only when another value's keyframe becomes the nearest. */
-export const rowFollowing = scopedComputed(() => rowFollows(rowPlanned(), playhead()));
 /** A moment dragged to on the play bar, caught by the nearest keyframe within `reach` seconds while snapping is on
  * (the keyframes in time order, found by binary search). */
 export function snapTo(t: number, reach: number, skip?: number): number {
@@ -314,6 +317,22 @@ export function shown(p: Params, x: Param): unknown {
   if (params()?.element === p.element && x.name in d) return d[x.name];
   return stored(p, x);
 }
+// The inspector holds its values during playback. Sample only the selected
+// track for the live readout, using the same clock, drafts and easing.
+const liveSampler = scopedComputed(() => {
+  const p = params(),
+    x = focusedParam();
+  return p && x?.stops?.length ? sampler(x.stops, p.tokens ?? {}, p.theme ?? 'light') : null;
+});
+export const liveValue = scopedComputed(() => {
+  const p = params(),
+    x = focusedParam();
+  if (!p || !x) return undefined;
+  const d = draft();
+  if (draftName(p, x) in d || x.name in d || !x.stops?.length) return shown(p, x);
+  return stopHere(p, x)?.v ?? liveSampler()?.(momentOf(p)) ?? x.stops[0]!.v;
+});
+
 /** A value as the document has it: its keyframe here, where it is at the playhead, or where it rests. */
 export function stored(p: Params, x: Param): unknown {
   if (!x.stops?.length) return x.value;
