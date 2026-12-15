@@ -196,7 +196,7 @@ export function DrivenField(props: { target: Target; id: string }) {
   const expanded = signal(false);
   const m = () => current(props.target)!;
   return (
-    <View class="gap-(--space-1) rounded-(--radius-lg) bg-secondary-container p-(--space-2)">
+    <View class="flex-1 gap-(--space-1) rounded-(--radius-lg) bg-secondary-container p-(--space-2)">
       <View class="flex-row items-center gap-(--space-1)">
         <Button size="sm" variant="tonal" icon="link" label={driverName(m())} testID={props.id + '-binding'} onPress={() => expanded.set(!expanded())} />
         <Text class={title + ' flex-1 text-right tabular-nums'}>{fmt(mappedValue(m(), input(m())))}</Text>

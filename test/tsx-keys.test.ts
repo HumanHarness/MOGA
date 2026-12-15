@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseTsx } from '../ops/tsx-parse.ts';
-import { keyEdit, keyCounts, tsxParams, type KeyAsk } from '../studio/features/tsx-keys.ts';
+import { keyEdit, keyCounts, propertyControl, tsxParams, type KeyAsk } from '../studio/features/tsx-keys.ts';
 import { sourceOf, valueAt, valueOf, type Stop } from '../core/tsx-values.ts';
 
 const FILE = `export default (
@@ -245,4 +245,27 @@ test('the Studio samples plain TSX keys linearly without a document spring', () 
   const sample = (prop: string, t: number) => sampler(row.params.find((p) => p.name === prop)!.stops!, {}, 'light')(t);
   assert.equal(sample('card/bar/w', 0.5), 120);
   assert.equal(sample('card/dot/fill', 1), '#fad292');
+});
+
+test('TSX fields keep numeric entry alongside declared and inferred sliders', () => {
+  const override = { min: 0.2, max: 0.9, step: 0.05 };
+  const tree = parseTsx(
+    'export const meta = ' + JSON.stringify({ controls: [{ type: 'slider', element: 'card/bar', attr: 'opacity', ...override }] }) + ';\n' + FILE,
+  );
+  const custom = propertyControl(tree, 'card/bar', 'Rect', 'opacity', valueOf('{0.4}'));
+  assert.deepEqual(custom.slider, override);
+  assert.deepEqual(custom.declared, override);
+  const editor = (attr: string, source: string, tag = 'Layer') => propertyControl(tree, 'card', tag, attr, valueOf(source));
+  const opacity = editor('opacity', '{[{ at: 0, value: 0 }, { at: 1, value: 1 }]}');
+  assert.deepEqual(opacity.slider, { min: 0, max: 1, step: 0.01 });
+  assert.equal(opacity.field, 'wide');
+  assert.equal(editor('rotate', '{720}').declared, null);
+  assert.equal(editor('rotate', '{720}').slider?.max, 360);
+  assert.equal(editor('volume', '{1}', 'Audio').slider?.max, 2);
+  assert.equal(editor('volume', '{1}', 'Null').slider, null);
+  assert.equal(editor('scale', '{1}').slider?.max, 4);
+  assert.equal(editor('opacity', '{(t) => t}').slider, null);
+  assert.equal(editor('x', '{20}').field, 'number');
+  assert.equal(editor('fill', '"#222222"').field, 'color');
+  assert.equal(editor('muted', '{true}').field, 'boolean');
 });

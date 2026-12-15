@@ -34,7 +34,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     try {
       await app.waitFor('id:param-row-angle', { timeout: 15000 });
       await app.wait(1500);
-      await app.press('id:param-filter-angle');
+      await app.press('id:key-chip-angle');
       await app.wait(500);
       await app.press('id:curve-toggle');
       await app.waitFor('id:curve-plot', { timeout: 5000 });

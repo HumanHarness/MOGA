@@ -109,6 +109,7 @@ for (const colorScheme of ['light', 'dark'] as const)
       expect(Number(app.accessibility('id:param-anchorY-field')?.value)).toBe(540);
       expect(app.shows('id:element-row-demo-inner-card')).toBe(false);
       await app.press('id:param-key-toggle-anchorX');
+      await app.press('id:param-stops-toggle-anchorX');
       await app.waitFor('id:param-stops-anchorX', { timeout: 5000 });
       await app.waitUntil(() => !app.shows('id:param-row-y'), { timeout: 5000 });
       await app.press('id:element-values-toggle-demo-inner');
@@ -124,6 +125,7 @@ for (const colorScheme of ['light', 'dark'] as const)
       await app.waitFor('id:param-anchorY-field', { timeout: 5000 });
       expect(Number(app.accessibility('id:param-anchorY-field')?.value)).toBe(17);
       await app.press('id:param-key-toggle-anchorY');
+      await app.press('id:param-stops-toggle-anchorY');
       await app.waitFor('id:param-stops-anchorY', { timeout: 5000 });
       await app.press('id:element-adjust-demo-caption');
       await app.keyboard.press('escape');

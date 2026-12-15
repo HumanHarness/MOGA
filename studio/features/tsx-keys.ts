@@ -9,11 +9,12 @@ import { windowOf } from '../../core/tsx-time.ts';
 import { attributeOffset } from '../../core/tool-bindings.ts';
 import { instanceAttrs, trackKind, isDiscrete, resting } from '../../core/tsx-inputs.ts';
 import { findElement } from '../../core/tsx-attr.ts';
-import { inlineControls } from '../../core/tool-panel.ts';
-import { keysOf } from '../../core/params.ts';
+import { inlineControls, sliderOf } from '../../core/tool-panel.ts';
+import { keysOf, SLIDER_RANGES } from '../../core/params.ts';
 import type { TsxEl, TsxTree } from '../../core/tsx-tree.ts';
 import type { NodeAt, Param, Params } from '../param-data.ts';
-import { sourceOf, valueOf, type Stop } from '../../core/tsx-values.ts';
+import type { PropertyField } from './preview-layout.ts';
+import { sourceOf, valueOf, type Stop, type Value } from '../../core/tsx-values.ts';
 
 /** The layers of a file, wherever they are in it. */
 export function layersOf(els: TsxEl[]): TsxEl[] {
@@ -32,6 +33,23 @@ export function attributes(n: TsxEl, tree?: TsxTree) {
   const attrs = instanceAttrs(n, tree);
   if (n.tag === 'Layer') for (const key of TRANSFORM) attrs[key] ??= key === 'scale' || key === 'opacity' ? '{1}' : '{0}';
   return attrs;
+}
+
+// Both resting and animated numbers use the same editor. Only an explicit
+// slider limits numeric input: a rotation can still be typed past one turn.
+export function propertyControl(tree: TsxTree | null | undefined, element: string, tag: string, name: string, value: Value) {
+  let declared: ReturnType<typeof sliderOf> = null;
+  let slider: ReturnType<typeof sliderOf> = null;
+  let field: PropertyField = 'wide';
+  if (value.kind === 'number' || (value.kind === 'keys' && value.numeric)) {
+    declared = tree ? sliderOf(tree, element, name) : null;
+    if (declared) slider = declared;
+    else if (name === 'opacity' || name === 'rotate' || name === 'scale') slider = SLIDER_RANGES[name];
+    else if (name === 'volume' && (tag === 'Audio' || tag === 'Video')) slider = SLIDER_RANGES.volume;
+    if (!slider) field = 'number';
+  } else if (value.kind === 'switch') field = 'boolean';
+  else if (value.kind === 'color') field = 'color';
+  return { field, declared, slider };
 }
 
 /** The file's node values with keyframes, as the row's values: a number's, a colour's or a text's, in the file's order.

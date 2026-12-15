@@ -124,3 +124,28 @@ test('media_state over HTTP keeps path, asset, composition and pending-file prec
   }
   assert.equal(head(ctx.project)?.id, version);
 });
+
+test('source_uses keeps repeated placements separate and resolves literal TSX nodes', async () => {
+  const name = 'shared-sound';
+  const media = 'media/shared.wav';
+  await run('put_composition', {
+    name,
+    composition: {
+      version: 2,
+      meta: { title: name, width: 1280, height: 720, duration: 4, fps: 30, background: '#ffffff' },
+      elements: [media, '/' + media, media + '.wav'].map((src, i) => ({ id: 'sound' + i, type: 'audio', start: i, end: i + 1, props: { src } })),
+    },
+  });
+  const composition = 'compositions/sound.tsx';
+  fs.writeFileSync(
+    path.join(dir, composition),
+    'export default (<Composition id="song" duration={4} fps={30} width={1280} height={720}><Layer id="music"><Audio id="intro" src="media/shared.wav" /></Layer></Composition>);',
+  );
+  const before = head(ctx.project)?.id;
+  assert.deepEqual(await run('source_uses', { path: media }), [
+    { composition: name, element: 'sound0' },
+    { composition: name, element: 'sound1' },
+    { composition, element: 'music', node: 'intro' },
+  ]);
+  assert.equal(head(ctx.project)?.id, before);
+});

@@ -2,7 +2,7 @@ import { Picker } from '../ui/select';
 import { choices } from '../../core/tsx-inputs.ts';
 import { Text, View, signal, untracked } from 'nsh';
 import { playhead } from '../store';
-import type { sliderOf } from '../../core/tool-panel.ts';
+import type { propertyControl } from './tsx-keys';
 import { setParam, filtered, focusParam, params, shown, type Param } from './params';
 import { tsxState } from './tsx-open';
 const SMALL = 'text-(length:--type-body-small) leading-(--type-body-small-line)';
@@ -41,7 +41,7 @@ const colorAt = (at: Pick<TsxValueAt, 'layer' | 'node' | 'attr'>): TsxValueAt =>
 export function Field(props: {
   engineValue: (node: string, name: string) => unknown;
   param?: Param;
-  slider: () => ReturnType<typeof sliderOf>;
+  control: () => ReturnType<typeof propertyControl>;
   v: Value;
   at: Pick<TsxValueAt, 'layer' | 'node' | 'attr'>;
   id: string;
@@ -62,24 +62,7 @@ export function Field(props: {
     const now = () => (tsxDraft(props.at) as number | undefined) ?? sampled() ?? (keys ? valueAt(keys, local()) : (v as { n: number }).n);
     return (
       <>
-        <If
-          when={props.slider()}
-          else={
-            <NumberField
-              value={now()}
-              min={-1e6}
-              max={1e6}
-              step={0.01}
-              onChange={(n) => {
-                focus();
-                holdTsx(held, n);
-              }}
-              onEnd={(n) => void setTsx(held, n)}
-              label={name}
-              testID={`${props.id}-field`}
-            />
-          }
-        >
+        <If when={props.control().slider}>
           {(range) => (
             <View class="flex-1">
               <Slider
@@ -99,6 +82,19 @@ export function Field(props: {
             </View>
           )}
         </If>
+        <NumberField
+          value={now()}
+          min={props.control().declared?.min ?? -1e6}
+          max={props.control().declared?.max ?? 1e6}
+          step={props.control().declared?.step ?? 0.01}
+          onChange={(n) => {
+            focus();
+            holdTsx(held, n);
+          }}
+          onEnd={(n) => void setTsx(held, n)}
+          label={name}
+          testID={`${props.id}-field`}
+        />
       </>
     );
   }
