@@ -499,7 +499,7 @@ impl Split {
             // unbound, so the next use of these textures elsewhere sees them free
             context.CSSetShaderResources(0, Some(&[None, None]));
             context.CSSetUnorderedAccessViews(0, 2, Some([None, None].as_ptr()), None);
-            context.CSSetShader(None, None);
+            context.CSSetShader(None::<&ID3D11ComputeShader>, None);
             for (plane, (t, _)) in into.planes.iter().zip(&self.planes) {
                 context.CopyResource(&plane.texture, t);
             }
