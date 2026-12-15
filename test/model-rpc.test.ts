@@ -1,7 +1,6 @@
-// list_providers, set_provider, list_models, remove_model and list_plugins over HTTP and the Studio's Hono client, the
-// calls Settings › Providers, the composer's setup card and the plugin panels make: model services are the computer's
-// (kept in the MOGA home, a fresh one here) whichever project the URL names, a project's plugins are that project's, and each refusal
-// keeps its words. No service is asked over the network: the services used here have no key.
+// list_providers, set_provider, list_models and remove_model over HTTP and the Studio's Hono client, the calls
+// Settings › Providers and the composer's setup card make: model services are the computer's (kept in the MOGA home, a
+// fresh one here) whichever project the URL names, and each refusal keeps its words. No service is asked over the network: the services used here have no key.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -25,7 +24,7 @@ test('the Studio names every model service agent/providers.ts knows, in its orde
   assert.deepEqual(MORE_CUSTOM_IDS, AGENT_CUSTOM_IDS);
 });
 
-test('model services are set up and a project lists its plugins through HTTP and Hono', async (t) => {
+test('model services are set up through HTTP and Hono', async (t) => {
   const { createHandler, withProjects, listen } = await import('../server/http.ts');
   const ctx = createContext(tmpProject());
   const other = createContext(tmpProject());
@@ -76,18 +75,4 @@ test('model services are set up and a project lists its plugins through HTTP and
   assert.deepEqual(removed.ok ? removed.result : null, { provider: 'custom', added: [], model: null });
   const noModel = await (await plain(scoped, 'remove_model', { provider: 'custom' })).json();
   assert.deepEqual([noModel.ok, noModel.error], [false, "invalid input for remove_model: input must have required property 'model'"]);
-
-  // a project's plugins are its own
-  const dir = path.join(other.project.dir, 'plugins', 'notes');
-  fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, 'plugin.json'), JSON.stringify({ title: 'Notes', place: 'sub' }));
-  const plugins = await (await requestOperation(scoped, 'list_plugins', {})).json();
-  assert.deepEqual(plugins.ok ? plugins.result : null, [
-    { id: 'notes', title: 'Notes', icon: 'puzzle', place: 'sub', order: 50, url: '/plugins/notes/index.html' },
-  ]);
-  const none = await (await requestOperation(base, 'list_plugins', {})).json();
-  assert.deepEqual(none.ok ? none.result : null, []);
-  fs.writeFileSync(path.join(dir, 'plugin.json'), '{ not json');
-  const broken = await (await requestOperation(scoped, 'list_plugins', {})).json();
-  assert.deepEqual(broken.ok ? null : broken.error, "Expected property name or '}' in JSON at position 2 (line 1 column 3)");
 });

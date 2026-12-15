@@ -1,25 +1,21 @@
-// The keyframes of an element's own tab on the play bar, and the magnet for snapping to them. The keyframes sit on a row of their
-// own directly above the track, as wide as it so each stands over its moment, one per moment and never two. With a
-// value picked (its chip), the row holds that value's keyframes alone, in its colour; with none, it follows the value
-// whose keyframe is nearest the playhead, its keyframes in its colour and the moments only other values have a
-// keyframe at small and muted, so it changes as the playhead moves (param-looks.ts rowPlan, rowFollows).
-//
+// All tracks share one neutral overview. Picking a property filters the row.
+// Playback moves the overlay without changing which track is selected.
 // The row is one canvas, drawn as a list too long to make a view of each is: only the moments between the bar's `from`
 // and `to` (the window it shows) are drawn, each by the room it has (param-looks.ts lookAt): a diamond where its
 // neighbours are 12 points away or more, a tick down to 3, and under that a band with the followed value's line in it,
 // where a camera path baked to a keyframe every frame is too dense to tell one from the next. The moments are worked out
-// once per change of the keyframes (rowPlanned) and drawn again only when the value followed, the window or the width
+// once per change of the keyframes (rowPlanned) and drawn again only when the selection, the window or the width
 // changes; what moves with the playhead (the moment at it, larger and outlined) is drawn on a canvas of its own over it.
 //
 // A press takes the nearest moment drawn within reach (pressedMoment: never its neighbour, however close they are) and
-// takes the playhead there; a diamond of the value followed held and dragged sideways (past DRAG_PX; less is a press)
+// takes the playhead there; a single-track diamond held and dragged sideways (past DRAG_PX; less is a press)
 // moves that keyframe to another moment on a whole frame (set_param, once let go), never past the value's keyframe
 // before or after it, caught by the other keyframes and the playhead while snapping is on, the playhead following it and
 // the stage showing the keyframe's value there as it goes (tune).
 // With a value picked, its keyframes are edited here (key-edit.ts): a press picks one out, a second press opens its
 // value (key-popover.tsx), and a hollow diamond at the playhead adds one there. With none picked, a press on the moment
 // the playhead already stands on picks its value (focusValue): the row then holds that value's keyframes, the one pressed
-// picked out. Over the row, the values' chips (param-chips.tsx: 全部 and one per value with keyframes) in a line that scrolls
+// picked out. Over the row, nearby property chips (param-chips.tsx) in a line that scrolls
 // sideways pick one without opening the column's list. Each diamond drawn (a few dozen at most,
 // whatever the keyframes) has an empty view over it with its words and testID, for tests and screen readers. The
 // magnet (SnapToggle) turns snapping on and off: dragging time on the play bar stops at a keyframe near the pointer
@@ -43,7 +39,7 @@ import { KeyPopover } from './key-popover';
 import { focusValue } from './param-chips';
 import { cancelStop, dropStop, holdStop, type KeyDrag } from './held-keys';
 import { DRAG_PX, keyDrag, lookAt, momentOnFrame, momentsIn, pressedMoment, rowKey, type RowKey, type RowLook } from './param-looks';
-import { filtered, frameOf, lookOf, marks, params, rowFollowing, rowPlanned, setParamsView, shown as valueOf, snapping, snapTo } from './params';
+import { byName, filtered, frameOf, lookOf, marks, params, rowPlanned, setParamsView, shown as valueOf, snapping, snapTo } from './params';
 
 /** How near (px) a dragged moment has to come to a keyframe to be caught by it. */
 export const SNAP_PX = 8;
@@ -69,7 +65,7 @@ export function KeyRow(props: { from: number; to: number }) {
   const span = () => props.to - props.from || 1;
   const x = (t: number) => ((t - props.from) / span()) * width();
   const plan = rowPlanned;
-  const follows = rowFollowing;
+  const follows = () => plan().picked;
   /** The moment on the playhead's frame (-1: none): the one thing on the row that follows the playhead. */
   const here = computed(() => {
     const p = params();
@@ -101,8 +97,7 @@ export function KeyRow(props: { from: number; to: number }) {
     return rowKey(plan(), i, follows(), p ? frameOf(playhead(), p.fps) : NaN);
   };
   const names = (k: RowKey) => {
-    const p = params();
-    return k.names.map((n) => p?.params.find((x) => x.name === n)?.label ?? n).join('、');
+    return k.names.map((n) => byName().get(n)?.label ?? n).join('、');
   };
   const label = (k: RowKey) => `${names(k)} · ${stamp(k.t - (params()?.start ?? 0))}`;
   /** The diamonds drawn, a view each for tests and screen readers (only diamonds: at most one per 12 points). */
@@ -118,17 +113,22 @@ export function KeyRow(props: { from: number; to: number }) {
     const p = params();
     const f = follows();
     if (!p || !f) return null;
-    const x = p.params.find((v) => v.name === f);
+    const x = byName().get(f);
     return x?.stops && x.stops.every((s) => typeof s.v === 'number') ? { p, sm: samplerOf(x.stops, tokens()) } : null;
   });
   /** How the value moves through the keyframe a diamond stands for (core/key-shape.ts): its shape. */
   const shapeOf = (k: RowKey): KeyShape => {
     const p = params();
-    const stops = p?.params.find((v) => v.name === k.name)?.stops ?? [];
-    return keyShape(
-      stops,
-      stops.findIndex((s) => Math.abs(p!.start + s.t - k.t) < 1e-6),
-    );
+    const stops = byName().get(k.name)?.stops ?? [];
+    let lo = 0,
+      hi = stops.length;
+    const t = k.t - (p?.start ?? 0);
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (stops[mid]!.t < t - 1e-6) lo = mid + 1;
+      else hi = mid;
+    }
+    return keyShape(stops, lo);
   };
   const inkOf = (name: string) => {
     const p = params();
@@ -151,8 +151,8 @@ export function KeyRow(props: { from: number; to: number }) {
     const l = laid();
     return i >= 0 ? { i, look: i >= l.from && i < l.to ? l.looks[i - l.from]! : ('band' as RowLook) } : null;
   };
-  /** Whether the press is a diamond of the value followed, which a drag moves in time; and whether it is the value
-   * followed's at all. */
+  // In the overview a shared moment is ambiguous. Pick its track before moving it.
+  const canDrag = (h: NonNullable<ReturnType<typeof hitAt>>) => h.look === 'diamond' && plan().moments[h.i]!.names.length === 1;
   let draggable = false;
   let pressedMine = false;
   let pressedHere = false;
@@ -163,7 +163,7 @@ export function KeyRow(props: { from: number; to: number }) {
     x0 = inContent(e).pageX;
     moved = false;
     held = null;
-    draggable = k.mine && h.look === 'diamond';
+    draggable = canDrag(h);
     playing.set(false);
     pressedMine = k.mine;
     pressedHere = k.here;
@@ -172,14 +172,14 @@ export function KeyRow(props: { from: number; to: number }) {
   /** Whether a press at x lands on a diamond of the value followed: held, the row takes the pointer to drag it. */
   const grabs = (lx: number) => {
     const h = hitAt(lx);
-    return !!h && h.look === 'diamond' && keyAt(h.i).mine;
+    return !!h && canDrag(h);
   };
   /** A press anywhere else on the row (a tick, a band, another value's moment): the playhead goes to the nearest
    * moment; on the value followed with it picked, the keyframe there is picked out (a second press opens it). */
   const tap = (lx: number) => {
     const h = hitAt(lx);
     // a diamond of the value followed is the responder's (grabs): its press is heard once, on release
-    if (!h || (h.look === 'diamond' && keyAt(h.i).mine)) return;
+    if (!h || canDrag(h)) return;
     const k = keyAt(h.i);
     playing.set(false);
     if (k.mine && filtered()) pressKey(k.name, k.t);
@@ -243,7 +243,7 @@ export function KeyRow(props: { from: number; to: number }) {
     const k = keyAt(i);
     if (!k.here) return label(k);
     if (filtered()) return tr('preview.key_press_again', { what: label(k) });
-    return tr('preview.key_press_focus', { what: label(k), name: params()?.params.find((x) => x.name === k.name)?.label ?? k.name });
+    return tr('preview.key_press_focus', { what: label(k), name: byName().get(k.name)?.label ?? k.name });
   };
   const ghostLabel = () => {
     const g = ghost();
@@ -340,7 +340,7 @@ export function KeyRow(props: { from: number; to: number }) {
     if (i < l.from || i >= l.to) return;
     const k = rowKey(plan(), i, follows(), NaN);
     const xh = x(at(k));
-    const ink = inkOf(k.name);
+    const ink = k.mine ? inkOf(k.name) : (token('muted-foreground') as string);
     if (l.looks[i - l.from] !== 'diamond') {
       cx.strokeStyle = ink;
       cx.lineWidth = 2.5;
@@ -437,57 +437,45 @@ export function KeyRow(props: { from: number; to: number }) {
   );
 }
 
-/** Half a keyframe at x, centred on the row, `r` from its centre to its top: the left half (dir -1) or the right (1),
- * as the key icons draw it (core/key-shape.ts): a point (linear), a notch (eased), a flat side (hold), a round one
- * (smooth). In units of the icons' 24-point box, whose halves stand 8.5 from the middle. */
-function halfKey(cx: CanvasRenderingContext2D, x: number, r: number, side: KeySide, dir: -1 | 1) {
+// Trace the perimeter once, right side down and left side up. Closing
+// two half paths would stroke the shared diameter on selected keys.
+function path(cx: CanvasRenderingContext2D, x: number, r: number, shape: KeyShape) {
   const y = ROW_H / 2;
   const u = r / 8.5;
-  const p = (dx: number, dy: number) => [x + dir * dx * u, y + dy * u] as const;
-  if (side === 'smooth') return cx.arc(x, y, r, -Math.PI / 2, Math.PI / 2, dir < 0);
-  if (side === 'eased') {
-    // the notch's inner corner rounded through, as the icons draw it
-    cx.moveTo(...p(0, -8.5));
-    cx.lineTo(...p(7.8, -8.5));
-    cx.lineTo(...p(3.88, -2.55));
-    cx.quadraticCurveTo(...p(2.2, 0), ...p(3.88, 2.55));
-    cx.lineTo(...p(7.8, 8.5));
-    return cx.lineTo(...p(0, 8.5));
-  }
-  const pts = side === 'linear' ? [p(0, -8.5), p(8.5, 0), p(0, 8.5)] : [p(0, -8.5), p(7.8, -8.5), p(7.8, 8.5), p(0, 8.5)];
-  cx.moveTo(...pts[0]!);
-  for (const q of pts.slice(1)) cx.lineTo(...q);
-}
-/** A keyframe's outline: both its halves. */
-function path(cx: CanvasRenderingContext2D, x: number, r: number, shape: KeyShape = SHARP) {
   cx.beginPath();
-  halfKey(cx, x, r, shape.in, -1);
-  cx.closePath();
-  halfKey(cx, x, r, shape.out, 1);
+  cx.moveTo(x, y - r);
+  const side = (kind: KeySide, dir: 1 | -1) => {
+    const p = (dx: number, dy: number) => [x + dir * dx * u, y + dir * dy * u] as const;
+    if (kind === 'smooth') {
+      cx.arc(x, y, r, (-dir * Math.PI) / 2, (-dir * Math.PI) / 2 + Math.PI);
+      return;
+    }
+    if (kind === 'linear') cx.lineTo(...p(8.5, 0));
+    else {
+      cx.lineTo(...p(7.8, -8.5));
+      if (kind === 'eased') {
+        cx.lineTo(...p(3.88, -2.55));
+        cx.quadraticCurveTo(...p(2.2, 0), ...p(3.88, 2.55));
+      }
+      cx.lineTo(...p(7.8, 8.5));
+    }
+    cx.lineTo(...p(0, 8.5));
+  };
+  side(shape.out, 1);
+  side(shape.in, -1);
   cx.closePath();
 }
-/** A keyframe filled: its left half in full, its right half lighter, each rounded at its corners and kept to its side. */
-function diamond(cx: CanvasRenderingContext2D, x: number, r: number, ink: string, shape: KeyShape = SHARP) {
+
+function diamond(cx: CanvasRenderingContext2D, x: number, r: number, ink: string, shape: KeyShape) {
   r -= 0.6;
   cx.fillStyle = ink;
   cx.strokeStyle = ink;
   cx.lineJoin = 'round';
   cx.lineWidth = (2.2 * r) / 8.5;
-  for (const dir of [-1, 1] as const) {
-    cx.save();
-    cx.beginPath();
-    cx.rect(dir < 0 ? x - 2 * r : x, 0, 2 * r, ROW_H);
-    cx.clip();
-    cx.globalAlpha = dir < 0 ? 1 : 0.55;
-    cx.beginPath();
-    halfKey(cx, x, r, dir < 0 ? shape.in : shape.out, dir);
-    cx.closePath();
-    cx.fill();
-    cx.stroke();
-    cx.restore();
-  }
+  path(cx, x, r, shape);
+  cx.fill();
+  cx.stroke();
 }
-const SHARP: KeyShape = { in: 'linear', out: 'linear' };
 
 /** The magnet in an element's tab with keyframes: turns snapping on and off. */
 export function SnapToggle() {

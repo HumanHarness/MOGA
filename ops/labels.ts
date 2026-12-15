@@ -1,6 +1,7 @@
 // Colour labels and composition icons (core/labels.ts) where the Studio reads them: a composition's in info and the
 // library, each inline composition's on the timeline, and every library row's colour by its kind.
 import { DEFAULT_ICON, DEFAULT_LABEL, KIND_LABEL, componentLook, inlineCompositions, isCompositionIcon, isLabel, type Label } from '../core/labels.ts';
+import { isTrackComposition } from '../core/tracks.ts';
 import type { Compiled, Doc, Layer } from '../core/types.ts';
 import * as projects from './projects.ts';
 import { projectSchemas } from './components.ts';
@@ -8,9 +9,9 @@ import type { Project } from './project.ts';
 
 export type Labelled = { label?: Label; icon?: string };
 /** A composition's label and icon (or an inline one's), the defaults for none or one not on the list. */
-export const labelsOf = (o: { label?: unknown; icon?: unknown } | undefined): Required<Labelled> => ({
+export const labelsOf = (o: { label?: unknown; icon?: unknown } | undefined, doc?: Pick<Doc, 'timeline'>): Required<Labelled> => ({
   label: isLabel(o?.label) ? o.label : DEFAULT_LABEL,
-  icon: isCompositionIcon(o?.icon) ? o.icon : DEFAULT_ICON,
+  icon: isCompositionIcon(o?.icon) ? o.icon : doc && isTrackComposition(doc) ? 'track-composition' : DEFAULT_ICON,
 });
 
 /** The compositions nested inline in a compiled one, with their windows, transitions, labels and icons (timeline). */
@@ -59,7 +60,8 @@ export function labelRows<R extends Row>(rows: R[], here: Project, others: Proje
       // an inline layer, or a composition in TSX (a file, not a composition document), keeps the default look
       if (r.inline || r.tsx) continue;
       const p = r.project ? by.get(r.project.id) : here;
-      Object.assign(r, labelsOf((p?.get('compositions', r.name) as Doc | undefined)?.meta));
+      const doc = p?.get('compositions', r.name) as Doc | undefined;
+      Object.assign(r, labelsOf(doc?.meta, doc));
     } else if (r.kind === 'asset') {
       const l = KIND_LABEL[String((r.project ? by.get(r.project.id) : here)?.get('assets', r.name)?.type ?? '')];
       if (l) r.label = l;

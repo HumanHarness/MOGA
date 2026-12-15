@@ -14,15 +14,11 @@ async function models(base: string) {
   void requestOperation(base, 'list_models', { q: 'gpt' });
   // @ts-expect-error remove_model names the model
   void requestOperation(base, 'remove_model', { provider: 'custom' });
-  // @ts-expect-error list_plugins takes nothing
-  void requestOperation(base, 'list_plugins', { dir: 'plugins' });
   const set = await (await requestOperation(base, 'set_provider', { provider: 'deepseek', key: 'sk-x' })).json();
   if (set.ok) void (set.result.need satisfies 'service' | 'key' | 'url' | 'model' | undefined);
   const listed = await (await requestOperation(base, 'list_providers', {})).json();
   if (listed.ok) listed.result.providers.map((p) => p.free?.limits);
   const read = await (await requestOperation(base, 'list_models', { provider: 'openrouter', q: 'claude' })).json();
   if (read.ok) read.result.models.map((m) => m.name ?? m.id);
-  const plugins = await (await requestOperation(base, 'list_plugins', {})).json();
-  if (plugins.ok) plugins.result.map((p) => p.place satisfies 'side' | 'sub');
 }
 void models;

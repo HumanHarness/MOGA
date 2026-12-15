@@ -193,7 +193,8 @@ const isLabel = (v: unknown): v is Label => typeof v === 'string' && (LABELS as 
 const isIcon = (v: unknown): v is CompositionIcon => typeof v === 'string' && (COMPOSITION_ICONS as readonly string[]).includes(v);
 /** A composition's label and icon as the server gave them, or the defaults. */
 export const labelOf = (v: unknown): Label => (isLabel(v) ? v : DEFAULT_LABEL);
-export const iconOfComposition = (v: unknown): CompositionIcon => (isIcon(v) ? v : DEFAULT_ICON);
+// The track default is a display icon. It never needs to be saved as a custom project icon.
+export const iconOfComposition = (v: unknown) => (v === 'track-composition' || isIcon(v) ? v : DEFAULT_ICON);
 /** A component's own icon (its schema's x-moga-icon, core/labels.ts COMPONENT_ICONS): the component mark or a composition's. */
 export const isComponentIcon = (v: unknown): v is 'component' | CompositionIcon => v === 'component' || isIcon(v);
 /** A kind of element or asset's colour (undefined: one with no colour of its own, drawn as before). */

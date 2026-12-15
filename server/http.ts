@@ -13,7 +13,6 @@
 //   POST /api/ops/<name>   body = input JSON      → { ok, result } | { ok: false, error }
 //                                                  (chat_send with stream: an AI SDK UI message stream instead)
 //   GET  /files/*                                 → the project's out/ folder
-//   GET  /plugins/<id>/*                          → a project plugin's panel page (list_plugins)
 //   GET  /library/examples/<id>.png | .mp4 | -strip.png → the frame, clip and strip an example was judged on
 //   GET  /*                                       → studio-web/ (the Studio, packaged for the browser: pnpm studio:web)
 import fs from 'node:fs';
@@ -311,12 +310,6 @@ export function createHandler(
           // the reference the person sees beside the message, which finds the error in the log (logs <ref>)
           return failed(res, 400, e, logError(`op.${name}`, e));
         }
-      }
-      // project plugins: their panel pages, served from the same origin as the operations they call
-      if (u.pathname.startsWith('/plugins/')) {
-        const root = path.join(project.dir, 'plugins');
-        const f = path.join(root, path.normalize(decodeURIComponent(u.pathname.slice('/plugins/'.length))));
-        if (f.startsWith(root + path.sep) && sendFile(res, f)) return;
       }
       // the frames judged examples were made on
       if (u.pathname.startsWith('/library/')) {

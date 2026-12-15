@@ -1,21 +1,9 @@
 // An element's values on screen (studio/features/param-looks.ts): each value's colour by its name, kept when the list
-// changes, a clash moved to the next free label; and the play bar's keyframe row, one diamond per moment, following
-// the value nearest the playhead or showing the picked one alone.
+// changes, a clash moved to the next free label; and the play bar's keyframe row, one diamond per moment, showing all moments or the picked one alone.
+import { chipTitles, nearestProperties, readout } from '../studio/features/key-strip.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import {
-  fnv1a,
-  keyDrag,
-  keyRow,
-  lookAt,
-  momentOnFrame,
-  momentsIn,
-  paramLooks,
-  pressedMoment,
-  rowFollows,
-  rowKey,
-  rowPlan,
-} from '../studio/features/param-looks.ts';
+import { fnv1a, keyDrag, keyRow, lookAt, momentOnFrame, momentsIn, paramLooks, pressedMoment, rowKey, rowPlan } from '../studio/features/param-looks.ts';
 
 const LABELS = ['blue', 'purple', 'pink', 'red', 'clay', 'amber', 'green', 'teal'] as const;
 const home = (n: string) => LABELS[fnv1a(n) % LABELS.length];
@@ -67,37 +55,45 @@ const KEYED = [
   { name: 'fade', ts: [0, 1.5, 2] },
 ];
 
-test('the keyframe row: one diamond per moment, following the value whose keyframe is nearest the playhead', () => {
-  // at 0 all three have a keyframe: the first in the list wins
-  const at0 = keyRow(KEYED, null, 0, 30);
-  assert.equal(at0.follows, 'angle');
-  assert.deepEqual(
-    at0.keys.map((k) => [k.frame, k.name, k.mine, k.here]),
-    [
-      [0, 'angle', true, true],
-      [45, 'angle', true, false],
-      [60, 'fade', false, false],
-      [90, 'angle', true, false],
-    ],
-  );
-  assert.deepEqual(at0.keys[0]!.names, ['angle', 'size', 'fade']);
-  // near 2 s only fade has a keyframe: the row follows it, angle's 3 s becomes a muted moment
-  const at2 = keyRow(KEYED, null, 1.95, 30);
-  assert.equal(at2.follows, 'fade');
-  assert.deepEqual(
-    at2.keys.map((k) => [k.frame, k.name, k.mine]),
-    [
-      [0, 'fade', true],
-      [45, 'fade', true],
-      [60, 'fade', true],
-      [90, 'angle', false],
-    ],
-  );
-  // never two diamonds at one moment
-  for (const t of [0, 0.7, 1.5, 2.4, 3]) {
-    const fs = keyRow(KEYED, null, t, 30).keys.map((k) => k.frame);
-    assert.equal(new Set(fs).size, fs.length);
+test('overview retains the same moments and never picks a property during playback', () => {
+  const start = keyRow(KEYED, null, 0, 30);
+  assert.equal(start.follows, null);
+  assert.deepEqual(start.keys[0]!.names, ['angle', 'size', 'fade']);
+  for (const t of [0, 0.7, 1.5, 1.95, 2.4, 3]) {
+    const row = keyRow(KEYED, null, t, 30);
+    assert.deepEqual(
+      row.keys.map((k) => k.frame),
+      [0, 45, 60, 90],
+    );
+    assert.equal(row.follows, null);
+    assert.ok(row.keys.every((k) => !k.mine && k.here === (k.frame === Math.round(t * 30))));
   }
+});
+
+test('nearby chips use distinct properties, stable order, document ties and a reserved selection', () => {
+  const tracks = KEYED.map((x) => ({ name: x.name, stops: x.ts.map((t) => ({ t })) }));
+  const many = { name: 'baked', stops: Array.from({ length: 20000 }, (_, i) => ({ t: i / 1000 })) };
+  const all = [...tracks, many];
+  const names = (t: number, n: number, selected?: typeof many) => nearestProperties(all, t, n, selected).map((x) => x.name);
+  assert.deepEqual(names(0, 2), ['angle', 'size']);
+  assert.deepEqual(names(1.99, 2), ['fade', 'baked']);
+  assert.deepEqual(names(2.01, 2), ['fade', 'baked']);
+  assert.deepEqual(names(1.99, 2, tracks[0]), ['angle', 'baked']);
+  assert.deepEqual(names(1.99, 2, { name: 'first', stops: [] }), ['first', 'baked']);
+  assert.deepEqual(names(2, 0), []);
+  assert.deepEqual(names(2, 5), ['angle', 'size', 'fade', 'baked']);
+});
+
+test('the strip shortens paths only where names stay unambiguous and formats every current kind', () => {
+  const tracks = ['title/opacity', 'badge/bar/radius', 'badge/bar/w', 'other/bar/w', 'title/w'].map((name) => ({ name, label: name.split('/').join(' · ') }));
+  assert.deepEqual([...chipTitles(tracks).values()], ['opacity', 'radius', 'badge · bar · w', 'other · bar · w', 'title · w']);
+  assert.equal(readout(0, 'number', '°'), '0°');
+  assert.equal(readout(123.45678, 'number', 'px'), '123.457px');
+  assert.equal(readout(false, 'boolean'), 'false');
+  assert.equal(readout('#bbff88', 'color'), '#bbff88');
+  assert.equal(readout('one\ntwo', 'text'), 'one two');
+  assert.equal(readout('media/luts/mist.cube', 'choice'), 'mist');
+  assert.equal(readout(null, 'number'), '—');
 });
 
 test('the keyframe row with a value picked holds its keyframes alone', () => {
@@ -126,22 +122,6 @@ test('a dragged keyframe lands on a whole frame, between its neighbours and insi
   assert.equal(keyDrag(ts, 0, -1, 30, 0, 4), 0);
 });
 
-// the row as a whole worked out the slow way: every keyframe of every value looked at for each playhead
-function bruteRow(keyed: { name: string; ts: number[] }[], picked: string | null, playhead: number) {
-  let follows: string | null = null;
-  if (picked) follows = keyed.some((x) => x.name === picked) ? picked : null;
-  else {
-    let best = Infinity;
-    for (const x of keyed)
-      for (const t of x.ts)
-        if (Math.abs(t - playhead) < best - 1e-9) {
-          best = Math.abs(t - playhead);
-          follows = x.name;
-        }
-  }
-  return follows;
-}
-
 test('a dense row: the plan is made once, and what follows the playhead is looked up in it', () => {
   // four values keyframed every 0.05 s for 90 s, two of them half a step later: about 7200 moments
   const fps = 60;
@@ -153,7 +133,11 @@ test('a dense row: the plan is made once, and what follows the playhead is looke
   assert.ok(plan.moments.length > 3000);
   for (let k = 0; k < 300; k++) {
     const t = (k * 0.3137) % 92;
-    assert.equal(rowFollows(plan, t), bruteRow(keyed, null, t), `follows at ${t}`);
+    const tracks = keyed.map((x) => ({ name: x.name, stops: x.ts.map((t) => ({ t })) }));
+    const expected = keyed
+      .map((x) => ({ name: x.name, d: Math.min(...x.ts.map((v) => Math.abs(v - t))) }))
+      .sort((a, b) => (Math.abs(a.d - b.d) < 1e-9 ? 0 : a.d - b.d));
+    assert.equal(nearestProperties(tracks, t, 1)[0]?.name, expected[0]?.name);
   }
   // the moment on the playhead's frame, by binary search
   const f = plan.moments[1234]!.frame;
@@ -167,12 +151,12 @@ test('a dense row: the plan is made once, and what follows the playhead is looke
   // a picked value: its keyframes alone, followed whatever the playhead
   const one = rowPlan(keyed, 'width', fps);
   assert.equal(one.moments.length, 1800);
-  assert.equal(rowFollows(one, 3), 'width');
+  assert.equal(one.picked, 'width');
   // rowKey says the same as keyRow did
   const r = keyRow(KEYED, null, 1.95, 30);
   const p = rowPlan(KEYED, null, 30);
   assert.deepEqual(
-    p.moments.map((_, i) => rowKey(p, i, rowFollows(p, 1.95), Math.round(1.95 * 30))),
+    p.moments.map((_, i) => rowKey(p, i, p.picked, Math.round(1.95 * 30))),
     r.keys,
   );
 });
