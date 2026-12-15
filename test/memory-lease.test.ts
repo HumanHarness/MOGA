@@ -20,9 +20,9 @@ test('a job takes the pages the pool holds, and gives them back when it ends', (
 });
 
 test('two jobs at once share the pool; the second still gets its first page when the pool is spent', () => {
-  const a = holdPages('view', 8, BUDGET);
-  assert.equal(a.n, 1); // 1.25 GiB of 2: room for one view
-  const b = holdPages('view', 8, BUDGET);
+  const a = holdPages('stage', 8, BUDGET);
+  assert.equal(a.n, 1); // 1.25 GiB of 2: room for one stage
+  const b = holdPages('stage', 8, BUDGET);
   assert.equal(b.n, 1); // nothing left, but every job goes on with one
   const c = holdPages('page', 3, BUDGET);
   assert.equal(c.n, 3); // 0.75 left: the first page goes without its share, two more at 0.2
@@ -30,7 +30,7 @@ test('two jobs at once share the pool; the second still gets its first page when
   b.release();
   c.release();
   assert.equal(poolState().held, 0);
-  const again = holdPages('view', 8, BUDGET);
+  const again = holdPages('stage', 8, BUDGET);
   assert.equal(again.n, 1);
   again.release();
 });

@@ -66,10 +66,15 @@ export class RoomAccess {
     if (!owner || !may(who, owner)) return false;
     if (owner === who.id) return true;
     if (!owner.startsWith('org_')) return false;
-    let check = this.checks.get(who.id);
+    return this.member(owner, who.id);
+  }
+  async member(owner: string, user: string) {
+    if (!this.env.SPACES) return true;
+    const key = owner + '/' + user;
+    let check = this.checks.get(key);
     if (!check) {
-      check = remainsMember(this.env, owner, who.id);
-      this.checks.set(who.id, check);
+      check = remainsMember(this.env, owner, user);
+      this.checks.set(key, check);
     }
     return check;
   }

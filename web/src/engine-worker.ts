@@ -11,7 +11,7 @@
 import './worker-globals.ts';
 import { start, contextOf, registry } from './moga.ts';
 import { server } from './serve.ts';
-import { flush, PROJECT } from './store.ts';
+import { flush, PROJECT, resumeMirror } from './store.ts';
 import { log, setSource, type Entry } from '../../core/log.ts';
 import { startAnalytics } from '../../ops/analytics.ts';
 import { channel } from './rpc.ts';
@@ -31,6 +31,7 @@ const early: MessageEvent[] = [];
 me.addEventListener('message', (e: MessageEvent) => {
   const d = e.data as { moga?: string } | null;
   if (d?.moga === 'start') void boot(d as Start);
+  else if (d?.moga === 'resume') resumeMirror();
   else if (d?.moga === 'settings') setSettings((d as { settings: string | null }).settings);
   else if (d?.moga === 'log') {
     // a line the page logged (a crash noticed at start, a stage's error): kept in this log, which a report sends

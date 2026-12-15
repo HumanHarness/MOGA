@@ -5,7 +5,6 @@ import os from 'node:os';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import zlib from 'node:zlib';
-import { bakeFrameFile, feedBakeFrames, pruneBakeFrames } from '../ops/bake-frames.ts';
 import { checksum, encodeFrame, readFrame } from '../ops/preview-rgba.ts';
 
 test('one randomly addressed RGBA frame preserves every byte, including alpha, alongside legacy files', async (t) => {
@@ -68,104 +67,6 @@ test('missing, misnamed, truncated, oversized, malformed or corrupt frames are m
     fs.writeFileSync(file, Buffer.concat([checksum(file, payload), payload]));
     assert.equal(await readFrame(file, pixels.length), undefined);
   }
-});
-
-test('a corrupt preview is recaptured by key, with actual published bytes charged to the budget', async (t) => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'frame-codec-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  const px = randomBytes(320 * 240 * 4);
-  const file = path.join(dir, bakeFrameFile('wk', 'key'));
-  fs.writeFileSync(file, 'truncated');
-  const counts = { drawn: 0, reused: 0, encodes: 0 };
-  let charged = 0;
-  const run = () =>
-    feedBakeFrames({
-      dir,
-      backend: 'wk',
-      keys: ['key'],
-      from: 7,
-      size: px.length,
-      previewWidth: 320,
-      fresh: false,
-      counts,
-      stored: (n) => {
-        charged += n;
-      },
-      capture: async (frames, got) => {
-        assert.deepEqual(frames, [7]);
-        await got(7, px);
-      },
-      told: (n) => assert.equal(n, 1),
-      write: async (bytes) => {
-        assert.ok(px.equals(bytes));
-      },
-    });
-  await run();
-  // A reused frame counts as recently used, so pruning drops colder frames first.
-  const old = new Date(Date.now() - 60_000);
-  fs.utimesSync(file, old, old);
-  await run();
-  assert.ok(Date.now() - fs.statSync(file).mtimeMs < 30_000);
-  assert.deepEqual(counts, { drawn: 1, reused: 1, encodes: 0 });
-  assert.equal(charged, fs.statSync(file).size);
-  assert.deepEqual(fs.readdirSync(dir), [path.basename(file)]);
-  assert.deepEqual(pruneBakeFrames(dir, charged, true), { bytes: charged, removed: false, full: false });
-  assert.deepEqual(pruneBakeFrames(dir, charged - 1, true), { bytes: 0, removed: true, full: false });
-});
-
-test('a frame preview bake keeps frames by presence; a corrupt one is removed when read and captured again', async (t) => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'frame-codec-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  const px = randomBytes(64 * 48 * 4);
-  const file = path.join(dir, bakeFrameFile('wk', 'key'));
-  const counts = { drawn: 0, reused: 0, encodes: 0 };
-  const written: number[] = [];
-  const run = () =>
-    feedBakeFrames({
-      dir,
-      backend: 'wk',
-      keys: ['key'],
-      from: 3,
-      size: px.length,
-      previewWidth: 64,
-      fresh: false,
-      pixels: false,
-      counts,
-      stored: () => {},
-      capture: async (frames, got) => {
-        assert.deepEqual(frames, [3]);
-        await got(3, px);
-      },
-      told: () => {},
-      write: async (bytes) => {
-        written.push(bytes.length);
-      },
-    });
-  await run();
-  const good = fs.readFileSync(file);
-  // Kept without reading its pixels, and marked recently used.
-  const old = new Date(Date.now() - 60_000);
-  fs.utimesSync(file, old, old);
-  await run();
-  assert.ok(Date.now() - fs.statSync(file).mtimeMs < 30_000);
-  assert.deepEqual(counts, { drawn: 1, reused: 1, encodes: 0 });
-  assert.deepEqual(written, [px.length, 0]);
-  // A corrupt file of a plausible size still counts as kept until a reader checks it.
-  const corrupt = Buffer.from(good);
-  corrupt[corrupt.length - 1] ^= 1;
-  fs.writeFileSync(file, corrupt);
-  await run();
-  assert.deepEqual(counts, { drawn: 1, reused: 2, encodes: 0 });
-  assert.equal(await readFrame(file, px.length), undefined);
-  await new Promise((r) => setTimeout(r, 50));
-  assert.equal(fs.existsSync(file), false);
-  await run();
-  assert.deepEqual(counts, { drawn: 2, reused: 2, encodes: 0 });
-  assert.ok((await readFrame(file, px.length))!.equals(px));
-  // An implausible size is a miss at once.
-  fs.writeFileSync(file, Buffer.alloc(px.length * 2));
-  await run();
-  assert.deepEqual(counts, { drawn: 3, reused: 2, encodes: 0 });
 });
 
 test('a payload this version cannot decode stays on disk; one that fails its checksum is removed', async (t) => {

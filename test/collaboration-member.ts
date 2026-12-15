@@ -1,0 +1,144 @@
+// Real registry and live sync on one organisation member's copy. Tests can hold both
+// directions of its socket independently. Only project changes enter the queues.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import type { TestContext } from 'node:test';
+import { createContext } from '../ops/context.ts';
+import * as history from '../ops/history.ts';
+import { commitOf, LiveSync, writes, type Agreed, type CopyRecord, type Socket } from '../ops/live-sync.ts';
+import { registry } from '../ops/registry.ts';
+import { memoryRoom, project, tick } from './live-room.ts';
+
+export const file = 'compositions/main.tsx';
+const source = `export default (
+  <Composition id="main" width={1280} height={720} fps={30} duration={3}>
+    <Layer id="layer">
+      <Rect id="bar" h={180} w={60} x={0} y={0} />
+    </Layer>
+  </Composition>
+);
+`;
+type Room = ReturnType<typeof memoryRoom>;
+
+export function member(t: TestContext, room: Room, name: string, initial = false) {
+  const dir = project(initial ? { 'moga.json': { name: 'Test', format: '1.0', lang: 'zh' }, [file]: source } : { 'moga.json': { name: 'Empty' } });
+  const ctx = createContext(dir);
+  const p = ctx.project;
+  const token = 'person:' + name;
+  const up: (() => void)[] = [],
+    down: (() => void)[] = [];
+  let holding = false;
+  let wire: Socket;
+  let last: string | undefined;
+  const connect = () => {
+    const inner = room.connect(token);
+    wire = inner;
+    const outer: Socket = {
+      onopen: null,
+      onmessage: null,
+      onerror: null,
+      onclose: null,
+      close: () => inner.close(),
+      send: (text) => {
+        if (holding && JSON.parse(text).t === 'change')
+          up.push(() => {
+            last = text;
+            inner.send(text);
+          });
+        else inner.send(text);
+      },
+    };
+    inner.onopen = () => outer.onopen?.();
+    inner.onclose = () => outer.onclose?.();
+    inner.onmessage = (e) => {
+      if (holding && JSON.parse(String(e.data)).t === 'applied') down.push(() => outer.onmessage?.(e));
+      else outer.onmessage?.(e);
+    };
+    return outer;
+  };
+  let copy: CopyRecord | undefined, agreed: Agreed | undefined;
+  let sent: string | null = null;
+  const start = () =>
+    new LiveSync(dir, 'room-schedule', {
+      token: () => token,
+      connect,
+      gather: 0,
+      copy,
+      agreed,
+      keep: async (c) => {
+        copy = structuredClone(c);
+      },
+      onAgreed: (a) => {
+        agreed = structuredClone(a);
+      },
+      lock: (fn) => history.exclusiveAfter(dir, fn),
+      origin: () => {
+        const commits = history.commitsAfter(p, sent).filter((c) => !c.synced && c.op !== 'start');
+        sent = history.head(p)?.id ?? sent;
+        return { device: { id: name, name }, commits: commits.map(({ op, message, author }) => ({ op, message, author })) };
+      },
+      commit: (from, superseded) => {
+        if (!history.head(p)) history.checkpoint(p);
+        else history.record(p, { ...commitOf(from), synced: true, superseded });
+        sent = history.head(p)!.id;
+      },
+    }).start();
+  let sync = start();
+  const stop = writes.watch(dir, (abs) => sync.noteWrite(abs));
+  t.after(async () => {
+    stop();
+    sync.stop();
+    await ctx.renderer.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  return {
+    name,
+    dir,
+    ctx,
+    up,
+    down,
+    get sync() {
+      return sync;
+    },
+    replay() {
+      assert.ok(last);
+      wire.send(last);
+    },
+    get pending() {
+      return copy?.unsure?.seq;
+    },
+    hold(on: boolean) {
+      holding = on;
+      if (!on) for (const deliver of [...up.splice(0), ...down.splice(0)]) deliver();
+    },
+    restart() {
+      sync.stop();
+      up.length = down.length = 0;
+      sync = start();
+    },
+    run: (op: string, args: Record<string, unknown> = {}) => registry.run(op, args, ctx),
+  };
+}
+export type Member = ReturnType<typeof member>;
+
+export const until = async (members: Member[], f: () => boolean) => {
+  const deadline = Date.now() + 5000;
+  while (!f()) {
+    const states = members.map((m) => m.sync.status());
+    assert.ok(
+      Date.now() < deadline && !states.some((s) => s.error || s.read || s.held),
+      JSON.stringify({ states, queues: members.map((m) => [m.up.length, m.down.length]) }),
+    );
+    await tick();
+  }
+};
+export const ready = async (room: Room, members: Member[], rev: number) => {
+  await until(members, () => room.saved.rev >= rev && members.every((m) => m.sync.state === 'live' && m.sync.status().rev === room.saved.rev));
+  await Promise.all(members.map((m) => m.sync.idle()));
+  assert.equal(room.saved.rev, rev, 'every logical write was accepted once');
+};
+export const edit = (m: Member, x: number, y?: number) =>
+  m.run('set_tsx_attrs', {
+    path: file,
+    sets: Object.entries(y === undefined ? { x } : { x, y }).map(([attr, n]) => ({ element: 'bar', attr, value: '{' + n + '}' })),
+  });

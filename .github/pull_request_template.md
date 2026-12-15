@@ -14,6 +14,8 @@ Label the PR `risk:high`, `risk:medium` or `risk:low`, plus its `area:*` labels 
 - What can break and how a person would notice.
 - Rollback: for `risk:high`, the version to go back to and the command, and confirm it deploys alone; otherwise how to undo it (usually a revert).
 
+<!-- Feature changes: link the operation contract and human journey. Give the in-app and external MCP results, UI review, TLC bounds, replay seed and any untested cases. See docs/agents/collaboration.md#review-a-feature. -->
+
 ## Special things to note
 
 - What else it touches, and where to look hardest.

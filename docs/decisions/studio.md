@@ -199,7 +199,7 @@ frames skipped 8–14 of 60 and the rest at most 3. A heavy second counts as lig
 row keep up (`studio/features/pace-book.ts`). A second not played yet plays live; bake, then play still bakes every
 second it waits for. A trial paint in the bake helper cannot tell them apart (36–400 ms a frame, mostly reading the
 picture back: 2.5–466× the live cost). Past the disk budget, the frames of a second seen playing live in time go
-first, before any farther from the playhead (`frameRank`, `ops/bake-frames.ts`). Reading a baked frame back is decoded
+first, before any farther from the playhead (`frameRank`). Reading a baked frame back is decoded
 on worker threads (`ops/frame-decode.ts`: one thread read 4K at 22 fps); the stage reads six at once and, while
 playing, starts only reads that arrive before their frame is due. A frame is written as MOG2
 (`ops/preview-rgba.ts`): eight chunks of rows, each its own Zstandard frame, so one frame decodes on eight threads at
@@ -234,8 +234,19 @@ about 10–20 Mbit/s, encoded and decoded by the platform (VideoToolbox, Media F
 - JPEG 4:2:0 at q97 misses 45 dB on colourful detail (41.4 dB on a depth-of-field wall); #531's frames move to the
   segments.
 
-**Capture (desktop): WKWebView, one per helper process, no waiting for the screen.** Each frame is painted with
-`renderFrameIndex(n)`, proved by a marker row and read back with `takeSnapshot` at full size (no screenshot):
+**Drawing (desktop): the engine** (_decided 2026-12-15, #1501; replaces the WKWebView capture helper, moga-capture,
+and the Chromium bake beside it). A baked frame is drawn by MOGA's engine, `moga-gpu --bake` (`ops/registry/bake.ts`):
+the frames the preview and an export draw, not a second renderer's look-alike. Each frame is kept losslessly as MOG2
+in `out/baked/engine/<key>.rgba.z` under the engine's frame key (`protocol::frame_key`: what the frame draws, the
+engine's version and the project's files, `bakedStamp`), the file and key the engine preview's own bake keeps a frame
+under (`runtime/engine-bake.ts`), so each shows what the other baked. A key is a frame's content, not its place: an
+edit bakes again only the frames it changed, and a still stretch is drawn once. One engine process bakes a run of
+seconds (it compiles, loads its faces and opens the device once); it draws on its own thread while the frames before
+are packed and written on the others. `--keys` lists the keys without drawing, which `bake_status` checks against the
+folder. Only a TSX composition bakes, as only one exports (#1497); one in JSON plays live until it is migrated. The
+DOM stage's seconds therefore no longer bake: its segments and frame preview go with the DOM stage.
+
+The WebKit capture it replaces, for comparison:
 
 | capture on a MacBook Air M3 | waiting 2 animation frames | not waiting |
 | --------------------------- | -------------------------- | ----------- |
@@ -243,12 +254,6 @@ about 10–20 Mbit/s, encoded and decoded by the platform (VideoToolbox, Media F
 | 4 views in one process      | 59 fps                     | 98 fps      |
 | 4 processes, one view each  | 104 fps                    | **119 fps** |
 | 8 processes                 | 109 fps                    | 105 fps     |
-
-Not waiting gives the same pixels (240 of 240 frames identical, largest channel difference 0). Views in one process
-share its main thread (held up to 210 ms with four), so each view gets a process of its own; four is the M3's best.
-The pipeline is about 2× real time end to end (the capture is the bottleneck): the sample's 94 s in under a minute.
-The views must stay on screen (WebKit stops painting a covered view): small windows now, an occlusion switch to come.
-Windows (WebView2 with Windows.Graphics.Capture) is not measured yet.
 
 **The iPad (web).** No capture runs in the page (it would hold the UI), and WebKit has no HTML-in-Canvas yet, so the
 iPad paints live (decision of 2026-12-05: drop frames, never crash) and plays baked segments only where a desktop made
@@ -292,7 +297,7 @@ mostly live (the read-ahead cannot keep up with 33 MiB frames); the switch in Se
 files), and a native component laid over the stage shows the decoded frame (nsh native components, no JavaScript on the
 way). The stage only asks `show(n)` before it paints and hides the picture on any live draw.
 
-Benches: `bench/bake-mac/run.ts` (capture modes, encode, PSNR, decode, seek; macOS), `scripts/stress-project.ts`.
+Benches: `scripts/stress-project.ts`; the engine's bake prints its time (`moga-gpu --bake`, `ms`).
 
 ## 9. No effects to sync state
 
@@ -421,6 +426,7 @@ Built first for one computer (the person and their agents); a project in [live s
 - **One table.** A participant's state moves only through `PRESENCE` (`ops/presence.ts`, on `core/machine.ts`): here, looking, editing, away; leaving is allowed from any state. Model-checked with TLC (`formal/presence/Presence.tla`): states move only by the table (`TableOnly`), one that is alive and beating is never shown away (`LiveShown`, which fails without heartbeats), one with a change in flight is shown editing even while its other calls run beside it (`EditShown`, which fails unless the changes in flight are counted), editing ends once no change is in flight (`EditingEnds`, which fails if a call never answers), and one that is gone is cleared (`Cleared`); `pnpm verify:presence`.
 - **Agents say it as they call.** Every operation runs through `registry.run`, which reports the caller (`ops/presence-agent.ts`): editing at the composition and elements the call names while a change runs, looking otherwise, back to looking when it answers, and a heartbeat every 15 s between calls. A person's own calls from the Studio report nothing; the window says where it is itself (`presence_set`: the composition in front and the elements picked, said once a second at most when it changed; a heartbeat every 15 s that says its name and where again, so a server that started again has it all; gone when it closes, and said again on coming back from the page cache).
 - **Memory, never the project.** The list is the serving process's memory (`moga serve`, or the web version's worker). An agent in another process writes one small file under the project's `out/presence/` (written whole, then moved in), outside history and live sync as `out/show.json` is; the server's watcher reads it and sends the whole list on `/api/events` whenever it changes. Nothing of it is versioned or synced.
+- **What agents can see.** The existing `presence` operation shows an agent the other participants' roles, current states and selected composition, elements and time. It omits names, chats, client and device details. In Studio the answer comes from memory. Desktop chat and stdio MCP request the same view through a short-lived file pair under this project's `out/presence/`. One directory watcher serves all open windows of a project until its last event stream closes. When Studio does not answer, `scope: local-agents` limits the result to agents reporting on this computer. An empty list gives no exclusive access. Use `history` on the project copy for edits and `trail` for feedback. No device sends its private history to another.
 - **Timeouts are the server's.** Silent 30 s: away (mid-edit too: a crashed agent). Away a minute more: gone, and a file left by a killed process is removed. Looking at nothing new for 30 s: here. A state counts only when said after the last one (`stateAt`, a clock that never repeats in a process), and a file read again unchanged is no news: it does not bring one back from away.
 - **Other devices, through the room.** A live copy tells the others who is on the project on this computer (`ops/presence-live.ts`): its whole list as a `presence` message, when it changes (once a second at most), every 15 s while anyone is here, and as it joins or joins again (fresh: each other copy answers with its own, as it does for a list from a copy it did not know). The room passes lists on and keeps none (`hub/room.ts`); a reader's editing is passed on as looking, and as a copy's socket closes the room tells the others an empty list for it, unless the copy is back already on a new one. Another device's participants show on the list with its name (Desk · 在 Main), their ids after the copy's (`copy:window-…`); a list not heard again for 45 s goes, and a copy that leaves live (offline, stopped) drops them all. A viewer through a link tells nothing. Model-checked (`formal/presence/Remote.tla`): once nothing is on its way each device shows who is on the other (`Agree`, which fails without fresh, or when a late close is not checked), a copy gone is cleared, and a reader is never shown editing.
 - **Where, on the work itself.** On the frame, each other's picked or changing elements are outlined in their colour under one name tab (小林 · 5; past 20 elements, one frame round them all), and their playhead stops are lines with their face on the play bar (`presence-stage.tsx`). In the lists, small faces end the row of an element they are on (a group's row when it is inside one), with 在改 while one edits, and the tab of a composition they have in front (`presence-rows.tsx`). Away participants are left out of all of these.
@@ -527,26 +533,20 @@ guard taken out must fail: a key without the theme (`NoTheme`), a key of every e
 **Next.** A run redraws only the boxes of its dirty elements (dirty rectangles) when few of them changed; the stage
 measured on the Mac's GPU; other components that draw many of themselves (texts, simple boxes) learn `paint`.
 
-## 20. Only a composition opens
+## 20. Previewing a source and editing an element
 
 <a id="only-compositions-open"></a>
-_Accepted 2026-12-09._
+_Revised 2026-12-16._
 
-As in After Effects, where a shape, text or solid layer cannot be opened and a precomp opens as a composition, only a
-composition opens in a preview tab of its own: a composition of the project, a composition element nested in the one in
-front (it opens the composition it shows), or an inline one. A shape, a text, a picture, a video or a component element
-does not: a double press on its row in the tab column's element list does nothing, and the preview's right-click menu
-has no 打开 for it (`opensLayer` in `studio/features/feedback.ts`). It is looked at where it plays, in its composition,
-and its values and keyframes are tuned there with 调整 ([21](#adjust-in-composition)). Animation made once to be used in
-several places lives in a composition, nested where it is used; elements already placed move into one with 预合成
-(`nest_elements`, [document model §8](document-model.md#nest-elements)). A library component does not open a tab of its
-own either: it is seen in a composition.
+A media tab previews the source. Its list of direct uses (`source_uses`) leads to a particular element or node in
+its composition. Two uses of the same file can have different keyframes. This list follows literal sources in TSX,
+not expressions, and skips files that cannot be read.
 
-- **Why.** An element's own tab showed one element on its own clock, so the same thing had two places to be tuned, and
-  a component's tab had a timeline it does not own. With only compositions opening, every tab is a composition, every
-  element has its time range in one, and what is reused is a composition.
-- **Tabs already open.** An element's tab kept from before still shows (its values list stays at the column's foot);
-  nothing opens a new one.
+The default is to adjust values in the composition ([21](#adjust-in-composition)). Double pressing a nested
+composition still opens it. Double pressing another element in the list isolates it, as does **单独查看** on its expanded row. Its tab plays the
+same element on its parent's clock, with a flat list of values and just one set of property chips above the
+play bar. The count filters the list to animated values. This view owns no document or keyframes. The TSX node
+tree edits values in place. To reuse an animation, nest the composition that owns it.
 
 ## 21. An element's values and keyframes are tuned in its composition (调整)
 

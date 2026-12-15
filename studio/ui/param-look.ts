@@ -9,6 +9,7 @@ export type ParamLook = {
   ink: `param-${Label}`;
   onTone: `on-param-${Label}-container`;
   fill: string;
+  hover: string;
   on: string;
   solid: string;
 };
@@ -17,6 +18,7 @@ export const PARAM_LOOK: Record<Label, ParamLook> = {
     ink: 'param-blue',
     onTone: 'on-param-blue-container',
     fill: 'bg-param-blue-container',
+    hover: 'hover:bg-param-blue/10',
     on: 'text-on-param-blue-container',
     solid: 'bg-param-blue',
   },
@@ -24,6 +26,7 @@ export const PARAM_LOOK: Record<Label, ParamLook> = {
     ink: 'param-purple',
     onTone: 'on-param-purple-container',
     fill: 'bg-param-purple-container',
+    hover: 'hover:bg-param-purple/10',
     on: 'text-on-param-purple-container',
     solid: 'bg-param-purple',
   },
@@ -31,6 +34,7 @@ export const PARAM_LOOK: Record<Label, ParamLook> = {
     ink: 'param-pink',
     onTone: 'on-param-pink-container',
     fill: 'bg-param-pink-container',
+    hover: 'hover:bg-param-pink/10',
     on: 'text-on-param-pink-container',
     solid: 'bg-param-pink',
   },
@@ -38,6 +42,7 @@ export const PARAM_LOOK: Record<Label, ParamLook> = {
     ink: 'param-red',
     onTone: 'on-param-red-container',
     fill: 'bg-param-red-container',
+    hover: 'hover:bg-param-red/10',
     on: 'text-on-param-red-container',
     solid: 'bg-param-red',
   },
@@ -45,6 +50,7 @@ export const PARAM_LOOK: Record<Label, ParamLook> = {
     ink: 'param-clay',
     onTone: 'on-param-clay-container',
     fill: 'bg-param-clay-container',
+    hover: 'hover:bg-param-clay/10',
     on: 'text-on-param-clay-container',
     solid: 'bg-param-clay',
   },
@@ -52,6 +58,7 @@ export const PARAM_LOOK: Record<Label, ParamLook> = {
     ink: 'param-amber',
     onTone: 'on-param-amber-container',
     fill: 'bg-param-amber-container',
+    hover: 'hover:bg-param-amber/10',
     on: 'text-on-param-amber-container',
     solid: 'bg-param-amber',
   },
@@ -59,6 +66,7 @@ export const PARAM_LOOK: Record<Label, ParamLook> = {
     ink: 'param-green',
     onTone: 'on-param-green-container',
     fill: 'bg-param-green-container',
+    hover: 'hover:bg-param-green/10',
     on: 'text-on-param-green-container',
     solid: 'bg-param-green',
   },
@@ -66,6 +74,7 @@ export const PARAM_LOOK: Record<Label, ParamLook> = {
     ink: 'param-teal',
     onTone: 'on-param-teal-container',
     fill: 'bg-param-teal-container',
+    hover: 'hover:bg-param-teal/10',
     on: 'text-on-param-teal-container',
     solid: 'bg-param-teal',
   },

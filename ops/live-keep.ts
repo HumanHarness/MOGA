@@ -5,8 +5,8 @@
 // Without a keep (a browser tab, whose storage the other tabs share) the id is new each start, as before.
 import fs from 'node:fs';
 import path from 'node:path';
-import { hasTsxParser, isBytes, type Bytes, type Change, type Files, type ToRoom } from '../core/sync-patch.ts';
-import { needsProjectFiles, unsupported } from './sync-kinds.ts';
+import { hasTsxParser, isBytes, type Bytes, type Change, type Origin, type Files, type ToRoom } from '../core/sync-patch.ts';
+import { needsProjectFiles, projectFont, unsupported } from './sync-kinds.ts';
 import { flightOf, unsureOf, type Flight, type Link } from './live-link.ts';
 import type { Agreed, CopyRecord, LiveSyncOptions } from './live-options.ts';
 
@@ -78,9 +78,21 @@ export class CopyKeep {
     this.unsure = !!copy?.unsure;
   }
 
+  // Keep font sheets with their faces and snapshot repairs together. Other media follow the documents
+  // in the next change, carrying the same attribution when no new commit was made meanwhile.
+  private later?: Origin;
+  batch(all: Change[], o: LiveSyncOptions, recover: Set<string>) {
+    const bytes = (c: Change) => 'value' in c && isBytes(c.value) && !!o.media && !projectFont(c.file) && !recover.has(c.file);
+    const changes = all.some(bytes) && !all.every(bytes) ? all.filter((c) => !bytes(c)) : all;
+    let from = changes.length ? o.origin?.() : undefined;
+    if (from && !from.commits?.length && this.later) from = this.later;
+    this.later = changes.length < all.length ? from : undefined;
+    return { changes, from };
+  }
+
   /** The next change, numbered and kept before it goes. */
-  async next(changes: Change[]): Promise<Flight> {
-    const flight: Flight = { seq: ++this.seq, changes };
+  async next(changes: Change[], refactor?: Flight['refactor']): Promise<Flight> {
+    const flight: Flight = { seq: ++this.seq, changes, ...(refactor ? { refactor } : {}) };
     if (await this.put({ id: this.id, seq: flight.seq, unsure: flight })) this.unsure = true;
     return flight;
   }

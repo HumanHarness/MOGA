@@ -328,7 +328,17 @@ What the first runs found:
   cache, three processes at once, all passed. Not reproduced; a first frame that brings no damage after the page
   loaded would fail this way. A third time at seed 7, step 42 (a relinked video); its steps 41 and 42 rendered 30
   times one after the other, and 80 times over four processes at once, without a failure. The error now says what each
-  begin-frame answered (damage, a picture) and the page's errors, so the next one tells more.
+  begin-frame answered (damage, a picture) and the page's errors, so the next one tells more. It said (#1536, CI,
+  seed 7, step 38): five begin-frames, none with damage. A begin-frame that asks for a screenshot brings one whenever
+  the display draws, unchanged page or not (2,700 of 15 example compositions, all at the first try), so none of the
+  five drew at all, and the rule it relied on ("a frame that changed nothing is the picture before it") was wrong:
+  for any later frame the same stall returned the frame before it, silently. The grabber now asks for the frame until
+  the display draws it, within its answer time, and never stands the previous picture in for it. Traces of the stall
+  (Linux, 3 of 15 renders in one container; Windows, 6 of 15 one day and 0 of 45 the next; 0 of 30 elsewhere) show a
+  page that never drew any frame from its load on: every begin-frame without damage, Chromium logging "Readback from
+  surface failed", while healthy pages drew during load. Such a page fails its frame after the answer time and the
+  render takes the frame on a fresh page. Why a page never submits its first frame is not found yet (#1536 stays
+  open for it); drawing about:blank before navigating, and leaving out the metrics override, were tried on Windows in a run where the stall did not reproduce at all, so they say nothing yet.
 - **Undo after an edit that names a file by its path took back nothing, forever.** `edit_elements` wrote
   `/media/clip2.mp4`, its commit recorded that, and the next read wrote `media:clip2` after the commit: undo then took
   back that rewrite (recorded as made outside MOGA), the next read made it again, and redo was lost each time

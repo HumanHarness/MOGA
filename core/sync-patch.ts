@@ -7,6 +7,7 @@
 // (sync.md#keyframes). Any other array is one value. Pure: the room (hub/room.ts) and every copy (ops/live-sync.ts)
 // apply the same changes the same way.
 
+import { curveSpan, mergeCurve, separate } from './keyframe-merge.ts';
 import { inPackage } from './source-package-file.ts';
 import { branchHash } from './branch-file.ts';
 import { freeId, isTree, isTsxPath, printTree, type TsxTree } from './tsx-tree.ts';
@@ -22,10 +23,10 @@ export type Change =
   /** Sets the value at path (an empty path is the whole file, which makes it). add: the item is new to an id-keyed
    * array of a TSX tree; when another item already has its id (another copy added one meanwhile), it goes in beside it
    * under a free id (`<id>-2`…) instead of over it (docs/decisions/tsx-format.md#recommend). */
-  | { file: string; path: Seg[]; value: unknown; add?: true; born?: number }
+  | { file: string; path: Seg[]; value: unknown; add?: true; born?: number; merge?: Merge; curve?: unknown }
   /** Removes the value at path (an empty path removes the file); empty: only when it is an array with nothing left in
    * it (a prop-keyed array whose last prop's items this change removed, and no other copy added any meanwhile). */
-  | { file: string; path: Seg[]; del: true; empty?: true; born?: number }
+  | { file: string; path: Seg[]; del: true; empty?: true; born?: number; merge?: Merge }
   /** Puts the items of the id-keyed array at path in this order (`@<prop>` names a prop-keyed array's items of that
    * prop); items not named keep their order after them. */
   | { file: string; path: Seg[]; order: string[] };
@@ -65,7 +66,19 @@ export type ToRoom =
     })
   /** over: values this change sets over newer ones another copy set while this one was away (sync.md#offline); seed:
    * this copy's first upload into a room it found empty, taken only while the room still is (sync.md#layers) */
-  | (ProjectSupport & { t: 'change'; recover?: string[]; seq: number; changes: Change[]; from?: Origin; over?: Over[]; seed?: true })
+  | (ProjectSupport & {
+      t: 'change';
+      recover?: string[];
+      seq: number;
+      changes: Change[];
+      /** Fields a reversal can restore only while untouched since this room revision. */
+      undo?: { rev: number; indexes: number[] };
+      /** The base of TSX edits. A verified rename or move names the destination parent by its birth stamp. */
+      tsx?: { rev: number; into?: number };
+      from?: Origin;
+      over?: Over[];
+      seed?: true;
+    })
   | (ProjectSupport & { t: 'resync' })
   | { t: 'progress'; file: string; done: number; total: number; name?: string }
   | { t: 'ask'; ask: Ask }
@@ -123,7 +136,7 @@ export type Ask = { id: string; chat: string; home: Device; input: Record<string
 
 /** One change a room applied, as it tells every copy; dropped: how many of the sender's changes could not apply (what
  * they changed was removed meanwhile). */
-export type Applied = { t: 'applied'; rev: number; by: string; seq: number; changes: Change[]; from?: Origin; dropped?: number; over?: Over[] };
+export type Applied = { t: 'applied'; moved?: true; rev: number; by: string; seq: number; changes: Change[]; from?: Origin; dropped?: number; over?: Over[] };
 /** What a room says to a copy. last: the last number of this copy's changes the room applied (a copy that said hello
  * with its id, sync.md#reconnect); keys: the room takes changes to a prop-keyed array (`@<prop>`, sync.md#keyframes). */
 export type FromRoom =
@@ -137,6 +150,8 @@ export type FromRoom =
       rev: number;
       files: Files;
       last?: number;
+      /** Reversal fields skipped in last, by their indexes in that send, when its answer is no longer in the log. */
+      skipped?: number[];
       keys?: true;
       /** the copy's first upload refused: the room had a project by then, and this is it */
       refused?: true;
@@ -283,6 +298,110 @@ export function same(a: unknown, b: unknown): boolean {
 
 const clone = <T>(v: T): T => (v === undefined ? v : structuredClone(v));
 
+const localeFile = /^locales\/[^/]+\.json$/;
+const noteFile = /^library\/examples\/[^/]+\.json$/;
+const stringMap = (v: unknown): v is Record<string, string> => isObj(v) && Object.values(v).every((x) => typeof x === 'string');
+const readsFile = 'library/reads.json';
+const readMarks = (v: unknown): v is Record<string, Record<string, string>> => isObj(v) && Object.values(v).every(stringMap);
+const strings = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === 'string');
+
+/** Keep ordinary value/delete patches on the wire. The additional intent is used only while applying the edit to a
+ * possibly newer base. The room records and publishes the resolved value, which older readers can apply too. */
+type Merge = 'translations' | 'reads' | { replies: number } | { tags: string[] };
+
+function collectionEdit(file: string, path: Seg[], a: unknown, b: unknown): Change | undefined {
+  if (!path.length && a === undefined && localeFile.test(file) && stringMap(b)) return { file, path, value: clone(b), merge: 'translations' };
+  if (file === readsFile && a === undefined && (path.length === 0 ? readMarks(b) : path.length === 1 && stringMap(b)))
+    return { file, path, value: clone(b), merge: 'reads' };
+  if (path.length !== 1 || !noteFile.test(file)) return;
+  if (path[0] === 'tags' && (a === undefined || strings(a)) && (b === undefined || strings(b))) {
+    const merge = { tags: a?.slice() ?? [] };
+    return b === undefined ? { file, path, del: true, merge } : { file, path, value: b.slice(), merge };
+  }
+  // Existing id-keyed threads (including []) already diff by id. withIds upgrades earlier entries on first reply.
+  if (path[0] === 'thread' && idArray(b) && (a === undefined || (Array.isArray(a) && a.length && !idArray(a) && a.length < b.length)))
+    return { file, path, value: clone(b), merge: { replies: a?.length ?? 0 } };
+}
+
+// A room predating time ranges ignores this hint and applies the same complete value.
+// Do not overload merge: earlier rooms reject unrecognised collection edits.
+function setValue(file: string, path: Seg[], a: unknown, b: unknown): Change {
+  const value = clone(b);
+  return curveSpan(file, path, a, b) ? { file, path, value, curve: clone(a) } : { file, path, value };
+}
+
+export function mergedCurve(c: Change, current: unknown) {
+  if ('curve' in c && 'value' in c) return mergeCurve(c.file, c.path, c.curve, c.value, current);
+}
+
+export function independentCurves(a: Change, b: Change) {
+  return 'curve' in a && 'curve' in b && a.file === b.file && same(a.path, b.path) && separate(a.file, a.path, a.curve, a.value, b.curve, b.value);
+}
+
+/** Resolve one collection edit to one replayable patch. Accept merge hints only for their own paths and shapes. */
+function resolveCollection(files: Files, c: Change): Change | undefined {
+  if ('curve' in c) {
+    if (!('value' in c) || 'del' in c || 'order' in c || 'merge' in c || c.add) return;
+    const { curve, ...plain } = c;
+    if (!curveSpan(c.file, c.path, curve, c.value)) return;
+    const current = valueAt(files[c.file], c.path);
+    if (same(current, curve)) return plain;
+    return { ...plain, value: mergedCurve(c, current) ?? plain.value };
+  }
+  if (!('merge' in c)) return c;
+  if ('order' in c || 'value' in c === 'del' in c) return;
+  const { file, path, merge } = c;
+  const value = 'value' in c ? c.value : undefined;
+  const current = files[file];
+  if (merge === 'reads') {
+    if (file !== readsFile || (current !== undefined && !readMarks(current))) return;
+    if (path.length === 1 && stringMap(value) && current) return { file, path, value: { ...current[path[0]], ...value } };
+    if (path.length || !readMarks(value)) return;
+    const readers = Object.entries(value).map(([key, marks]) => [key, { ...current?.[key], ...marks }]);
+    return { file, path, value: { ...current, ...Object.fromEntries(readers) } };
+  }
+  if (merge === 'translations') {
+    if (path.length || !localeFile.test(file) || !stringMap(value) || (current !== undefined && !stringMap(current))) return;
+    return { file, path, value: { ...current, ...value } };
+  }
+  if (!isObj(merge) || path.length !== 1 || !noteFile.test(file) || !isObj(current)) return;
+  if (path[0] === 'thread' && 'replies' in merge && idArray(value)) {
+    const skip = merge.replies;
+    if (!Number.isSafeInteger(skip) || skip < 0 || skip >= value.length) return;
+    const prior = current.thread;
+    if (!idArray(prior)) {
+      if (prior === undefined || isEmpty(prior)) return skip === 0 ? { file, path, value } : undefined;
+      // When old replies acquire ids, require the same prefix so no unrelated edits get replaced.
+      if (
+        !Array.isArray(prior) ||
+        prior.length !== skip ||
+        !prior.every((entry, i) => isObj(entry) && same({ ...entry, id: entry.id ?? value[i]!.id }, value[i]))
+      )
+        return;
+      return { file, path, value };
+    }
+    const ids = new Set(prior.map((x) => x.id));
+    return { file, path, value: [...prior, ...value.slice(skip).filter((x) => !ids.has(x.id))] };
+  }
+  if (
+    path[0] !== 'tags' ||
+    !('tags' in merge) ||
+    !strings(merge.tags) ||
+    (current.tags !== undefined && !strings(current.tags)) ||
+    ('value' in c && !strings(value))
+  )
+    return;
+  // Add only new tags and remove only those the sender removed. Keeping a tag locally cannot reinstate one
+  // another person removed, and dropping the last local tag cannot clear a concurrent addition.
+  const after = new Set(strings(value) ? value : []);
+  if ('value' in c && same(current.tags ?? [], merge.tags)) return { file, path, value: [...after] };
+  const before = new Set(merge.tags);
+  const tags = new Set(current.tags ?? []);
+  for (const tag of before) if (!after.has(tag)) tags.delete(tag);
+  for (const tag of after) if (!before.has(tag)) tags.add(tag);
+  return tags.size ? { file, path, value: [...tags] } : { file, path, del: true };
+}
+
 /** How changes are said: keys false says a prop-keyed array as one value, as before (to a room from before, which
  * cannot apply `@<prop>`). */
 export type DiffOptions = { keys?: boolean };
@@ -290,6 +409,8 @@ export type DiffOptions = { keys?: boolean };
 /** What turns `a` into `b` in one file. `undefined` is a file that does not exist. */
 export function diff(file: string, a: unknown, b: unknown, path: Seg[] = [], o: DiffOptions = {}): Change[] {
   if (same(a, b)) return [];
+  const edit = collectionEdit(file, path, a, b);
+  if (edit) return [edit];
   if (b === undefined) return [{ file, path, del: true }];
   if (isObj(a) && isObj(b) && !isBytes(a) && !isBytes(b)) {
     const out: Change[] = [];
@@ -297,7 +418,7 @@ export function diff(file: string, a: unknown, b: unknown, path: Seg[] = [], o: 
       if (k !== BORN && !Object.hasOwn(b, k))
         // a prop-keyed array removed (an element's last keyframe taken away): its props' items, then the array only if
         // nothing is left in it, so another copy's keyframes added meanwhile stay
-        out.push(...(o.keys !== false && propArray(a[k]) ? byProps(file, a[k], [], [...path, k], true) : [{ file, path: [...path, k], del: true as const }]));
+        out.push(...(o.keys !== false && propArray(a[k]) ? byProps(file, a[k], [], [...path, k], true) : diff(file, a[k], undefined, [...path, k], o)));
     for (const k of Object.keys(b)) if (k !== BORN) out.push(...diff(file, a[k], b[k], [...path, k], o));
     return out;
   }
@@ -342,7 +463,7 @@ export function diff(file: string, a: unknown, b: unknown, path: Seg[] = [], o: 
     if (would.some((id, i) => id !== after[i])) out.push({ file, path, order: after });
     return out;
   }
-  return [{ file, path, value: clone(b) }];
+  return [o.keys === false ? { file, path, value: clone(b) } : setValue(file, path, a, b)];
 }
 
 /** A prop-keyed array's changes from a to b: each prop's items removed or set, then the props' order when it is not
@@ -355,7 +476,8 @@ function byProps(file: string, a: Record<string, unknown>[], b: Record<string, u
   for (const p of before) if (!kept.has(p)) out.push({ file, path: [...path, `@${p}`], del: true });
   for (const p of after) {
     const items = itemsOf(b, p);
-    if (!same(itemsOf(a, p), items)) out.push({ file, path: [...path, `@${p}`], value: clone(items) });
+    const prior = itemsOf(a, p);
+    if (!same(prior, items)) out.push(setValue(file, [...path, `@${p}`], prior, items));
   }
   if (gone) out.push({ file, path, del: true, empty: true });
   else {
@@ -421,6 +543,11 @@ export function valueAt(file: unknown, path: Seg[]): unknown {
 }
 
 export function apply(files: Files, c: Change): boolean {
+  const resolved = resolveCollection(files, c);
+  return !!resolved && applyOne(files, resolved);
+}
+
+function applyOne(files: Files, c: Change): boolean {
   // made to an item removed and made again under its id since: not to the one there now
   if ('born' in c && c.born !== undefined) {
     const k = c.path.findLastIndex((seg) => seg.startsWith('#'));
@@ -491,9 +618,15 @@ export function apply(files: Files, c: Change): boolean {
   return true;
 }
 
-/** Applies changes in order; answers those that applied. */
-export function applyAll(files: Files, changes: Change[]): Change[] {
-  return changes.filter((c) => apply(files, c));
+/** Apply changes in order, returning the patches to replay. A published value is authoritative even when
+ * an older room echoed an unrecognized merge hint without acting on it. */
+export function applyAll(files: Files, changes: Change[], options?: { published?: boolean }): Change[] {
+  const applied: Change[] = [];
+  for (const c of changes) {
+    const resolved = options?.published ? c : resolveCollection(files, c);
+    if (resolved && applyOne(files, resolved)) applied.push(resolved);
+  }
+  return applied;
 }
 
 /** An item this copy added that is under another id now than where it was: in the files this copy measures its own
