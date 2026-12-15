@@ -385,7 +385,7 @@ async function firstSave(token: string, id: string, name: string, files: Files, 
   const r = await route(`/v1/projects/${id}/snapshots`, {
     method: 'POST',
     headers: { ...auth, 'content-type': 'application/json' },
-    body: JSON.stringify({ manifest, base: null }),
+    body: JSON.stringify({ manifest, projectFiles: true, projectSources: true, base: null }),
   });
   return r.ok ? null : `its first save was refused (${r.status}): ${((await r.json().catch(() => ({}))) as { error?: string }).error ?? ''}`;
 }

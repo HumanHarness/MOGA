@@ -498,7 +498,7 @@ export class Room {
     if ((at === '/meta' || at === '/share') && req.method === 'POST') {
       const a = (await req.json()) as MetaAsk | ShareAsk;
       const answer = async () => {
-        if (at === '/meta') return this.meta.answer(a as MetaAsk);
+        if (at === '/meta') return this.meta.answer(a as MetaAsk, this.core);
         const out = (await this.share.answer(a as ShareAsk)) as { share?: ShareRec | null };
         return a.op === 'check' && out.share ? { ...out, meta: await this.meta.get() } : out;
       };

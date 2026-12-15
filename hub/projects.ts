@@ -31,6 +31,8 @@
 //                                        chunk (sync.md#media-quota); 413 { used, quota, need } when it does not fit (owner)
 //   POST   /v1/projects/<id>/move { space }     to another space: yours or an organization's (orgs.ts)  (owner; org admin)
 //   (cloud renders, a render's video kept in a space to download, /v1/me/renders… and /v1/renders/…: renders.ts)
+import type { ProjectSupport } from '../core/sync-patch.ts';
+import { UPGRADE } from './room-check.ts';
 import { LEGACY_HELD, legacyOwnedBy } from './legacy.ts';
 import { holds, listAsk, reads, release, reserve, spaceUsed } from './space.ts';
 import { renderRoute } from './renders.ts';
@@ -286,7 +288,7 @@ const conflict = (latest: unknown) =>
   );
 
 async function save(env: Env, ctx: Ctx, req: Request, u: URL, who: Who, p: Row): Promise<Response> {
-  const b = (await req.json().catch(() => null)) as { manifest?: unknown; public?: boolean; base?: string | null; force?: boolean } | null;
+  const b = (await req.json().catch(() => null)) as (ProjectSupport & { manifest?: unknown; public?: boolean; base?: string | null; force?: boolean }) | null;
   const read = readManifest(b?.manifest);
   if ('error' in read) return fail(400, read.error);
   // a save already behind is told so before its chunks are checked (the room checks again: MetaCore.save)
@@ -311,7 +313,8 @@ async function save(env: Env, ctx: Ctx, req: Request, u: URL, who: Who, p: Row):
   // unless forced. Nothing is lost either way: the other save stays in the history.
   const items = all.map((h) => ({ hash: h, size: have.get(h)! }));
   const snap = { id, size, files, public: !!b?.public, created: t };
-  const keep = { ...(b?.base !== undefined ? { base: b.base ?? null } : {}), ...(b?.force ? { force: true } : {}) };
+  const support = { projectFiles: b?.projectFiles === true, projectSources: b?.projectSources === true };
+  const keep = { support, ...(b?.base !== undefined ? { base: b.base ?? null } : {}), ...(b?.force ? { force: true } : {}) };
   let owner = String(p.owner);
   let quota: number | null = null;
   let r: MetaAnswer = { meta: null, error: 'moved' };
@@ -324,6 +327,7 @@ async function save(env: Env, ctx: Ctx, req: Request, u: URL, who: Who, p: Row):
   }
   if (r.error) {
     await env.BLOBS.delete(key);
+    if (r.error === 'upgrade') return fail(409, UPGRADE.error);
     if (r.error === 'conflict') return conflict(r.meta?.latest ?? null);
     if (r.error === 'quota')
       return json(

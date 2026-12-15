@@ -18,6 +18,10 @@ Why a Durable Object now: [auto sync](hub.md#auto-sync-save-and-take-in-never-me
 
 Why the room applies changes and does not run operations: an operation reads the project, the MOGA home and the repo's files, and some need a browser, esbuild or `node:vm`; running the registry in a Worker means building the web version's in-memory file system there, compiling every schema ahead of time and leaving those operations out. Changes per property need none of that, and every copy already runs every operation. The room checks who sends a change, not what the change means: a copy is trusted with its owner's project as their own computer is.
 
+### Compatibility of private saves
+
+A conversion can reach a live room before the next private save. A new save can also reach the Hub before any device joins. When promoting a private snapshot the room checks the saving client's declared `projectFiles` and `projectSources` capabilities against both the live files and the latest private manifest, in the same turn as the base check. An older client can still save a JSON project it understands. When either source requires an upgrade, the Hub refuses the older save with HTTP 409 and leaves the current snapshot in place. Force bypasses only the base check. A public snapshot does not advance the private project. [Collaboration checks](../agents/collaboration.md) cover both orders.
+
 <a id="what"></a>
 
 ## What syncs

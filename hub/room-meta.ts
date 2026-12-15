@@ -7,6 +7,8 @@
 // A room with no record holds no project: nobody joins it, no link opens it. Deleting the project keeps the record
 // when the room is emptied, its life `deleting`, then `gone`, so a room whose project is gone refuses everyone however
 // long after. formal/delete/Delete.tla checks it (Tomb).
+import type { Files, ProjectSupport } from '../core/sync-patch.ts';
+import { requiresUpgrade } from './room-check.ts';
 import { PROJECT, RESUME_AFTER_MS, type ProjectLife } from './project-life.ts';
 import type { Env, Row } from './base.ts';
 import type { ShareStore } from './room-share.ts';
@@ -42,7 +44,18 @@ export type MetaAsk =
   /** a save: its chunks taken in the owner's space within quota, then kept as the newest (unless public: a cleaned copy
    * for others that leaves the newest save as it was); refused when base is not the newest save, unless force, and
    * when the project is no longer in space `owner`, whose quota this is (moved since: ask again) */
-  | { op: 'save'; id: string; owner: string; snap: Snap; name: string; items: Item[]; quota: number | null; base?: string | null; force?: boolean }
+  | {
+      op: 'save';
+      id: string;
+      owner: string;
+      snap: Snap;
+      support?: ProjectSupport;
+      name: string;
+      items: Item[];
+      quota: number | null;
+      base?: string | null;
+      force?: boolean;
+    }
   /** owner: whose it is when the room holds no record yet (a save heals a project whose room never got one) */
   | { op: 'set'; id: string; meta: Partial<Pick<ProjectMeta, 'name' | 'latest' | 'updated'>>; owner?: string }
   | { op: 'life'; id: string; life: ProjectLife }
@@ -120,7 +133,7 @@ export class MetaCore {
   }
 
   /** Answers one ask, in the room's turn: what the room holds after it. */
-  async answer(a: MetaAsk): Promise<MetaAnswer> {
+  async answer(a: MetaAsk, room?: { view(): Promise<{ files: Files }> }): Promise<MetaAnswer> {
     const had = (await this.get()) ?? (a.id ? await this.carry(a.id) : null);
     if (a.op === 'get') return { meta: had };
     if (a.op === 'snaps') return { meta: had, snaps: await this.snaps() };
@@ -142,7 +155,7 @@ export class MetaCore {
     }
     if (had && had.life !== 'live') return { meta: had, error: 'this project is being deleted' };
     if (a.op === 'move') return had ? this.move(had, a) : { meta: null, error: 'no such project' };
-    if (a.op === 'save') return had ? this.save(had, a) : { meta: null, error: 'no such project' };
+    if (a.op === 'save') return had ? this.save(had, a, room) : { meta: null, error: 'no such project' };
     const owner = had?.owner ?? a.owner;
     if (!owner) return { meta: null, error: 'a new project names its owner' };
     const meta: ProjectMeta = { id: a.id, name: '', latest: null, updated: '', ...had, ...a.meta, owner, life: 'live' };
@@ -201,12 +214,22 @@ export class MetaCore {
 
   /** A save, in the room's turn (formal/move/Move.tla, Save): its chunks are taken in the space the record names now,
    * so a move can never leave it in the space the project left; the newest KEEP are kept and the rest let go. */
-  private async save(had: ProjectMeta, a: Extract<MetaAsk, { op: 'save' }>): Promise<MetaAnswer> {
+  private async save(had: ProjectMeta, a: Extract<MetaAsk, { op: 'save' }>, room?: { view(): Promise<{ files: Files }> }): Promise<MetaAnswer> {
     const env = this.env;
     if (!env) return { meta: had, error: 'this Hub keeps no saves' };
     // two computers saving the same project: a save names the save it started from; one in since refuses it
     if (!a.snap.public && !a.force && a.base !== undefined && (a.base ?? null) !== had.latest) return { meta: had, error: 'conflict' };
     if (had.owner !== a.owner) return { meta: had, error: 'moved' };
+    // A conversion can reach the room before the next private save, or a save before
+    // the room. Check both in this same turn. Force only overrides the base check.
+    const copy = a.support ?? {};
+    if (room && !a.snap.public && !(copy.projectFiles && copy.projectSources)) {
+      if (requiresUpgrade((await room.view()).files, copy)) return { meta: had, error: 'upgrade' };
+      if (had.latest) {
+        const last = await env.BLOBS.get(`snapshots/${had.latest}.json`);
+        if (!last || requiresUpgrade(JSON.parse(new TextDecoder().decode(await last.arrayBuffer())).files, copy)) return { meta: had, error: 'upgrade' };
+      }
+    }
     const took = await link(env, had.owner, `s:${a.snap.id}`, a.items, a.quota);
     // a chunk the sweep took since the save checked it (ledger.ts): sent again, then saved again
     if (took.missing) return { meta: had, error: 'missing', missing: took.missing };
