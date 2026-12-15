@@ -782,13 +782,15 @@ fn open_video(path: &Path, on_gpu: bool, overlap: bool) -> Result<Box<dyn Decode
     let (decode, samples) = std::thread::scope(|s| {
         let scan = std::thread::Builder::new()
             .name("moga-mf-times".into())
-            .spawn_scoped(s, || sample_times(path));
+            .spawn_scoped(s, || {
+                super::scanned("media-foundation", path, || sample_times(path))
+            });
         let decode = decoding(path, on_gpu, overlap);
         let samples = match scan {
             Ok(t) => t
                 .join()
                 .unwrap_or_else(|_| Err(err("Media Foundation: reading the sample times failed"))),
-            Err(_) => sample_times(path),
+            Err(_) => super::scanned("media-foundation", path, || sample_times(path)),
         };
         (decode, samples)
     });
@@ -830,6 +832,7 @@ fn open_video(path: &Path, on_gpu: bool, overlap: bool) -> Result<Box<dyn Decode
         staging: None,
         ring: Vec::new(),
         query: None,
+        stop: super::Stop::default(),
     }))
 }
 
@@ -857,6 +860,8 @@ struct Clip {
     /// waited on with
     ring: Vec<Arc<Shared>>,
     query: Option<ID3D11Query>,
+    /// set once the reader decoding it went ([`Decoder::cancel_with`])
+    stop: super::Stop,
 }
 
 /// Which frame a presentation time is: the nearest one.
@@ -941,6 +946,7 @@ impl Clip {
             self.seek(index)?;
         }
         loop {
+            self.stop.check()?;
             let (mut flags, mut ts, mut sample) = (0u32, 0i64, None::<IMFSample>);
             unsafe {
                 self.reader
@@ -1335,6 +1341,10 @@ impl Decoder for Clip {
 
     fn backend(&self) -> Option<&'static str> {
         self.seat.as_ref().map(|_| "mediafoundation-hw")
+    }
+
+    fn cancel_with(&mut self, stop: std::sync::Arc<std::sync::atomic::AtomicBool>) {
+        self.stop.set(stop);
     }
 
     fn frame(&mut self, index: usize) -> Result<Picture, Error> {
