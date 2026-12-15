@@ -525,7 +525,6 @@ impl Drop for Held {
     }
 }
 
-
 static ON_GPU: AtomicUsize = AtomicUsize::new(0);
 
 /// A clip's place on the GPU, one of [`GPU_CLIPS`], given back when the clip closes or leaves it.
