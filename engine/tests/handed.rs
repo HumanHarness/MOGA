@@ -48,6 +48,15 @@ impl Engine {
         }
     }
 
+    /// Asks for bytes back (`encodePage`).
+    fn bytes(&mut self, req: Value, bytes: &[u8]) -> Vec<u8> {
+        let req: Request = serde_json::from_value(req).unwrap();
+        match self.session.answer(req, Some(bytes)).unwrap() {
+            Step::Data(_, b) => b,
+            _ => panic!("no bytes"),
+        }
+    }
+
     /// Draws frame `f`; answers its `pages` and the pixel at the middle.
     fn draw(&mut self, f: i64) -> (Vec<Value>, [u8; 4]) {
         let at = json!({ "frame": f, "rate": { "num": 30, "den": 1 } });
@@ -110,4 +119,127 @@ fn a_page_handed_in_is_drawn_and_a_late_page_keeps_its_last_frame() {
     )
     .unwrap();
     assert!(e.session.answer(req, Some(&red[4..])).is_err());
+}
+
+#[test]
+fn a_kept_page_frame_is_named_as_on_the_desktop_and_shown_from_its_file() {
+    let mut e = Engine::new();
+    // before the host hashed the page's folder, its frames have no names
+    let (pages, _) = e.draw(3);
+    assert_eq!(pages[0]["names"], json!([]));
+    let folder = "0123456789abcdef0123456789abcdef";
+    e.ask(
+        json!({ "op": "pageFolders", "folders": { "page.html": folder } }),
+        None,
+    );
+    let (pages, _) = e.draw(3);
+    let names: Vec<String> = serde_json::from_value(pages[0]["names"].clone()).unwrap();
+    // an engine with pages handed in asks for each page's exact frame, as an export does (the page reads `export`):
+    // named as the desktop's cache names an export's frame
+    assert_eq!(names.len(), 1);
+    let params = vec![];
+    let request = moga_gpu::outside::Request {
+        src: "page.html",
+        t: 0.1,
+        fps: 30.0,
+        css: [64, 32],
+        scale: 1.0,
+        params: &params,
+        duration: 1.0,
+        mode: moga_gpu::outside::Mode::Export,
+    };
+    let hash = u128::from_str_radix(folder, 16).unwrap();
+    assert_eq!(
+        names[0],
+        moga_gpu::outside::frame_name(&request, hash, true)
+    );
+    // the host drew it (straight alpha) and keeps it; another session shows it from that file
+    let (w, h) = (
+        pages[0]["width"].as_u64().unwrap() as u32,
+        pages[0]["height"].as_u64().unwrap() as u32,
+    );
+    let mut straight = vec![0u8; (w * h * 4) as usize];
+    for p in straight.chunks_mut(4) {
+        p.copy_from_slice(&[200, 100, 50, 255]);
+    }
+    let name = format!("{}.rgba.z", names[0]);
+    let file = e.bytes(
+        json!({ "op": "encodePage", "name": name, "width": w }),
+        &straight,
+    );
+    let mut other = Engine::new();
+    other.ask(
+        json!({ "op": "pageFolders", "folders": { "page.html": folder } }),
+        None,
+    );
+    let (pages, _) = other.draw(3);
+    assert_eq!(pages[0]["owed"], json!(true));
+    let shown = other.ask(
+        json!({ "op": "outsideKept", "key": "page.html#0", "frame": 3, "name": name, "width": w, "height": h }),
+        Some(&file),
+    );
+    assert_eq!(shown, json!({}));
+    let (pages, px) = other.draw(3);
+    assert_eq!(pages[0]["owed"], json!(false));
+    assert!(
+        px[0].abs_diff(200) <= 2 && px[1].abs_diff(100) <= 2,
+        "{px:?}"
+    );
+    // a file that does not read is a miss
+    let mut bad = file.clone();
+    let n = bad.len();
+    bad[n - 1] ^= 0xff;
+    let miss = other.ask(
+        json!({ "op": "outsideKept", "key": "page.html#0", "frame": 3, "name": name, "width": w, "height": h }),
+        Some(&bad),
+    );
+    assert!(miss.get("miss").is_some(), "{miss}");
+}
+
+#[test]
+fn a_page_is_baked_whole_as_an_export_names_each_of_its_frames() {
+    let mut e = Engine::new();
+    let at = json!({ "frame": 0, "rate": { "num": 30, "den": 1 } });
+    // a page whose folder is not hashed yet is not kept, so there is nothing to bake
+    let none = e.ask(json!({ "op": "pageBake", "at": at, "count": 10 }), None);
+    assert_eq!(none["pages"], json!([]));
+    assert_eq!(none["unhashed"], json!(["page.html"]));
+    let folder = "0123456789abcdef0123456789abcdef";
+    e.ask(
+        json!({ "op": "pageFolders", "folders": { "page.html": folder } }),
+        None,
+    );
+    let baked = e.ask(json!({ "op": "pageBake", "at": at, "count": 10 }), None);
+    assert_eq!(baked["unhashed"], json!([]));
+    let pages = baked["pages"].as_array().unwrap();
+    // one page frame for each of the 10 frames, in order, each named as a drawing of that frame names it
+    assert_eq!(pages.len(), 10, "{baked}");
+    for (i, p) in pages.iter().enumerate() {
+        assert_eq!(p["frame"], json!(i));
+        assert_eq!(p["key"], json!("page.html#0"));
+    }
+    let (drawn, _) = e.draw(3);
+    assert_eq!(pages[3]["names"], drawn[0]["names"]);
+    // the same frames asked again name nothing new
+    let again = e.ask(
+        json!({ "op": "pageBake", "at": { "frame": 3, "rate": { "num": 30, "den": 1 } }, "count": 1 }),
+        None,
+    );
+    assert_eq!(again["pages"][0]["names"], pages[3]["names"]);
+}
+
+#[test]
+fn a_composition_without_pages_bakes_none_and_lays_nothing_out() {
+    let mut e = Engine::new();
+    e.ask(
+        json!({ "op": "load", "entry": "main.tsx", "files": { "main.tsx": r##"export default (
+  <Composition id="film" width={64} height={32} fps={30} duration={1} background="#000000">
+    <Rect id="r" x={32} y={16} w={64} h={32} fill="#ff0000" />
+  </Composition>
+);"## } }),
+        None,
+    );
+    let at = json!({ "frame": 0, "rate": { "num": 30, "den": 1 } });
+    let a = e.ask(json!({ "op": "pageBake", "at": at, "count": 10 }), None);
+    assert_eq!(a, json!({ "pages": [], "unhashed": [], "none": true }));
 }

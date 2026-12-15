@@ -35,6 +35,49 @@
   },
   "overrides": [
     {
+      "files": [
+        "examples/camera-pad/shot.tsx",
+        "examples/camera-pad/inline.tsx",
+        "examples/camera-pad/parameters.tsx",
+        "examples/camera-pad/pulse.tsx",
+        "examples/camera-pad/linked.tsx",
+        "examples/camera-pad/inputs.tsx",
+        "examples/camera-pad/console.tsx"
+      ],
+      "globals": {
+        "Composition": "readonly",
+        "Audio": "readonly",
+        "Camera": "readonly",
+        "Rect": "readonly",
+        "Ellipse": "readonly",
+        "Layer": "readonly",
+        "Draw": "readonly",
+        "Output": "readonly",
+        "Group": "readonly",
+        "radius": "readonly",
+        "spread": "readonly"
+      }
+    },
+    {
+      "files": ["examples/camera-pad/controls.tsx"],
+      "globals": {
+        "Composition": "readonly",
+        "Layer": "readonly",
+        "Ellipse": "readonly",
+        "Draw": "readonly",
+        "Output": "readonly",
+        "Null": "readonly",
+        "Rect": "readonly",
+        "prop": "readonly"
+      },
+      "rules": { "no-unused-vars": ["error", { "argsIgnorePattern": "^t$" }] }
+    },
+    {
+      "files": ["examples/camera-pad/panel.tsx", "examples/camera-pad/orbit.tsx"],
+      "globals": { "GesturePad": "readonly" },
+      "rules": { "no-unused-vars": ["error", { "varsIgnorePattern": "^panel$" }] }
+    },
+    {
       "files": ["**/components/*/*.tsx", "**/components/*/*.jsx"],
       "rules": {
         "react/jsx-key": "off"

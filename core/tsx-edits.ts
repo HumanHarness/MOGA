@@ -3,7 +3,8 @@
 // refused with why, and a refused one changes nothing. A layer's nodes are not edited here: they are wired to each other
 // (in, of, map), and core/node-edits.ts adds, deletes and renames them with their wires (write_tsx_nodes). Pure:
 // ops/tsx-nodes.ts reads the file, writes the tree this answers and prints it.
-import { canonValue, freeId, type TsxEl, type TsxTree } from './tsx-tree.ts';
+import { importedTags, canonValue, freeId, type TsxEl, type TsxTree } from './tsx-tree.ts';
+import { valueOf, sourceOf } from './tsx-values.ts';
 import { findElement, setAttr, swapAt, type AttrWritten } from './tsx-attr.ts';
 
 /** One edit of a TSX file's elements, as the Studio, MCP and agents send it. Elements are named by id, or by their
@@ -107,7 +108,27 @@ function rename(tree: TsxTree, e: Extract<TsxEdit, { edit: 'rename' }>): AttrWri
   if (e.to === f.el.id) return refuse(`\`${e.element}\` is already \`${e.to}\``);
   const siblings = f.path.length === 1 ? tree.root : at(tree, f.path.slice(0, -1)).children;
   if (siblings.some((c) => c.id === e.to)) return refuse(`\`${e.to}\` is taken beside \`${f.el.id}\``);
-  return { ok: true, tree: { ...tree, root: swapAt(tree.root, f.path, (x) => ({ ...x, id: e.to })) } };
+  const root = swapAt(tree.root, f.path, (x) => ({ ...x, id: e.to }));
+  // Only imported component arguments bind layout targets. Layer nodes have their own ref namespace.
+  const imports = importedTags(tree);
+  if (!imports.size) return { ok: true, tree: { ...tree, root } };
+  let rewired = false;
+  const follow = (el: TsxEl): TsxEl => {
+    if (el.tag === 'Layer') return el;
+    let attrs = el.attrs;
+    if (imports.has(el.tag)) {
+      for (const [key, src] of Object.entries(el.attrs)) {
+        const v = valueOf(src);
+        if (v.kind !== 'ref' || v.list || v.ids[0] !== f.el.id) continue;
+        rewired = true;
+        attrs = { ...attrs, [key]: sourceOf({ ...v, ids: [e.to] }) };
+      }
+    }
+    return { ...el, attrs, children: el.children.map(follow) };
+  };
+  const next = { ...tree, root: root.map(follow) };
+  if (rewired && ('why' in findElement(tree, f.el.id) || 'why' in findElement(next, e.to))) return refuse('a component reference needs a unique layout target');
+  return { ok: true, tree: next };
 }
 
 /** One edit, taken (the new tree) or refused with why. */

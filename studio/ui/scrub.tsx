@@ -138,9 +138,19 @@ function adjustable(s: () => Scrub) {
  * `time`: it moves time (a play bar), under the hand cursor (cursors.ts scrubCursor).
  */
 /** The played position (px) of a bar whose value advances by itself, one unit a second (a film playing), as one
- * animated value: the native animation moves it on every frame, with no render. The values coming in (a few a second)
- * only set it again when it drifted from them by more than two frames, when it starts and when the bar changes width. */
-function glider(value: () => number, on: () => boolean, max: () => number, width: () => number, x: (v: number) => number, min: () => number) {
+ * animated value: the native animation moves it with no render, at `rate` frames a second when given (the film's: the
+ * handle moves with the picture, and the screen is not redrawn at its own rate for it alone). The values coming in (a few
+ * a second) only set it again when it drifted from them by more than two frames, when it starts and when the bar changes
+ * width. */
+function glider(
+  value: () => number,
+  on: () => boolean,
+  max: () => number,
+  width: () => number,
+  x: (v: number) => number,
+  min: () => number,
+  rate: () => number | undefined,
+) {
   const glide = createAnimatedValue(0);
   let run: { stop(): void } | null = null;
   let from = 0,
@@ -154,7 +164,7 @@ function glider(value: () => number, on: () => boolean, max: () => number, width
     range = `${min()}:${max()}`;
     since = performance.now();
     glide.set(x(v));
-    const anim = Animated.timing(glide, { toValue: width(), duration: Math.max(0, (max() - v) * 1000), easing: Easing.linear });
+    const anim = Animated.timing(glide, { toValue: width(), duration: Math.max(0, (max() - v) * 1000), easing: Easing.linear, frameRate: rate() });
     run = anim;
     void anim.start();
   };
@@ -185,6 +195,8 @@ export function Slider(
     size?: 'sm' | 'lg';
     onStart?: () => void;
     time?: boolean;
+    /** A device owns the value. Show the same scale without offering pointer or keyboard edits. */
+    readOnly?: boolean;
     /** Stretches of the range to light up on the track (where a compared version plays differently), cut around the
      * handle, each in its label's container colour, the same on both sides of the handle (none: the tertiary colour);
      * `dashed`: what is gone there, a dashed outline alone, so what else changed there shows through it. */
@@ -268,19 +280,23 @@ export function Slider(
     width,
     x,
     () => props.min,
+    // a play bar's step is a film frame
+    () => (props.time && props.step > 0 ? 1 / props.step : undefined),
   );
   const clip = `absolute left-0 right-0 ${lg ? 'h-4' : 'h-2'} overflow-hidden ${lg ? 'rounded-(--radius-sm)' : 'rounded-(--radius-full)'}`;
   return (
     <View
       class={`${lg ? 'h-11' : 'h-7'} min-w-0 flex-1 justify-center rounded-(--radius-xs) focus-visible:bg-surface-container-high`}
-      focusable
-      onKeyDown={stepKeys(s)}
-      {...adjustable(s)}
+      focusable={!props.readOnly}
+      onKeyDown={(e) => {
+        if (!props.readOnly) stepKeys(s)(e);
+      }}
+      {...(props.readOnly ? {} : adjustable(s))}
       accessibilityLabel={props.label}
       accessibilityValue={{ min: props.min, max: props.max, now: props.value, text: props.text ?? fmt(props.value, props.step) }}
       onLayout={(e) => width.set(e.bounds.size.width)}
       style={props.time ? { cursor: scrubCursor(held()) } : undefined}
-      onStartShouldSetResponder={() => true}
+      onStartShouldSetResponder={() => !props.readOnly}
       onResponderGrant={(e) => {
         x0 = inContent(e).pageX;
         at = e.locationX;

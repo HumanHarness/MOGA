@@ -74,7 +74,9 @@ async function save(as: Call, id: string, files: Record<string, string>) {
     await as(`/v1/chunks/sha256-${h}`, { method: 'PUT', raw: b });
     manifest[p] = { size: b.length, sha256: `sha256-${h}`, chunks: [`sha256-${h}`] };
   }
-  const r = await as(`/v1/projects/${id}/snapshots`, { body: { manifest: { format: 1, name: 'Launch film', files: manifest }, force: true } });
+  const r = await as(`/v1/projects/${id}/snapshots`, {
+    body: { manifest: { format: 1, name: 'Launch film', files: manifest }, projectFiles: true, projectSources: true, force: true },
+  });
   assert.equal(r.status, 201, JSON.stringify(r.body));
   return r.body.snapshot as string;
 }

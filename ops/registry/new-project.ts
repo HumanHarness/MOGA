@@ -13,6 +13,7 @@ import { Project as ProjectDir, type CoverChoice } from '../project.ts';
 import { stillOf } from '../media-read.ts';
 import * as projects from '../projects.ts';
 import { toTrash } from '../trash.ts';
+import { exclusive } from '../history.ts';
 import { writeFileAtomic } from '../write-atomic.ts';
 import { sendCover } from '../cloud.ts';
 import { stopTurnsIn, workingIn } from '../../agent/working.ts';
@@ -120,9 +121,11 @@ export const set_cover = rpcOperation('set_cover', {
         choice = { media: path.relative(dir, file).split(path.sep).join('/'), ...(i.t ? { t: i.t } : {}) };
       } else throw new Error('name a composition or a media file, or clear');
     }
-    const cfg = path.join(dir, 'moga.json');
-    const { cover: _old, ...m } = fs.existsSync(cfg) ? JSON.parse(fs.readFileSync(cfg, 'utf8')) : ({} as Record<string, unknown>);
-    fs.writeFileSync(cfg, JSON.stringify(choice ? { ...m, cover: choice } : m, null, 2) + '\n');
+    await exclusive(ctx.project, () => {
+      const cfg = path.join(dir, 'moga.json');
+      const { cover: _old, ...m } = fs.existsSync(cfg) ? JSON.parse(fs.readFileSync(cfg, 'utf8')) : ({} as Record<string, unknown>);
+      writeFileAtomic(cfg, JSON.stringify(choice ? { ...m, cover: choice } : m, null, 2) + '\n');
+    });
     return runRpcOperation('project_cover', {}, ctx);
   },
 });
@@ -135,15 +138,17 @@ export const project_settings = rpcOperation('project_settings', {
   fr: 'FR1',
   description:
     'The settings of the project this call runs in, kept in its moga.json: name (what the start screen and its windows show; its folder and id stay) and about (a few lines on what the project is for; publishing it as a project package starts its description from them; an empty string clears it). Without either, says what they are. Returns { name, about, lang (the language its documents are written in), dir }.',
-  run: (ctx, i) => {
+  run: async (ctx, i) => {
     const f = path.join(ctx.project.dir, 'moga.json');
     const name = i.name?.trim();
     const about = i.about?.trim();
     if (i.name !== undefined && !name) throw new Error('a project needs a name');
     if (name !== undefined || about !== undefined) {
-      const { about: was, ...m } = fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : ({} as Record<string, unknown>);
-      const kept = about ?? was;
-      writeFileAtomic(f, JSON.stringify({ ...m, ...(name ? { name } : {}), ...(kept ? { about: kept } : {}) }, null, 2) + '\n');
+      await exclusive(ctx.project, () => {
+        const { about: was, ...m } = fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : ({} as Record<string, unknown>);
+        const kept = about ?? was;
+        writeFileAtomic(f, JSON.stringify({ ...m, ...(name ? { name } : {}), ...(kept ? { about: kept } : {}) }, null, 2) + '\n');
+      });
     }
     const c = ctx.project.config;
     return { name: ctx.project.name, about: c.about ?? '', lang: ctx.project.sourceLang, dir: ctx.project.dir };

@@ -1,7 +1,7 @@
 // Settings: what a person sets once and then forgets, kept off the working panels. A screen of its own over the panels
 // (they stay as they were behind it): its sections down the left, the chosen one's page on the right. Appearance,
 // the colour scheme and the app icon, the language the preview shows, system notifications, the agent new conversations start with, shortcuts,
-// project folders and the server, which panels exist (MOGA's own and the project's plugins), and diagnostics:
+// project folders and the server, which panels exist, and diagnostics:
 // the latest errors with their references and the log packed for a report; the MOGA Hub account (its name and picture,
 // and the packages it published); and about MOGA: its code on GitHub and the
 // open-source projects it is built on.
@@ -38,7 +38,19 @@ import { CAMERA, cameraEnabled, setCameraEnabled } from './camera';
 import { ChangelogRow } from './changelog';
 import { AppearancePick, LanguagePick, PresetPick, SeedPick } from './setup';
 import { AppIconPick, appIconSupported } from './app-icon';
-import { BAKE_CACHES, bakeCache, setBakeCache, framePreview, setFramePreview, supportsFramePreview, enginePreview, setEnginePreview } from './preview-quality';
+import {
+  BAKE_CACHES,
+  bakeCache,
+  setBakeCache,
+  framePreview,
+  setFramePreview,
+  supportsFramePreview,
+  enginePreview,
+  setEnginePreview,
+  nativePreview,
+  setNativePreview,
+  supportsNativePreview,
+} from './preview-quality';
 import { ProviderSettings } from './providers';
 import { UsagePage } from './usage';
 import { CREDIT_COUNT, Credits, GitHubRow } from './about';
@@ -422,6 +434,11 @@ export function Page(props: { id: Section }) {
               <Switch checked={enginePreview()} onChange={setEnginePreview} label={tr('settings.engine_preview')} testID="settings-engine-preview" />
             </Row>
           )}
+          {supportsNativePreview && enginePreview() ? (
+            <Row title={tr('settings.native_preview')} body={tr('settings.native_preview_body')}>
+              <Switch checked={nativePreview()} onChange={setNativePreview} label={tr('settings.native_preview')} testID="settings-native-preview" />
+            </Row>
+          ) : null}
           {/* the memory MOGA's drawing may take (desktop: the web version can only go by what the browser says it has) */}
           {WEB ? null : (
             <Row title={tr('settings.memory')} body={tr('settings.memory_body')}>
@@ -657,7 +674,6 @@ export function Page(props: { id: Section }) {
                 <View class="h-10 flex-row items-center gap-(--space-3)">
                   <Icon name={p.icon} size={18} tone="muted-foreground" />
                   <Text class="flex-1 text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground">{p.title}</Text>
-                  <Chip label={p.source === 'plugin' ? tr('settings.plugin') : 'MOGA'} tone={p.source === 'plugin' ? 'primary' : 'neutral'} />
                   {p.place === 'sub' ? (
                     <Chip label={subs()[p.id] ? tr('settings.shown') : tr('settings.hidden')} selected={!!subs()[p.id]} onPress={() => toggleSub(p.id)} />
                   ) : null}

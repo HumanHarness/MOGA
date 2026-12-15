@@ -93,3 +93,70 @@ test('edits of a JSON and a TSX composition in turn undo one by one, the last fi
   await run('redo', {});
   assert.deepEqual({ size: size(), radius: attr('bar', 'radius') }, { size: 153, radius: '{7}' });
 });
+
+test('add_code records the page and composition together, including a later edit to just the page', async (t) => {
+  const dir = tmpProject();
+  const c = createContext(dir);
+  t.after(() => c.renderer.close());
+  const source = path.join(dir, 'compositions/film.tsx');
+  const before = 'export default <Composition id="film" width={1280} height={720} fps={30} duration={3} />;\n';
+  fs.writeFileSync(source, before);
+  const go = (op: string, input: Record<string, unknown> = {}) => registry.run(op, input, c);
+  const page = path.join(dir, 'pages/knot.html');
+  const add = (html: string) => go('add_code', { composition: 'film', id: 'knot', html });
+  await add('<p>one</p>');
+  assert.deepEqual(
+    history.head(c.project)!.changes.map((ch) => ch.path),
+    ['compositions/film.tsx', 'pages/knot.html'],
+  );
+  await add('<p>two</p>');
+  await go('undo');
+  assert.equal(fs.readFileSync(page, 'utf8'), '<p>one</p>');
+  await go('undo');
+  assert.equal(fs.existsSync(page), false);
+  assert.equal(fs.readFileSync(source, 'utf8'), before);
+  await go('redo');
+  assert.match(fs.readFileSync(source, 'utf8'), /pages\/knot.html/);
+  await go('redo');
+  assert.equal(fs.readFileSync(page, 'utf8'), '<p>two</p>');
+});
+
+test('history leaves hidden files, subfolders and symbolic links out of pages', { skip: process.platform === 'win32' }, (t) => {
+  const c = createContext(tmpProject());
+  t.after(() => c.renderer.close());
+  const pages = path.join(c.project.dir, 'pages');
+  fs.mkdirSync(path.join(pages, 'nested'), { recursive: true });
+  for (const name of ['.env', '.env.html', 'script.ts', 'film.html', 'nested/other.html']) fs.writeFileSync(path.join(pages, name), name);
+  fs.symlinkSync('.env', path.join(pages, 'link.html'));
+  const list = () => history.tracked(c.project).filter((f) => f.startsWith('pages/'));
+  assert.deepEqual(list(), ['pages/film.html']);
+  const id = history.checkpoint(c.project);
+  fs.renameSync(pages, pages + '-away');
+  fs.symlinkSync(pages + '-away', pages);
+  assert.deepEqual(list(), []);
+  assert.throws(() => history.restore(c.project, id), /cannot restore page/);
+});
+
+test('a later remote change to the same TSX attribute, or a broken source, is never overwritten', async (t) => {
+  const c = createContext(tmpProject());
+  t.after(() => c.renderer.close());
+  const source = path.join(c.project.dir, 'compositions/layers.tsx');
+  fs.copyFileSync(path.join(REPO, 'engine/fixture/source/layers.tsx'), source);
+  const go = (name: string, input: Record<string, unknown> = {}): Promise<any> => registry.run(name, input, c);
+  const set = (element: string) => go('set_tsx_attr', { path: 'compositions/layers.tsx', element, attr: 'radius', value: '{12}' });
+  const peer = (text: string) => {
+    fs.writeFileSync(source, text);
+    history.record(c.project, { author: { kind: 'person' }, op: 'sync', message: 'from another device', synced: true });
+  };
+  await set('plate');
+  await set('bar');
+  peer(fs.readFileSync(source, 'utf8').replace(/id="bar"([^>]*?)radius=\{12\}/, 'id="bar"$1radius={99}'));
+  await go('undo');
+  const current = fs.readFileSync(source, 'utf8');
+  assert.match(current, /id="bar"[^>]*radius=\{99\}/);
+  assert.match(current, /id="plate"[^>]*radius=\{28\}/);
+  const broken = 'export default <Composition';
+  peer(broken);
+  await assert.rejects(go('redo'), /nothing to redo/);
+  assert.equal(fs.readFileSync(source, 'utf8'), broken);
+});

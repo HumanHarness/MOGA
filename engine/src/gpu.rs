@@ -591,6 +591,7 @@ impl Renderer {
                 | wgpu::TextureUsages::TEXTURE_BINDING
                 | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         })
     }
 
@@ -1421,6 +1422,7 @@ impl Renderer {
                         | wgpu::TextureUsages::COPY_SRC
                         | wgpu::TextureUsages::COPY_DST,
                     view_formats: &[],
+                    texture_binding_view_dimension: None,
                 });
                 let group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
                     label: None,
@@ -1518,6 +1520,7 @@ impl Renderer {
                     usage: wgpu::TextureUsages::TEXTURE_BINDING
                         | wgpu::TextureUsages::RENDER_ATTACHMENT,
                     view_formats: &[],
+                    texture_binding_view_dimension: None,
                 });
                 let group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
                     label: None,
@@ -1717,6 +1720,7 @@ impl Renderer {
                 format,
                 usage,
                 view_formats: &[],
+                texture_binding_view_dimension: None,
             }),
         };
         let device = &self.device;
@@ -1913,23 +1917,36 @@ impl Renderer {
 
     /// A texture holding a copy of the picture's pixels: a spare one of its size and format, or a new one.
     fn uploaded(&mut self, pic: &crate::media::Picture) -> wgpu::Texture {
-        if let crate::media::Layout::Nv12(matrix) = pic.layout {
-            return self.yuv_texture(pic, matrix);
+        let norm16 = self
+            .device
+            .features()
+            .contains(wgpu::Features::TEXTURE_FORMAT_16BIT_NORM);
+        // Y′CbCr is turned into RGB on the GPU, where it has textures for its planes; else here, by the same sums
+        let mut converted = None;
+        if let Some(planes) = pic.layout.yuv() {
+            if !planes.sixteen || norm16 {
+                return self.yuv_texture(pic, planes);
+            }
+            converted = Some(crate::yuv::rgba16(
+                planes,
+                (pic.width as usize, pic.height as usize),
+                &pic.packed(),
+            ));
         }
-        let format = match pic.layout {
+        let layout = if converted.is_some() {
+            crate::media::Layout::Rgba16
+        } else {
+            pic.layout
+        };
+        let format = match layout {
             crate::media::Layout::Rgba8 => wgpu::TextureFormat::Rgba8Unorm,
             crate::media::Layout::Bgra8 => wgpu::TextureFormat::Bgra8Unorm,
             // 16 bits a channel where the GPU has them (every desktop GPU), else half floats, which keep 11
-            crate::media::Layout::Rgba16
-                if self
-                    .device
-                    .features()
-                    .contains(wgpu::Features::TEXTURE_FORMAT_16BIT_NORM) =>
-            {
-                wgpu::TextureFormat::Rgba16Unorm
-            }
+            crate::media::Layout::Rgba16 if norm16 => wgpu::TextureFormat::Rgba16Unorm,
             crate::media::Layout::Rgba16 => wgpu::TextureFormat::Rgba16Float,
-            crate::media::Layout::Nv12(_) => unreachable!("converted above"),
+            crate::media::Layout::Nv12(_) | crate::media::Layout::Yuv420 { .. } => {
+                unreachable!("converted above")
+            }
         };
         let size = wgpu::Extent3d {
             width: pic.width.max(1),
@@ -1954,10 +1971,15 @@ impl Renderer {
                 format,
                 usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
                 view_formats: &[],
+                texture_binding_view_dimension: None,
             }),
         };
         if pic.width > 0 && pic.height > 0 {
-            let packed = pic.premultiplied();
+            // from Y′CbCr, which has no alpha: opaque, nothing to premultiply
+            let packed = match converted {
+                Some(rgba) => std::borrow::Cow::Owned(rgba),
+                None => pic.premultiplied(),
+            };
             let bytes: std::borrow::Cow<[u8]> = if format == wgpu::TextureFormat::Rgba16Float {
                 packed
                     .as_chunks::<2>()
@@ -1974,7 +1996,7 @@ impl Renderer {
                 &bytes,
                 wgpu::TexelCopyBufferLayout {
                     offset: 0,
-                    bytes_per_row: Some(pic.width * pic.layout.bytes_per_pixel()),
+                    bytes_per_row: Some(pic.width * layout.bytes_per_pixel()),
                     rows_per_image: Some(pic.height),
                 },
                 size,
@@ -1983,22 +2005,23 @@ impl Renderer {
         texture
     }
 
-    /// An NV12 frame, turned into RGB on the GPU (`crate::yuv`), in a spare texture of its size or a new one.
+    /// A Y′CbCr frame, turned into RGB on the GPU (`crate::yuv`), in a spare texture of its size or a new one.
     fn yuv_texture(
         &mut self,
         pic: &crate::media::Picture,
-        matrix: crate::media::YuvMatrix,
+        planes: crate::yuv::Planes,
     ) -> wgpu::Texture {
         let texture = self.yuv_target(pic);
         let yuv = self
             .yuv
             .get_or_insert_with(|| crate::yuv::Yuv::new(&self.device));
-        yuv.convert(&self.device, &self.queue, pic, matrix, &texture);
+        yuv.convert(&self.device, &self.queue, pic, planes, &texture);
         texture
     }
 
     /// A texture a Y′CbCr picture is turned into on the GPU, a spare one of its size or a new one: 8 bits a channel,
-    /// or 16 for `Layout::Rgba16` (half floats where the GPU has no 16-bit norm textures, as [`Renderer::uploaded`]).
+    /// or 16 for `Layout::Rgba16` and `Layout::Yuv420` (half floats where the GPU has no 16-bit norm textures, as
+    /// [`Renderer::uploaded`]).
     fn yuv_target(&mut self, pic: &crate::media::Picture) -> wgpu::Texture {
         use crate::yuv::Yuv;
         let size = wgpu::Extent3d {
@@ -2007,7 +2030,7 @@ impl Renderer {
             depth_or_array_layers: 1,
         };
         let format = match pic.layout {
-            crate::media::Layout::Rgba16
+            crate::media::Layout::Rgba16 | crate::media::Layout::Yuv420 { .. }
                 if self
                     .device
                     .features()
@@ -2015,7 +2038,9 @@ impl Renderer {
             {
                 wgpu::TextureFormat::Rgba16Unorm
             }
-            crate::media::Layout::Rgba16 => wgpu::TextureFormat::Rgba16Float,
+            crate::media::Layout::Rgba16 | crate::media::Layout::Yuv420 { .. } => {
+                wgpu::TextureFormat::Rgba16Float
+            }
             _ => wgpu::TextureFormat::Rgba8Unorm,
         };
         let spare = self
@@ -2033,6 +2058,7 @@ impl Renderer {
                 format,
                 usage: Yuv::TARGET,
                 view_formats: &[],
+                texture_binding_view_dimension: None,
             }),
         }
     }
@@ -2200,7 +2226,7 @@ mod tests {
         r.queue.submit([enc.finish()]);
         buffer.slice(..).map_async(wgpu::MapMode::Read, |_| {});
         r.device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
-        let data = buffer.slice(..).get_mapped_range();
+        let data = buffer.slice(..).get_mapped_range().unwrap();
         (0..size as usize)
             .flat_map(|y| data[y * padded as usize..][..row as usize].to_vec())
             .collect()
@@ -2215,6 +2241,67 @@ mod tests {
             })
             .collect();
         crate::media::Picture::new(n, n, crate::media::Layout::Rgba8, pixels, 0)
+    }
+
+    /// A decoder's own P010 (`Layout::Yuv420`, Media Foundation's for a 10-bit or wide-gamut clip) is turned into RGB on
+    /// the GPU as the CPU turns it (`yuv::rgba16`): drawn either way, the frames agree, in its own colour too.
+    #[test]
+    fn p010_planes_draw_as_their_cpu_conversion() {
+        let (w, h) = (64usize, 32usize);
+        let (cw, ch) = (w / 2, h / 2);
+        // a ramp in Y′ across, Cb down and Cr across the chroma plane: 10-bit codes in the top bits of 16
+        let mut packed = Vec::new();
+        for y in 0..h {
+            for x in 0..w {
+                let v = 64 + (x * 876 / (w - 1)) as u16 + (y as u16 & 1);
+                packed.extend_from_slice(&(v << 6).to_le_bytes());
+            }
+        }
+        for y in 0..ch {
+            for x in 0..cw {
+                let cb = 160 + (y * 700 / (ch - 1)) as u16;
+                let cr = 160 + (x * 700 / (cw - 1)) as u16;
+                packed.extend_from_slice(&(cb << 6).to_le_bytes());
+                packed.extend_from_slice(&(cr << 6).to_le_bytes());
+            }
+        }
+        let layout = crate::media::Layout::Yuv420 {
+            matrix: crate::media::YuvMatrix::Bt2020,
+            sixteen: true,
+            full_range: false,
+        };
+        assert_eq!(packed.len(), layout.bytes(w as u32, h as u32));
+        let rgba = crate::yuv::rgba16(layout.yuv().unwrap(), (w, h), &packed);
+        let colour = crate::colour::Source {
+            primaries: crate::colour::Primaries::Bt2020,
+            transfer: crate::colour::Transfer::Hlg,
+            peak: 0,
+        };
+        let pictures = [(layout, packed), (crate::media::Layout::Rgba16, rgba)].map(|(l, px)| {
+            let mut p = crate::media::Picture::new(w as u32, h as u32, l, px, 0);
+            p.opaque = true;
+            p.colour = colour;
+            p
+        });
+        let instance = wgpu::Instance::default();
+        let (_, device, queue) = pollster::block_on(device(&instance, None)).unwrap();
+        let mut r = Renderer::new(device, queue);
+        let [gpu, cpu] = pictures.map(|p| drawn_by(&mut r, p, 1.0, w as u32, [0.0, 0.0, 0.0, 1.0]));
+        let rows = w * h * 4;
+        let worst = gpu[..rows]
+            .iter()
+            .zip(&cpu[..rows])
+            .map(|(a, b)| a.abs_diff(*b))
+            .max()
+            .unwrap();
+        assert!(
+            worst <= 1,
+            "the GPU's P010 differs from the CPU's by {worst}"
+        );
+        assert!(
+            gpu[..rows].chunks(4).any(|p| p[0] != p[1]),
+            "a colour, not grey"
+        );
     }
 
     #[test]
@@ -2518,6 +2605,15 @@ fn clamp_bounds(b: [f32; 4], full: [f32; 4]) -> [f32; 4] {
 }
 
 /// The first adapter wgpu offers (the high-performance one), and a device on it.
+/// A submission the queue took, or why not: since wgpu 31 a submission that could not start (the device lost, a
+/// command buffer invalid) returns no index to wait on.
+pub fn taken(
+    index: Option<wgpu::SubmissionIndex>,
+    what: &str,
+) -> Result<wgpu::SubmissionIndex, String> {
+    index.ok_or_else(|| format!("the GPU did not take {what}"))
+}
+
 pub async fn device(
     instance: &wgpu::Instance,
     surface: Option<&wgpu::Surface<'_>>,
@@ -2527,6 +2623,7 @@ pub async fn device(
             power_preference: wgpu::PowerPreference::HighPerformance,
             force_fallback_adapter: false,
             compatible_surface: surface,
+            apply_limit_buckets: false,
         })
         .await
         .map_err(|e| format!("no GPU adapter: {e}"))?;

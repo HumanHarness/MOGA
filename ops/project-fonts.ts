@@ -110,6 +110,13 @@ export const projectSheet = (dir: string): string | null => (fs.existsSync(path.
 
 export class FontRefused extends Error {}
 
+// The folder and each file it receives must be owned by the project. Live sync skips links.
+function fontTarget(dir: string, rel: string) {
+  const file = path.join(dir, rel);
+  if (fs.lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink()) throw new FontRefused('Cannot add a project font through a symbolic link');
+  return file;
+}
+
 /**
  * Copies every face of `family` installed on this computer into the project's fonts/ and names each in fonts/fonts.css
  * (a face already there is kept). Refuses, copying nothing, when the family is not installed or a face of it may not be
@@ -124,7 +131,8 @@ export function addFont(dir: string, family: string, installed = installedFaces(
     throw new FontRefused(
       `${faces[0]!.family}'s licence does not allow it to be embedded (${barred.map((f) => f.style).join(', ')}), so it cannot be added to the project`,
     );
-  fs.mkdirSync(path.join(dir, FONTS_DIR), { recursive: true });
+  fs.mkdirSync(fontTarget(dir, FONTS_DIR), { recursive: true });
+  const sheet = fontTarget(dir, FONTS_SHEET);
   let css = readSheet(dir);
   const files: string[] = [];
   for (const f of faces) {
@@ -132,11 +140,12 @@ export function addFont(dir: string, family: string, installed = installedFaces(
     const ext = bytes.toString('latin1', 0, 4) === 'OTTO' ? '.otf' : '.ttf';
     const name = `${f.family}-${f.style}`.replace(/[^A-Za-z0-9_-]+/g, '-').replace(/-+/g, '-') + ext;
     const rel = `${FONTS_DIR}/${name}`;
-    if (!fs.existsSync(path.join(dir, rel))) fs.writeFileSync(path.join(dir, rel), bytes);
+    const target = fontTarget(dir, rel);
+    if (!fs.existsSync(target)) fs.writeFileSync(target, bytes);
     if (!css.includes(`url("${name}")`))
       css += `@font-face {\n  font-family: "${f.family}";\n  src: url("${name}");\n  font-weight: ${f.weight};\n  font-style: ${f.italic ? 'italic' : 'normal'};\n}\n`;
     files.push(rel);
   }
-  fs.writeFileSync(path.join(dir, FONTS_SHEET), css);
+  fs.writeFileSync(sheet, css);
   return { family: faces[0]!.family, files: [...files, FONTS_SHEET] };
 }

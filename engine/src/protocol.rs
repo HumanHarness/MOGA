@@ -45,6 +45,16 @@
 //!   { op: "show", name, width, height } + a baked frame's file → `draw`'s answer: those pixels drawn and shown in
 //!                                              place of a frame (a stretch played from its bake), or `{ miss }` as
 //!                                              `baked` answers it
+//!   { op: "pageFolders", folders: { src: hash } } → {}: each `<Html>` page folder's XXH3-128 (hex, as
+//!                                              crate::outside::folder_hash makes it), so `wants` can name page frames
+//!   { op: "outsideKept", key, frame, name, width, height } + a kept page frame's file → {} with that frame handed in
+//!                                              as the page's, or `{ miss }` when the file does not decode
+//!   { op: "encodePage", name, width } + straight RGBA → {} + the page frame as a kept file (premultiplied, MOG2)
+//!   { op: "pageBake", at, count }              → { pages: [wanted], unhashed: [src] }: the page frames of `count` frames from `at`
+//!                                              (at most PAGE_BAKE_MOST), as an export asks for them, named, once each;
+//!                                              laid out only, for a host baking `<Html>` elements ahead of the playhead;
+//!                                              `unhashed`: pages whose folders it should hash first (`pageFolders`);
+//!                                              `none: true` when the composition has no `<Html>` element at all
 //!
 //! `draw` and `pixels` also answer `wants: [{ src, frames: [index, …], waited }]` when a fed clip asked for frames (the
 //! one a drawing waits on first, then those it shows next): a host decodes them and hands them in with `frame`.
@@ -70,6 +80,16 @@ use crate::{FaceInfo, Painter, Tally};
 
 /// The picture a baked frame shown (`show`) is drawn from: one at a time, each replacing the one before.
 const BAKED_SRC: &str = "moga:baked";
+
+/// Whether any element under `nodes` is an `<Html>` page.
+fn has_pages(nodes: &[moga_format::format::Node]) -> bool {
+    nodes
+        .iter()
+        .any(|n| n.kind == moga_format::format::Kind::Html || has_pages(&n.children))
+}
+
+/// The most frames one `pageBake` lays out: a host asks again for the next ones, so the engine is not held long.
+const PAGE_BAKE_MOST: u32 = 120;
 
 /// What a baked frame's key covers beyond the frame: raise it when the same frame would draw differently (a change
 /// to the renderer's output), so frames baked before are not shown for it.
@@ -239,6 +259,32 @@ pub enum Request {
         width: u32,
         height: u32,
     },
+    /// The hash of each page's folder, by src, as the host read its files (crate::outside::folder_hash): 32 hex
+    /// digits. From then on the pages a frame wants carry the names their frames are kept under.
+    PageFolders {
+        folders: std::collections::HashMap<String, String>,
+    },
+    /// A page's frame from where it was kept (out/baked/pages/<name>.rgba.z), in the bytes: shown as `outside` shows
+    /// one drawn, or `{ miss }` for a file that does not read (the host drops it and draws the page).
+    OutsideKept {
+        key: String,
+        frame: i64,
+        name: String,
+        width: u32,
+        height: u32,
+    },
+    /// A page's frame the host drew, straight RGBA in the bytes, as the file it is kept under (MOG2): premultiplied
+    /// first, as a kept frame holds what the texture holds.
+    EncodePage {
+        name: String,
+        width: usize,
+    },
+    /// The page frames of `count` frames from `at` on, for a host baking `<Html>` elements whole ahead of the
+    /// playhead: each frame's pages as an export asks for them, named as they are kept, once each.
+    PageBake {
+        at: At,
+        count: u32,
+    },
 }
 
 /// What a request comes to: answered already, or a frame for the host to draw on its surface, read back, or read back
@@ -257,7 +303,9 @@ pub struct Session {
     pub painter: Painter,
     /// pages handed in by the host, drawn by an engine with no outside renderer of its own ([`Session::attach`])
     pub handed: std::rc::Rc<std::cell::RefCell<crate::outside::handed::Handed>>,
-    comp: Option<Comp>,
+    /// the composition loaded (`load`), or one a host compiled on a thread of its own and set here (the Studio's
+    /// native preview, studio/ext/moga-native/src/stage.rs)
+    pub comp: Option<Comp>,
     solo: Vec<String>,
     hidden: Vec<String>,
     /// sounds the host decoded (`sound`), by src: interleaved stereo at crate::mix::RATE
@@ -544,6 +592,82 @@ impl Session {
                     .hand(&key, frame, width, height, bytes.to_vec())?;
                 json!({})
             }
+            Request::PageFolders { folders } => {
+                let mut handed = self.handed.borrow_mut();
+                for (src, hex) in folders {
+                    let hash = u128::from_str_radix(&hex, 16)
+                        .map_err(|_| format!("pageFolders {src}: {hex} is not 32 hex digits"))?;
+                    handed.folder(&src, hash);
+                }
+                json!({})
+            }
+            Request::OutsideKept {
+                key,
+                frame,
+                name,
+                width,
+                height,
+            } => {
+                let file = bytes.ok_or("a kept page frame comes with its file's bytes")?;
+                let size = 4 * width as usize * height as usize;
+                match crate::baked::decode(&name, file, size) {
+                    Ok(px) => {
+                        self.handed
+                            .borrow_mut()
+                            .hand_kept(&key, frame, width, height, px);
+                        json!({})
+                    }
+                    Err(miss) => json!({ "miss": match miss {
+                        crate::baked::Miss::Corrupt => "corrupt",
+                        crate::baked::Miss::Unreadable => "unreadable",
+                    } }),
+                }
+            }
+            Request::EncodePage { name, width } => {
+                let mut px = bytes
+                    .ok_or("a page frame to keep comes with its pixels")?
+                    .to_vec();
+                crate::outside::handed::premultiply(&mut px);
+                return Ok(Step::Data(
+                    json!({}),
+                    crate::baked::encode(&name, &px, width),
+                ));
+            }
+            Request::PageBake { at, count } => {
+                // a composition with no `<Html>` element has no page frames anywhere: the host stops at once, and no
+                // frame is laid out for nothing
+                let comp = self.comp()?;
+                if !has_pages(&comp.nodes) {
+                    return Ok(Step::Done(
+                        json!({ "pages": [], "unhashed": [], "none": true }),
+                    ));
+                }
+                let mut names = std::collections::HashSet::new();
+                let mut pages = Vec::new();
+                // pages kept whose folder the host has not hashed yet: none of their frames can be named until it has
+                let mut unhashed = std::collections::BTreeSet::new();
+                for i in 0..count.min(PAGE_BAKE_MOST) as i64 {
+                    let frame = self.frame_at(At {
+                        frame: at.frame + i,
+                        rate: at.rate,
+                    })?;
+                    // only what the frame lays out: nothing is drawn, no page is asked for, and the clips of the
+                    // frame the preview shows stay as they are
+                    let prims = self.painter.layout_only(&frame);
+                    let handed = self.handed.borrow();
+                    for job in &prims.outside {
+                        if crate::outside::kept(&job.src) && !handed.knows(&job.src) {
+                            unhashed.insert(job.src.clone());
+                        }
+                    }
+                    for w in handed.to_bake(&prims.outside) {
+                        if names.insert(w.names[0].clone()) {
+                            pages.push(w);
+                        }
+                    }
+                }
+                json!({ "pages": pages, "unhashed": unhashed })
+            }
             Request::Values { at, wants } => {
                 let t = at.seconds()?;
                 let comp = self.comp()?;
@@ -596,7 +720,8 @@ impl Session {
         v
     }
 
-    fn frame_at(&mut self, at: At) -> Result<Frame, String> {
+    /// The frame at `at`, with what solo and hide leave out (`shown`): what `draw` shows.
+    pub fn frame_at(&mut self, at: At) -> Result<Frame, String> {
         let t = at.seconds()?;
         let comp = self.comp.as_ref().ok_or("no source loaded")?;
         if self.solo.is_empty() && self.hidden.is_empty() {
@@ -670,6 +795,7 @@ pub async fn planes(
             format,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         })
     };
     let (y, uv) = (plane(w, h, yf), plane(cw, ch, uvf));
@@ -756,7 +882,11 @@ impl Copy {
         rx.await
             .map_err(|_| "read back dropped".to_string())?
             .map_err(|e| format!("map: {e}"))?;
-        let data = self.buffer.slice(..).get_mapped_range();
+        let data = self
+            .buffer
+            .slice(..)
+            .get_mapped_range()
+            .map_err(|e| format!("map: {e}"))?;
         let mut out = Vec::with_capacity(self.parts.iter().map(|p| (p.2 * p.3) as usize).sum());
         for &(offset, padded, row, height) in &self.parts {
             for y in 0..height as usize {
@@ -891,6 +1021,86 @@ mod tests {
         assert_eq!(again["wants"][0]["waited"], json!(false), "{again}");
         assert_eq!(again["wants"][0]["frames"][0], json!(1));
         assert!(again["items"].as_u64().unwrap() >= 1);
+    }
+
+    /// A page bake lays out the frames ahead of the one a resting preview shows (runtime/engine-page-bake.ts). The
+    /// clips that frame shows stay as the host handed them in: drawn again (a seek back while paused), it is drawn
+    /// from them at once, its clip neither let go as out of view nor asked for again under another key (#1546).
+    #[test]
+    fn a_page_bake_leaves_the_clips_of_the_frame_shown_as_they_are() {
+        struct Host;
+        impl crate::media::Backend for Host {
+            fn name(&self) -> &'static str {
+                "host"
+            }
+            fn fed(&self) -> bool {
+                true
+            }
+            fn open_clip(
+                &self,
+                _: &std::path::Path,
+            ) -> Result<Box<dyn crate::media::Decoder>, crate::media::Error> {
+                panic!("never opened here")
+            }
+            fn open_picture(
+                &self,
+                _: &std::path::Path,
+            ) -> Result<crate::media::Picture, crate::media::Error> {
+                panic!("never opened here")
+            }
+        }
+        let mut s = Session::new(false);
+        done(ask(
+            &mut s,
+            json!({ "op": "load", "entry": "main.tsx", "files": { "main.tsx": CLIP } }),
+        ));
+        s.painter.media = Some(crate::media::Media::new(Box::new(Host), "/"));
+        let at = |f: i64| json!({ "frame": f, "rate": { "num": 30, "den": 1 } });
+        // a preview's draw, as the web page's host makes it (runtime/engine-serve.ts)
+        let draw = |s: &mut Session, f: i64| {
+            let Ok(Step::Show(frame)) =
+                ask(s, json!({ "op": "draw", "at": at(f), "preview": true }))
+            else {
+                panic!("a frame")
+            };
+            let (_, tally) = s.painter.paint(&frame);
+            s.drawn(tally)
+        };
+        let first = draw(&mut s, 0);
+        assert_eq!(
+            first["wants"],
+            json!([{ "src": "clip.mp4", "preview": "v", "frames": [], "waited": true, "open": true }])
+        );
+        let times: Vec<f64> = (0..60).map(|i| i as f64 / 30.0).collect();
+        done(ask(
+            &mut s,
+            json!({ "op": "clip", "src": "clip.mp4", "preview": "v", "times": times, "end": 2.0 }),
+        ));
+        draw(&mut s, 0);
+        let px = vec![200u8; 2 * 2 * 4];
+        for index in 0..4 {
+            let req: Request = serde_json::from_value(json!({
+                "op": "frame", "src": "clip.mp4", "preview": "v", "index": index, "width": 2, "height": 2
+            }))
+            .unwrap();
+            assert!(matches!(s.answer(req, Some(&px)), Ok(Step::Done(_))));
+        }
+        let shown = draw(&mut s, 0);
+        assert_eq!(shown["wants"][0]["waited"], json!(false), "{shown}");
+
+        // resting there, the page bake lays out the frames ahead; then the frame is drawn again
+        done(ask(
+            &mut s,
+            json!({ "op": "pageBake", "at": at(0), "count": 60 }),
+        ));
+        let again = draw(&mut s, 0);
+        let wants = again["wants"].as_array().cloned().unwrap_or_default();
+        assert!(
+            wants
+                .iter()
+                .all(|w| w["preview"] == "v" && w["open"].is_null() && w["waited"] == false),
+            "{again}"
+        );
     }
 
     #[test]

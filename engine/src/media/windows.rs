@@ -8,9 +8,11 @@
 //! fails on it, and one that comes out as RGB32.
 //!
 //! A clip tagged as anything but sRGB / BT.709 SDR (HDR, wide gamut, linear), or stored in more than 8 bits, is read
-//! by a reader with no video processor as the decoder's own P010 (else NV12), on the GPU by the same rules, and turned
-//! into 16-bit RGBA here, its values still in its own encoding, with its tags on the picture for the renderer to
-//! convert (crate::colour): what the ffmpeg backend gives for such a clip.
+//! by a reader with no video processor as the decoder's own P010 (else NV12), on the GPU by the same rules, and handed
+//! over as those planes (`Layout::Yuv420`, or `Layout::Nv12`), turned into RGB on the GPU as NV12 is, its values still
+//! in its own encoding, with its tags on the picture for the renderer to convert (crate::colour): what the ffmpeg
+//! backend gives for such a clip. Turning them into 16-bit RGBA here instead cost 5 to 10 times the frame time of an
+//! sRGB clip on BEAR-PC (#1526), and 8 bytes a pixel to upload instead of 3.
 //!
 //! Frame times come from the clip's samples, read once by a second reader that does not decode, so the frame behind
 //! each still is chosen by the same rule as on every other platform (`super::still_frames`). After a seek the reader
@@ -392,8 +394,9 @@ enum Out {
     Rgb32,
     /// NV12 in this matrix, turned into RGB on the GPU
     Nv12(YuvMatrix),
-    /// the decoder's P010 (or NV12), turned into 16-bit RGBA here ([`yuv_to_rgba16`])
-    Deep(Deep),
+    /// the decoder's own P010 or NV12 ([`Kind::Own`]), laid out as this `Layout::Yuv420` or `Layout::Nv12`, the clip's
+    /// colour on it
+    Own(Layout),
 }
 
 /// Sets what a [`Kind::Processed`] reader puts out: NV12 (`Layout::Nv12`, turned into RGB on the GPU) where that keeps
@@ -442,16 +445,16 @@ fn set_output(r: &IMFSourceReader, path: &Path) -> Result<Out, Open> {
 
 /// Sets a [`Kind::Own`] reader to put out the decoder's P010, else NV12, and says how it is turned into RGB; None when
 /// it takes neither.
-fn set_own_output(r: &IMFSourceReader, colour: Source) -> Option<Deep> {
+fn set_own_output(r: &IMFSourceReader, colour: Source) -> Option<Layout> {
     unsafe {
         [MFVideoFormat_P010, MFVideoFormat_NV12].iter().find(|s| {
             video_type(s).is_ok_and(|t| r.SetCurrentMediaType(STREAM, None, &t).is_ok())
         })?;
     }
-    as_deep(r, colour)
+    own_layout(r, colour)
 }
 
-/// A decoding reader and what it puts out, the clip's colour (sRGB unless [`Out::Deep`]) and turn, and its seat on the
+/// A decoding reader and what it puts out, the clip's colour (sRGB unless [`Out::Own`]) and turn, and its seat on the
 /// GPU when it decodes there.
 struct Reading {
     reader: IMFSourceReader,
@@ -473,13 +476,13 @@ fn reading(path: &Path, gpu: Option<&Gpu>) -> Result<Reading, Open> {
         let own = reader(path, Kind::Own, gpu)
             .ok()
             .and_then(|o| Some((set_own_output(&o, colour)?, o)));
-        if let Some((deep, own)) = own {
+        if let Some((layout, own)) = own {
             let now =
                 unsafe { own.GetCurrentMediaType(STREAM) }.map_err(|e| Open::Failed(mf(e)))?;
             let turn = unsafe { native.GetUINT32(&MF_MT_VIDEO_ROTATION) }.unwrap_or(0) / 90 % 4;
             return Ok(Reading {
                 reader: own,
-                out: Out::Deep(deep),
+                out: Out::Own(layout),
                 // the decoder may say the light only on its own output's type
                 colour: with_light(colour, &now),
                 turn: turn as u8,
@@ -576,32 +579,14 @@ fn more_than_8_bits(native: &IMFMediaType) -> bool {
     }
 }
 
-/// How a P010 (or NV12) frame is turned into RGB.
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct Deep {
-    /// two bytes a sample (P010), else one (NV12, an 8-bit decoder's output)
-    wide: bool,
-    /// the matrix's luma weights of red and blue
-    kr: f32,
-    kb: f32,
-    /// full range (0–1023) instead of limited (64–940)
-    full: bool,
-}
-
-impl Deep {
-    /// Bytes a sample.
-    fn bytes(self) -> usize {
-        if self.wide { 2 } else { 1 }
-    }
-}
-
-/// How a reader's P010 (10-bit 4:2:0, what an HEVC Main 10 or AV1 decoder puts out) or NV12 ([`Kind::Own`]) is turned
-/// into 16-bit RGBA here ([`yuv_to_rgba16`]), rather than by the video processor into 8-bit RGB32, which would lose
-/// its bits and may convert its colour itself.
-fn as_deep(r: &IMFSourceReader, colour: Source) -> Option<Deep> {
+/// How a reader's P010 (10-bit 4:2:0, what an HEVC Main 10 or AV1 decoder puts out) or NV12 ([`Kind::Own`]) is laid
+/// out for the renderer, which turns it into RGB on the GPU: NV12 where that describes it (8 bits, limited range),
+/// else `Layout::Yuv420`, rather than by the video processor into 8-bit RGB32, which would lose its bits and may
+/// convert its colour itself.
+fn own_layout(r: &IMFSourceReader, colour: Source) -> Option<Layout> {
     unsafe {
         let now = r.GetCurrentMediaType(STREAM).ok()?;
-        let wide = match now.GetGUID(&MF_MT_SUBTYPE).ok()? {
+        let sixteen = match now.GetGUID(&MF_MT_SUBTYPE).ok()? {
             s if s == MFVideoFormat_P010 => true,
             s if s == MFVideoFormat_NV12 => false,
             _ => return None,
@@ -616,87 +601,25 @@ fn as_deep(r: &IMFSourceReader, colour: Source) -> Option<Deep> {
         };
         let (_, h) = frame_size(&now).ok()?;
         // MFVideoTransferMatrix: BT709 1, BT601 2, BT2020_10 4, BT2020_12 5; unsaid, as the primaries say
-        let (kr, kb) = match said(&MF_MT_YUV_MATRIX) {
-            1 => (0.2126, 0.0722),
-            2 => (0.299, 0.114),
-            4 | 5 => (0.2627, 0.0593),
-            _ if colour.primaries == Primaries::Bt2020 => (0.2627, 0.0593),
-            _ if h >= 720 => (0.2126, 0.0722),
-            _ => (0.299, 0.114),
+        let matrix = match said(&MF_MT_YUV_MATRIX) {
+            1 => YuvMatrix::Bt709,
+            2 => YuvMatrix::Bt601,
+            4 | 5 => YuvMatrix::Bt2020,
+            _ if colour.primaries == Primaries::Bt2020 => YuvMatrix::Bt2020,
+            _ if h >= 720 => YuvMatrix::Bt709,
+            _ => YuvMatrix::Bt601,
         };
-        Some(Deep {
-            wide,
-            kr,
-            kb,
-            // MFNominalRange_0_255
-            full: said(&MF_MT_VIDEO_NOMINAL_RANGE) == 1,
-        })
-    }
-}
-
-/// Y′CbCr 4:2:0 (`luma` rows, then `chroma`'s interleaved Cb Cr rows at half width and height, both `pitch` bytes
-/// apart; two bytes a sample, the value in the top 10 bits, when `deep.wide`) to 16-bit RGBA (rgba64le) of `w` × `h`
-/// in `out`, as ffmpeg's `-pix_fmt rgba64le` gives: still in the clip's own encoding, full range. Chroma is taken to
-/// sit in the middle of the four pixels it stands for and upsampled bilinearly, as the GPU does NV12's (yuv.wgsl), so a
-/// clip looks the same either way.
-fn yuv_to_rgba16(
-    luma: &[u8],
-    chroma: &[u8],
-    pitch: usize,
-    w: usize,
-    h: usize,
-    deep: Deep,
-    out: &mut [u8],
-) {
-    // a sample in 10-bit units
-    let at = |plane: &[u8], i: usize| -> f32 {
-        if deep.wide {
-            u16::from_le_bytes([plane[i], plane[i + 1]]) as f32 / 64.0
+        // MFNominalRange_0_255
+        let full_range = said(&MF_MT_VIDEO_NOMINAL_RANGE) == 1;
+        Some(if !sixteen && !full_range {
+            Layout::Nv12(matrix)
         } else {
-            plane[i] as f32 * 4.0
-        }
-    };
-    let b = deep.bytes();
-    let (y0, ys, cs) = if deep.full {
-        (0.0, 1.0 / 1023.0, 1.0 / 1023.0)
-    } else {
-        (64.0, 1.0 / 876.0, 1.0 / 896.0)
-    };
-    let (kr, kb) = (deep.kr, deep.kb);
-    let kg = 1.0 - kr - kb;
-    let (cw, ch) = (w.div_ceil(2), h.div_ceil(2));
-    // a row of chroma pairs between two rows of the plane
-    let mut row = vec![[0f32; 2]; cw];
-    for y in 0..h {
-        let fy = (y as f32 / 2.0 - 0.25).max(0.0);
-        let j0 = (fy as usize).min(ch - 1);
-        let j1 = (j0 + 1).min(ch - 1);
-        let t = fy - j0 as f32;
-        for (i, c) in row.iter_mut().enumerate() {
-            for (k, v) in c.iter_mut().enumerate() {
-                let x = (i * 2 + k) * b;
-                let a = at(chroma, j0 * pitch + x);
-                let d = at(chroma, j1 * pitch + x);
-                *v = (a + (d - a) * t - 512.0) * cs;
+            Layout::Yuv420 {
+                matrix,
+                sixteen,
+                full_range,
             }
-        }
-        let line = &mut out[y * w * 8..(y + 1) * w * 8];
-        for x in 0..w {
-            let l = (at(luma, y * pitch + x * b) - y0) * ys;
-            let fx = (x as f32 / 2.0 - 0.25).max(0.0);
-            let i0 = (fx as usize).min(cw - 1);
-            let (p, q, t) = (row[i0], row[(i0 + 1).min(cw - 1)], fx - i0 as f32);
-            let (cb, cr) = (p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t);
-            let r = l + 2.0 * (1.0 - kr) * cr;
-            let bl = l + 2.0 * (1.0 - kb) * cb;
-            let g = (l - kr * r - kb * bl) / kg;
-            let px = &mut line[x * 8..x * 8 + 8];
-            for (k, v) in [r, g, bl].into_iter().enumerate() {
-                let v = (v.clamp(0.0, 1.0) * 65535.0).round() as u16;
-                px[k * 2..k * 2 + 2].copy_from_slice(&v.to_le_bytes());
-            }
-            px[6..8].copy_from_slice(&u16::MAX.to_le_bytes());
-        }
+        })
     }
 }
 
@@ -782,13 +705,15 @@ fn open_video(path: &Path, on_gpu: bool, overlap: bool) -> Result<Box<dyn Decode
     let (decode, samples) = std::thread::scope(|s| {
         let scan = std::thread::Builder::new()
             .name("moga-mf-times".into())
-            .spawn_scoped(s, || sample_times(path));
+            .spawn_scoped(s, || {
+                super::scanned("media-foundation", path, || sample_times(path))
+            });
         let decode = decoding(path, on_gpu, overlap);
         let samples = match scan {
             Ok(t) => t
                 .join()
                 .unwrap_or_else(|_| Err(err("Media Foundation: reading the sample times failed"))),
-            Err(_) => sample_times(path),
+            Err(_) => super::scanned("media-foundation", path, || sample_times(path)),
         };
         (decode, samples)
     });
@@ -830,6 +755,7 @@ fn open_video(path: &Path, on_gpu: bool, overlap: bool) -> Result<Box<dyn Decode
         staging: None,
         ring: Vec::new(),
         query: None,
+        stop: super::Stop::default(),
     }))
 }
 
@@ -847,7 +773,7 @@ struct Clip {
     pool: Pool,
     /// what the reader puts out
     out: Out,
-    /// its colour from its tags, on every picture; sRGB unless [`Out::Deep`]
+    /// its colour from its tags, on every picture; sRGB unless [`Out::Own`]
     colour: Source,
     /// held while the clip decodes on the GPU
     seat: Option<Seat>,
@@ -857,6 +783,8 @@ struct Clip {
     /// waited on with
     ring: Vec<Arc<Shared>>,
     query: Option<ID3D11Query>,
+    /// set once the reader decoding it went ([`Decoder::cancel_with`])
+    stop: super::Stop,
 }
 
 /// Which frame a presentation time is: the nearest one.
@@ -941,6 +869,7 @@ impl Clip {
             self.seek(index)?;
         }
         loop {
+            self.stop.check()?;
             let (mut flags, mut ts, mut sample) = (0u32, 0i64, None::<IMFSample>);
             unsafe {
                 self.reader
@@ -957,7 +886,7 @@ impl Clip {
             if flags & MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED.0 as u32 != 0 {
                 let now = unsafe { self.reader.GetCurrentMediaType(STREAM) }.map_err(mf)?;
                 self.size = shown_size(&now, self.out != Out::Rgb32)?;
-                if let Out::Deep(_) = self.out {
+                if let Out::Own(_) = self.out {
                     self.colour = with_light(self.colour, &now);
                 }
             }
@@ -1091,27 +1020,31 @@ impl Clip {
         Ok(m)
     }
 
-    /// An NV12 sample's planes, packed: its Y′ rows, then its CbCr rows, which start after the rows the decoder
-    /// allocated (often more than shown: 1088 for 1080).
-    fn copy_out_nv12(&mut self, sample: &IMFSample, matrix: YuvMatrix) -> Result<Picture, Error> {
-        let layout = Layout::Nv12(matrix);
-        if let Some(p) = self.share(sample, layout)? {
+    /// A 4:2:0 sample's planes, packed as `layout` (NV12, or `Layout::Yuv420`) lays them out: its Y′ rows, then its
+    /// CbCr rows, which start after the rows the decoder allocated (often more than shown: 1088 for 1080). An NV12
+    /// frame on the GPU is handed over there when it can be ([`Clip::share`]).
+    fn copy_out_planes(&mut self, sample: &IMFSample, layout: Layout) -> Result<Picture, Error> {
+        if let Layout::Nv12(_) = layout
+            && let Some(p) = self.share(sample, layout)?
+        {
             return Ok(p);
         }
         let (w, h) = (self.size.0 as usize, self.size.1 as usize);
+        let b = layout.bytes_per_pixel() as usize;
         let mut pixels = self.pool.take(layout.bytes(w as u32, h as u32));
-        let (cw, ch) = (w.div_ceil(2) * 2, h.div_ceil(2));
-        let m = self.planes(sample, 1)?;
+        let (row, cw, ch) = (w * b, w.div_ceil(2) * 2 * b, h.div_ceil(2));
+        let m = self.planes(sample, b)?;
         let p = m.pitch;
         unsafe {
             for y in 0..h {
-                let row = std::slice::from_raw_parts(m.base.add(y * p), w);
-                pixels[y * w..(y + 1) * w].copy_from_slice(row);
+                let src = std::slice::from_raw_parts(m.base.add(y * p), row);
+                pixels[y * row..(y + 1) * row].copy_from_slice(src);
             }
             let chroma = m.base.add(m.rows * p);
+            let luma = h * row;
             for y in 0..ch {
-                let row = std::slice::from_raw_parts(chroma.add(y * p), cw);
-                pixels[w * h + y * cw..w * h + (y + 1) * cw].copy_from_slice(row);
+                let src = std::slice::from_raw_parts(chroma.add(y * p), cw);
+                pixels[luma + y * cw..luma + (y + 1) * cw].copy_from_slice(src);
             }
         }
         drop(m);
@@ -1120,33 +1053,19 @@ impl Clip {
         Ok(p)
     }
 
-    /// A P010 (or NV12) sample turned into 16-bit RGBA in the clip's own encoding, its colour on it.
-    fn copy_out_deep(&mut self, sample: &IMFSample, deep: Deep) -> Result<Picture, Error> {
-        let (w, h) = (self.size.0 as usize, self.size.1 as usize);
-        let mut pixels = self.pool.take(Layout::Rgba16.bytes(w as u32, h as u32));
-        let b = deep.bytes();
-        let (cw, ch) = (w.div_ceil(2) * 2 * b, h.div_ceil(2));
-        let m = self.planes(sample, b)?;
-        let p = m.pitch;
-        unsafe {
-            // the last row of each plane need not run to the pitch
-            let luma = std::slice::from_raw_parts(m.base, (h - 1) * p + w * b);
-            let chroma = std::slice::from_raw_parts(m.base.add(m.rows * p), (ch - 1) * p + cw);
-            yuv_to_rgba16(luma, chroma, p, w, h, deep, &mut pixels);
-        }
-        drop(m);
-        let mut p = Picture::new(self.size.0, self.size.1, Layout::Rgba16, pixels, self.turn);
+    /// A sample of the decoder's own Y′CbCr ([`Out::Own`]), its colour on it.
+    fn copy_out_own(&mut self, sample: &IMFSample, layout: Layout) -> Result<Picture, Error> {
+        let mut p = self.copy_out_planes(sample, layout)?;
         // from Y′CbCr, which has no alpha
         p.opaque = true;
         p.colour = self.colour;
-        p.pool = Some(self.pool.clone());
         Ok(p)
     }
 
     fn copy_out(&mut self, sample: &IMFSample) -> Result<Picture, Error> {
         match self.out {
-            Out::Nv12(m) => return self.copy_out_nv12(sample, m),
-            Out::Deep(d) => return self.copy_out_deep(sample, d),
+            Out::Nv12(m) => return self.copy_out_planes(sample, Layout::Nv12(m)),
+            Out::Own(layout) => return self.copy_out_own(sample, layout),
             // only Y′CbCr decodes on the GPU ([`decoding`]): RGB32 is always in memory
             Out::Rgb32 => {}
         }
@@ -1337,6 +1256,10 @@ impl Decoder for Clip {
         self.seat.as_ref().map(|_| "mediafoundation-hw")
     }
 
+    fn cancel_with(&mut self, stop: std::sync::Arc<std::sync::atomic::AtomicBool>) {
+        self.stop.set(stop);
+    }
+
     fn frame(&mut self, index: usize) -> Result<Picture, Error> {
         let index = index.min(self.timing.times.len() - 1);
         match self.read(index) {
@@ -1409,50 +1332,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// P010 in BT.2020's matrix, limited range: black, white and BT.2020's own red come out as ffmpeg's rgba64le has
-    /// them, and an 8-bit sample (NV12) is read as a tenth bit's worth of 10.
-    #[test]
-    fn p010_turns_into_rgba16() {
-        let deep = Deep {
-            wide: true,
-            kr: 0.2627,
-            kb: 0.0593,
-            full: false,
-        };
-        let one = |y: u16, cb: u16, cr: u16, deep: Deep| -> [u16; 4] {
-            // a 2 × 2 picture of one colour, its pitch wider than its rows
-            let (pitch, mut luma, mut chroma) = (8, vec![0u8; 16], vec![0u8; 8]);
-            let put = |plane: &mut Vec<u8>, i: usize, v: u16| {
-                if deep.wide {
-                    plane[i * 2..i * 2 + 2].copy_from_slice(&(v << 6).to_le_bytes());
-                } else {
-                    plane[i] = (v >> 2) as u8;
-                }
-            };
-            let b = if deep.wide { 1 } else { 2 };
-            for i in [0, 1, pitch / 2 * b, pitch / 2 * b + 1] {
-                put(&mut luma, i, y);
-            }
-            put(&mut chroma, 0, cb);
-            put(&mut chroma, 1, cr);
-            let mut out = vec![0u8; 2 * 2 * 8];
-            yuv_to_rgba16(&luma, &chroma, pitch, 2, 2, deep, &mut out);
-            assert!(out.chunks(8).all(|px| px == &out[..8]), "every pixel alike");
-            std::array::from_fn(|k| u16::from_le_bytes([out[k * 2], out[k * 2 + 1]]))
-        };
-        assert_eq!(one(64, 512, 512, deep), [0, 0, 0, 65535]);
-        assert_eq!(one(940, 512, 512, deep), [65535, 65535, 65535, 65535]);
-        // R′ = 1, G′ = B′ = 0: Y′ 0.2627, Cb −0.1396, Cr 0.5
-        let red = one(294, 387, 960, deep);
-        assert!(red[0] > 65000 && red[1] < 300 && red[2] < 300, "{red:?}");
-        let nv12 = Deep {
-            wide: false,
-            ..deep
-        };
-        assert_eq!(one(940, 512, 512, nv12), [65535, 65535, 65535, 65535]);
-        assert_eq!(one(64, 512, 512, nv12), [0, 0, 0, 65535]);
-    }
-
     /// Makes a 320 × 180 test clip with ffmpeg.
     fn clip(dir: &Path, name: &str, filter: &str, codec: &[&str]) -> std::path::PathBuf {
         let path = dir.join(name);
@@ -1469,9 +1348,9 @@ mod tests {
         path
     }
 
-    /// A PQ AV1 clip (10 bits; Windows' AV1 decoder comes with the system, HEVC's does not) comes as 16-bit RGBA with
-    /// its tags and its MaxCLL, which only its decoder says; a P3 H.264 one (8 bits) as 16-bit RGBA too, on the GPU
-    /// and in software alike; an SDR one as before.
+    /// A PQ AV1 clip (10 bits; Windows' AV1 decoder comes with the system, HEVC's does not) comes as its decoder's P010
+    /// with its tags and its MaxCLL, which only its decoder says; a P3 H.264 one (8 bits) as its decoder's NV12 with
+    /// its tags, on the GPU and in software alike; an SDR one as before.
     #[test]
     fn a_clip_in_its_own_colour_keeps_its_tags_and_light() {
         let dir = std::env::temp_dir().join(format!("moga-mf-tags-{}", std::process::id()));
@@ -1517,7 +1396,18 @@ mod tests {
             eprintln!("no AV1 decoder on this computer: ffmpeg decoded the PQ clip");
         } else {
             let p = pq.1;
-            assert_eq!((p.layout, p.width, p.height), (Layout::Rgba16, 320, 180));
+            assert_eq!(
+                (p.layout, p.width, p.height),
+                (
+                    Layout::Yuv420 {
+                        matrix: YuvMatrix::Bt2020,
+                        sixteen: true,
+                        full_range: false
+                    },
+                    320,
+                    180
+                )
+            );
             assert_eq!(
                 (p.colour.primaries, p.colour.transfer, p.colour.peak),
                 (Primaries::Bt2020, Transfer::Pq, 4000)
@@ -1527,7 +1417,7 @@ mod tests {
             let p = p3.1;
             assert_eq!(
                 (p.layout, p.width, p.height),
-                (Layout::Rgba16, 320, 180),
+                (Layout::Nv12(YuvMatrix::Bt709), 320, 180),
                 "{how}"
             );
             assert_eq!(
@@ -1537,7 +1427,8 @@ mod tests {
             );
             // the H.264 decoder's NV12, not the video processor's P010 (whose chroma came out zero): the first of
             // testsrc2's colour bars is not grey
-            let px = &p.packed()[(90 * 320 + 20) * 8..];
+            let rgba = crate::yuv::rgba16(p.layout.yuv().unwrap(), (320, 180), &p.packed());
+            let px = &rgba[(90 * 320 + 20) * 8..];
             let [r, g, b] = std::array::from_fn(|k| u16::from_le_bytes([px[k * 2], px[k * 2 + 1]]));
             assert!(
                 r.abs_diff(g) > 1000 || g.abs_diff(b) > 1000,

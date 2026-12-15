@@ -1,4 +1,4 @@
-// Model-checks formal/sync/Room.tla (live sync's room and its copies) with TLC, once per config, and compares each
+// Model-checks the live sync models with TLC, once per config, and compares each
 // result with what the config is expected to give (EXPECT below); formal/tlc.mjs runs it.
 import path from 'node:path';
 import { check } from '../tlc.mjs';
@@ -70,4 +70,51 @@ const EXPECT = {
   DeafLate: 'temporal violated',
 };
 
-check(here, 'Room', EXPECT);
+// ops/history.ts after delivery. The room's wire protocol is checked separately above.
+const UNDO = {
+  // Both stacks must offer exactly the newest step and fields that survive every subsequent peer edit.
+  Undo: 'pass',
+  // Before #1558: applying the inverse patch over a newer value can replace a collaborator's edit.
+  UndoOverwrite: 'Exact violated',
+  // Checking only today's value still allows a peer change away and back to be undone.
+  UndoValueOnly: 'Exact violated',
+  // Reachability witness: at least one partial undo crosses the stacks and is actually redone.
+  UndoWitness: 'NoPartialRoundTrip violated',
+};
+
+// Private saves race both live changes and other private saves. Force bypasses only the base check.
+const SAVE = {
+  Save: 'pass',
+  SaveRequireNew: 'AcceptValid violated', // Legacy JSON still accepts a save from 0.3.
+  SaveBefore: 'Compatible violated', // A conversion in the room leaves the snapshot base unchanged.
+  SaveEarly: 'Compatible violated', // The conversion lands after preflight but before promotion.
+  SaveLiveOnly: 'Compatible violated', // The latest snapshot has sources the room lacks.
+  SaveForce: 'Compatible violated', // A stale forced save ignores support for the new snapshot.
+};
+
+// #1592. Concurrent first additions and removals must preserve the other copy's independent changes.
+const COLLECTIONS = {
+  Collections: 'pass',
+  WholeThread: 'Kept violated', // First replies overwrite each other on a note with no thread.
+  WholeTags: 'Kept violated', // A tag change writes back an older set of tags.
+  WholeLocale: 'Kept violated', // Both copies created the same locale file with different keys.
+  StaleCollection: 'Agree violated', // The room publishes the sender's original value after merging.
+};
+
+// #1593. The inverse has left its copy. Explicit writes race it on the way to the room.
+const REVERSAL = {
+  Reversal: 'pass',
+  ReversalBefore: 'Preserved violated', // A late inverse is applied like an explicit edit.
+  ReversalValue: 'Preserved violated', // Comparing values misses a write of the same value.
+  ReversalTail: 'Preserved violated', // A partial log is taken as proof that a field is unchanged.
+  ReversalBatch: 'Preserved violated', // One conflict drops independent inverse fields.
+  ReversalMixed: 'Preserved violated', // Expiry drops explicit edits sent with an inverse.
+  ReversalWitness: 'NoPartialABA violated', // Both intervening writes and the surviving inverse actually ran.
+};
+
+check(here, 'Room', EXPECT, [
+  { module: 'Undo', expect: UNDO },
+  { module: 'Save', expect: SAVE },
+  { module: 'Collections', expect: COLLECTIONS },
+  { module: 'Reversal', expect: REVERSAL },
+]);

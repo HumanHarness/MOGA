@@ -97,3 +97,14 @@ export async function tsxProps(dir: string, rel: string, id: string, t: number):
   const got = files(dir, rel);
   return JSON.parse(m.props(got.entry, JSON.stringify(got.files), id, t)) as TsxProp[] | null | { diagnostics: TsxDiagnostic[] };
 }
+
+/** Read every linked expression from a single compilation of the checked source. */
+export async function controlTracks(dir: string, rel: string, source: string, expected: string) {
+  const m = await load();
+  const got = files(dir, rel);
+  if (got.files[got.entry] !== expected) throw Error('Control target changed');
+  return JSON.parse(m.control_tracks(got.entry, JSON.stringify(got.files), source)) as {
+    fps: number;
+    tracks: { element: string; attr: string; values: number[] }[];
+  };
+}

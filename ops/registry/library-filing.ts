@@ -3,6 +3,7 @@
 // both, ops/tags.ts says how a tag is written). Part of the operation registry: ops/registry.ts lists these in
 // OPERATIONS at their place.
 import { rpcOperation, type Operation } from '../operation.ts';
+import { exclusive } from '../history.ts';
 import * as hub from '../hub.ts';
 import type { Project } from '../project.ts';
 import { keepDescribedTags, readDescriptions, writeDescription } from '../descriptions.ts';
@@ -172,7 +173,7 @@ export const DESCRIBE_OPERATION = rpcOperation('describe', {
   description:
     'Say in words what a picture, video, sound, component, motion preset, asset or composition shows, so search finds it by those words and later turns read them instead of looking again. Write one right after you look at something with none (look says so): what is in it (subject, setting, colours, mood, any words on screen), and for a video or sound spans of what happens when. A file or component that changes after is flagged stale. Empty text removes it; lookup and search return it.',
   positional: ['ref', 'text'],
-  run: (ctx, i) => writeDescription(ctx.project, i.ref, i),
+  run: (ctx, i) => exclusive(ctx.project, () => writeDescription(ctx.project, i.ref, i)),
 });
 
 /** Describes and tags a media file just brought in, as import_file was asked to: the answer without its "not described

@@ -9,11 +9,19 @@
 //   when   live   synced now; '#549' and the like: the issue that brings it; local: never leaves this computer
 
 import { sourcePackageFile, PACKAGE_BYTES } from '../core/source-package-file.ts';
+import { SOURCE_KINDS } from './sync-source-kinds.ts';
+import type { ProjectSupport } from '../core/sync-patch.ts';
 import { BRANCH_FILE } from '../core/branch-file.ts';
 
 export type SyncRead = 'json' | 'tsx' | 'text' | 'bytes' | 'log';
 export type SyncWhen = 'live' | 'local' | `#${number}`;
 export type SyncKind = { pattern: RegExp; read: SyncRead; when: SyncWhen; what: string; projectFiles?: true };
+
+const PROJECT_SOURCES: SyncKind[] = [
+  ...SOURCE_KINDS,
+  { pattern: /^fonts\/fonts\.css$/, projectFiles: true, read: 'text', when: 'live', what: 'the project font sheet' },
+  { pattern: /^fonts\/[^./][^/]*\.(ttf|otf|woff2?)$/i, projectFiles: true, read: 'bytes', when: 'live', what: 'project fonts' },
+];
 
 export const SYNC_KINDS: SyncKind[] = [
   // never: what this computer makes for itself
@@ -39,6 +47,7 @@ export const SYNC_KINDS: SyncKind[] = [
   // sourcePackageFile checks package names, paths and file types before these rows are consulted.
   { pattern: PACKAGE_BYTES, projectFiles: true, read: 'bytes', when: 'live', what: 'package pictures and fonts' },
   { pattern: /^packages\//, projectFiles: true, read: 'text', when: 'live', what: 'source package files' },
+  ...PROJECT_SOURCES,
   { pattern: /^components\/[^/]+\/.+\.json$/, read: 'json', when: 'live', what: "a component's schema" },
   { pattern: /^components\/[^/]+\/./, read: 'text', when: 'live', what: "a component's source" },
   { pattern: /^(TASTE|README)\.md$/, read: 'text', when: 'live', what: 'the taste and the readme' },
@@ -67,8 +76,34 @@ export function syncKind(rel: string): SyncKind | null {
 /** Files a copy must know before it can edit this project without losing data. */
 export const needsProjectFiles = (rel: string) => syncKind(rel)?.projectFiles === true;
 
+export function projectSource(rel: string) {
+  const kind = syncKind(rel);
+  return kind?.projectFiles === true && PROJECT_SOURCES.includes(kind);
+}
+
+/** Each newly carried source folder is recovered independently. Converting the bytes of
+ * component files that older rooms already knew as text does not count as recovery. */
+export const sourceGroup = (rel: string) => (!rel.startsWith('components/') && projectSource(rel) ? rel.split('/')[0] : undefined);
+
+export function sourceGroups(paths: Iterable<string>) {
+  const groups = new Set<string>();
+  for (const file of paths) {
+    const group = sourceGroup(file);
+    if (group) groups.add(group);
+  }
+  return [...groups];
+}
+
+export const projectFont = (rel: string) => rel.startsWith('fonts/') && needsProjectFiles(rel);
+
+/** A client may have remembered a file without being able to write it to disk. */
+export function unsupported(rel: string, copy: ProjectSupport) {
+  return (copy.projectFiles !== true && needsProjectFiles(rel)) || (copy.projectSources !== true && projectSource(rel));
+}
+
 /** The kinds newly carried by #1509. Compositions and branch records predate this change. */
-export const projectDependency = (rel: string) => !rel.startsWith('compositions/') && !rel.startsWith('.branches/') && needsProjectFiles(rel);
+export const projectDependency = (rel: string) =>
+  !rel.startsWith('compositions/') && !rel.startsWith('.branches/') && needsProjectFiles(rel) && !projectSource(rel);
 
 /** Whether live sync carries this file's content through the room now. */
 export function syncedNow(rel: string): boolean {
@@ -90,6 +125,9 @@ export const LIVE_ROOTS = new Set([
   'components',
   'presets',
   'packages',
+  'fonts',
+  'styles',
+  'pages',
   'rules',
   'lint',
   'skills',
@@ -111,3 +149,9 @@ export function keepView<F extends Record<string, unknown>>(have: F, want: F): F
   if (!view || !room || typeof room !== 'object') return want;
   return { ...want, 'moga.json': { ...room, view } };
 }
+
+// A 0.3 copy keeps the room's shadow even for files it cannot put on disk. On restart it then
+// tells the room to delete them. Refuse the whole batch, never just the apparently missing files.
+export const UPGRADE = { t: 'error', error: 'Update MOGA to sync this project. This version cannot read all of its files.' } as const;
+export const requiresUpgrade = (files: Record<string, unknown>, copy: ProjectSupport) =>
+  !(copy.projectFiles === true && copy.projectSources === true) && Object.keys(files).some((f) => unsupported(f, copy));

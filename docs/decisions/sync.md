@@ -18,6 +18,10 @@ Why a Durable Object now: [auto sync](hub.md#auto-sync-save-and-take-in-never-me
 
 Why the room applies changes and does not run operations: an operation reads the project, the MOGA home and the repo's files, and some need a browser, esbuild or `node:vm`; running the registry in a Worker means building the web version's in-memory file system there, compiling every schema ahead of time and leaving those operations out. Changes per property need none of that, and every copy already runs every operation. The room checks who sends a change, not what the change means: a copy is trusted with its owner's project as their own computer is.
 
+### Compatibility of private saves
+
+A conversion can reach a live room before the next private save. A new save can also reach the Hub before any device joins. When promoting a private snapshot the room checks the saving client's declared `projectFiles` and `projectSources` capabilities against both the live files and the latest private manifest, in the same turn as the base check. An older client can still save a JSON project it understands. When either source requires an upgrade, the Hub refuses the older save with HTTP 409 and leaves the current snapshot in place. Force bypasses only the base check. A public snapshot does not advance the private project. [Collaboration checks](../agents/collaboration.md) cover both orders.
+
 <a id="what"></a>
 
 ## What syncs
@@ -184,9 +188,13 @@ A config per guard shows each fails without it (upload first, the sweep's guard 
 
 <a id="offline"></a>
 
-## Offline: replay, never merge, never two copies
+## Offline replay
 
 A copy that loses the room keeps editing; its changes queue in order. On reconnect, however long it was away, it catches up and then sends its queue. Each queued change is applied against the room's document as it is now: a property someone else set since is overwritten by this later change, and a change to an element that no longer exists is dropped, so is one to an element removed and made again under its id since (the room stamps each item of an id-keyed array with the revision it was made at, `$born`, and a change says the stamp it saw; [tsx-format](tsx-format.md#recommend)). The person sees "N 处修改没能应用" when any were dropped; they stay in this copy's history and can be brought back.
+
+For a few collections the unit of an edit is smaller than the file or array. Two people can post the first replies on a piece of feedback, add different tags, or create the same language file with different translations. Keep both contributions. Replies have their own ids. A change to tags says which names were present before the edit so that it removes only the names the writer took out and adds only the new ones. Two first translations of the same string still follow room order. First read marks in `library/reads.json` combine by reader and feedback id. Browser tabs use the same rules when merging their local files.
+
+A writer sends an ordinary patch with an optional merge instruction for these cases. The room resolves it against the current document and stores and broadcasts the resulting patch. A reader applies the published value, including during catch-up. A Hub predating this change can still apply the ordinary patch. Deploy the Hub before relying on the new writers. Existing documents need no conversion.
 
 **Nobody is overwritten without knowing it** (`ops/live-over.ts`). When a value this copy changed while away was also set by another copy meanwhile, this copy's change still wins (it comes later), but it says so: its change carries which values it set over newer ones and whose they were (`over`, passed on by the room), and both devices are told once, "离线时改的 N 处覆盖了 Desk 后来改的值" here and "Laptop 离线时的修改覆盖了你后来改的 N 处" there. Each side keeps the value it lost and can put it back with one press (改回对方的 / 改回我的, `live_sync_restore`), which is an edit like any other and syncs. Two copies online that change one value within the same moment are told the same way.
 
@@ -236,7 +244,19 @@ Checked for every order in a small model (`pnpm verify:keys`, `formal/keys/Keyfr
 
 Undo is itself a change and syncs like one. Each copy (each device, each tab) undoes only the changes made on it, its agents' included, never another device's. _Changed 2026-12-06, replacing "never an agent's": Cmd+Z taking back an agent's change that went wrong is what the person wants._
 
-How (`history.undo`): another device's change is recorded as a synced commit, which undo and redo pass over and which does not end this copy's redo. Taking back a change to a JSON document that another device changed since goes property by property (the change's own properties back to before it), so the other device's change stays; a file nobody else touched goes back whole, as before.
+A synced commit or a commit from another device leaves the local redo stack intact. An undo or redo targets the last effective local step. The original commit names the step. Each subsequent reversal uses the changes the previous reversal actually made. Both the preview and the operation skip fully superseded steps. A new local edit clears redo.
+
+For example, Alice changes a rectangle's width, height and radius in one operation. Bob changes the width. Alice undoes her edit and keeps Bob's width. Bob changes the height. Alice redoes her edit and only the radius moves. This is tested through two live copies in `test/live-undo.test.ts`.
+
+For JSON and TSX, check both the value now and later remote changes to overlapping paths, including a value changed back. Keep a file edited elsewhere when a whole replacement, deletion or parse failure makes a safe reversal impossible. An untouched file can return byte for byte. Prepare the changes together and roll back prior replacements on a write failure. A process killed mid-write still has no cross-file crash transaction. Restoring a specific version remains a separate, deliberate action.
+
+This follows [Yjs on tracking origins](https://docs.yjs.dev/api/undo-manager) and [Figma on deriving redo from undo](https://www.figma.com/blog/how-figmas-multiplayer-technology-works/). MOGA applies these principles to its existing commit log.
+
+### A reversal on the way to the room
+
+A second copy can edit a field while the first copy is already undoing it. The first copy has yet to hear that edit. It marks which patches in its send came from an undo or redo and the room revision they rely on. The room checks the intervening changes before applying those patches. An overlapping edit by another copy wins even when the value changed back. The rest of the reversal and explicit edits in the same send can still land.
+
+If the room no longer has the full interval, it drops the guarded patches. The acknowledgement counts dropped changes and the sender records any correction as synced. A peer can write the exact value the reversal would have restored. A local history record keeps the superseded paths even if the bytes already match. For a full state after a lost acknowledgement, the room retains the skipped patch indexes with the last accepted sequence for that copy. The copy keeps the pending reversal with its agreed state so that a retry cannot silently turn it into a new explicit edit. The protection requires an updated writer and Hub. An older writer sends ordinary edits.
 
 Why: Cmd+Z undoing what someone did on another device would surprise the person; undoing what an agent just did here is often the point.
 
@@ -378,21 +398,28 @@ Chats are part of the document and sync from the first phase of chats. Each chat
 
 ## What syncs and how it merges: one table
 
+New persisted project data ships with live sync and private cloud save coverage. In `test/sync-coverage.test.ts`, classify every operation marked `mutates` or `writes` and give each live rule a representative path. The fast suite checks those paths against both live scanners and a real manifest. The two-copy random test checks real writes against an independent scan. A declaration alone cannot detect an unmarked writer or exercise every argument. Add a two-copy regression for the actual feature. Confirm that the receiving copy can use its files, including after a reconnect and deletion.
+
+The Hub must understand `projectSources` before clients send new sources. Clients lacking support can still join compatible projects. Deploy the Hub first. A bound save can supply missing legacy sources once per source group. Keep the group's marker after deletion. An older room may hold a component image as lossy text. Only a copy retaining the original bytes can repair it. Plugin execution and arbitrary files outside the supported paths have no new live support here.
+
 Every file a project keeps is in one table (`ops/sync-kinds.ts`): its path pattern, how it is read, how two copies' changes to it merge, and what happens after a change lands. A new kind of file is one more row; a test walks a project and fails on any file no row names, so a feature cannot add a file that silently never syncs (a row may say `local`: renders, caches, the lock).
 
-| Files                                                     | Read as                 | Merge                                                              |
-| --------------------------------------------------------- | ----------------------- | ------------------------------------------------------------------ |
-| `moga.json`, `compositions/`, `assets/`, `locales/`       | JSON                    | per property; arrays of objects with an `id` by id                 |
-| TSX compositions                                          | TSX tree                | per property and element id                                        |
-| `*.tokens.json`                                           | JSON                    | per property                                                       |
-| Package text, including JSON, and layer presets           | text                    | whole file, preserving source formatting                           |
-| Package pictures and fonts                                | content-addressed       | chunks, replaced by hash                                           |
-| `TASTE.md`, `components/` source                          | text                    | the whole file, last change wins (a merge of lines can come later) |
-| `library/media.json` and the rest of the library's filing | JSON                    | per property, keyed by id; after a change, media transfers (above) |
-| `history/`                                                | local to each live copy | included in a full private cloud save                              |
-| `chats/`                                                  | JSON                    | per property, messages by id (#556)                                |
-| `media/` bytes                                            | content-addressed       | not merged: replaced whole by hash (above)                         |
-| `out/`, `.build/`, `history/lock`                         | local                   | never synced                                                       |
+| Files                                                       | Read as                 | Merge                                                              |
+| ----------------------------------------------------------- | ----------------------- | ------------------------------------------------------------------ |
+| `moga.json`, `compositions/`, `assets/`, `locales/`         | JSON                    | per property; arrays of objects with an `id` by id                 |
+| TSX compositions                                            | TSX tree                | per property and element id                                        |
+| `*.tokens.json`                                             | JSON                    | per property                                                       |
+| Package text, including JSON, and layer presets             | text                    | whole file, preserving source formatting                           |
+| `tool-panel.json`, page data in JSON                        | JSON                    | per property                                                       |
+| `fonts/fonts.css`, `styles/<name>/STYLE.md`, page sources   | text                    | whole file                                                         |
+| Project fonts and pictures or fonts in components and pages | content-addressed       | chunks, replaced by hash                                           |
+| Package pictures and fonts                                  | content-addressed       | chunks, replaced by hash                                           |
+| `TASTE.md`, `components/` source                            | text                    | the whole file, last change wins (a merge of lines can come later) |
+| `library/media.json` and the rest of the library's filing   | JSON                    | per property, keyed by id; after a change, media transfers (above) |
+| `history/`                                                  | local to each live copy | included in a full private cloud save                              |
+| `chats/`                                                    | JSON                    | per property, messages by id (#556)                                |
+| `media/` bytes                                              | content-addressed       | not merged: replaced whole by hash (above)                         |
+| `out/`, `.build/`, `history/lock`                           | local                   | never synced                                                       |
 
 Files at the project root go through the same rules as files inside the folders that
 the live scanner visits. A source package under `packages/@scope/name/` uses the file

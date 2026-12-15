@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseTsx } from '../ops/tsx-parse.ts';
-import { keyEdit, tsxParams, type KeyAsk } from '../studio/features/tsx-keys.ts';
+import { keyEdit, keyCounts, tsxParams, type KeyAsk } from '../studio/features/tsx-keys.ts';
 import { sourceOf, valueAt, valueOf, type Stop } from '../core/tsx-values.ts';
 
 const FILE = `export default (
@@ -32,9 +32,9 @@ test("the file's node values with keyframes are the row's values, by node/attr",
   assert.deepEqual(
     p.params.map((x) => [x.name, x.type, x.stops!.length]),
     [
-      ['bar/w', 'number', 2],
-      ['dot/w', 'number', 1],
-      ['dot/fill', 'color', 2],
+      ['card/bar/w', 'number', 2],
+      ['card/dot/w', 'number', 1],
+      ['card/dot/fill', 'color', 2],
     ],
   );
   assert.deepEqual(p.params[0]!.node, {
@@ -178,4 +178,38 @@ test('monkey: refusals change nothing, keyframes stay one per frame, at least on
       stops = next;
     }
   }
+});
+
+test('layer transforms and numeric node values share one keyframe row', () => {
+  const tree = parseTsx(FILE.replace('<Layer id="card">', '<Layer id="card" scale={[{ at: 0.5, value: 1.25 }]}>'));
+  const p = tsxParams('compositions/keys.tsx', tree);
+  const scale = p.params.filter((x) => x.name === 'card/scale');
+  assert.equal(scale.length, 1);
+  assert.deepEqual(scale[0]!.node, { element: 'card', node: 'card', attr: 'scale', offset: 0 });
+  assert.deepEqual(scale[0]!.stops, [{ t: 0.5, v: 1.25 }]);
+  assert.ok(p.params.some((x) => x.name === 'card/bar/w'));
+});
+
+test('focus addresses the layer clock and keeps identically named nodes apart', () => {
+  const tree = parseTsx(
+    FILE.replace('<Layer id="card">', '<Layer id="card" start={1}>').replace(
+      '</Composition>',
+      '<Layer id="second"><Rect id="bar" w={[{at: 0, value: 1}]} /></Layer></Composition>',
+    ),
+  );
+  const row = tsxParams('a', tree, true);
+  const first = row.params.find((x) => x.name === 'card/bar/w')!;
+  assert.equal(first.stops![0]!.t, 1);
+  assert.equal(row.params.find((x) => x.name === 'second/bar/w')!.stops![0]!.t, 0);
+  assert.equal(row.params.find((x) => x.name === 'card/scale')!.value, 1);
+  assert.deepEqual(
+    [...keyCounts(row)],
+    [
+      ['card', 5],
+      ['card/bar', 2],
+      ['card/dot', 3],
+      ['second', 1],
+      ['second/bar', 1],
+    ],
+  );
 });

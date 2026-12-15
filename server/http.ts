@@ -5,12 +5,14 @@
 //   POST /api/pages  { pages, budget }            → server/pages.ts (the <Html> pages an engine preview wants, drawn by CEF)
 //   GET  /api/baked-stamp                         → { stamp }: the project's files as a baked frame's key takes them
 //   PUT  /baked/engine/<key>.rgba.z  body = MOG2  → kept in out/baked/engine/ (ops/engine-baked.ts); GET reads it back
+//   PUT  /baked/pages/<name>.rgba.z   body = MOG2  → an <Html> page's frame, kept in out/baked/pages/; GET reads it back
+//   GET  /api/pages-kept?names=<name>,…           → { kept: [name] }: which page frames are kept (runtime/engine-page-bake.ts)
+//   GET  /api/page-folder?src=<page>              → { hash }: the page's folder as its frames' names take it (ops/page-frames.ts)
 //   GET  /api/events                              → server-sent events: project files changed, render job and download progress
 //   GET  /api/ops                                 → every operation with its JSON schema
 //   POST /api/ops/<name>   body = input JSON      → { ok, result } | { ok: false, error }
 //                                                  (chat_send with stream: an AI SDK UI message stream instead)
 //   GET  /files/*                                 → the project's out/ folder
-//   GET  /plugins/<id>/*                          → a project plugin's panel page (list_plugins)
 //   GET  /library/examples/<id>.png | .mp4 | -strip.png → the frame, clip and strip an example was judged on
 //   GET  /*                                       → studio-web/ (the Studio, packaged for the browser: pnpm studio:web)
 import fs from 'node:fs';
@@ -21,7 +23,7 @@ import type { Context } from '../ops/context.ts';
 import { UIStream, type registry as Registry } from '../ops/registry.ts';
 import { pipeUIMessageStreamToResponse } from 'ai';
 import { serveStage, sendFile, json, listen } from '../ops/stage-server.ts';
-import { enginePreview, packSheets, pickable, tsxPreview } from '../ops/engine-preview.ts';
+import { enginePreview, nativeFolders, packSheets, pickable, tsxPreview } from '../ops/engine-preview.ts';
 import { branchSource } from '../ops/registry/branch-store.ts';
 import { versionSource } from '../ops/engine-history.ts';
 import { parseTsx } from '../ops/tsx-parse.ts';
@@ -31,9 +33,10 @@ import { bakeEvents, type BakeProgress } from '../ops/registry/bake.ts';
 import { isPresenceFile, participants, presenceEvents, readFiles, type Participant } from '../ops/presence.ts';
 import { presenceHost } from '../ops/presence-agent.ts';
 import { onClosed, projectById } from '../ops/projects.ts';
-import { heard } from '../ops/live-sync.ts';
+import { heard, remoteWrites } from '../ops/live-sync.ts';
 import { closePages, frame, pagesFor, pagesWaiting } from './pages.ts';
-import { bakedFramePath, bakedStamp, putBakedFrame } from '../ops/engine-baked.ts';
+import { bakedFramePath, bakedStamp, keptFrames, putBakedFrame, type BakedKind } from '../ops/engine-baked.ts';
+import { pageFolderHash } from '../ops/page-frames.ts';
 
 export { listen };
 
@@ -131,15 +134,19 @@ export function createHandler(
       return;
     }
     try {
-      // a frame the engine preview baked (ops/engine-baked.ts), before the stage's files answer its GET
-      if (u.pathname.startsWith('/baked/engine/') && req.method === 'PUT') {
-        const chunks: Buffer[] = [];
-        for await (const c of req) chunks.push(c as Buffer);
-        putBakedFrame(project.dir, decodeURIComponent(u.pathname.slice('/baked/engine/'.length)), Buffer.concat(chunks), inTab);
-        return void res.writeHead(204, { 'cache-control': 'no-store' }).end();
-      }
-      if (u.pathname.startsWith('/baked/engine/')) {
-        const f = bakedFramePath(project.dir, decodeURIComponent(u.pathname.slice('/baked/engine/'.length)));
+      // a frame the engine preview baked, or a page's frame kept (ops/engine-baked.ts), before the stage's files
+      // answer its GET
+      const kept = /^\/baked\/(engine|pages)\/([^/]+)$/.exec(u.pathname);
+      if (kept) {
+        const kind = kept[1] as BakedKind;
+        const name = decodeURIComponent(kept[2]!);
+        if (req.method === 'PUT') {
+          const chunks: Buffer[] = [];
+          for await (const c of req) chunks.push(c as Buffer);
+          putBakedFrame(project.dir, name, Buffer.concat(chunks), inTab, kind);
+          return void res.writeHead(204, { 'cache-control': 'no-store' }).end();
+        }
+        const f = bakedFramePath(project.dir, name, kind);
         if (!f || !sendFile(res, f)) res.writeHead(404, { 'cache-control': 'no-store' }).end();
         return;
       }
@@ -158,6 +165,7 @@ export function createHandler(
               ...(read ? { version } : {}),
               ...(branch !== null ? { branch } : {}),
               sheets: packSheets(project.dir),
+              ...nativeFolders(project.dir),
             });
           } catch (e) {
             return json(res, 404, { error: (e as Error).message });
@@ -176,10 +184,14 @@ export function createHandler(
         return json(res, 200, {
           ...enginePreview(project.dir, composition, compiled, theme, tune),
           sheets: packSheets(project.dir),
+          ...nativeFolders(project.dir),
           pickable: pickable(compiled),
         });
       }
       if (u.pathname === '/api/baked-stamp') return json(res, 200, { stamp: bakedStamp(project.dir) });
+      if (u.pathname === '/api/pages-kept')
+        return json(res, 200, { kept: keptFrames(project.dir, (u.searchParams.get('names') ?? '').split(',').filter(Boolean), 'pages') });
+      if (u.pathname === '/api/page-folder') return json(res, 200, { hash: await pageFolderHash(project.dir, u.searchParams.get('src') ?? '') });
       if (u.pathname === '/api/pages' && req.method === 'POST') {
         const chunks: Buffer[] = [];
         for await (const c of req) chunks.push(c as Buffer);
@@ -205,6 +217,14 @@ export function createHandler(
         // removes a composition and writes other files at once, and the Studio closes the tabs of what is gone only
         // when it hears of that composition's file (studio/features/live.ts)
         const pending = new Set<string>();
+        const changed = (f: string) => {
+          pending.add(f);
+          clearTimeout(timer);
+          timer = setTimeout(() => {
+            for (const file of pending) res.write(`data: ${JSON.stringify({ file })}\n\n`);
+            pending.clear();
+          }, 60);
+        };
         const w = fs.watch(project.dir, { recursive: true }, (_, f) => {
           if (f === path.join('out', 'show.json')) {
             // an agent pointing the Studio at something (the show_in_studio operation)
@@ -219,12 +239,7 @@ export function createHandler(
           if (f && isPresenceFile(f)) return readFiles(project.dir);
           // a project component's code is drawn too (components/<tag>/component.js)
           if (!f || f.startsWith('out') || !(f.endsWith('.json') || /^components[\\/]/.test(f))) return;
-          pending.add(f);
-          clearTimeout(timer);
-          timer = setTimeout(() => {
-            for (const file of pending) res.write(`data: ${JSON.stringify({ file })}\n\n`);
-            pending.clear();
-          }, 60);
+          changed(f);
         });
         // On Linux the recursive watch lists each new folder itself, and one that is gone by then (another process's
         // footage stills, made in a .part folder and removed) is an error event: without a listener it ends the server
@@ -234,6 +249,12 @@ export function createHandler(
         ctx?.renderer.on('job', onJob);
         // and downloads for this project (hub_import, import_package url) theirs
         const mine = path.resolve(project.dir);
+        // The room knows every file it wrote, even if the system drops the entire watch batch.
+        // Queue JSON alongside native events so a burst still delivers each path once.
+        const onRemote = (dir: string, files: string[]) => {
+          if (path.resolve(dir) === mine) for (const file of files) if (file.endsWith('.json')) changed(path.normalize(file));
+        };
+        remoteWrites.add(onRemote);
         const onDownload = (download: Download) => {
           if (download.project === mine) res.write(`data: ${JSON.stringify({ download })}\n\n`);
         };
@@ -258,6 +279,8 @@ export function createHandler(
         const ends = streams.get(mine) ?? streams.set(mine, new Set()).get(mine)!;
         const end = () => {
           ends.delete(end);
+          remoteWrites.delete(onRemote);
+          clearTimeout(timer);
           w.close();
           ctx?.renderer.off('job', onJob);
           downloadEvents.off('download', onDownload);
@@ -287,12 +310,6 @@ export function createHandler(
           // the reference the person sees beside the message, which finds the error in the log (logs <ref>)
           return failed(res, 400, e, logError(`op.${name}`, e));
         }
-      }
-      // project plugins: their panel pages, served from the same origin as the operations they call
-      if (u.pathname.startsWith('/plugins/')) {
-        const root = path.join(project.dir, 'plugins');
-        const f = path.join(root, path.normalize(decodeURIComponent(u.pathname.slice('/plugins/'.length))));
-        if (f.startsWith(root + path.sep) && sendFile(res, f)) return;
       }
       // the frames judged examples were made on
       if (u.pathname.startsWith('/library/')) {

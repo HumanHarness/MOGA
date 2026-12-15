@@ -234,19 +234,21 @@ export async function stripOf(file: string, o: { frames: number; width: number; 
 }
 
 /** The file's sound as 16-bit samples at `rate`, its channels mixed to `channels` (interleaved). */
-export async function samplesOf(file: string, o: { rate: number; channels: number }): Promise<Int16Array> {
+export async function samplesOf(file: string, o: { rate: number; channels: number; from?: number; seconds?: number }): Promise<Int16Array> {
   return toInt16(await floatSamplesOf(file, o));
 }
 
 /** A file's sound as 32-bit floats at `rate`, `channels` interleaved, as samplesOf reads it before it is made 16-bit:
  * what the engine's mixer takes (engine/src/mix.rs, at 48 kHz stereo). */
-export async function floatSamplesOf(file: string, o: { rate: number; channels: number }): Promise<Float32Array> {
+export async function floatSamplesOf(file: string, o: { rate: number; channels: number; from?: number; seconds?: number }): Promise<Float32Array> {
   const a = await inputOf(file).getPrimaryAudioTrack();
   if (!a) throw new Error(`${path.basename(file)} has no sound`);
   const parts: Float32Array[] = [];
   let srcRate = a.sampleRate;
   // each decoded stretch mixed to the channels asked for, at the track's own rate
-  for await (const s of new AudioSampleSink(a).samples()) {
+  const from = o.from ?? 0,
+    end = o.seconds === undefined ? undefined : from + o.seconds;
+  for await (const s of new AudioSampleSink(a).samples(o.from, end)) {
     srcRate = s.sampleRate;
     const n = s.numberOfFrames;
     const ch = s.numberOfChannels;
@@ -265,7 +267,9 @@ export async function floatSamplesOf(file: string, o: { rate: number; channels: 
           mixed[j] = sum / ch;
         } else mixed[j * o.channels + c] = planes[Math.min(c, ch - 1)][j];
       }
-    parts.push(mixed);
+    const i = o.from === undefined ? 0 : Math.max(0, Math.round((from - s.timestamp) * srcRate));
+    const last = end === undefined ? n : Math.min(n, Math.round((end - s.timestamp) * srcRate));
+    if (last > i) parts.push(mixed.subarray(i * o.channels, last * o.channels));
     s.close();
   }
   const total = parts.reduce((n, p) => n + p.length, 0);

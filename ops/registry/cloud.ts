@@ -167,6 +167,9 @@ export const CLOUD_OPERATIONS: Operation[] = [
     run: (ctx, i) => cloud.cloudOpen(i.id, { ...reportTo(ctx), progress: ctx.progress, snapshot: i.snapshot, name: i.name, later: i.later }),
   }),
   rpcOperation('cloud_delete', {
+    writes: true,
+    destructive: true,
+    openWorld: true,
     fr: 'FR1',
     description:
       'Delete one of your cloud projects for good: its snapshots and media, and its public page if it has one; its space comes back to your quota. Folders on any computer stay as they are and sync no more (a copy open here stops live sync). Needs hub_sign_in.',

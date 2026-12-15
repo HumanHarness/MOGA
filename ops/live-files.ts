@@ -2,14 +2,14 @@
 // changed here).
 import fs from 'node:fs';
 import path from 'node:path';
-import { applyAll, type Change, type Files } from '../core/sync-patch.ts';
+import { applyAll, type Change, type Files, type FromRoom, type ProjectSupport } from '../core/sync-patch.ts';
 import { NAME, sourcePackageFile } from '../core/source-package-file.ts';
 import { sourceHash } from './source-packages.ts';
 import { branchHash } from '../core/branch-file.ts';
 import { logError } from '../core/log.ts';
 import { checkedPath, hash, materializeBranches, publish } from './branch-migrate.ts';
 import { snapshotHashes } from './cloud.ts';
-import { LIVE_ROOTS, projectDependency } from './sync-kinds.ts';
+import { LIVE_ROOTS, projectDependency, sourceGroup, unsupported } from './sync-kinds.ts';
 
 /** Every file under the project's live roots that `carries` takes (documents always, media when the copy moves bytes). */
 export function livePaths(dir: string, carries: (rel: string) => boolean): string[] {
@@ -52,11 +52,12 @@ export class SnapshotJoin {
 
   // A 0.3 agreement has no baseline for these files. The unchanged files of its bound save
   // are snapshot inputs, not offline edits to be replayed over a newer room.
-  resume(dir: string, id: string, shadow: Files, read: (files: string[]) => Files): Files {
+  resume(dir: string, id: string, shadow: Files, agreed: ProjectSupport, read: (files: string[]) => Files): Files {
+    if (agreed.projectFiles && agreed.projectSources) return shadow;
     const hashes = snapshotHashes(dir, id);
     if (!hashes) return shadow;
     const paths = Object.keys(hashes).filter((rel) => {
-      if (!projectDependency(rel) || rel in shadow) return false;
+      if (rel in shadow || !unsupported(rel, agreed) || !(projectDependency(rel) || sourceGroup(rel))) return false;
       const file = liveFile(dir, rel);
       return file && fs.existsSync(file) && 'sha256-' + hash(fs.readFileSync(file)) === hashes[rel];
     });
@@ -64,9 +65,9 @@ export class SnapshotJoin {
     return { ...shadow, ...read(paths) };
   }
 
-  base(dir: string, id: string, base: Files, room: Files, migrated?: boolean): Files {
+  base(dir: string, id: string, base: Files, state: Extract<FromRoom, { t: 'state' }>): Files {
+    const { files: room, dependencies, sources } = state;
     this.upgrading = false;
-    if (migrated) return base;
     type Config = { tokens?: string; packages?: Record<string, { hash: string }> };
     const here = base['moga.json'] as Config | undefined;
     const there = room['moga.json'] as Config | undefined;
@@ -75,12 +76,14 @@ export class SnapshotJoin {
     const present = new Set(Object.keys(room).map((f) => sourcePackageFile(f)?.name));
     const supply = new Set<string>();
     for (const [name, pkg] of Object.entries(here.packages ?? {})) {
-      if (present.has(name) || !pkg?.hash || pkg.hash !== there.packages?.[name]?.hash) continue;
+      if (dependencies || present.has(name) || !pkg?.hash || pkg.hash !== there.packages?.[name]?.hash) continue;
       if (!name.startsWith('@') || !NAME.test(name) || !liveFile(dir, 'packages/' + name)) continue;
       if (sourceHash(dir, name) === pkg.hash) supply.add(name);
     }
     const out = { ...base };
-    for (const rel of Object.keys(base).filter(projectDependency)) {
+    for (const rel of Object.keys(base)) {
+      const group = sourceGroup(rel);
+      if (group ? sources?.includes(group) : dependencies || !projectDependency(rel)) continue;
       if (rel in room) continue;
       const pkg = sourcePackageFile(rel);
       if (pkg) {

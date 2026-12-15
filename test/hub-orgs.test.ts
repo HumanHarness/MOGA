@@ -5,9 +5,11 @@ import { seedPerson } from '../hub/people.ts';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { createHash } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
 import type { Env } from '../hub/worker.ts';
 import { d1, r2, serve } from '../hub/local.ts';
+import { Room, type FromRoom, type ToRoom } from '../hub/room.ts';
+import { memoryStore } from '../hub/room-share.ts';
 import { session } from '../hub/space.ts';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -268,4 +270,140 @@ test('the operations: an organization made, a project saved into it and moved ou
   assert.equal((await run('cloud_move', { space: 'user_cy' })).space, 'user_cy');
   assert.equal((await run('cloud_projects', { space: made.id })).used, 0);
   assert.equal((await run('hub_org_invite', { id: made.id, email: 'dee@example.com' })).taken, 2);
+});
+
+test('removing a member stops existing copies, even passive copies and rooms waking up without the notice', async (t) => {
+  const owner = await person('user_editor', 'Editor', 'editor@example.com');
+  const guest = await person('user_guest', 'Guest', 'guest@example.com');
+  const other = (await guest('/v1/orgs', { body: { name: 'Independent' } })).body.id as string;
+  const org = (await owner('/v1/orgs', { body: { name: 'Collaboration' } })).body.id as string;
+  await moga('/v1/admin/plans/' + org, { plan: 'team', seats: 3 });
+  await owner('/v1/orgs/' + org + '/invitations', { body: { email: 'guest@example.com' } });
+  accept('guest@example.com', 'user_guest');
+  assert.ok((await guest('/v1/me/orgs')).body.orgs.some((o: { id: string }) => o.id === org));
+  const id = (await owner('/v1/projects', { body: { name: 'Film', space: org } })).body.id as string;
+  assert.equal((await save(owner, id, new Uint8Array(8))).status, 201);
+  const storage = memoryStore();
+  await storage.put({ meta: { id, owner: org, name: 'Film', life: 'live', latest: null, updated: '' } });
+  function socket(name: string) {
+    let a: unknown = { id: name, who: null, device: null };
+    const messages: FromRoom[] = [];
+    return {
+      messages,
+      send: (s: string) => messages.push(JSON.parse(s) as FromRoom),
+      closed: 0,
+      close(code: number) {
+        this.closed = code;
+      },
+      serializeAttachment: (x: unknown) => {
+        a = structuredClone(x);
+      },
+      deserializeAttachment: () => structuredClone(a),
+    };
+  }
+  const copy = async () => {
+    const a = socket('a'),
+      b = socket('b');
+    const wake = () => new Room({ getWebSockets: () => [a, b], storage } as never, env);
+    let room = wake();
+    async function say(ws: typeof a, m: ToRoom) {
+      await room.webSocketMessage(ws, JSON.stringify(m));
+      return ws.messages.at(-1)?.t;
+    }
+    const join = (ws = b) => say(ws, { t: 'hello', token: tokenOf('user_guest'), keys: true });
+    assert.equal(await say(a, { t: 'hello', token: tokenOf('user_editor'), keys: true }), 'state');
+    assert.equal(await join(), 'state');
+    const change = (ws: typeof a, seq: number) => say(ws, { t: 'change', seq, changes: [{ file: 'compositions/main.json', path: [], value: { seq } }] });
+    return {
+      a,
+      b,
+      room,
+      join,
+      change,
+      wake: () => {
+        room = wake();
+      },
+    };
+  };
+  const unavailable = await copy();
+  const spaces = env.SPACES!;
+  try {
+    env.SPACES = {
+      ...spaces,
+      get: () => {
+        throw new Error('space temporarily unavailable');
+      },
+    };
+    assert.equal(await unavailable.change(unavailable.b, 1), 'error');
+    assert.equal(unavailable.b.closed, 1011);
+    assert.equal(unavailable.a.messages.at(-1)?.t, 'state');
+    assert.ok(unavailable.b.messages.some((m) => m.t === 'error' && m.code === 'retry'));
+  } finally {
+    env.SPACES = spaces;
+  }
+  const active = await copy(),
+    passive = await copy(),
+    missed = await copy(),
+    asleep = await copy();
+  assert.equal(await active.change(active.b, 1), 'applied');
+  // Newer projects must not displace an older room from the removal notice.
+  for (let i = 0; i < 33; i++) {
+    const created = await owner('/v1/projects', { body: { name: 'Later ' + i, space: org } });
+    assert.equal(created.status, 201);
+  }
+  const rooms = env.ROOMS!;
+  t.after(() => {
+    env.ROOMS = rooms;
+  });
+  env.ROOMS = {
+    ...rooms,
+    get: (key) => ({ fetch: (req) => (new URL(req.url).pathname === '/member-left' && key === id ? active.room.fetch(req) : rooms.get(key).fetch(req)) }),
+  };
+  assert.equal((await owner('/v1/orgs/' + org + '/members/user_guest', { method: 'DELETE' })).status, 200);
+  assert.equal((await guest('/v1/projects/' + id)).status, 404);
+  assert.equal(active.b.messages.at(-1)?.t, 'error', 'a saved project receives the notice immediately');
+  assert.equal((await guest('/v1/orgs/' + other)).status, 200, 'other memberships remain');
+  assert.equal(await active.join(socket('again')), 'error');
+  assert.equal(active.b.closed, 4403);
+  assert.equal(active.a.closed, 0);
+  const before = active.a.messages.length;
+  await active.change(active.b, 2);
+  assert.equal(active.a.messages.length, before);
+  assert.equal(await active.change(active.a, 1), 'applied');
+  asleep.wake();
+  assert.equal(await asleep.change(asleep.b, 1), 'error');
+  // A missed notice gets no grace period.
+  assert.equal(await missed.change(missed.b, 1), 'error');
+  const got = passive.b.messages.length;
+  assert.equal(await passive.change(passive.a, 1), 'applied');
+  assert.deepEqual(
+    passive.b.messages.slice(got).map((m) => m.t),
+    ['error'],
+  );
+
+  // A new invitation restores a fresh join. WorkOS may then deactivate the membership independently.
+  await owner('/v1/orgs/' + org + '/invitations', { body: { email: 'guest@example.com' } });
+  accept('guest@example.com', 'user_guest');
+  await guest('/v1/me/orgs');
+  const rejoined = await copy();
+  const notice = () => rejoined.room.fetch(new Request('https://room/member-left', { method: 'POST', body: JSON.stringify({ org, user: 'user_guest' }) }));
+  await notice();
+  assert.equal(rejoined.b.closed, 0, 'a late notice cannot end a fresh membership');
+  const record = memberships.find((m) => m.user_id === 'user_guest' && m.organization_id === org)!;
+  record.status = 'inactive';
+  const secret = 'test-events';
+  env.WORKOS_WEBHOOK_SECRET = secret;
+  t.after(() => {
+    delete env.WORKOS_WEBHOOK_SECRET;
+  });
+  const body = JSON.stringify({ event: 'organization_membership.updated', data: record });
+  const at = Date.now();
+  const sig = createHmac('sha256', secret)
+    .update(at + '.' + body)
+    .digest('hex');
+  const event = await fetch(url + '/v1/workos/events', { method: 'POST', headers: { 'workos-signature': 't=' + at + ', v1=' + sig }, body });
+  assert.equal(event.status, 200);
+  assert.equal((await guest('/v1/projects/' + id)).status, 404);
+  assert.equal(await rejoined.change(rejoined.b, 1), 'error');
+  assert.equal(rejoined.b.closed, 4403);
 });

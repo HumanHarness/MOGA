@@ -289,7 +289,9 @@ test("timeline_rows: a track composition's tracks top first with their clips, a 
       ],
     ),
   );
+  await run('set_param', { composition: 'rows', element: 'b', name: 'x', t: 1, value: 24 });
   const r = await run('timeline_rows', { composition: 'rows' });
+  assert.deepEqual(r.rows[2].clips[1].keys, { values: 1, frames: 1 });
   assert.equal(r.layout, 'tracks');
   assert.equal(r.version, history.head(ctx.project)!.id);
   assert.deepEqual(

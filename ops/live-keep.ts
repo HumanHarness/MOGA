@@ -5,8 +5,8 @@
 // Without a keep (a browser tab, whose storage the other tabs share) the id is new each start, as before.
 import fs from 'node:fs';
 import path from 'node:path';
-import { hasTsxParser, isBytes, type Bytes, type Change, type Files, type ToRoom } from '../core/sync-patch.ts';
-import { needsProjectFiles } from './sync-kinds.ts';
+import { hasTsxParser, isBytes, type Bytes, type Change, type Origin, type Files, type ToRoom } from '../core/sync-patch.ts';
+import { needsProjectFiles, projectFont, unsupported } from './sync-kinds.ts';
 import { flightOf, unsureOf, type Flight, type Link } from './live-link.ts';
 import type { Agreed, CopyRecord, LiveSyncOptions } from './live-options.ts';
 
@@ -14,7 +14,8 @@ import type { Agreed, CopyRecord, LiveSyncOptions } from './live-options.ts';
  * other offline edits but request full state to recover missing files instead of sending deletions.
  * Once the copy has agreed as 1.0, missing files are again ordinary offline deletions. */
 export function resumeFiles(dir: string, agreed: Agreed, lazy?: boolean) {
-  const missing = agreed.projectFiles ? [] : Object.keys(agreed.files).filter((f) => needsProjectFiles(f) && !fs.existsSync(path.join(dir, f)));
+  const missing =
+    agreed.projectFiles && agreed.projectSources ? [] : Object.keys(agreed.files).filter((f) => unsupported(f, agreed) && !fs.existsSync(path.join(dir, f)));
   const shadow = missing.length ? { ...agreed.files } : agreed.files;
   for (const f of missing) delete shadow[f];
   // A file still on its way, or deliberately left in the cloud, is not an offline edit.
@@ -26,10 +27,13 @@ export function resumeFiles(dir: string, agreed: Agreed, lazy?: boolean) {
   return { shadow, fetching, away, needState: !!missing.length };
 }
 
+/** A copy without a media mover cannot fetch binary project sources. */
+export const support = (o: LiveSyncOptions) => ({ projectFiles: hasTsxParser(), projectSources: !!o.media });
+
 /** What to measure offline edits against after a restart. */
-export function agreement(rev: number, files: Files, base: Files | null, fetching: Map<string, Bytes>, recover: Set<string>): Agreed {
+export function agreement(o: LiveSyncOptions, rev: number, files: Files, base: Files | null, fetching: Map<string, Bytes>, recover: Set<string>): Agreed {
   return {
-    projectFiles: hasTsxParser(),
+    ...support(o),
     ...(recover.size && { recover: [...recover] }),
     rev,
     files,
@@ -49,7 +53,7 @@ export class CopyKeep {
       seq: this.seq,
       keys: true,
       born: true,
-      projectFiles: hasTsxParser(),
+      ...support(o),
       ...(rev === undefined ? {} : { rev }),
       ...(o.device ? { device: o.device } : {}),
       ...(o.fp ? { fp: o.fp } : {}),
@@ -72,6 +76,18 @@ export class CopyKeep {
     this.keep = keep;
     if (copy?.unsure) this.restored = copy.unsure;
     this.unsure = !!copy?.unsure;
+  }
+
+  // Keep font sheets with their faces and snapshot repairs together. Other media follow the documents
+  // in the next change, carrying the same attribution when no new commit was made meanwhile.
+  private later?: Origin;
+  batch(all: Change[], o: LiveSyncOptions, recover: Set<string>) {
+    const bytes = (c: Change) => 'value' in c && isBytes(c.value) && !!o.media && !projectFont(c.file) && !recover.has(c.file);
+    const changes = all.some(bytes) && !all.every(bytes) ? all.filter((c) => !bytes(c)) : all;
+    let from = changes.length ? o.origin?.() : undefined;
+    if (from && !from.commits?.length && this.later) from = this.later;
+    this.later = changes.length < all.length ? from : undefined;
+    return { changes, from };
   }
 
   /** The next change, numbered and kept before it goes. */

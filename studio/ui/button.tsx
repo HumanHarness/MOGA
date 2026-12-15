@@ -52,6 +52,8 @@ export function Button(props: {
   split?: boolean | 'end';
   disabled?: boolean;
   onPress?: () => void;
+  onPressDown?: () => void;
+  onPressUp?: () => void;
   /** The key that presses it, drawn on it after the label (ui/keycap.tsx), instead of words about it elsewhere. */
   shortcut?: string;
   testID?: string;
@@ -70,6 +72,8 @@ export function Button(props: {
     <BaseButton
       ref={spot(props.testID, () => (props.disabled ? undefined : props.onPress))}
       onPress={props.onPress}
+      onPressDown={props.onPressDown}
+      onPressUp={props.onPressUp}
       disabled={props.disabled}
       // it takes no press now: say so before the press
       style={props.disabled ? { cursor: DISABLED } : undefined}
@@ -166,6 +170,8 @@ export function IconButton(props: {
   icon: IconName;
   label: string;
   variant?: IconVariant;
+  /** Nested in a selected row, with the same corners as its fields. */
+  inset?: boolean;
   selected?: boolean;
   disabled?: boolean;
   /** sm 32 px, md 40 px, lg 44 px (a finger's: ui/touch.ts). */
@@ -207,7 +213,7 @@ export function IconButton(props: {
       selected={props.selected}
       accessibilityLabel={props.label}
       testID={props.testID}
-      class={`items-center justify-center rounded-(--radius-full) ${box} ${surface()} disabled:opacity-40`}
+      class={`items-center justify-center ${props.inset ? 'rounded-(--radius-xs)' : 'rounded-(--radius-full)'} ${box} ${surface()} disabled:opacity-40`}
       // an icon alone says what it does on hover (and on keyboard focus)
       tooltip={<Hint>{props.hint ?? props.label}</Hint>}
     >

@@ -8,6 +8,8 @@
 import { mediaDriver, type Answered, type Ask, type ProjectFiles, type Wanted } from './engine-media.ts';
 import type { PagesDrawn, PageWanted } from './engine-pages.ts';
 import { baker } from './engine-bake.ts';
+import { pageFrames } from './engine-page-frames.ts';
+import { pageBaker } from './engine-page-bake.ts';
 
 export type { Answered, Ask, ProjectFiles };
 
@@ -21,7 +23,7 @@ export type At = { frame: number; rate: Rate };
 export type PlayEvent =
   | { moga: 'time'; frame: number; boxes?: unknown; decodedSamples?: number; decodeLate?: number }
   | { moga: 'ended'; frame: number }
-  | { moga: 'unplayable'; src: string; error: string; html?: boolean };
+  | { moga: 'unplayable'; src: string; error: string; html?: boolean; failed?: boolean };
 /** The composition loaded, as `meta` answers it. */
 export type Meta = {
   width: number;
@@ -113,7 +115,11 @@ export async function serveEngine(
   let counted = -1;
   let onTimeAt = -1;
   // playing, a page is asked for the frame after: its answer lands while this one shows, in time for the next
-  const ahead = (w: PageWanted) => ({ ...w, t: w.t + 1 / w.fps, frame: w.frame + 1, owed: true });
+  // (named by the engine only when it reaches that frame: its names are not this frame's)
+  const ahead = (w: PageWanted) => ({ ...w, t: w.t + 1 / w.fps, frame: w.frame + 1, owed: true, names: [] });
+  // pages this browser draws: their frames kept, as the desktop keeps them (runtime/engine-page-frames.ts)
+  // (and by the page server's cache, --page-cache, on the desktop: these name its frames for the bake)
+  const kept = (opts.pages === 'canvas' && drawPages) || (opts.pages ?? 'server') === 'server' ? pageFrames(ask, originBase()) : null;
   /** The page server's frames for `list`, handed in; the pages that came. */
   const fromServer = async (list: PageWanted[], budget: number) => {
     const began = performance.now();
@@ -139,27 +145,72 @@ export async function serveEngine(
     for (const p of head.pages ?? [])
       await ask({ op: 'outside', key: p.key, frame: p.frame, width: p.width, height: p.height }, bytes.slice(p.offset, p.offset + p.len));
     stats.handMs += performance.now() - fetched;
-    for (const e of head.errors ?? []) console.warn(`moga: html ${e.key}: ${e.error}`);
+    for (const e of head.errors ?? []) pageFailed(e.key.split('#')[0]!, e.error);
     return head.pages ?? [];
   };
   let shim = '';
   /** This browser's frames for `list` (HTML-in-Canvas), handed in as they are, on the GPU. */
   const fromCanvas = async (list: PageWanted[], budget: number) => {
     const began = performance.now();
-    const got = await drawPages!(list, budget, (shim ||= pkg.pageShim()));
+    // a frame kept is handed in from its file, not drawn
+    const fromFile = kept ? await kept.fromKept(list) : [];
+    const rest = list.filter((w) => !fromFile.some((k) => k.key === w.key));
+    const got = rest.length ? await drawPages!(rest, budget, (shim ||= pkg.pageShim())) : { drawn: [], errors: [] };
     const drawn = performance.now();
     stats.asks++;
     stats.fetchMs += drawn - began;
     for (const d of got.drawn) {
+      const w = rest.find((x) => x.key === d.key);
+      if (w && kept) kept.keep({ ...w, frame: d.frame }, d.bitmap);
       const run = queue.then(() => engine.handPage(d.key, d.frame, d.bitmap));
       queue = run.catch(() => {});
       await run;
     }
     stats.handMs += performance.now() - drawn;
-    for (const e of got.errors) console.warn(`moga: html ${e.key}: ${e.error}`);
-    return got.drawn.map(({ key, frame }) => ({ key, frame }));
+    for (const e of got.errors) pageFailed(e.key.split('#')[0]!, e.error);
+    return [...fromFile, ...got.drawn.map(({ key, frame }) => ({ key, frame }))];
   };
+  /** One page frame drawn exactly here and kept: by this browser, or by the desktop's page server. */
+  const bakeOne = async (w: PageWanted, name: string): Promise<boolean> => {
+    if (opts.pages === 'canvas') {
+      const got = await drawPages!([w], 20_000, (shim ||= pkg.pageShim()));
+      const d = got.drawn[0];
+      for (const e of got.errors) console.warn(`moga: html bake ${w.src}: ${e.error}`);
+      if (!d || d.frame !== w.frame) return false;
+      await kept!.bake(name, d.bitmap);
+      d.bitmap.close();
+      return true;
+    }
+    const res = await fetch(pagesUrl, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ pages: [w], bake: true }) });
+    const buf = new Uint8Array(await res.arrayBuffer());
+    const n = new DataView(buf.buffer).getUint32(0, true);
+    const head = JSON.parse(new TextDecoder().decode(buf.subarray(4, 4 + n))) as { baked?: string[]; errors?: { error: string }[] };
+    for (const e of head.errors ?? []) console.warn(`moga: html bake ${w.src}: ${e.error}`);
+    return !!head.baked?.length;
+  };
+  // pages drawn here or by the page server: each baked whole while the preview rests (runtime/engine-page-bake.ts)
+  const pageBake = kept
+    ? pageBaker({
+        ask,
+        frames: kept,
+        bake: bakeOne,
+        keptOf: async (names) => {
+          const res = await fetch(new URL(`/api/pages-kept?names=${names.join(',')}`, originBase()).href).catch(() => null);
+          return res?.ok ? (((await res.json()) as { kept?: string[] }).kept ?? []) : [];
+        },
+        busy: () => playingNow || paging,
+      })
+    : null;
   const refused = new Set<string>();
+  /** A page that could not be drawn, or the page server itself (`src` empty), said to the Studio once (#1548): the
+   * frames go on without it, and the person is told why. */
+  const failedSaid = new Set<string>();
+  const pageFailed = (src: string, error: string) => {
+    console.warn(`moga: html ${src || 'pages'}: ${error}`);
+    if (failedSaid.has(src + '\n' + error)) return;
+    failedSaid.add(src + '\n' + error);
+    emit({ moga: 'unplayable', src, error, html: true, failed: true });
+  };
   /** The frames of the pages in `list` drawn and handed in, by whoever draws them here; the pages that came. */
   const bring = (list: PageWanted[], budget: number): Promise<{ key: string; frame: number }[] | typeof WAITING> => {
     if (opts.pages === 'canvas' && drawPages) return fromCanvas(list, budget);
@@ -179,12 +230,16 @@ export async function serveEngine(
     if (paging || noPages || (!playingNow && !pages.some((p) => p.owed))) return;
     paging = true;
     try {
-      const came = await bring(playingNow ? pages.map(ahead) : pages, playingNow ? 12 : 120);
+      // playing, the frame shown's pages that were kept come from their files, and only the others are drawn ahead
+      const fromFile = playingNow && kept ? await kept.fromKept(pages.filter((p) => p.owed)) : [];
+      const rest = fromFile.length ? pages.filter((p) => !fromFile.some((k) => k.key === p.key)) : pages;
+      const drawn = rest.length ? await bring(playingNow ? rest.map(ahead) : rest, playingNow ? 12 : 120) : [];
       // the desktop app's Chromium still downloading (server/pages.ts): asked again in a second, drawn without pages
-      if (came === WAITING) {
+      if (drawn === WAITING) {
         setTimeout(() => lastAt === at && void askPages(pages, at), 1000);
         return;
       }
+      const came = [...fromFile, ...drawn];
       // the frame still shown is drawn again with its pages: a still one with whatever came, a playing one when a page
       // came at its time (an older picture waits for the next frame)
       if (lastAt === at && (isPlaying() ? came.some((p) => p.frame === at.frame) : came.length > 0)) await draw(at);
@@ -194,8 +249,8 @@ export async function serveEngine(
         setTimeout(() => lastAt === at && !playingNow && void askPages(pages, at), 30);
       }
     } catch (e) {
-      noPages = String(e);
-      console.warn(`moga: ${noPages}`);
+      noPages = e instanceof Error ? e.message : String(e);
+      pageFailed('', noPages);
     } finally {
       paging = false;
     }
@@ -262,7 +317,10 @@ export async function serveEngine(
         stats.onTime++;
       }
     }
-    if (pages) void askPages(pages, at);
+    if (pages) {
+      kept?.named(pages);
+      void askPages(pages, at);
+    }
     return a;
   };
   // the preview's own bake (runtime/engine-bake.ts): what it cannot play in time is baked while it rests
@@ -273,6 +331,7 @@ export async function serveEngine(
     const run = ++playing;
     playingNow = true;
     bake?.stop();
+    pageBake?.stop();
     void ask({ op: 'meta' }).then(({ answer }) => {
       const meta = answer as Meta | null;
       if (!meta || run !== playing) return;
@@ -298,6 +357,7 @@ export async function serveEngine(
             playing++;
             playingNow = false;
             bake?.rest(frame, rate);
+            pageBake?.from(frame, rate);
             return emit({ moga: 'ended', frame });
           }
           const boxes = follow.length ? (await ask({ op: 'boxes', at, ids: follow })).answer : undefined;
@@ -312,7 +372,10 @@ export async function serveEngine(
   const pause = () => {
     playing++;
     playingNow = false;
-    if (restRate) bake?.rest(shown, restRate);
+    if (restRate) {
+      bake?.rest(shown, restRate);
+      pageBake?.from(shown, restRate);
+    }
     return shown;
   };
   return {
@@ -326,10 +389,15 @@ export async function serveEngine(
         shown = at.frame;
         // a still frame drawn (a scrub, a seek): a bake waits until the preview rests again
         bake?.rest(at.frame, (restRate = at.rate));
+        pageBake?.from(at.frame, at.rate);
         return draw(at);
       }
       // what frames draw changes: what the bake knew of them goes
-      if (req.op === 'load' || req.op === 'shown') bake?.forget();
+      if (req.op === 'load' || req.op === 'shown') {
+        bake?.forget();
+        kept?.forget();
+        pageBake?.forget();
+      }
       if (req.op === 'pixels' || req.op === 'planes') return exactly(req);
       return ask(req, bytes);
     },

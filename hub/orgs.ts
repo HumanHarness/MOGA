@@ -37,7 +37,7 @@ import { listAsk, orgAsk, spaceUsed, type Member, type OrgProfile } from './spac
 import { may, whoIs } from './who.ts';
 import { audit } from './audit.ts';
 import { orgQuota, planOf, planRoute } from './plans.ts';
-import { refreshOrgs, workos, workosEvents, workosGone } from './workos.ts';
+import { memberLeft, refreshOrgs, workos, workosEvents, workosGone } from './workos.ts';
 import { GRACE_DAYS, MAX_OWNED, MAX_PENDING, PENDING_DAYS, allowed, expired, orgStateOf, type OrgAct } from './org-life.ts';
 
 export const ORG_ID = /^org_[A-Za-z0-9]+$/;
@@ -210,7 +210,8 @@ async function removeMember(env: Env, who: Who, id: string, user: string, u: URL
   if (them.role === 'owner') return fail(409, 'the owner hands the organization on before leaving it');
   if (them.membership) await workosGone(env, `/user_management/organization_memberships/${them.membership}`);
   await orgAsk(env, id, { op: 'member', user, role: null });
-  await refreshOrgs(env, user).catch(() => undefined);
+  await orgAsk(env, user, { op: 'orgs', remove: id });
+  await memberLeft(env, id, user);
   return json(user === who.id ? { left: id } : await view(env, id, u), 200, 'no-store');
 }
 

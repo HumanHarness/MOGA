@@ -12,7 +12,7 @@ import { Icon } from '../ui/icon';
 import { COMP_ATTRS, compBoxesIn, compChoices, compLinkAsk, compUnlinkAsk, howOf, nextSel, rectOf, type CompAttr, type Rect } from './graph-gesture';
 import { graphHand } from './graph-select';
 import { layersPick, pickedLayers } from './tsx-pick';
-import { COMP_H, COMP_ROW, COMP_W, compExtras, compGraph, compLayers, extent, NOTE_H, NOTE_W, type CompGraph, type CompWire } from './graph-model';
+import { COMP_H, COMP_ROW, COMP_W, compExtras, compGraph, compLayers, wireLabel, extent, NOTE_H, NOTE_W, type CompGraph, type CompWire } from './graph-model';
 import { compAboutLines, compBoxAt, CompSection, compSectionPicked } from './graph-comp-extras';
 import { noteLink, NoteView, notePicked } from './graph-note';
 import { controls, drag, graphSaid, Surface, type ViewCtl, type XY } from './graph-surface';
@@ -28,6 +28,7 @@ const WIRE_HIT = 7;
 
 /** A wire of the composition's graph picked: its own, since the shared pick (tsx-pick.ts) is of one layer's things. */
 export const compWire = scoped<CompWire | null>(null);
+export const compWireHint = () => tr('graph.hint_ref', wireLabel(compWire()!));
 /** The box drawn by a drag on the composition's background while it is held: the layers it touches are picked. */
 const compMarquee = scoped<Rect | null>(null);
 /** A wire held from a layer's dot: where the hand is, and the layer it is over. */
@@ -180,7 +181,7 @@ export function CompView(props: { ctl: ViewCtl }) {
           <View
             class="absolute"
             style={{ left: (c().a.x + c().b.x) / 2 - 4, top: (c().a.y + c().b.y) / 2 - 4, width: 8, height: 8, pointerEvents: 'none' }}
-            accessibilityLabel={tr('graph.ref', { from: c().w.from, to: c().w.to, attr: c().w.attr })}
+            accessibilityLabel={tr('graph.ref', wireLabel(c().w))}
             testID={`graph-ref-${c().w.from}-${c().w.to}-${c().w.attr}${isPicked(c().w) ? '-picked' : ''}`}
           />
         )}

@@ -99,13 +99,22 @@ fn open(path: &Path) -> Result<Option<Box<dyn Decoder>>, Error> {
     // quarter turns clockwise, from the track's display matrix (an upright phone recording: 0 1 -1 0, a quarter)
     let turn = ((t.b.atan2(t.a).to_degrees() / 90.0).round() as i64).rem_euclid(4) as u8;
     let start = unsafe { track.timeRange().start.seconds() };
-    let timing = times(&asset, &track, start)?;
+    // read once per file (#1542): a 4K clip's times take reading it through
+    let timing = super::scanned("avfoundation", path, || times(&asset, &track, start))?;
     if timing.times.is_empty() {
         return Err(err(format!("{} has no video frames", path.display())));
     }
     let (colour, matrix, cosited) = tags(&track);
-    let bgra = matrix == Matrix::Is(None);
-    let request = bgra.then_some(kCVPixelFormatType_32BGRA);
+    let request = if matrix == Matrix::Is(None) {
+        Some(kCVPixelFormatType_32BGRA)
+    } else {
+        // read once per file (#1564): every clip of it asks for the same form, and finding it out from a clip's own
+        // first frame decoded from the key frame to its cut twice, once in a form the engine cannot read
+        let own = super::scanned("avfoundation", path, || decoders_format(&asset, &track))?;
+        crate::apple_surface::yuv_format(own)
+            .is_none()
+            .then(|| readable(own, true, colour.is_srgb()))
+    };
     Ok(Some(Box::new(Clip {
         asset,
         track,
@@ -118,6 +127,7 @@ fn open(path: &Path) -> Result<Option<Box<dyn Decoder>>, Error> {
         lit: colour.transfer != crate::colour::Transfer::Pq || colour.peak > 0,
         request,
         reader: None,
+        stop: super::Stop::default(),
     })))
 }
 
@@ -346,6 +356,8 @@ struct Clip {
     /// AVFoundation's own conversion, where the engine has no sums for the clip's matrix or cannot read its planes
     request: Option<u32>,
     reader: Option<Reader>,
+    /// set once the reader decoding it went ([`Decoder::cancel_with`])
+    stop: super::Stop,
 }
 
 // An AVAssetReader is used from one thread at a time, which `&mut self` guarantees.
@@ -387,6 +399,51 @@ impl Clip {
             next: index,
         })
     }
+}
+
+/// The pixel format the decoder writes a file's frames in: its first frame's, a key frame decoded on its own.
+fn decoders_format(asset: &AVURLAsset, track: &AVAssetTrack) -> Result<u32, Error> {
+    let reader = unsafe { AVAssetReader::assetReaderWithAsset_error(asset) }.map_err(|e| ns(&e))?;
+    let settings = output(None);
+    let output = unsafe {
+        AVAssetReaderTrackOutput::assetReaderTrackOutputWithTrack_outputSettings(
+            track,
+            Some(&settings),
+        )
+    };
+    unsafe {
+        output.setAlwaysCopiesSampleData(false);
+        reader.addOutput(&output);
+        if !reader.startReading() {
+            return Err(reader_error(&reader));
+        }
+    }
+    let reader = Reader {
+        reader,
+        output,
+        next: 0,
+    };
+    loop {
+        let got = autoreleasepool(|_| unsafe { reader.output.copyNextSampleBuffer() });
+        let Some(buf) = got else {
+            return Err(match unsafe { reader.reader.status() } {
+                AVAssetReaderStatus::Failed => reader_error(&reader.reader),
+                _ => err("the clip has no frame to decode"),
+            });
+        };
+        if let Some(image) = unsafe { buf.image_buffer() } {
+            return Ok(CVPixelBufferGetPixelFormatType(&image));
+        }
+    }
+}
+
+/// The pixel format to ask for in place of `format`, which the engine cannot read as it is: its uncompressed form
+/// (`first`, before asking for anything else), 16-bit 4:4:4 planes for a clip that is not sRGB, which BGRA would clip
+/// to sRGB, else AVFoundation's own BGRA.
+fn readable(format: u32, first: bool, srgb: bool) -> u32 {
+    let plain = uncompressed(format).filter(|_| first);
+    let wide = (first && !srgb).then_some(kCVPixelFormatType_444YpCbCr16BiPlanarVideoRange);
+    plain.or(wide).unwrap_or(kCVPixelFormatType_32BGRA)
 }
 
 /// Which frame a presentation time is: the nearest one.
@@ -448,6 +505,10 @@ impl Decoder for Clip {
         &self.timing
     }
 
+    fn cancel_with(&mut self, stop: std::sync::Arc<std::sync::atomic::AtomicBool>) {
+        self.stop.set(stop);
+    }
+
     fn frame(&mut self, index: usize) -> Result<Picture, Error> {
         let index = index.min(self.timing.times.len() - 1);
         let reuse = self
@@ -459,6 +520,10 @@ impl Decoder for Clip {
             self.reader = Some(self.reader_at(index)?);
         }
         loop {
+            if let Err(e) = self.stop.check() {
+                self.reader = None;
+                return Err(e);
+            }
             let r = self.reader.as_mut().unwrap();
             let got = autoreleasepool(|_| unsafe { r.output.copyNextSampleBuffer() });
             let Some(buf) = got else {
@@ -529,11 +594,7 @@ impl Decoder for Clip {
                     // compressed planes are asked for uncompressed; any others the engine cannot read (ProRes 4444's
                     // own 'y416'), as 16-bit 4:4:4 planes when the clip is HDR or wide gamut, which BGRA would clip to
                     // sRGB, else as BGRA
-                    let first = self.request.is_none();
-                    let plain = uncompressed(format).filter(|_| first);
-                    let wide = (first && !srgb)
-                        .then_some(kCVPixelFormatType_444YpCbCr16BiPlanarVideoRange);
-                    self.request = Some(plain.or(wide).unwrap_or(kCVPixelFormatType_32BGRA));
+                    self.request = Some(readable(format, self.request.is_none(), srgb));
                     self.reader = None;
                     return self.frame(index);
                 }

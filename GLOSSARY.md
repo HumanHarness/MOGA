@@ -316,8 +316,11 @@ A layer that is never drawn: a transform for others to be parented to, and contr
 _Avoid_: dummy, empty, controller
 
 **Control**:
-A declared parameter on an element (a null, usually) that other elements read with `prop`: a number, an angle, a checkbox, a colour, a point, a choice or an element. Declared as a component's parameters are, keyframed like any value.
+A parameter that a person can keyframe or record. A composition or layer can expose a control of its own to drive several properties through expressions. A direct control edits a property in place.
 _Avoid_: slider (one kind of control), effect, expression control
+
+**Bake a control** (烘焙控制参数):
+Replace the expressions driven by a control with ordinary keyframes on the properties they drive. The control keeps its recording.
 
 **Parent**:
 The layer whose position, rotation and scale another layer follows, never its opacity or time. Unlike a group, a parent does not hold what follows it.
@@ -520,6 +523,18 @@ _Avoid_: assignee, owner, turn (a chat's)
 **Operation**:
 One thing MOGA can do, reachable the same way from the command line, an agent and the Studio.
 _Avoid_: tool (for this), command, endpoint, API
+
+**Extension** (扩展):
+A contribution that gives a person or agent another way to work in MOGA, such as a control or a skill.
+
+**Control console** (控制台):
+A set of controls recorded together on one playback clock. Each output parameter has its own keyframe track and can be recorded again independently.
+
+**Input source** (输入源):
+What drives a control, such as a gesture, a MIDI knob, an audio element's amplitude or the beat. Two axes of a control can have different input sources.
+
+**Tool panel** (工具面板):
+An extension that lets a person steer a selection using a control made for a particular task. Its edits belong to the work even after the panel is removed.
 
 **Studio**:
 The app where a person watches compositions and gives feedback.

@@ -656,7 +656,7 @@ fn read_back(gpu: &Renderer, texture: &wgpu::Texture, w: u32, h: u32) -> Result<
     gpu.device
         .poll(wgpu::PollType::wait_indefinitely())
         .map_err(|e| format!("poll: {e}"))?;
-    let data = slice.get_mapped_range();
+    let data = slice.get_mapped_range().map_err(|e| format!("map: {e}"))?;
     let mut out = Vec::with_capacity((row * h) as usize);
     for y in 0..h as usize {
         out.extend_from_slice(&data[y * padded as usize..y * padded as usize + row as usize]);
@@ -1042,7 +1042,9 @@ fn serve(device_fonts: bool) -> Result<(), String> {
 /// frames that changed. One message in (`--serve`'s framing): `{ "pages": [Wanted…], "budget": ms }`; one out:
 /// `{ "pages": [{ key, frame, width, height, offset, len }…], "errors": […], "copy_ms" }` with the frames' RGBA (sRGB,
 /// straight alpha) one after another in its bytes. `frame` is the page's frame when it is the one wanted, -1 for an
-/// older one a late page gave. The Studio's server runs it as a process of its own (server/pages.ts).
+/// older one a late page gave. With `"bake": true` each page is drawn as an export draws it and kept by
+/// `--page-cache`, answered `{ "baked": [key…], "errors": […] }` with no bytes (runtime/engine-page-bake.ts). The
+/// Studio's server runs it as a process of its own (server/pages.ts).
 #[cfg(all(
     feature = "cef",
     any(target_os = "macos", target_os = "linux", windows)
@@ -1055,6 +1057,10 @@ fn pages(project: &str, cache: Option<&str>, budget: u64) -> Result<(), String> 
         pages: Vec<Wanted>,
         #[serde(default)]
         budget: f64,
+        /// pages baked ahead of being shown (runtime/engine-page-bake.ts): each drawn exactly, as an export draws
+        /// it, and kept by `--page-cache`; nothing is sent back, and the preview's own pages are left as they are
+        #[serde(default)]
+        bake: bool,
     }
     struct Page {
         texture: wgpu::Texture,
@@ -1074,6 +1080,48 @@ fn pages(project: &str, cache: Option<&str>, budget: u64) -> Result<(), String> 
     let (mut input, mut out) = (std::io::stdin().lock(), std::io::stdout().lock());
     while let Some((json, _)) = take(&mut input)? {
         let ask: Ask = serde_json::from_slice(&json).map_err(|e| format!("pages: {e}"))?;
+        if ask.bake {
+            let (mut baked, mut errors) = (vec![], vec![]);
+            for w in &ask.pages {
+                let texture = device.create_texture(&wgpu::TextureDescriptor {
+                    label: Some("moga-gpu page bake"),
+                    size: wgpu::Extent3d {
+                        width: w.width.max(1),
+                        height: w.height.max(1),
+                        depth_or_array_layers: 1,
+                    },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format: wgpu::TextureFormat::Rgba8Unorm,
+                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                        | wgpu::TextureUsages::COPY_SRC
+                        | wgpu::TextureUsages::COPY_DST
+                        | wgpu::TextureUsages::TEXTURE_BINDING,
+                    view_formats: &[],
+                    texture_binding_view_dimension: None,
+                });
+                let request = moga_gpu::outside::Request {
+                    mode: moga_gpu::outside::Mode::Export,
+                    ..page_request(w)
+                };
+                match cef.frame(&device, &queue, &request, &texture) {
+                    Ok(Got::Fresh) => baked.push(w.key.clone()),
+                    Ok(_) => errors.push(
+                        serde_json::json!({ "key": w.key, "error": "not drawn at its frame" }),
+                    ),
+                    Err(e) => errors.push(serde_json::json!({ "key": w.key, "error": e })),
+                }
+            }
+            // the frames drawn go to the cache's writer
+            cef.end_frame();
+            put(
+                &mut out,
+                &serde_json::json!({ "baked": baked, "errors": errors }),
+                &[],
+            )?;
+            continue;
+        }
         held.retain(|k, _| ask.pages.iter().any(|w| &w.key == k));
         for w in &ask.pages {
             let fits = held.get(&w.key).is_some_and(|p| {
@@ -1097,6 +1145,7 @@ fn pages(project: &str, cache: Option<&str>, budget: u64) -> Result<(), String> 
                         | wgpu::TextureUsages::COPY_DST
                         | wgpu::TextureUsages::TEXTURE_BINDING,
                     view_formats: &[],
+                    texture_binding_view_dimension: None,
                 });
                 held.insert(
                     w.key.clone(),
@@ -1154,6 +1203,17 @@ fn pages(project: &str, cache: Option<&str>, budget: u64) -> Result<(), String> 
             &bytes,
         )?;
     }
+    // stdin closed: the Studio's server stops this page server (server/pages.ts). On Windows CEF's processes are
+    // ended first, so they do not wait on this process's own end, which took seconds there (#1550); then it leaves
+    // without shutting CEF down, whose processes are gone. Frames still queued for the page cache are not written:
+    // they are drawn again when asked.
+    #[cfg(windows)]
+    {
+        moga_gpu::outside::cef::end_children();
+        let _ = std::fs::remove_dir_all(moga_gpu::outside::cef::cache_dir());
+        std::process::exit(0)
+    }
+    #[cfg(not(windows))]
     Ok(())
 }
 
@@ -1206,7 +1266,10 @@ fn read_rgba(
     device
         .poll(wgpu::PollType::wait_indefinitely())
         .map_err(|e| format!("poll: {e}"))?;
-    let data = buffer.slice(..).get_mapped_range();
+    let data = buffer
+        .slice(..)
+        .get_mapped_range()
+        .map_err(|e| format!("map: {e}"))?;
     let mut out = Vec::with_capacity((row * h) as usize);
     for y in 0..h as usize {
         out.extend_from_slice(&data[y * padded as usize..y * padded as usize + row as usize]);

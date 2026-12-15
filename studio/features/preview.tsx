@@ -17,6 +17,8 @@ import { rpc, WEB } from '../api';
 import { asset, composition, info, reference, mediaFile, docItem, noteOn, playhead, playing, quote, selection, timeline, duration, refresh } from '../store';
 import { CommentButton, StillPane } from './item-notes';
 import { ReadOnlyChip, viewOnlyNow } from './read-only';
+import { SourceButton } from './source-button';
+import { TsxCode } from './tsx-code-panel';
 import { layerFocus, layerSource } from './layer-focus';
 import { regionText } from './describe';
 import { Icon } from '../ui/icon';
@@ -423,7 +425,7 @@ function Outlines(props: { width: number }) {
 const showing = scopedComputed(() => !!(composition() || asset() || reference() || mediaFile() || docItem() || tsxShown()));
 /** A tab with nothing to edit: a picture or sound, a text, a market preview; a layer's tab unless its source is asked. */
 const sourceItem = () => docItem() || (composition() && layerSource() ? `composition:${composition()}` : '');
-const still = () => !!((mediaFile() && !soundTab()) || marketOn() || (sourceItem() && (!layerFocus() || layerSource())));
+const still = () => !!(tsxShown() && layerSource()) || !!((mediaFile() && !soundTab()) || marketOn() || (sourceItem() && (!layerFocus() || layerSource())));
 
 /**
  * A copy taken from another project says so, and that changing it changes only this project's copy (the default).
@@ -478,8 +480,6 @@ function Toolbar(props: { compactQuality: boolean }) {
   // the format is changed in Settings: the header keeps the title and its tools at the right end, export as an icon
   return (
     <PanelHeader icon="video" title={tr('panel.preview')} handle={PREVIEW}>
-      {/* the tabs are down the preview's side (tab-column.tsx): the header is the title, up a level to the compositions
-      that use this one (in an element's own tab, the composition holding it), and the tools at its right end */}
       <If when={composition()}>
         <UsedIn />
       </If>
@@ -504,19 +504,8 @@ function Toolbar(props: { compactQuality: boolean }) {
       </If>
       {/* what changed the element or composition in front, and the whole project's versions, taken back from here */}
       <HistoryButton />
-      {/* Every composition can switch between its preview and its authored JSON. */}
-      <If when={composition() && !comparing()}>
-        <IconButton
-          icon={layerSource() ? 'clapperboard' : 'file-code'}
-          label={layerSource() ? tr('preview.layer_preview') : tr('preview.layer_source')}
-          size="sm"
-          variant={layerSource() ? 'tonal' : 'standard'}
-          onPress={() => {
-            playing.set(false);
-            layerSource.set(!layerSource());
-          }}
-          testID="layer-source"
-        />
+      <If when={(composition() || tsxShown()) && !comparing()}>
+        <SourceButton />
       </If>
       <If when={composition() && !reference() && !still() && !layerFocus()}>
         <ExportButton />
@@ -667,7 +656,9 @@ export function PreviewPane() {
               <View
                 class={`flex-1 items-center pl-(--space-7) pr-(--space-5) pt-(--space-5) ${showing() && !comparing() ? 'justify-start' : 'justify-center'}`}
                 style={{ cursor: showing() ? scrubCursor(around.held()) : 'auto' }}
-                onLayout={bind((e) => room.set({ width: e.bounds.size.width - FRAME_LEFT - FRAME_RIGHT, height: e.bounds.size.height - FRAME_TOP }))}
+                onLayout={bind((e) =>
+                  room.set({ width: Math.max(0, e.bounds.size.width - FRAME_LEFT - FRAME_RIGHT), height: Math.max(0, e.bounds.size.height - FRAME_TOP) }),
+                )}
                 {...around.props}
                 ref={spot('preview-around', undefined, { drag: around.drag })}
                 testID="preview-around"
@@ -785,9 +776,16 @@ export function PreviewPane() {
           {/* Cover the paused stage at its existing size. Collapsing its web view also discards its painted frame. */}
           <If when={still() || fileWaiting()}>
             <View class="absolute inset-0 bg-surface-container-low">
-              <StillPane>
-                {docItem().startsWith('tokens:') ? <TokensPane /> : sourceItem() ? <DocStage item={sourceItem()} /> : <StillMedia path={mediaFile()} />}
-              </StillPane>
+              <If
+                when={tsxShown() && layerSource()}
+                else={
+                  <StillPane>
+                    {docItem().startsWith('tokens:') ? <TokensPane /> : sourceItem() ? <DocStage item={sourceItem()} /> : <StillMedia path={mediaFile()} />}
+                  </StillPane>
+                }
+              >
+                <TsxCode />
+              </If>
             </View>
           </If>
         </TabSide>

@@ -10,7 +10,8 @@ import { bind } from '../scope';
 import { barWheel, isWhole, keep, panBy, pinchView, sameSpan, shownView, timeSpeed, type Span, type TimeZoom } from './time-view';
 import { TOUCH } from '../ui/touch';
 import { spot, type Drag } from '../ui/spot';
-import { composition, playhead, playing, stamp } from '../store';
+import { RangeBand } from './tab-range-header';
+import { activeTab, composition, playhead, playing, stamp } from '../store';
 import { onFrame, previewTime, type TimeSource } from './time-source';
 import { layerSpan } from './layer-focus';
 import { Ticks } from './playbar-ticks';
@@ -114,6 +115,9 @@ export function PlayBar(props: { d: number; onDown?: () => void; badge?: boolean
         tooltip={<Hint>{tr('preview.time_hint')}</Hint>}
         onLayout={(e) => width.set(e.bounds.size.width)}
       >
+        <If when={props.badge && !layerSpan() && !activeTab()?.compare && (activeTab()?.kind === 'composition' || activeTab()?.kind === 'tsx')}>
+          <RangeBand from={from()} to={end()} width={width()} fps={previewTime.fps()} />
+        </If>
         <Slider
           value={Math.max(full().from, Math.min(playhead(), full().to))}
           min={from()}

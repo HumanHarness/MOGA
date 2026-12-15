@@ -1,0 +1,829 @@
+//! The preview drawn natively by MOGA's engine (#1499, prototype): a GPU view (`moga/stage`, nsh-gpu) whose renderer
+//! compiles the composition's engine source and draws it with the engine's `Renderer` on the Studio's own wgpu device,
+//! straight into the view's frame (an IOSurface on macOS, shown by the window server without a copy). It replaces the
+//! engine page in a web view (`runtime/engine-stage.html`, the engine as Wasm over WebGPU); the Studio speaks to it
+//! with props, and it answers with events (`studio/features/native-stage.tsx`).
+//!
+//! Props: `load`, the Studio's load (its number, a space, then the URL of `/api/engine-source` for what is shown: its
+//! answer names the files, the runtime folder whose faces the stage uses and the project folder clips are opened
+//! from), each fetched and answered with `loaded` or `error`; `t`, the time shown while paused, in
+//! seconds; `plays`, how many plays the Studio asked, each starting the clock again from `t` (the same `t` too, so a
+//! play from where the last one started plays from there again); `playing`; `request`, the Studio's frame request (studio/features/frame-owed.ts); `follow`, the ids whose
+//! boxes each frame drawn while playing answers; `realTime`, the Studio's choice of how it plays, or null for the
+//! composition's own (real time for a track composition, exact for a layer composition: #1534); `asks`, requests of the engine protocol (engine/src/protocol.rs:
+//! `boxes`, `hit`, `values`, `shown` …) as `[{ id, ask }]`, each answered once. Events: `loaded`
+//! `{ width, height, fps, rate, duration, pickable, tracks }` (`tracks`: its videos are on tracks) once a source is drawn, `error` `{ message }` when one cannot be,
+//! `shown` `{ request, t }` once a frame is drawn for a request, `time` `{ t, boxes? }` each film frame drawn while
+//! playing (at the composition's rate, not the display's), `waiting` `{ waiting }` when exact playing starts or stops
+//! falling behind the clock for a frame not drawn in time (what mutes its sound while it waits), `answer` `{ id, answer }` or `{ id, error }`, and `ended`.
+//!
+//! The engine's protocol `Session` keeps what the web's engine worker keeps (the composition, its faces and clips,
+//! solo and hide), so a request is answered here as it is there: one protocol on every platform (docs/decisions/web.md,
+//! rule 1).
+//!
+//! A source is fetched and compiled, and its faces read, on a thread of its own (`Loader`), one at a time and the newest
+//! of those asked, so the render thread keeps drawing the frame before until it lands, and wakes the view when it has.
+//! The same source again keeps what is drawn, compiled once. Playing, the view is drawn at the film's rate,
+//! not the display's: each film frame drawn asks for the next at its time (`Ticker`, through NSH's `GpuWaker`), and
+//! no display frame in between draws or presents anything. The frame is drawn at the view's size in pixels, the composition fitted and
+//! centred, as moga-play draws it into its window.
+
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::{Duration, Instant};
+
+use moga_gpu::format::{self, Comp};
+use moga_gpu::gpu::Renderer;
+use moga_gpu::protocol::{At, RateIn, Request, Session, Step};
+use moga_gpu::scene::Item;
+use nsh_core::JsonValue;
+use nsh_gpu::{GpuContext, GpuFrame, GpuRenderer, GpuWaker, wgpu};
+use serde_json::json;
+
+/// How far ahead clips are read while playing, as moga-play reads them (seconds).
+const PREROLL: f64 = 0.5;
+
+/// What `/api/engine-source` answers (server/http.ts).
+#[derive(serde::Deserialize)]
+struct Source {
+    entry: Option<String>,
+    #[serde(default)]
+    files: std::collections::HashMap<String, String>,
+    /// the server's runtime folder: the stage's faces (`stage.html`'s stylesheets) and the packs'
+    runtime: Option<String>,
+    /// the project's folder: its own faces, and the clips and pictures the composition names
+    dir: Option<String>,
+    /// each element the Studio can pick, by id, with the group it is in (ops/engine-preview.ts `pickable`)
+    pickable: Option<JsonValue>,
+    skipped: Option<String>,
+    error: Option<String>,
+}
+
+/// A source compiled, with the faces it may use and the folder its clips are opened from: what the loader thread
+/// hands the render thread, which makes the session (the engine's painter holds decoders, which stay on the thread
+/// that opened them).
+struct Compiled {
+    comp: Comp,
+    faces: Vec<moga_gpu::fonts::Face>,
+    dir: String,
+    pickable: JsonValue,
+}
+
+/// A source drawn: the engine's session holding it, with its faces and clips.
+struct Loaded {
+    session: Session,
+    rate: RateIn,
+    /// its videos are on tracks (`<Video track>`): it plays in real time unless the Studio says otherwise
+    tracks: bool,
+}
+
+/// The start of the frame that holds `t`, at `fps`. A frame's own start counts as in it, though `t * fps` comes out a
+/// hair under its number (123 / 30 * 30 is 122.99999…): exact playing clamps `t` to a frame's start, and without the
+/// allowance it drew the frame before again forever, as `render` takes film frames with the same allowance.
+fn frame_start(t: f64, fps: f64) -> f64 {
+    (t * fps + 1e-6).floor() / fps
+}
+
+/// Exact playing's time, and how far the clock ran ahead of the film: `t` on the clock, `last` the film frame last
+/// drawn. The frame after `last` is drawn whenever the clock is in it, however late in its span the display asks for
+/// it (the ticker asks at its start, and the frame comes a few milliseconds after); only a clock already past it would
+/// skip it, so the film is held at its start and falls behind by the rest. Holding it whenever the clock was past its
+/// start moved the film's start on by each frame's lateness, every frame: it played at about three quarters speed.
+fn exact(t: f64, last: i64, rate: RateIn) -> (f64, f64) {
+    let per = rate.den as f64 / rate.num.max(1) as f64;
+    let next = (last + 1) as f64 * per;
+    if (t / per + 1e-6).floor() as i64 > last + 1 {
+        (next, t - next)
+    } else {
+        (t, 0.0)
+    }
+}
+
+/// Whether a composition's videos are on tracks: the converter writes `track` on every video of a track composition
+/// (`engine/convert-core.ts`), and only on theirs.
+fn on_tracks(nodes: &[format::Node]) -> bool {
+    nodes.iter().any(|n| {
+        (n.kind == format::Kind::Video
+            && matches!(n.props.get("track"), Some(format::Param::Fixed(format::Value::Str(t))) if !t.is_empty()))
+            || on_tracks(&n.children)
+    })
+}
+
+impl Compiled {
+    /// The session for it, on the render thread: its faces registered (only those its text uses) and its clips opened
+    /// from the project's folder, against the clock.
+    fn open(self, real_time: Option<bool>) -> Result<Loaded, String> {
+        let tracks = on_tracks(&self.comp.nodes);
+        // the page's faces, never the device's: what the stage, the web version and an export draw with
+        let mut session = Session::new(false);
+        session.painter.media = Some(
+            moga_gpu::media::Media::new(moga_gpu::media::native(), self.dir)
+                // a frame not decoded in time is skipped, the one before held
+                .pace(moga_gpu::media::Pace::Live),
+        );
+        if let Some(media) = &mut session.painter.media {
+            media.set_real_time(real_time.unwrap_or(tracks));
+        }
+        moga_gpu::fonts::add_used(&mut session.painter, &self.faces, &self.comp.chars())?;
+        let rate = RateIn {
+            num: self.comp.rate.num,
+            den: self.comp.rate.den,
+        };
+        session.comp = Some(self.comp);
+        Ok(Loaded {
+            session,
+            rate,
+            tracks,
+        })
+    }
+}
+
+/// What the loader answers a load with.
+enum Fetched {
+    /// the source compiled, by its hash
+    Compiled(u64, Box<Compiled>),
+    /// the same source as the one compiled before it (by its hash): nothing compiled again
+    Unchanged(u64),
+    Failed(String),
+}
+
+/// Fetches and compiles the sources asked for, one at a time, on a thread of its own: a load asked while one compiles
+/// waits for it, and of those waiting only the newest is fetched. A source the same as the last one compiled is not compiled
+/// again (the Studio loads the same URL again for its own reasons, and a TSX composition's compile takes as much memory
+/// as the composition many times over: two at once held 65 MB more at their peak).
+struct Loader {
+    asks: Sender<String>,
+    answers: Receiver<Fetched>,
+}
+
+impl Loader {
+    fn new(waker: Option<GpuWaker>) -> Option<Self> {
+        let (asks, asked) = channel::<String>();
+        let (answer, answers) = channel();
+        std::thread::Builder::new()
+            .name("moga-stage-load".into())
+            .spawn(move || {
+                // the last source compiled, by its hash: the render thread takes the answers in order, so one the
+                // same as it is drawn by the time it reads this answer (or it did not open, and is told so again)
+                let mut last = 0;
+                // ends once the stage lets its loader go
+                while let Ok(first) = asked.recv() {
+                    let url = asked.try_iter().last().unwrap_or(first);
+                    let fetched = match fetch(&url) {
+                        Ok(body) => {
+                            let hash = hash_of(&body);
+                            if hash == last {
+                                Fetched::Unchanged(hash)
+                            } else {
+                                match compile(&body) {
+                                    Ok(compiled) => {
+                                        last = hash;
+                                        Fetched::Compiled(hash, Box::new(compiled))
+                                    }
+                                    Err(message) => Fetched::Failed(message),
+                                }
+                            }
+                        }
+                        Err(message) => Fetched::Failed(message),
+                    };
+                    if answer.send(fetched).is_err() {
+                        return;
+                    }
+                    if let Some(waker) = &waker {
+                        waker.wake();
+                    }
+                }
+            })
+            .ok()?;
+        Some(Self { asks, answers })
+    }
+}
+
+/// A source's hash, never 0 (no source drawn).
+fn hash_of(body: &str) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    body.hash(&mut hasher);
+    hasher.finish().max(1)
+}
+
+/// `url`'s source, as `/api/engine-source` answers it.
+fn fetch(url: &str) -> Result<String, String> {
+    ureq::get(url)
+        .call()
+        .map_err(|e| format!("engine source: {e}"))?
+        .body_mut()
+        .read_to_string()
+        .map_err(|e| format!("engine source: {e}"))
+}
+
+/// Compiles a source and finds the faces it may use. Runs on the loader's thread.
+fn compile(body: &str) -> Result<Compiled, String> {
+    let got: Source = serde_json::from_str(body).map_err(|e| format!("engine source: {e}"))?;
+    let entry = got.entry.ok_or_else(|| {
+        got.skipped
+            .or(got.error)
+            .unwrap_or_else(|| "no engine source".into())
+    })?;
+    let files = got.files;
+    let compiled = format::compile_files(&entry, &|p| files.get(p).cloned());
+    let errors: Vec<String> = compiled
+        .diagnostics
+        .iter()
+        .filter(|d| d.severity == format::Severity::Error)
+        .map(|d| format!("{}:{} {}", d.line, d.column, d.message))
+        .collect();
+    if !errors.is_empty() {
+        return Err(errors.join("\n"));
+    }
+    let comp = compiled.comp.ok_or("nothing compiled")?;
+    let dir = got.dir.unwrap_or_else(|| {
+        std::path::Path::new(&entry)
+            .parent()
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or_else(|| ".".into())
+    });
+    let mut faces = vec![];
+    if let Some(runtime) = &got.runtime {
+        let runtime = std::path::Path::new(runtime);
+        faces.extend(moga_gpu::fonts::stage_faces(runtime)?);
+        faces.extend(moga_gpu::fonts::library_faces(runtime));
+    }
+    faces.extend(moga_gpu::fonts::project_faces(std::path::Path::new(&dir)));
+    Ok(Compiled {
+        comp,
+        faces,
+        dir,
+        pickable: got.pickable.unwrap_or_else(|| json!({})),
+    })
+}
+
+/// Asks for the view's next frame at a time: a thread of its own that sleeps until then and wakes the view (a film
+/// frame lasts 33 ms at 30 fps; a display at 144 Hz shows a frame every 7 ms).
+struct Ticker {
+    due: Arc<(Mutex<Due>, Condvar)>,
+}
+
+/// When to wake the view next (`None`: not until asked), and whether the stage is gone.
+type Due = (Option<Instant>, bool);
+
+impl Ticker {
+    fn new(waker: GpuWaker) -> Self {
+        let due = Arc::new((Mutex::new((None, false)), Condvar::new()));
+        let shared = due.clone();
+        let _ = std::thread::Builder::new()
+            .name("moga-stage-ticker".into())
+            .spawn(move || {
+                let (lock, changed) = &*shared;
+                let mut state = lock.lock().unwrap_or_else(|e| e.into_inner());
+                loop {
+                    match *state {
+                        (_, true) => return,
+                        (None, _) => state = changed.wait(state).unwrap_or_else(|e| e.into_inner()),
+                        (Some(at), _) => {
+                            let now = Instant::now();
+                            if at <= now {
+                                state.0 = None;
+                                waker.wake();
+                            } else {
+                                state = changed
+                                    .wait_timeout(state, at - now)
+                                    .unwrap_or_else(|e| e.into_inner())
+                                    .0;
+                            }
+                        }
+                    }
+                }
+            });
+        Self { due }
+    }
+
+    /// Wakes the view at `at`, in place of any time asked before.
+    fn at(&self, at: Instant) {
+        let (lock, changed) = &*self.due;
+        lock.lock().unwrap_or_else(|e| e.into_inner()).0 = Some(at);
+        changed.notify_one();
+    }
+}
+
+impl Drop for Ticker {
+    fn drop(&mut self) {
+        let (lock, changed) = &*self.due;
+        lock.lock().unwrap_or_else(|e| e.into_inner()).1 = true;
+        changed.notify_one();
+    }
+}
+
+/// The `moga/stage` renderer.
+#[derive(Default)]
+pub struct Stage {
+    device: Option<(wgpu::Device, wgpu::Queue)>,
+    /// wakes the view when a source has loaded (from the loader thread)
+    waker: Option<GpuWaker>,
+    /// wakes the view at the next film frame while playing
+    ticker: Option<Ticker>,
+    /// the engine's renderer, made for the view's format the first time it draws (and again if that changes)
+    gpu: Option<(wgpu::TextureFormat, Renderer)>,
+    shown: Option<Loaded>,
+    /// the load last taken (`load`)
+    source: Option<String>,
+    /// fetches and compiles the sources loaded (made with the first)
+    loader: Option<Loader>,
+    /// the hash of the source drawn (0: none)
+    drawn: u64,
+    /// why the last source compiled did not open, said again when the same source loads again
+    opened: Option<String>,
+    /// what the source drawn lets the Studio pick, answered again when the same source loads again
+    pickable: JsonValue,
+    /// the time shown while paused, and where playing started from
+    t: f64,
+    playing: bool,
+    /// when playing started, on the view's clock (`GpuFrame::time`): set by the first frame drawn playing
+    started: Option<Duration>,
+    /// whether the clips of the first half second were cued since the last load or play
+    cued: bool,
+    /// the Studio's newest frame request, answered with `shown` once a frame is drawn for it
+    request: Option<i64>,
+    /// the film frame last drawn while playing, at the view's size, with what it drew: a display frame that falls in
+    /// the same film frame draws it again without sampling, painting or reading ahead, and sends no `time`
+    last: Option<(i64, (u32, u32), moga_gpu::Prims)>,
+    /// the ids whose boxes each frame drawn while playing answers (`follow`)
+    follow: Vec<String>,
+    /// the Studio's choice of real time (`realTime`), or None for the composition's own
+    real_time: Option<bool>,
+    /// exact playing fell behind the clock at the last frame drawn (`waiting`)
+    behind: bool,
+    /// the `behind` last told
+    told: bool,
+    /// the protocol requests the Studio asked (`asks`), and the newest id answered
+    asks: Vec<(u64, JsonValue)>,
+    answered: u64,
+}
+
+// SAFETY: what is not `Send` in a `Stage` is the engine's painter (its clips' decoders) and renderer (its outside
+// renderer), made by its first frames on the surface's render thread (`render`). NSH makes a renderer on that thread
+// (`make_renderer` in nsh-engine's `gpu::apply`) and keeps it there until it drops it: no decoder or outside renderer
+// leaves the thread that opened it.
+unsafe impl Send for Stage {}
+
+impl Stage {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    fn fetch(&mut self, url: String) {
+        if self.loader.is_none() {
+            self.loader = Loader::new(self.waker.clone());
+        }
+        if let Some(loader) = &self.loader {
+            let _ = loader.asks.send(url);
+        }
+    }
+
+    /// What the loader answered since the last frame, in order: a source compiled is drawn from now on, the same one
+    /// again keeps what is drawn; each is answered with `loaded` or `error`.
+    fn take_loaded(&mut self, events: &mut Vec<(&'static str, JsonValue)>) {
+        loop {
+            let Some(loader) = &self.loader else {
+                return;
+            };
+            let fetched = match loader.answers.try_recv() {
+                Ok(fetched) => fetched,
+                Err(TryRecvError::Empty) => return,
+                Err(TryRecvError::Disconnected) => {
+                    self.loader = None;
+                    return;
+                }
+            };
+            match fetched {
+                Fetched::Compiled(hash, mut compiled) => {
+                    let pickable = std::mem::take(&mut compiled.pickable);
+                    match compiled.open(self.real_time) {
+                        Ok(loaded) => {
+                            self.shown = Some(loaded);
+                            self.pickable = pickable;
+                            self.cued = false;
+                            self.last = None;
+                            self.drawn = hash;
+                            self.loaded(events);
+                        }
+                        Err(message) => {
+                            self.drawn = 0;
+                            self.opened = Some(message.clone());
+                            events.push(("error", json!({ "message": message })));
+                        }
+                    }
+                }
+                Fetched::Unchanged(hash) if self.shown.is_some() && self.drawn == hash => {
+                    self.last = None;
+                    self.loaded(events);
+                }
+                // the same source as one that did not open: answered as it was
+                Fetched::Unchanged(_) => events.push((
+                    "error",
+                    json!({ "message": self.opened.clone().unwrap_or_else(|| "the source did not open".into()) }),
+                )),
+                Fetched::Failed(message) => events.push(("error", json!({ "message": message }))),
+            }
+        }
+    }
+
+    /// Answers a load with what is drawn.
+    fn loaded(&self, events: &mut Vec<(&'static str, JsonValue)>) {
+        let Some(loaded) = &self.shown else {
+            return;
+        };
+        let c = loaded.session.comp.as_ref().expect("set by open");
+        events.push((
+            "loaded",
+            json!({
+                "width": c.width,
+                "height": c.height,
+                "fps": c.fps,
+                "rate": { "num": loaded.rate.num, "den": loaded.rate.den },
+                "duration": c.duration,
+                "pickable": self.pickable,
+                "tracks": loaded.tracks,
+            }),
+        ));
+    }
+
+    /// Whether what is shown plays in real time: the Studio's choice, or the composition's own.
+    fn real_time_now(&self) -> bool {
+        self.shown
+            .as_ref()
+            .is_some_and(|s| self.real_time.unwrap_or(s.tracks))
+    }
+
+    fn comp(&self) -> Option<&Comp> {
+        self.shown.as_ref().and_then(|s| s.session.comp.as_ref())
+    }
+
+    /// Answers the requests asked since the last answered, as the engine worker answers them; a draw is the view's own.
+    fn answer(&mut self, events: &mut Vec<(&'static str, JsonValue)>) {
+        let Some(shown) = &mut self.shown else {
+            return;
+        };
+        for (id, ask) in &self.asks {
+            if *id <= self.answered {
+                continue;
+            }
+            self.answered = *id;
+            // what solo and hide leave out may have changed: the frame is drawn again
+            self.last = None;
+            let answered = serde_json::from_value::<Request>(ask.clone())
+                .map_err(|e| format!("request: {e}"))
+                .and_then(|req| shown.session.answer(req, None))
+                .and_then(|step| match step {
+                    Step::Done(v) => Ok(v),
+                    _ => Err(
+                        "the native stage draws its own frames: ask boxes, hit, values or shown"
+                            .into(),
+                    ),
+                });
+            events.push((
+                "answer",
+                match answered {
+                    Ok(answer) => json!({ "id": id, "answer": answer }),
+                    Err(error) => json!({ "id": id, "error": error }),
+                },
+            ));
+        }
+    }
+
+    /// The time to draw: the paused time, or where playing has got to on the view's clock.
+    fn now(&mut self, clock: Duration, events: &mut Vec<(&'static str, JsonValue)>) -> f64 {
+        let duration = self.comp().map_or(0.0, |c| c.duration);
+        if !self.playing {
+            return self.t.clamp(0.0, duration);
+        }
+        let started = *self.started.get_or_insert(clock);
+        let mut t = self.t + (clock.saturating_sub(started)).as_secs_f64();
+        self.behind = false;
+        // exact plays every frame (#1534): the film falls behind the clock rather than skip one
+        if !self.real_time_now()
+            && let (Some((last, ..)), Some(shown)) = (&self.last, &self.shown)
+        {
+            let (held, lag) = exact(t, *last, shown.rate);
+            self.behind = lag > 0.0;
+            if self.behind {
+                self.started = Some(started + Duration::from_secs_f64(lag));
+                t = held;
+            }
+        }
+        if t >= duration {
+            self.playing = false;
+            self.started = None;
+            self.t = duration;
+            events.push(("ended", json!({})));
+            return duration;
+        }
+        // the frame that holds t, drawn at its start as an export draws it
+        let fps = self.comp().map_or(30.0, |c| c.fps).max(1.0);
+        frame_start(t, fps)
+    }
+}
+
+impl GpuRenderer for Stage {
+    fn prepare(&mut self, cx: &GpuContext<'_>) {
+        self.device = Some((cx.device().clone(), cx.queue().clone()));
+        self.waker = Some(cx.waker());
+        self.ticker = Some(Ticker::new(cx.waker()));
+    }
+
+    fn set_prop(&mut self, name: &str, value: Option<&JsonValue>) {
+        match name {
+            // every load is fetched and answered, the same source again too, as the engine page answers each: a load
+            // left unanswered (a theme change of a TSX composition asks for the same URL) had the Studio's watchdog
+            // remake the preview after 16 s
+            "load" => match value.and_then(JsonValue::as_str) {
+                Some(load) if self.source.as_deref() != Some(load) => {
+                    let url = load.split_once(' ').map_or(load, |(_, url)| url);
+                    self.fetch(url.to_owned());
+                    self.source = Some(load.to_owned());
+                }
+                Some(_) => {}
+                None => {
+                    self.source = None;
+                    // a compile under way ends unanswered: the loader's thread ends with it
+                    self.loader = None;
+                    self.shown = None;
+                }
+            },
+            "t" => {
+                self.t = value.and_then(JsonValue::as_f64).unwrap_or(0.0).max(0.0);
+                self.started = None;
+                self.last = None;
+            }
+            // a play asked while playing (Home, a layer's stretch played over): from `t` again, its clips cued again
+            "plays" => {
+                self.started = None;
+                self.last = None;
+                self.cued = false;
+            }
+            "request" => self.request = value.and_then(JsonValue::as_i64),
+            "follow" => {
+                self.follow = value
+                    .and_then(JsonValue::as_array)
+                    .map(|ids| {
+                        ids.iter()
+                            .filter_map(|i| i.as_str().map(str::to_owned))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+            }
+            "asks" => {
+                self.asks = value
+                    .and_then(JsonValue::as_array)
+                    .map(|asks| {
+                        asks.iter()
+                            .filter_map(|a| Some((a.get("id")?.as_u64()?, a.get("ask")?.clone())))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+            }
+            "realTime" => {
+                self.real_time = value.and_then(JsonValue::as_bool);
+                if let Some(shown) = &mut self.shown
+                    && let Some(media) = &mut shown.session.painter.media
+                {
+                    media.set_real_time(self.real_time.unwrap_or(shown.tracks));
+                }
+            }
+            "playing" => {
+                let playing = value.and_then(JsonValue::as_bool).unwrap_or(false);
+                if playing != self.playing {
+                    self.playing = playing;
+                    self.started = None;
+                    self.last = None;
+                    self.cued = false;
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn render(&mut self, frame: &mut GpuFrame<'_>) {
+        let mut events: Vec<(&'static str, JsonValue)> = vec![];
+        self.take_loaded(&mut events);
+        self.answer(&mut events);
+        let t = self.now(frame.time(), &mut events);
+        let (width, height, format) = (frame.width(), frame.height(), frame.format());
+        let Some((device, queue)) = &self.device else {
+            return;
+        };
+        if self.gpu.as_ref().is_none_or(|(f, _)| *f != format) {
+            self.gpu = Some((
+                format,
+                Renderer::with_output(device.clone(), queue.clone(), format),
+            ));
+        }
+        let gpu = &mut self.gpu.as_mut().expect("made above").1;
+        let Some(shown) = &mut self.shown else {
+            // nothing loaded yet: the view's background shows through
+            let target = frame.target().clone();
+            frame
+                .encoder()
+                .begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("moga-stage clear"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &target,
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    ..Default::default()
+                });
+            for (name, data) in events {
+                frame.emit(name, data);
+            }
+            return;
+        };
+        let Loaded { session, rate, .. } = shown;
+        let film = (t * rate.num as f64 / rate.den.max(1) as f64 + 1e-6).floor() as i64;
+        let at = At {
+            frame: film,
+            rate: *rate,
+        };
+        if self.playing
+            && let (Some(ticker), Some(started)) = (&self.ticker, self.started)
+        {
+            // the next film frame's start, on the view's clock, then on the system's
+            let next = Duration::from_secs_f64(
+                ((film + 1) as f64 * rate.den as f64 / rate.num.max(1) as f64 - self.t).max(0.0),
+            ) + started;
+            ticker.at(Instant::now() + next.saturating_sub(frame.time()));
+        }
+        if self.playing {
+            if let Some((f, size, prims)) = &self.last
+                && *f == film
+                && *size == (width, height)
+            {
+                gpu.draw(prims, frame.target());
+                for (name, data) in events {
+                    frame.emit(name, data);
+                }
+                return;
+            }
+            let mut time = json!({ "t": t });
+            if !self.follow.is_empty()
+                && let Ok(Step::Done(boxes)) = session.answer(
+                    Request::Boxes {
+                        at,
+                        ids: self.follow.clone(),
+                    },
+                    None,
+                )
+            {
+                time["boxes"] = boxes;
+            }
+            events.push(("time", time));
+        }
+        // as a player cues its playhead: the clips of the next half second opened and their first frames decoded
+        if !self.cued
+            && let Some(comp) = &session.comp
+        {
+            self.cued = true;
+            let until = std::time::Instant::now() + Duration::from_millis(500);
+            session.painter.cue(t, PREROLL, until, |p, s| {
+                comp.frame_with(s, &mut |item, span| p.laid(item, span, None))
+            });
+        }
+        let mut drawn = match session.frame_at(at) {
+            Ok(drawn) => drawn,
+            Err(message) => {
+                events.push(("error", json!({ "message": message })));
+                for (name, data) in events {
+                    frame.emit(name, data);
+                }
+                return;
+            }
+        };
+        // drawn at the view's size: the composition fitted and centred
+        let (w, h) = (width as f64, height as f64);
+        let k = (w / drawn.width).min(h / drawn.height);
+        let (dx, dy) = ((w - drawn.width * k) / 2.0, (h - drawn.height * k) / 2.0);
+        drawn.items.insert(
+            0,
+            Item::Push {
+                streak: None,
+                blur: 0.0,
+                matrix: [k, 0.0, 0.0, k, dx, dy],
+                opacity: 1.0,
+                clip: None,
+                corners: None,
+                grade: None,
+                filter: None,
+                blend: Default::default(),
+                mask: None,
+                warp: None,
+                displace: None,
+            },
+        );
+        drawn.items.push(Item::Pop);
+        drawn.width = w;
+        drawn.height = h;
+        let (prims, _) = session.painter.paint(&drawn);
+        if self.playing
+            && let Some(comp) = &session.comp
+        {
+            let painter = &mut session.painter;
+            // read ahead: the cuts of the next half second, so a cut waits on nothing
+            for step in 1..=moga_gpu::media::PREROLL_STEPS {
+                let lead = PREROLL * step as f64;
+                if t + lead >= comp.duration {
+                    break;
+                }
+                let at = t + lead;
+                let soon = comp.frame_with(at, &mut |item, span| painter.laid(item, span, None));
+                painter.preroll_from(t, at, &soon, |p, s| {
+                    comp.frame_with(s, &mut |item, span| p.laid(item, span, None))
+                });
+            }
+        }
+        // the engine submits its own work, before NSH submits the frame's encoder and shows the frame
+        gpu.draw(&prims, frame.target());
+        self.last = self.playing.then_some((film, (width, height), prims));
+        if let Some(request) = self.request.take() {
+            events.push(("shown", json!({ "request": request, "t": t })));
+        }
+        let behind = self.playing && self.behind;
+        if behind != self.told {
+            self.told = behind;
+            events.push(("waiting", json!({ "waiting": behind })));
+        }
+        for (name, data) in events {
+            frame.emit(name, data);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tracks(videos: &str) -> bool {
+        let src = format!(
+            r#"export default (
+  <Composition id="c" width={{200}} height={{200}} fps={{30}}>
+    <Group id="g">{videos}</Group>
+  </Composition>
+);"#
+        );
+        let out = format::compile(&src);
+        on_tracks(&out.comp.expect("compiles").nodes)
+    }
+
+    /// Every frame's own start is in that frame, so exact playing clamped to the next frame's start moves on to it.
+    #[test]
+    fn a_frames_start_is_in_that_frame() {
+        for f in 0..3000 {
+            let t = f as f64 / 30.0;
+            assert_eq!((frame_start(t, 30.0) * 30.0).round() as i64, f, "frame {f}");
+        }
+    }
+
+    /// Exact playing keeps the clock's pace when each frame comes late in its span, and falls behind only when a frame
+    /// takes longer than one.
+    #[test]
+    fn exact_playing_falls_behind_only_for_a_frame_slower_than_one() {
+        let rate = RateIn { num: 30, den: 1 };
+        let run = |late: f64| {
+            // the clock when each frame is drawn: asked at the next frame's start, drawn `late` seconds after
+            let (mut start, mut last, mut behind) = (0.0, 0_i64, 0);
+            let mut clock = 0.0_f64;
+            for _ in 0..300 {
+                let next = (last + 1) as f64 / 30.0 + start;
+                clock = clock.max(next) + late;
+                let (t, lag) = exact(clock - start, last, rate);
+                start += lag;
+                behind += (lag > 0.0) as i32;
+                last = (t * 30.0 + 1e-6).floor() as i64;
+            }
+            (last, clock, behind)
+        };
+        // 12 ms late each frame: still 300 frames in 10 s, never behind
+        let (last, clock, behind) = run(0.012);
+        assert_eq!(last, 300);
+        assert!((clock - 10.012).abs() < 1e-9, "{clock}");
+        assert_eq!(behind, 0);
+        // 50 ms a frame: every frame drawn, each behind the clock
+        let (last, clock, behind) = run(0.05);
+        assert_eq!(last, 300);
+        assert!(clock > 14.0, "{clock}");
+        assert_eq!(behind, 300);
+    }
+
+    /// A track composition (its videos on tracks, nested too) plays in real time, any other exact.
+    #[test]
+    fn a_composition_with_videos_on_tracks_plays_in_real_time() {
+        assert!(tracks(
+            r#"<Video id="a" src="a.mp4" w={100} h={100} track="v1" />"#
+        ));
+        assert!(!tracks(r#"<Video id="a" src="a.mp4" w={100} h={100} />"#));
+        assert!(!tracks(r#"<Rect id="r" w={10} h={10} />"#));
+    }
+}

@@ -2,7 +2,7 @@
 // top, then the open tabs (tabs.tsx), then the elements of the composition in front (tab-elements.tsx), or in an element's own tab the values it tunes (params.tsx). It is a part of the preview's own: a handle beside it (the layout's handle) makes
 // it wider or narrower within TAB_MIN..TAB_MAX, narrow it folds its tabs to their icons; resting on the handle says so,
 // and a click on it folds the column to its narrowest, the next opens it back to the width it had. The side button under its tabs moves it to the preview's other side.
-import { batch, signal, Text, untracked, View, type JSX, type ViewRef } from 'nsh';
+import { batch, Scroll, signal, Text, untracked, View, type JSX, type ViewRef } from 'nsh';
 import { Button as Press, ResizablePanel, ResizablePanelGroup, Tooltip, type ResizeHandleContext } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
 import { Icon } from '../ui/icon';
@@ -15,6 +15,8 @@ import { clearHover } from './element-hover';
 import { active, openTab, tabs } from '../store';
 import { boxOf, columnRefs, gridSlot, inside, openIndex, pin, pinKey, pins, unpin, type Box, type Pin } from './pins';
 import { TabPeek } from './tab-card';
+import { columnSizes } from './preview-layout';
+import { secondPress } from './double-press';
 import { ElementList, elementsShown } from './tab-elements';
 import { ParamList, paramsShown } from './param-rows';
 import { TsxNodes, tsxShown } from './tsx-nodes';
@@ -122,30 +124,31 @@ export function TabSide(props: { children: JSX.Element }) {
   );
 }
 
-/** The column's top part (its tabs) keeps at least this much, and the part under it (elements or values) this much. */
-const TOP_MIN = 96;
-const BOTTOM_MIN = 160;
-/** Folded to its heading, the part under the tabs keeps this much. */
-const FOLDED_MIN = 40;
-
 /** Its pin block level with the stage's frame, --space-5 under the header; --space-5 from the panel's edge (on the
  * right, with the body's own --space-3). On the right its --space-3 and the stage's --space-5 keep it --space-7 from
  * the frame; on the left the stage's own --space-7 does (preview.tsx). With the elements or values under the tabs open,
  * the column is two parts with a line between them to drag: the tabs on top, as tall as `tabsShare` of the column says
- * but never taller than they need, and the elements or values under them with the rest, each scrolling on its own, so
+ * (initially fitted to their contents), and the elements or values under them with the rest, each scrolling on its own, so
  * many tabs never push the values out of sight. */
 function TabColumn(props: { side: 'left' | 'right' }) {
-  // the column's height under its top padding (--space-5): what its two parts share
+  // Space below the column padding, shared by the visible sections.
   const height = signal(0);
   const grid = signal(0);
   // the tabs as tall as they are, uncut: the pin grid, the gap (--space-3), the list and the space under it (--space-2)
-  const needs = () => grid() + 8 + listNeeds() + 4;
+  const needs = () => Math.max(CELL + 2 * GAP, grid()) + 8 + listNeeds() + 4;
   // something under the tabs (elements or values), and whether it is open past its heading
   const under = () => elementsShown() || paramsShown() || tsxShown();
   const open = () => (elementsShown() && elementsOpen()) || (paramsShown() && paramsOpen()) || tsxShown();
-  const most = () => Math.max(TOP_MIN, Math.min(needs(), height() - (open() ? BOTTOM_MIN : FOLDED_MIN)));
-  // folded under them, the tabs take what they need; open, their share of the column
-  const size = () => (open() ? Math.min(most(), Math.max(TOP_MIN, tabsShare() * height())) : most());
+  const sizes = () => columnSizes(height() - 8, needs(), tabsShare(), open());
+  // Keep room for one open tab and the add/side buttons, even with many pins.
+  const pinHeight = () => Math.max(0, (under() ? sizes().top : height()) - (iconsOnly() ? 120 : 90));
+  const topClick = clicks(() => {
+    if (secondPress('preview-split')) queueMicrotask(() => setTabs({ share: null }));
+  });
+  const split = (h: ResizeHandleContext) => {
+    topClick(h.state);
+    return <View class="h-full w-full" testID="tabs-divider" />;
+  };
   // one layout whatever is under the tabs, so the list of tabs is never made again (it keeps its scroll)
   return (
     <View
@@ -158,30 +161,37 @@ function TabColumn(props: { side: 'left' | 'right' }) {
     >
       <ResizablePanelGroup
         axis="vertical"
-        class="flex-1"
+        class="flex-1 gap-(--panel-gap)"
         handleClass={V_HANDLE}
+        handleThumbClass="h-5 w-1 rounded-(--radius-full) bg-muted-foreground opacity-40 group-hover:opacity-100 group-active:opacity-100"
         handleAccessibilityLabel={tr('preview.tabs_split_resize')}
+        renderHandle={bind(split)}
         onResize={(e) => {
-          const h = height();
-          if (open() && e.sizes[0] !== undefined && e.sizes.length > 1 && h > 0) setTabs({ share: e.sizes[0] / h });
+          const h = height() - 8;
+          if (h <= 0 || e.sizes.length < 2) return;
+          if (open() && Math.abs(e.sizes[0]! - sizes().top) > 1) setTabs({ share: e.sizes[0]! / h });
         }}
       >
-        <ResizablePanel size={under() ? size() : null} minSize={TOP_MIN} maxSize={under() ? most() : null} fixed={under()} class="flex">
-          <View class="min-h-0 flex-1 gap-(--space-3) pb-(--space-2)" testID="tab-column-tabs">
-            <View onLayout={bind((e) => grid.set(e.bounds.size.height))}>
-              <PinGrid />
-            </View>
+        <ResizablePanel size={under() ? sizes().top : null} minSize={sizes().topMin} maxSize={under() ? sizes().topMax : null} fixed={under()} class="flex">
+          <View class="min-h-0 flex-1 gap-(--space-3) rounded-(--radius-lg) bg-surface-container-low pb-(--space-2)" testID="tab-column-tabs">
+            <Scroll class="shrink-0 grow-0" style={{ maxHeight: pinHeight() }}>
+              <View onLayout={bind((e) => grid.set(e.bounds.size.height))}>
+                <PinGrid room={pinHeight()} />
+              </View>
+            </Scroll>
             {/* a composition nested in the one in front: outlined where it is drawn while its tab is hovered or held */}
             <OpenTabs peek={(t) => peek(() => drawnOf(tabElements(t)))} />
           </View>
         </ResizablePanel>
-        <ResizablePanel visible={under()} minSize={open() ? BOTTOM_MIN : FOLDED_MIN} class="flex">
-          <View class="min-h-0 flex-1 gap-(--space-3) pt-(--space-2)" testID="tab-column-below">
+        <ResizablePanel visible={under()} minSize={sizes().middleMin} class="flex">
+          <View class="min-h-0 flex-1 gap-(--space-3) rounded-(--radius-lg) bg-surface-container-low p-(--space-2)" testID="tab-column-below">
             {/* compare mode on an agent's turn: its edits one by one, over the elements they touched, a handle between */}
             <WithEdits>
               <ElementList />
             </WithEdits>
-            <ParamList />
+            <If when={paramsShown()}>
+              <ParamList />
+            </If>
             {/* a composition in TSX: its layers, their nodes and their values */}
             <TsxNodes />
           </View>
@@ -193,7 +203,8 @@ function TabColumn(props: { side: 'left' | 'right' }) {
 
 /** The pinned tabs, a cell each in a grid that fits as many to a row as the column's width takes. With none, the block
  * says a tab dragged there is pinned: it stays, so nothing moves under a tab being dragged. */
-function PinGrid() {
+function PinGrid(props: { room: number }) {
+  const emptyHeight = () => Math.max(0, Math.min(CELL, props.room - 2 * GAP));
   const width = signal(0);
   const least = () => (iconsOnly() ? CELL : LABELLED_W);
   const per = () => Math.max(1, Math.floor((width() + GAP) / (least() + GAP)));
@@ -214,12 +225,12 @@ function PinGrid() {
     <View
       ref={bind((r: ViewRef) => (columnRefs().grid = r))}
       class="flex-row flex-wrap gap-(--space-2) rounded-(--radius-lg) bg-surface-container-high p-(--space-2)"
-      style={{ minHeight: CELL + 2 * GAP }}
+      style={{ minHeight: (pins().length ? CELL : emptyHeight()) + 2 * GAP }}
       onLayout={bind((e) => width.set(e.bounds.size.width - 2 * GAP))}
       testID="pin-grid"
     >
       <If when={!pins().length}>
-        <View class="flex-1 flex-row items-center justify-center gap-(--space-2)" style={{ height: CELL }} testID="pin-empty">
+        <View class="flex-1 flex-row items-center justify-center gap-(--space-2)" style={{ height: emptyHeight() }} testID="pin-empty">
           <Icon name="pin" size={16} tone="muted-foreground" />
           <If when={!iconsOnly()}>
             <Text class="min-w-0 shrink truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">

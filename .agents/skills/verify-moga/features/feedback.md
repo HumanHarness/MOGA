@@ -73,3 +73,5 @@ with `status: "open"`. The earlier reason stays on the thread and no fix was acc
 
 - Notes are anchored to a version (`anchor.version`); after an edit the trail says whether kept values still hold.
 - Notes today carry `scene`; with the document-model change they carry `elements` (element ids). Update this file when it lands.
+
+In two copies post the first two replies at once. Both ids must occur once in the thread, including after a new copy joins. Add different tags and remove a tag while a peer adds another. Check that the independent additions remain and that the removed tag stays gone. See `test/collaboration-races.test.ts` and `test/sync-collections.test.ts`.

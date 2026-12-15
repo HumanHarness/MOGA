@@ -169,6 +169,8 @@ fn plane_texture(
                 height: h as u32,
                 depth: 1,
             },
+            // the texture is ours (an IOSurface's): nothing else to release with it
+            None,
         );
         drop(hal);
         Some(device.create_texture_from_hal::<Metal>(
@@ -186,7 +188,11 @@ fn plane_texture(
                 format,
                 usage,
                 view_formats: &[],
+                texture_binding_view_dimension: None,
             },
+            // the frame decoded (or the page drawn) is its contents: wgpu never clears it; its state unknown to wgpu
+            wgpu::TextureUses::UNINITIALIZED,
+            true,
         ))
     }
 }

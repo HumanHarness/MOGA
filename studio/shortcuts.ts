@@ -8,6 +8,7 @@ import { effect, keymap, platform, signal, Storage } from 'nsh';
 import { composition, loadProject, noteOn, openTab, paletteOpen, playhead, playing, selection, tell, timeline, tellError } from './store';
 import { settingsOpen } from './features/settings-open';
 import { rpc } from './api';
+import { paramWrites } from './timeline-read';
 import { here } from './scope';
 import { newWindow } from './windows';
 import { opName } from './features/history';
@@ -19,6 +20,7 @@ import {
   sayAboutIt,
   subject,
   quoteSelection,
+  rewind,
   seek,
   setEnd,
   toggleFocus,
@@ -75,7 +77,12 @@ export async function step(name: 'undo' | 'redo') {
   const w = here();
   try {
     const r = await (name === 'undo' ? rpc('undo', {}, w) : rpc('redo', {}, w));
-    await w.run(loadProject);
+    await w.run(() => {
+      // An element tab can read from the parameter cache when the timeline
+      // only includes its children. Invalidate that cache before the reload.
+      paramWrites.update((n) => n + 1);
+      return loadProject();
+    });
     // the server says "撤回：set_format teaser"; in words, in the app's language: Undid: change format teaser
     const m = /^(撤回|重做)：([a-z_]+)(.*)$/s.exec(r.message);
     w.run(() => tell(m ? tr(m[1] === '撤回' ? 'shortcut.undid' : 'shortcut.redid', { what: opName(m[2]!) + m[3] }) : r.message));
@@ -213,7 +220,7 @@ export const ACTIONS: Action[] = [
       return tr('shortcut.start');
     },
     keys: 'home',
-    run: () => seek(0),
+    run: rewind,
   },
   {
     id: 'end',

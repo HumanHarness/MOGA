@@ -28,4 +28,14 @@ const EXPECT = {
   NoPromote: 'temporal violated',
 };
 
-check(here, 'Access', EXPECT);
+check(here, 'Access', EXPECT, [
+  {
+    module: 'Membership',
+    expect: {
+      Membership: 'pass',
+      KeepWriter: 'NoWrite violated',
+      KeepListener: 'NoDelivery violated',
+      LateNotice: 'KeepRejoined violated',
+    },
+  },
+]);

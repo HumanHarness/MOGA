@@ -7,7 +7,9 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { d1, r2, serve } from '../hub/local.ts';
+import type { Change } from '../core/sync-patch.ts';
+import { applyFor } from '../hub/room-apply.ts';
+import { d1, r2, rooms, serve } from '../hub/local.ts';
 import { chunkRow } from '../hub/ledger.ts';
 import { sweep } from '../hub/projects.ts';
 import { type Env } from '../hub/worker.ts';
@@ -19,6 +21,8 @@ import { tmpProject } from './helpers.ts';
 process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
 const bucket = r2();
 const env: Env = { DB: d1(), BLOBS: bucket, HUB_ADMIN_TOKEN: 'secret' };
+const localRooms = rooms(undefined, env);
+env.ROOMS = localRooms;
 const { server, url } = await serve(env);
 process.env.MOGA_HUB_URL = url;
 after(() => server.close());
@@ -49,6 +53,18 @@ test('cloud_save keeps a private snapshot and sends only what the cloud lacks', 
   write(laptop, 'chats/c1.json', '{"messages":[]}');
   write(laptop, '.env', 'SECRET=1');
   write(laptop, 'out/render.mp4', 'not uploaded');
+  const privateFiles = [
+    'chats/c1.context',
+    'components/card/.build/component.js',
+    'library/waiting.json',
+    'history/written',
+    'media/clip.mp4.partial',
+    'media/dot.png.moga-tmp',
+    'packages/@moga/card/private.key',
+    'pages/.env',
+    'styles/blue/.secret',
+  ];
+  for (const rel of privateFiles) write(laptop, rel, 'device only');
   const first = await run(laptop, 'cloud_save');
   cloudId = first.project;
   assert.match(cloudId, /^pj[a-z2-7]{20}$/);
@@ -58,6 +74,10 @@ test('cloud_save keeps a private snapshot and sends only what the cloud lacks', 
   assert.ok(m.files['moga.json'] && m.files['chats/c1.json'], 'a cloud save keeps the chats');
   assert.ok(!m.files['.env'] && !m.files['out/render.mp4'], '.env files and out/ never leave the computer');
 
+  for (const rel of privateFiles) {
+    assert.ok(!m.files[rel], rel);
+    write(laptop, rel, 'changed on this device');
+  }
   const again = await run(laptop, 'cloud_save');
   assert.equal(again.uploaded, 0, 'nothing changed: nothing is sent');
   write(laptop, 'notes.md', 'one more file');
@@ -276,4 +296,47 @@ test('a project made here whose first save never came is let go by the Hub; the 
   const saved = await run(dir, 'cloud_save');
   assert.notEqual(saved.project, made);
   assert.ok((await run(dir, 'cloud_projects')).projects.some((p: { id: string }) => p.id === saved.project));
+});
+
+test('a private save from an older copy cannot roll back a live conversion or a newer saved format', async () => {
+  as(ana);
+  const dir = tmpProject();
+  const first = await run(dir, 'cloud_save');
+  const baseUrl = url + '/v1/projects/' + first.project;
+  const headers = { authorization: 'Bearer ' + ana, 'content-type': 'application/json' };
+  const manifest = await (await fetch(baseUrl + '/snapshots/' + first.snapshot, { headers })).json();
+  const save = (opts: Record<string, unknown>) => fetch(baseUrl + '/snapshots', { method: 'POST', headers, body: JSON.stringify({ manifest, ...opts }) });
+  const ok = await save({ base: first.snapshot });
+  assert.equal(ok.status, 201, 'JSON saves remain compatible');
+  const { snapshot: base } = await ok.json();
+  const { core } = localRooms.all.get(first.project)!;
+  const who = { id: 'user_ana', admin: false };
+  const file = 'compositions/upgraded.tsx';
+  const value = 'export default <Composition id="upgraded" width={640} height={480} duration={2} fps={30} />;';
+  const apply = async (change: Change) => {
+    const { said } = await applyFor(core, { who, changes: [change] });
+    assert.ok('rev' in said, JSON.stringify(said));
+  };
+  const refuse = async (latest: string, opts: Record<string, unknown>) => {
+    const before = bucket.keys().filter((k) => k.startsWith('snapshots/'));
+    const res = await save(opts);
+    assert.equal(res.status, 409);
+    assert.match((await res.json()).error, /Update MOGA/);
+    assert.equal((await (await fetch(baseUrl, { headers })).json()).latest, latest);
+    assert.deepEqual(
+      bucket.keys().filter((k) => k.startsWith('snapshots/')),
+      before,
+    );
+  };
+  await apply({ file, path: [], value });
+  await refuse(base, { base });
+  await refuse(base, { force: true });
+  write(dir, file, value);
+  const next = await run(dir, 'cloud_save', { force: true });
+  await apply({ file, path: [], del: true });
+  await refuse(next.snapshot, { base: next.snapshot });
+  await refuse(next.snapshot, { base, force: true });
+  await apply({ file: 'fonts/fonts.css', path: [], value: '/* font */' });
+  await refuse(next.snapshot, { base: next.snapshot, projectFiles: true });
+  await run(dir, 'cloud_delete', { id: first.project });
 });

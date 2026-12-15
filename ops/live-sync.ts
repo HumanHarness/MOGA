@@ -168,6 +168,10 @@ export function liveShow<C extends { id: string; messages: unknown[] }>(dir: str
 
 /** Told when another copy's change was written into a project here. */
 export const remoteWrites = new Set<(dir: string, files: string[]) => void>();
+export function reportRemote(dir: string, files: string[]) {
+  remoteWrites.forEach((f) => f(dir, files));
+  for (const file of files) if (!file.endsWith('.json')) heard.forEach((f) => f(path.resolve(dir), file));
+}
 /** Whether this process keeps projects in sync: the app (`moga serve`) and the web version do; a CLI command or an
  * agent's MCP server only edits the files, which the app's watcher sends. One copy per folder, never two. media: how it
  * moves media files: all of them (the app), or 'lazy' (the web version, whose storage is small: it sends its own and
@@ -317,11 +321,11 @@ function begin(dir: string, room: string): LiveSync {
       sent = history.head(project)?.id ?? sent;
       return { device: thisDevice(), commits: commits.map((c) => ({ op: c.op, message: c.message, author: c.author })) };
     },
-    commit: (from) => {
+    commit: (from, superseded) => {
       // a copy that has no history yet (one that just joined) starts it with the project as it came, so what changes
       // from here on is recorded, with its device
       if (!history.head(project)) history.checkpoint(project);
-      else history.record(project, { ...commitOf(from), synced: true });
+      else history.record(project, { ...commitOf(from), synced: true, superseded });
       sent = history.head(project)!.id;
     },
     agreed: kept,
@@ -335,10 +339,7 @@ function begin(dir: string, room: string): LiveSync {
         fs.writeFileSync(agreedFile(room), JSON.stringify({ ...last, through: sent }));
       }, 500);
     },
-    onRemote: (files) => {
-      remoteWrites.forEach((f) => f(dir, files));
-      for (const file of files) if (!file.endsWith('.json')) heard.forEach((f) => f(path.resolve(dir), file));
-    },
+    onRemote: (files) => reportRemote(dir, files),
     onState: (s) => {
       present?.state(s.state);
       offlineSince = offlineFrom(offlineSince, s.state, Date.now());

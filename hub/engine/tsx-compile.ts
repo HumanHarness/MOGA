@@ -20,3 +20,7 @@ export async function tsxBoxesAt(_dir: string, _rel: string, _times: number[]): 
 export async function tsxProps(_dir: string, _rel: string, _id: string, _t: number): Promise<TsxProp[] | null | { diagnostics: TsxDiagnostic[] }> {
   throw away();
 }
+
+export const controlTracks: typeof import('../../ops/tsx-compile.ts').controlTracks = async () => {
+  throw new Error('control_bake_target and bake_control require the TSX compiler in MOGA (the app, CLI or web version)');
+};

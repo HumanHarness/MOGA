@@ -32,7 +32,7 @@ for (const colorScheme of ['light', 'dark'] as const)
       const b = box(app, `id:${id}`);
       expect(b.y + b.height).toBeLessThanOrEqual(rail.y + rail.height + 1);
     }
-    // the first switches stay, the properties panel (last in the default order) is folded
+    // the first switches stay, retired panels stay absent
     expect(app.shows('id:rail-chat')).toBe(true);
     expect(app.shows('id:rail-properties')).toBe(false);
     await app.wait(500);
@@ -40,28 +40,22 @@ for (const colorScheme of ['light', 'dark'] as const)
 
     // 更多 lists the folded panels; one pressed shows, and 更多 is selected while it shows
     await app.press('id:rail-more');
-    await app.waitFor('id:rail-more-properties');
-    await app.wait(400);
-    await app.screenshot(out(`rail-more-list-${colorScheme}`));
-    await app.press('id:rail-more-properties');
-    await app.waitFor('id:panel-properties');
-    await app.waitUntil(() => !app.shows('id:rail-more-list'));
-
-    // the panel's header switches its two states, the rows and the node graph
-    await app.press('id:props-view-graph');
+    await app.waitFor('id:rail-more-graph');
+    expect(app.shows('id:rail-more-properties')).toBe(false);
+    await app.screenshot(out('rail-more-list-' + colorScheme));
+    await app.press('id:rail-more-graph');
     await app.waitFor('id:graph-pane');
     await app.wait(400);
     await app.screenshot(out(`rail-more-graph-${colorScheme}`));
-    await app.press('id:props-view-props');
-    await app.waitFor('id:tsx-props-in-column');
+    expect(app.shows('id:panel-properties')).toBe(false);
   }, 120000);
 
 test('a tall window shows every switch and no 更多', async () => {
   const app = await openShort(1000);
   await app.waitFor('id:panel-chat', { timeout: 20000 });
-  await app.waitFor('id:rail-properties', { timeout: 5000 });
+  await app.waitFor('id:rail-graph', { timeout: 5000 });
   expect(app.shows('id:rail-more')).toBe(false);
-  expect(app.shows('id:rail-graph')).toBe(false);
+  expect(app.shows('id:rail-graph')).toBe(true);
 }, 120000);
 
 test('dragging a switch sideways still takes its panel out', async () => {

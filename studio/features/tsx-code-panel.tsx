@@ -6,14 +6,9 @@
 import { List, Text, View } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
-import { scoped } from '../scope';
 import { lineToPick, pickLines, tokens, type Token } from './tsx-code';
 import { tsxFlash, tsxLines, tsxState } from './tsx-open';
 import { pickTsx, tsxPick } from './tsx-picked';
-
-/** Which view the TSX part shows: the layers' rows (nodes) or the file (code). Kept while the app is open. */
-export type TsxView = 'nodes' | 'code';
-export const tsxView = scoped<TsxView>('nodes');
 
 const CODE = 'font-mono text-(length:--type-body-small) leading-(--type-body-small-line)';
 const SMALL = 'text-(length:--type-body-small) leading-(--type-body-small-line)';

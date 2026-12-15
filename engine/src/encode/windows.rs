@@ -37,6 +37,9 @@ use super::sound::Step;
 use super::{Backend, Codec, Layout, Planes, Rate, Settings, Summary};
 use crate::colour::Output;
 
+/// MFVideoPrimaries_Display_P3 (P3-D65), newer than these bindings, which end at ACES (12); the decoder reads it by
+/// the same value (`crate::media::windows`).
+const MF_VIDEO_PRIMARIES_DISPLAY_P3: i32 = 13;
 /// Media Foundation counts time in 100 ns.
 const TICKS: u64 = 10_000_000;
 const AUDIO_RATE: u32 = 48_000;
@@ -108,7 +111,6 @@ impl MediaFoundation {
             Codec::Hevc => MFVideoFormat_HEVC,
             Codec::ProRes => return Err("Media Foundation has no ProRes encoder".into()),
         };
-        // the tags Media Foundation has: BT.709 SDR and BT.2100; Display P3 (P3-D65) has no tag of its own here
         let (primaries, transfer, matrix) = match s.colour {
             Output::Srgb => (
                 MFVideoPrimaries_BT709.0,
@@ -125,7 +127,13 @@ impl MediaFoundation {
                 MFVideoTransFunc_HLG.0,
                 MFVideoTransferMatrix_BT2020_10.0,
             ),
-            other => return Err(format!("Media Foundation cannot tag {other:?} video")),
+            // P3-D65 with BT.709's curve and matrix, as Apple writes Display P3 video (and the ffmpeg path, smpte432)
+            Output::DisplayP3 => (
+                MF_VIDEO_PRIMARIES_DISPLAY_P3,
+                MFVideoTransFunc_709.0,
+                MFVideoTransferMatrix_BT709.0,
+            ),
+            Output::ExtendedLinear => unreachable!("refused by Settings::layout"),
         };
         let (w, h) = (s.width, s.height);
         let rate = crate::time::Rate::from_f64(s.fps);
@@ -482,6 +490,9 @@ impl Backend for MediaFoundation {
             Vec::new()
         };
         super::faststart::faststart(&self.s.path, &extra)?;
+        // the stream's own colour description, which players read first: NVIDIA's encoders write their own, with
+        // HLG's transfer and Display P3's primaries as 0 (reserved), though the MP4 sink tags the box right
+        super::vui::describe(&self.s.path, self.s.colour.h273())?;
         let bytes = std::fs::metadata(&self.s.path)
             .map(|m| m.len())
             .unwrap_or(0);

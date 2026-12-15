@@ -307,6 +307,9 @@ pub struct Painter {
     cuts: HashMap<(String, String, i64), Option<i64>>,
     /// `<Shader>`s read, by source
     shaders: shader::Cache,
+    /// The picture each video's track (else the video itself) showed: in the frame drawn before, and in this one. In a
+    /// real-time preview a clip not decoded yet shows its track's picture from the draw before ([`media::Media::set_real_time`]).
+    held: [HashMap<String, Arc<media::Picture>>; 2],
 }
 
 impl Painter {
@@ -328,6 +331,7 @@ impl Painter {
             room: (0, 0),
             cuts: HashMap::new(),
             shaders: shader::Cache::default(),
+            held: Default::default(),
         }
     }
 
@@ -532,10 +536,27 @@ impl Painter {
         all
     }
 
+    /// What `frame` lays out, as [`Painter::paint`] would draw it, without drawing it: no clip is asked for, opened or
+    /// moved on to a new frame, and the pictures tracks hold stay as the frame drawn last left them. A page bake lays
+    /// out the frames ahead of the one a preview rests on (protocol.rs `PageBake`); painting them would count each as
+    /// a frame drawn, so the clips the preview shows would be let go as out of view and the preview's host asked for
+    /// them again under other keys (#1546).
+    pub fn layout_only(&mut self, frame: &Frame) -> Prims {
+        let media = self.media.take();
+        let held = std::mem::take(&mut self.held);
+        let (prims, _) = self.paint(frame);
+        self.media = media;
+        self.held = held;
+        prims
+    }
+
     pub fn paint(&mut self, frame: &Frame) -> (Prims, Tally) {
         if let Some(m) = &mut self.media {
             m.next_frame();
         }
+        let [before, now] = &mut self.held;
+        std::mem::swap(before, now);
+        now.clear();
         let mut out = Prims {
             width: frame.width.round() as u32,
             height: frame.height.round() as u32,
@@ -1084,8 +1105,32 @@ impl Painter {
                     }
                     let got = match (&mut self.media, item) {
                         (None, _) => Err(media::Error("no media to draw from".into())),
-                        (Some(m), Item::Video { id, still, fps, .. }) => {
-                            m.still_for(src, id, *still, *fps)
+                        (
+                            Some(m),
+                            Item::Video {
+                                id,
+                                track,
+                                still,
+                                fps,
+                                ..
+                            },
+                        ) => {
+                            let hold = if track.is_empty() {
+                                format!("#{id}")
+                            } else {
+                                track.clone()
+                            };
+                            let got = match m.still_for(src, id, *still, *fps) {
+                                // not decoded yet in a real-time preview: the track holds what it showed
+                                Err(e) if e.0 == media::PENDING && m.real_time() => {
+                                    self.held[0].get(&hold).cloned().ok_or(e)
+                                }
+                                got => got,
+                            };
+                            if let Ok(p) = &got {
+                                self.held[1].insert(hold, p.clone());
+                            }
+                            got
                         }
                         (Some(m), _) => m.picture(src),
                     };
@@ -2659,5 +2704,107 @@ mod emoji_tests {
         let x0 = paths.iter().map(|p| p.bounds[0]).fold(f32::MAX, f32::min);
         let x1 = paths.iter().map(|p| p.bounds[2]).fold(f32::MIN, f32::max);
         assert!((60.0..110.0).contains(&(x1 - x0)), "{x0}..{x1}");
+    }
+}
+
+#[cfg(test)]
+mod hold_tests {
+    use super::*;
+    use media::{Backend, Decoder, Error, Layout, Pace, Picture, Timing};
+    use std::path::Path;
+
+    /// A clip whose frames are one pixel of 100 (a.mp4) or 200 (anything else), taking 40 ms each to decode.
+    struct Slow;
+    struct SlowClip(Timing, u8);
+    impl Backend for Slow {
+        fn name(&self) -> &'static str {
+            "slow"
+        }
+        // it only sleeps, so it takes turns with no other backend's decoders (the tests running beside it)
+        fn turns(&self) -> std::sync::Arc<media::Turns> {
+            media::Turns::new(4)
+        }
+        fn open_clip(&self, path: &Path) -> Result<Box<dyn Decoder>, Error> {
+            let n = 300;
+            let timing = Timing {
+                times: (0..n).map(|i| i as f64 / 30.0).collect(),
+                end: n as f64 / 30.0,
+            };
+            let v = if path.ends_with("a.mp4") { 100 } else { 200 };
+            Ok(Box::new(SlowClip(timing, v)))
+        }
+    }
+    impl Decoder for SlowClip {
+        fn timing(&self) -> &Timing {
+            &self.0
+        }
+        fn frame(&mut self, _: usize) -> Result<Picture, Error> {
+            std::thread::sleep(std::time::Duration::from_millis(40));
+            Ok(Picture::new(1, 1, Layout::Rgba8, vec![self.1; 4], 0))
+        }
+    }
+
+    fn shown(p: &mut Painter, frame: &Frame) -> Vec<u8> {
+        let (prims, _) = p.paint(frame);
+        prims
+            .ops
+            .iter()
+            .filter_map(|o| match o {
+                Op::Picture(q) => Some(prims.pictures[q.picture as usize].pixels[0]),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// #1534: in a real-time preview, a cut on a track whose incoming clip is not decoded yet shows the track's picture
+    /// from the frame before, and nothing waits; exact waits and shows the incoming clip.
+    #[test]
+    fn in_real_time_a_track_holds_its_picture_until_the_clip_cut_to_is_decoded() {
+        let src = r#"export default (<Composition id="t" width={64} height={64} fps={30} duration={4}>
+            <Group id="ga" duration={1}><Video id="a" src="a.mp4" track="v1" w={64} h={64} x={32} y={32} /></Group>
+            <Group id="gb" start={1} duration={3}><Video id="b" src="b.mp4" track="v1" w={64} h={64} x={32} y={32} /></Group>
+        </Composition>);"#;
+        let compiled = crate::format::compile(src);
+        assert_eq!(
+            compiled.errors(),
+            0,
+            "{}",
+            serde_json::to_string(&compiled).unwrap()
+        );
+        let comp = compiled.comp.unwrap();
+        for real_time in [true, false] {
+            let mut p = Painter::new(false);
+            let mut m = media::Media::new(Box::new(Slow), "/").pace(Pace::Live);
+            m.set_real_time(real_time);
+            p.media = Some(m);
+            // a plays: drawn once its first frame is back
+            let mut k = 0;
+            while shown(&mut p, &comp.frame(k as f64 / 30.0)) != [100] {
+                assert!(
+                    real_time && k < 25,
+                    "a never shown (real time {real_time}, k {k})"
+                );
+                k += 1;
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            // and plays on up to the cut
+            for k in k + 1..30 {
+                assert_eq!(shown(&mut p, &comp.frame(k as f64 / 30.0)), [100]);
+            }
+            if !real_time {
+                // exact: the cut waits for b
+                assert_eq!(shown(&mut p, &comp.frame(1.0)), [200]);
+                continue;
+            }
+            let t = std::time::Instant::now();
+            assert_eq!(shown(&mut p, &comp.frame(1.0)), [100], "the track holds a");
+            assert!(t.elapsed().as_millis() < 30, "{:?}", t.elapsed());
+            let mut k = 31;
+            while shown(&mut p, &comp.frame(k as f64 / 30.0)) != [200] {
+                assert!(k < 60, "b never shown");
+                k += 1;
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+        }
     }
 }

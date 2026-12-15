@@ -87,6 +87,8 @@ pub struct Comp {
     pub theme: Theme,
     pub background: Option<String>,
     pub nodes: Vec<Node>,
+    /// Component inputs retained for inspection, separate from the enclosing group's attributes.
+    pub instance_inputs: HashMap<String, Props>,
     /// standard library paths, keyed by their element and parameter values (not by any text), so a thousand stars of
     /// three sizes are built three times
     pub paths: PathCache,
@@ -768,24 +770,25 @@ impl Compiler<'_, '_> {
     }
 
     /// `ref("a")`, or `[ref("a"), ref("b")]` where a list is taken: the ids named, each with where it is written.
-    fn refs(&mut self, x: &Expression, tag: &str, layer: &str, one: bool) -> Vec<(String, Span)> {
-        let one_ref = |x: &Expression| -> Option<(String, Span)> {
-            let Expression::CallExpression(c) = x else {
-                return None;
-            };
-            let Expression::Identifier(f) = &c.callee else {
-                return None;
-            };
-            if f.name != "ref" || c.arguments.len() != 1 {
-                return None;
-            }
-            match c.arguments[0].as_expression().map(unparen) {
-                Some(Expression::StringLiteral(s)) => {
-                    Some((s.value.as_str().unwrap_or("").to_owned(), c.span))
-                }
-                _ => None,
-            }
+    fn one_ref(x: &Expression) -> Option<(String, Span)> {
+        let Expression::CallExpression(c) = x else {
+            return None;
         };
+        let Expression::Identifier(f) = &c.callee else {
+            return None;
+        };
+        if f.name != "ref" || c.arguments.len() != 1 {
+            return None;
+        }
+        match c.arguments[0].as_expression().map(unparen) {
+            Some(Expression::StringLiteral(s)) => {
+                Some((s.value.as_str().unwrap_or("").to_owned(), c.span))
+            }
+            _ => None,
+        }
+    }
+
+    fn refs(&mut self, x: &Expression, tag: &str, layer: &str, one: bool) -> Vec<(String, Span)> {
         let shape = if one {
             "in={ref(\"draw\")}"
         } else {
@@ -801,7 +804,7 @@ impl Compiler<'_, '_> {
         };
         let mut out = vec![];
         for it in items {
-            match one_ref(unparen(it)) {
+            match Self::one_ref(unparen(it)) {
                 Some(r) => out.push(r),
                 None => self.error(
                     "bad-ref",
@@ -1811,6 +1814,8 @@ pub struct ParamDecl {
     pub default: Option<f64>,
     #[serde(rename = "defaultText", skip_serializing_if = "Option::is_none")]
     pub default_text: Option<String>,
+    #[serde(rename = "defaultBool", skip_serializing_if = "Option::is_none")]
+    pub default_bool: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub min: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1877,6 +1882,8 @@ pub enum Expr {
     Units,
     /// a component's declared parameter, by its index; replaced by the value an instance gives it
     Arg(usize),
+    /// A layout measurement in the calling scope. Resolve the target before prefixing local ids.
+    LayoutArg(usize, usize),
     /// a keyframed value an instance gave a parameter
     Keys(Arc<Vec<Key>>),
     Neg(Box<Expr>),
@@ -2385,15 +2392,20 @@ const FUNCS: &[(&str, Func, usize)] = &[
 
 /// An expression compiled to a stack program, as Blender's simple expressions are: no script runs, a frame evaluates
 /// a few instructions.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 pub struct Program {
     code: Vec<Inst>,
     keys: Vec<Arc<Vec<Key>>>,
     eases: Vec<Arc<Ease>>,
     /// the elements it reads the laid-out size of
     names: Vec<Arc<str>>,
-    /// as written, for an instance to put its values in
-    expr: Expr,
+    /// as written, for an instance to put its values in or a `map`'s copy to name its own elements in; `None` once
+    /// nothing can change it ([`Program::settled`]): a composition's instances hold a program for each value they
+    /// fill, and a tree for each of them was most of a compiled composition (68 MB of kinetic-type's 136 MB)
+    expr: Option<Arc<Expr>>,
+    /// reads a laid-out size, position or run of an element by its id, which an instance prefixes and a `map`'s copy
+    /// renames
+    reads_layout: bool,
     /// reads a component's parameter, so it is only complete inside an instance
     pub uses_arg: bool,
     /// false when the value is the same at every time, so a cache keyed on parameters can keep it
@@ -2430,6 +2442,22 @@ enum Inst {
     Ease(usize),
     /// a run of a text's box (`Expr::Span`): its id and runs from the table of names, and which of x, y, w, h
     Span(usize, usize),
+}
+
+/// Two programs are the same when they run the same: what they were written as is not compared, as a settled one
+/// no longer has it.
+impl PartialEq for Program {
+    fn eq(&self, other: &Self) -> bool {
+        self.code == other.code
+            && self.keys == other.keys
+            && self.eases == other.eases
+            && self.names == other.names
+            && self.uses_arg == other.uses_arg
+            && self.uses_t == other.uses_t
+            && self.uses_i == other.uses_i
+            && self.uses_u == other.uses_u
+            && self.reads_layout == other.reads_layout
+    }
 }
 
 impl Program {
@@ -2477,9 +2505,11 @@ impl Program {
                 Expr::U => code.push(Inst::U),
                 Expr::Units => code.push(Inst::Units),
                 // unfilled: the parameter's place holds nothing
-                Expr::Arg(_) | Expr::Text(..) | Expr::Sum(..) | Expr::TextAt(..) => {
-                    code.push(Inst::Num(0.0))
-                }
+                Expr::Arg(_)
+                | Expr::LayoutArg(..)
+                | Expr::Text(..)
+                | Expr::Sum(..)
+                | Expr::TextAt(..) => code.push(Inst::Num(0.0)),
                 Expr::Keys(k) => {
                     code.push(Inst::Keys(tb.keys.len()));
                     tb.keys.push(k.clone());
@@ -2505,7 +2535,7 @@ impl Program {
                 }
             }
         }
-        let written = e.clone();
+        let written = Arc::new(e.clone());
         let e = e.fold();
         let mut code = vec![];
         let mut tb = Tables {
@@ -2520,13 +2550,16 @@ impl Program {
                 matches!(
                     x,
                     Expr::Arg(_)
+                        | Expr::LayoutArg(..)
                         | Expr::Text(..)
                         | Expr::Sum(..)
                         | Expr::TextAt(..)
                         | Expr::Span(_, SpanText::Arg(_) | SpanText::Item(..), _)
                 )
             }),
-            expr: written,
+            reads_layout: written
+                .has(&|x| matches!(x, Expr::Size(..) | Expr::Measure(..) | Expr::Span(..))),
+            expr: Some(written),
             keys,
             names,
             eases,
@@ -2546,6 +2579,41 @@ impl Program {
             uses_i: code.contains(&Inst::I),
             uses_u: code.iter().any(|c| matches!(c, Inst::U | Inst::Units)),
             code,
+        }
+    }
+
+    /// The program as written, unless it was settled.
+    fn written(&self) -> Option<&Expr> {
+        self.expr.as_deref()
+    }
+
+    /// Whether an instance or a `map`'s copy may still change it: it reads a parameter, or an element by its id.
+    fn open(&self) -> bool {
+        self.uses_arg || self.reads_layout
+    }
+
+    /// Itself, without what it was written as once nothing can change it: what an instance filled in, where most
+    /// of a composition's programs are made, keeps only its instructions.
+    fn settled(mut self) -> Program {
+        if !self.open() {
+            self.expr = None;
+        }
+        self
+    }
+
+    /// Filled in for an instance, or itself when nothing in it is the instance's.
+    fn filled(&self, nums: &[Expr], texts: &[String], prefix: &str) -> Program {
+        match self.written() {
+            Some(e) if self.open() => Program::new(&e.fill(nums, texts, prefix)).settled(),
+            _ => self.clone(),
+        }
+    }
+
+    /// For copy `n` of a `map`'s template, or itself when it names none of the template's elements.
+    fn copied(&self, own: &dyn Fn(&str) -> bool, n: usize) -> Program {
+        match self.written() {
+            Some(e) if self.reads_layout => Program::new(&e.copy_ids(own, n)),
+            _ => self.clone(),
         }
     }
 
@@ -2757,6 +2825,11 @@ impl Expr {
                 .checked_sub(2)
                 .map_or(Expr::Num(0.0), |k| args[k].clone()),
             Expr::Arg(ARG_START) => args.last().cloned().unwrap_or(Expr::Num(0.0)),
+            Expr::LayoutArg(k, field) => match args.get(*k) {
+                Some(Expr::Size(id, _)) => Expr::Size(id.clone(), *field),
+                Some(Expr::Arg(i)) => Expr::LayoutArg(*i, *field),
+                _ => Expr::Num(0.0),
+            },
             Expr::Arg(k) => args.get(*k).cloned().unwrap_or(Expr::Num(0.0)),
             // unrolled: each item's body, its sizes read from that item's copy of what a `map` made
             Expr::Sum(k, slot, body) => {
@@ -2892,6 +2965,7 @@ impl Expr {
             | Expr::U
             | Expr::Units
             | Expr::Arg(_)
+            | Expr::LayoutArg(..)
             | Expr::Text(..)
             | Expr::Sum(..)
             | Expr::TextAt(..) => 0.0,
@@ -2958,7 +3032,9 @@ pub enum Type {
     Motion,
     String,
     Color,
+    #[serde(rename = "boolean")]
     Bool,
+    Layout,
     PathData,
     Points,
     Split,
@@ -3193,6 +3269,8 @@ const VIDEO: &[Spec] = &[
     p("start", Type::Number, false, None),
     p("offset", Type::Number, false, Some((0.0, 1e6))),
     p("speed", Type::Number, false, Some((0.0, 100.0))),
+    // the track composition's track it is on: what a real-time preview holds while it is not decoded yet
+    p("track", Type::String, false, None),
 ];
 const REPEAT: &[Spec] = &[
     p("count", Type::Number, true, Some((0.0, 100000.0))),
@@ -3361,6 +3439,7 @@ const CAMERA: &[Spec] = &[
 /// a null (After Effects' null object): never drawn, a transform other layers follow through `parent`, live from
 /// `start` for `duration`
 const NULL: &[Spec] = &[
+    p("value", Type::Number, true, None),
     p("start", Type::Number, false, None),
     p("duration", Type::Number, false, Some((0.0, 86400.0))),
 ];
@@ -3598,6 +3677,8 @@ pub struct Editable {
 pub struct Output {
     #[serde(skip)]
     pub comp: Option<Comp>,
+    #[serde(skip)]
+    bindings: Vec<ControlBinding>,
     pub diagnostics: Vec<Diagnostic>,
     pub editable: Vec<Editable>,
     /// the source with lint's fixes applied, when there were any
@@ -3610,7 +3691,56 @@ pub struct Output {
     pub component: Option<Component>,
 }
 
+#[derive(Debug)]
+struct ControlBinding {
+    sources: Vec<String>,
+    element: String,
+    attr: &'static str,
+    program: Program,
+}
+
 impl Output {
+    /// Sample the same program that paints the frame, before a layer flattens its nodes into draw order.
+    pub fn control_tracks(&self, source: &str) -> Result<serde_json::Value, String> {
+        let comp = self
+            .comp
+            .as_ref()
+            .filter(|_| self.errors() == 0)
+            .ok_or("Fix compilation errors before baking")?;
+        let frames = comp.frames();
+        let mut tracks = vec![];
+        for binding in &self.bindings {
+            if !binding.sources.iter().any(|id| id == source) {
+                continue;
+            }
+            let p = &binding.program;
+            if binding.sources.iter().any(|id| id != source)
+                || p.uses_i
+                || p.uses_u
+                || p.uses_arg
+                || !p.names.is_empty()
+                || p.keys
+                    .iter()
+                    .any(|keys| keys.iter().any(|k| k.live.is_some()))
+            {
+                return Err("Bake one control at a time without other live dependencies".into());
+            }
+            if frames <= 0 || frames > 36000 / (tracks.len() as i64 + 1) {
+                return Err("A bake can write at most 36000 keys".into());
+            }
+            let mut values = Vec::with_capacity(frames as usize);
+            for frame in 0..frames {
+                let value = p.run(comp.time_of(frame), 0.0);
+                if !value.is_finite() {
+                    return Err("Non-finite control result".into());
+                }
+                values.push(value);
+            }
+            tracks.push(serde_json::json!({"element": binding.element, "attr": binding.attr, "values": values}));
+        }
+        Ok(serde_json::json!({"fps":comp.fps, "tracks":tracks}))
+    }
+
     pub fn errors(&self) -> usize {
         self.diagnostics
             .iter()
@@ -3756,6 +3886,8 @@ fn compile_file(
         shader_root: false,
         filter_instance: false,
         locals: vec![],
+        controls: HashMap::new(),
+        reading: None,
         own: None,
         clip: vec![],
         layer: None,
@@ -3771,6 +3903,7 @@ fn compile_file(
         abouts: vec![],
         parents: HashMap::new(),
         measures: vec![],
+        instance_inputs: HashMap::new(),
     };
     for d in parsed.diagnostics.errors() {
         let at = d.labels.first().map(|l| l.offset() as u32).unwrap_or(0);
@@ -3920,6 +4053,10 @@ struct Compiler<'s, 'r> {
     /// the keyframes under the expression being compiled (`{ keys, expr: (value, t) => … }`): `value`, and what
     /// `loopOut`, `loopIn` and `valueAt` read
     own: Option<Arc<Vec<Key>>>,
+    /// Earlier literal controls on the composition clock. Sharing their keys keeps each read constant in size.
+    controls: HashMap<String, Expr>,
+    /// Only numeric arrows may read controls. Remember the source even when the expression folds to a constant.
+    reading: Option<Vec<String>>,
     /// the clips elements are in, innermost last: (start, duration) in seconds, which an expression reads as `start`
     /// and `duration`
     clip: Vec<(f64, f64)>,
@@ -3927,6 +4064,7 @@ struct Compiler<'s, 'r> {
     parents: HashMap<String, Span>,
     /// every `depthOf` and `positionOf` written, checked once the composition's ids are all known (`check_measures`)
     measures: Vec<Measured>,
+    instance_inputs: HashMap<String, Props>,
     /// the `<Layer>` being read, when inside one: what a layer may hold is checked against it (`layer-holds`)
     layer: Option<String>,
     /// the `<Draw>` and `<Output>` read in the layer being read, in source order
@@ -3970,6 +4108,7 @@ struct Measured {
     param: &'static str,
     id: Arc<str>,
     depth: bool,
+    layout: bool,
     span: Span,
 }
 
@@ -4405,6 +4544,7 @@ impl Compiler<'_, '_> {
             ty,
             default: None,
             default_text: None,
+            default_bool: None,
             min: None,
             max: None,
             group: None,
@@ -4515,10 +4655,12 @@ impl Compiler<'_, '_> {
                 ty: Type::Number,
                 default: None,
                 default_text: None,
+                default_bool: None,
                 min: None,
                 max: None,
                 group: None,
             };
+            let mut default_span = None;
             for f in &d.properties {
                 let ObjectPropertyKind::ObjectProperty(f) = f else {
                     continue;
@@ -4539,17 +4681,26 @@ impl Compiler<'_, '_> {
                             Some("color") => Type::Color,
                             Some("string") => Type::String,
                             Some("list") => Type::List,
+                            Some("boolean") => Type::Bool,
+                            Some("layout") => Type::Layout,
                             other => {
                                 let got = other.unwrap_or("");
-                                let sug = closest(got, &["number", "color", "string", "list"])
-                                    .map(|n| format!("did you mean \"{n}\"?"));
-                                self.error("bad-params", &format!("a parameter's type is number, color, string or list, not \"{got}\""), f.value.span(), None, Some(&name), sug);
+                                let sug = closest(
+                                    got,
+                                    &["number", "color", "string", "list", "boolean", "layout"],
+                                )
+                                .map(|n| format!("did you mean \"{n}\"?"));
+                                self.error("bad-params", &format!("a parameter's type is number, color, string, list, boolean or layout, not \"{got}\""), f.value.span(), None, Some(&name), sug);
                                 Type::Number
                             }
                         }
                     }
                     "default" => {
+                        default_span = Some(f.value.span());
                         decl.default = number(&f.value);
+                        if let Expression::BooleanLiteral(b) = unparen(&f.value) {
+                            decl.default_bool = Some(b.value);
+                        }
                         decl.default_text = match unparen(&f.value) {
                             Expression::ArrayExpression(a) => {
                                 self.list(a, &name).map(|l| l.join(&LIST_SEP.to_string()))
@@ -4577,6 +4728,23 @@ impl Compiler<'_, '_> {
                         self.error("bad-params", &format!("a parameter takes type, default, min, max, group and id, not `{other}`"), f.key.span(), None, Some(&name), sug);
                     }
                 }
+            }
+            if let Some(span) = default_span
+                && (decl.ty == Type::Layout
+                    || (decl.ty == Type::Bool) != decl.default_bool.is_some())
+            {
+                self.error(
+                    "bad-params",
+                    if decl.ty == Type::Layout {
+                        "a layout target is supplied by the caller, omit its default"
+                    } else {
+                        "a boolean default belongs to a boolean parameter and must be true or false"
+                    },
+                    span,
+                    None,
+                    Some(&name),
+                    None,
+                );
             }
             if out.iter().any(|p| p.id == decl.id) {
                 self.error(
@@ -4658,6 +4826,7 @@ impl Compiler<'_, '_> {
             scheme,
             theme,
             nodes,
+            instance_inputs: std::mem::take(&mut self.instance_inputs),
             paths: PathCache::default(),
         })
     }
@@ -4706,6 +4875,17 @@ impl Compiler<'_, '_> {
                     Some(&m.el),
                     Some(m.param),
                     sug,
+                );
+                continue;
+            }
+            if m.layout && ids.iter().filter(|id| **id == &*m.id).count() != 1 {
+                self.error(
+                    "ambiguous-ref",
+                    &format!("layout target `{}` is not unique in the caller", m.id),
+                    m.span,
+                    Some(&m.el),
+                    Some(m.param),
+                    None,
                 );
                 continue;
             }
@@ -5008,6 +5188,24 @@ impl Compiler<'_, '_> {
         };
         let (id, mut props) = self.attrs(el, Some(kind), &[]);
         let id = id.unwrap_or_default();
+        if kind == Kind::Null
+            && !self.in_component
+            && self.clip.len() == 1
+            && !props.contains_key("start")
+            && !props.contains_key("duration")
+            && let Some(param) = props.get("value")
+        {
+            let value = match param {
+                Param::Fixed(Value::Num(n)) => Some(Expr::Num(*n)),
+                Param::Keys(keys) if keys.iter().all(|k| k.live.is_none()) => {
+                    Some(Expr::Keys(Arc::new(keys.clone())))
+                }
+                _ => None,
+            };
+            if let Some(value) = value {
+                self.controls.insert(id.clone(), value);
+            }
+        }
         if kind == Kind::Html {
             self.page_check(el, &id);
         }
@@ -5349,10 +5547,31 @@ impl Compiler<'_, '_> {
         let mut nums = vec![];
         let mut texts = vec![];
         for d in &c.params {
+            if !self.in_component && d.ty != Type::Layout {
+                let input = props.get(d.name).cloned().or_else(|| {
+                    (d.ty == Type::Bool)
+                        .then(|| Param::Fixed(Value::Bool(d.default_bool.unwrap_or(false))))
+                });
+                if let Some(value) = input {
+                    self.instance_inputs
+                        .entry(id.clone())
+                        .or_default()
+                        .insert(d.name, value);
+                }
+            }
             nums.push(match props.get(d.name) {
+                Some(Param::Fixed(Value::Bool(b))) => Expr::Num(if *b { 1.0 } else { 0.0 }),
+                None if d.ty == Type::Bool => Expr::Num(if d.default_bool.unwrap_or(false) {
+                    1.0
+                } else {
+                    0.0
+                }),
                 Some(Param::Fixed(Value::Num(v))) => Expr::Num(*v),
                 Some(Param::Keys(k)) => Expr::Keys(Arc::new(k.clone())),
-                Some(Param::Expr(p)) => p.expr.clone(),
+                Some(Param::Expr(p)) => p
+                    .written()
+                    .cloned()
+                    .expect("a call's values are parsed from it here; only what an instance fills in is settled"),
                 _ => Expr::Num(d.default.unwrap_or(0.0)),
             });
             texts.push(match props.get(d.name) {
@@ -5820,7 +6039,7 @@ impl Compiler<'_, '_> {
                     }
                 }
             }
-            Type::Bool => {
+            Type::Bool | Type::Layout => {
                 self.type_error(span, spec, el, &format!("\"{v}\""));
                 None
             }
@@ -6106,6 +6325,33 @@ impl Compiler<'_, '_> {
                     .map_or_else(|| q.value.raw.to_string(), str::to_owned);
                 self.string(&text, tl.span, spec, el, path)
             }
+            Expression::CallExpression(c)
+                if spec.ty == Type::Layout
+                    || (spec.ty == Type::String && spec.name == "parent") =>
+            {
+                let Some((target, span)) = Self::one_ref(x) else {
+                    self.type_error(c.span, spec, el, "a call other than ref with a literal id");
+                    return None;
+                };
+                if target.is_empty() || target.contains('/') {
+                    self.type_error(c.span, spec, el, "an empty or qualified id");
+                    return None;
+                }
+                // The composition graph writes parent={ref("rig")}. Resolve it with
+                // the same sibling and cycle checks as the literal parent="rig".
+                if spec.name == "parent" && spec.ty == Type::String {
+                    return Some(Param::Fixed(Value::Str(target)));
+                }
+                self.measures.push(Measured {
+                    el: el.to_owned(),
+                    param: spec.name,
+                    id: Arc::from(target.as_str()),
+                    depth: false,
+                    layout: true,
+                    span,
+                });
+                Some(Param::Expr(Program::new(&Expr::Size(Arc::from(target), 0))))
+            }
             Expression::BooleanLiteral(b) if spec.ty == Type::Bool => {
                 Some(Param::Fixed(Value::Bool(b.value)))
             }
@@ -6212,6 +6458,9 @@ impl Compiler<'_, '_> {
                     );
                     return None;
                 }
+                if matches!(d.ty, Type::Bool | Type::Layout) {
+                    return Some(Param::Expr(Program::new(&Expr::Arg(k))));
+                }
                 Some(Param::Arg(k))
             }
             Expression::Identifier(_)
@@ -6310,12 +6559,29 @@ impl Compiler<'_, '_> {
             );
             return None;
         }
+        if spec.ty == Type::Number && !keyed && path == format!("{el}/{}", spec.name) {
+            self.reading = Some(vec![]);
+        }
         let lowered = match f.body.as_expression() {
             Some(x) => self.lower(x, spec, el),
             None => self.block(f.body.as_function_body()?, spec, el),
         };
+        let sources = self.reading.take().unwrap_or_default();
         let program = Program::new(&lowered?);
-        if !program.uses_t && !program.uses_i && !program.uses_arg && !program.uses_u {
+        let linked = !sources.is_empty();
+        if linked {
+            let element = self
+                .layer
+                .as_ref()
+                .map_or_else(|| el.to_owned(), |layer| format!("{layer}/{el}"));
+            self.out.bindings.push(ControlBinding {
+                sources,
+                element,
+                attr: spec.name,
+                program: program.clone(),
+            });
+        }
+        if !linked && !program.uses_t && !program.uses_i && !program.uses_arg && !program.uses_u {
             let mut d = self.diag(
                 Severity::Warning,
                 "constant-expression",
@@ -6334,7 +6600,7 @@ impl Compiler<'_, '_> {
             path: path.into(),
             start: f.span.start,
             end: f.span.end,
-            computed: program.uses_t || program.uses_i || program.uses_arg,
+            computed: linked || program.uses_t || program.uses_i || program.uses_arg,
         });
         Some(Param::Expr(program))
     }
@@ -6702,7 +6968,7 @@ impl Compiler<'_, '_> {
                     .iter()
                     .rposition(|d| d.name == i.name.as_str())
                     .unwrap();
-                if self.scope[k].ty != Type::Number {
+                if !matches!(self.scope[k].ty, Type::Number | Type::Bool) {
                     return bad(
                         self,
                         &format!(
@@ -6806,6 +7072,18 @@ impl Compiler<'_, '_> {
                 let Expression::CallExpression(c) = &m.object else {
                     unreachable!()
                 };
+                if let [arg] = c.arguments.as_slice()
+                    && let Some(Expression::Identifier(name)) = arg.as_expression().map(unparen)
+                    && let Some(k) = self
+                        .scope
+                        .iter()
+                        .rposition(|d| d.name == name.name.as_str() && d.ty == Type::Layout)
+                    && let Some(f) = ["x", "y", "w", "h"]
+                        .iter()
+                        .position(|a| *a == m.property.name.as_str())
+                {
+                    return Some(Expr::LayoutArg(k, f));
+                }
                 let id = match c
                     .arguments
                     .first()
@@ -6981,6 +7259,36 @@ impl Compiler<'_, '_> {
                         None,
                     );
                 };
+                if name == "prop" && matches!(&c.callee, Expression::Identifier(_)) {
+                    let literal = |i| match c
+                        .arguments
+                        .get(i)
+                        .and_then(|a: &Argument| a.as_expression())
+                        .map(unparen)
+                    {
+                        Some(Expression::StringLiteral(s)) => s.value.as_str(),
+                        _ => None,
+                    };
+                    if c.arguments.len() == 2
+                        && literal(1) == Some("value")
+                        && let Some(id) = literal(0)
+                        && let Some(value) = self.controls.get(id)
+                        && let Some(reads) = self.reading.as_mut()
+                        && (self.clip.len() == 1
+                            || (self.clip.len() == 2
+                                && self.layer.is_some()
+                                && self.clip[1].0 == 0.0))
+                    {
+                        reads.push(id.to_owned());
+                        return Some(value.clone());
+                    }
+                    return bad(
+                        self,
+                        "prop needs an earlier top-level Null with a numeric value or keys, in a numeric expression on the composition clock",
+                        c.span,
+                        Some(r#"t => prop("wind", "value")"#.into()),
+                    );
+                }
                 if name == "wiggle" {
                     return self.wiggle(c, spec, el);
                 }
@@ -7185,6 +7493,7 @@ impl Compiler<'_, '_> {
         };
         let id: Arc<str> = Arc::from(lit.value.as_str().unwrap_or(""));
         self.measures.push(Measured {
+            layout: false,
             el: el.to_owned(),
             param: spec.name,
             id: id.clone(),
@@ -7977,6 +8286,7 @@ fn type_name(t: Type) -> &'static str {
         Type::List => "list of strings",
         Type::Color => "colour",
         Type::Bool => "true or false",
+        Type::Layout => "a layout target as ref(…)",
         Type::PathData => "SVG path data",
         Type::Points => "a list of points, [x, y] or [x, y, z]",
         Type::Motion => "a point, [x, y] or [x, y, z], or its keys: [{ at, value: [x, y, z] }]",
@@ -8459,12 +8769,17 @@ impl Comp {
         };
         let (n, at) = find(&self.nodes, id, at)?;
         let number = |v: f64| serde_json::Number::from_f64(v).map(serde_json::Value::Number);
-        match n.prop(attr) {
+        match self
+            .instance_inputs
+            .get(id)
+            .and_then(|s| s.get(attr))
+            .or_else(|| n.prop(attr))
+        {
             Some(Param::Fixed(Value::Str(s))) => Some(serde_json::Value::String(s.clone())),
             Some(Param::Fixed(Value::Bool(b))) => Some(serde_json::Value::Bool(*b)),
-            Some(Param::Fixed(Value::Num(_)) | Param::Keys(_) | Param::Expr(_)) => {
-                number(n.num_when(attr, at.t, at.i, at.unit, 0.0))
-            }
+            Some(Param::Fixed(Value::Num(v))) => number(*v),
+            Some(Param::Keys(keys)) => number(sample_keys(keys, at.t)),
+            Some(Param::Expr(p)) => number(p.run_unit(at.t, at.i, at.unit)),
             None if matches!(attr, "x" | "y" | "z")
                 && matches!(n.prop("position"), Some(Param::Path(_))) =>
             {
@@ -8563,13 +8878,16 @@ impl Node {
         match v {
             Param::Expr(p)
                 if p.uses_arg
-                    || p.expr.has(&|x| {
-                        matches!(x, Expr::Size(..) | Expr::Measure(..) | Expr::Span(..))
-                    }) =>
+                    && let Some(Expr::Arg(i)) = p.written()
+                    && let Some(Expr::Num(n)) = nums.get(*i)
+                    && specs(Some(self.kind))
+                        .iter()
+                        .any(|s| s.name == k && s.ty == Type::Bool) =>
             {
-                Param::Expr(Program::new(&p.expr.fill(nums, texts, prefix)))
+                Param::Fixed(Value::Bool(truthy(*n)))
             }
-            Param::PathOf(f) => f.map(|p| Program::new(&p.expr.fill(nums, texts, prefix))),
+            Param::Expr(p) => Param::Expr(p.filled(nums, texts, prefix)),
+            Param::PathOf(f) => f.map(|p| p.filled(nums, texts, prefix)),
             Param::Arg(i) => {
                 let v = texts.get(*i).cloned().unwrap_or_default();
                 let path = specs(Some(self.kind))
@@ -8585,7 +8903,7 @@ impl Node {
             }
             Param::ColorIf(c) => {
                 let (test, a, b) = &**c;
-                let test = Program::new(&test.expr.fill(nums, texts, prefix));
+                let test = test.filled(nums, texts, prefix);
                 let a = self.filled_param(k, a, prefix, nums, texts);
                 let b = self.filled_param(k, b, prefix, nums, texts);
                 // known in the instance: the colour it picks
@@ -8593,9 +8911,7 @@ impl Node {
                     && !test.uses_i
                     && !test.uses_arg
                     && !test.uses_u
-                    && !test
-                        .expr
-                        .has(&|x| matches!(x, Expr::Size(..) | Expr::Measure(..) | Expr::Span(..)))
+                    && !test.reads_layout
                 {
                     if test.run(0.0, 0.0) != 0.0 { a } else { b }
                 } else {
@@ -8650,12 +8966,8 @@ impl Node {
                 .iter()
                 .map(|(k, v)| {
                     let v = match v {
-                        Param::Expr(p) => {
-                            Param::Expr(Program::new(&p.expr.copy_ids(&|id| own.contains(id), n)))
-                        }
-                        Param::PathOf(f) => {
-                            f.map(|p| Program::new(&p.expr.copy_ids(&|id| own.contains(id), n)))
-                        }
+                        Param::Expr(p) => Param::Expr(p.copied(&|id| own.contains(id), n)),
+                        Param::PathOf(f) => f.map(|p| p.copied(&|id| own.contains(id), n)),
                         v => v.clone(),
                     };
                     (*k, v)
@@ -9897,6 +10209,7 @@ impl Node {
                     self.num("offset", t, 0.0) + (t.t - start).max(0.0) * self.num("speed", t, 1.0);
                 items.push(Item::Video {
                     id: self.id.clone(),
+                    track: self.str("track").unwrap_or_default(),
                     place,
                     w: self.num("w", t, 100.0),
                     h: self.num("h", t, 100.0),
@@ -12237,6 +12550,27 @@ export default (
 "##;
 
     #[test]
+    fn controls_drive_numbers_without_copying_keys_into_the_document() {
+        let source = r#"export default (
+            <Composition id="c" width={100} height={100} fps={2} duration={2}>
+                <Null id="wind" value={[{at:0,value:0},{at:1,value:1}]} />
+                <Rect id="r" w={t => 10 + 20 * prop("wind","value")} h={12} fill="red" />
+            </Composition>
+        );"#;
+        let out = compile(source);
+        assert_eq!(out.errors(), 0, "{:?}", out.diagnostics);
+        let tracks = out.control_tracks("wind").unwrap();
+        assert_eq!(
+            tracks["tracks"][0]["values"],
+            serde_json::json!([10.0, 20.0, 30.0, 30.0])
+        );
+        let c = out.comp.unwrap();
+        assert_eq!(c.value_at("r", "w", 0.5), Some(serde_json::json!(20.0)));
+        assert!(compile(&source.replace(r#"prop("wind""#, r#"prop("r""#)).errors() > 0);
+        assert!(compile(&source.replace(r#""value""#, r#""x""#)).errors() > 0);
+    }
+
+    #[test]
     fn compiles_and_draws_a_frame() {
         let out = compile(FILM);
         assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
@@ -14111,7 +14445,57 @@ export default (
         let Some(Param::Expr(p)) = find(&comp.nodes, "l/pill").unwrap().props.get("h") else {
             panic!("the pill's height is an expression");
         };
-        assert!(format!("{:?}", p.expr).contains("l/row-2"));
+        assert!(format!("{:?}", p.written()).contains("l/row-2"));
+    }
+
+    /// What an instance fills in keeps only its instructions once nothing can change it; one that still reads an
+    /// element's size keeps what it was written as, for the elements it names.
+    #[test]
+    fn an_instance_keeps_no_expression_it_has_filled_in() {
+        let files: HashMap<&str, &str> = HashMap::from([
+            (
+                "dot.tsx",
+                r##"export const params = { k: { type: "number", default: 1 } };
+export default () => (
+  <Group id="dot">
+    <Rect id="box" w={(t) => k * 10 + t} h={10} fill="#000" />
+    <Rect id="next" w={(t) => size("box").w} h={(t) => k * 2} fill="#000" />
+  </Group>
+);"##,
+            ),
+            (
+                "main.tsx",
+                r##"import Dot from "./dot.tsx";
+export default (
+  <Composition id="t" width={400} height={400} fps={10} duration={2}>
+    <Dot id="a" k={3} />
+  </Composition>
+);"##,
+            ),
+        ]);
+        let read = |p: &str| files.get(p).map(|s| s.to_string());
+        let out = compile_files("main.tsx", &read);
+        assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+        let comp = out.comp.unwrap();
+        fn find<'a>(ns: &'a [Node], id: &str) -> Option<&'a Node> {
+            ns.iter().find_map(|n| {
+                if n.id == id {
+                    Some(n)
+                } else {
+                    find(&n.children, id)
+                }
+            })
+        }
+        let program = |id: &str, k: &str| match find(&comp.nodes, id).unwrap().props.get(k) {
+            Some(Param::Expr(p)) => p.clone(),
+            v => panic!("{id} {k}: {v:?}"),
+        };
+        let w = program("a/box", "w");
+        assert!(w.written().is_none());
+        assert_eq!(w.run(0.5, 0.0), 30.5);
+        assert!(program("a/next", "h").written().is_none());
+        let reads = program("a/next", "w");
+        assert!(format!("{:?}", reads.written()).contains("a/box"));
     }
 
     #[test]
