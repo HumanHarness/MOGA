@@ -94,3 +94,15 @@ test('edit_tsx writes the file and reads back the same; a refused edit leaves it
   assert.throws(() => editTsx(dir, 'compositions/film.tsx', { edit: 'delete', elements: ['nope'] }), /no element `nope`/);
   assert.equal(fs.readFileSync(file, 'utf8'), before);
 });
+
+test('renaming a layout target follows the component binding and leaves local node wires and strings alone', () => {
+  const t = parseTsx(`import Part from './part.tsx';
+    export default (<Composition id="c">
+      <Row id="line"><Rect id="seat"/></Row>
+      <Part id="a" slotOf={ref("seat")} text="seat"/>
+      <Layer id="art"><Draw id="ink" in={ref("other")} /></Layer>
+    </Composition>);`);
+  const root = ok(editTree(t, { edit: 'rename', element: 'seat', to: 'place' })).root[0]!;
+  assert.deepEqual(root.children[1]!.attrs, { slotOf: "{ref('place')}", text: '"seat"' });
+  assert.equal(root.children[2]!.children[0]!.attrs.in, '{ref("other")}');
+});

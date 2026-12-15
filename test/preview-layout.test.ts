@@ -1,25 +1,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { columnSizes, readChoice, trackGroups, BOTTOM_SHARE } from '../studio/features/preview-layout.ts';
+import { columnSizes, trackContents, trackGroups } from '../studio/features/preview-layout.ts';
 
-test('preview properties inherit the restored panel once, then keep the last explicit position even when hidden', () => {
-  assert.equal(readChoice(null, true).enabled, false);
-  assert.equal(readChoice(null, false).enabled, true);
-  const saved = { enabled: false, position: 'bottom', bottom: 0.46 };
-  for (const panel of [true, false]) assert.deepEqual(readChoice(JSON.stringify(saved), panel), saved);
-  assert.deepEqual(readChoice('bad', false), { enabled: true, position: 'inline', bottom: BOTTOM_SHARE });
-});
-
-test('the middle absorbs resizing either edge and all three fit a short window', () => {
-  const size = (top: number, bottom: number) => columnSizes(800, 420, top, bottom, true, true);
-  assert.equal(size(0.25, 0.35).bottom, size(0.4, 0.35).bottom);
-  assert.equal(size(0.25, 0.35).top, size(0.25, 0.48).top);
+test('the split leaves space for content even in a short window', () => {
+  assert.equal(columnSizes(800, 420, 0.25, true).top, 200);
+  assert.equal(columnSizes(800, 180, 0.5, true).top, 400);
+  assert.equal(columnSizes(800, 180, null, true).top, 180);
   for (const height of [0, 120, 290, 420, 800, 1300]) {
-    const s = columnSizes(height, 410, 0.9, 0.8, true, true);
-    assert.ok(s.top + s.middleMin + s.bottom <= height + 0.001);
-    assert.ok(s.top >= s.topMin && s.bottom >= s.bottomMin);
+    const s = columnSizes(height, 410, 0.9, true);
+    assert.ok(s.top + s.middleMin <= height + 0.001);
+    assert.ok(s.top >= s.topMin);
   }
-  assert.equal(columnSizes(800, 200, 0.5, 0.4, false, true).bottom, 0);
 });
 test('tracks keep their identity, numeric order and chronological children across a nearby filter', () => {
   const tracks = [
@@ -44,4 +35,18 @@ test('tracks keep their identity, numeric order and chronological children acros
   const near = trackGroups(tracks, items.slice(0, 1), true);
   assert.deepEqual(near, [{ track: tracks[1], items: [items[0]] }]);
   assert.deepEqual(trackGroups(null, items, false), [{ items }]);
+});
+
+test('an animated track filters its own visible elements and keeps the way back after the last key is removed', () => {
+  const track = { id: 'sky', label: '1', clips: [] };
+  const items = [{ id: 'night' }, { id: 'orbit' }, { id: 'sun' }];
+  const counts = new Map([
+    ['orbit', 2],
+    ['sun', 3],
+    ['other', 10],
+  ]);
+  const group = { track, items };
+  assert.deepEqual(trackContents(group, counts, true), { track, items: items.slice(1), total: 3, keys: 5, only: true });
+  assert.deepEqual(trackContents({ track, items: items.slice(0, 2) }, counts, false), { track, items: items.slice(0, 2), total: 2, keys: 2, only: false });
+  assert.deepEqual(trackContents(group, new Map(), true), { track, items, total: 3, keys: 0, only: false });
 });

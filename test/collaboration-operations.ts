@@ -87,8 +87,7 @@ export const remaining = {
     'control_bake_target tool_console_target tool_panel tool_gesture_target browse list_templates get_template list_skills list_strings',
   ].join(' '),
   'Inspect and render': 'preview_component lint motion elements_at still look profile sheet preview compare bake_status',
-  'Device and settings':
-    'list_plugins list_engines list_providers memory usage activity logs analytics list_prices list_projects working_projects indexed_folders',
+  'Device and settings': 'list_engines list_providers memory usage activity logs analytics list_prices list_projects working_projects indexed_folders',
 };
 
 // Relayed tags have the same meaning in both directions, although the payloads can differ.

@@ -32,13 +32,13 @@ for (const colorScheme of ['light', 'dark'] as const)
     try {
       await app.waitFor('id:tsx-phase-ready', { timeout: 20000 });
       // no keyed node value: no chips over the row
-      expect(app.shows('id:key-chips')).toBe(false);
+      expect(app.shows('id:key-chip-badge/bar/radius')).toBe(false);
       await app.keyboard.press('f8');
-      await app.waitFor('id:key-chip-bar/radius', { timeout: 10000 });
+      await app.waitFor('id:key-chip-badge/bar/radius', { timeout: 10000 });
       expect(app.shows('id:key-chip-all')).toBe(true);
 
       // picked: the row holds its keyframes alone; a press on B (0.6 s, frame 18 at 30 fps) takes the playhead there
-      await app.press('id:key-chip-bar/radius');
+      await app.press('id:key-chip-badge/bar/radius');
       await app.waitFor('id:playbar-key-18', { timeout: 5000 });
       await app.drag('id:playbar-key-18', { x: 0, y: 0 });
       await app.waitFor('id:playbar-key-18-focus', { timeout: 5000 });
