@@ -177,13 +177,17 @@ test('two tabs keep first replies, tags and translations across a reload', { tim
   await a.reload();
   await started(a);
   await both(a);
-  const translated = await a.evaluate(async () => {
-    const root = await navigator.storage.getDirectory();
-    const moga = await root.getDirectoryHandle('moga');
-    const project = await moga.getDirectoryHandle('project');
-    const locales = await project.getDirectoryHandle('locales');
-    const handle = await locales.getFileHandle('fr.json');
-    return JSON.parse(await (await handle.getFile()).text());
-  });
+  // A mirror after reload can replace the file between getFile() and text(). Read the
+  // persisted result under the same lock as every writer so the snapshot stays valid.
+  const translated = await a.evaluate(() =>
+    navigator.locks.request('moga-opfs', async () => {
+      const root = await navigator.storage.getDirectory();
+      const moga = await root.getDirectoryHandle('moga');
+      const project = await moga.getDirectoryHandle('project');
+      const locales = await project.getDirectoryHandle('locales');
+      const handle = await locales.getFileHandle('fr.json');
+      return JSON.parse(await (await handle.getFile()).text());
+    }),
+  );
   assert.deepEqual(translated, { first: 'first', second: 'second' });
 });
