@@ -48,7 +48,7 @@ test('a source opens the exact placement inline and the focus button isolates it
     expect(app.shows('id:source-uses')).toBe(false);
     await app.wait(1200);
     await app.screenshot('../out/studio-nsh/params-alone-video.png');
-    await app.press('id:tab-composition-params-video');
+    await app.press('id:tab-handle-composition-params-video');
     await app.waitFor('id:element-values-talk', { timeout: 10000 });
     expect(app.shows('id:param-list')).toBe(false);
   } finally {

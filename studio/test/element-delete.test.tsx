@@ -95,18 +95,6 @@ for (const size of SIZES)
         await app.wait(300);
         await app.keyboard.press('Escape');
 
-        // A text element opens on its parent's clock. Its own tab keeps the parent available.
-        const caption = 'id:tab-doc-layer:list-demo##demo-caption';
-        for (let i = 0; i < 3 && !app.shows(caption); i++) {
-          await app.wait(600);
-          await app.press('id:element-row-demo-caption');
-          await app.press('id:element-row-demo-caption');
-          await app.wait(1000);
-        }
-        await app.waitFor(caption, { timeout: 5000 });
-        await app.waitFor('id:param-list', { timeout: 5000 });
-        await app.press('id:tab-composition-list-demo');
-        await app.waitFor('id:element-row-demo-inner', { timeout: 5000 });
         const opened = 'id:tab-doc-layer:list-demo##demo-inner';
         for (let i = 0; i < 3 && !app.shows(opened); i++) {
           await app.wait(600);
@@ -122,3 +110,41 @@ for (const size of SIZES)
         await app.wait(1500);
       }
     }, 150000);
+
+test('double press isolates a text placement and returning restores the composition', async () => {
+  const app = await open('./elements-entry.tsx', {
+    locale: 'zh-CN',
+    width: 1440,
+    height: 900,
+    network: 'live',
+    storage: {
+      'moga.server': process.env.MOGA_SERVER ?? 'http://127.0.0.1:8790',
+      'moga.ask-analytics': 'off',
+      'moga.settings': ZH,
+      'moga.launcher': 'off',
+      'moga.tabs': JSON.stringify({ width: 240 }),
+    },
+  });
+  await app.waitFor('id:stage-ready', { timeout: 30000 });
+  await app.keyboard.press('f6');
+  try {
+    await app.waitFor('id:element-row-demo-caption', { timeout: 15000 });
+    // A text element opens on its parent's clock. Its own tab keeps the parent available.
+    const caption = 'id:tab-doc-layer:list-demo##demo-caption';
+    for (let i = 0; i < 3 && !app.shows(caption); i++) {
+      await app.wait(600);
+      await app.press('id:element-row-demo-caption');
+      await app.press('id:element-row-demo-caption');
+      await app.wait(1000);
+    }
+    await app.waitFor(caption, { timeout: 5000 });
+    await app.waitFor('id:param-list', { timeout: 5000 });
+    await app.press('id:tab-handle-composition-list-demo');
+    await app.waitFor('id:element-row-demo-inner', { timeout: 5000 });
+
+    expect(app.shows('id:param-list')).toBe(false);
+  } finally {
+    await app.keyboard.press('f7');
+    await app.wait(1000);
+  }
+}, 90000);
