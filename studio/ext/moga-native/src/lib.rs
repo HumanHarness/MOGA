@@ -1,15 +1,20 @@
 //! The Studio's own native code, an nshm of its own (`studio/nsh.json` `"dependencies"`, linked on macOS and Windows
-//! only): the app icon the Dock and the taskbar show while MOGA runs. Its pictures are drawn by
-//! `scripts/app-icons.ts` into `icons/` and built into the app.
+//! only): the app icon the Dock and the taskbar show while MOGA runs, its pictures drawn by `scripts/app-icons.ts` into
+//! `icons/` and built into the app; and the preview drawn natively by MOGA's engine (`stage`, macOS for now).
 
 use nsh_core::prelude::*;
 
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+mod stage;
 #[cfg(target_os = "windows")]
 mod taskbar;
 
 #[native_module("moga-native")]
 fn native(registry: &mut Registry) {
     registry.module::<AppIcon>();
+    // the preview drawn by MOGA's engine on the Studio's device (#1499; macOS for now)
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    nsh_gpu::GpuRegistry::gpu_renderer(registry, "moga/stage", stage::Stage::new);
 }
 
 /// The app's icon in the Dock (macOS) and on its windows and taskbar button (Windows), while it runs.

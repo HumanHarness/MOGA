@@ -257,7 +257,9 @@ pub struct Session {
     pub painter: Painter,
     /// pages handed in by the host, drawn by an engine with no outside renderer of its own ([`Session::attach`])
     pub handed: std::rc::Rc<std::cell::RefCell<crate::outside::handed::Handed>>,
-    comp: Option<Comp>,
+    /// the composition loaded (`load`), or one a host compiled on a thread of its own and set here (the Studio's
+    /// native preview, studio/ext/moga-native/src/stage.rs)
+    pub comp: Option<Comp>,
     solo: Vec<String>,
     hidden: Vec<String>,
     /// sounds the host decoded (`sound`), by src: interleaved stereo at crate::mix::RATE
@@ -596,7 +598,8 @@ impl Session {
         v
     }
 
-    fn frame_at(&mut self, at: At) -> Result<Frame, String> {
+    /// The frame at `at`, with what solo and hide leave out (`shown`): what `draw` shows.
+    pub fn frame_at(&mut self, at: At) -> Result<Frame, String> {
         let t = at.seconds()?;
         let comp = self.comp.as_ref().ok_or("no source loaded")?;
         if self.solo.is_empty() && self.hidden.is_empty() {
