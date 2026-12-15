@@ -28,6 +28,7 @@
 //! no display frame in between draws or presents anything. The frame is drawn at the view's size in pixels, the composition fitted and
 //! centred, as moga-play draws it into its window.
 
+use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::sync::{Arc, Condvar, Mutex};
@@ -49,7 +50,7 @@ const PREROLL: f64 = 0.5;
 struct Source {
     entry: Option<String>,
     #[serde(default)]
-    files: std::collections::HashMap<String, String>,
+    files: HashMap<String, String>,
     /// the server's runtime folder: the stage's faces (`stage.html`'s stylesheets) and the packs'
     runtime: Option<String>,
     /// the project's folder: its own faces, and the clips and pictures the composition names
@@ -139,10 +140,14 @@ impl Compiled {
     }
 }
 
-/// What the loader answers a load with.
+/// What the loader answers a load or a tune with.
 enum Fetched {
-    /// the source compiled, by its hash
+    /// the source compiled, by its hash (0 for one loaded with values tuned)
     Compiled(u64, Box<Compiled>),
+    /// the source drawn with values tuned and not yet written: its composition, and the faces it may use
+    Tuned(Box<Comp>, Vec<moga_gpu::fonts::Face>),
+    /// a tune that did not compile: what is drawn stays
+    Untuned(String),
     /// the same source as the one compiled before it (by its hash): nothing compiled again
     Unchanged(u64),
     Failed(String),
@@ -153,42 +158,93 @@ enum Fetched {
 /// again (the Studio loads the same URL again for its own reasons, and a TSX composition's compile takes as much memory
 /// as the composition many times over: two at once held 65 MB more at their peak).
 struct Loader {
-    asks: Sender<String>,
+    asks: Sender<Ask>,
     answers: Receiver<Fetched>,
+}
+
+/// What the loader is asked.
+enum Ask {
+    /// a load's URL; `tuned` when it carries values tuned and not yet written, so its source is no base for a tune
+    Load { url: String, tuned: bool },
+    /// values tuned on what was loaded last (`tune`)
+    Tune(Tune),
+}
+
+/// Values tuned and not yet written, on what was loaded last: `over` by element id and prop (null: none any more),
+/// `url` the load's own with them, `as_written` when the load is a TSX composition as written (not the converter's).
+#[derive(serde::Deserialize)]
+struct Tune {
+    over: Option<JsonValue>,
+    url: String,
+    #[serde(rename = "asWritten", default)]
+    as_written: bool,
+}
+
+/// The source last loaded with nothing tuned, with the spans the engine can edit in it: a tune of a value written
+/// there as itself is set in place and compiled again here, in milliseconds, as the engine page does
+/// (runtime/engine-tune.ts); any other is loaded again with the tune, which the server converts.
+struct Untuned {
+    entry: String,
+    files: HashMap<String, String>,
+    editable: Vec<format::Editable>,
+    faces: Vec<moga_gpu::fonts::Face>,
 }
 
 impl Loader {
     fn new(waker: Option<GpuWaker>) -> Option<Self> {
-        let (asks, asked) = channel::<String>();
+        let (asks, asked) = channel::<Ask>();
         let (answer, answers) = channel();
         std::thread::Builder::new()
             .name("moga-stage-load".into())
             .spawn(move || {
                 // the last source compiled, by its hash: the render thread takes the answers in order, so one the
-                // same as it is drawn by the time it reads this answer (or it did not open, and is told so again)
+                // same as it is drawn by the time it reads this answer (or it did not open, and is told so again);
+                // 0 once something tuned is drawn instead
                 let mut last = 0;
+                let mut untuned: Option<Untuned> = None;
                 // ends once the stage lets its loader go
                 while let Ok(first) = asked.recv() {
-                    let url = asked.try_iter().last().unwrap_or(first);
-                    let fetched = match fetch(&url) {
-                        Ok(body) => {
-                            let hash = hash_of(&body);
-                            if hash == last {
-                                Fetched::Unchanged(hash)
-                            } else {
-                                match compile(&body) {
-                                    Ok(compiled) => {
-                                        last = hash;
-                                        Fetched::Compiled(hash, Box::new(compiled))
+                    // of those waiting, the newest load and the newest tune after it: a tune before a load is of
+                    // what that load replaces
+                    let (mut load, mut tune) = (None, None);
+                    for ask in std::iter::once(first).chain(asked.try_iter()) {
+                        match ask {
+                            Ask::Load { url, tuned } => {
+                                load = Some((url, tuned));
+                                tune = None;
+                            }
+                            Ask::Tune(t) => tune = Some(t),
+                        }
+                    }
+                    let mut answered = vec![];
+                    if let Some((url, tuned)) = load {
+                        answered.push(match fetch(&url) {
+                            Ok(body) => {
+                                let hash = hash_of(&body);
+                                if hash == last && !tuned {
+                                    Fetched::Unchanged(hash)
+                                } else {
+                                    match compile(&body) {
+                                        Ok((compiled, base)) => {
+                                            last = if tuned { 0 } else { hash };
+                                            untuned = (!tuned).then_some(base);
+                                            Fetched::Compiled(last, Box::new(compiled))
+                                        }
+                                        Err(message) => Fetched::Failed(message),
                                     }
-                                    Err(message) => Fetched::Failed(message),
                                 }
                             }
+                            Err(message) => Fetched::Failed(message),
+                        });
+                    }
+                    if let Some(t) = tune {
+                        last = 0;
+                        answered.push(retune(&t, untuned.as_ref()));
+                    }
+                    for fetched in answered {
+                        if answer.send(fetched).is_err() {
+                            return;
                         }
-                        Err(message) => Fetched::Failed(message),
-                    };
-                    if answer.send(fetched).is_err() {
-                        return;
                     }
                     if let Some(waker) = &waker {
                         waker.wake();
@@ -217,8 +273,130 @@ fn fetch(url: &str) -> Result<String, String> {
         .map_err(|e| format!("engine source: {e}"))
 }
 
-/// Compiles a source and finds the faces it may use. Runs on the loader's thread.
-fn compile(body: &str) -> Result<Compiled, String> {
+/// The source drawn with values tuned: set in place in the untuned source where each is written as itself, else the
+/// load's source fetched again with them.
+fn retune(t: &Tune, base: Option<&Untuned>) -> Fetched {
+    let in_place = base.and_then(|u| {
+        let source = u.files.get(&u.entry)?;
+        let text = match &t.over {
+            Some(over) => tuned_source(source, &u.editable, over, t.as_written)?,
+            None => source.clone(),
+        };
+        let files = &u.files;
+        let compiled = format::compile_files(&u.entry, &|p| {
+            if p == u.entry {
+                Some(text.clone())
+            } else {
+                files.get(p).cloned()
+            }
+        });
+        Some((compiled, u.faces.clone()))
+    });
+    let (compiled, faces) = match in_place {
+        Some(done) => done,
+        None => match fetch(&t.url).and_then(|body| compile(&body)) {
+            Ok((compiled, _)) => return Fetched::Tuned(Box::new(compiled.comp), compiled.faces),
+            Err(message) => return Fetched::Untuned(message),
+        },
+    };
+    match errors_of(&compiled).and_then(|()| compiled.comp.ok_or_else(|| "nothing compiled".into()))
+    {
+        Ok(comp) => Fetched::Tuned(Box::new(comp), faces),
+        Err(message) => Fetched::Untuned(message),
+    }
+}
+
+/// The props whose value the converter writes unchanged as the attribute of the same name (engine/convert.ts `place`).
+const PLACE: [&str; 7] = ["x", "y", "rotate", "scale", "opacity", "z", "blur"];
+
+/// `source` with each tuned value written over its own at the spans the engine can edit, or None when one of them
+/// cannot be set this way (runtime/engine-tune.ts `tunedSource`, which the engine page runs). `as_written`: the source
+/// is a TSX composition as written, so any number or string the engine reports as a literal is set in place.
+fn tuned_source(
+    source: &str,
+    editable: &[format::Editable],
+    over: &JsonValue,
+    as_written: bool,
+) -> Option<String> {
+    let bytes = source.as_bytes();
+    let mut edits: Vec<(usize, usize, String)> = vec![];
+    for (id, props) in over.as_object()? {
+        for (prop, value) in props.as_object()? {
+            if !as_written && !PLACE.contains(&prop.as_str()) {
+                return None;
+            }
+            let own = format!("{id}/{prop}");
+            let keyed = format!("{id}/{prop}/keys/");
+            let spans: Vec<&format::Editable> = editable
+                .iter()
+                .filter(|e| {
+                    e.path == own
+                        || e.path.strip_prefix(&keyed).is_some_and(|rest| {
+                            rest.strip_suffix("/value").is_some_and(|n| {
+                                !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())
+                            })
+                        })
+                })
+                .collect();
+            if spans.is_empty() || spans.iter().any(|e| e.computed) {
+                return None;
+            }
+            for e in spans {
+                let (start, end) = (e.start as usize, e.end as usize);
+                let quoted = matches!(bytes.get(start), Some(b'"' | b'\''));
+                let text = match value {
+                    JsonValue::Number(n) if bytes.get(start).is_some() && !quoted => {
+                        let v = n.as_f64()?;
+                        let v = if prop == "opacity" {
+                            v.clamp(0.0, 1.0)
+                        } else {
+                            v
+                        };
+                        let v = (v * 1e6).round() / 1e6;
+                        // as JavaScript writes it: no `.0`, no negative zero
+                        if v == 0.0 {
+                            "0".to_string()
+                        } else {
+                            format!("{v}")
+                        }
+                    }
+                    JsonValue::String(text) if quoted => serde_json::to_string(text).ok()?,
+                    _ => return None,
+                };
+                edits.push((start, end, text));
+            }
+        }
+    }
+    edits.sort_by_key(|e| std::cmp::Reverse(e.0));
+    let mut out = source.to_string();
+    let mut at = bytes.len();
+    for (start, end, text) in edits {
+        if end > at || !out.is_char_boundary(start) || !out.is_char_boundary(end) {
+            return None;
+        }
+        out.replace_range(start..end, &text);
+        at = start;
+    }
+    Some(out)
+}
+
+/// The compile's errors, as one message.
+fn errors_of(out: &format::Output) -> Result<(), String> {
+    let errors: Vec<String> = out
+        .diagnostics
+        .iter()
+        .filter(|d| d.severity == format::Severity::Error)
+        .map(|d| format!("{}:{} {}", d.line, d.column, d.message))
+        .collect();
+    if errors.is_empty() {
+        Ok(())
+    } else {
+        Err(errors.join("\n"))
+    }
+}
+
+/// Compiles a source and finds the faces it may use, with what a tune of it needs. Runs on the loader's thread.
+fn compile(body: &str) -> Result<(Compiled, Untuned), String> {
     let got: Source = serde_json::from_str(body).map_err(|e| format!("engine source: {e}"))?;
     let entry = got.entry.ok_or_else(|| {
         got.skipped
@@ -226,17 +404,9 @@ fn compile(body: &str) -> Result<Compiled, String> {
             .unwrap_or_else(|| "no engine source".into())
     })?;
     let files = got.files;
-    let compiled = format::compile_files(&entry, &|p| files.get(p).cloned());
-    let errors: Vec<String> = compiled
-        .diagnostics
-        .iter()
-        .filter(|d| d.severity == format::Severity::Error)
-        .map(|d| format!("{}:{} {}", d.line, d.column, d.message))
-        .collect();
-    if !errors.is_empty() {
-        return Err(errors.join("\n"));
-    }
-    let comp = compiled.comp.ok_or("nothing compiled")?;
+    let mut compiled = format::compile_files(&entry, &|p| files.get(p).cloned());
+    errors_of(&compiled)?;
+    let comp = compiled.comp.take().ok_or("nothing compiled")?;
     let dir = got.dir.unwrap_or_else(|| {
         std::path::Path::new(&entry)
             .parent()
@@ -250,12 +420,21 @@ fn compile(body: &str) -> Result<Compiled, String> {
         faces.extend(moga_gpu::fonts::library_faces(runtime));
     }
     faces.extend(moga_gpu::fonts::project_faces(std::path::Path::new(&dir)));
-    Ok(Compiled {
-        comp,
-        faces,
-        dir,
-        pickable: got.pickable.unwrap_or_else(|| json!({})),
-    })
+    let base = Untuned {
+        entry,
+        files,
+        editable: std::mem::take(&mut compiled.editable),
+        faces: faces.clone(),
+    };
+    Ok((
+        Compiled {
+            comp,
+            faces,
+            dir,
+            pickable: got.pickable.unwrap_or_else(|| json!({})),
+        },
+        base,
+    ))
 }
 
 /// Asks for the view's next frame at a time: a thread of its own that sleeps until then and wakes the view (a film
@@ -371,12 +550,12 @@ impl Stage {
         Self::default()
     }
 
-    fn fetch(&mut self, url: String) {
+    fn ask(&mut self, ask: Ask) {
         if self.loader.is_none() {
             self.loader = Loader::new(self.waker.clone());
         }
         if let Some(loader) = &self.loader {
-            let _ = loader.asks.send(url);
+            let _ = loader.asks.send(ask);
         }
     }
 
@@ -424,6 +603,35 @@ impl Stage {
                     json!({ "message": self.opened.clone().unwrap_or_else(|| "the source did not open".into()) }),
                 )),
                 Fetched::Failed(message) => events.push(("error", json!({ "message": message }))),
+                Fetched::Tuned(comp, faces) => {
+                    let Some(shown) = &mut self.shown else {
+                        continue;
+                    };
+                    // the faces of characters the tune brought: the others are registered already
+                    let had: std::collections::HashSet<char> = shown
+                        .session
+                        .comp
+                        .as_ref()
+                        .map(|c| c.chars().chars().collect())
+                        .unwrap_or_default();
+                    let new: String = comp.chars().chars().filter(|c| !had.contains(c)).collect();
+                    if !new.is_empty()
+                        && let Err(message) = moga_gpu::fonts::add_used(&mut shown.session.painter, &faces, &new)
+                    {
+                        events.push(("tuned", json!({ "error": message })));
+                        continue;
+                    }
+                    shown.rate = RateIn {
+                        num: comp.rate.num,
+                        den: comp.rate.den,
+                    };
+                    shown.session.comp = Some(*comp);
+                    // what is drawn is no longer a source the loader compiled whole
+                    self.drawn = 0;
+                    self.last = None;
+                    events.push(("tuned", json!({})));
+                }
+                Fetched::Untuned(message) => events.push(("tuned", json!({ "error": message }))),
             }
         }
     }
@@ -539,7 +747,13 @@ impl GpuRenderer for Stage {
             "load" => match value.and_then(JsonValue::as_str) {
                 Some(load) if self.source.as_deref() != Some(load) => {
                     let url = load.split_once(' ').map_or(load, |(_, url)| url);
-                    self.fetch(url.to_owned());
+                    let tuned = url
+                        .split_once('?')
+                        .is_some_and(|(_, q)| q.split('&').any(|p| p.starts_with("tune=")));
+                    self.ask(Ask::Load {
+                        url: url.to_owned(),
+                        tuned,
+                    });
                     self.source = Some(load.to_owned());
                 }
                 Some(_) => {}
@@ -581,6 +795,13 @@ impl GpuRenderer for Stage {
                             .collect()
                     })
                     .unwrap_or_default();
+            }
+            // values tuned and not yet written, on what was loaded last: `{ over, url, asWritten }`
+            "tune" => {
+                if let Some(t) = value.and_then(|v| serde_json::from_value::<Tune>(v.clone()).ok())
+                {
+                    self.ask(Ask::Tune(t));
+                }
             }
             "realTime" => {
                 self.real_time = value.and_then(JsonValue::as_bool);
@@ -775,6 +996,47 @@ mod tests {
         );
         let out = format::compile(&src);
         on_tracks(&out.comp.expect("compiles").nodes)
+    }
+
+    fn editable(src: &str) -> Vec<format::Editable> {
+        format::compile(src).editable
+    }
+
+    const PLACED: &str = r##"export default (
+  <Composition id="c" width={200} height={200} fps={30}>
+    <Rect id="a" x={10} opacity={0.5} w={20} fill="#fff" />
+  </Composition>
+);"##;
+
+    /// A placing number is written over its own; the source still compiles to the tuned value.
+    #[test]
+    fn a_tuned_place_is_set_in_the_source() {
+        let over = serde_json::json!({ "a": { "x": 42.25, "opacity": 3 } });
+        let out = tuned_source(PLACED, &editable(PLACED), &over, false).expect("set in place");
+        assert!(
+            out.contains("x={42.25}") && out.contains("opacity={1}"),
+            "{out}"
+        );
+        assert!(format::compile(&out).comp.is_some());
+    }
+
+    /// What the converter does not write as itself is left to a conversion, as the engine page does.
+    #[test]
+    fn a_tune_the_source_cannot_hold_answers_none() {
+        let e = editable(PLACED);
+        for over in [
+            serde_json::json!({ "a": { "fill": "#000" } }),
+            serde_json::json!({ "a": { "x": "far" } }),
+            serde_json::json!({ "a": { "x": null } }),
+            serde_json::json!({ "missing": { "x": 1 } }),
+        ] {
+            assert_eq!(tuned_source(PLACED, &e, &over, false), None, "{over}");
+        }
+        // a composition as written takes any literal the engine reports, placing or not
+        let width = serde_json::json!({ "a": { "w": 64 } });
+        assert_eq!(tuned_source(PLACED, &e, &width, false), None);
+        let out = tuned_source(PLACED, &e, &width, true).expect("as written");
+        assert!(out.contains("w={64}"), "{out}");
     }
 
     /// Every frame's own start is in that frame, so exact playing clamped to the next frame's start moves on to it.
