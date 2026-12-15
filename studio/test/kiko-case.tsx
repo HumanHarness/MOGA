@@ -19,16 +19,11 @@ export function checkKiko(server: string, colorScheme: 'dark' | 'light', reopen:
           'moga.ask-analytics': 'off',
           'moga.launcher': 'off',
           'moga.settings': JSON.stringify({ ui: 'zh-CN' }),
-          'moga.tabs': JSON.stringify({ width: 290 }),
+          'moga.tabs': JSON.stringify({ width: 390 }),
           'moga.layout.v2': JSON.stringify({
-            layout: {
-              t: 'split',
-              id: 'root',
-              axis: 'row',
-              kids: [{ t: 'split', id: 'left', axis: 'col', kids: [stack('preview'), stack('graph')] }, stack('properties')],
-            },
+            layout: { t: 'split', id: 'root', axis: 'col', kids: [stack('preview'), stack('graph')] },
             fronts: {},
-            sizes: { root: [1170, 370], left: [550, 500] },
+            sizes: { root: [500, 550] },
             homes: {},
             floating: [],
           }),
@@ -50,7 +45,10 @@ export function checkKiko(server: string, colorScheme: 'dark' | 'light', reopen:
       if (app.shows('id:error-notice-close')) await app.press('id:error-notice-close');
       if (!reopen) await shot('start');
       await app.waitFor('id:graph-ref-line-kiko-slotOf');
-      await app.press('id:tsx-layer-kiko');
+      await app.press('id:tsx-layer-kiko-properties');
+      await app.wait(350);
+      await app.scroll('id:tsx-rows', 300);
+      await app.wait(350);
       await app.waitFor('id:tsx-value-kiko-blink-switch');
       expect(app.shows('id:tsx-value-kiko-blink-key')).toBe(false);
       if (reopen) {
@@ -58,7 +56,7 @@ export function checkKiko(server: string, colorScheme: 'dark' | 'light', reopen:
         await app.wait(1500);
         await shot('reopen');
         expect(app.texts()).toContain('32.00');
-        await app.press('id:graph-crumb-comp');
+        if (!app.shows('id:graph-comp-parent-kiko')) await app.press('id:graph-crumb-comp');
         await app.waitFor('id:graph-ref-drift-kiko-parent');
         await shot('reopen-graph');
         return;
@@ -87,7 +85,7 @@ export function checkKiko(server: string, colorScheme: 'dark' | 'light', reopen:
       await app.submit('id:tsx-value-kiko-yaw-field-input');
       await ready();
       await shot('keys');
-      await app.press('id:graph-crumb-comp');
+      if (!app.shows('id:graph-comp-parent-kiko')) await app.press('id:graph-crumb-comp');
       await app.waitFor('id:graph-comp-parent-kiko');
       await app.press('id:graph-comp-parent-kiko');
       await app.waitFor('id:graph-comp-pick-parent-drift');
