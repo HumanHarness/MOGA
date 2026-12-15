@@ -1,6 +1,5 @@
-// The parameter panel's two layouts (features/tsx-props.tsx, tsx-props-switch.tsx; issue 1244, nodes.md TB14), on the
-// web target: A (the default) has a composition in TSX's layers, nodes and values under the preview's tabs; B moves the
-// same rows to the properties panel, a column of its own at the right; the choice is kept on the device. Pictures land
+// The tab column always owns navigation. Opening Properties moves just the selected editor.
+// Pictures land
 // in out/studio-nsh/graph-props-*.png. Against `moga serve --project <a copy of examples/tobs with
 // engine/fixture/source/layers.tsx as compositions/layers.tsx>` on its default port: nsh test --target web test/graph-props.test.tsx
 import { expect, open, test, type App } from 'nsh/test';
@@ -15,7 +14,6 @@ const LAYOUT = JSON.stringify({
     axis: 'row',
     kids: [
       { t: 'stack', id: 'side', tabs: ['chat'] },
-      // the node graph is the properties panel's other state (issue 1394): layout A starts with no properties panel
       { t: 'stack', id: 'top', tabs: ['preview'] },
     ],
   },
@@ -33,7 +31,7 @@ async function shot(app: App, name: string) {
 }
 
 for (const colorScheme of ['light', 'dark'] as const)
-  test(`layout A and B: the same rows under the tabs or in the properties panel, kept on the device (${colorScheme})`, async () => {
+  test(`the inspector follows selection without taking over navigation (${colorScheme})`, async () => {
     const options = {
       locale: 'zh-CN',
       width: 1600,
@@ -57,42 +55,31 @@ for (const colorScheme of ['light', 'dark'] as const)
       if (app.shows('id:error-notice-close')) await app.press('id:error-notice-close');
       return app;
     };
-    const props = (app: App) => (JSON.parse(app.storage()['moga.tabs'] ?? '{}') as { props?: string }).props ?? 'A';
     const inPanel = (app: App, sel: string) => {
       const p = app.layout('id:panel-properties');
       const l = app.layout(sel);
       return !!p && !!l && l.x >= p.x && l.x + l.width <= p.x + p.width + 1;
     };
 
-    // layout A, the default: the layers under the preview's tabs, no properties panel
     const app = await start(options.storage);
     await app.waitFor('id:tsx-layer-title');
-    expect(app.shows('id:panel-properties')).toBe(false);
-    expect(app.shows('id:tsx-props-to-b')).toBe(true);
     await shot(app, `graph-props-a-${colorScheme}`);
-
-    // to B: the properties panel opens as a column at the right with the same rows; the tab column keeps its tabs only
-    await app.press('id:tsx-props-to-b');
-    await app.waitFor('id:tsx-props');
-    await app.waitFor('id:tsx-props-to-a');
-    expect(inPanel(app, 'id:tsx-layer-title')).toBe(true);
-    expect(app.layout('id:tab-column-below')?.height ?? 0).toBeLessThan(10);
-    expect(props(app)).toBe('B');
+    await app.press('id:rail-properties');
+    await app.waitFor('id:tsx-global');
+    expect(inPanel(app, 'id:tsx-layer-title')).toBe(false);
     await app.press('id:tsx-layer-title');
     await app.waitFor('id:tsx-node-title-draw');
-    expect(inPanel(app, 'id:tsx-node-title-draw')).toBe(true);
+    expect(inPanel(app, 'id:tsx-node-title-draw')).toBe(false);
+    expect(inPanel(app, 'id:tsx-value-title-scale-key')).toBe(true);
+    await app.press('id:tsx-node-title-draw');
+    await app.waitFor('id:tsx-values-title-draw');
+    expect(inPanel(app, 'id:tsx-values-title-draw')).toBe(true);
     await shot(app, `graph-props-b-${colorScheme}`);
-
-    // the choice is the device's: opened again, B is still on
     const again = await start(app.storage());
-    await again.waitFor('id:tsx-props');
-    await again.waitFor('id:tsx-layer-title');
-    expect(inPanel(again, 'id:tsx-layer-title')).toBe(true);
-
-    // back to A: the panel closes and the rows are under the tabs again
-    await again.press('id:tsx-props-to-a');
+    await again.waitFor('id:tsx-global');
+    await again.rightClick('id:rail-properties');
+    await again.press('id:rail-close-properties');
     await again.waitUntil(() => !again.shows('id:panel-properties'));
-    await again.waitFor('id:tsx-layer-title');
-    expect(again.shows('id:tsx-props-to-b')).toBe(true);
-    expect(props(again)).toBe('A');
+    await again.press('id:tsx-layer-title');
+    await again.waitFor('id:tsx-value-title-scale-key');
   });

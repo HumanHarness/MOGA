@@ -179,3 +179,13 @@ test('monkey: refusals change nothing, keyframes stay one per frame, at least on
     }
   }
 });
+
+test('layer transforms and numeric node values share one keyframe row', () => {
+  const tree = parseTsx(FILE.replace('<Layer id="card">', '<Layer id="card" scale={[{ at: 0.5, value: 1.25 }]}>'));
+  const p = tsxParams('compositions/keys.tsx', tree);
+  const scale = p.params.filter((x) => x.name === 'card/scale');
+  assert.equal(scale.length, 1);
+  assert.deepEqual(scale[0]!.node, { element: 'card', node: 'card', attr: 'scale', offset: 0 });
+  assert.deepEqual(scale[0]!.stops, [{ t: 0.5, v: 1.25 }]);
+  assert.ok(p.params.some((x) => x.name === 'bar/w'));
+});

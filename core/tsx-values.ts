@@ -96,13 +96,14 @@ export function sourceOf(v: Value): string {
   }
 }
 
-/** Numeric keyframes at time t: held before the first and after the last, straight between. */
+/** Numeric keyframes at time t: held before the first and after the last, straight between except for explicit holds. */
 export function valueAt(stops: Stop[], t: number): number {
-  const s = [...stops].sort((a, b) => a.at - b.at) as { at: number; value: number }[];
+  const s = [...stops].sort((a, b) => a.at - b.at) as { at: number; value: number; ease?: Stop['ease'] }[];
   if (t <= s[0]!.at) return s[0]!.value;
   for (let i = 1; i < s.length; i++) {
     const a = s[i - 1]!;
     const b = s[i]!;
+    if (t < b.at && b.ease === 'hold') return a.value;
     if (t <= b.at) return b.at === a.at ? b.value : a.value + ((b.value - a.value) * (t - a.at)) / (b.at - a.at);
   }
   return s[s.length - 1]!.value;

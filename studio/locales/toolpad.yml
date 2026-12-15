@@ -1,0 +1,241 @@
+_version: 2
+toolpad.pick:
+  en: Pick a top-level layer in a TSX composition.
+  zh: 请在 TSX 合成中选中一个顶层图层。
+  zh-Hant: 請在 TSX 合成中選取頂層圖層。
+  ja: TSX コンポジションで最上位のレイヤーを選択してください。
+  ko: TSX 컴포지션의 최상위 레이어를 선택하세요.
+  es: Selecciona una capa de nivel superior en una composición TSX.
+  de: Wähle eine Ebene auf der obersten Stufe einer TSX-Komposition.
+  fr: Sélectionnez un calque de premier niveau dans une composition TSX.
+  pt: Selecione uma camada de nível superior em uma composição TSX.
+toolpad.help:
+  en: Drag for up to 3 s. Shift locks direction. Applying replaces both curves from the layer start.
+  zh: 拖动录制，最长 3 秒。按住 Shift 锁定方向。应用后从图层起点替换两条曲线。
+  zh-Hant: 拖曳錄製，最長 3 秒。按住 Shift 鎖定方向。套用後從圖層起點取代兩條曲線。
+  ja: 最大3秒ドラッグして記録します。Shift で方向を固定します。適用するとレイヤーの先頭から両方の曲線を置き換えます。
+  ko: 최대 3초간 드래그하여 녹화하세요. Shift를 누르면 방향이 고정됩니다. 적용하면 레이어 시작부터 두 곡선을 바꿉니다.
+  es: Arrastra hasta 3 s. Mayús fija la dirección. Al aplicar se sustituyen ambas curvas desde el inicio de la capa.
+  de: Bis zu 3 s ziehen. Umschalt fixiert die Richtung. Anwenden ersetzt beide Kurven ab Ebenenbeginn.
+  fr: Glissez pendant 3 s maximum. Maj fixe la direction. Appliquer remplace les deux courbes dès le début du calque.
+  pt: Arraste por até 3 s. Shift fixa a direção. Aplicar substitui as duas curvas desde o início da camada.
+toolpad.cancel:
+  en: Cancel
+  zh: 取消
+  zh-Hant: 取消
+  ja: キャンセル
+  ko: 취소
+  es: Cancelar
+  de: Abbrechen
+  fr: Annuler
+  pt: Cancelar
+toolpad.apply:
+  en: Apply
+  zh: 应用
+  zh-Hant: 套用
+  ja: 適用
+  ko: 적용
+  es: Aplicar
+  de: Anwenden
+  fr: Appliquer
+  pt: Aplicar
+toolpad.saved:
+  en: Saved
+  zh: 已保存
+  zh-Hant: 已儲存
+  ja: 保存済み
+  ko: 저장됨
+  es: Guardado
+  de: Gespeichert
+  fr: Enregistré
+  pt: Salvo
+toolpad.stale:
+  en: Could not apply. Record again.
+  zh: 未能应用，请重新录制。
+  zh-Hant: 無法套用，請重新錄製。
+  ja: 適用できません。再度記録してください。
+  ko: 적용할 수 없습니다. 다시 녹화하세요.
+  es: No se pudo aplicar. Vuelve a grabar.
+  de: Erneut aufnehmen und anwenden.
+  fr: Échec de l’application. Recommencez.
+  pt: Falha ao aplicar. Grave novamente.
+toolpad.cameraPick:
+  en: Open a shot with a perspective camera. Orbit needs a fixed 3D target.
+  zh: 请打开有透视摄像机的镜头。环绕模式需要固定的三维目标点。
+  zh-Hant: 請開啟有透視攝影機的鏡頭。環繞模式需要固定的三維目標點。
+  ja: 透視カメラのあるショットを開きます。周回には固定の3D目標点が必要です。
+  ko: 원근 카메라가 있는 샷을 여세요. 회전하려면 고정된 3D 목표가 필요합니다.
+  es: Abre una toma con cámara en perspectiva. La órbita requiere un punto 3D fijo.
+  de: Perspektivkamera wählen. Für den Orbit ist ein fester 3D-Zielpunkt nötig.
+  fr: Ouvrez un plan en perspective. L’orbite nécessite une cible 3D fixe.
+  pt: Abra uma cena em perspectiva. A órbita precisa de um ponto 3D fixo.
+toolpad.orbit:
+  en: Swipe sideways to orbit, vertically to move closer or farther. Click here to use WASD.
+  zh: 双指横滑环绕，纵滑推拉，斜滑同时调整。点按控制区后可用 WASD。
+  zh-Hant: 雙指橫滑環繞，縱滑推拉，斜滑同時調整。點按控制區後可用 WASD。
+  ja: 2本指で左右に周回、上下に前後移動。クリックで WASD 操作。
+  ko: 두 손가락으로 좌우 회전, 상하 이동. 클릭하면 WASD로 조작합니다.
+  es: Desliza para orbitar y acercarte o alejarte. Haz clic para usar WASD.
+  de: Seitlich kreisen, vertikal vor und zurück. Für WASD hier klicken.
+  fr: Balayez pour tourner ou avancer et reculer. Cliquez pour utiliser WASD.
+  pt: Deslize para orbitar ou aproximar e afastar. Clique para usar WASD.
+toolpad.camera:
+  en: Drag or swipe with two fingers. Click here for WASD.
+  zh: 拖动或双指滑动调整参数。点按控制区后可用 WASD。
+  zh-Hant: 拖曳或雙指滑動調整參數。點按控制區後可用 WASD。
+  ja: ドラッグか2本指で移動。クリックで WASD 操作。
+  ko: 드래그하거나 두 손가락으로 이동합니다. 클릭하면 WASD로 조작합니다.
+  es: Arrastra o desliza dos dedos. Haz clic para usar WASD.
+  de: Ziehen oder mit zwei Fingern wischen. Für WASD hier klicken.
+  fr: Glissez avec deux doigts ou cliquez pour utiliser WASD.
+  pt: Arraste ou deslize dois dedos. Clique para usar WASD.
+toolpad.pull:
+  en: Pull back
+  zh: 拉远
+  zh-Hant: 拉遠
+  ja: 引く
+  ko: 뒤로
+  es: Alejar
+  de: Zurück
+  fr: Reculer
+  pt: Afastar
+toolpad.replace:
+  en: Apply replaces the bound curves from the start.
+  zh: 应用会从起点替换绑定的参数曲线。
+  zh-Hant: 套用會從起點取代綁定的參數曲線。
+  ja: 適用すると先頭から選択した曲線を置換します。
+  ko: 적용하면 시작부터 연결된 곡선을 대체합니다.
+  es: Al aplicar se sustituyen las curvas desde el inicio de la toma.
+  de: Ersetzt die gebundenen Kurven ab Beginn der Aufnahme.
+  fr: Remplace les courbes liées depuis le début du plan.
+  pt: Substitui as curvas dos parâmetros desde o início da cena.
+toolpad.record:
+  en: Record
+  zh: 录制
+  zh-Hant: 錄製
+  ja: 記録
+  ko: 녹화
+  es: Grabar
+  de: Aufnehmen
+  fr: Enregistrer
+  pt: Gravar
+toolpad.stop:
+  en: Stop
+  zh: 停止
+  zh-Hant: 停止
+  ja: 停止
+  ko: 정지
+  es: Parar
+  de: Stopp
+  fr: Arrêter
+  pt: Parar
+toolpad.audio:
+  en: Music unavailable
+  zh: 音乐播放失败
+  zh-Hant: 音樂播放失敗
+  ja: 音楽を再生できません
+  ko: 음악 재생 실패
+  es: Sin música
+  de: Musik nicht verfügbar
+  fr: Musique indisponible
+  pt: Música indisponível
+toolpad.replay:
+  en: Replay
+  zh: 回放
+  zh-Hant: 重播
+  ja: 再生
+  ko: 다시 재생
+  es: Repetir
+  de: Abspielen
+  fr: Rejouer
+  pt: Repetir
+toolpad.mouse:
+  en: Mouse
+  zh: 鼠标
+  zh-Hant: 滑鼠
+  ja: マウス
+  ko: 마우스
+  es: Ratón
+  de: Maus
+  fr: Souris
+  pt: Mouse
+toolpad.trackpad:
+  en: Trackpad
+  zh: 触控板
+  zh-Hant: 觸控板
+  ja: トラックパッド
+  ko: 트랙패드
+  es: Panel táctil
+  de: Trackpad
+  fr: Pavé tactile
+  pt: Trackpad
+toolpad.unavailable:
+  en: Check the input device or audio file.
+  zh: 请检查输入设备或音频文件。
+  zh-Hant: 請檢查輸入裝置或音訊檔案。
+  ja: 入力デバイスまたは音声ファイルを確認してください。
+  ko: 입력 장치 또는 오디오 파일을 확인하세요.
+  es: Comprueba el dispositivo o el audio.
+  de: Eingabegerät oder Audiodatei prüfen.
+  fr: Vérifiez le périphérique ou le fichier audio.
+  pt: Verifique o dispositivo ou o áudio.
+toolpad.console:
+  en: Console
+  zh: 控制台
+  zh-Hant: 控制台
+  ja: コンソール
+  ko: 콘솔
+  es: Consola
+  de: Konsole
+  fr: Console
+  pt: Console
+toolpad.allTracks:
+  en: All tracks
+  zh: 全部轨道
+  zh-Hant: 所有軌道
+  ja: 全トラック
+  ko: 모든 트랙
+  es: Todas las pistas
+  de: Alle Spuren
+  fr: Toutes les pistes
+  pt: Todas as faixas
+toolpad.invalidConsole:
+  en: Check the controls in meta.console.
+  zh: 请检查 meta.console 的控件配置。
+  zh-Hant: 請檢查 meta.console 的控制項設定。
+  ja: meta.console の設定を確認してください。
+  ko: meta.console 설정을 확인하세요.
+  es: Revisa meta.console.
+  de: Bitte meta.console prüfen.
+  fr: Vérifiez meta.console.
+  pt: Confira meta.console.
+toolpad.compositionControls:
+  en: Composition controls
+  zh: 合成控制
+  zh-Hant: 合成控制
+  ja: コンポジションの操作
+  ko: 컴포지션 제어
+  es: Controles de composición
+  de: Kompositionsregler
+  fr: Contrôles de composition
+  pt: Controles da composição
+toolpad.layerControls:
+  en: Layer controls
+  zh: 图层控制
+  zh-Hant: 圖層控制
+  ja: レイヤーの操作
+  ko: 레이어 제어
+  es: Controles de capa
+  de: Ebenenregler
+  fr: Contrôles du calque
+  pt: Controles da camada
+toolpad.overwrite:
+  en: Applying replaces %{n} existing keyframes in this interval.
+  zh: 应用将替换录制区间内的 %{n} 个关键帧。
+  zh-Hant: 套用將取代錄製區間內的 %{n} 個關鍵影格。
+  ja: 適用すると録画区間のキーフレーム %{n} 個が置き換わります。
+  ko: 적용하면 녹화 구간의 키프레임 %{n}개가 교체됩니다.
+  es: Se sustituirán %{n} fotogramas clave en este intervalo.
+  de: Beim Anwenden werden %{n} Keyframes in diesem Zeitraum ersetzt.
+  fr: Appliquer remplacera %{n} images clés dans cet intervalle.
+  pt: Aplicar substituirá %{n} quadros-chave neste intervalo.

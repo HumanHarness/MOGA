@@ -521,6 +521,18 @@ _Avoid_: assignee, owner, turn (a chat's)
 One thing MOGA can do, reachable the same way from the command line, an agent and the Studio.
 _Avoid_: tool (for this), command, endpoint, API
 
+**Extension** (扩展):
+A contribution that gives a person or agent another way to work in MOGA, such as a control or a skill.
+
+**Control console** (控制台):
+A set of controls recorded together on one playback clock. Each output parameter has its own keyframe track and can be recorded again independently.
+
+**Input source** (输入源):
+What drives a control, such as a gesture, a MIDI knob, an audio element's amplitude or the beat. Two axes of a control can have different input sources.
+
+**Tool panel** (工具面板):
+An extension that lets a person steer a selection using a control made for a particular task. Its edits belong to the work even after the panel is removed.
+
 **Studio**:
 The app where a person watches compositions and gives feedback.
 _Avoid_: editor, dashboard

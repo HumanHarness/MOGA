@@ -4,6 +4,9 @@
 // the row does to one (set_param's input: a keyframe set, moved, eased, taken away, added where the value already is)
 // is worked out here on its keyframe list, into the source write_tsx_nodes writes, or refused with why: nothing is
 // silently left out. Pure.
+import { attributeOffset } from '../../core/tool-bindings.ts';
+import { findElement } from '../../core/tsx-attr.ts';
+import { inlineControls } from '../../core/tool-panel.ts';
 import { keysOf } from '../../core/params.ts';
 import type { TsxEl, TsxTree } from '../../core/tsx-tree.ts';
 import type { NodeAt, Param, Params } from '../param-data.ts';
@@ -30,27 +33,65 @@ const COLOR = /^(#[0-9a-f]{3,8}|rgba?\(.*\)|hsla?\(.*\))$/i;
 export function tsxParams(path: string, tree: TsxTree): Params {
   const fps = rootNumber(tree, 'fps', 30);
   const params: Param[] = [];
-  for (const l of layersOf(tree.root))
-    for (const n of l.children)
-      for (const [attr, src] of Object.entries(n.attrs)) {
-        const v = valueOf(src);
-        if (v.kind !== 'keys') continue;
-        const node: NodeAt = { layer: l.id, node: n.id, attr };
-        params.push({
-          name: nameOf(node),
-          prop: attr,
-          label: `${n.id} · ${attr}`,
-          type: v.numeric ? 'number' : v.stops.every((s) => COLOR.test(String(s.value))) ? 'color' : 'text',
-          value: v.stops[0]!.value,
-          keyable: true,
-          stops: v.stops.map((s) => ({
-            t: s.at,
-            v: s.value,
-            ...(s.ease !== undefined ? { ease: s.ease } : {}),
-          })),
-          node,
-        });
-      }
+  // A parameter exposed by several controls still has just one track. The row uses
+  // composition time, including for parameters evaluated inside an imported instance.
+  const bound = new Map<TsxEl, Set<string>>();
+  for (const { at } of inlineControls(path, tree)) {
+    const binding = at.binding;
+    if (!binding) continue;
+    for (const track of binding.tracks.values()) {
+      if (!track.stops.length) continue;
+      const { attr, element } = track;
+      const found = findElement(tree, element);
+      if ('why' in found) continue;
+      const attrs = bound.get(found.el) ?? new Set<string>();
+      bound.set(found.el, attrs);
+      const offset = at.start - track.start;
+      const node: NodeAt = { element, node: track.tune, attr, offset };
+      const name = nameOf(node);
+      if (attrs.has(attr)) continue;
+      attrs.add(attr);
+      params.push({
+        name,
+        prop: attr,
+        label: element + ' · ' + attr,
+        type: 'number',
+        value: track.stops[0]!.value,
+        keyable: true,
+        node,
+        stops: track.stops.map((s) => ({ t: s.at + offset, v: s.value, ...(s.ease !== undefined ? { ease: s.ease } : {}) })),
+      });
+    }
+  }
+  const layers = layersOf(tree.root);
+  const rows = new Map<TsxEl, string>();
+  for (const n of tree.root[0]?.children ?? []) rows.set(n, '');
+  for (const l of layers) {
+    rows.set(l, '');
+    for (const n of l.children) rows.set(n, l.id);
+  }
+  for (const [n, layer] of rows)
+    for (const [attr, src] of Object.entries(n.attrs)) {
+      const v = valueOf(src);
+      if (v.kind !== 'keys') continue;
+      const offset = layer ? 0 : attributeOffset(tree, n.id, attr);
+      const node: NodeAt = layer ? { layer, node: n.id, attr } : { element: n.id, node: n.id, attr, offset };
+      if (bound.get(n)?.has(attr)) continue;
+      params.push({
+        name: nameOf(node),
+        prop: attr,
+        label: `${n.id} · ${attr}`,
+        type: v.numeric ? 'number' : v.stops.every((s) => COLOR.test(String(s.value))) ? 'color' : 'text',
+        value: v.stops[0]!.value,
+        keyable: true,
+        stops: v.stops.map((s) => ({
+          t: s.at + offset,
+          v: s.value,
+          ...(s.ease !== undefined ? { ease: s.ease } : {}),
+        })),
+        node,
+      });
+    }
   return {
     element: path,
     type: 'tsx',
@@ -94,15 +135,16 @@ const isEase = (e: unknown): e is Stop['ease'] =>
  *   keyframe after has no ease), where the value is the straight line's; on an eased stretch it is refused, not
  *   approximated;
  * - fit is not offered for a node value yet, and is refused. */
-export function keyEdit(src: string, ask: KeyAsk, fps: number): { src: string } | { refused: KeyRefusal } {
+export function keyEdit(src: string, ask: KeyAsk, fps: number, offset = 0): { src: string } | { refused: KeyRefusal } {
   const v = valueOf(src);
   if (v.kind !== 'keys') return { refused: 'not_keyed' };
-  const stops = [...v.stops].sort((a, b) => a.at - b.at);
+  if (offset && (ask.to ?? ask.t ?? offset) < offset) return { refused: 'no_key' };
+  const stops = v.stops.map((s) => ({ ...s, at: s.at + offset })).sort((a, b) => a.at - b.at);
   const at = (t: number) => stops.findIndex((s) => frame(s.at, fps) === frame(t, fps));
   const out = (next: Stop[]) => ({
     src: sourceOf({
       kind: 'keys',
-      stops: next,
+      stops: offset ? next.map((s) => ({ ...s, at: s.at - offset })) : next,
       numeric: next.every((s) => typeof s.value === 'number'),
     }),
   });
