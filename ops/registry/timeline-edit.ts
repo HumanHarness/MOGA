@@ -172,7 +172,7 @@ export const TIMELINE_EDIT_OPERATIONS: Operation[] = [
   rpcOperation('timeline_rows', {
     fr: 'FR1',
     description:
-      "The Studio's timeline panel: a composition's rows, top first, each with its clips (element, type, its label colour and the composition it shows if any, start and end in seconds of the composition). A track composition gives its tracks (numbered from the bottom, with name, off, muted, locked, sync); a layer composition one row per element, in draw order. version: the history commit it was read at, the base of the edits the panel sends.",
+      "The Studio's timeline panel: a composition's rows, top first, each with its clips (element, type, its label colour and the composition it shows if any, start and end in seconds of the composition). A track composition gives its tracks (numbered from the bottom, with name, off, muted, locked, sync and keyframe counts per clip); a layer composition one row per element, in draw order. version: the history commit it was read at, the base of the edits the panel sends.",
     run(ctx, i) {
       const c = ctx.project.compiled({ composition: i.composition });
       const d = ctx.project.get('compositions', i.composition) as Doc;
@@ -180,12 +180,13 @@ export const TIMELINE_EDIT_OPERATIONS: Operation[] = [
       const fr = (t: Time) => Math.round(MG.toFrames(t, fps, bpm) + 1e-9);
       const length = d.meta?.duration !== undefined ? fr(d.meta.duration) : c.frames;
       const placed = placeAll(d, fps, bpm, length);
-      const top = d.elements ?? [];
+      const tracks = isTrackComposition(d);
       const clip = (el: Layer) => {
         const p = placed.get(el.id)!;
         const shows = el.props?.composition;
         return {
           element: el.id,
+          ...(tracks && el.anim?.length ? { keys: keyCount(el, fr) ?? undefined } : {}),
           ...(el.name ? { name: el.name } : {}),
           type: el.type ?? (el.use ? 'asset' : 'shape'),
           ...(el.label ? { label: el.label } : {}),
@@ -198,7 +199,7 @@ export const TIMELINE_EDIT_OPERATIONS: Operation[] = [
           ...sourceOf(el, p.from / fps, c.nested),
         };
       };
-      const rows: TimelineRow[] = isTrackComposition(d)
+      const rows: TimelineRow[] = tracks
         ? (d.tracks ?? [])
             .map((t, k) => ({
               id: t.id,
@@ -209,13 +210,13 @@ export const TIMELINE_EDIT_OPERATIONS: Operation[] = [
               ...(t.muted ? { muted: true } : {}),
               ...(t.locked ? { locked: true } : {}),
               ...(t.sync === false ? { sync: false } : {}),
-              clips: top
+              clips: (d.elements ?? [])
                 .filter((el) => el.track === t.id)
                 .map(clip)
                 .sort((a, b) => a.start - b.start),
             }))
             .reverse()
-        : top
+        : (d.elements ?? [])
             .map((el) => {
               const type = clip(el).type;
               const shows = el.props?.composition;
@@ -236,14 +237,13 @@ export const TIMELINE_EDIT_OPERATIONS: Operation[] = [
               return { id: el.id, label: el.name ?? el.id, layer, clips: [clip(el)] };
             })
             .reverse();
-      const groups = isTrackComposition(d) ? [] : (d.layer_groups ?? []);
       return {
         version: history.head(ctx.project)?.id ?? null,
-        layout: isTrackComposition(d) ? 'tracks' : 'layers',
+        layout: tracks ? 'tracks' : 'layers',
         fps,
         duration: length / fps,
         rows,
-        ...(groups.length ? { groups } : {}),
+        ...(!tracks && d.layer_groups?.length ? { groups: d.layer_groups } : {}),
       };
     },
   }),

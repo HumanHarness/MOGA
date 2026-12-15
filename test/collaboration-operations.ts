@@ -87,8 +87,7 @@ export const remaining = {
     'control_bake_target tool_console_target tool_panel tool_gesture_target browse list_templates get_template list_skills list_strings',
   ].join(' '),
   'Inspect and render': 'preview_component lint motion elements_at still look profile sheet preview compare',
-  'Device and settings':
-    'list_plugins list_engines list_providers memory usage activity logs analytics list_prices list_projects working_projects indexed_folders',
+  'Device and settings': 'list_engines list_providers memory usage activity logs analytics list_prices list_projects working_projects indexed_folders',
 };
 
 // Relayed tags have the same meaning in both directions, although the payloads can differ.
@@ -152,9 +151,9 @@ if (import.meta.main) {
       'This cross-cutting list repeats names from the tables. A missing hint does not establish that an operation stays offline.',
       external.join(' '),
       '## What the models check',
-      'Room.Edit stands for a changed property. Tsx checks tree edits and Keyframes checks changes per property. Undo checks which fields each copy can still undo or redo after delivery.',
+      'Room.Edit stands for a changed property. Tsx checks tree edits and Keyframes checks changes per property. Undo checks which fields each copy can still undo or redo after delivery. Reversal checks peer edits in flight. Collections checks independent first replies, tags and translations.',
       'Save checks private snapshot promotion while another copy converts the project or saves. Room checks delivery separately. The registry entries above are not individual TLA+ actions.',
-      'The seeded walk in test/collaboration-monkey.test.ts drives set_tsx_attrs, undo and redo. Other operations need their own implementation checks.',
+      'The seeded walk in test/collaboration-monkey.test.ts drives set_tsx_attrs, undo and redo. The scheduled walk in test/collaboration-schedule.test.ts adds replies, tags and translations and separates sends from acknowledgements. Other operations need their own implementation checks.',
       '## Live protocol',
       table('Copy to room', toRoom),
       table('Room to copy', fromRoom),

@@ -122,8 +122,9 @@ void Storage.getItem(ENGINE_PREVIEW).then((value) => {
 });
 
 // The engine's preview drawn natively in a GPU view on the Studio's own device (features/native-stage.tsx, #1499), in
-// place of its page in a web view: a prototype on macOS, on unless turned off in Settings while the two are compared.
-export const supportsNativePreview = platform.os === 'macos';
+// place of its page in a web view: on every desktop (macOS, Windows, Linux), on unless turned off in Settings while the
+// two are compared.
+export const supportsNativePreview = platform.os === 'macos' || platform.os === 'windows' || platform.os === 'linux';
 export const nativePreview = signal(supportsNativePreview);
 const NATIVE_PREVIEW = 'moga.native-preview';
 let choseNativePreview = false;

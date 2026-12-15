@@ -524,9 +524,6 @@ export function ParameterControl(props: { read: () => ControlPick | null }) {
         </If>
       </View>
       <View class="flex-row items-center gap-(--space-2)">
-        <If when={!recording() && !take() && !!at()?.binding}>
-          <IconButton icon="diamond-plus" label={tr('preview.tsx_key_here')} size="sm" disabled={!canKey()} onPress={keyHere} testID="parameter-key" />
-        </If>
         <If when={!active() && !recording() && !take() && !!at() && canPull(at()!)}>
           <Button size="sm" variant="outlined" label={tr('toolpad.pull')} testID="camera-pull" onPress={() => adjust({ ...HOME, y: 1 })} />
         </If>
@@ -541,6 +538,10 @@ export function ParameterControl(props: { read: () => ControlPick | null }) {
             (!ready() || playing() || pending() || (!take() && input.needsMidi() && input.midi() !== 'ready') || (moved() && !take() && !active()) || saving())
           }
         />
+        <If when={!recording() && !take() && !!at()?.binding}>
+          <View class="flex-1" />
+          <IconButton icon="diamond-plus" label={tr('preview.tsx_key_here')} size="sm" disabled={!canKey()} onPress={keyHere} testID="parameter-key" />
+        </If>
       </View>
       <If when={musicFailed()}>
         <Text class={hint}>{tr('toolpad.audio')}</Text>
@@ -564,6 +565,11 @@ export function ParameterControl(props: { read: () => ControlPick | null }) {
           : (status() === tr('toolpad.saved') ? '' : status()) ||
             (independent() ? tr('toolpad.inputOnly') : active() ? (at()?.recordMs ?? 0) / 1000 + ' s' : span() / 1000 + ' s · ' + tr('toolpad.replace'))}
       </Text>
+      <If when={take() && !recording() && at()?.binding}>
+        <Text class={hint} testID="camera-destinations">
+          {Array.from(at()!.binding!.tracks.values(), (t) => t.element + '/' + t.attr).join(' · ')}
+        </Text>
+      </If>
       <If when={!independent() || moved() || recording() || pending() || input.midi() !== 'off'}>
         <View class="flex-row gap-(--space-2)">
           <Button

@@ -1,6 +1,6 @@
 // The app's icon in the Dock and the taskbar, picked in Settings and kept on this device. By default it follows the
 // theme colour and the appearance (light or dark); vivid follows the theme colour only; the rest are fixed looks.
-// The pictures are drawn by scripts/app-icons.ts; the Studio's own Rust (ext/moga-native, linked on macOS and Windows)
+// The pictures are drawn by scripts/app-icons.ts; the Studio's own Rust (ext/moga-native, linked on macOS, Windows and Linux)
 // puts one on the Dock or the windows while MOGA runs. Elsewhere the setting is not offered.
 import { cleanup, effect, Image, platform, signal, Storage, Text, View, type ImageAsset } from 'nsh';
 import { Tray, Window, windows } from 'nsh/desktop';

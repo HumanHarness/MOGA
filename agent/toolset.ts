@@ -26,7 +26,7 @@ export const APP_ONLY = new Set(
     'list_skills list_chats get_chat chat_context new_chat chat_send stop_chat withdraw_message answer_agent rename_chat delete_chat ' +
     'create_assignment send_to_assignment wait_assignments list_assignments read_assignment resolve_assignment orchestration set_orchestration ' +
     'list_projects working_projects open_project indexed_folders index_folder memory set_memory export_project pack_project export_feedback reveal open_pack new_project use_project rename_project project_settings duplicate_project forget_project delete_project ' +
-    'jobs cancel ci bake bake_status cut_still timeline_rows undo_state pending_changes review_change edit_change list_fonts add_font list_plugins clip_height upload_part ' +
+    'jobs cancel ci bake bake_status cut_still timeline_rows undo_state pending_changes review_change edit_change list_fonts add_font clip_height upload_part ' +
     // what the person does in the Studio: settling feedback
     'tag_note ' +
     'set_note_status review_note judge_feedback seen_rebuilt ' +
@@ -87,7 +87,7 @@ export const REPLACED: Record<string, string> = {
     (
       'browse list_assets list_compositions list_tokens list_motion list_components list_packages list_styles list_notes list_examples ' +
       'list_references missing_references list_media find_media list_codebases list_sites list_templates ' +
-      'list_plugins list_skills list_projects list_features hub_search hub_outdated'
+      'list_skills list_projects list_features hub_search hub_outdated'
     )
       .split(' ')
       .map((n) => [n, 'search']),

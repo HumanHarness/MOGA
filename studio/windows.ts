@@ -13,7 +13,6 @@ import { projectId, WEB } from './api';
 import { closeScope, newScope, scopes, type Win } from './scope';
 import { info, launching, loadChats, loadProject, switchProject } from './store';
 import { loadLayout } from './panels';
-import { loadPlugins } from './features/plugins';
 
 const KEY = 'moga.windows';
 let seq = 0;
@@ -60,7 +59,7 @@ export async function openProject(id: string): Promise<Win> {
   remember();
   await s.run(loadLayout);
   await s.run(loadProject);
-  await s.run(() => Promise.all([loadChats(), loadPlugins()]));
+  await s.run(() => loadChats());
   return s;
 }
 

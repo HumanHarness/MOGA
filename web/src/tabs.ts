@@ -29,21 +29,25 @@ export const agreed = (abs: string) => base.get(abs);
 /** This tab's text and another tab's, both changed from what they agreed on: this tab's changes on top of the other's.
  * A composition in TSX is merged as its tree (core/sync-patch.ts parseFile), as live sync merges it. Text that is
  * neither (or does not parse) is one value: this tab's, written later, wins. */
-export function merge(abs: string, agreedText: string | undefined, mine: string, theirs: string): string {
-  if (agreedText === undefined || theirs === agreedText) return mine;
+export function merge(file: string, agreedText: string | undefined, mine: string, theirs: string): string {
+  // Both tabs can add independent first translations or read marks.
+  if (agreedText === undefined && file !== 'library/reads.json' && !/^locales\/[^/]+\.json$/.test(file)) return mine;
+  if (theirs === agreedText) return mine;
   if (mine === agreedText) return theirs;
   // a history's log of commits (ops/history.ts): each tab appended its own; both kept, the other's first
-  if (abs.endsWith('.jsonl')) {
+  if (file.endsWith('.jsonl')) {
     const had = new Set(theirs.split('\n'));
     const more = mine.split('\n').filter((l) => l && !had.has(l));
     return more.length ? `${theirs.replace(/\n?$/, '\n')}${more.join('\n')}\n` : theirs;
   }
-  if (!abs.endsWith('.json') && !isTsxPath(abs)) return mine;
-  const [a, m, t] = [agreedText, mine, theirs].map((s) => parseFile(abs, s));
+  if (!file.endsWith('.json') && !isTsxPath(file)) return mine;
+  const [a, m, t] = [agreedText, mine, theirs].map((s) => (s === undefined ? undefined : parseFile(file, s)));
   if ([a, m, t].some((v) => typeof v === 'string')) return mine;
-  const files: Record<string, unknown> = { f: structuredClone(t) };
-  applyAll(files, diff('f', a, m));
-  return formatFile(abs, files.f);
+  // JSON collection edits need the project path. Keep tab-local TSX id handling unchanged.
+  const key = file.endsWith('.json') ? file : 'f';
+  const files: Record<string, unknown> = { [key]: t };
+  applyAll(files, diff(key, a, m));
+  return formatFile(file, files[key]);
 }
 
 /** Runs fn alone among this origin's tabs (every mirror, every take of another tab's files); at once without locks. */

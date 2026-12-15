@@ -24,8 +24,8 @@ export const TAB_MAX = 360;
 export const ICONS_BELOW = 128;
 export const tabWidth = signal(TAB_WIDTH);
 /** How much of the column's height its tabs take when the elements or values under them are open (the rest is theirs),
- * as the person dragged the line between them; never more than the tabs need (tab-column.tsx). */
-export const tabsShare = signal(0.5);
+ * as the person dragged the line between them; null fits the list until the first drag. */
+export const tabsShare = signal<number | null>(null);
 /** The width a click on the handle folded the column from, which the next click opens it back to. */
 let unfolded = TAB_WIDTH;
 /** The column is folded to its narrowest (a click on its handle, or dragged there). */
@@ -73,13 +73,13 @@ void Storage.getItem('moga.tabs')
   })
   .catch(() => {});
 
-export function setTabs(s: { place?: TabsPlace; width?: number; share?: number; elements?: boolean; params?: boolean }) {
+export function setTabs(s: { place?: TabsPlace; width?: number; share?: number | null; elements?: boolean; params?: boolean }) {
   if (s.place !== undefined) {
     tabsPlace.set(s.place);
     chosen = true;
   }
   if (s.width !== undefined) tabWidth.set(clamp(s.width));
-  if (s.share !== undefined) tabsShare.set(Math.max(0.1, Math.min(0.9, s.share)));
+  if (s.share !== undefined) tabsShare.set(s.share === null ? null : Math.max(0.1, Math.min(0.9, s.share)));
   if (s.elements !== undefined) elementsOpen.set(s.elements);
   if (s.params !== undefined) paramsOpen.set(s.params);
   save();

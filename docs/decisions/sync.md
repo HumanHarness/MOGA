@@ -188,9 +188,13 @@ A config per guard shows each fails without it (upload first, the sweep's guard 
 
 <a id="offline"></a>
 
-## Offline: replay, never merge, never two copies
+## Offline replay
 
 A copy that loses the room keeps editing; its changes queue in order. On reconnect, however long it was away, it catches up and then sends its queue. Each queued change is applied against the room's document as it is now: a property someone else set since is overwritten by this later change, and a change to an element that no longer exists is dropped, so is one to an element removed and made again under its id since (the room stamps each item of an id-keyed array with the revision it was made at, `$born`, and a change says the stamp it saw; [tsx-format](tsx-format.md#recommend)). The person sees "N 处修改没能应用" when any were dropped; they stay in this copy's history and can be brought back.
+
+For a few collections the unit of an edit is smaller than the file or array. Two people can post the first replies on a piece of feedback, add different tags, or create the same language file with different translations. Keep both contributions. Replies have their own ids. A change to tags says which names were present before the edit so that it removes only the names the writer took out and adds only the new ones. Two first translations of the same string still follow room order. First read marks in `library/reads.json` combine by reader and feedback id. Browser tabs use the same rules when merging their local files.
+
+A writer sends an ordinary patch with an optional merge instruction for these cases. The room resolves it against the current document and stores and broadcasts the resulting patch. A reader applies the published value, including during catch-up. A Hub predating this change can still apply the ordinary patch. Deploy the Hub before relying on the new writers. Existing documents need no conversion.
 
 **Nobody is overwritten without knowing it** (`ops/live-over.ts`). When a value this copy changed while away was also set by another copy meanwhile, this copy's change still wins (it comes later), but it says so: its change carries which values it set over newer ones and whose they were (`over`, passed on by the room), and both devices are told once, "离线时改的 N 处覆盖了 Desk 后来改的值" here and "Laptop 离线时的修改覆盖了你后来改的 N 处" there. Each side keeps the value it lost and can put it back with one press (改回对方的 / 改回我的, `live_sync_restore`), which is an edit like any other and syncs. Two copies online that change one value within the same moment are told the same way.
 
@@ -247,6 +251,12 @@ For example, Alice changes a rectangle's width, height and radius in one operati
 For JSON and TSX, check both the value now and later remote changes to overlapping paths, including a value changed back. Keep a file edited elsewhere when a whole replacement, deletion or parse failure makes a safe reversal impossible. An untouched file can return byte for byte. Prepare the changes together and roll back prior replacements on a write failure. A process killed mid-write still has no cross-file crash transaction. Restoring a specific version remains a separate, deliberate action.
 
 This follows [Yjs on tracking origins](https://docs.yjs.dev/api/undo-manager) and [Figma on deriving redo from undo](https://www.figma.com/blog/how-figmas-multiplayer-technology-works/). MOGA applies these principles to its existing commit log.
+
+### A reversal on the way to the room
+
+A second copy can edit a field while the first copy is already undoing it. The first copy has yet to hear that edit. It marks which patches in its send came from an undo or redo and the room revision they rely on. The room checks the intervening changes before applying those patches. An overlapping edit by another copy wins even when the value changed back. The rest of the reversal and explicit edits in the same send can still land.
+
+If the room no longer has the full interval, it drops the guarded patches. The acknowledgement counts dropped changes and the sender records any correction as synced. A peer can write the exact value the reversal would have restored. A local history record keeps the superseded paths even if the bytes already match. For a full state after a lost acknowledgement, the room retains the skipped patch indexes with the last accepted sequence for that copy. The copy keeps the pending reversal with its agreed state so that a retry cannot silently turn it into a new explicit edit. The protection requires an updated writer and Hub. An older writer sends ordinary edits.
 
 Why: Cmd+Z undoing what someone did on another device would surprise the person; undoing what an agent just did here is often the point.
 
