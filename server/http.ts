@@ -2,6 +2,7 @@
 //   GET  /api/stage, /runtime, /core, fonts       → ops/stage-server.ts
 //   GET  /api/engine-source?composition=x       → ops/engine-preview.ts (the preview through the engine; &tune=<JSON>)
 //   GET  /api/engine-source?tsx=compositions/x.tsx → the same for a TSX composition, as written (&tune=<JSON> or &version=<id> with optional &branch=<name>)
+//   GET  /api/engine-source?reference=<path>      → a reference video as a composition that draws it (ops/engine-preview.ts)
 //   POST /api/pages  { pages, budget }            → server/pages.ts (the <Html> pages an engine preview wants, drawn by CEF)
 //   GET  /api/baked-stamp                         → { stamp }: the project's files as a baked frame's key takes them
 //   PUT  /baked/engine/<key>.rgba.z  body = MOG2  → kept in out/baked/engine/ (ops/engine-baked.ts); GET reads it back
@@ -23,7 +24,7 @@ import type { Context } from '../ops/context.ts';
 import { UIStream, type registry as Registry } from '../ops/registry.ts';
 import { pipeUIMessageStreamToResponse } from 'ai';
 import { serveStage, sendFile, json, listen } from '../ops/stage-server.ts';
-import { enginePreview, nativeFolders, packSheets, pickable, tsxPreview } from '../ops/engine-preview.ts';
+import { enginePreview, nativeFolders, packSheets, pickable, referencePreview, tsxPreview } from '../ops/engine-preview.ts';
 import { branchSource } from '../ops/registry/branch-store.ts';
 import { versionSource } from '../ops/engine-history.ts';
 import { parseTsx } from '../ops/tsx-parse.ts';
@@ -153,6 +154,19 @@ export function createHandler(
       if (serveStage(project, req, res, u)) return;
       // the composition as the engine's source, for the preview through the engine (runtime/engine-stage.html)
       if (u.pathname === '/api/engine-source') {
+        // a reference video, drawn by the engine as a composition of its own (the native preview)
+        const ref = u.searchParams.get('reference');
+        if (ref !== null) {
+          try {
+            return json(res, 200, {
+              ...referencePreview(project.dir, ref, project.config.references ?? []),
+              sheets: packSheets(project.dir),
+              ...nativeFolders(project.dir),
+            });
+          } catch (e) {
+            return json(res, 404, { error: (e as Error).message });
+          }
+        }
         const tsx = u.searchParams.get('tsx');
         const branch = u.searchParams.get('branch');
         const version = u.searchParams.get('version');

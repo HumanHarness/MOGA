@@ -43,6 +43,8 @@ type Msg = {
   type: string;
   /** a "pace" message's choice: real time, exact, or null for the composition's own */
   realTime?: boolean | null;
+  /** a reference video, drawn as a composition of its own (/api/engine-source?reference=) */
+  reference?: string;
   t?: number;
   to?: number;
   request?: number;
@@ -68,7 +70,7 @@ type Msg = {
 /** What `/api/engine-source` is asked for a load, as the engine page asks it (runtime/engine-stage.ts `source`). */
 function sourceUrl(m: Msg): string {
   const q = new URLSearchParams({
-    ...(m.tsx ? { tsx: m.tsx } : { composition: m.composition ?? '', ...(m.theme ? { theme: m.theme } : {}) }),
+    ...(m.reference ? { reference: m.reference } : m.tsx ? { tsx: m.tsx } : { composition: m.composition ?? '', ...(m.theme ? { theme: m.theme } : {}) }),
     ...(m.version !== undefined ? { version: m.version } : {}),
     ...(m.branch !== undefined ? { branch: m.branch } : {}),
   });
