@@ -1,0 +1,132 @@
+// The engine preview's bake (runtime/engine-bake.ts, ops/engine-baked.ts): a second played too slowly is baked while
+// the preview rests and shown from its bake after; the folder keeps to its budget; the stamp follows the files.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { baker } from '../runtime/engine-bake.ts';
+import type { Answered, Ask } from '../runtime/engine-serve.ts';
+import { bakedFramePath, bakedStamp, pruneBakedFrames, putBakedFrame } from '../ops/engine-baked.ts';
+
+const rate = { num: 10, den: 1 };
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** An engine and a server in memory: frames are keyed by their number, read back as one byte, "encoded" as is. */
+function world(files = new Map<string, Uint8Array>()) {
+  const asked: string[] = [];
+  const shown: number[] = [];
+  const ask = async (req: Ask, bytes?: Uint8Array): Promise<Answered> => {
+    asked.push(req.op as string);
+    if (req.op === 'meta') return { answer: { width: 2, height: 1, rate, frames: 40, duration: 4 } };
+    if (req.op === 'key') return { answer: { key: String((req.at as { frame: number }).frame).padStart(32, '0') } };
+    if (req.op === 'encode') return { answer: {}, bytes };
+    if (req.op === 'show') {
+      shown.push(bytes![0]!);
+      return { answer: bytes![1] === 0xff ? { miss: 'corrupt' } : {} };
+    }
+    return { answer: {} };
+  };
+  const exactly = async (req: Ask): Promise<Answered> => ({
+    answer: { width: 2, height: 1 },
+    bytes: new Uint8Array([(req.at as { frame: number }).frame, 0, 0, 0, 0, 0, 0, 0]),
+  });
+  globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
+    const u = new URL(String(input));
+    if (u.pathname === '/api/baked-stamp') return new Response(JSON.stringify({ stamp: 's1' }));
+    const name = u.pathname.slice('/baked/engine/'.length);
+    if (init?.method === 'PUT') {
+      files.set(name, new Uint8Array(init.body as Uint8Array));
+      return new Response(null, { status: 204 });
+    }
+    const f = files.get(name);
+    return f ? new Response(f as BufferSource) : new Response('not baked', { status: 404 });
+  }) as typeof fetch;
+  return { files, asked, shown, b: baker(ask, exactly, 'http://stage/') };
+}
+
+test('a second whose frames the clock skipped is baked while the preview rests, then shown from its bake', async () => {
+  const { files, shown, b } = world();
+  // second 0 kept up; second 1 skipped a frame in every three
+  for (let f = 0; f < 10; f++) b.played(f, rate, 0, false);
+  for (let f = 10; f < 20; f += 3) b.played(f, rate, 2, false);
+  b.rest(25, rate);
+  await sleep(900);
+  assert.deepEqual(
+    [...files.keys()].sort(),
+    Array.from({ length: 10 }, (_, k) => `${String(10 + k).padStart(32, '0')}.rgba.z`),
+  );
+  // frame 12 shows from its bake; frame 3 (a second that kept up) is drawn
+  assert.equal(await b.show({ frame: 12, rate }), true);
+  assert.deepEqual(shown, [12]);
+  assert.equal(await b.show({ frame: 3, rate }), false);
+});
+
+test('pages that came late make a second heavy too, and a play or a draw stops a bake where it is', async () => {
+  const { files, b } = world();
+  for (let f = 0; f < 10; f++) b.played(f, rate, 0, f % 2 === 0);
+  b.rest(0, rate);
+  b.stop();
+  await sleep(900);
+  assert.equal(files.size, 0);
+  b.rest(0, rate);
+  await sleep(900);
+  assert.equal(files.size, 10);
+});
+
+test('a baked frame found damaged is drawn and baked again', async () => {
+  const { files, b: first } = world();
+  for (let f = 0; f < 10; f += 2) first.played(f, rate, 1, false);
+  first.rest(0, rate);
+  await sleep(900);
+  const name = `${'4'.padStart(32, '0')}.rgba.z`;
+  files.set(name, new Uint8Array([4, 0xff]));
+  // the next session finds the damaged file kept, shows it, and is told it is damaged
+  const { b } = world(files);
+  for (let f = 0; f < 10; f += 2) b.played(f, rate, 1, false);
+  b.rest(0, rate);
+  await sleep(900);
+  assert.equal(await b.show({ frame: 4, rate }), false);
+  b.rest(0, rate);
+  await sleep(900);
+  assert.deepEqual([...files.get(name)!].slice(0, 2), [4, 0]);
+  assert.equal(await b.show({ frame: 4, rate }), true);
+});
+
+test('a new composition forgets what was heavy and baked', async () => {
+  const { files, b } = world();
+  for (let f = 0; f < 10; f += 2) b.played(f, rate, 1, false);
+  b.forget();
+  b.rest(0, rate);
+  await sleep(900);
+  assert.equal(files.size, 0);
+});
+
+test('baked frames are kept under their key only, within the budget, the oldest going first', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-baked-'));
+  assert.equal(bakedFramePath(dir, '../x.rgba.z'), null);
+  assert.throws(() => putBakedFrame(dir, 'nope.rgba.z', new Uint8Array(4)));
+  const name = (n: number) => `${String(n).padStart(32, '0')}.rgba.z`;
+  for (let n = 0; n < 10; n++) {
+    putBakedFrame(dir, name(n), new Uint8Array(1000));
+    const t = new Date(Date.now() - (10 - n) * 1000);
+    fs.utimesSync(bakedFramePath(dir, name(n))!, t, t);
+  }
+  const r = pruneBakedFrames(dir, 5000);
+  assert.ok(r.bytes <= 4000, `${r.bytes}`);
+  const left = fs.readdirSync(path.join(dir, 'out', 'baked', 'engine')).sort();
+  assert.deepEqual(left, [6, 7, 8, 9].map(name));
+});
+
+test("the stamp follows the files a frame names, not the project's others", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-stamp-'));
+  fs.mkdirSync(path.join(dir, 'media'));
+  fs.writeFileSync(path.join(dir, 'media', 'clip.mp4'), 'a');
+  const a = bakedStamp(dir);
+  fs.writeFileSync(path.join(dir, 'notes.md'), 'x');
+  await sleep(1100);
+  assert.equal(bakedStamp(dir), a);
+  fs.writeFileSync(path.join(dir, 'media', 'clip.mp4'), 'bb');
+  await sleep(1100);
+  assert.notEqual(bakedStamp(dir), a);
+});

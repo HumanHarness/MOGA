@@ -3,6 +3,8 @@
 //   GET  /api/engine-source?composition=x       → ops/engine-preview.ts (the preview through the engine; &tune=<JSON>)
 //   GET  /api/engine-source?tsx=compositions/x.tsx → the same for a TSX composition, as written (&tune=<JSON> or &version=<id> with optional &branch=<name>)
 //   POST /api/pages  { pages, budget }            → server/pages.ts (the <Html> pages an engine preview wants, drawn by CEF)
+//   GET  /api/baked-stamp                         → { stamp }: the project's files as a baked frame's key takes them
+//   PUT  /baked/engine/<key>.rgba.z  body = MOG2  → kept in out/baked/engine/ (ops/engine-baked.ts); GET reads it back
 //   GET  /api/events                              → server-sent events: project files changed, render job and download progress
 //   GET  /api/ops                                 → every operation with its JSON schema
 //   POST /api/ops/<name>   body = input JSON      → { ok, result } | { ok: false, error }
@@ -31,6 +33,7 @@ import { presenceHost } from '../ops/presence-agent.ts';
 import { onClosed, projectById } from '../ops/projects.ts';
 import { heard } from '../ops/live-sync.ts';
 import { closePages, frame, pagesFor, pagesWaiting } from './pages.ts';
+import { bakedFramePath, bakedStamp, putBakedFrame } from '../ops/engine-baked.ts';
 
 export { listen };
 
@@ -104,7 +107,7 @@ function sendStudio(res: ServerResponse, dir: string) {
 
 export function createHandler(
   project: Project,
-  { registry, ctx, mcp }: { registry?: typeof Registry; ctx?: Context; mcp?: RequestListener } = {},
+  { registry, ctx, mcp, inTab = false }: { registry?: typeof Registry; ctx?: Context; mcp?: RequestListener; inTab?: boolean } = {},
 ): RequestListener {
   // this process serves the Studio: it holds who is on the project; agents in other processes write to it
   presenceHost();
@@ -124,10 +127,22 @@ export function createHandler(
     // the desktop app (and its web build) calls this server from another origin; it listens on 127.0.0.1 only
     res.setHeader('access-control-allow-origin', '*');
     if (req.method === 'OPTIONS') {
-      res.writeHead(204, { 'access-control-allow-methods': 'GET, POST', 'access-control-allow-headers': 'content-type' }).end();
+      res.writeHead(204, { 'access-control-allow-methods': 'GET, POST, PUT', 'access-control-allow-headers': 'content-type' }).end();
       return;
     }
     try {
+      // a frame the engine preview baked (ops/engine-baked.ts), before the stage's files answer its GET
+      if (u.pathname.startsWith('/baked/engine/') && req.method === 'PUT') {
+        const chunks: Buffer[] = [];
+        for await (const c of req) chunks.push(c as Buffer);
+        putBakedFrame(project.dir, decodeURIComponent(u.pathname.slice('/baked/engine/'.length)), Buffer.concat(chunks), inTab);
+        return void res.writeHead(204, { 'cache-control': 'no-store' }).end();
+      }
+      if (u.pathname.startsWith('/baked/engine/')) {
+        const f = bakedFramePath(project.dir, decodeURIComponent(u.pathname.slice('/baked/engine/'.length)));
+        if (!f || !sendFile(res, f)) res.writeHead(404, { 'cache-control': 'no-store' }).end();
+        return;
+      }
       if (serveStage(project, req, res, u)) return;
       // the composition as the engine's source, for the preview through the engine (runtime/engine-stage.html)
       if (u.pathname === '/api/engine-source') {
@@ -164,6 +179,7 @@ export function createHandler(
           pickable: pickable(compiled),
         });
       }
+      if (u.pathname === '/api/baked-stamp') return json(res, 200, { stamp: bakedStamp(project.dir) });
       if (u.pathname === '/api/pages' && req.method === 'POST') {
         const chunks: Buffer[] = [];
         for await (const c of req) chunks.push(c as Buffer);
