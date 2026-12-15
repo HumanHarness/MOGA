@@ -336,8 +336,14 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
     at 1280×720): drawn 72 ms a frame, read back 51–56 ms, the same bytes; 80 KiB a frame on disk. CEF still starts
     when every frame is kept. `outside_cef.rs` checks a second export reads all 30 frames back and an edit draws
     them again.
-  - **Next**: the web version keeps them in OPFS, under its tab budget; the preview bakes ahead of the playhead the
-    stretches whose pages cannot keep up live (live or bake, [studio.md](studio.md)), as it bakes slow seconds.
+  - **On the web** (Vain, 2026-12-15) the same frames, by the same names, in `out/baked/pages/` of the tab's OPFS
+    copy, under its tab budget. The engine names each frame a page asks for (`wants[].names`, from
+    `crate::outside::frame_name`) once the host has told it each page folder's hash (`pageFolders`;
+    ops/page-frames.ts hashes it the way `cache.rs` does). Before drawing a page with HTML-in-Canvas the preview reads
+    the kept frame (`outsideKept`); a frame it draws is kept (`encodePage`, then a PUT to `/baked/pages/`). Built in
+    runtime/engine-page-frames.ts.
+  - **Next**: each `<Html>` element is baked whole in the background, nearest the playhead first, on the web
+    (HTML-in-Canvas) and on the desktop (CEF), so a preview plays its frames back instead of drawing them live.
 - **The first experiment, on the Mac (2026-12-13; M2 Pro, 1920×1080):**
   - **Setup.** CEF 158 (Chromium 158), windowless, with shared textures and external begin-frames. A shim makes
     `requestAnimationFrame`, `performance.now`, `Date` and `Math.random` virtual, and each begin-frame advances exactly

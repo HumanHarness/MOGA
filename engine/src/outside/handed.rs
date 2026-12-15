@@ -54,6 +54,11 @@ pub struct Wanted {
     /// what the page reads at `t`, as the shim's `__moga.goto(frame, fps, state)` takes it ([`super::page_state`])
     #[serde(default)]
     pub state: serde_json::Value,
+    /// the names this frame may be kept under (out/baked/pages/<name>.rgba.z, [`super::frame_name`]), in the order to
+    /// look for them: a preview takes an export's frame of the same size first. Empty for a page not kept, or whose
+    /// folder the host has not hashed yet ([`Handed::folder`]).
+    #[serde(default)]
+    pub names: Vec<String>,
     /// no frame for this `t` has been handed in yet: the engine showed the page's last one (or nothing). An export
     /// or a read back waits for every page owed, as it waits for a clip's frames; a preview goes on.
     pub owed: bool,
@@ -66,6 +71,8 @@ pub struct Handed {
     wanted: Vec<Wanted>,
     /// how many pages of each src the frame being drawn has asked for so far
     seen: HashMap<String, usize>,
+    /// each page's folder as the host hashed it ([`super::folder_hash`]), by src
+    folders: HashMap<String, u128>,
 }
 
 impl Handed {
@@ -85,14 +92,7 @@ impl Handed {
                 rgba.len()
             ));
         }
-        for p in rgba.as_chunks_mut::<4>().0 {
-            let a = p[3] as u32;
-            if a < 255 {
-                for c in &mut p[..3] {
-                    *c = ((*c as u32 * a + 127) / 255) as u8;
-                }
-            }
-        }
+        premultiply(&mut rgba);
         self.held.insert(
             key.to_owned(),
             Held {
@@ -104,6 +104,27 @@ impl Handed {
             },
         );
         Ok(())
+    }
+
+    /// A page's frame read from where it was kept (a MOG2 file of [`Wanted::names`]): RGBA as the texture holds it,
+    /// premultiplied, so written as it is.
+    pub fn hand_kept(&mut self, key: &str, frame: i64, width: u32, height: u32, rgba: Vec<u8>) {
+        self.held.insert(
+            key.to_owned(),
+            Held {
+                frame,
+                width,
+                height,
+                pixels: Pixels::Rgba(rgba),
+                written: None,
+            },
+        );
+    }
+
+    /// The hash of the folder of the page `src` (by [`super::folder_hash`]), as the host read its files: from now on
+    /// its frames are wanted with the names they are kept under.
+    pub fn folder(&mut self, src: &str, hash: u128) {
+        self.folders.insert(src.to_owned(), hash);
     }
 
     /// A page's frame handed in as a browser picture, copied to the texture on the GPU.
@@ -127,6 +148,18 @@ impl Handed {
     }
 }
 
+/// Straight RGBA to premultiplied, in place, as a picture texture holds it (pictures.wgsl).
+pub fn premultiply(rgba: &mut [u8]) {
+    for p in rgba.as_chunks_mut::<4>().0 {
+        let a = p[3] as u32;
+        if a < 255 {
+            for c in &mut p[..3] {
+                *c = ((*c as u32 * a + 127) / 255) as u8;
+            }
+        }
+    }
+}
+
 /// [`Handed`] as the engine's outside renderer, shared with whoever hands frames in.
 pub struct HandedRenderer(pub Rc<RefCell<Handed>>);
 
@@ -144,6 +177,18 @@ impl OutsideRenderer for HandedRenderer {
         target: &wgpu::Texture,
     ) -> Result<Got, String> {
         let mut h = self.0.borrow_mut();
+        let names = match h.folders.get(request.src) {
+            Some(&folder) if super::kept(request.src) => {
+                let export = request.mode == super::Mode::Export;
+                let own = super::frame_name(request, folder, export);
+                if export {
+                    vec![own]
+                } else {
+                    vec![super::frame_name(request, folder, true), own]
+                }
+            }
+            _ => vec![],
+        };
         // the first page of a frame: what the frame before wanted is gone (a host that did not take it missed it)
         if h.seen.is_empty() {
             h.wanted.clear();
@@ -214,6 +259,7 @@ impl OutsideRenderer for HandedRenderer {
             params: request.params.to_vec(),
             duration: request.duration,
             state: super::page_state(request),
+            names,
             owed: got != Got::Fresh,
         });
         Ok(got)

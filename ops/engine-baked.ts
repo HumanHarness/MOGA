@@ -4,12 +4,21 @@
 // out/baked/engine/, this computer's cache (in OPFS on the web), kept to the preview's bake budget: past it, the
 // frames written longest ago go first. The preview reads them as files (/baked/engine/<key>.rgba.z) and writes them
 // here (PUT); `bakedStamp` is the word for the project's files that every key includes.
+//
+// The frames `<Html>` pages gave are kept the same way in out/baked/pages/ (kind `pages`), named by the engine
+// (engine/src/outside/mod.rs `frame_name`), as the desktop's engine keeps them itself (cache.rs): one store, wherever
+// the page was drawn. Their budget is PAGE_FRAME_BUDGET.
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { bakeBudget } from './disk-budget.ts';
+import { bakeBudget, PAGE_FRAME_BUDGET, TAB_BUDGET } from './disk-budget.ts';
 
 export const BAKED_ENGINE = path.join('out', 'baked', 'engine');
+/** Which baked frames: the engine preview's whole frames, or `<Html>` pages' own. */
+export type BakedKind = 'engine' | 'pages';
+const FOLDER: Record<BakedKind, string> = { engine: BAKED_ENGINE, pages: path.join('out', 'baked', 'pages') };
+const budgetOf = (kind: BakedKind, inTab: boolean) =>
+  kind === 'engine' ? bakeBudget(undefined, inTab) : inTab ? Math.min(PAGE_FRAME_BUDGET, TAB_BUDGET) : PAGE_FRAME_BUDGET;
 const NAME = /^[0-9a-f]{32}\.rgba\.z$/;
 /** What a baked frame may weigh: a 4K frame is 1.3–2.7 MB as MOG2; one stored raw is 33 MB. */
 const MOST = 64 * 2 ** 20;
@@ -17,26 +26,26 @@ const MOST = 64 * 2 ** 20;
 const LOW_WATER = 0.8;
 
 /** The file a baked frame named `name` is kept in, or null for a name that is not a key's. */
-export function bakedFramePath(projectDir: string, name: string): string | null {
-  return NAME.test(name) ? path.join(projectDir, BAKED_ENGINE, name) : null;
+export function bakedFramePath(projectDir: string, name: string, kind: BakedKind = 'engine'): string | null {
+  return NAME.test(name) ? path.join(projectDir, FOLDER[kind], name) : null;
 }
 
 /** Keeps a baked frame: written beside its name and renamed onto it, so a reader never finds half a file; then the
  * folder is kept within `budget` (the preview's bake budget; at most a tab's in a browser). */
-export function putBakedFrame(projectDir: string, name: string, bytes: Uint8Array, inTab = false): void {
-  const file = bakedFramePath(projectDir, name);
+export function putBakedFrame(projectDir: string, name: string, bytes: Uint8Array, inTab = false, kind: BakedKind = 'engine'): void {
+  const file = bakedFramePath(projectDir, name, kind);
   if (!file) throw new Error(`not a baked frame's name: ${name}`);
   if (!bytes.length || bytes.length > MOST) throw new Error(`a baked frame of ${bytes.length} bytes`);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.${Math.random().toString(36).slice(2)}.part`;
   fs.writeFileSync(tmp, bytes);
   fs.renameSync(tmp, file);
-  pruneBakedFrames(projectDir, bakeBudget(undefined, inTab));
+  pruneBakedFrames(projectDir, budgetOf(kind, inTab), kind);
 }
 
-/** Removes the frames written longest ago until out/baked/engine/ is within `budget`, then to a fifth under it. */
-export function pruneBakedFrames(projectDir: string, budget: number): { bytes: number; removed: number } {
-  const dir = path.join(projectDir, BAKED_ENGINE);
+/** Removes the frames written longest ago until their folder is within `budget`, then to a fifth under it. */
+export function pruneBakedFrames(projectDir: string, budget: number, kind: BakedKind = 'engine'): { bytes: number; removed: number } {
+  const dir = path.join(projectDir, FOLDER[kind]);
   if (!fs.existsSync(dir)) return { bytes: 0, removed: 0 };
   const files = fs
     .readdirSync(dir)
