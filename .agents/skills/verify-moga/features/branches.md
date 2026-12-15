@@ -3,7 +3,7 @@
 ## Sub-features
 
 - `fork_branch` starts a named project branch at an explicit project commit.
-- `read_branch` lists versions and composition paths. With a path it returns the TSX source and all relative TSX imports for that version.
+- `read_branch` lists versions and composition paths. With a path it returns the TSX source and its relative TSX imports and imported source package files for that version.
 - `set_branch_attr` changes one attribute if the expected head still holds.
 
 ## How to get to it (user POV)
@@ -20,6 +20,10 @@ Use the CLI with `--project "$RUN/project" --json` and HTTP at `POST /api/ops/<n
 3. Call `set_branch_attr` over HTTP with branch a, expected BASE, path `compositions/nested/layers.tsx`, element bar, attr radius and value `"{11}"`. Repeat on b with `"{22}"`. Resend the last call with BASE and verify refusal.
 4. Read a with `read_branch a compositions/main.tsx` on the CLI and b with MCP `read_branch` at the same path. Check the nested sources for 11 and 22. Read b with version BASE for the original 30. Compare the working file and history log to their bytes just after the snapshot.
 5. With `MOGA_MCP_TOOLS=all`, check that MCP lists all three operations. Only the read carries the read-only hint.
+
+## Verify a source package across copies
+
+Run `node --test test/branches.test.ts`. The four-way comparison test imports `@moga/callouts`, forks four branches and pins them at 1.5 seconds. It changes the local package, reopens the comparison on a copy without the package or original history, and compiles the sources sent to the preview. Check that a changed working source blocks adoption and that restoring its original bytes permits adoption. Missing or corrupt branch objects must stop a read, even if a working copy exists.
 
 ## Gotchas
 

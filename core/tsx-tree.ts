@@ -5,6 +5,8 @@
 // room and the Hub print trees with no parser; reading a file into a tree is ops/tsx-parse.ts (the engine's own reader,
 // engine/format as Wasm, whose printer gives these same bytes).
 
+import { inPackage } from './source-package-file.ts';
+
 /** One element: its id (unique among its siblings), its tag, each attribute's value as canonical source text
  * (`"text"` or `{expression}`), the comment lines right above it, its children, and the comment lines after its last
  * child. */
@@ -38,7 +40,7 @@ export type TsxTree = {
 
 export const isTree = (v: unknown): v is TsxTree => typeof v === 'object' && v !== null && (v as { $tsx?: unknown }).$tsx === 1;
 /** Which files are read as trees (ops/sync-kinds.ts names them for live sync). */
-export const isTsxPath = (path: string) => /(^|\/)compositions\/.+\.tsx$/.test(path);
+export const isTsxPath = (path: string) => /(^|\/)compositions\/.+\.tsx$/.test(path) && !inPackage(path);
 
 /** An attribute value's source in its canonical form: whitespace outside strings one space, none just inside brackets
  * or before a comma, no trailing comma. A value holding a comment is kept as written (joining its lines could swallow

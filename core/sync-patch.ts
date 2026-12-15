@@ -7,6 +7,7 @@
 // (sync.md#keyframes). Any other array is one value. Pure: the room (hub/room.ts) and every copy (ops/live-sync.ts)
 // apply the same changes the same way.
 
+import { inPackage } from './source-package-file.ts';
 import { branchHash } from './branch-file.ts';
 import { freeId, isTree, isTsxPath, printTree, type TsxTree } from './tsx-tree.ts';
 
@@ -57,11 +58,14 @@ export type ToRoom =
       keys?: boolean;
       /** it reads items' birth stamps (BORN) and keeps them in its own changes */
       born?: boolean;
+      /** The copy carries the complete 1.0 file set. Repeated on writes and resync so an old socket cannot
+       * drop files after a conversion or a room restart. */
+      projectFiles?: boolean;
     }
   /** over: values this change sets over newer ones another copy set while this one was away (sync.md#offline); seed:
    * this copy's first upload into a room it found empty, taken only while the room still is (sync.md#layers) */
-  | { t: 'change'; seq: number; changes: Change[]; from?: Origin; over?: Over[]; seed?: true }
-  | { t: 'resync' }
+  | { t: 'change'; projectFiles?: boolean; recover?: string[]; seq: number; changes: Change[]; from?: Origin; over?: Over[]; seed?: true }
+  | { t: 'resync'; projectFiles?: boolean }
   | { t: 'progress'; file: string; done: number; total: number; name?: string }
   | { t: 'ask'; ask: Ask }
   | { t: 'turn'; chat: string; messages: unknown[] }
@@ -124,6 +128,8 @@ export type Applied = { t: 'applied'; rev: number; by: string; seq: number; chan
 export type FromRoom =
   | {
       t: 'state';
+      /** The room has carried project dependencies, including files subsequently deleted. */
+      dependencies?: true;
       you: string;
       rev: number;
       files: Files;
@@ -568,7 +574,7 @@ export function parseFile(path: string, text: string): unknown {
       return text;
     }
   }
-  if (!path.endsWith('.json') || branchHash(path.slice(path.lastIndexOf('/.branches/') + 1))) return text;
+  if (!path.endsWith('.json') || inPackage(path) || branchHash(path.slice(path.lastIndexOf('/.branches/') + 1))) return text;
   try {
     return JSON.parse(text);
   } catch {
