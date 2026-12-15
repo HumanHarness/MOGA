@@ -171,6 +171,10 @@ pub(super) struct Reader {
     shown: bool,
     /// Last request and the first frame after a jump. A late reply from before the jump cannot fill it.
     live: Option<(usize, usize)>,
+    /// The first frame of the forward run the decoder was last sent on: a clip in view plays on from here or later.
+    /// A clip that came into view late was sent on to the clock ([`Reader::enter`]); asking next for the frame after
+    /// the one it came in at would send its decoder back to a key frame (#1564).
+    forward: usize,
     previous: Option<usize>,
     /// the frames asked for last, before the pinned ones are added
     base: Vec<usize>,
@@ -228,6 +232,7 @@ impl Reader {
             started: false,
             shown: false,
             live: None,
+            forward: 0,
             previous: None,
             pinned: Vec::new(),
             opening: Vec::new(),
@@ -503,6 +508,8 @@ impl Reader {
         if let Some(e) = self.failed.remove(&first) {
             return Err(e);
         }
+        let next: Vec<usize> = next.into_iter().collect();
+        self.forward = next.first().copied().unwrap_or(first + 1);
         self.ask(std::iter::once(first).chain(next));
         self.urge(first);
         Ok(None)
@@ -547,8 +554,9 @@ impl Reader {
             // Independent baked pictures have no intervening frames to decode.
             index.max(at + 1)
         } else {
-            at + 1
+            (at + 1).max(self.forward)
         };
+        self.forward = from;
         let start = plan.partition_point(|&i| i < from);
         let mut previous = None;
         self.ask(
