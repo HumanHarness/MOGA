@@ -15,10 +15,7 @@ import { clearHover } from './element-hover';
 import { active, openTab, tabs } from '../store';
 import { boxOf, columnRefs, gridSlot, inside, openIndex, pin, pinKey, pins, unpin, type Box, type Pin } from './pins';
 import { TabPeek } from './tab-card';
-import { activeTab } from '../store';
-import { inColumn, bottomShare, setChoice } from './tsx-props-switch';
-import { BOTTOM_SHARE, columnSizes } from './preview-layout';
-import { PropertyBody } from './tsx-props';
+import { columnSizes } from './preview-layout';
 import { secondPress } from './double-press';
 import { ElementList, elementsShown } from './tab-elements';
 import { ParamList, paramsShown } from './param-rows';
@@ -131,7 +128,7 @@ export function TabSide(props: { children: JSX.Element }) {
  * right, with the body's own --space-3). On the right its --space-3 and the stage's --space-5 keep it --space-7 from
  * the frame; on the left the stage's own --space-7 does (preview.tsx). With the elements or values under the tabs open,
  * the column is two parts with a line between them to drag: the tabs on top, as tall as `tabsShare` of the column says
- * but never taller than they need, and the elements or values under them with the rest, each scrolling on its own, so
+ * (initially fitted to their contents), and the elements or values under them with the rest, each scrolling on its own, so
  * many tabs never push the values out of sight. */
 function TabColumn(props: { side: 'left' | 'right' }) {
   // Space below the column padding, shared by the visible sections.
@@ -140,23 +137,17 @@ function TabColumn(props: { side: 'left' | 'right' }) {
   // the tabs as tall as they are, uncut: the pin grid, the gap (--space-3), the list and the space under it (--space-2)
   const needs = () => Math.max(CELL + 2 * GAP, grid()) + 8 + listNeeds() + 4;
   // something under the tabs (elements or values), and whether it is open past its heading
-  const inlineParams = () => inColumn() === 'inline' && paramsShown();
-  const docked = () => inColumn() === 'bottom' && !iconsOnly() && !activeTab()?.compare && (tsxShown() || activeTab()?.kind === 'composition');
-  const under = () => elementsShown() || inlineParams() || tsxShown();
-  const open = () => (elementsShown() && elementsOpen()) || (inlineParams() && paramsOpen()) || tsxShown();
-  const sizes = () => columnSizes(height(), needs(), tabsShare(), bottomShare(), docked(), open());
+  const under = () => elementsShown() || paramsShown() || tsxShown();
+  const open = () => (elementsShown() && elementsOpen()) || (paramsShown() && paramsOpen()) || tsxShown();
+  const sizes = () => columnSizes(height() - 8, needs(), tabsShare(), open());
   // Keep room for one open tab and the add/side buttons, even with many pins.
   const pinHeight = () => Math.max(0, (under() ? sizes().top : height()) - (iconsOnly() ? 120 : 90));
-  const reset = (bottom: boolean) =>
-    clicks(() => {
-      if (secondPress('preview-split-' + bottom)) queueMicrotask(() => (bottom ? setChoice({ bottom: BOTTOM_SHARE }) : setTabs({ share: 0.5 })));
-    });
-  const topClick = reset(false),
-    bottomClick = reset(true);
+  const topClick = clicks(() => {
+    if (secondPress('preview-split')) queueMicrotask(() => setTabs({ share: null }));
+  });
   const split = (h: ResizeHandleContext) => {
-    const bottom = docked() && (h.index === 1 || !under());
-    (bottom ? bottomClick : topClick)(h.state);
-    return <View class="h-full w-full" testID={bottom ? 'properties-divider' : 'tabs-divider'} />;
+    topClick(h.state);
+    return <View class="h-full w-full" testID="tabs-divider" />;
   };
   // one layout whatever is under the tabs, so the list of tabs is never made again (it keeps its scroll)
   return (
@@ -170,23 +161,19 @@ function TabColumn(props: { side: 'left' | 'right' }) {
     >
       <ResizablePanelGroup
         axis="vertical"
-        class="flex-1"
+        class="flex-1 gap-(--panel-gap)"
         handleClass={V_HANDLE}
-        handleThumbClass={
-          docked() ? 'h-5 w-1 rounded-(--radius-full) bg-muted-foreground opacity-40 group-hover:opacity-100 group-active:opacity-100' : undefined
-        }
-        handleAccessibilityLabel={docked() ? tr('preview.property_split') : tr('preview.tabs_split_resize')}
+        handleThumbClass="h-5 w-1 rounded-(--radius-full) bg-muted-foreground opacity-40 group-hover:opacity-100 group-active:opacity-100"
+        handleAccessibilityLabel={tr('preview.tabs_split_resize')}
         renderHandle={bind(split)}
         onResize={(e) => {
-          const h = height();
+          const h = height() - 8;
           if (h <= 0 || e.sizes.length < 2) return;
-          const last = e.sizes[e.sizes.length - 1]!;
-          if (docked() && Math.abs(last - sizes().bottom) > 1) setChoice({ bottom: last / h });
           if (open() && Math.abs(e.sizes[0]! - sizes().top) > 1) setTabs({ share: e.sizes[0]! / h });
         }}
       >
         <ResizablePanel size={under() ? sizes().top : null} minSize={sizes().topMin} maxSize={under() ? sizes().topMax : null} fixed={under()} class="flex">
-          <View class="min-h-0 flex-1 gap-(--space-3) pb-(--space-2)" testID="tab-column-tabs">
+          <View class="min-h-0 flex-1 gap-(--space-3) rounded-(--radius-lg) bg-surface-container-low pb-(--space-2)" testID="tab-column-tabs">
             <Scroll class="shrink-0 grow-0" style={{ maxHeight: pinHeight() }}>
               <View onLayout={bind((e) => grid.set(e.bounds.size.height))}>
                 <PinGrid room={pinHeight()} />
@@ -197,24 +184,17 @@ function TabColumn(props: { side: 'left' | 'right' }) {
           </View>
         </ResizablePanel>
         <ResizablePanel visible={under()} minSize={sizes().middleMin} class="flex">
-          <View class="min-h-0 flex-1 gap-(--space-3) pt-(--space-2)" testID="tab-column-below">
+          <View class="min-h-0 flex-1 gap-(--space-3) rounded-(--radius-lg) bg-surface-container-low p-(--space-2)" testID="tab-column-below">
             {/* compare mode on an agent's turn: its edits one by one, over the elements they touched, a handle between */}
             <WithEdits>
               <ElementList />
             </WithEdits>
-            <If when={inlineParams()}>
+            <If when={paramsShown()}>
               <ParamList />
             </If>
             {/* a composition in TSX: its layers, their nodes and their values */}
             <TsxNodes />
           </View>
-        </ResizablePanel>
-        <ResizablePanel visible={docked()} minSize={sizes().bottomMin} size={sizes().bottom} maxSize={sizes().bottomMax} fixed class="flex">
-          <If when={docked()}>
-            <View class="min-h-0 flex-1 pt-(--space-2)" testID="preview-bottom">
-              <PropertyBody />
-            </View>
-          </If>
         </ResizablePanel>
       </ResizablePanelGroup>
     </View>

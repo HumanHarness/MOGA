@@ -39,6 +39,14 @@ for (const colorScheme of ['light', 'dark'] as const)
         };
         await app.waitFor('id:track-fold-sky');
         await capture('full');
+        await app.press('id:element-keys-orbit');
+        await app.waitFor('id:param-row-x', { timeout: 10000 });
+        expect(app.shows('id:param-row-y')).toBe(false);
+        await app.press('id:param-focus-x');
+        await app.waitFor('id:playbar-property');
+        await capture('clip-keys');
+        await app.press('id:element-adjust-orbit');
+        await app.waitUntil(() => !app.shows('id:element-values-orbit'));
         await app.press('id:track-fold-sky');
         await app.waitUntil(() => !app.shows('id:element-row-orbit'));
         expect(app.shows('id:element-row-sun')).toBe(true);

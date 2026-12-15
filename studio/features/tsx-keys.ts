@@ -4,6 +4,8 @@
 // the row does to one (set_param's input: a keyframe set, moved, eased, taken away, added where the value already is)
 // is worked out here on its keyframe list, into the source write_tsx_nodes writes, or refused with why: nothing is
 // silently left out. Pure.
+import { TRANSFORM } from './tsx-layers.ts';
+import { windowOf } from '../../core/tsx-time.ts';
 import { attributeOffset } from '../../core/tool-bindings.ts';
 import { findElement } from '../../core/tsx-attr.ts';
 import { inlineControls } from '../../core/tool-panel.ts';
@@ -23,14 +25,19 @@ function rootNumber(tree: TsxTree, attr: string, or: number): number {
   return Number.isFinite(v) && v > 0 ? v : or;
 }
 
-/** A value's name on the row: its node and attribute, as the engine's values are keyed (stage-values.ts). */
-export const nameOf = (at: NodeAt) => `${at.node}/${at.attr}`;
+// Include the layer when siblings reuse a node id.
+export const nameOf = (at: NodeAt) => ('layer' in at ? at.layer + '/' + at.node : at.element) + '/' + at.attr;
+export function attributes(n: TsxEl) {
+  const attrs = { ...n.attrs };
+  if (n.tag === 'Layer') for (const key of TRANSFORM) attrs[key] ??= key === 'scale' || key === 'opacity' ? '{1}' : '{0}';
+  return attrs;
+}
 
 const COLOR = /^(#[0-9a-f]{3,8}|rgba?\(.*\)|hsla?\(.*\))$/i;
 
 /** The file's node values with keyframes, as the row's values: a number's, a colour's or a text's, in the file's order.
- * A value written any other way (an expression, a spring) has no keyframes the row can move and is not one. */
-export function tsxParams(path: string, tree: TsxTree): Params {
+ * Include resting numbers in the inspector for first-key focus. Expressions and springs remain read-only on the row. */
+export function tsxParams(path: string, tree: TsxTree, includeResting = false): Params {
   const fps = rootNumber(tree, 'fps', 30);
   const params: Param[] = [];
   // A parameter exposed by several controls still has just one track. The row uses
@@ -40,7 +47,7 @@ export function tsxParams(path: string, tree: TsxTree): Params {
     const binding = at.binding;
     if (!binding) continue;
     for (const track of binding.tracks.values()) {
-      if (!track.stops.length) continue;
+      if (!track.stops.length && !includeResting) continue;
       const { attr, element } = track;
       const found = findElement(tree, element);
       if ('why' in found) continue;
@@ -48,7 +55,7 @@ export function tsxParams(path: string, tree: TsxTree): Params {
       bound.set(found.el, attrs);
       const offset = at.start - track.start;
       const node: NodeAt = { element, node: track.tune, attr, offset };
-      const name = nameOf(node);
+      const name = found.path.slice(1).join('/') + '/' + attr;
       if (attrs.has(attr)) continue;
       attrs.add(attr);
       params.push({
@@ -56,35 +63,44 @@ export function tsxParams(path: string, tree: TsxTree): Params {
         prop: attr,
         label: binding.owner !== undefined ? (title ?? element) : element + ' · ' + attr,
         type: 'number',
-        value: track.stops[0]!.value,
+        value: track.stops[0]?.value ?? track.base,
+        owner: binding.owner,
         keyable: true,
         node,
         stops: track.stops.map((s) => ({ t: s.at + offset, v: s.value, ...(s.ease !== undefined ? { ease: s.ease } : {}) })),
       });
     }
   }
+  // Nodes on a layer share one local clock. Resolve the layer once, even on a large graph.
+  const offsets = new Map<string, number>();
   const layers = layersOf(tree.root);
   const rows = new Map<TsxEl, string>();
   for (const n of tree.root[0]?.children ?? []) rows.set(n, '');
   for (const l of layers) {
+    const at = findElement(tree, l.id);
+    if ('path' in at) {
+      const span = windowOf(tree, at.path);
+      if ('start' in span) offsets.set(l.id, span.start);
+    }
     rows.set(l, '');
     for (const n of l.children) rows.set(n, l.id);
   }
   for (const [n, layer] of rows)
-    for (const [attr, src] of Object.entries(n.attrs)) {
+    for (const [attr, src] of Object.entries(includeResting ? attributes(n) : n.attrs)) {
       const v = valueOf(src);
-      if (v.kind !== 'keys') continue;
-      const offset = layer ? 0 : attributeOffset(tree, n.id, attr);
-      const node: NodeAt = layer ? { layer, node: n.id, attr } : { element: n.id, node: n.id, attr, offset };
+      if (v.kind !== 'keys' && !(includeResting && v.kind === 'number' && !['start', 'end', 'duration', 'fps', 'time', 'id'].includes(attr))) continue;
+      const offset = layer ? (offsets.get(layer) ?? 0) : attributeOffset(tree, n.id, attr);
+      const node: NodeAt = layer ? { layer, node: n.id, attr, ...(offset ? { offset } : {}) } : { element: n.id, node: n.id, attr, offset };
+      const stops = v.kind === 'keys' ? v.stops : [];
       if (bound.get(n)?.has(attr)) continue;
       params.push({
         name: nameOf(node),
         prop: attr,
-        label: `${n.id} · ${attr}`,
-        type: v.numeric ? 'number' : v.stops.every((s) => COLOR.test(String(s.value))) ? 'color' : 'text',
-        value: v.stops[0]!.value,
+        label: [layer, n.id, attr].filter(Boolean).join(' · '),
+        type: v.kind === 'number' || v.numeric ? 'number' : stops.every((s) => COLOR.test(String(s.value))) ? 'color' : 'text',
+        value: v.kind === 'number' ? v.n : stops[0]!.value,
         keyable: true,
-        stops: v.stops.map((s) => ({
+        stops: stops.map((s) => ({
           t: s.at + offset,
           v: s.value,
           ...(s.ease !== undefined ? { ease: s.ease } : {}),
@@ -102,6 +118,21 @@ export function tsxParams(path: string, tree: TsxTree): Params {
     keys: keysOf(Object.fromEntries(params.map((x) => [x.name, x.stops!])), fps),
     tsx: path,
   };
+}
+
+// Count stops, including simultaneous ones on different values. Each binding is indexed once.
+export function keyCounts(p: Params | null) {
+  const counts = new Map<string, number>();
+  for (const x of p?.params ?? []) {
+    const n = x.stops?.length;
+    if (!n || !x.node) continue;
+    const parts = x.owner !== undefined ? [x.owner] : x.name.split('/').slice(0, -1);
+    for (let i = 1; i <= parts.length; i++) {
+      const id = parts.slice(0, i).join('/');
+      counts.set(id, (counts.get(id) ?? 0) + n);
+    }
+  }
+  return counts;
 }
 
 /** What the row asks of one value's keyframes: set_param's input, times in seconds from the composition's start. */

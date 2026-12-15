@@ -21,7 +21,6 @@ import { Hint, IconButton } from '../ui/button';
 import { Icon, type IconName } from '../ui/icon';
 import { iconOfComposition, labelOf, LOOK, type Label } from '../ui/labels';
 import { here } from '../scope';
-import { inColumn } from './tsx-props-switch';
 import { isCollapsed, TrackHeader } from './preview-track';
 import { trackGroups, type TrackGroup } from './preview-layout';
 import { nearbyRows, RangeHeader } from './tab-range-header';
@@ -39,8 +38,8 @@ import { layoutDragging } from '../ui/collapse';
 import { type Held, togglesOne } from '../ui/held';
 import { elementIndex, openGroup } from './layer-focus';
 import { ElementTiming } from './element-timing';
-import { valuesOpen, toggleValues } from './adjusted';
-import { ElementValues } from './param-rows';
+import { focusValues, valuesOpen, toggleValues } from './adjusted';
+import { ElementValues, showAnimated } from './param-rows';
 import { LookButton } from './visibility';
 import { missingOf, openMissing } from './missing';
 import { iconOfTrack, trackLabel } from './labels';
@@ -149,13 +148,21 @@ export function ElementList() {
     const model = timelineRows();
     return available() && timelineName() === composition() && model?.layout === 'tracks' ? model.rows : null;
   });
+  const frames = computed(() => {
+    const byId = new Map<string, number>();
+    if (timelineName() === composition() && !diffing())
+      for (const row of timelineRows()?.rows ?? []) {
+        if (row.layer?.keys) byId.set(row.id, row.layer.keys.frames);
+        for (const clip of row.clips) if (clip.keys) byId.set(clip.element, clip.keys.frames);
+      }
+    return byId;
+  });
   const near = nearbyRows(all, (r) => r, timeline, available);
   const groups = computed(() => {
     const items = diffing() && onlyChanged() ? all().filter((r) => status(r)) : near();
     return trackGroups(iconsOnly() ? null : tracks(), items, near() !== all());
   });
   const rows = computed(() => groups().flatMap((g) => (g.track && isCollapsed(g.track.id) ? [] : g.items)));
-  const inline = () => inColumn() === 'inline';
   const expanded = (r: Row) => valuesOpen({ composition: composition(), scene: r.scene, layer: r.id });
   const count = (s: DiffStatus) => [...diffStatus().values()].filter((x) => x === s).length;
   const unchanged = () => all().filter((r) => !status(r)).length;
@@ -393,7 +400,28 @@ export function ElementList() {
                                 />
                               </If>
                               <If when={!read().removed && !iconsOnly()}>
-                                <If when={!group().track || liveWidth() >= 240}>
+                                <If when={frames().get(read().id)}>
+                                  {(n) => (
+                                    <View
+                                      role="button"
+                                      focusable
+                                      accessibilityLabel={tr('preview.params_keys', { n: n() })}
+                                      class="h-6 flex-row items-center gap-(--space-1) rounded-(--radius-full) px-(--space-2) bg-surface-container-high hover:bg-accent"
+                                      testID={'element-keys-' + read().id}
+                                      onPress={() => {
+                                        const r = read();
+                                        const target = { composition: composition()!, scene: r.scene, layer: r.id };
+                                        showAnimated(r.id);
+                                        if (!expanded(r)) toggleValues(target);
+                                        focusValues(target);
+                                      }}
+                                    >
+                                      <Icon name="diamond-filled" size={12} tone="primary" />
+                                      <Text class="tabular-nums text-foreground text-(length:--type-label-small)">{n()}</Text>
+                                    </View>
+                                  )}
+                                </If>
+                                <If when={(!group().track || liveWidth() >= 240) && (!frames().has(read().id) || liveWidth() >= 280)}>
                                   <IconButton
                                     icon="crosshair"
                                     size="sm"
@@ -402,16 +430,14 @@ export function ElementList() {
                                     testID={`element-seek-start-${read().id}`}
                                   />
                                 </If>
-                                <If when={inline()}>
-                                  <IconButton
-                                    icon="sliders-horizontal"
-                                    size="sm"
-                                    selected={expanded(read())}
-                                    label={expanded(read()) ? tr('preview.params_fold') : tr('preview.params_unfold')}
-                                    onPress={() => toggleValues({ composition: composition()!, scene: read().scene, layer: read().id })}
-                                    testID={`element-adjust-${read().id}`}
-                                  />
-                                </If>
+                                <IconButton
+                                  icon="sliders-horizontal"
+                                  size="sm"
+                                  selected={expanded(read())}
+                                  label={expanded(read()) ? tr('preview.params_fold') : tr('preview.params_unfold')}
+                                  onPress={() => toggleValues({ composition: composition()!, scene: read().scene, layer: read().id })}
+                                  testID={`element-adjust-${read().id}`}
+                                />
                               </If>
                               {/* a nested composition opens in a tab of its own */}
                               <If when={read().nested && !iconsOnly()}>
@@ -437,7 +463,7 @@ export function ElementList() {
                           return (
                             <View class="gap-(--space-1)">
                               {item}
-                              <If when={!read().removed && !iconsOnly() && inline() && expanded(read())}>
+                              <If when={!read().removed && !iconsOnly() && expanded(read())}>
                                 <View class="ml-(--space-4) gap-(--space-1)" testID={`element-details-${read().id}`}>
                                   <ElementTiming element={read().id} start={read().start} end={read().end} sound={read().sound} />
                                   <If when={!read().inline || !timeline()?.compositions?.find((g) => g.id === read().id)?.shared}>

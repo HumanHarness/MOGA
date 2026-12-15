@@ -7,7 +7,6 @@ import { composition, selection, refresh, tell } from '../store';
 import { IconButton } from '../ui/button';
 import { Icon } from '../ui/icon';
 import { rows, rowsOf } from './timeline-rows';
-import { inColumn } from './tsx-props-switch';
 import { liveWidth } from './tab-layout';
 
 const collapsed = scoped<ReadonlySet<string>>(new Set());
@@ -58,7 +57,7 @@ export function TrackHeader(props: { id: string; title: string; count: number })
           </View>
         </Press>
       </View>
-      <If when={picked() && inColumn() === 'inline'}>
+      <If when={picked()}>
         <TrackSettings />
       </If>
     </View>

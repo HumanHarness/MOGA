@@ -3,12 +3,14 @@
 // pinned on a line of its own after its chip; over the play bar's keyframe row they are one line that scrolls sideways,
 // so a value is picked without opening the column. A press on the keyframe row's moment at the playhead picks its value
 // too (focusValue, param-keys.tsx).
-import { Scroll, View, type JSX, type ViewRef } from 'nsh';
+import { IconButton } from '../ui/button';
+import { revealParam } from './tsx-nodes';
+import { Scroll, Text, View, type JSX, type ViewRef } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { Chip } from '../ui/chip';
 import { PARAM_LOOK } from '../ui/param-look';
 import { pressKey } from './key-edit';
-import { filtered, keyFilter, keyed, keysFocus, lookOf, params, type Params } from './params';
+import { filtered, focusParam, focusedParam, shown, momentOf, stopHere, toggleKey, keyed, keysFocus, lookOf, params, type Params } from './params';
 
 /** Each chip of the line over the row, by its value's name ('' for 全部): revealed when its value is picked from the
  * row, so the picked one is in sight. */
@@ -18,7 +20,8 @@ const chipRefs = new Map<string, ViewRef>();
  * follows there) and picks out its keyframe at `t`, as a first press would with it picked; a press again opens its
  * value (pressKey). */
 export function focusValue(name: string, t: number) {
-  keyFilter.set(name);
+  focusParam(name);
+  revealParam(focusedParam());
   pressKey(name, t);
   chipRefs.get(name)?.reveal({ horizontal: 'nearest' });
 }
@@ -36,7 +39,7 @@ export function KeyChips(props: { p: Params; line?: boolean; pinned?: (name: str
         count={String(props.p.keys.length)}
         selected={!filtered()}
         size="sm"
-        onPress={() => keyFilter.set(null)}
+        onPress={() => focusParam(null)}
         testID={props.line ? 'key-chip-all' : 'param-filter-all'}
       />
     </View>,
@@ -49,7 +52,10 @@ export function KeyChips(props: { p: Params; line?: boolean; pinned?: (name: str
           ink={PARAM_LOOK[lookOf(props.p, x.name)].ink}
           look={filtered() === x.name ? PARAM_LOOK[lookOf(props.p, x.name)] : undefined}
           size="sm"
-          onPress={() => keyFilter.set(filtered() === x.name ? null : x.name)}
+          onPress={() => {
+            focusParam(filtered() === x.name ? null : x.name);
+            revealParam(focusedParam());
+          }}
           testID={props.line ? `key-chip-${x.name}` : `param-filter-${x.name}`}
         />
       </View>
@@ -71,7 +77,7 @@ export function KeyChips(props: { p: Params; line?: boolean; pinned?: (name: str
         </View>
       }
     >
-      <Scroll horizontal class="grow-0" contentClass="flex-row gap-(--space-1)" accessibilityLabel={tr('preview.keys_chips')} testID="key-chips">
+      <Scroll horizontal class="flex-1 min-w-0" contentClass="flex-row gap-(--space-1)" accessibilityLabel={tr('preview.keys_chips')} testID="key-chips">
         {chips()}
       </Scroll>
     </If>
@@ -80,9 +86,36 @@ export function KeyChips(props: { p: Params; line?: boolean; pinned?: (name: str
 
 /** The line of chips over the play bar's keyframe row, in an element's tab with keyframes. */
 export function KeyChipLine() {
+  const title = () => {
+    const x = focusedParam()!;
+    const value = shown(params()!, x);
+    const label = params()?.tsx ? x.name : params()!.element + ' · ' + x.label;
+    return label + '   ' + (typeof value === 'number' ? +value.toFixed(3) : String(value));
+  };
   return (
-    <If when={params() && keysFocus() && keyed(params()!).length > 0}>
-      <KeyChips p={params()!} line />
+    <If when={params() && keysFocus() && (focusedParam() || keyed(params()!).length > 0)}>
+      <View class="flex-row items-center gap-(--space-2)">
+        <KeyChips p={params()!} line />
+        <If when={focusedParam()}>
+          {(x) => (
+            <View
+              class="min-w-0 max-w-1/2 flex-row items-center gap-(--space-1) rounded-(--radius-full) pl-(--space-3) bg-surface-container-high"
+              testID="playbar-property"
+            >
+              <Text class="min-w-0 shrink truncate text-(length:--type-label-medium) text-foreground tabular-nums">{title()}</Text>
+              <IconButton
+                size="sm"
+                testID="playbar-toggle-key"
+                icon={stopHere(params()!, x()) ? 'diamond-filled' : 'diamond-plus'}
+                tone={PARAM_LOOK[lookOf(params()!, x().name)].ink}
+                label={stopHere(params()!, x()) ? tr('preview.params_key_remove') : tr('preview.params_key_add')}
+                disabled={shown(params()!, x()) == null || (x().node?.offset ?? 0) > momentOf(params()!)}
+                onPress={() => void toggleKey(params()!, x())}
+              />
+            </View>
+          )}
+        </If>
+      </View>
     </If>
   );
 }

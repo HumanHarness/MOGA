@@ -9,7 +9,7 @@ import { cleanup, computed, List, Scroll, signal, Text, View, type JSX, type Lis
 import { Button as Press } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
 import { rpc } from '../api';
-import { here as currentWindow } from '../scope';
+import { scoped, here as currentWindow } from '../scope';
 import { paramsVersion } from '../timeline-read';
 import { composition, timeline, playhead, stamp } from '../store';
 import { POINTER } from '../ui/cursors';
@@ -26,7 +26,7 @@ import { colorOf, tokenList, tokenTitle } from './choices';
 import { seek } from './feedback';
 import { holdParam, setHeldParam } from './held-param';
 import { layerFocus, openGroup } from './layer-focus';
-import { valueFocus } from './adjusted';
+import { focusValues, valueFocus } from './adjusted';
 import { KeyChips } from './param-chips';
 import {
   draft,
@@ -38,7 +38,8 @@ import {
   lookOf,
   momentOf,
   params,
-  setParam,
+  focusParam,
+  toggleKey,
   shown,
   stopHere,
   type Param,
@@ -126,6 +127,7 @@ export function Control(props: { p: Params; x: Param; composition: string; id?: 
    * (tune, once a display frame), nothing written; `set` writes it when it ends. */
   const moving = (n: unknown) => {
     if (props.onValue) return props.onValue(n);
+    if (x().keyable && params()?.element === props.p.element && filtered() !== x().name) focusParam(x().name, props.p);
     holdParam(props.p, x(), n);
   };
   if (x().type === 'number') {
@@ -136,7 +138,7 @@ export function Control(props: { p: Params; x: Param; composition: string; id?: 
     const step = () => stepOf(x());
     // each prop read where it is used, so the value follows the playhead (a spread is read once)
     return (
-      <View class="flex-row items-center gap-(--space-2)">
+      <View class="flex-row items-center justify-end gap-(--space-2)">
         <If when={ranged()}>
           <Slider value={num()} min={min()} max={max()} step={step()} onChange={moving} onEnd={set} size="sm" label={label()} testID={`${id()}-range`} />
         </If>
@@ -306,51 +308,77 @@ function LongStops(props: { p: Params; x: Param }) {
 function ParamRow(props: { p: Params; x: Param; composition: string; showStops?: boolean }) {
   const x = () => props.x;
   const open = signal(!!props.showStops);
+  const width = signal(0);
+  const inline = () => width() >= 240 && x().type === 'number' && (x().min === undefined || x().max === undefined || width() >= 340);
   const atKey = () => !!stopHere(props.p, x());
   const n = () => x().stops?.length ?? 0;
   const look = () => PARAM_LOOK[lookOf(props.p, x().name)];
+  const focus = () => {
+    if (!x().keyable) return;
+    if (openGroup() !== null) focusValues({ composition: props.composition, scene: openGroup()!, layer: props.p.element });
+    focusParam(x().name, props.p);
+  };
   return (
     // the value picked (its chip) is lit in its colour where it stands in the list, so it is found at a glance
     <View
-      class={`gap-(--space-1) rounded-(--radius-lg) px-(--space-3) py-(--space-2) ${filtered() === x().name ? look().fill : 'hover:bg-accent'}`}
+      class={`gap-(--space-1) rounded-(--radius-lg) px-(--space-3) py-(--space-2) ${params()?.element === props.p.element && filtered() === x().name ? look().fill : 'hover:bg-accent'}`}
       testID={`param-row-${x().name}`}
     >
-      <View class="h-8 flex-row items-center gap-(--space-2)">
-        <View class={`h-2 w-2 rounded-(--radius-full) ${look().solid}`} />
-        <View class="min-w-0 flex-1 flex-row items-center gap-(--space-1)" tooltip={x().description ? <Hint>{x().description!}</Hint> : undefined}>
-          <Text class="min-w-0 shrink truncate text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-foreground">
-            {x().label}
-          </Text>
-          <If when={x().unit}>
-            <Text class="text-(length:--type-label-medium) leading-(--type-label-medium-line) text-muted-foreground">{x().unit!}</Text>
+      <View onLayout={(e) => width.set(e.bounds.size.width)} class={inline() ? 'flex-row items-center gap-(--space-1)' : 'gap-(--space-1)'}>
+        <View class={(inline() ? 'flex-1 min-w-0 ' : '') + 'h-8 flex-row items-center gap-(--space-2)'}>
+          <View class={`h-2 w-2 rounded-(--radius-full) ${look().solid}`} />
+          <View
+            role={x().keyable ? 'button' : undefined}
+            focusable={x().keyable}
+            onPress={focus}
+            testID={'param-focus-' + x().name}
+            class="min-w-0 flex-1 flex-row items-center gap-(--space-1)"
+            tooltip={x().description ? <Hint>{x().description!}</Hint> : undefined}
+          >
+            <Text class="min-w-0 shrink truncate text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-foreground">
+              {x().label}
+            </Text>
+            <If when={x().unit}>
+              <Text class="text-(length:--type-label-medium) leading-(--type-label-medium-line) text-muted-foreground">{x().unit!}</Text>
+            </If>
+          </View>
+          <If when={n() > 0}>
+            <Press
+              onPress={() => {
+                focus();
+                open.set(!open());
+              }}
+              class={`h-6 flex-row items-center gap-(--space-1) rounded-(--radius-full) px-(--space-2) ${look().fill}`}
+              style={{ cursor: POINTER }}
+              accessibilityLabel={tr('preview.params_keys', { n: n() })}
+              tooltip={<Hint>{tr('preview.params_keys', { n: n() })}</Hint>}
+              testID={`param-stops-toggle-${x().name}`}
+            >
+              <Text class={`tabular-nums text-(length:--type-label-small) leading-(--type-label-small-line) font-medium ${look().on}`}>{String(n())}</Text>
+              <Icon name={open() ? 'chevron-down' : 'chevron-right'} size={14} tone={look().onTone} />
+            </Press>
           </If>
         </View>
-        <If when={n() > 0}>
-          <Press
-            onPress={() => open.set(!open())}
-            class={`h-6 flex-row items-center gap-(--space-1) rounded-(--radius-full) px-(--space-2) ${look().fill}`}
-            style={{ cursor: POINTER }}
-            accessibilityLabel={tr('preview.params_keys', { n: n() })}
-            tooltip={<Hint>{tr('preview.params_keys', { n: n() })}</Hint>}
-            testID={`param-stops-toggle-${x().name}`}
-          >
-            <Text class={`tabular-nums text-(length:--type-label-small) leading-(--type-label-small-line) font-medium ${look().on}`}>{String(n())}</Text>
-            <Icon name={open() ? 'chevron-down' : 'chevron-right'} size={14} tone={look().onTone} />
-          </Press>
-        </If>
-        <If when={x().keyable}>
-          <IconButton
-            icon={atKey() ? 'diamond-filled' : n() ? 'diamond-plus' : 'diamond'}
-            size="sm"
-            tone={n() ? look().ink : 'muted-foreground'}
-            label={atKey() ? tr('preview.params_key_remove') : tr('preview.params_key_add')}
-            disabled={automaticAnchor(props.p, x())}
-            onPress={() => (atKey() ? setParam(props.p, x(), undefined, { remove: true }) : setParam(props.p, x(), shown(props.p, x()), { key: true }))}
-            testID={`param-key-toggle-${x().name}`}
-          />
-        </If>
+        <View class={(inline() && x().min !== undefined && x().max !== undefined ? 'flex-1 ' : '') + 'flex-row items-center justify-end gap-(--space-1)'}>
+          <View class={inline() && (x().min === undefined || x().max === undefined) ? '' : 'flex-1 min-w-0'}>
+            <Control p={props.p} x={x()} composition={props.composition} />
+          </View>
+          <If when={x().keyable}>
+            <IconButton
+              icon={atKey() ? 'diamond-filled' : n() ? 'diamond-plus' : 'diamond'}
+              size="sm"
+              tone={n() ? look().ink : 'muted-foreground'}
+              label={atKey() ? tr('preview.params_key_remove') : tr('preview.params_key_add')}
+              disabled={automaticAnchor(props.p, x())}
+              onPress={() => {
+                focus();
+                void toggleKey(props.p, x());
+              }}
+              testID={`param-key-toggle-${x().name}`}
+            />
+          </If>
+        </View>
       </View>
-      <Control p={props.p} x={x()} composition={props.composition} />
       <If when={x().type === 'color'}>
         <GradedNote p={props.p} name={x().name} />
       </If>
@@ -447,7 +475,7 @@ function Values(props: { keyedOnly?: boolean }) {
   tokenList(comp());
   return (
     <>
-      <If when={p().keys.length > 0}>
+      <If when={props.keyedOnly === undefined && p().keys.length > 0}>
         <View class="pb-(--space-1)">
           <KeyChips p={p()} pinned={(name) => <Pinned p={p()} name={name} composition={comp()} />} />
         </View>
@@ -464,7 +492,14 @@ function Values(props: { keyedOnly?: boolean }) {
 
 /** Under an element's row in a composition's tab: only its values with keyframes (the ones a person comes back to), or
  * all of them; kept while the app is open. */
-const keyedOnly = signal(true);
+const showingAll = scoped<ReadonlySet<string>>(new Set());
+const elementKey = (id: string) => JSON.stringify([composition(), id]);
+const keyedOnly = (id: string) => !showingAll().has(elementKey(id));
+export function showAnimated(id: string) {
+  const next = new Set(showingAll());
+  next.delete(elementKey(id));
+  showingAll.set(next);
+}
 
 /** The values of the element adjusted in a composition's tab, opened under its row in the element list
  * (tab-elements.tsx), so with many elements they are where the element is, never a scroll away under the list. */
@@ -503,7 +538,7 @@ function SiblingValues(props: { id: string }) {
   return (
     <If when={current()()} else={<Text class="text-muted-foreground text-(length:--type-body-small)">{failed() || tr('common.loading')}</Text>}>
       {(p) => (
-        <Each of={p().params} key={(x) => x.name}>
+        <Each of={p().params.filter((x) => !keyedOnly(props.id) || !p().keys.length || x.stops?.length)} key={(x) => x.name}>
           {(x) => <ParamRow p={p()} x={x()} composition={composition()} />}
         </Each>
       )}
@@ -514,7 +549,7 @@ export function ElementValues(props: { id: string }) {
   const here = () => valueFocus()?.layer === props.id && params()?.element === props.id;
   return (
     <View
-      class="ml-(--space-4) gap-(--space-1) rounded-(--radius-lg) bg-surface-container-low px-(--space-2) py-(--space-2)"
+      class="ml-(--space-6) gap-(--space-1) rounded-(--radius-lg) bg-surface-container-lowest px-(--space-2) py-(--space-2)"
       testID={`element-values-${props.id}`}
     >
       <If when={valueFocus()?.layer === props.id} else={<SiblingValues id={props.id} />}>
@@ -529,15 +564,15 @@ export function ElementValues(props: { id: string }) {
           <If when={params()!.keys.length > 0}>
             <View class="flex-row px-(--space-1)">
               <Chip
-                label={keyedOnly() ? tr('preview.values_all', { n: params()!.params.length }) : tr('preview.values_keyed')}
-                icon={keyedOnly() ? 'list-filter' : 'diamond-filled'}
+                label={keyedOnly(props.id) ? tr('preview.values_all', { n: params()!.params.length }) : tr('preview.values_keyed')}
+                icon={keyedOnly(props.id) ? 'list-filter' : 'diamond-filled'}
                 size="sm"
-                onPress={() => keyedOnly.set(!keyedOnly())}
+                onPress={() => (keyedOnly(props.id) ? showingAll.set(new Set(showingAll()).add(elementKey(props.id))) : showAnimated(props.id))}
                 testID={`element-values-toggle-${props.id}`}
               />
             </View>
           </If>
-          <Values keyedOnly={keyedOnly()} />
+          <Values keyedOnly={keyedOnly(props.id)} />
         </If>
       </If>
     </View>

@@ -41,11 +41,11 @@ for (const colorScheme of ['light', 'dark'] as const)
       await app.screenshot(out(`tsx-nodes-values-${colorScheme}`));
 
       // ◇ starts keyframes at the playhead: written, then saved, and the value has its ◆ lit where it stands
-      expect(app.accessibility('id:tsx-value-bar-radius-key')?.name).toBe('在此开始关键帧');
+      expect(app.accessibility('id:tsx-value-bar-radius-key')?.name).toBe('在这里加关键帧');
       await app.press('id:tsx-value-bar-radius-key');
       await app.waitFor('id:tsx-phase-ready', { timeout: 10000 });
       await app.wait(300);
-      expect(app.accessibility('id:tsx-value-bar-radius-key')?.name).toBe('在此设关键帧');
+      expect(app.accessibility('id:tsx-value-bar-radius-key')?.name).toBe('删掉这个关键帧');
       expect(app.shows('id:tsx-refused')).toBe(false);
       await app.screenshot(out(`tsx-nodes-keyed-${colorScheme}`));
     } finally {

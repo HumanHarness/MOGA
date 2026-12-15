@@ -20,7 +20,8 @@ import { paramLooks, rowFollows, rowPlan } from './param-looks';
 import { aim, answer, dataOf, fail, IDLE, seqOf, sends, type ParamsSync, type Want } from './params-sync';
 import { clampHeight, PLOT_DEFAULT } from './curve-zoom';
 import { editTsx } from './tsx-open';
-import { keyEdit, tsxParams, type KeyAsk } from './tsx-keys';
+import { sourceOf, valueOf } from '../../core/tsx-values.ts';
+import { attributes, keyEdit, tsxParams, type KeyAsk } from './tsx-keys';
 
 import type { Params, Param, Stop } from '../param-data';
 export type { Param, Params, ParamType, Stop } from '../param-data';
@@ -124,7 +125,7 @@ export const params = scopedComputed<Params | null>(() => tsxFront() ?? dataOf(p
  * `params` reads it, which keeps it until the tree changes. */
 const tsxFront = (): Params | null => {
   const o = activeTab()?.kind === 'tsx' ? tsxOpen() : null;
-  return o ? tsxParams(o.path, o.tree) : null;
+  return o ? tsxParams(o.path, o.tree, true) : null;
 };
 
 /** What the keyframe row's values belong to and its changes are made on: the element in front (valueFocus), or a
@@ -168,7 +169,24 @@ export const keyed = (p: Params) => p.params.filter((x) => x.stops?.length);
 
 /** The value whose keyframes the play bar shows alone (its chip pressed); none: the row follows the value whose
  * keyframe is nearest the playhead. */
-export const keyFilter = signal<string | null>(null);
+const focus = scoped<{ target: string; name: string } | null>(null);
+const identity = (f: Target) => JSON.stringify([base(), f.tsx, f.composition, f.layer]);
+export function focusParam(name: string | null, p = params()) {
+  focus.set(name && p ? { target: identity(paramTarget(p)), name } : null);
+}
+export const focusedParam = scopedComputed(() => {
+  const p = params(),
+    f = focus(),
+    target = keysFocus();
+  if (!p || !f || !target || f.target !== identity(target) || identity(paramTarget(p)) !== f.target) return null;
+  return p.params.find((x) => x.name === f.name && x.keyable) ?? null;
+});
+export const byName = scopedComputed(() => new Map(params()?.params.map((x) => [x.name, x])));
+export function toggleKey(p: Params, x: Param) {
+  focusParam(x.name, p);
+  return stopHere(p, x) ? setParam(p, x, undefined, { remove: true }) : setParam(p, x, shown(p, x), { key: true });
+}
+
 /** Dragging time stops at keyframes near the pointer (the magnet in the tool row). Kept on this device. */
 export const snapping = signal(true);
 /** The curve area under the play bar is open (curve-area.tsx). Kept on this device, closed at first. */
@@ -192,12 +210,8 @@ export function setParamsView(s: { snap?: boolean; curves?: boolean; curveH?: nu
   save();
 }
 
-/** The value picked to show alone, while it still has keyframes. */
-export const filtered = scopedComputed(() => {
-  const p = params();
-  const n = keyFilter();
-  return p && n && p.params.some((x) => x.name === n && x.stops?.length) ? n : null;
-});
+// Keep focus when the last key is removed so the first can be placed again.
+export const filtered = scopedComputed(() => focusedParam()?.name ?? null);
 
 /** The keyframes the play bar steps through and snaps to, on the composition's clock, in time order: the picked
  * value's, or every value's. */
@@ -358,12 +372,24 @@ function changeTsx(path: string, input: KeyAsk & { name?: string }, name: string
   }
   const found = 'element' in at ? findElement(tree, at.element) : null;
   const item = 'layer' in at ? findNode(tree.root, at.layer, at.node) : found && 'el' in found ? found.el : undefined;
-  const src = item?.attrs[at.attr];
+  const src = item && attributes(item)[at.attr];
   const done = (ok: boolean) => {
     undraftIf(name, v);
     return ok;
   };
-  const r = src !== undefined ? keyEdit(src, input, p!.fps, 'offset' in at ? at.offset : 0) : ({ refused: 'not_keyed' } as const);
+  const offset = at.offset ?? 0;
+  // Start only a literal numeric track. Never replace an expression when the source has changed.
+  const r =
+    src !== undefined &&
+    valueOf(src).kind === 'number' &&
+    typeof input.value === 'number' &&
+    Number.isFinite(input.value) &&
+    input.t !== undefined &&
+    input.t >= offset
+      ? { src: sourceOf({ kind: 'keys', numeric: true, stops: [{ at: frameOf(input.t, p!.fps) / p!.fps - offset, value: input.value }] }) }
+      : src !== undefined
+        ? keyEdit(src, input, p!.fps, offset)
+        : ({ refused: 'not_keyed' } as const);
   if ('refused' in r) {
     tell(tr(`preview.tsx_key_refused.${r.refused}`));
     return Promise.resolve(done(false));
