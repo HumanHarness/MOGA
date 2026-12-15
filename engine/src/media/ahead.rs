@@ -87,16 +87,12 @@ pub struct Turns {
     state: Mutex<([usize; 3], usize)>,
     free: Condvar,
     cap: usize,
-    /// EXPERIMENT (#1564): cut decodes (due now or coming) admitted first come first served, at most `cut_cap` at once
-    cuts: Mutex<(std::collections::BTreeSet<(usize, u64)>, u64, usize)>,
-    cut_cap: usize,
-    free_cuts: Condvar,
 }
 
 static TURNS: std::sync::OnceLock<Arc<Turns>> = std::sync::OnceLock::new();
 
 /// A turn to decode a frame, given back when dropped.
-struct Turn<'a>(&'a Turns, bool);
+struct Turn<'a>(&'a Turns);
 
 impl Turns {
     /// Turns for `cap` frames decoding at once.
@@ -105,12 +101,6 @@ impl Turns {
             state: Mutex::new(([0; 3], 0)),
             free: Condvar::new(),
             cap: cap.max(1),
-            cuts: Mutex::new((Default::default(), 0, 0)),
-            free_cuts: Condvar::new(),
-            cut_cap: std::env::var("MOGA_CUTS")
-                .ok()
-                .and_then(|v| v.parse().ok())
-                .unwrap_or(0),
         })
     }
 
@@ -123,19 +113,6 @@ impl Turns {
 
     fn take(&self, due: Due) -> Turn<'_> {
         let d = due as usize;
-        let cut = self.cut_cap > 0 && due != Due::OnScreen;
-        if cut {
-            let mut c = self.cuts.lock().unwrap();
-            let me = (d, c.1);
-            c.1 += 1;
-            c.0.insert(me);
-            while c.2 >= self.cut_cap || c.0.first() != Some(&me) {
-                c = self.free_cuts.wait(c).unwrap();
-            }
-            c.0.remove(&me);
-            c.2 += 1;
-            self.free_cuts.notify_all();
-        }
         let mut s = self.state.lock().unwrap();
         s.0[d] += 1;
         while s.1 >= self.cap || s.0[..d].iter().any(|&n| n > 0) {
@@ -143,7 +120,7 @@ impl Turns {
         }
         s.0[d] -= 1;
         s.1 += 1;
-        Turn(self, cut)
+        Turn(self)
     }
 }
 
@@ -151,10 +128,6 @@ impl Drop for Turn<'_> {
     fn drop(&mut self) {
         self.0.state.lock().unwrap().1 -= 1;
         self.0.free.notify_all();
-        if self.1 {
-            self.0.cuts.lock().unwrap().2 -= 1;
-            self.0.free_cuts.notify_all();
-        }
     }
 }
 
