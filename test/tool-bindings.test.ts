@@ -576,3 +576,41 @@ test('a layer control preserves input keys outside a take and bakes only its own
   await undo();
   assert.equal(read(), text);
 });
+
+test('bake disambiguates a layer named like its composition and repeated node ids', async () => {
+  const { ctx, tree } = fixture(
+    example('controls').replace('id="controls"', 'id="badge"').replace('<Layer id="badge"', '<Rect id="ring" w={55} h={20} fill="red" /><Layer id="badge"'),
+  );
+  const spec = { path: rel, element: 'wind', control: 0 };
+  const { before } = (await registry.run('control_bake_target', spec, ctx)) as { before: string };
+  await registry.run('bake_control', { ...spec, before }, ctx);
+  const direct = findElement(tree(), 'badge/ring'),
+    node = findElement(tree(), 'badge/badge/ring');
+  assert.ok('el' in direct && 'el' in node);
+  assert.equal(direct.el.attrs.w, '{55}');
+  assert.equal(controlSections(rel, tree()).groups.get('badge')?.[0]?.title, 'Size');
+  assert.equal(stopsOf(node.el.attrs.w!)?.length, 120);
+});
+
+test('fractional frame rates do not leak a threshold jump into the previous frame', async () => {
+  const { ctx, dir } = fixture(
+    example('controls')
+      .replace('fps={30}', 'fps={29.97}')
+      .replace('id="wind" value={0.5}', 'id="wind" value={[{at:0,value:0},{at:1,value:1}]}')
+      .replace("80 + 240 * prop('wind', 'value')", "prop('wind','value') > 0.5 ? 10000 : 20"),
+  );
+  const read = async () => {
+    const result = await tsxBoxesAt(
+      dir,
+      rel,
+      [14, 15, 16].map((i) => (i * 1001) / 30000),
+    );
+    assert.ok('frames' in result);
+    return result.frames.map((f) => f.find((e) => e.id === 'ring')!.w);
+  };
+  const before = await read();
+  const spec = { path: rel, control: 0, element: 'wind' };
+  const plan = (await registry.run('control_bake_target', spec, ctx)) as { before: string };
+  await registry.run('bake_control', { ...spec, before: plan.before }, ctx);
+  assert.deepEqual(await read(), before);
+});

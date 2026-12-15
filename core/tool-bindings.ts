@@ -99,7 +99,7 @@ export function numericTarget(path: string, tree: TsxTree, element: string, inde
     if (c.scope === 'composition') scope = '';
     else {
       if (!c.scope || typeof c.scope !== 'object' || !('layer' in c.scope) || typeof c.scope.layer !== 'string') return null;
-      const layer = findElement(tree, c.scope.layer);
+      const layer = findElement(tree, tree.root[0].id + '/' + c.scope.layer);
       if ('why' in layer || layer.el.tag !== 'Layer' || layer.path.length !== 2) return null;
       scope = layer.el.id;
     }

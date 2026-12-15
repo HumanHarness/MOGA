@@ -165,11 +165,15 @@ async function bakePlan(dir: string, input: { path: string; element: string; con
   if (inlineTarget(file, tree, element, control)?.binding?.owner === undefined) throw Error('Choose an independent composition or layer control');
   const { fps, tracks } = await controlTracks(dir, file, element, text);
   if (!tracks.length) throw Error('No linked expressions to bake');
+  // Compiler paths omit the composition id. The editor accepts both forms and
+  // gives a full path priority, so qualify before looking up or writing a node.
+  const root = tree.root[0]!;
   const seen = new Set<string>();
   for (const track of tracks) {
-    const found = findElement(tree, track.element);
-    if ('why' in found || !(track.attr in found.el.attrs)) throw Error('Missing or ambiguous control destination');
-    const parent = tree.root[0]!.children.find((e) => e.id === found.path[1]);
+    const found = findElement(tree, root.id + '/' + track.element);
+    if ('why' in found || found.path.slice(1).join('/') !== track.element || !Object.hasOwn(found.el.attrs, track.attr))
+      throw Error('Missing or ambiguous control destination');
+    const parent = root.children.find((e) => e.id === found.path[1]);
     if (
       !parent ||
       (found.path.length !== 2 && !(found.path.length === 3 && parent.tag === 'Layer')) ||
@@ -180,7 +184,7 @@ async function bakePlan(dir: string, input: { path: string; element: string; con
     if (seen.has(key)) throw Error('Ambiguous control destination');
     seen.add(key);
   }
-  return { text, before, tracks, fps };
+  return { text, before, tracks, fps, root: root.id };
 }
 
 export const TOOL_PANELS: Operation[] = [
@@ -208,11 +212,16 @@ export const TOOL_PANELS: Operation[] = [
       'Explicitly replace the linked expressions of one independent control with numeric keys, one per composition frame. Keep the input keys. Pass before from control_bake_target. One undo restores all links.',
     input: { type: 'object', required: ['path', 'element', 'control', 'before'], properties: { ...bakeInputs, before: revision } },
     async run({ project }, i) {
-      const { text, tracks, fps } = await bakePlan(project.dir, { path: i.path, element: i.element, control: i.control, before: i.before });
+      const { text, tracks, fps, root } = await bakePlan(project.dir, { path: i.path, element: i.element, control: i.control, before: i.before });
       const sets = tracks.map(({ element, attr, values }) => ({
-        element,
+        element: root + '/' + element,
         attr,
-        value: sourceOf({ kind: 'keys', numeric: true, stops: values.map((value, frame) => ({ at: mappedTime(frame / fps), value })) }),
+        value: sourceOf({
+          kind: 'keys',
+          numeric: true, // A stored time can round just below the frame. Interpolation would
+          // otherwise bleed the next sample into a hard cut at fractional fps.
+          stops: values.map((value, frame) => ({ at: mappedTime(frame / fps), value, ease: 'hold' })),
+        }),
       }));
       return applySets(project.dir, i.path, text, sets);
     },
