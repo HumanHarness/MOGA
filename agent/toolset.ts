@@ -193,6 +193,7 @@ export const AREAS: [string, string[]][] = [
       'create_proxy',
       'link_reference',
       'relink_reference',
+      'source_uses',
       'missing_media',
       'relink_media',
       'refetch_media',
