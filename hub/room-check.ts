@@ -3,9 +3,23 @@
 import { branchHash } from '../core/branch-file.ts';
 import { hex } from './base.ts';
 import { projectSource, sourceGroup, unsupported, syncKind, UPGRADE } from '../ops/sync-kinds.ts';
-import { byProp, isBytes, type ProjectSupport, type Change, type Files, type FromRoom, type Origin, type Over } from '../core/sync-patch.ts';
+import { byProp, isBytes, type ProjectSupport, type ToRoom, type Change, type Files, type FromRoom, type Origin, type Over } from '../core/sync-patch.ts';
 
 export const incompatible = (changes: Change[], copy: ProjectSupport) => changes.some((c) => unsupported(c.file, copy));
+
+export function validUndo(m: Extract<ToRoom, { t: 'change' }>, current: number) {
+  if (m.undo === undefined) return true;
+  if (!m.undo) return false;
+  const { rev, indexes } = m.undo;
+  return (
+    Number.isSafeInteger(rev) &&
+    rev >= 0 &&
+    rev <= current &&
+    Array.isArray(indexes) &&
+    indexes.length <= m.changes.length &&
+    indexes.every((i) => Number.isSafeInteger(i) && i >= 0 && i < m.changes.length)
+  );
+}
 
 /** Even before a reconnect, keep an older copy's JSON intact when another one converts the project. */
 export function forProject(msg: FromRoom, copy: ProjectSupport): FromRoom {

@@ -1,7 +1,7 @@
 // Offline edits that overwrite a newer one (docs/decisions/sync.md#offline): a copy away from the room keeps editing,
 // and on its way back its change to a value is kept on top of what other copies set there meanwhile (the later change
-// wins, per property). Nothing is merged, but nobody is left unaware: the copy that overwrote says so, and the room
-// passes on which values, so the device whose value it was is told too. Either side can put the other's value back.
+// wins, per property). The room passes on what was overwritten, so either device can put the other's value
+// back. Additions that merged with another copy's work must not offer to replace the whole collection.
 import { valueAt, type Change, type Device, type Files, type Over } from '../core/sync-patch.ts';
 
 const key = (o: { file: string; path: string[] }) => JSON.stringify([o.file, o.path]);
@@ -9,10 +9,41 @@ const key = (o: { file: string; path: string[] }) => JSON.stringify([o.file, o.p
 const within = (a: string[], b: string[]) => a.length <= b.length && a.every((s, i) => s === b[i]);
 const touches = (a: Change, b: Change) => a.file === b.file && (within(a.path, b.path) || within(b.path, a.path));
 
+// A reversal must leave a newer write anywhere in the value alone. Changing an attribute of an
+// element does not change the order of the elements. Adding or removing one can change that order.
+export function undoConflict(a: Change, b: Change): boolean {
+  if (!touches(a, b)) return false;
+  const [short, long] = a.path.length <= b.path.length ? [a, b] : [b, a];
+  if (!('order' in short) || short.path.length === long.path.length) return true;
+  return short.path.length + 1 === long.path.length && 'order' in a;
+}
+
 /** The values this copy's changes (mine) set over what another copy (theirs, from `by`) set meanwhile. */
 export function overlap(mine: Change[], theirs: Change[], by: Device | undefined): Over[] {
   const out = new Map<string, Over>();
-  for (const m of mine) if (theirs.some((t) => touches(m, t))) out.set(key(m), { file: m.file, path: m.path, ...(by ? { device: by } : {}) });
+  for (const m of mine) {
+    const note = (path: string[]) => {
+      const over = { file: m.file, path, ...(by ? { device: by } : {}) };
+      out.set(key(over), over);
+    };
+    if (!('merge' in m)) {
+      if (theirs.some((t) => touches(m, t))) note(m.path);
+      continue;
+    }
+    // Reply ids and tag membership merge. The first translation file can still replace a peer's
+    // translation of the same source string. Report and restore only those keys.
+    if (m.merge !== 'translations' || !('value' in m)) continue;
+    const entries = m.value as Record<string, string>;
+    for (const t of theirs) {
+      if (t.file !== m.file) continue;
+      if (t.path.length) {
+        const k = t.path[0]!;
+        if (Object.hasOwn(entries, k) && (!('value' in t) || t.value !== entries[k])) note([k]);
+      } else if ('value' in t && t.value && typeof t.value === 'object') {
+        for (const [k, v] of Object.entries(t.value)) if (Object.hasOwn(entries, k) && entries[k] !== v) note([k]);
+      } else note(m.path);
+    }
+  }
   return [...out.values()];
 }
 

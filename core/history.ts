@@ -28,6 +28,8 @@ export type Commit = {
   device?: Device;
   /** Made on another device and brought here by live sync (ops/live-sync.ts). */
   synced?: boolean;
+  /** Paths a peer superseded even though restoring its value left the local bytes unchanged. */
+  superseded?: { file: string; path: string[]; order?: true }[];
 };
 
 export type ListedCommit = Omit<Commit, 'tree'>;
