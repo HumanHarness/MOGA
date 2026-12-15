@@ -169,3 +169,7 @@ export function freeId(id: string, taken: Set<string>): string {
   if (!taken.has(id)) return id;
   for (let n = 2; ; n++) if (!taken.has(`${id}-${n}`)) return `${id}-${n}`;
 }
+
+/** Tags supplied by default imports in this file. */
+export const importedTags = (tree: TsxTree) =>
+  new Set(tree.tops.filter((t) => t.id.startsWith('import:')).map((t) => /^import\s+(\w+)\s+from\s/.exec(t.src)?.[1]));

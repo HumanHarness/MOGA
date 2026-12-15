@@ -8,11 +8,6 @@ import '../App';
 
 keymap.bind(
   {
-    // Exercise closing docked panels without relying on a native context menu in the test runner.
-    f1: () => {
-      hide('graph');
-      hide('properties');
-    },
     f2: () => {
       hide(TOOL_ID);
       openTab({ kind: 'tsx', name: 'compositions/console.tsx' });

@@ -87,3 +87,21 @@ test('each page frame not kept is drawn once under a key of its own and kept by 
   await new Promise((r) => setTimeout(r, 700));
   assert.equal(baked.length, 11);
 });
+
+test('a composition without pages is not walked: the bake stops at its first answer', async () => {
+  const asks: string[] = [];
+  const b = pageBaker({
+    ask: async (req: Ask): Promise<Answered> => {
+      asks.push(req.op);
+      if (req.op === 'meta') return { answer: { frames: 900 } };
+      return { answer: { pages: [], unhashed: [], none: true } };
+    },
+    frames: { tell: async () => {} },
+    bake: async () => true,
+    keptOf: async () => [],
+    busy: () => false,
+  });
+  b.from(0, { num: 30, den: 1 });
+  await new Promise((r) => setTimeout(r, 600));
+  assert.deepEqual(asks, ['meta', 'pageBake']);
+});

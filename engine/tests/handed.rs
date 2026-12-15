@@ -227,3 +227,19 @@ fn a_page_is_baked_whole_as_an_export_names_each_of_its_frames() {
     );
     assert_eq!(again["pages"][0]["names"], pages[3]["names"]);
 }
+
+#[test]
+fn a_composition_without_pages_bakes_none_and_lays_nothing_out() {
+    let mut e = Engine::new();
+    e.ask(
+        json!({ "op": "load", "entry": "main.tsx", "files": { "main.tsx": r##"export default (
+  <Composition id="film" width={64} height={32} fps={30} duration={1} background="#000000">
+    <Rect id="r" x={32} y={16} w={64} h={32} fill="#ff0000" />
+  </Composition>
+);"## } }),
+        None,
+    );
+    let at = json!({ "frame": 0, "rate": { "num": 30, "den": 1 } });
+    let a = e.ask(json!({ "op": "pageBake", "at": at, "count": 10 }), None);
+    assert_eq!(a, json!({ "pages": [], "unhashed": [], "none": true }));
+}

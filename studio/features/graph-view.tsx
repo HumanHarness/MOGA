@@ -49,7 +49,7 @@ import {
   type Wire,
 } from './graph-model';
 import { cancelPlace, commitPlace, graphHeld, graphHeldMany, holdPlace, placeDraft, unplaced } from './held-graph';
-import { CompView, compWire, cutCompWire } from './graph-comp';
+import { CompView, compWire, compWireHint, cutCompWire } from './graph-comp';
 import { CompTools } from './graph-comp-extras';
 import { PresetsButton, PresetsRow, presetsOpen } from './graph-presets';
 import { reveal } from './tsx-nodes';
@@ -138,7 +138,7 @@ function Crumbs(props: { layer: TsxEl | null; ctl: ViewCtl }) {
           class={`min-w-0 flex-1 truncate px-(--space-2) ${SMALL} ${said() ? 'text-destructive' : 'text-muted-foreground'}`}
           testID={said() ? 'graph-refused' : 'graph-hint'}
         >
-          {said() ? tr('graph.refused', { why: said()! }) : !props.layer && compWire() ? tr('graph.hint_ref', compWire()!) : hintOf(pick())}
+          {said() ? tr('graph.refused', { why: said()! }) : !props.layer && compWire() ? compWireHint() : hintOf(pick())}
         </Text>
         <If when={props.layer}>
           <Button

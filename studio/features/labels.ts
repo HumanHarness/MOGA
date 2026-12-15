@@ -1,7 +1,7 @@
 // The label and icon of a composition the Studio names (info's list), and the colour of a track or a library row
 // (ui/labels.ts holds the lists and how a label is drawn).
 import { info, timeline } from '../store';
-import { DEFAULT_ICON, LOOK, iconOfComposition, kindLabel, labelOf, type CompositionIcon, type Label } from '../ui/labels';
+import { DEFAULT_ICON, LOOK, iconOfComposition, kindLabel, labelOf, type Label } from '../ui/labels';
 import type { IconName } from '../ui/icons';
 import type { Tone } from '../ui/icon';
 import type { Ref } from '../api';
@@ -14,7 +14,7 @@ import { here } from '../scope';
 const find = (name: string | null | undefined) => (name ? info()?.compositions.find((c) => c.name === name) : undefined);
 /** A composition's label and icon, by its name (the defaults for one not in this project). */
 export const compositionLabel = (name: string | null | undefined): Label => labelOf(find(name)?.label);
-export const compositionIcon = (name: string | null | undefined): CompositionIcon => iconOfComposition(find(name)?.icon);
+export const compositionIcon = (name: string | null | undefined): IconName => iconOfComposition(find(name)?.icon);
 /** What a track or an element is drawn from: its type, the composition it shows, a group's own look. */
 type TrackLook = { type?: string; composition?: string | null; group?: { label?: string; icon?: string } };
 /** A timeline track's colour: its element kind's, or the label of the composition a nested element shows. */
