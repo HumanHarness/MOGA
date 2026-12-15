@@ -481,6 +481,17 @@ preview.unplayable:
   de: 'Dieser Browser kann %{file} nicht abspielen, die Vorschau lässt es weg. Versuch Chrome, Edge oder die Desktop-App'
   fr: "Ce navigateur ne lit pas %{file}, l'aperçu le laisse de côté. Essayez Chrome, Edge ou l'app de bureau"
   pt: 'Este navegador não reproduz %{file}, então a prévia o deixa de fora. Tente o Chrome, o Edge ou o app para desktop'
+preview.html_failed:
+  en: 'An HTML layer could not be drawn, so the preview leaves it out: %{error}'
+  zh: 'HTML 图层没能画出来，预览里先空着：%{error}'
+  zh-Hant: 'HTML 圖層沒能畫出來，預覽裡先空著：%{error}'
+  ja: 'HTML レイヤーを描画できなかったため、プレビューでは空白になっています：%{error}'
+  ko: 'HTML 레이어를 그리지 못해 미리보기에서 비워 둡니다: %{error}'
+  es: 'No se pudo dibujar una capa HTML, así que la vista previa la omite: %{error}'
+  de: 'Eine HTML-Ebene konnte nicht gezeichnet werden, die Vorschau lässt sie weg: %{error}'
+  fr: "Un calque HTML n'a pas pu être dessiné, l'aperçu le laisse de côté : %{error}"
+  pt: 'Não foi possível desenhar uma camada HTML, então a pré-visualização a deixa de fora: %{error}'
+
 preview.no_html:
   en: 'This project uses an HTML layer, which this browser cannot draw. Use a recent Chrome or Edge, or the MOGA desktop app'
   zh: '你的工程用到了 HTML 图层，当前浏览器无法渲染。请换用较新版本的 Chrome 或 Edge，或使用 MOGA 桌面端'
