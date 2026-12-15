@@ -1,6 +1,6 @@
 // What a person does with a composition written in TSX, as the model the TSX panels' monkey walks (scripts/ui-fuzz.ts
 // --nodes; docs/decisions/nodes.md §9, "Monkey (Studio level, web target)", TB15): the library opens a TSX composition,
-// the tab column (layout A) or the properties panel (layout B) its layers or its code, the graph view its composition or one layer's boxes, and every press,
+// Preview opens the source, Properties follows the selection, the graph shows a composition or layer, and every press,
 // drag, scrub and zoom goes through the panels as a hand does it. Like scripts/ui-perf/model.ts, each action says
 // when it can be taken, draws its own parameters, and runs from them alone, so a run kept as its steps replays exactly.
 // Nothing deletes or undoes (the project's history is the example's own): the project stays as large as it started,
@@ -55,19 +55,8 @@ export const NODE_ACTIONS: Action[] = [
     // the graph view, where most of the cost is: drawn more often than the other panels
     name: 'open-graph',
     weight: 4,
-    // it is the properties panel's other state (issue 1394): its switch on the rail, then 节点图 in its header
-    plan: async (page) => ((await boxOf(page, 'graph-pane')) ? null : {}),
-    run: async (page) => {
-      if (!(await boxOf(page, 'props-view-graph'))) await press(page, 'rail-properties');
-      await press(page, 'props-view-graph');
-    },
-  },
-  {
-    // back to the rows: the graph stays mounted, hidden, and must cost no more than it did showing
-    name: 'props-rows',
-    weight: 1,
-    plan: async (page) => ((await boxOf(page, 'props-view-props')) && (await boxOf(page, 'graph-pane')) ? {} : null),
-    run: (page) => press(page, 'props-view-props'),
+    plan: async (page) => ((await boxOf(page, 'graph-pane')) || !(await boxOf(page, 'rail-graph')) ? null : {}),
+    run: (page) => press(page, 'rail-graph'),
   },
   {
     // the library's TSX compositions: the 200-node one most often, the layers fixture for its wires and effects
@@ -82,21 +71,14 @@ export const NODE_ACTIONS: Action[] = [
   {
     name: 'tsx-view',
     weight: 3,
-    plan: async (page, r) => {
-      const id = r.pick(['tsx-view-nodes', 'tsx-view-code']);
-      return (await boxOf(page, id)) ? { id } : null;
-    },
-    run: (page, p) => press(page, String(p.id)),
+    plan: async (page) => ((await boxOf(page, 'layer-source')) ? {} : null),
+    run: (page) => press(page, 'layer-source'),
   },
   {
-    // layout A (the rows under the preview's tabs) or B (the properties panel at the right): both are walked (TB14)
     name: 'props-layout',
     weight: 2,
-    plan: async (page) => {
-      const id = (await boxOf(page, 'tsx-props-to-b')) ? 'tsx-props-to-b' : (await boxOf(page, 'tsx-props-to-a')) ? 'tsx-props-to-a' : null;
-      return id ? { id } : null;
-    },
-    run: (page, p) => press(page, String(p.id)),
+    plan: async (page) => ((await boxOf(page, 'rail-properties')) ? {} : null),
+    run: (page) => press(page, 'rail-properties'),
   },
   {
     // a layer's row or one of its nodes' in the tab column: the shared pick

@@ -25,6 +25,7 @@ import { fitNested, nestedSize } from '../core/fit.ts';
 import { cameraProps, FOCUS_REF, focusRefs, onCard, zAt } from '../core/depth.ts';
 import { FLAT_EYE } from '../runtime/depth.ts';
 import { drawsPath, pathOf } from '../core/shapes.ts';
+import { isTrackComposition } from '../core/tracks.ts';
 import type { Compiled, CompiledGroup, CompiledLayer } from '../core/types.ts';
 import { motionCtx, seeded, typedProps } from '../runtime/component-ctx.ts';
 import { eIO, groupLook } from '../runtime/transitions.ts';
@@ -1436,8 +1437,12 @@ ${faces.map((f) => `    <link rel="stylesheet" href="${rel(`node_modules/@fontso
           `src=${attr_(media(String(p0.src ?? '')))}`,
           p0.fit ? `fit=${attr_(String(p0.fit))}` : '',
         ];
-        if (l.type === 'video')
+        if (l.type === 'video') {
           a.push(`start={${sec(Number(p0.start) || 0)}}`, `offset={${sec(Number(p0.in) || 0)}}`, `speed={${num(p0.rate === undefined ? 1 : Number(p0.rate))}}`);
+          // a track composition's track: what a real-time preview holds while the clip cut to is not decoded yet (#1534)
+          const track = isTrackComposition(c.doc) ? c.doc.elements?.find((e) => e.id === l.id)?.track : undefined;
+          if (track) a.push(`track=${attr_(track)}`);
+        }
         const tag = l.type === 'image' ? 'Image' : 'Video';
         // the stage draws a picture as a box (runtime/runtime.ts): its fill is the ground under the picture, its stroke a
         // border inside the box that the picture fits within, its shadow the box's; a group draws them in that order

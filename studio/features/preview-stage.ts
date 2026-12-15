@@ -88,11 +88,11 @@ export const st = perScope(() => ({
   headAt: 0,
   headT: -1,
   lastT: -1,
+  record: null as null | ((t: number, ended: boolean) => boolean),
   /** The stall last noted from the stage's heartbeat (its phase), so one stall is one log entry. */
   stalled: '',
 }));
-/** How long the stage may stay starting to play (opening clips, first frame, sounds), and its running clock go without
- * drawing, before the Studio notes it stalled (ms; #679). */
+/** Stage start and playback stall thresholds in ms (#679). */
 const START_STALL_MS = 3000;
 const DRAW_STALL_MS = 1500;
 /** How often the Studio's playhead follows the playing stage, ms. */
@@ -283,6 +283,19 @@ export type LoadTrace = {
 export const trace = scoped<LoadTrace | null>(null);
 /** Playing on from the start when it reaches the end, instead of stopping there: off until the loop button is pressed. */
 export const looping = scoped(false);
+/** Whether what is shown has its videos on tracks (the stage's `loaded`): a track composition, which plays in real time
+ * unless the person chose otherwise; a layer composition plays every frame (#1534). */
+export const stageTracks = scoped(false);
+/** How the person chose each thing shown to play, by what it is (`target`): real time, or every frame. */
+const paceChoices = scoped<Record<string, boolean>>({});
+/** Whether the preview plays in real time: holding a track's picture while its clip decodes, the clock going on,
+ * rather than waiting for every frame. */
+export const realTime = scopedComputed(() => paceChoices()[target()] ?? stageTracks());
+/** Plays what is shown in real time, or every frame, from now on. */
+export function choosePace(on: boolean) {
+  paceChoices.set({ ...paceChoices(), [target()]: on });
+  post({ type: 'pace', realTime: on });
+}
 export const failed = scopedComputed(() => !!trace()?.error);
 /** No answer after SLOW_MS: the load may still land, but the person sees where it waits and can retry or report it. */
 export const slow = scoped(false);
@@ -495,6 +508,9 @@ export function onMessage(data: string) {
     clearTimeout(st().slowTimer);
     slow.set(false);
     st().drawnKey = st().loadKey;
+    stageTracks.set(!!(m as { tracks?: boolean }).tracks);
+    const chosen = paceChoices()[target()];
+    post({ type: 'pace', realTime: chosen ?? null });
     st().componentTags = m.seq !== undefined && Array.isArray(m.componentTags) ? new Set(m.componentTags) : null;
     // a page starts with the frame filling it: zoomed in, it is told where the frame is (preview-zoom.tsx)
     sendView();
@@ -528,6 +544,7 @@ export function onMessage(data: string) {
       if (dt >= 0.5 && at - own.headAt >= HEAD_MS) playbackFps.set(+(own.playFrames / dt).toFixed(1));
     }
     const t = (m as unknown as { t: number }).t;
+    if (own.record?.(t, false)) return;
     // a layer's tab plays its element's stretch over and over
     const span = layerSpan();
     if (span && t >= span.to - 1e-6) {
@@ -537,8 +554,7 @@ export function onMessage(data: string) {
     }
     const b = (m as { boxes?: FollowedBox[] }).boxes;
     if (b) onBoxes(b);
-    // the stage plays on its own clock; the Studio's playhead follows it 15 times a second, not on every frame, which
-    // keeps a long film's playback from redrawing the Studio (and churning its memory) on every frame
+    // Sample the take before throttling Studio redraws.
     own.lastT = t;
     if (at - own.headAt < HEAD_MS) return;
     own.headAt = at;
@@ -561,7 +577,7 @@ export function onMessage(data: string) {
     stageTally(m as unknown as StageSecond & { t: number });
   } else if (m.type === 'boxes') onBoxes((m as { boxes?: FollowedBox[] }).boxes ?? []);
   else if (m.type === 'ended') {
-    // a layer's tab plays its element's stretch over and over, and with the loop on, so does the whole composition
+    if (st().record?.(duration(), true)) return;
     const from = layerSpan()?.from ?? (looping() ? 0 : null);
     if (from === null) {
       // it stops on the last frame, where the next play starts it again from the beginning

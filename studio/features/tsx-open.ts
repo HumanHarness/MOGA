@@ -80,12 +80,28 @@ function send(o: TsxSend, s: Win) {
       'take' in o.edit
         ? rpc('apply_take', { path: o.path, ...o.edit }, s)
         : op<{ tree: TsxTree; text: string; lines: TsxLines[]; places?: GraphFile | null }>(
-            'sets' in o.edit ? 'set_tsx_attrs' : 'set' in o.edit ? 'set_tsx_attr' : 'write_tsx_nodes',
-            'sets' in o.edit
-              ? { path: o.path, sets: o.edit.sets }
-              : 'set' in o.edit
-                ? { path: o.path, ...o.edit.set }
-                : { path: o.path, layer: o.edit.layer, edit: o.edit.edit },
+            'bake' in o.edit
+              ? 'bake_control'
+              : 'consoleTake' in o.edit
+                ? 'apply_tool_console'
+                : 'gesture' in o.edit
+                  ? 'apply_tool_gesture'
+                  : 'sets' in o.edit
+                    ? 'set_tsx_attrs'
+                    : 'set' in o.edit
+                      ? 'set_tsx_attr'
+                      : 'write_tsx_nodes',
+            'bake' in o.edit
+              ? { path: o.path, ...o.edit.bake }
+              : 'consoleTake' in o.edit
+                ? { path: o.path, ...o.edit.consoleTake }
+                : 'gesture' in o.edit
+                  ? { path: o.path, ...o.edit.gesture }
+                  : 'sets' in o.edit
+                    ? { path: o.path, sets: o.edit.sets }
+                    : 'set' in o.edit
+                      ? { path: o.path, ...o.edit.set }
+                      : { path: o.path, layer: o.edit.layer, edit: o.edit.edit },
             s,
           );
     void written.then(

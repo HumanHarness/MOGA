@@ -244,6 +244,10 @@ pub enum Item {
     Video {
         #[serde(default)]
         id: String,
+        /// The track it is on (a track composition's): in a real-time preview, a clip whose frame is not decoded yet
+        /// shows the picture its track showed in the draw before. Empty: none, it holds only its own.
+        #[serde(default)]
+        track: String,
         place: Place,
         w: f64,
         h: f64,

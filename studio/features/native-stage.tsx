@@ -13,14 +13,14 @@ import { bind, here } from '../scope';
 import { attachStage, onMessage, releaseStage } from './preview-stage';
 
 type Rate = { num: number; den: number };
-type Loaded = { width: number; height: number; fps: number; rate: Rate; duration: number; pickable: Record<string, string> };
+type Loaded = { width: number; height: number; fps: number; rate: Rate; duration: number; pickable: Record<string, string>; tracks: boolean };
 /** core/preview-boxes.ts `PreviewBox`, as the engine answers it: the local box's corners in frame pixels. */
 type EngineBox = { id: string; quad: [number, number][]; visible: boolean };
 type Ask = { id: number; ask: object };
 type Answer = { id: number; answer?: unknown; error?: string };
 const makeStage = () =>
   gpuView<
-    { load: string | null; t: number; playing: boolean; request: number; follow: string[]; asks: Ask[] },
+    { load: string | null; t: number; playing: boolean; request: number; follow: string[]; asks: Ask[]; realTime: boolean | null },
     {
       loaded: Loaded;
       error: { message: string };
@@ -28,10 +28,11 @@ const makeStage = () =>
       ended: Record<string, never>;
       shown: { request: number; t: number };
       answer: Answer;
+      waiting: { waiting: boolean };
     }
   >('moga/stage', {
-    props: ['load', 't', 'playing', 'request', 'follow', 'asks'],
-    events: ['loaded', 'error', 'time', 'ended', 'shown', 'answer'],
+    props: ['load', 't', 'playing', 'request', 'follow', 'asks', 'realTime'],
+    events: ['loaded', 'error', 'time', 'ended', 'shown', 'answer', 'waiting'],
   });
 /** Made the first time it is shown: only where the native preview runs (macOS), never on the web. */
 let made: ReturnType<typeof makeStage> | null = null;
@@ -40,6 +41,8 @@ const Stage = (props: Parameters<ReturnType<typeof makeStage>>[0]) => (made ??= 
 type Pick = { scene: string; layer: string };
 type Msg = {
   type: string;
+  /** a "pace" message's choice: real time, exact, or null for the composition's own */
+  realTime?: boolean | null;
   t?: number;
   to?: number;
   request?: number;
@@ -96,6 +99,8 @@ export function NativeStageView() {
   const request = signal(0);
   const followIds = signal<string[]>([]);
   const asks = signal<Ask[]>([]);
+  /** how it plays, as the person chose (preview-stage.ts `realTimeChoice`), or null for the composition's own */
+  const realTime = signal<boolean | null>(null);
   let seq: number | undefined;
   /** the time shown: the paused time, or the film frame last drawn while playing (not the `t` prop, which would
    * start the renderer's clock again) */
@@ -250,6 +255,8 @@ export function NativeStageView() {
         now = m.t ?? 0;
         t.set(now);
         playing.set(true);
+      } else if (m.type === 'pace') {
+        realTime.set(typeof m.realTime === 'boolean' ? m.realTime : null);
       } else if (m.type === 'pause') {
         // held where playing got to
         t.set(now);
@@ -278,9 +285,10 @@ export function NativeStageView() {
       request={request()}
       follow={followIds()}
       asks={asks()}
+      realTime={realTime()}
       onLoaded={bind((d: Loaded) => {
         meta = d;
-        say({ type: 'loaded', engine: true, seq, componentTags: [], width: d.width, height: d.height, fps: d.fps, duration: d.duration });
+        say({ type: 'loaded', engine: true, seq, componentTags: [], width: d.width, height: d.height, fps: d.fps, duration: d.duration, tracks: d.tracks });
       })}
       onError={bind((d: { message: string }) => say({ type: 'error', seq, message: d.message }))}
       onShown={bind(async (d: { request: number; t: number }) => {
@@ -292,6 +300,7 @@ export function NativeStageView() {
         say(d.boxes && follow.length ? { type: 'time', t: d.t, boxes: withScenes(toBoxes(d.boxes)) } : { type: 'time', t: d.t });
       })}
       onAnswer={bind(answered)}
+      onWaiting={bind((d: { waiting: boolean }) => say({ type: 'waiting', waiting: d.waiting }))}
       onEnded={bind(() => {
         playing.set(false);
         now = meta?.duration ?? now;
