@@ -6,12 +6,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { EventEmitter } from 'node:events';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 
 process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
-const { LiveSync } = await import('../ops/live-sync.ts');
+const { LiveSync, reportRemote } = await import('../ops/live-sync.ts');
 const { RoomCore, joinedAs } = await import('../hub/room.ts');
 const { createContext } = await import('../ops/context.ts');
 const { createHandler, listen } = await import('../server/http.ts');
@@ -75,7 +76,9 @@ test('a composition deleted on another device closes its tabs here, and only its
   await until(() => other.status().state === 'live', 'the other device starts the room');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-here-'));
   fs.writeFileSync(path.join(dir, 'moga.json'), '{"name":"empty"}\n');
-  const here = new LiveSync(dir, 'room-0600', { token: () => 'good', connect, gather: 0 }).start();
+  const here = new LiveSync(dir, 'room-0600', { token: () => 'good', connect, gather: 0, onRemote: (files) => reportRemote(dir, files) }).start();
+  // macOS may drop every event in a burst. Exercise the same direct notification as moga serve.
+  t.mock.method(fs, 'watch', () => Object.assign(new EventEmitter(), { close() {} }));
   await until(() => fs.existsSync(path.join(dir, 'compositions', 'teaser-slash.json')), 'this device joins and gets the project');
 
   const ctx = createContext(dir);
@@ -93,18 +96,6 @@ test('a composition deleted on another device closes its tabs here, and only its
     srv.close();
   });
   const files = () => [...events.matchAll(/^data: (.*)\n/gm)].map((m) => (JSON.parse(m[1]!) as { file?: string }).file?.replace(/\\/g, '/'));
-  // The HTTP response can precede the first usable FSEvents batch. Probe an unrelated file until
-  // the stream sees a fresh write, then count only notifications from the single remote change.
-  let probe = 0;
-  await t.waitFor(
-    () => {
-      if (!files().includes('watch-ready.json')) fs.writeFileSync(path.join(dir, 'watch-ready.json'), JSON.stringify(++probe));
-      assert.ok(files().includes('watch-ready.json'), 'the project watch is ready');
-    },
-    { interval: 250, timeout: 20_000 },
-  );
-  events = '';
-
   // the other device (a cloud agent there) deletes teaser-slash and, in the same change, edits teaser and the
   // project's settings: here the files are removed and written together, the deleted one first
   const at = (f: string) => path.join(other.dir, f);
@@ -119,6 +110,7 @@ test('a composition deleted on another device closes its tabs here, and only its
   await until(() => !fs.existsSync(path.join(dir, 'compositions', 'teaser-slash.json')), 'the delete reaches this device');
   await until(() => files().includes('moga.json'), 'the Studio hears of the change');
   await until(() => files().includes('compositions/teaser-slash.json'), 'the Studio hears of the deleted composition');
+  await until(() => files().includes('compositions/teaser.json'), 'the Studio also hears of the edit');
 
   // and what is left takes the deleted composition's tab, its elements' tabs and its pin, and nothing else
   const answer = await fetch(`http://127.0.0.1:${port}/api/ops/info`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
