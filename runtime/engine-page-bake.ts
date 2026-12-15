@@ -5,10 +5,11 @@
 //
 // The engine says which page frames a stretch of the composition shows (`pageBake`: laid out only, nothing drawn),
 // named as an export names them, which a preview takes too. Those not kept yet (`/api/pages-kept`) are drawn one at
-// a time, nearest the playhead first: from it to the end, then back from it to the start. A page baked draws under a
-// key of its own, so the preview's page is not stepped away from the frame it shows.
+// a time, nearest the playhead first: from it to the end, then back from it to the start, by whoever draws pages
+// here: this browser (HTML-in-Canvas, under a key of its own so the preview's page is not stepped away from the
+// frame it shows) or the desktop's page server (CEF, `"bake": true`, which keeps them itself).
 import type { Answered, Ask } from './engine-media.ts';
-import type { PageWanted, PagesDrawn } from './engine-pages.ts';
+import type { PageWanted } from './engine-pages.ts';
 import type { pageFrames } from './engine-page-frames.ts';
 
 // declared here rather than imported from engine-serve.ts, which imports this module
@@ -16,8 +17,6 @@ type Rate = { num: number; den: number };
 
 /** Frames laid out by one `pageBake`: short, so the preview's own asks wait little behind it. */
 const STRETCH = 10;
-/** How long a page may take to show its frame before the bake moves on (an export waits as long). */
-const BUDGET = 20_000;
 /** How often a bake held back by the preview looks again, and how long a scrub rests before a bake starts, in ms. */
 const RESTING = 250;
 
@@ -35,9 +34,9 @@ export function stretches(at: number, frames: number, stretch = STRETCH): [numbe
 
 export type PageBakeOptions = {
   ask: (req: Ask, bytes?: Uint8Array) => Promise<Answered>;
-  frames: Pick<ReturnType<typeof pageFrames>, 'tell' | 'bake'>;
-  /** draws pages on this browser (runtime/engine-pages.ts `pageDrawer`) */
-  draw: (list: PageWanted[], budget: number) => Promise<PagesDrawn>;
+  frames: Pick<ReturnType<typeof pageFrames>, 'tell'>;
+  /** draws one page frame exactly and keeps it under `name` (`page` carries a key of its own); whether it was kept */
+  bake: (page: PageWanted, name: string) => Promise<boolean>;
   /** which of these names are kept already */
   keptOf: (names: string[]) => Promise<string[]>;
   /** the preview is playing or drawing its own pages: the bake waits */
@@ -73,15 +72,7 @@ export function pageBaker(o: PageBakeOptions) {
         const name = p.names![0]!;
         if (have.has(name)) continue;
         if (!(await waitIdle(me))) return;
-        const got = await o.draw([{ ...p, key: `bake:${p.key}` }], BUDGET);
-        const d = got.drawn[0];
-        if (!d || d.frame !== p.frame) {
-          for (const e of got.errors) console.warn(`moga: html bake ${p.src}: ${e.error}`);
-          continue;
-        }
-        await o.frames.bake(name, d.bitmap);
-        d.bitmap.close();
-        have.add(name);
+        if (await o.bake({ ...p, key: `bake:${p.key}` }, name)) have.add(name);
       }
     }
   };

@@ -349,7 +349,11 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
     rest one at a time with HTML-in-Canvas, under a key of its own so the shown page is not stepped away. It goes
     from the playhead to the end, then back from the playhead to the start, and waits while the preview plays or
     draws its own pages. Built in runtime/engine-page-bake.ts.
-  - **Next**: the desktop bakes the same way with CEF.
+  - **The desktop bakes the same way**, through its page server: the same walk asks `moga-gpu --pages` with
+    `"bake": true`, which draws each frame with CEF as an export does and keeps it (`--page-cache`), sending nothing
+    back; playing reads the frames from their files (`outsideKept`) instead of asking CEF. The native wgpu preview
+    (studio/ext/moga-native) draws no pages yet; it takes this up when CEF is wired into it.
+    `outside_cef.rs` checks a bake keeps each frame.
 - **The first experiment, on the Mac (2026-12-13; M2 Pro, 1920×1080):**
   - **Setup.** CEF 158 (Chromium 158), windowless, with shared textures and external begin-frames. A shim makes
     `requestAnimationFrame`, `performance.now`, `Date` and `Math.random` virtual, and each begin-frame advances exactly

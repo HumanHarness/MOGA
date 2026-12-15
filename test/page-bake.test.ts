@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { pageBaker, stretches } from '../runtime/engine-page-bake.ts';
 import type { Answered, Ask } from '../runtime/engine-media.ts';
-import type { PageWanted, PagesDrawn } from '../runtime/engine-pages.ts';
+import type { PageWanted } from '../runtime/engine-pages.ts';
 
 test('a bake goes from the playhead to the end, then back from it to the start', () => {
   assert.deepEqual(stretches(25, 50, 10), [
@@ -58,7 +58,6 @@ test('each page frame not kept is drawn once under a key of its own and kept by 
   const drawn: string[] = [];
   const baked: string[] = [];
   let busy = true;
-  const bitmap = () => ({ width: 4, height: 4, close() {} }) as unknown as ImageBitmap;
   const b = pageBaker({
     ask,
     frames: {
@@ -66,11 +65,11 @@ test('each page frame not kept is drawn once under a key of its own and kept by 
         assert.deepEqual(srcs, ['card/index.html']);
         told = true;
       },
-      bake: async (name) => void baked.push(name),
     },
-    draw: async (list): Promise<PagesDrawn> => {
-      drawn.push(`${list[0]!.key}@${list[0]!.frame}`);
-      return { drawn: [{ key: list[0]!.key, frame: list[0]!.frame, bitmap: bitmap() }], errors: [] };
+    bake: async (p, name) => {
+      drawn.push(`${p.key}@${p.frame}`);
+      baked.push(name);
+      return true;
     },
     keptOf: async (names) => names.filter((n) => n === 'n5'),
     busy: () => busy,
