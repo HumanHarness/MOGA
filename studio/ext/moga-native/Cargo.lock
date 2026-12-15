@@ -779,7 +779,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -916,7 +916,7 @@ checksum = "7faf4684e58845f735514afb09ff7404ab7c26faf9f4d84dbc783a691256ee07"
 dependencies = [
  "io-lifetimes 2.0.4",
  "rustix 1.1.6",
- "windows-sys 0.101.0",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -1411,7 +1411,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "174362052ac8354d7e0c8be593872c476f204f83e6c4987d9ba760a3d801de26"
 dependencies = [
  "io-lifetimes 3.0.2",
- "windows-sys 0.101.0",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -1920,7 +1920,7 @@ dependencies = [
 [[package]]
 name = "nsh-core"
 version = "0.9.0"
-source = "git+https://github.com/HumanHarness/nsh?rev=dfec487342114d8389dc0e5f2ebb66bac389a5ff#dfec487342114d8389dc0e5f2ebb66bac389a5ff"
+source = "git+https://github.com/HumanHarness/nsh?rev=c189b21c5f71e7968bfbbf892fd0c13dae754aec#c189b21c5f71e7968bfbbf892fd0c13dae754aec"
 dependencies = [
  "cap-std",
  "crc32fast",
@@ -1949,7 +1949,7 @@ dependencies = [
 [[package]]
 name = "nsh-gpu"
 version = "0.9.0"
-source = "git+https://github.com/HumanHarness/nsh?rev=dfec487342114d8389dc0e5f2ebb66bac389a5ff#dfec487342114d8389dc0e5f2ebb66bac389a5ff"
+source = "git+https://github.com/HumanHarness/nsh?rev=c189b21c5f71e7968bfbbf892fd0c13dae754aec#c189b21c5f71e7968bfbbf892fd0c13dae754aec"
 dependencies = [
  "nsh-core",
  "serde_json",
@@ -1959,7 +1959,7 @@ dependencies = [
 [[package]]
 name = "nsh-macros"
 version = "0.9.0"
-source = "git+https://github.com/HumanHarness/nsh?rev=dfec487342114d8389dc0e5f2ebb66bac389a5ff#dfec487342114d8389dc0e5f2ebb66bac389a5ff"
+source = "git+https://github.com/HumanHarness/nsh?rev=c189b21c5f71e7968bfbbf892fd0c13dae754aec#c189b21c5f71e7968bfbbf892fd0c13dae754aec"
 dependencies = [
  "imagesize",
  "proc-macro2",
@@ -3182,7 +3182,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys 0.12.1",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -3264,7 +3264,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b8050abb251097357e24aff63ba2c52a6309ecb7d23a5474023df960a02694d8"
 dependencies = [
  "annotate-snippets",
- "base64 0.23.1",
+ "base64 0.22.1",
  "encoding_rs_io",
  "granit-parser",
  "nohash-hasher",
@@ -4375,7 +4375,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -4795,7 +4795,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "18e241e21bf0690cf99541caedf959c02c24f36f0bafec8f142ed4e6505ba774"
 dependencies = [
  "bitflags 2.13.2",
- "windows-sys 0.101.0",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]

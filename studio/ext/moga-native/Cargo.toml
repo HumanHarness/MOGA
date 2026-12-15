@@ -10,12 +10,12 @@ description = "The Studio's own native code: the app icon in the Dock and the ta
 [dependencies]
 # NSH from the project's own fork (HumanHarness/nsh), at the revision the Studio is built with: the nsh CLI is built
 # from the same revision (scripts/setup-nsh.ts reads it from here), and takes a Git pin only at its own revision.
-nsh-core = { git = "https://github.com/HumanHarness/nsh", rev = "dfec487342114d8389dc0e5f2ebb66bac389a5ff" }
+nsh-core = { git = "https://github.com/HumanHarness/nsh", rev = "c189b21c5f71e7968bfbbf892fd0c13dae754aec" }
 
 # The preview drawn natively by MOGA's engine in a GPU view on the Studio's own device (src/stage.rs, #1499). macOS for
 # now; Linux too so the cloud can check it (the app links this crate on macOS and Windows only).
 [target.'cfg(any(target_os = "macos", target_os = "linux"))'.dependencies]
-nsh-gpu = { git = "https://github.com/HumanHarness/nsh", rev = "dfec487342114d8389dc0e5f2ebb66bac389a5ff" }
+nsh-gpu = { git = "https://github.com/HumanHarness/nsh", rev = "c189b21c5f71e7968bfbbf892fd0c13dae754aec" }
 moga-gpu = { path = "../../../engine" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
