@@ -1,4 +1,5 @@
 // The preview owns navigation. Exactly one editor follows the pick, inline or in Properties.
+import { nearbyRows, RangeHeader } from './tab-range-header';
 import { seek } from './feedback';
 import { onFrame, previewTime } from './time-source';
 import { TRANSFORM } from './tsx-layers';
@@ -300,6 +301,24 @@ function locate(id: string) {
 }
 
 function TsxRows() {
+  const all = computed(elements);
+  const near = nearbyRows(
+    all,
+    (el) => {
+      const tree = tsxOpen()?.tree;
+      if (!tree) return;
+      const at = findElement(tree, el.id);
+      if ('why' in at) return;
+      const time = windowOf(tree, at.path);
+      return 'why' in time ? undefined : time;
+    },
+    tsxFormat,
+    tsxShown,
+  );
+  const outside = computed(() => {
+    const id = pickedLayer(tsxPick());
+    return id && near() !== all() && all().some((l) => l.id === id) && !near().some((l) => l.id === id) ? id : undefined;
+  });
   const s = () => tsxState();
   return (
     <View class="min-h-0 flex-1 gap-(--space-1)" testID="tsx-nodes">
@@ -317,8 +336,20 @@ function TsxRows() {
         <If when={!propsInPanel() && tsxPick().kind === 'layers'}>
           <LayersHeader reveal={reveal} />
         </If>
+        <If when={all().length > 0}>
+          <RangeHeader
+            count={near().length}
+            total={all().length}
+            tracks={false}
+            outside={outside()}
+            locate={() => {
+              const id = outside();
+              if (id) locate(id);
+            }}
+          />
+        </If>
         <Scroll class="min-h-0 flex-1" contentClass="gap-(--space-1) pb-(--space-2)" testID="tsx-rows">
-          <Each of={elements()} key={(l: TsxEl) => tsxOpen()?.path + '/' + l.id}>
+          <Each of={near()} key={(l: TsxEl) => tsxOpen()?.path + '/' + l.id}>
             {(l: () => TsxEl) => <LayerRow layer={l()} />}
           </Each>
           <If when={!propsInPanel() && tsxPick().kind === 'none'}>
