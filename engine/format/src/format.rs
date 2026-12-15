@@ -2385,15 +2385,20 @@ const FUNCS: &[(&str, Func, usize)] = &[
 
 /// An expression compiled to a stack program, as Blender's simple expressions are: no script runs, a frame evaluates
 /// a few instructions.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 pub struct Program {
     code: Vec<Inst>,
     keys: Vec<Arc<Vec<Key>>>,
     eases: Vec<Arc<Ease>>,
     /// the elements it reads the laid-out size of
     names: Vec<Arc<str>>,
-    /// as written, for an instance to put its values in
-    expr: Expr,
+    /// as written, for an instance to put its values in or a `map`'s copy to name its own elements in; `None` once
+    /// nothing can change it ([`Program::settled`]): a composition's instances hold a program for each value they
+    /// fill, and a tree for each of them was most of a compiled composition (68 MB of kinetic-type's 136 MB)
+    expr: Option<Arc<Expr>>,
+    /// reads a laid-out size, position or run of an element by its id, which an instance prefixes and a `map`'s copy
+    /// renames
+    reads_layout: bool,
     /// reads a component's parameter, so it is only complete inside an instance
     pub uses_arg: bool,
     /// false when the value is the same at every time, so a cache keyed on parameters can keep it
@@ -2430,6 +2435,22 @@ enum Inst {
     Ease(usize),
     /// a run of a text's box (`Expr::Span`): its id and runs from the table of names, and which of x, y, w, h
     Span(usize, usize),
+}
+
+/// Two programs are the same when they run the same: what they were written as is not compared, as a settled one
+/// no longer has it.
+impl PartialEq for Program {
+    fn eq(&self, other: &Self) -> bool {
+        self.code == other.code
+            && self.keys == other.keys
+            && self.eases == other.eases
+            && self.names == other.names
+            && self.uses_arg == other.uses_arg
+            && self.uses_t == other.uses_t
+            && self.uses_i == other.uses_i
+            && self.uses_u == other.uses_u
+            && self.reads_layout == other.reads_layout
+    }
 }
 
 impl Program {
@@ -2505,7 +2526,7 @@ impl Program {
                 }
             }
         }
-        let written = e.clone();
+        let written = Arc::new(e.clone());
         let e = e.fold();
         let mut code = vec![];
         let mut tb = Tables {
@@ -2526,7 +2547,9 @@ impl Program {
                         | Expr::Span(_, SpanText::Arg(_) | SpanText::Item(..), _)
                 )
             }),
-            expr: written,
+            reads_layout: written
+                .has(&|x| matches!(x, Expr::Size(..) | Expr::Measure(..) | Expr::Span(..))),
+            expr: Some(written),
             keys,
             names,
             eases,
@@ -2546,6 +2569,41 @@ impl Program {
             uses_i: code.contains(&Inst::I),
             uses_u: code.iter().any(|c| matches!(c, Inst::U | Inst::Units)),
             code,
+        }
+    }
+
+    /// The program as written, unless it was settled.
+    fn written(&self) -> Option<&Expr> {
+        self.expr.as_deref()
+    }
+
+    /// Whether an instance or a `map`'s copy may still change it: it reads a parameter, or an element by its id.
+    fn open(&self) -> bool {
+        self.uses_arg || self.reads_layout
+    }
+
+    /// Itself, without what it was written as once nothing can change it: what an instance filled in, where most
+    /// of a composition's programs are made, keeps only its instructions.
+    fn settled(mut self) -> Program {
+        if !self.open() {
+            self.expr = None;
+        }
+        self
+    }
+
+    /// Filled in for an instance, or itself when nothing in it is the instance's.
+    fn filled(&self, nums: &[Expr], texts: &[String], prefix: &str) -> Program {
+        match self.written() {
+            Some(e) if self.open() => Program::new(&e.fill(nums, texts, prefix)).settled(),
+            _ => self.clone(),
+        }
+    }
+
+    /// For copy `n` of a `map`'s template, or itself when it names none of the template's elements.
+    fn copied(&self, own: &dyn Fn(&str) -> bool, n: usize) -> Program {
+        match self.written() {
+            Some(e) if self.reads_layout => Program::new(&e.copy_ids(own, n)),
+            _ => self.clone(),
         }
     }
 
@@ -5430,7 +5488,10 @@ impl Compiler<'_, '_> {
             nums.push(match props.get(d.name) {
                 Some(Param::Fixed(Value::Num(v))) => Expr::Num(*v),
                 Some(Param::Keys(k)) => Expr::Keys(Arc::new(k.clone())),
-                Some(Param::Expr(p)) => p.expr.clone(),
+                Some(Param::Expr(p)) => p
+                    .written()
+                    .cloned()
+                    .expect("a call's values are parsed from it here; only what an instance fills in is settled"),
                 _ => Expr::Num(d.default.unwrap_or(0.0)),
             });
             texts.push(match props.get(d.name) {
@@ -8686,15 +8747,8 @@ impl Node {
         texts: &[String],
     ) -> Param {
         match v {
-            Param::Expr(p)
-                if p.uses_arg
-                    || p.expr.has(&|x| {
-                        matches!(x, Expr::Size(..) | Expr::Measure(..) | Expr::Span(..))
-                    }) =>
-            {
-                Param::Expr(Program::new(&p.expr.fill(nums, texts, prefix)))
-            }
-            Param::PathOf(f) => f.map(|p| Program::new(&p.expr.fill(nums, texts, prefix))),
+            Param::Expr(p) => Param::Expr(p.filled(nums, texts, prefix)),
+            Param::PathOf(f) => f.map(|p| p.filled(nums, texts, prefix)),
             Param::Arg(i) => {
                 let v = texts.get(*i).cloned().unwrap_or_default();
                 let path = specs(Some(self.kind))
@@ -8710,7 +8764,7 @@ impl Node {
             }
             Param::ColorIf(c) => {
                 let (test, a, b) = &**c;
-                let test = Program::new(&test.expr.fill(nums, texts, prefix));
+                let test = test.filled(nums, texts, prefix);
                 let a = self.filled_param(k, a, prefix, nums, texts);
                 let b = self.filled_param(k, b, prefix, nums, texts);
                 // known in the instance: the colour it picks
@@ -8718,9 +8772,7 @@ impl Node {
                     && !test.uses_i
                     && !test.uses_arg
                     && !test.uses_u
-                    && !test
-                        .expr
-                        .has(&|x| matches!(x, Expr::Size(..) | Expr::Measure(..) | Expr::Span(..)))
+                    && !test.reads_layout
                 {
                     if test.run(0.0, 0.0) != 0.0 { a } else { b }
                 } else {
@@ -8775,12 +8827,8 @@ impl Node {
                 .iter()
                 .map(|(k, v)| {
                     let v = match v {
-                        Param::Expr(p) => {
-                            Param::Expr(Program::new(&p.expr.copy_ids(&|id| own.contains(id), n)))
-                        }
-                        Param::PathOf(f) => {
-                            f.map(|p| Program::new(&p.expr.copy_ids(&|id| own.contains(id), n)))
-                        }
+                        Param::Expr(p) => Param::Expr(p.copied(&|id| own.contains(id), n)),
+                        Param::PathOf(f) => f.map(|p| p.copied(&|id| own.contains(id), n)),
                         v => v.clone(),
                     };
                     (*k, v)
@@ -14258,7 +14306,57 @@ export default (
         let Some(Param::Expr(p)) = find(&comp.nodes, "l/pill").unwrap().props.get("h") else {
             panic!("the pill's height is an expression");
         };
-        assert!(format!("{:?}", p.expr).contains("l/row-2"));
+        assert!(format!("{:?}", p.written()).contains("l/row-2"));
+    }
+
+    /// What an instance fills in keeps only its instructions once nothing can change it; one that still reads an
+    /// element's size keeps what it was written as, for the elements it names.
+    #[test]
+    fn an_instance_keeps_no_expression_it_has_filled_in() {
+        let files: HashMap<&str, &str> = HashMap::from([
+            (
+                "dot.tsx",
+                r##"export const params = { k: { type: "number", default: 1 } };
+export default () => (
+  <Group id="dot">
+    <Rect id="box" w={(t) => k * 10 + t} h={10} fill="#000" />
+    <Rect id="next" w={(t) => size("box").w} h={(t) => k * 2} fill="#000" />
+  </Group>
+);"##,
+            ),
+            (
+                "main.tsx",
+                r##"import Dot from "./dot.tsx";
+export default (
+  <Composition id="t" width={400} height={400} fps={10} duration={2}>
+    <Dot id="a" k={3} />
+  </Composition>
+);"##,
+            ),
+        ]);
+        let read = |p: &str| files.get(p).map(|s| s.to_string());
+        let out = compile_files("main.tsx", &read);
+        assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+        let comp = out.comp.unwrap();
+        fn find<'a>(ns: &'a [Node], id: &str) -> Option<&'a Node> {
+            ns.iter().find_map(|n| {
+                if n.id == id {
+                    Some(n)
+                } else {
+                    find(&n.children, id)
+                }
+            })
+        }
+        let program = |id: &str, k: &str| match find(&comp.nodes, id).unwrap().props.get(k) {
+            Some(Param::Expr(p)) => p.clone(),
+            v => panic!("{id} {k}: {v:?}"),
+        };
+        let w = program("a/box", "w");
+        assert!(w.written().is_none());
+        assert_eq!(w.run(0.5, 0.0), 30.5);
+        assert!(program("a/next", "h").written().is_none());
+        let reads = program("a/next", "w");
+        assert!(format!("{:?}", reads.written()).contains("a/box"));
     }
 
     #[test]
