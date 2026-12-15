@@ -105,8 +105,16 @@ fn open(path: &Path) -> Result<Option<Box<dyn Decoder>>, Error> {
         return Err(err(format!("{} has no video frames", path.display())));
     }
     let (colour, matrix, cosited) = tags(&track);
-    let bgra = matrix == Matrix::Is(None);
-    let request = bgra.then_some(kCVPixelFormatType_32BGRA);
+    let request = if matrix == Matrix::Is(None) {
+        Some(kCVPixelFormatType_32BGRA)
+    } else {
+        // read once per file (#1564): every clip of it asks for the same form, and finding it out from a clip's own
+        // first frame decoded from the key frame to its cut twice, once in a form the engine cannot read
+        let own = super::scanned("avfoundation", path, || decoders_format(&asset, &track))?;
+        crate::apple_surface::yuv_format(own)
+            .is_none()
+            .then(|| readable(own, true, colour.is_srgb()))
+    };
     Ok(Some(Box::new(Clip {
         asset,
         track,
@@ -393,6 +401,51 @@ impl Clip {
     }
 }
 
+/// The pixel format the decoder writes a file's frames in: its first frame's, a key frame decoded on its own.
+fn decoders_format(asset: &AVURLAsset, track: &AVAssetTrack) -> Result<u32, Error> {
+    let reader = unsafe { AVAssetReader::assetReaderWithAsset_error(asset) }.map_err(|e| ns(&e))?;
+    let settings = output(None);
+    let output = unsafe {
+        AVAssetReaderTrackOutput::assetReaderTrackOutputWithTrack_outputSettings(
+            track,
+            Some(&settings),
+        )
+    };
+    unsafe {
+        output.setAlwaysCopiesSampleData(false);
+        reader.addOutput(&output);
+        if !reader.startReading() {
+            return Err(reader_error(&reader));
+        }
+    }
+    let reader = Reader {
+        reader,
+        output,
+        next: 0,
+    };
+    loop {
+        let got = autoreleasepool(|_| unsafe { reader.output.copyNextSampleBuffer() });
+        let Some(buf) = got else {
+            return Err(match unsafe { reader.reader.status() } {
+                AVAssetReaderStatus::Failed => reader_error(&reader.reader),
+                _ => err("the clip has no frame to decode"),
+            });
+        };
+        if let Some(image) = unsafe { buf.image_buffer() } {
+            return Ok(CVPixelBufferGetPixelFormatType(&image));
+        }
+    }
+}
+
+/// The pixel format to ask for in place of `format`, which the engine cannot read as it is: its uncompressed form
+/// (`first`, before asking for anything else), 16-bit 4:4:4 planes for a clip that is not sRGB, which BGRA would clip
+/// to sRGB, else AVFoundation's own BGRA.
+fn readable(format: u32, first: bool, srgb: bool) -> u32 {
+    let plain = uncompressed(format).filter(|_| first);
+    let wide = (first && !srgb).then_some(kCVPixelFormatType_444YpCbCr16BiPlanarVideoRange);
+    plain.or(wide).unwrap_or(kCVPixelFormatType_32BGRA)
+}
+
 /// Which frame a presentation time is: the nearest one.
 fn index_of(t: &[f64], at: f64) -> usize {
     let i = t.partition_point(|&x| x < at);
@@ -541,11 +594,7 @@ impl Decoder for Clip {
                     // compressed planes are asked for uncompressed; any others the engine cannot read (ProRes 4444's
                     // own 'y416'), as 16-bit 4:4:4 planes when the clip is HDR or wide gamut, which BGRA would clip to
                     // sRGB, else as BGRA
-                    let first = self.request.is_none();
-                    let plain = uncompressed(format).filter(|_| first);
-                    let wide = (first && !srgb)
-                        .then_some(kCVPixelFormatType_444YpCbCr16BiPlanarVideoRange);
-                    self.request = Some(plain.or(wide).unwrap_or(kCVPixelFormatType_32BGRA));
+                    self.request = Some(readable(format, self.request.is_none(), srgb));
                     self.reader = None;
                     return self.frame(index);
                 }

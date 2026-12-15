@@ -1972,6 +1972,39 @@ mod tests {
     }
 
     #[test]
+    fn in_real_time_a_late_clip_plays_on_from_the_clock_not_back_from_its_first_frame() {
+        // #1564: the first frame came 14 to 39 frames late; the clip had been sent on to the clock, and asking next for
+        // the frame after the first one sent its decoder back to a key frame, after which it never caught up
+        let (mut m, decoded) = counted(300, 150, Pace::Live);
+        m.set_real_time(true);
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        let mut k = 39;
+        loop {
+            m.next_frame();
+            if m.still_for("c.mp4", "in", k, 30.0).is_ok() {
+                break;
+            }
+            assert!(std::time::Instant::now() < until);
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            k += 1;
+        }
+        assert!(k > 45, "the first frame came {} frames late", k - 39);
+        let entered = decoded.lock().unwrap().len();
+        for _ in 0..10 {
+            k += 1;
+            m.next_frame();
+            let _ = m.still_for("c.mp4", "in", k, 30.0);
+            std::thread::sleep(std::time::Duration::from_millis(40));
+        }
+        let decoded = decoded.lock().unwrap();
+        let after = &decoded[entered.saturating_sub(1)..];
+        assert!(
+            after.windows(2).all(|w| w[0] < w[1]),
+            "decoded back after coming in: {after:?}"
+        );
+    }
+
+    #[test]
     fn in_real_time_a_clip_with_no_seat_waits_for_one_off_the_drawing_thread() {
         // #1534: past the seats, a clip drawn was decoded from its key frame on the drawing thread at every draw
         let (mut m, _) = counted(300, 0, Pace::Live);
