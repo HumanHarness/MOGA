@@ -282,6 +282,17 @@ fn a_page_sized_by_moga_height_fills_its_element_exactly() {
 
 #[test]
 #[ignore = "needs CEF"]
+fn a_page_that_draws_with_webgl_is_drawn_with_its_picture() {
+    // CEF paints in software on Linux and Windows (--disable-gpu): WebGL there is SwiftShader's (#1547)
+    let out = scratch("webgl");
+    let frames = export_of("webgl.tsx", &out, 1);
+    let frame = pixels(&frames[0].1);
+    near(at(&frame, 160, 90), [0, 255, 0], "a WebGL page");
+    let _ = std::fs::remove_dir_all(out);
+}
+
+#[test]
+#[ignore = "needs CEF"]
 fn a_source_named_from_its_own_folder_finds_its_pages() {
     // `--source size.tsx` from the fixture's folder: the project's folder is the working folder
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixture/outside");
