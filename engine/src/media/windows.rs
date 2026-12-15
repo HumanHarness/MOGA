@@ -3,7 +3,9 @@
 //! processor it brings along.
 //!
 //! The reader is handed a DXGI device manager over one D3D11 device the process shares ([`gpu`]), so the decoder runs
-//! on the GPU (DXVA) and puts out NV12 in D3D11 textures, copied back into memory as before ([`Clip::map_texture`]).
+//! on the GPU (DXVA) and puts out NV12 in D3D11 textures. A renderer on the same GPU, Vulkan or D3D12, takes them
+//! where they lie: each frame is split there into a Y′ and a CbCr texture shared with it ([`Shared`],
+//! `crate::windows_surface`). Otherwise they are copied back into memory ([`Clip::map_texture`]).
 //! A clip the GPU does not take (a size or profile past its decoder) decodes in software, as does one whose decoder
 //! fails on it, and one that comes out as RGB32.
 //!
@@ -29,16 +31,26 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use windows::Win32::Foundation::HMODULE;
 use windows::Win32::Foundation::{CloseHandle, HANDLE};
 use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_HARDWARE;
+use windows::Win32::Graphics::Direct3D::Fxc::D3DCompile;
+use windows::Win32::Graphics::Direct3D::{
+    D3D_SRV_DIMENSION_TEXTURE2D as D3D11_SRV_DIMENSION_TEXTURE2D, ID3DBlob,
+};
 use windows::Win32::Graphics::Direct3D11::{
-    D3D11_ASYNC_GETDATA_DONOTFLUSH, D3D11_BIND_DECODER, D3D11_BIND_SHADER_RESOURCE, D3D11_BOX,
-    D3D11_CPU_ACCESS_READ, D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_CREATE_DEVICE_VIDEO_SUPPORT,
+    D3D11_ASYNC_GETDATA_DONOTFLUSH, D3D11_BIND_DECODER, D3D11_BIND_SHADER_RESOURCE,
+    D3D11_BIND_UNORDERED_ACCESS, D3D11_BOX, D3D11_CPU_ACCESS_READ,
+    D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_CREATE_DEVICE_VIDEO_SUPPORT,
     D3D11_MAP_FLAG_DO_NOT_WAIT, D3D11_MAP_READ, D3D11_MAPPED_SUBRESOURCE, D3D11_QUERY_DESC,
     D3D11_QUERY_EVENT, D3D11_RESOURCE_MISC_SHARED, D3D11_RESOURCE_MISC_SHARED_NTHANDLE,
-    D3D11_SDK_VERSION, D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT, D3D11_USAGE_STAGING,
-    D3D11CreateDevice, ID3D11Device, ID3D11DeviceContext, ID3D11Multithread, ID3D11Query,
-    ID3D11Texture2D,
+    D3D11_SDK_VERSION, D3D11_SHADER_RESOURCE_VIEW_DESC, D3D11_SHADER_RESOURCE_VIEW_DESC_0,
+    D3D11_TEX2D_SRV, D3D11_TEX2D_UAV, D3D11_TEXTURE2D_DESC, D3D11_UAV_DIMENSION_TEXTURE2D,
+    D3D11_UNORDERED_ACCESS_VIEW_DESC, D3D11_UNORDERED_ACCESS_VIEW_DESC_0, D3D11_USAGE_DEFAULT,
+    D3D11_USAGE_STAGING, D3D11CreateDevice, ID3D11ComputeShader, ID3D11Device, ID3D11DeviceContext,
+    ID3D11Multithread, ID3D11Query, ID3D11ShaderResourceView, ID3D11Texture2D,
+    ID3D11UnorderedAccessView,
 };
-use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT, DXGI_FORMAT_NV12, DXGI_SAMPLE_DESC};
+use windows::Win32::Graphics::Dxgi::Common::{
+    DXGI_FORMAT, DXGI_FORMAT_NV12, DXGI_FORMAT_R8_UNORM, DXGI_FORMAT_R8G8_UNORM, DXGI_SAMPLE_DESC,
+};
 use windows::Win32::Graphics::Dxgi::{
     DXGI_ERROR_WAS_STILL_DRAWING, DXGI_SHARED_RESOURCE_READ, DXGI_SHARED_RESOURCE_WRITE,
     IDXGIDevice, IDXGIResource1,
@@ -195,24 +207,39 @@ pub fn allow_sharing() {
     SHARING.store(!off, Ordering::Release);
 }
 
-/// A decoded frame left on the GPU: an NV12 texture of the frame's size that the decoder's frame was copied into on the
-/// GPU, shared through an NT handle with the renderer's device (Vulkan or D3D12), which opens it once and samples its
-/// two planes (`crate::windows_surface`). Each clip keeps a few ([`RING`]) and reuses one no picture holds any more.
+/// A decoded frame left on the GPU: its two planes, Y′ (R8, the frame's size) and CbCr (R8G8, half its size), in
+/// textures of their own that the decoder's frame was split into on the GPU ([`Split`]), each shared through an NT
+/// handle with the renderer's device (Vulkan or D3D12), which opens them once and samples them
+/// (`crate::windows_surface`). Each clip keeps a few ([`RING`]) and reuses one no picture holds any more.
+///
+/// The planes are shared as two plain textures, not as one NV12 texture: Vulkan's import of a D3D11 NV12 texture
+/// (`VK_KHR_external_memory_win32`) makes a two-plane image of the driver's own layout and binds D3D11's memory to it,
+/// and on BEAR-PC's RTX 3090 a 640×360 frame came out in shifted blocks with its bottom third green, a 4K one blank,
+/// and multi-clip playback lost the device (#1403). A one-plane texture has one layout on both sides.
 pub struct Shared {
-    /// unique in the process: what the renderer keeps its opened texture by
+    /// unique in the process: what the renderer keeps its opened textures by
     pub key: u64,
-    pub handle: HANDLE,
+    /// the frame's size, even: the luma plane's
     pub width: u32,
     pub height: u32,
+    /// Y′, then CbCr
+    pub planes: [Plane; 2],
+}
+
+/// One plane of a [`Shared`] frame.
+pub struct Plane {
+    pub handle: HANDLE,
     pub format: DXGI_FORMAT,
+    pub width: u32,
+    pub height: u32,
     texture: ID3D11Texture2D,
 }
 
-// the texture is on the multithread-protected device, and the handle is only read
+// the textures are on the multithread-protected device, and the handles are only read
 unsafe impl Send for Shared {}
 unsafe impl Sync for Shared {}
 
-impl Drop for Shared {
+impl Drop for Plane {
     fn drop(&mut self) {
         unsafe {
             let _ = CloseHandle(self.handle);
@@ -220,37 +247,50 @@ impl Drop for Shared {
     }
 }
 
-impl Shared {
-    fn new(
-        device: &ID3D11Device,
-        width: u32,
-        height: u32,
-        format: DXGI_FORMAT,
-    ) -> Result<Self, Error> {
-        static KEY: AtomicU64 = AtomicU64::new(1);
-        let d = D3D11_TEXTURE2D_DESC {
-            Width: width,
-            Height: height,
-            MipLevels: 1,
-            ArraySize: 1,
-            Format: format,
-            SampleDesc: DXGI_SAMPLE_DESC {
-                Count: 1,
-                Quality: 0,
-            },
-            Usage: D3D11_USAGE_DEFAULT,
-            BindFlags: D3D11_BIND_SHADER_RESOURCE.0 as u32,
-            CPUAccessFlags: 0,
-            MiscFlags: (D3D11_RESOURCE_MISC_SHARED.0 | D3D11_RESOURCE_MISC_SHARED_NTHANDLE.0)
-                as u32,
-        };
-        unsafe {
-            let mut texture = None;
-            device
-                .CreateTexture2D(&d, None, Some(&mut texture))
-                .map_err(mf)?;
-            let texture = texture.ok_or_else(|| err("Media Foundation: no shared texture"))?;
-            let handle = texture
+/// A texture of the decoders' device: `bind` as it is used, shared through an NT handle when `shared`.
+fn texture(
+    device: &ID3D11Device,
+    (width, height): (u32, u32),
+    format: DXGI_FORMAT,
+    bind: u32,
+    shared: bool,
+) -> Result<ID3D11Texture2D, Error> {
+    let d = D3D11_TEXTURE2D_DESC {
+        Width: width,
+        Height: height,
+        MipLevels: 1,
+        ArraySize: 1,
+        Format: format,
+        SampleDesc: DXGI_SAMPLE_DESC {
+            Count: 1,
+            Quality: 0,
+        },
+        Usage: D3D11_USAGE_DEFAULT,
+        BindFlags: bind,
+        CPUAccessFlags: 0,
+        MiscFlags: if shared {
+            (D3D11_RESOURCE_MISC_SHARED.0 | D3D11_RESOURCE_MISC_SHARED_NTHANDLE.0) as u32
+        } else {
+            0
+        },
+    };
+    let mut made = None;
+    unsafe { device.CreateTexture2D(&d, None, Some(&mut made)) }.map_err(mf)?;
+    made.ok_or_else(|| err("Media Foundation: no texture made"))
+}
+
+impl Plane {
+    fn new(device: &ID3D11Device, size: (u32, u32), format: DXGI_FORMAT) -> Result<Self, Error> {
+        // only sampled by the renderer, as its import describes it: the split writes elsewhere and copies in
+        let texture = texture(
+            device,
+            size,
+            format,
+            D3D11_BIND_SHADER_RESOURCE.0 as u32,
+            true,
+        )?;
+        let handle = unsafe {
+            texture
                 .cast::<IDXGIResource1>()
                 .map_err(mf)?
                 .CreateSharedHandle(
@@ -258,16 +298,44 @@ impl Shared {
                     (DXGI_SHARED_RESOURCE_READ | DXGI_SHARED_RESOURCE_WRITE).0,
                     windows::core::PCWSTR::null(),
                 )
-                .map_err(mf)?;
-            Ok(Self {
-                key: KEY.fetch_add(1, Ordering::Relaxed),
-                handle,
-                width,
-                height,
-                format,
-                texture,
-            })
+                .map_err(mf)?
+        };
+        Ok(Self {
+            handle,
+            format,
+            width: size.0,
+            height: size.1,
+            texture,
+        })
+    }
+
+    /// Its rows copied back into memory, `row` bytes each.
+    fn rows(&self, row: usize, rows: usize, out: &mut [u8]) {
+        let Some(g) = gpu() else { return };
+        let mut staging = None;
+        let Ok(m) = (unsafe { map_copy(&g.device, &self.texture, 0, &mut staging) }) else {
+            return;
+        };
+        for y in 0..rows.min(m.rows) {
+            // SAFETY: the mapped texture holds `m.rows` rows of `m.pitch` bytes, at least `row` of them its own
+            let src = unsafe { std::slice::from_raw_parts(m.base.add(y * m.pitch), row) };
+            out[y * row..(y + 1) * row].copy_from_slice(src);
         }
+    }
+}
+
+impl Shared {
+    fn new(device: &ID3D11Device, width: u32, height: u32) -> Result<Self, Error> {
+        static KEY: AtomicU64 = AtomicU64::new(1);
+        Ok(Self {
+            key: KEY.fetch_add(1, Ordering::Relaxed),
+            width,
+            height,
+            planes: [
+                Plane::new(device, (width, height), DXGI_FORMAT_R8_UNORM)?,
+                Plane::new(device, (width / 2, height / 2), DXGI_FORMAT_R8G8_UNORM)?,
+            ],
+        })
     }
 
     /// Its planes copied back into memory, packed as [`Layout::Nv12`] lays them out for a `w` × `h` picture: for what
@@ -275,24 +343,184 @@ impl Shared {
     pub fn packed(&self, w: u32, h: u32) -> Vec<u8> {
         let (w, h) = (w as usize, h as usize);
         let mut out = vec![0u8; Layout::Nv12(YuvMatrix::Bt709).bytes(w as u32, h as u32)];
-        let Some(g) = gpu() else { return out };
-        let mut staging = None;
-        let Ok(m) = (unsafe { map_copy(&g.device, &self.texture, 0, &mut staging) }) else {
-            return out;
+        let (y, uv) = out.split_at_mut(w * h);
+        self.planes[0].rows(w, h, y);
+        self.planes[1].rows(w.div_ceil(2) * 2, h.div_ceil(2), uv);
+        out
+    }
+}
+
+/// A clip's frames split into planes on the GPU ([`Shared`]): the decoder's frame copied into an NV12 texture the
+/// shader reads, and the two planes it writes, copied from there into a shared frame. The decoder's own textures are
+/// bound for decoding only, and the shared ones for sampling only, as the renderer's import describes them.
+struct Split {
+    nv12: ID3D11Texture2D,
+    luma: ID3D11ShaderResourceView,
+    chroma: ID3D11ShaderResourceView,
+    planes: [(ID3D11Texture2D, ID3D11UnorderedAccessView); 2],
+    size: (u32, u32),
+}
+
+/// The shader that splits an NV12 frame into its planes, compiled once.
+fn splitter() -> Option<&'static ID3D11ComputeShader> {
+    // SAFETY: the blob is the compiled shader, read while held
+    static SPLIT: OnceLock<Option<ID3D11ComputeShader>> = OnceLock::new();
+    SPLIT
+        .get_or_init(|| unsafe {
+            const HLSL: &str = "Texture2D<float> L : register(t0);
+Texture2D<float2> C : register(t1);
+RWTexture2D<unorm float> Y : register(u0);
+RWTexture2D<unorm float2> UV : register(u1);
+[numthreads(8, 8, 1)]
+void main(uint3 id : SV_DispatchThreadID) {
+    uint w, h;
+    Y.GetDimensions(w, h);
+    if (id.x < w && id.y < h) Y[id.xy] = L.Load(int3(id.xy, 0));
+    UV.GetDimensions(w, h);
+    if (id.x < w && id.y < h) UV[id.xy] = C.Load(int3(id.xy, 0));
+}
+";
+            let g = gpu()?;
+            let mut blob = None::<ID3DBlob>;
+            D3DCompile(
+                HLSL.as_ptr().cast(),
+                HLSL.len(),
+                windows::core::s!("split"),
+                None,
+                None,
+                windows::core::s!("main"),
+                windows::core::s!("cs_5_0"),
+                0,
+                0,
+                &mut blob,
+                None,
+            )
+            .ok()?;
+            let blob = blob?;
+            let code = std::slice::from_raw_parts(
+                blob.GetBufferPointer() as *const u8,
+                blob.GetBufferSize(),
+            );
+            let mut shader = None;
+            g.device
+                .CreateComputeShader(code, None, Some(&mut shader))
+                .ok()?;
+            shader
+        })
+        .as_ref()
+}
+
+impl Split {
+    fn new(device: &ID3D11Device, size: (u32, u32)) -> Result<Self, Error> {
+        let (w, h) = size;
+        let nv12 = texture(
+            device,
+            size,
+            DXGI_FORMAT_NV12,
+            D3D11_BIND_SHADER_RESOURCE.0 as u32,
+            false,
+        )?;
+        // an NV12 texture is read by its planes: Y′ as R8, CbCr as R8G8
+        let srv = |format| -> Result<ID3D11ShaderResourceView, Error> {
+            let d = D3D11_SHADER_RESOURCE_VIEW_DESC {
+                Format: format,
+                ViewDimension: D3D11_SRV_DIMENSION_TEXTURE2D,
+                Anonymous: D3D11_SHADER_RESOURCE_VIEW_DESC_0 {
+                    Texture2D: D3D11_TEX2D_SRV {
+                        MostDetailedMip: 0,
+                        MipLevels: 1,
+                    },
+                },
+            };
+            let mut v = None;
+            unsafe { device.CreateShaderResourceView(&nv12, Some(&d), Some(&mut v)) }
+                .map_err(mf)?;
+            v.ok_or_else(|| err("Media Foundation: no view of a frame's plane"))
         };
-        let (cw, ch) = (w.div_ceil(2) * 2, h.div_ceil(2));
+        let plane = |size, format| -> Result<_, Error> {
+            let t = texture(
+                device,
+                size,
+                format,
+                D3D11_BIND_UNORDERED_ACCESS.0 as u32,
+                false,
+            )?;
+            let d = D3D11_UNORDERED_ACCESS_VIEW_DESC {
+                Format: format,
+                ViewDimension: D3D11_UAV_DIMENSION_TEXTURE2D,
+                Anonymous: D3D11_UNORDERED_ACCESS_VIEW_DESC_0 {
+                    Texture2D: D3D11_TEX2D_UAV { MipSlice: 0 },
+                },
+            };
+            let mut v = None;
+            unsafe { device.CreateUnorderedAccessView(&t, Some(&d), Some(&mut v)) }.map_err(mf)?;
+            let v = v.ok_or_else(|| err("Media Foundation: no view to write a plane"))?;
+            Ok((t, v))
+        };
+        Ok(Self {
+            luma: srv(DXGI_FORMAT_R8_UNORM)?,
+            chroma: srv(DXGI_FORMAT_R8G8_UNORM)?,
+            planes: [
+                plane((w, h), DXGI_FORMAT_R8_UNORM)?,
+                plane((w / 2, h / 2), DXGI_FORMAT_R8G8_UNORM)?,
+            ],
+            nv12,
+            size,
+        })
+    }
+
+    /// `area` of the decoder's texture `tex` (slice `slice`) split into `into`'s planes, queued on `context`.
+    ///
+    /// # Safety
+    /// The caller holds the device ([`Held`]): the shader's bindings are the context's state, which another clip's
+    /// thread would change between these calls.
+    unsafe fn run(
+        &self,
+        context: &ID3D11DeviceContext,
+        tex: &ID3D11Texture2D,
+        slice: u32,
+        area: &D3D11_BOX,
+        shader: &ID3D11ComputeShader,
+        into: &Shared,
+    ) {
         unsafe {
-            for y in 0..h {
-                out[y * w..(y + 1) * w]
-                    .copy_from_slice(std::slice::from_raw_parts(m.base.add(y * m.pitch), w));
-            }
-            let chroma = m.base.add(m.rows * m.pitch);
-            for y in 0..ch {
-                out[w * h + y * cw..w * h + (y + 1) * cw]
-                    .copy_from_slice(std::slice::from_raw_parts(chroma.add(y * m.pitch), cw));
+            context.CopySubresourceRegion(&self.nv12, 0, 0, 0, 0, tex, slice, Some(area));
+            context.CSSetShader(shader, None);
+            context.CSSetShaderResources(
+                0,
+                Some(&[Some(self.luma.clone()), Some(self.chroma.clone())]),
+            );
+            let uavs = [
+                Some(self.planes[0].1.clone()),
+                Some(self.planes[1].1.clone()),
+            ];
+            context.CSSetUnorderedAccessViews(0, 2, Some(uavs.as_ptr()), None);
+            context.Dispatch(self.size.0.div_ceil(8), self.size.1.div_ceil(8), 1);
+            // unbound, so the next use of these textures elsewhere sees them free
+            context.CSSetShaderResources(0, Some(&[None, None]));
+            context.CSSetUnorderedAccessViews(0, 2, Some([None, None].as_ptr()), None);
+            context.CSSetShader(None, None);
+            for (plane, (t, _)) in into.planes.iter().zip(&self.planes) {
+                context.CopyResource(&plane.texture, t);
             }
         }
-        out
+    }
+}
+
+/// The decoders' device held by this thread ([`ID3D11Multithread`]), let go when dropped.
+struct Held(ID3D11Multithread);
+
+impl Held {
+    fn new(device: &ID3D11Device) -> Result<Self, Error> {
+        let m = device.cast::<ID3D11Multithread>().map_err(mf)?;
+        unsafe { m.Enter() };
+        Ok(Self(m))
+    }
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        unsafe { self.0.Leave() };
     }
 }
 
@@ -754,6 +982,7 @@ fn open_video(path: &Path, on_gpu: bool, overlap: bool) -> Result<Box<dyn Decode
         seat: decode.seat,
         staging: None,
         ring: Vec::new(),
+        split: None,
         query: None,
         stop: super::Stop::default(),
     }))
@@ -782,6 +1011,8 @@ struct Clip {
     /// the textures frames are handed to the renderer in, on the GPU ([`Shared`]), and the query a copy into one is
     /// waited on with
     ring: Vec<Arc<Shared>>,
+    /// where a frame is split into the planes it is handed over in
+    split: Option<Split>,
     query: Option<ID3D11Query>,
     /// set once the reader decoding it went ([`Decoder::cancel_with`])
     stop: super::Stop,
@@ -919,9 +1150,9 @@ impl Clip {
         unsafe { map_copy(&device, &tex, slice, &mut self.staging) }.map(Some)
     }
 
-    /// The decoded NV12 frame behind a sample, handed to the renderer on the GPU: copied (on the GPU, the shown size
-    /// only) into one of the clip's [`Shared`] textures no picture holds, once the copy is done. None when sharing is
-    /// off, the sample is in memory, or every texture is held (then it is copied back into memory as before).
+    /// The decoded NV12 frame behind a sample, handed to the renderer on the GPU: split (on the GPU, the shown size
+    /// only) into the planes of one of the clip's [`Shared`] frames no picture holds, once that is done. None when
+    /// sharing is off, the sample is in memory, or every frame is held (then it is copied back into memory as before).
     fn share(&mut self, sample: &IMFSample, layout: Layout) -> Result<Option<Picture>, Error> {
         if !SHARING.load(Ordering::Acquire) {
             return Ok(None);
@@ -936,6 +1167,9 @@ impl Clip {
         if desc.Format != DXGI_FORMAT_NV12 || desc.Width < w || desc.Height < h {
             return Ok(None);
         }
+        let Some(shader) = splitter() else {
+            return Ok(None);
+        };
         self.ring.retain(|s| (s.width, s.height) == (w, h));
         let free = self
             .ring
@@ -946,12 +1180,16 @@ impl Clip {
         let shared = match free {
             Some(s) => s,
             None if self.ring.len() < RING => {
-                let s = Arc::new(Shared::new(&device, w, h, DXGI_FORMAT_NV12)?);
+                let s = Arc::new(Shared::new(&device, w, h)?);
                 self.ring.push(s.clone());
                 s
             }
             None => return Ok(None),
         };
+        if self.split.as_ref().is_none_or(|s| s.size != (w, h)) {
+            self.split = Some(Split::new(&device, (w, h))?);
+        }
+        let split = self.split.as_ref().unwrap();
         unsafe {
             let context = device.GetImmediateContext().map_err(mf)?;
             if self.query.is_none() {
@@ -976,9 +1214,12 @@ impl Clip {
                 bottom: h,
                 back: 1,
             };
-            context.CopySubresourceRegion(&shared.texture, 0, 0, 0, 0, &tex, slice, Some(&area));
-            context.End(query);
-            context.Flush();
+            {
+                let _held = Held::new(&device)?;
+                split.run(&context, &tex, slice, &area, shader, &shared);
+                context.End(query);
+                context.Flush();
+            }
             // the renderer's device sees the texture only once this device has written it: waited for here, on the
             // clip's own thread, without holding the device the other clips' decoders share
             // (an event query writes TRUE once done: GetData's S_FALSE, not yet, reads as Ok here)
