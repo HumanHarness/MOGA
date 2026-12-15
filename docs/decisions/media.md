@@ -223,7 +223,9 @@ The proposal:
 6. **Windows hardware encode** (export done, zero-copy to come): `encode/windows.rs` writes H.264 or HEVC (Main, Main 10
    for HDR10) through Media Foundation's sink writer and the GPU's own MFT (NVIDIA's on BEAR-PC), with the sound as AAC,
    in every colour space a video is written in: Display P3 is tagged P3-D65 (`MFVideoPrimaries_Display_P3`, 13, newer
-   than the bindings) with BT.709's curve and matrix, as Apple writes it (until #1525 it fell to libx264/libx265);
+   than the bindings) with BT.709's curve and matrix, as Apple writes it (until #1525 it fell to libx264/libx265). The
+   sink writer puts those tags in `colr`, but NVIDIA's MFTs write their own VUI and leave P3's primaries 0 (reserved),
+   which players read first: the finished file's SPS colour description is set in place (`encode/vui.rs`);
    a computer with only Microsoft's software encoder is left to ffmpeg. The CRF maps to the MFT's quality (0 to 100) by
    q = 128 − 3.4·CRF, fitted on BEAR-PC against libx264 by VMAF (within 0.9 VMAF and 8 % of its bytes, CRF 14 to 28);
    VideoToolbox's line spent 1.9× the bytes there. The sink writer's own index-first option fails the file, so the index

@@ -267,7 +267,7 @@ fn boxed(kind: &[u8; 4], body: &[u8]) -> Vec<u8> {
 
 #[cfg(not(target_arch = "wasm32"))]
 /// The file's `moov` box, whole, and where it starts.
-fn moov(f: &mut File) -> Result<(u64, Vec<u8>), String> {
+pub(super) fn moov(f: &mut File) -> Result<(u64, Vec<u8>), String> {
     let size = f.metadata().map_err(|e| e.to_string())?.len();
     let mut at = 0;
     while at + 8 <= size {
@@ -297,7 +297,7 @@ fn moov(f: &mut File) -> Result<(u64, Vec<u8>), String> {
 
 #[cfg(not(target_arch = "wasm32"))]
 /// The boxes in `data[from..to]`: each one's type and its payload's range.
-fn children(data: &[u8], from: usize, to: usize) -> Vec<([u8; 4], usize, usize)> {
+pub(super) fn children(data: &[u8], from: usize, to: usize) -> Vec<([u8; 4], usize, usize)> {
     let mut out = Vec::new();
     let mut at = from;
     while at + 8 <= to {
@@ -312,7 +312,7 @@ fn children(data: &[u8], from: usize, to: usize) -> Vec<([u8; 4], usize, usize)>
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn child(data: &[u8], from: usize, to: usize, kind: &[u8; 4]) -> Option<(usize, usize)> {
+pub(super) fn child(data: &[u8], from: usize, to: usize, kind: &[u8; 4]) -> Option<(usize, usize)> {
     children(data, from, to)
         .into_iter()
         .find(|(k, ..)| k == kind)
@@ -387,7 +387,7 @@ fn video_track(moov: &[u8]) -> Option<Video<'_>> {
 
 #[cfg(not(target_arch = "wasm32"))]
 /// Each sample's offset in the file and size, from a sample table (`stsz`, `stsc`, `stco` or `co64`).
-fn samples(stbl: &[u8]) -> Vec<(u64, u64)> {
+pub(super) fn samples(stbl: &[u8]) -> Vec<(u64, u64)> {
     let u32_at = |d: &[u8], i: usize| u32::from_be_bytes(d[i..i + 4].try_into().unwrap());
     let get = |k: &[u8; 4]| child(stbl, 0, stbl.len(), k).map(|(a, b)| &stbl[a..b]);
     let (Some(stsz), Some(stsc)) = (get(b"stsz"), get(b"stsc")) else {

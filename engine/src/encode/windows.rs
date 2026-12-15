@@ -490,6 +490,9 @@ impl Backend for MediaFoundation {
             Vec::new()
         };
         super::faststart::faststart(&self.s.path, &extra)?;
+        // the stream's own colour description, which players read first: NVIDIA's MFTs write their own, and write
+        // reserved primaries for Display P3 (#1525)
+        super::vui::describe(&self.s.path, self.s.colour.h273())?;
         let bytes = std::fs::metadata(&self.s.path)
             .map(|m| m.len())
             .unwrap_or(0);
