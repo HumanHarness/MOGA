@@ -17,22 +17,26 @@ export const adjustable = scopedComputed<LayerFocus | null>(
   { equals: same },
 );
 
-const expanded = scoped<LayerFocus | null>(null);
-
+const expanded = scoped<ReadonlyMap<string, LayerFocus>>(new Map());
+const key = (row: LayerFocus) => JSON.stringify([row.composition, row.scene, row.layer]);
 export function toggleValues(row: LayerFocus) {
-  expanded.set(same(expanded(), row) ? null : row);
+  const next = new Map(expanded());
+  if (!next.delete(key(row))) next.set(key(row), row);
+  expanded.set(next);
 }
-
-/** Disclosure belongs to a row in this composition, independently of what is selected. */
+export const valuesOpen = (row: LayerFocus | null) => !!row && expanded().has(key(row));
 export const adjusted = scopedComputed(
   () => {
-    const row = expanded();
-    return row && row.composition === composition() && directElements().some((p) => p.layer === row.layer) ? row : null;
+    const current = composition(),
+      group = openGroup();
+    return (
+      [...expanded().values()]
+        .reverse()
+        .find((row) => row.composition === current && row.scene === group && directElements().some((p) => p.layer === row.layer)) ?? null
+    );
   },
   { equals: same },
 );
-
-export const valuesOpen = (row: LayerFocus | null) => !!row && same(row, adjusted());
 
 /** The element whose values and keyframes the Studio shows and sets: a layer's tab's, else the one adjusted in a
  * composition's tab (params.tsx asks element_params for it). */
@@ -43,7 +47,7 @@ export const valueFocus = scopedComputed(
     if (!tl || !c || tl.composition !== c) return null;
     const group = openGroup();
     if (group === null) return layerFocus();
-    const element = adjusted();
+    const element = adjustable() ?? adjusted();
     if (element) return tl.compositions?.some((g) => g.id === element.layer && g.shared) ? null : element;
     if (elementsOf(selection()).length) return null;
     const hasCamera = group ? tl.compositions?.find((g) => g.id === group)?.camera : tl.camera;

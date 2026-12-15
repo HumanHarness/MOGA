@@ -214,11 +214,17 @@ const RETIRED = ['marks', 'history', 'projects'];
 const keyOf = (w = here()) => (w.win === 'main' ? KEY : `${KEY}@${projectId.of(w)()}`);
 /** Reads the window's layout: its own, else the one last saved in the first window (a project's window starts as the
  * person laid MOGA out). */
+// Snapshot once when restoring this window. Covering Properties with another
+// panel later must not move editors in the preview column.
+export const initialPropertiesPanel = scoped(false);
 export async function loadLayout() {
   const w = here();
   const own = await Storage.getItem(keyOf(w)).catch(() => null);
   const v = own ?? (w.win === 'main' ? null : await Storage.getItem(KEY).catch(() => null));
-  w.run(() => restore(v, !own));
+  w.run(() => {
+    restore(v, !own);
+    initialPropertiesPanel.set(isShown('properties') || isFloating('properties'));
+  });
 }
 onScope((w) => {
   if (w.win === 'main') void w.run(loadLayout);

@@ -37,7 +37,19 @@ for (const colorScheme of ['light', 'dark'] as const)
           await app.wait(240);
           await app.screenshot('../out/studio-nsh/' + name + '-' + colorScheme + '.png');
         };
+        await app.waitFor('id:track-fold-sky');
         await capture('full');
+        await app.press('id:track-fold-sky');
+        await app.waitUntil(() => !app.shows('id:element-row-orbit'));
+        expect(app.shows('id:element-row-sun')).toBe(true);
+        await app.press('id:track-fold-title');
+        expect(app.shows('id:element-row-end')).toBe(false);
+        await capture('folded');
+        await app.press('id:track-select-light');
+        await app.waitFor('id:preview-track-settings');
+        await app.press('id:track-select-light');
+        await app.press('id:track-fold-sky');
+        await app.waitFor('id:element-row-orbit');
         await app.press('id:range-toggle');
         await capture('after');
         expect(app.shows('id:range-band')).toBe(true);
@@ -59,6 +71,13 @@ for (const colorScheme of ['light', 'dark'] as const)
         };
         await edit('before', '1');
         await edit('after', '3');
+        await app.press('id:range-options');
+        await app.waitFor('id:track-fold-title');
+        expect(app.shows('id:element-row-end')).toBe(false);
+        await app.press('id:track-fold-title');
+        await app.waitFor('id:element-row-end');
+        await app.press('id:range-options');
+        await app.waitFor('id:range-current');
         await capture('custom');
         expect(app.shows('id:element-row-opener')).toBe(false);
         expect(app.shows('id:element-row-end')).toBe(true);
@@ -77,10 +96,20 @@ for (const colorScheme of ['light', 'dark'] as const)
         await capture('empty');
         await app.press('id:range-all');
         await app.waitFor('id:element-row-opener');
+        await jump('5');
+        await app.press('id:element-row-sun');
+        await app.press('id:element-adjust-sun');
+        await app.press('id:element-adjust-orbit');
+        const key = (id: string) => 'id:element-values-' + id + ' >> id:param-key-toggle-x';
+        await app.waitFor(key('orbit'));
+        await app.waitFor(key('sun'));
+        await app.press(key('orbit'));
+        await app.waitUntil(() => app.accessibility(key('orbit'))?.name === '删掉这个关键帧', { timeout: 10000 });
+        expect(app.accessibility(key('sun'))?.name).toBe('在这里加关键帧');
       } finally {
         await app.keyboard.press('f7');
         await app.wait(500);
       }
     },
-    90000,
+    240000,
   );
