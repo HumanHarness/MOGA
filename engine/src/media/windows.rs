@@ -210,8 +210,8 @@ pub fn allow_sharing() {
 /// A decoded frame left on the GPU: its two planes, Y′ (R8, the frame's size) and CbCr (R8G8, half its size), in
 /// textures of their own that the decoder's frame was split into on the GPU ([`Split`]), each shared through an NT
 /// handle with the renderer's device (Vulkan or D3D12), which opens them once and samples them
-/// (`crate::windows_surface`). Each clip has as many as its pictures hold, which its reader's read-ahead budget
-/// bounds (`super::Media`), and reuses one no picture holds any more, keeping a few spare ([`SPARE`]).
+/// (`crate::windows_surface`). Each clip has as many as its pictures have held at once, which its reader's read-ahead
+/// budget bounds (`super::Media`), and reuses one no picture holds any more.
 ///
 /// The planes are shared as two plain textures, not as one NV12 texture: Vulkan's import of a D3D11 NV12 texture
 /// (`VK_KHR_external_memory_win32`) makes a two-plane image of the driver's own layout and binds D3D11's memory to it,
@@ -525,8 +525,6 @@ impl Drop for Held {
     }
 }
 
-/// Free frames a clip keeps on the GPU past those pictures hold, for the next frames it decodes ([`Shared`]).
-const SPARE: usize = 2;
 
 static ON_GPU: AtomicUsize = AtomicUsize::new(0);
 
@@ -1170,16 +1168,10 @@ impl Clip {
         let Some(shader) = splitter() else {
             return Ok(None);
         };
-        // as many as pictures hold: a fixed ring of 8 left half of one 4K clip's frames, and nine in ten of six
-        // clips', copied back (#1587), held by the frames read ahead, those pinned for a cut and those drawn
-        let mut spare = 0;
-        self.ring.retain(|s| {
-            (s.width, s.height) == (w, h)
-                && (Arc::strong_count(s) > 1 || {
-                    spare += 1;
-                    spare <= SPARE
-                })
-        });
+        // as many as pictures have held at once (12 or 13 for a 4K clip on BEAR-PC): the frames read ahead, those
+        // pinned for a cut and those drawn. A fixed ring of 8 left half of one 4K clip's frames copied back, and
+        // keeping only two free made and imported some 17 frames a second again for six clips (#1587)
+        self.ring.retain(|s| (s.width, s.height) == (w, h));
         let free = self
             .ring
             .iter()
