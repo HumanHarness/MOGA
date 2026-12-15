@@ -500,8 +500,7 @@ mod tests {
             "libx265",
             "-x265-params",
             "log-level=error:repeat-headers=1:colorprim=bt2020:transfer=arib-std-b67:colormatrix=bt2020nc",
-            // a raw stream, so its parameter sets stay in the samples (an MP4 from libx265 keeps them only in the
-            // hvcC in newer ffmpeg)
+            // a raw stream, whose parameter sets are in its samples
             "-f",
             "hevc",
             made.to_str().unwrap(),
@@ -511,8 +510,9 @@ mod tests {
             made.to_str().unwrap(),
             "-c",
             "copy",
+            // hev1: newer ffmpeg takes the parameter sets out of an hvc1's samples
             "-tag:v",
-            "hvc1",
+            "hev1",
             "-bsf:v",
             "hevc_metadata=transfer_characteristics=0",
             path.to_str().unwrap(),
