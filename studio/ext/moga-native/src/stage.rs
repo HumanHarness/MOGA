@@ -601,7 +601,7 @@ impl GpuRenderer for Stage {
         {
             let painter = &mut session.painter;
             // read ahead: the cuts of the next half second, so a cut waits on nothing
-            for step in 1..=moga_gpu::media::lead_steps() {
+            for step in 1..=moga_gpu::media::PREROLL_STEPS {
                 let lead = PREROLL * step as f64;
                 if t + lead >= comp.duration {
                     break;
