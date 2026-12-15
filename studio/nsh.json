@@ -19,8 +19,7 @@
       "hosts": ["*"]
     },
     "webview": {
-      "hosts": ["*"],
-      "media": ["camera"]
+      "hosts": ["*"]
     },
     "openUrl": true,
     "audio": true,
@@ -50,6 +49,7 @@
   "macos": {
     "infoPlist": {
       "NSCameraUsageDescription": "MOGA shows your camera's picture in the camera panel, so a screen recording can show you explaining the app. It records nothing."
-    }
+    },
+    "entitlements": { "com.apple.security.device.camera": true }
   }
 }

@@ -13,23 +13,49 @@ description = "The Studio's own native code: the app icon in the Dock and the ta
 # this crate share one core.
 nsh-core = "0.9"
 
+# GPU views (nsh-gpu) on the Studio's own device: the camera panel's picture (src/camera, #1503) on macOS and Windows,
+# Linux too so the cloud can check it.
+[target.'cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))'.dependencies]
+nsh-gpu = "0.9"
+serde_json = "1"
+
 # The preview drawn natively by MOGA's engine in a GPU view on the Studio's own device (src/stage.rs, #1499). macOS for
 # now; Linux too so the cloud can check it (the app links this crate on macOS and Windows only).
 [target.'cfg(any(target_os = "macos", target_os = "linux"))'.dependencies]
-nsh-gpu = "0.9"
 moga-gpu = { path = "../../../engine" }
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
 ureq = { version = "3", default-features = false, features = ["json"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSData"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "block2", "NSData", "NSDictionary", "NSError", "NSNotification", "NSOperation", "NSString", "NSObject", "NSArray"] }
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSImage", "NSResponder"] }
+# the camera panel's capture (src/camera/apple.rs): AVFoundation's frames, IOSurface-backed pixel buffers sampled by
+# wgpu without a copy (moga-gpu's apple_surface)
+block2 = "0.6"
+dispatch2 = "0.3"
+objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFBase", "CFDictionary", "CFString", "CFNumber"] }
+objc2-av-foundation = { version = "0.3", default-features = false, features = [
+  "std",
+  "block2",
+  "dispatch2",
+  "objc2-core-media",
+  "AVCaptureDevice",
+  "AVCaptureInput",
+  "AVCaptureOutputBase",
+  "AVCaptureSession",
+  "AVCaptureSessionPreset",
+  "AVCaptureVideoDataOutput",
+  "AVMediaFormat",
+] }
+objc2-core-media = { version = "0.3", default-features = false, features = ["std", "objc2-core-video", "CMSampleBuffer", "CMFormatDescription"] }
+objc2-core-video = { version = "0.3", default-features = false, features = ["std", "CVBuffer", "CVImageBuffer", "CVPixelBuffer", "CVReturn"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }
 windows = { version = "0.101", features = [
+  "Win32_Media_MediaFoundation",
+  "Win32_System_Com",
   "Win32_Storage_EnhancedStorage",
   "Win32_Storage_FileSystem",
   "Win32_System_Com_StructuredStorage",

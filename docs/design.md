@@ -74,7 +74,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - **FR6.2** Let several people or agents change the same project independently from one recorded starting point and revisit any earlier result.
     DP6.2 Project branches: operations read a recorded tree with local changes by content hash. An edit advances one named head only if its expected version still holds.
 - **FR7** Let a person watch, scrub, judge and talk about a video.
-  DP7 Studio: a conversation and the asset library with a timeline on one side, the live stage on the other, where a person circles a region to quote or judge it. It calls only operations. (`studio/`, `runtime/camera.html`)
+  DP7 Studio: a conversation and the asset library with a timeline on one side, the live stage on the other, where a person circles a region to quote or judge it. It calls only operations. (`studio/`)
 - **FR14** Let people find, take and share pieces others made, beyond one computer.
   DP14 Shared library: an edge service that lists packages, serves each by its content hash, and accepts new versions from writers it trusts; it reads a package exactly as a project does. (`hub/`)
 - **FR15** Let people who paid use what their plan includes, and keep people who did not pay from using it.
