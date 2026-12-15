@@ -118,7 +118,8 @@ export async function serveEngine(
   // (named by the engine only when it reaches that frame: its names are not this frame's)
   const ahead = (w: PageWanted) => ({ ...w, t: w.t + 1 / w.fps, frame: w.frame + 1, owed: true, names: [] });
   // pages this browser draws: their frames kept, as the desktop keeps them (runtime/engine-page-frames.ts)
-  const kept = opts.pages === 'canvas' && drawPages ? pageFrames(ask, originBase()) : null;
+  // (and by the page server's cache, --page-cache, on the desktop: these name its frames for the bake)
+  const kept = (opts.pages === 'canvas' && drawPages) || (opts.pages ?? 'server') === 'server' ? pageFrames(ask, originBase()) : null;
   /** The page server's frames for `list`, handed in; the pages that came. */
   const fromServer = async (list: PageWanted[], budget: number) => {
     const began = performance.now();
@@ -169,12 +170,30 @@ export async function serveEngine(
     for (const e of got.errors) console.warn(`moga: html ${e.key}: ${e.error}`);
     return [...fromFile, ...got.drawn.map(({ key, frame }) => ({ key, frame }))];
   };
-  // pages this browser draws: each baked whole while the preview rests (runtime/engine-page-bake.ts)
+  /** One page frame drawn exactly here and kept: by this browser, or by the desktop's page server. */
+  const bakeOne = async (w: PageWanted, name: string): Promise<boolean> => {
+    if (opts.pages === 'canvas') {
+      const got = await drawPages!([w], 20_000, (shim ||= pkg.pageShim()));
+      const d = got.drawn[0];
+      for (const e of got.errors) console.warn(`moga: html bake ${w.src}: ${e.error}`);
+      if (!d || d.frame !== w.frame) return false;
+      await kept!.bake(name, d.bitmap);
+      d.bitmap.close();
+      return true;
+    }
+    const res = await fetch(pagesUrl, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ pages: [w], bake: true }) });
+    const buf = new Uint8Array(await res.arrayBuffer());
+    const n = new DataView(buf.buffer).getUint32(0, true);
+    const head = JSON.parse(new TextDecoder().decode(buf.subarray(4, 4 + n))) as { baked?: string[]; errors?: { error: string }[] };
+    for (const e of head.errors ?? []) console.warn(`moga: html bake ${w.src}: ${e.error}`);
+    return !!head.baked?.length;
+  };
+  // pages drawn here or by the page server: each baked whole while the preview rests (runtime/engine-page-bake.ts)
   const pageBake = kept
     ? pageBaker({
         ask,
         frames: kept,
-        draw: (list, budget) => drawPages!(list, budget, (shim ||= pkg.pageShim())),
+        bake: bakeOne,
         keptOf: async (names) => {
           const res = await fetch(new URL(`/api/pages-kept?names=${names.join(',')}`, originBase()).href).catch(() => null);
           return res?.ok ? (((await res.json()) as { kept?: string[] }).kept ?? []) : [];
