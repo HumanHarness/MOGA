@@ -45,6 +45,11 @@
 //!   { op: "show", name, width, height } + a baked frame's file → `draw`'s answer: those pixels drawn and shown in
 //!                                              place of a frame (a stretch played from its bake), or `{ miss }` as
 //!                                              `baked` answers it
+//!   { op: "pageFolders", folders: { src: hash } } → {}: each `<Html>` page folder's XXH3-128 (hex, as
+//!                                              crate::outside::folder_hash makes it), so `wants` can name page frames
+//!   { op: "outsideKept", key, frame, name, width, height } + a kept page frame's file → {} with that frame handed in
+//!                                              as the page's, or `{ miss }` when the file does not decode
+//!   { op: "encodePage", name, width } + straight RGBA → {} + the page frame as a kept file (premultiplied, MOG2)
 //!
 //! `draw` and `pixels` also answer `wants: [{ src, frames: [index, …], waited }]` when a fed clip asked for frames (the
 //! one a drawing waits on first, then those it shows next): a host decodes them and hands them in with `frame`.
@@ -238,6 +243,26 @@ pub enum Request {
         frame: i64,
         width: u32,
         height: u32,
+    },
+    /// The hash of each page's folder, by src, as the host read its files (crate::outside::folder_hash): 32 hex
+    /// digits. From then on the pages a frame wants carry the names their frames are kept under.
+    PageFolders {
+        folders: std::collections::HashMap<String, String>,
+    },
+    /// A page's frame from where it was kept (out/baked/pages/<name>.rgba.z), in the bytes: shown as `outside` shows
+    /// one drawn, or `{ miss }` for a file that does not read (the host drops it and draws the page).
+    OutsideKept {
+        key: String,
+        frame: i64,
+        name: String,
+        width: u32,
+        height: u32,
+    },
+    /// A page's frame the host drew, straight RGBA in the bytes, as the file it is kept under (MOG2): premultiplied
+    /// first, as a kept frame holds what the texture holds.
+    EncodePage {
+        name: String,
+        width: usize,
     },
 }
 
@@ -545,6 +570,42 @@ impl Session {
                     .borrow_mut()
                     .hand(&key, frame, width, height, bytes.to_vec())?;
                 json!({})
+            }
+            Request::PageFolders { folders } => {
+                let mut handed = self.handed.borrow_mut();
+                for (src, hex) in folders {
+                    let hash = u128::from_str_radix(&hex, 16)
+                        .map_err(|_| format!("pageFolders {src}: {hex} is not 32 hex digits"))?;
+                    handed.folder(&src, hash);
+                }
+                json!({})
+            }
+            Request::OutsideKept {
+                key,
+                frame,
+                name,
+                width,
+                height,
+            } => {
+                let file = bytes.ok_or("a kept page frame comes with its file's bytes")?;
+                let size = 4 * width as usize * height as usize;
+                match crate::baked::decode(&name, file, size) {
+                    Ok(px) => {
+                        self.handed
+                            .borrow_mut()
+                            .hand_kept(&key, frame, width, height, px);
+                        json!({})
+                    }
+                    Err(miss) => json!({ "miss": match miss {
+                        crate::baked::Miss::Corrupt => "corrupt",
+                        crate::baked::Miss::Unreadable => "unreadable",
+                    } }),
+                }
+            }
+            Request::EncodePage { name, width } => {
+                let mut px = bytes.ok_or("a page frame to keep comes with its pixels")?.to_vec();
+                crate::outside::handed::premultiply(&mut px);
+                return Ok(Step::Data(json!({}), crate::baked::encode(&name, &px, width)));
             }
             Request::Values { at, wants } => {
                 let t = at.seconds()?;

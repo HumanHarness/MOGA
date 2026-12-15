@@ -5,6 +5,8 @@
 //   POST /api/pages  { pages, budget }            → server/pages.ts (the <Html> pages an engine preview wants, drawn by CEF)
 //   GET  /api/baked-stamp                         → { stamp }: the project's files as a baked frame's key takes them
 //   PUT  /baked/engine/<key>.rgba.z  body = MOG2  → kept in out/baked/engine/ (ops/engine-baked.ts); GET reads it back
+//   PUT  /baked/pages/<name>.rgba.z   body = MOG2  → an <Html> page's frame, kept in out/baked/pages/; GET reads it back
+//   GET  /api/page-folder?src=<page>              → { hash }: the page's folder as its frames' names take it (ops/page-frames.ts)
 //   GET  /api/events                              → server-sent events: project files changed, render job and download progress
 //   GET  /api/ops                                 → every operation with its JSON schema
 //   POST /api/ops/<name>   body = input JSON      → { ok, result } | { ok: false, error }
@@ -33,7 +35,8 @@ import { presenceHost } from '../ops/presence-agent.ts';
 import { onClosed, projectById } from '../ops/projects.ts';
 import { heard } from '../ops/live-sync.ts';
 import { closePages, frame, pagesFor, pagesWaiting } from './pages.ts';
-import { bakedFramePath, bakedStamp, putBakedFrame } from '../ops/engine-baked.ts';
+import { bakedFramePath, bakedStamp, putBakedFrame, type BakedKind } from '../ops/engine-baked.ts';
+import { pageFolderHash } from '../ops/page-frames.ts';
 
 export { listen };
 
@@ -131,15 +134,19 @@ export function createHandler(
       return;
     }
     try {
-      // a frame the engine preview baked (ops/engine-baked.ts), before the stage's files answer its GET
-      if (u.pathname.startsWith('/baked/engine/') && req.method === 'PUT') {
-        const chunks: Buffer[] = [];
-        for await (const c of req) chunks.push(c as Buffer);
-        putBakedFrame(project.dir, decodeURIComponent(u.pathname.slice('/baked/engine/'.length)), Buffer.concat(chunks), inTab);
-        return void res.writeHead(204, { 'cache-control': 'no-store' }).end();
-      }
-      if (u.pathname.startsWith('/baked/engine/')) {
-        const f = bakedFramePath(project.dir, decodeURIComponent(u.pathname.slice('/baked/engine/'.length)));
+      // a frame the engine preview baked, or a page's frame kept (ops/engine-baked.ts), before the stage's files
+      // answer its GET
+      const kept = /^\/baked\/(engine|pages)\/([^/]+)$/.exec(u.pathname);
+      if (kept) {
+        const kind = kept[1] as BakedKind;
+        const name = decodeURIComponent(kept[2]!);
+        if (req.method === 'PUT') {
+          const chunks: Buffer[] = [];
+          for await (const c of req) chunks.push(c as Buffer);
+          putBakedFrame(project.dir, name, Buffer.concat(chunks), inTab, kind);
+          return void res.writeHead(204, { 'cache-control': 'no-store' }).end();
+        }
+        const f = bakedFramePath(project.dir, name, kind);
         if (!f || !sendFile(res, f)) res.writeHead(404, { 'cache-control': 'no-store' }).end();
         return;
       }
@@ -182,6 +189,7 @@ export function createHandler(
         });
       }
       if (u.pathname === '/api/baked-stamp') return json(res, 200, { stamp: bakedStamp(project.dir) });
+      if (u.pathname === '/api/page-folder') return json(res, 200, { hash: await pageFolderHash(project.dir, u.searchParams.get('src') ?? '') });
       if (u.pathname === '/api/pages' && req.method === 'POST') {
         const chunks: Buffer[] = [];
         for await (const c of req) chunks.push(c as Buffer);

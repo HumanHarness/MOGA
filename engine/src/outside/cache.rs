@@ -16,13 +16,10 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::time::{Duration, SystemTime};
-use xxhash_rust::xxh3::Xxh3Default;
 
 /// A frame to keep: its name, its pixels, and its width.
 type Keep = (String, Vec<u8>, u32);
 
-/// Bumped when what a kept frame holds changes meaning, so older frames are never read as newer ones.
-const VERSION: &str = "moga-page-frame-1";
 const SUFFIX: &str = ".rgba.z";
 /// Past its budget the folder drops to this share of it, so a long run does not drop a frame for every one it keeps.
 const LOW_WATER: f64 = 0.8;
@@ -145,8 +142,7 @@ impl Cached {
                 }
             }
         }
-        paths.sort();
-        let mut h = Xxh3Default::new();
+        let mut files = vec![];
         for path in paths {
             let meta = std::fs::metadata(&path).map_err(|e| format!("{}: {e}", path.display()))?;
             let modified = meta.modified().ok();
@@ -165,24 +161,20 @@ impl Cached {
                     },
                 );
             }
-            h.update(
-                path.strip_prefix(folder)
-                    .unwrap_or(&path)
-                    .to_string_lossy()
-                    .as_bytes(),
-            );
-            h.update(&[0]);
-            h.update(&self.files[&path].hash.to_le_bytes());
+            // '/' between names on every system, so a page names the same frames everywhere
+            let rel = path.strip_prefix(folder).unwrap_or(&path);
+            let rel: Vec<_> = rel.components().map(|c| c.as_os_str().to_string_lossy()).collect();
+            files.push((rel.join("/"), self.files[&path].hash));
         }
-        let hash = h.digest128();
+        let hash = super::folder_hash(files.iter().map(|(p, h)| (p.as_str(), *h)));
         self.folders.insert(folder.to_path_buf(), hash);
         Ok(hash)
     }
 
-    /// The names the frame `request` asks for is kept under: in an export its own; in a preview the export's of the
-    /// same frame first, then the preview's own. None for a page not kept (on the web, or not found).
+    /// The name the frame `request` is kept under ([`super::frame_name`]), with its page's folder hashed here. None
+    /// for a page not kept (on the web, or not found).
     fn names(&mut self, request: &Request, export: bool) -> Option<String> {
-        if request.src.starts_with("http://") || request.src.starts_with("https://") {
+        if !super::kept(request.src) {
             return None;
         }
         let base = self.base.canonicalize().ok()?;
@@ -192,29 +184,7 @@ impl Cached {
         }
         let folder = file.parent()?.to_path_buf();
         let files = self.folder_hash(&folder).ok()?;
-        let fps = if request.fps > 0.0 { request.fps } else { 30.0 };
-        // the frame as the renderer takes it (cef.rs): the shim's clock steps by whole frames
-        let n = (request.t * fps + 1e-6).floor().max(0.0) as i64;
-        let mut h = Xxh3Default::new();
-        h.update(VERSION.as_bytes());
-        h.update(super::SHIM.as_bytes());
-        h.update(&files.to_le_bytes());
-        h.update(request.src.as_bytes());
-        h.update(&[0]);
-        for v in [request.css[0], request.css[1], request.scale.to_bits()] {
-            h.update(&v.to_le_bytes());
-        }
-        h.update(&fps.to_bits().to_le_bytes());
-        h.update(&n.to_le_bytes());
-        h.update(&request.duration.to_bits().to_le_bytes());
-        for (k, v) in request.params {
-            h.update(k.as_bytes());
-            h.update(&[0]);
-            h.update(v.js().to_string().as_bytes());
-            h.update(&[0]);
-        }
-        h.update(if export { b"export" } else { b"preview" });
-        Some(format!("{:032x}", h.digest128()))
+        Some(super::frame_name(request, files, export))
     }
 
     /// The kept frame `name` into `target`; false when there is none (or it no longer reads, and is removed).

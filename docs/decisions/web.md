@@ -292,6 +292,8 @@ not run browsers to draw pages for web users, because it costs too much to run.
 - **Exact frames.** The page steps by the same virtual clock as on the desktop, so the web shows the same frame of
   the page. The pixels can differ from the desktop's export, since the browser's Chromium and GPU are not CEF's. An
   export made on the web draws its pages the same way as its preview.
+- **Frames kept.** A page frame drawn on the web is kept in OPFS as the desktop keeps it, under the same name
+  ([Html frames kept](gpu-engine.md#html-frames-kept)), and read back instead of drawn the next time it is asked.
 
 ## 8. Fonts and colour
 

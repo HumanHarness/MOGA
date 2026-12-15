@@ -20,6 +20,8 @@ export type PageWanted = {
   height: number;
   /** what the page reads at the frame, as the shim's `__moga.goto(frame, fps, state)` takes it */
   state?: unknown;
+  /** the names its frame may be kept under (out/baked/pages/, runtime/engine-page-frames.ts), in the order to look */
+  names?: string[];
   owed: boolean;
 };
 /** The pages drawn, and those that could not be, with why. */
