@@ -1,0 +1,81 @@
+// The nsh CLI the Studio is built with: NSH from the project's fork (HumanHarness/nsh) at the revision moga-native
+// patches in (studio/ext/moga-native/Cargo.toml, `[patch.crates-io]`), built from source. moga-native asks for NSH's
+// crates by version, as an nshm does, and a CLI built from a checkout sends them to that checkout: the Studio's hosts
+// and moga-native then share one core, at this revision. Change the rev there and run this again.
+//
+//   node scripts/setup-nsh.ts            # checkout and build once per revision, then print the folder to put on PATH
+//   node scripts/setup-nsh.ts --link     # the same, then link it as ~/.local/bin/nsh (macOS, Linux: scripts/dev-tools.sh)
+//
+// The checkout stays next to its build (~/.cache/moga-nsh/<rev>, or MOGA_NSH_DIR), as NSH's own `install.sh --source`
+// keeps it: the CLI builds development hosts and runtimes from it. On GitHub Actions the folder is added to the job's
+// PATH; workflows cache ~/.cache/moga-nsh by the manifest's hash, so a revision is built once.
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const ROOT = path.resolve(import.meta.dirname, '..');
+const REPOSITORY = 'https://github.com/HumanHarness/nsh';
+
+/** The revision of NSH moga-native patches in (every NSH crate it names is at the same one). */
+export function pinnedRev(manifest = fs.readFileSync(path.join(ROOT, 'studio/ext/moga-native/Cargo.toml'), 'utf8')): string {
+  const revs = new Set([...manifest.matchAll(/git = "https:\/\/github\.com\/HumanHarness\/nsh", rev = "([0-9a-f]{40})"/g)].map((m) => m[1]!));
+  if (revs.size !== 1) throw new Error(`moga-native must pin NSH's crates at one full revision of ${REPOSITORY}; found ${revs.size}`);
+  return [...revs][0]!;
+}
+
+function onPath(tool: string): boolean {
+  return (process.env.PATH ?? '').split(path.delimiter).some((d) => d && fs.existsSync(path.join(d, tool)));
+}
+
+function setup(): string {
+  const rev = pinnedRev();
+  const dir = process.env.MOGA_NSH_DIR ?? path.join(os.homedir(), '.cache', 'moga-nsh', rev);
+  const bin = path.join(dir, 'target', 'release');
+  const nsh = path.join(bin, process.platform === 'win32' ? 'nsh.exe' : 'nsh');
+  const git = (...args: string[]) => execFileSync('git', ['-C', dir, ...args], { stdio: 'inherit' });
+  if (!fs.existsSync(path.join(dir, '.git'))) {
+    fs.mkdirSync(dir, { recursive: true });
+    git('init', '--quiet');
+    git('remote', 'add', 'origin', `${REPOSITORY}.git`);
+  }
+  let head = '';
+  try {
+    head = execFileSync('git', ['-C', dir, 'rev-parse', '--verify', '--quiet', 'HEAD'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+  } catch {
+    // a checkout not yet fetched has no HEAD
+  }
+  if (head !== rev) {
+    git('fetch', '--quiet', '--depth', '1', 'origin', rev);
+    git('checkout', '--quiet', '--detach', 'FETCH_HEAD');
+  }
+  if (!fs.existsSync(nsh) || head !== rev) {
+    // the binary in the checkout's own target folder, as NSH's `install.sh --source` builds it (huacnlee/cargo puts
+    // it there too, its build units elsewhere)
+    const { CARGO_TARGET_DIR: _, ...env } = process.env;
+    execFileSync('cargo', ['build', '--release', '--locked', '-p', 'nsh-cli'], { cwd: dir, stdio: 'inherit', env });
+  }
+  // the CLI builds the web runtime from the checkout when it first packages for the web, with the checkout's toolchain
+  // (rust-toolchain.toml), which names no wasm32 target
+  execFileSync('rustup', ['target', 'add', 'wasm32-unknown-unknown'], { cwd: dir, stdio: 'inherit' });
+  // and the runtime's C code (zstd) is compiled for wasm32 by clang and archived by llvm-ar, as NSH's own website
+  // workflow installs them: GitHub's Ubuntu runners have clang but no llvm-ar
+  if (process.platform === 'linux' && !onPath('llvm-ar')) {
+    if (process.env.GITHUB_ACTIONS) execFileSync('sh', ['-c', 'sudo apt-get update -q && sudo apt-get install -y -q clang llvm'], { stdio: 'inherit' });
+    else console.warn('packaging for the web needs clang and llvm (llvm-ar): install them from your distribution');
+  }
+  if (process.env.GITHUB_PATH) fs.appendFileSync(process.env.GITHUB_PATH, `${bin}\n`);
+  return bin;
+}
+
+if (import.meta.filename === process.argv[1]) {
+  const bin = setup();
+  console.log(`${execFileSync(path.join(bin, 'nsh'), ['-V'], { encoding: 'utf8' }).trim()} from ${bin}`);
+  if (process.argv.includes('--link') && process.platform !== 'win32') {
+    const link = path.join(os.homedir(), '.local', 'bin', 'nsh');
+    fs.mkdirSync(path.dirname(link), { recursive: true });
+    fs.rmSync(link, { force: true });
+    fs.symlinkSync(path.join(bin, 'nsh'), link);
+    console.log(`linked ${link}`);
+  } else if (!process.env.GITHUB_PATH) console.log(`put it on PATH: ${bin}`);
+}

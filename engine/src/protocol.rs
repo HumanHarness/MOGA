@@ -673,6 +673,7 @@ pub async fn planes(
             format,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         })
     };
     let (y, uv) = (plane(w, h, yf), plane(cw, ch, uvf));
@@ -759,7 +760,11 @@ impl Copy {
         rx.await
             .map_err(|_| "read back dropped".to_string())?
             .map_err(|e| format!("map: {e}"))?;
-        let data = self.buffer.slice(..).get_mapped_range();
+        let data = self
+            .buffer
+            .slice(..)
+            .get_mapped_range()
+            .map_err(|e| format!("map: {e}"))?;
         let mut out = Vec::with_capacity(self.parts.iter().map(|p| (p.2 * p.3) as usize).sum());
         for &(offset, padded, row, height) in &self.parts {
             for y in 0..height as usize {

@@ -26,7 +26,12 @@ jobs:
       - uses: actions/setup-node@v7
         with: { node-version: 26, cache: pnpm }
       - run: pnpm install --frozen-lockfile
-      - uses: native-shell/setup-nsh@v1 # the latest NSH release, cached per version
+      # NSH from the project's fork at the revision moga-native pins, built once per revision (scripts/setup-nsh.ts)
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/moga-nsh
+          key: moga-nsh-${{ runner.os }}-${{ hashFiles('studio/ext/moga-native/Cargo.toml') }}
+      - run: node scripts/setup-nsh.ts
       - run: pnpm exec playwright install --with-deps ${{ matrix.browser == 'ipad' && 'webkit' || 'chromium' }}
       - run: pnpm web:build
       - name: Fuzz
@@ -59,7 +64,12 @@ jobs:
       - uses: actions/setup-node@v7
         with: { node-version: 26, cache: pnpm }
       - run: pnpm install --frozen-lockfile
-      - uses: native-shell/setup-nsh@v1 # the latest NSH release, cached per version
+      # NSH from the project's fork at the revision moga-native pins, built once per revision (scripts/setup-nsh.ts)
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/moga-nsh
+          key: moga-nsh-${{ runner.os }}-${{ hashFiles('studio/ext/moga-native/Cargo.toml') }}
+      - run: node scripts/setup-nsh.ts
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm web:build
       - name: Fuzz the TSX panels
@@ -86,7 +96,12 @@ jobs:
       - uses: actions/setup-node@v7
         with: { node-version: 26, cache: pnpm }
       - run: pnpm install --frozen-lockfile
-      - uses: native-shell/setup-nsh@v1 # the latest NSH release, cached per version
+      # NSH from the project's fork at the revision moga-native pins, built once per revision (scripts/setup-nsh.ts)
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/moga-nsh
+          key: moga-nsh-${{ runner.os }}-${{ hashFiles('studio/ext/moga-native/Cargo.toml') }}
+      - run: node scripts/setup-nsh.ts
       # MOGA renders in Chromium whichever browser shows the Studio, and bakes with ffmpeg
       - run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - run: pnpm exec playwright install --with-deps chromium ${{ matrix.browser == 'ipad' && 'webkit' || '' }}

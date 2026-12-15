@@ -656,7 +656,7 @@ fn read_back(gpu: &Renderer, texture: &wgpu::Texture, w: u32, h: u32) -> Result<
     gpu.device
         .poll(wgpu::PollType::wait_indefinitely())
         .map_err(|e| format!("poll: {e}"))?;
-    let data = slice.get_mapped_range();
+    let data = slice.get_mapped_range().map_err(|e| format!("map: {e}"))?;
     let mut out = Vec::with_capacity((row * h) as usize);
     for y in 0..h as usize {
         out.extend_from_slice(&data[y * padded as usize..y * padded as usize + row as usize]);
@@ -1097,6 +1097,7 @@ fn pages(project: &str, cache: Option<&str>, budget: u64) -> Result<(), String> 
                         | wgpu::TextureUsages::COPY_DST
                         | wgpu::TextureUsages::TEXTURE_BINDING,
                     view_formats: &[],
+                    texture_binding_view_dimension: None,
                 });
                 held.insert(
                     w.key.clone(),
@@ -1206,7 +1207,10 @@ fn read_rgba(
     device
         .poll(wgpu::PollType::wait_indefinitely())
         .map_err(|e| format!("poll: {e}"))?;
-    let data = buffer.slice(..).get_mapped_range();
+    let data = buffer
+        .slice(..)
+        .get_mapped_range()
+        .map_err(|e| format!("map: {e}"))?;
     let mut out = Vec::with_capacity((row * h) as usize);
     for y in 0..h as usize {
         out.extend_from_slice(&data[y * padded as usize..y * padded as usize + row as usize]);

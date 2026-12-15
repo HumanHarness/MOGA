@@ -190,7 +190,7 @@ impl Meter {
             label: Some("moga-gpu light"),
         });
         enc.copy_buffer_to_buffer(&self.light, 0, &self.read, 0, 16);
-        let index = queue.submit([enc.finish()]);
+        let index = crate::gpu::taken(queue.submit([enc.finish()]), "the film's light measure")?;
         self.read.slice(..).map_async(wgpu::MapMode::Read, |_| {});
         device
             .poll(wgpu::PollType::Wait {
@@ -199,7 +199,11 @@ impl Meter {
             })
             .map_err(|e| format!("the GPU did not finish measuring the film's light: {e}"))?;
         let v: [u32; 4] = {
-            let data = self.read.slice(..).get_mapped_range();
+            let data = self
+                .read
+                .slice(..)
+                .get_mapped_range()
+                .map_err(|e| format!("the film's light could not be read: {e}"))?;
             bytemuck::pod_read_unaligned(&data[..16])
         };
         self.read.unmap();

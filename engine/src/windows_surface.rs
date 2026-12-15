@@ -55,6 +55,7 @@ pub fn import(device: &wgpu::Device, shared: &Shared) -> Option<wgpu::Texture> {
         format: wgpu::TextureFormat::NV12,
         usage: wgpu::TextureUsages::TEXTURE_BINDING,
         view_formats: &[],
+        texture_binding_view_dimension: None,
     };
     // SAFETY: the handle is the texture's own, kept open by `shared`; the resource opened is the texture itself, and
     // is described exactly as created (NV12, its size, one level, sampled)
@@ -70,9 +71,17 @@ pub fn import(device: &wgpu::Device, shared: &Shared) -> Option<wgpu::Texture> {
                 size,
                 1,
                 1,
+                // the texture holds the resource it opened: nothing else to release with it
+                None,
             );
             drop(hal);
-            return Some(device.create_texture_from_hal::<wgpu::hal::api::Dx12>(raw, &desc));
+            // the decoder's frame: its contents are the picture (`cleared`), its state unknown to wgpu
+            return Some(device.create_texture_from_hal::<wgpu::hal::api::Dx12>(
+                raw,
+                &desc,
+                wgpu::TextureUses::UNINITIALIZED,
+                true,
+            ));
         }
     }
     None
