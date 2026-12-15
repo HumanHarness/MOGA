@@ -797,3 +797,5 @@ export async function drawn(at?: { from: number; to?: number }) {
   const m = await measure('drawn', at ? { t: at.from } : {});
   return m && (m.drawn ?? []);
 }
+// probe (not for merging): background work never runs, to see what it holds in memory
+holdWhile(() => true);
