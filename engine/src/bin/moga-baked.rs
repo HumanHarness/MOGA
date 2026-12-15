@@ -265,6 +265,7 @@ impl App {
         let config = wgpu::SurfaceConfiguration {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
             format,
+            color_space: wgpu::SurfaceColorSpace::Auto,
             width: size.width.max(1),
             height: size.height.max(1),
             present_mode,
@@ -481,7 +482,7 @@ impl App {
             .map_err(|e| e.to_string())?;
         self.stats.gpu_ms.push(t1.elapsed().as_secs_f64() * 1e3);
         r.window.pre_present_notify();
-        texture.present();
+        r.queue.present(texture);
         self.stats.draw_ms.push(now.elapsed().as_secs_f64() * 1e3);
         Ok(true)
     }

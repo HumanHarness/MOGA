@@ -446,6 +446,8 @@ unsafe fn wrap(
                 height: h,
                 depth: 1,
             },
+            // the texture is ours (an IOSurface's): nothing else to release with it
+            None,
         );
         drop(hal);
         Some(device.create_texture_from_hal::<wgpu::hal::api::Metal>(

@@ -169,6 +169,8 @@ fn plane_texture(
                 height: h as u32,
                 depth: 1,
             },
+            // the texture is ours (an IOSurface's): nothing else to release with it
+            None,
         );
         drop(hal);
         Some(device.create_texture_from_hal::<Metal>(

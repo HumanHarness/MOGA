@@ -199,7 +199,11 @@ impl Meter {
             })
             .map_err(|e| format!("the GPU did not finish measuring the film's light: {e}"))?;
         let v: [u32; 4] = {
-            let data = self.read.slice(..).get_mapped_range();
+            let data = self
+                .read
+                .slice(..)
+                .get_mapped_range()
+                .map_err(|e| format!("the film's light could not be read: {e}"))?;
             bytemuck::pod_read_unaligned(&data[..16])
         };
         self.read.unmap();

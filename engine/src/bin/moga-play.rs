@@ -184,6 +184,12 @@ impl App {
         let config = wgpu::SurfaceConfiguration {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
             format,
+            // with --hdr the system takes it as extended linear sRGB (on Metal, EDR)
+            color_space: if wide {
+                wgpu::SurfaceColorSpace::ExtendedSrgbLinear
+            } else {
+                wgpu::SurfaceColorSpace::Auto
+            },
             width: size.width.max(1),
             height: size.height.max(1),
             present_mode,
@@ -192,9 +198,6 @@ impl App {
             view_formats: vec![],
         };
         surface.configure(&device, &config);
-        if wide {
-            extended_linear(&surface);
-        }
         let info = adapter.get_info();
         window.request_redraw();
         Ok(Run {
@@ -372,7 +375,7 @@ impl App {
             writeln!(out, "{line}").map_err(|e| e.to_string())?;
         }
         r.window.pre_present_notify();
-        texture.present();
+        r.gpu.queue.present(texture);
         Ok(())
     }
 }
@@ -695,24 +698,4 @@ fn run() -> Result<(), String> {
     });
     println!("{summary}");
     Ok(())
-}
-
-/// Tells the system how to read a 16-bit float surface: extended linear sRGB. wgpu turns EDR on for such a surface on
-/// macOS and iOS but leaves the layer's colour space unset, which Core Animation would not colour-match; Windows (scRGB)
-/// and Vulkan (EXTENDED_SRGB_LINEAR) already take an RGBA16F swap chain that way.
-fn extended_linear(surface: &wgpu::Surface<'_>) {
-    #[cfg(target_vendor = "apple")]
-    // SAFETY: the hal surface is only used to reach its layer, which is set while no frame is being presented
-    unsafe {
-        use objc2_core_graphics::{CGColorSpace, kCGColorSpaceExtendedLinearSRGB};
-        if let Some(hal) = surface.as_hal::<wgpu::hal::api::Metal>()
-            && let Some(space) = CGColorSpace::with_name(Some(kCGColorSpaceExtendedLinearSRGB))
-        {
-            let layer = hal.render_layer().lock();
-            layer.setColorspace(Some(&space));
-            layer.setWantsExtendedDynamicRangeContent(true);
-        }
-    }
-    #[cfg(not(target_vendor = "apple"))]
-    let _ = surface;
 }

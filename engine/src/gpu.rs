@@ -2166,7 +2166,7 @@ mod tests {
         r.queue.submit([enc.finish()]);
         buffer.slice(..).map_async(wgpu::MapMode::Read, |_| {});
         r.device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
-        let data = buffer.slice(..).get_mapped_range();
+        let data = buffer.slice(..).get_mapped_range().unwrap();
         (0..size as usize)
             .flat_map(|y| data[y * padded as usize..][..row as usize].to_vec())
             .collect()
@@ -2493,6 +2493,7 @@ pub async fn device(
             power_preference: wgpu::PowerPreference::HighPerformance,
             force_fallback_adapter: false,
             compatible_surface: surface,
+            apply_limit_buckets: false,
         })
         .await
         .map_err(|e| format!("no GPU adapter: {e}"))?;
