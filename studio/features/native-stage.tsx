@@ -5,7 +5,7 @@
 // drew it. Picking and following are asked of the engine's protocol session the renderer holds (`asks`, answered with
 // `answer`), as the engine page asks its worker: `follow`, `pick`, `hit`, `drawn`, `near`, `values` and `solo`.
 // Not yet: `tune`, sound.
-import { cleanup, gpuView, signal, type WebViewRef } from 'nsh';
+import { cleanup, gpuView, signal, untracked, type WebViewRef } from 'nsh';
 import { groundsLast, nearestOver } from '../../core/near.ts';
 import { onFrame, picks, type Box, type Outline } from '../../runtime/region.ts';
 import { base } from '../api';
@@ -115,13 +115,15 @@ export function NativeStageView() {
     const id = ++nextAsk;
     return new Promise<T>((ok, fail) => {
       waiting.set(id, { ok: ok as (v: unknown) => void, fail });
-      asks.set([...asks(), { id, ask: req }]);
+      // read untracked: a request asked from an effect (preview-stage's solo) must not make that effect depend on the
+      // queue, or each answer would run it again and ask again
+      asks.set([...untracked(asks), { id, ask: req }]);
     });
   }
   function answered(a: Answer) {
     const w = waiting.get(a.id);
     waiting.delete(a.id);
-    asks.set(asks().filter((x) => x.id > a.id));
+    asks.set(untracked(asks).filter((x) => x.id > a.id));
     if (!w) return;
     if (a.error !== undefined) w.fail(new Error(a.error));
     else w.ok(a.answer);
