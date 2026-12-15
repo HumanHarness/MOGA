@@ -379,11 +379,13 @@ fn copy_in(want: &Want, src: &wgpu::Texture, origin: [i32; 2]) {
         pass.set_bind_group(0, &group, &[]);
         pass.draw(0..3, 0..1);
     }
-    let idx = want.queue.submit([enc.finish()]);
-    let _ = want.device.poll(wgpu::PollType::Wait {
-        submission_index: Some(idx),
-        timeout: None,
-    });
+    // waited on only when the queue took it (wgpu 31: no index otherwise)
+    if let Some(idx) = want.queue.submit([enc.finish()]) {
+        let _ = want.device.poll(wgpu::PollType::Wait {
+            submission_index: Some(idx),
+            timeout: None,
+        });
+    }
 }
 
 /// The frame marker under the page: frame + 1, read from the 16 cells' centres. `green(x, y)` is a pixel's green byte

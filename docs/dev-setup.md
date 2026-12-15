@@ -19,7 +19,7 @@ On Windows, in PowerShell: `irm https://huacnlee.github.io/cargo/install.ps1 | i
 
 ## Staying on the latest
 
-- **NSH**: MOGA follows the fork's `main` at one pinned revision: the `rev` of NSH's crates in `studio/ext/moga-native/Cargo.toml`, the one place it is written. The `nsh` CLI takes a Git pin of NSH's crates only at its own revision, so `scripts/setup-nsh.ts` builds the CLI from that same `rev`. To move it, change the `rev` (every NSH crate there), run `cargo update` in `studio/ext/moga-native`, then `scripts/dev-tools.sh` on each device; CI builds the new revision on its next run. `scripts/dev-tools.sh --check` says what is behind and exits 1 if anything is.
+- **NSH**: MOGA follows the fork's `main` at one pinned revision: the `rev` in `studio/ext/moga-native/Cargo.toml`'s `[patch.crates-io]`, the one place it is written. moga-native asks for NSH's crates by version, as an nshm does; a `nsh` CLI built from a checkout sends them to that checkout, so `scripts/setup-nsh.ts` builds the CLI from that same `rev` and the Studio's hosts and moga-native share one core. To move it, change the `rev` (every NSH crate there), run `cargo update` in `studio/ext/moga-native`, then `scripts/dev-tools.sh` on each device; CI builds the new revision on its next run. `scripts/dev-tools.sh --check` says what is behind and exits 1 if anything is.
 - **Cargo**: huacnlee/cargo updates itself in the background at most once a day; `cargo self-update` updates now.
 
 ## What changes with huacnlee/cargo
