@@ -360,7 +360,16 @@ pub trait Decoder {
     fn urgent(&mut self, index: usize) -> Result<Picture, Error> {
         self.frame(index)
     }
+    /// A flag that, once set, means nothing this decoder is decoding is wanted any more (its reader went): a backend
+    /// that decodes forward through many frames to reach one (a seek from a key frame) checks it between them and
+    /// gives up ([`CANCELLED`]), so the hardware goes to frames still wanted (#1542). None by default.
+    fn cancel_with(&mut self, stop: Arc<std::sync::atomic::AtomicBool>) {
+        let _ = stop;
+    }
 }
+
+/// What a decoder answers when its reader went while it decoded ([`Decoder::cancel_with`]).
+pub const CANCELLED: &str = "no longer wanted";
 
 /// Frames that decode each on its own (baked preview frames): several decoded at once, each by a decoder of its own.
 pub trait Frames: Send + Sync {

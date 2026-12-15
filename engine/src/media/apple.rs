@@ -119,6 +119,7 @@ fn open(path: &Path) -> Result<Option<Box<dyn Decoder>>, Error> {
         lit: colour.transfer != crate::colour::Transfer::Pq || colour.peak > 0,
         request,
         reader: None,
+        stop: None,
     })))
 }
 
@@ -347,6 +348,8 @@ struct Clip {
     /// AVFoundation's own conversion, where the engine has no sums for the clip's matrix or cannot read its planes
     request: Option<u32>,
     reader: Option<Reader>,
+    /// set once the reader decoding it went ([`Decoder::cancel_with`])
+    stop: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
 }
 
 // An AVAssetReader is used from one thread at a time, which `&mut self` guarantees.
@@ -449,6 +452,10 @@ impl Decoder for Clip {
         &self.timing
     }
 
+    fn cancel_with(&mut self, stop: std::sync::Arc<std::sync::atomic::AtomicBool>) {
+        self.stop = Some(stop);
+    }
+
     fn frame(&mut self, index: usize) -> Result<Picture, Error> {
         let index = index.min(self.timing.times.len() - 1);
         let reuse = self
@@ -460,6 +467,14 @@ impl Decoder for Clip {
             self.reader = Some(self.reader_at(index)?);
         }
         loop {
+            if self
+                .stop
+                .as_ref()
+                .is_some_and(|s| s.load(std::sync::atomic::Ordering::Relaxed))
+            {
+                self.reader = None;
+                return Err(err(super::CANCELLED));
+            }
             let r = self.reader.as_mut().unwrap();
             let got = autoreleasepool(|_| unsafe { r.output.copyNextSampleBuffer() });
             let Some(buf) = got else {
