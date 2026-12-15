@@ -605,6 +605,7 @@
       "dependsOn": ["DP1", "DP2", "DP11", "DP14", "DP15", "DP16"],
       "modules": [
         "hub/room.ts",
+        "hub/room-access.ts",
         "hub/oauth.ts",
         "hub/mcp-projects.ts",
         "hub/engine.ts",

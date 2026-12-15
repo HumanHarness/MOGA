@@ -2,7 +2,7 @@
 // Hub's key (WORKOS_API_KEY); a person's organizations and whether they run the Hub, read from WorkOS and kept in their
 // space (orgs.ts, who.ts); and WorkOS's events, which read them again at once.
 import { fail, json, type Env, type Role } from './base.ts';
-import { orgAsk } from './space.ts';
+import { listAsk, orgAsk } from './space.ts';
 
 /** How long a person's organizations are trusted before they are read from WorkOS again. */
 const STALE_MS = 10 * 60_000;
@@ -81,7 +81,7 @@ async function refresh(env: Env, user: string): Promise<Fresh> {
   const staff = data.some((m) => runsHub(env, m));
   const out: Record<string, Role> = {};
   for (const m of data) {
-    if (m.organization_id === env.HUB_ADMIN_ORG) continue;
+    if (m.organization_id === env.HUB_ADMIN_ORG || m.status !== 'active') continue;
     const view = await orgAsk(env, m.organization_id, { op: 'org' });
     // an organization of the same WorkOS account made elsewhere is not one of the Hub's
     if (!view.org || view.org.owner === '') continue;
@@ -91,6 +91,37 @@ async function refresh(env: Env, user: string): Promise<Fresh> {
   }
   await orgAsk(env, user, { op: 'orgs', set: out, staff });
   return { orgs: out, staff };
+}
+
+// Direct removal updates the organization. A WorkOS event updates the person's space.
+// Both records must agree. If WorkOS cannot refresh a stale record, withhold delivery.
+export async function remainsMember(env: Env, org: string, user: string) {
+  const [cached, membership] = await Promise.all([orgAsk(env, user, { op: 'orgs' }), orgAsk(env, org, { op: 'member', user })]);
+  if (!membership.ok) return false;
+  const stale = !cached.orgsAt || Date.now() - Date.parse(cached.orgsAt) >= STALE_MS;
+  const current = env.WORKOS_API_KEY && stale ? await refresh(env, user) : cached;
+  return !!current.orgs?.[org];
+}
+
+// Notify idle copies too, including older projects. Limit concurrent requests. If a room
+// cannot be reached, it still checks membership before its next operation or delivery.
+export async function memberLeft(env: Env, org: string, user: string) {
+  const rooms = env.ROOMS;
+  if (!rooms) return;
+  const list = await listAsk(env, org, { op: 'projects' }).catch(() => null);
+  const queue = list?.projects ?? [];
+  const send = async () => {
+    for (let project = queue.pop(); project; project = queue.pop()) {
+      const request = new Request('https://room/member-left', { method: 'POST', body: JSON.stringify({ org, user }) });
+      try {
+        const response = await rooms.get(rooms.idFromName(project.id)).fetch(request);
+        await response.body?.cancel();
+      } catch {
+        // The room still checks admission on its own.
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(queue.length, 4) }, send));
 }
 
 /** On signing out of MOGA: ends the person's WorkOS sessions, the sign-in page's memory of them in each browser, so the
@@ -128,7 +159,11 @@ export async function workosEvents(req: Request, env: Env): Promise<Response> {
   if (!sig.v1 || !Number.isFinite(at) || Math.abs(Date.now() - at) > EVENT_TOLERANCE_MS) return fail(401, 'not a WorkOS event');
   if (!equal(await hmac(env.WORKOS_WEBHOOK_SECRET, `${sig.t}.${body}`), sig.v1)) return fail(401, 'not a WorkOS event');
   const e = JSON.parse(body) as { event?: string; data?: Partial<Membership> };
-  if (e.event?.startsWith('organization_membership.') && e.data?.user_id) await refresh(env, e.data.user_id);
+  if (e.event?.startsWith('organization_membership.') && e.data?.user_id) {
+    const { orgs } = await refresh(env, e.data.user_id);
+    const org = e.data.organization_id;
+    if (org && !orgs[org] && org !== env.HUB_ADMIN_ORG) await memberLeft(env, org, e.data.user_id);
+  }
   return json({ ok: true }, 200, 'no-store');
 }
 
