@@ -700,9 +700,8 @@ scopeEffect(() => {
   if (playing()) {
     if (wait) bakeFirst.set(null);
     frameReset();
-    // the probe samples the window's frames while a stage page plays, which shares the main thread on the web; the
-    // native stage draws at the film's rate on its own thread, and a frame loop here would hold the display at its
-    // highest rate for nothing
+    // the probe samples frames while a stage page plays (it shares the main thread on the web); the native stage draws
+    // at the film's rate on its own thread, and a frame loop here would hold the display at its highest rate
     return untracked(nativeStageShown) ? undefined : watch();
   }
   const t = playhead();
