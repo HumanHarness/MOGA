@@ -39,3 +39,8 @@ Use disposable projects. Run `node --test test/live-project-files.test.ts test/l
 ## Project write coverage
 
 Run `node --import ./test/home.ts --test test/sync-coverage.test.ts test/live-project-*.test.ts test/live-undo.test.ts test/live-delete-tabs.test.ts test/live-sync-media.test.ts test/cloud-sync.test.ts`. Use two clean copies and the local Hub to verify a new file type. Check the second copy can use it and follow edits and deletion in both directions. Reconnect with an older save and confirm it cannot resurrect deleted files. On a mixed-version room verify that a client missing required support cannot edit it. Keep deployment and cross-device evidence separate from these local checks.
+
+## Check two edits from the same revision
+
+Run `node --import ./test/home.ts --test test/collaboration-races.test.ts test/live-undo-delivery.test.ts test/collaboration-schedule.test.ts`.
+In a disposable project check both arrival orders with a third copy joining afterwards. Keep both first replies, distinct tags and different translations. An undo racing a peer's edit must keep the peer's value and reverse only independent fields. Repeat with a lost acknowledgement. Check the sender's history after the correction. See [the replay commands](../../../../docs/agents/collaboration.md#replay-delivery-independently-of-editing).

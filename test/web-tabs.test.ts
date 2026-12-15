@@ -118,3 +118,72 @@ test('two tabs: each hears the other, and edits made at once in both survive a r
   assert.ok(c.includes('id="one" text="a"') && c.includes('id="two" text="b"') && c.includes('from a'), `storage has both edits: ${c}`);
   await context.close();
 });
+test('two tabs keep first replies, tags and translations across a reload', { timeout: 90000 }, async (t) => {
+  const context = await browser.newContext();
+  t.after(() => context.close());
+  const a = await context.newPage();
+  await a.goto(base);
+  await started(a);
+  const made = await op(a, 'put_composition', { name: 'tabs', tsx: SOURCE });
+  assert.ok(made.ok, made.error);
+  const note = await op(a, 'add_note', { composition: 'tabs', t: 1, text: 'Review' });
+  assert.ok(note.ok, note.error);
+  const ref = { composition: 'tabs', id: note.result.id };
+  const b = await context.newPage();
+  await b.goto(base);
+  await started(b);
+  const review = async (page: Page) => {
+    const list = await op(page, 'list_notes', { composition: 'tabs' });
+    assert.ok(list.ok, list.error);
+    return list.result.find((n: { id: string }) => n.id === ref.id);
+  };
+  for (let i = 0; i < 50 && !(await review(b)); i++) await b.waitForTimeout(100);
+  assert.ok(await review(b), 'both tabs have the note');
+  // Hold the mirror lock until both tabs have made all three edits from the same base.
+  const lock = await a.evaluateHandle(
+    () =>
+      new Promise<() => void>((ready) => {
+        void navigator.locks.request('moga-opfs', () => new Promise<void>((release) => ready(release)));
+      }),
+  );
+  try {
+    for (const [page, name] of [
+      [a, 'first'],
+      [b, 'second'],
+    ] as const) {
+      const r = await op(page, 'reply_note', { ...ref, text: name });
+      assert.ok(r.ok, r.error);
+      const tag = await op(page, 'tag_note', { ...ref, tag: name });
+      assert.ok(tag.ok, tag.error);
+      const locale = await op(page, 'put_strings', { lang: 'fr', strings: { [name]: name } });
+      assert.ok(locale.ok, locale.error);
+    }
+  } finally {
+    await lock.evaluate((release) => release());
+  }
+  const both = async (p: Page) => {
+    for (let i = 0; i < 50; i++) {
+      const n = await review(p);
+      if (n?.tags?.length === 2 && n.thread?.length === 2) break;
+      await p.waitForTimeout(100);
+    }
+    const n = await review(p);
+    assert.deepEqual(n.thread.map((r: { text: string }) => r.text).sort(), ['first', 'second']);
+    assert.deepEqual(n.tags.sort(), ['first', 'second']);
+  };
+  await both(a);
+  await both(b);
+  await b.close();
+  await a.reload();
+  await started(a);
+  await both(a);
+  const translated = await a.evaluate(async () => {
+    const root = await navigator.storage.getDirectory();
+    const moga = await root.getDirectoryHandle('moga');
+    const project = await moga.getDirectoryHandle('project');
+    const locales = await project.getDirectoryHandle('locales');
+    const handle = await locales.getFileHandle('fr.json');
+    return JSON.parse(await (await handle.getFile()).text());
+  });
+  assert.deepEqual(translated, { first: 'first', second: 'second' });
+});
