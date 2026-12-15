@@ -473,13 +473,13 @@ mod tests {
         assert!(sps_with_transfer(&nal, 18).is_err());
     }
 
-    /// An HLG film whose stream says transfer 0 (x265, its parameter sets beside the samples and repeated in them, then
+    /// An HLG film whose stream says transfer 0 (x265, its parameter sets in the `hvcC` and repeated in the samples, then
     /// ffmpeg's `hevc_metadata` as NVIDIA's encoder writes it) reads as HLG once set, and decodes to the same pictures.
     #[test]
     fn a_film_set_to_hlg_reads_as_hlg_and_its_pictures_are_unchanged() {
         let dir = std::env::temp_dir().join(format!("moga-vui-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let (made, path) = (dir.join("made.mp4"), dir.join("hlg.mp4"));
+        let (made, path) = (dir.join("made.hevc"), dir.join("hlg.mp4"));
         let ffmpeg = |args: &[&str]| {
             let ok = std::process::Command::new("ffmpeg")
                 .args(["-v", "error", "-y"])
@@ -498,10 +498,12 @@ mod tests {
             "yuv420p10le",
             "-c:v",
             "libx265",
-            "-tag:v",
-            "hvc1",
             "-x265-params",
             "log-level=error:repeat-headers=1:colorprim=bt2020:transfer=arib-std-b67:colormatrix=bt2020nc",
+            // a raw stream, so its parameter sets stay in the samples (an MP4 from libx265 keeps them only in the
+            // hvcC in newer ffmpeg)
+            "-f",
+            "hevc",
             made.to_str().unwrap(),
         ]);
         ffmpeg(&[
@@ -509,6 +511,8 @@ mod tests {
             made.to_str().unwrap(),
             "-c",
             "copy",
+            "-tag:v",
+            "hvc1",
             "-bsf:v",
             "hevc_metadata=transfer_characteristics=0",
             path.to_str().unwrap(),
