@@ -666,3 +666,12 @@ old name by `migrate`; `timeline_tracks` becomes `asset_uses`), so `track` means
 and `attach` (`core/sequence.ts`) are migrated to absolute times: a track composition with track 1 for the parts in order
 and the attached elements on the tracks above at the times compile already works out, and new documents
 never write them; an agent that wants a shot pushed in uses `insert_element { ripple }` instead.
+
+## 23. No project plugins until an NSH + QuickJS design
+
+<a id="no-plugins"></a>A project plugin was a panel its author wrote as an HTML page (`plugins/<id>/plugin.json` and a page
+served at `/plugins/<id>/`), shown in a web view. The owner decided on 2026-12-14 that those plugins were an early
+experiment and are dropped with no migration (#1504): the 1.0 desktop keeps no web view, and a plugin page would be the
+only reason to keep one for code nobody ships. `plugins.tsx`, `list_plugins` and the server's `/plugins/` route are
+gone; a `plugins/` folder left in a project is ignored. Plugins, if they come back, are native panels: TSX run by NSH's
+QuickJS with the Studio's operations, not web pages.
