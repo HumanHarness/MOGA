@@ -13,7 +13,11 @@ export type NowStop = { t: number; v: unknown; ease?: unknown };
 export function sampler(stops: readonly NowStop[], tokens: Tokens, theme: string): (lt: number) => unknown {
   if (!stops.length) return () => undefined;
   const s = compile(stops, tokens, theme);
-  return (lt) => s.at(lt);
+  if (!stops.some((stop) => stop.ease === 'hold')) return (lt) => s.at(lt);
+  return (lt) => {
+    const i = Math.max(0, s.before(lt));
+    return s.stops[i + 1]?.ease === 'hold' ? s.stops[i]!.v : s.at(lt);
+  };
 }
 
 /** Every keyframed value of an element at a moment: one sampler per value, made once. */

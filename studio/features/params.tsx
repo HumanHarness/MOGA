@@ -391,21 +391,28 @@ function changeTsx(path: string, input: KeyAsk & { name?: string }, name: string
   }
   const found = 'element' in at ? findElement(tree, at.element) : null;
   const item = 'layer' in at ? findNode(tree.root, at.layer, at.node) : found && 'el' in found ? found.el : undefined;
-  const src = item && attributes(item)[at.attr];
+  const src = item && attributes(item, tree)[at.attr];
   const done = (ok: boolean) => {
     undraftIf(name, v);
     return ok;
   };
   const offset = at.offset ?? 0;
-  // Start only a literal numeric track. Never replace an expression when the source has changed.
+  const x = p?.params.find((y) => y.name === (input.name ?? name));
+  if (input.ease && input.ease !== 'hold' && x && ['boolean', 'choice', 'text'].includes(x.type)) return Promise.resolve(done(false));
   const r =
     src !== undefined &&
-    valueOf(src).kind === 'number' &&
-    typeof input.value === 'number' &&
-    Number.isFinite(input.value) &&
+    x?.keyable &&
+    !['keys', 'source', 'ref'].includes(valueOf(src).kind) &&
+    (typeof input.value === 'string' || typeof input.value === 'boolean' || (typeof input.value === 'number' && Number.isFinite(input.value))) &&
     input.t !== undefined &&
     input.t >= offset
-      ? { src: sourceOf({ kind: 'keys', numeric: true, stops: [{ at: frameOf(input.t, p!.fps) / p!.fps - offset, value: input.value }] }) }
+      ? {
+          src: sourceOf({
+            kind: 'keys',
+            numeric: typeof input.value === 'number',
+            stops: [{ at: frameOf(input.t, p!.fps) / p!.fps - offset, value: input.value }],
+          }),
+        }
       : src !== undefined
         ? keyEdit(src, input, p!.fps, offset)
         : ({ refused: 'not_keyed' } as const);

@@ -7,6 +7,7 @@
 import { TRANSFORM } from './tsx-layers.ts';
 import { windowOf } from '../../core/tsx-time.ts';
 import { attributeOffset } from '../../core/tool-bindings.ts';
+import { instanceAttrs, trackKind, isDiscrete, resting } from '../../core/tsx-inputs.ts';
 import { findElement } from '../../core/tsx-attr.ts';
 import { inlineControls } from '../../core/tool-panel.ts';
 import { keysOf } from '../../core/params.ts';
@@ -27,13 +28,11 @@ function rootNumber(tree: TsxTree, attr: string, or: number): number {
 
 // Include the layer when siblings reuse a node id.
 export const nameOf = (at: NodeAt) => ('layer' in at ? at.layer + '/' + at.node : at.element) + '/' + at.attr;
-export function attributes(n: TsxEl) {
-  const attrs = { ...n.attrs };
+export function attributes(n: TsxEl, tree?: TsxTree) {
+  const attrs = instanceAttrs(n, tree);
   if (n.tag === 'Layer') for (const key of TRANSFORM) attrs[key] ??= key === 'scale' || key === 'opacity' ? '{1}' : '{0}';
   return attrs;
 }
-
-const COLOR = /^(#[0-9a-f]{3,8}|rgba?\(.*\)|hsla?\(.*\))$/i;
 
 /** The file's node values with keyframes, as the row's values: a number's, a colour's or a text's, in the file's order.
  * Include resting numbers in the inspector for first-key focus. Expressions and springs remain read-only on the row. */
@@ -86,9 +85,10 @@ export function tsxParams(path: string, tree: TsxTree, includeResting = false): 
     for (const n of l.children) rows.set(n, l.id);
   }
   for (const [n, layer] of rows)
-    for (const [attr, src] of Object.entries(includeResting ? attributes(n) : n.attrs)) {
+    for (const [attr, src] of Object.entries(includeResting ? attributes(n, tree) : n.attrs)) {
       const v = valueOf(src);
-      if (v.kind !== 'keys' && !(includeResting && v.kind === 'number' && !['start', 'end', 'duration', 'fps', 'time', 'id'].includes(attr))) continue;
+      const type = trackKind(tree, n, attr, src);
+      if (!type || (!includeResting && v.kind !== 'keys')) continue;
       const offset = layer ? (offsets.get(layer) ?? 0) : attributeOffset(tree, n.id, attr);
       const node: NodeAt = layer ? { layer, node: n.id, attr, ...(offset ? { offset } : {}) } : { element: n.id, node: n.id, attr, offset };
       const stops = v.kind === 'keys' ? v.stops : [];
@@ -97,13 +97,13 @@ export function tsxParams(path: string, tree: TsxTree, includeResting = false): 
         name: nameOf(node),
         prop: attr,
         label: [layer, n.id, attr].filter(Boolean).join(' · '),
-        type: v.kind === 'number' || v.numeric ? 'number' : stops.every((s) => COLOR.test(String(s.value))) ? 'color' : 'text',
-        value: v.kind === 'number' ? v.n : stops[0]!.value,
+        type,
+        value: resting(v)!,
         keyable: true,
         stops: stops.map((s) => ({
           t: s.at + offset,
           v: s.value,
-          ...(s.ease !== undefined ? { ease: s.ease } : {}),
+          ...(isDiscrete(type) ? { ease: 'hold' } : s.ease !== undefined ? { ease: s.ease } : {}),
         })),
         node,
       });
@@ -151,7 +151,7 @@ export type KeyAsk = {
 export type KeyRefusal = 'not_keyed' | 'no_key' | 'taken' | 'eased_split' | 'bad_value' | 'bad_ease' | 'no_fit';
 
 const frame = (t: number, fps: number) => Math.round(t * fps);
-const onFrame = (t: number, fps: number) => +(frame(t, fps) / fps).toFixed(6);
+const onFrame = (t: number, fps: number) => frame(t, fps) / fps;
 const isEase = (e: unknown): e is Stop['ease'] =>
   typeof e === 'string' || (Array.isArray(e) && e.length === 4 && e.every((n) => typeof n === 'number' && Number.isFinite(n)));
 
@@ -209,7 +209,12 @@ export function keyEdit(src: string, ask: KeyAsk, fps: number, offset = 0): { sr
     if (rest.length) return out(rest);
     const last = stops[i]!.value;
     return {
-      src: typeof last === 'number' ? sourceOf({ kind: 'number', n: last }) : JSON.stringify(last),
+      src:
+        typeof last === 'number'
+          ? sourceOf({ kind: 'number', n: last })
+          : typeof last === 'boolean'
+            ? sourceOf({ kind: 'switch', on: last })
+            : JSON.stringify(last),
     };
   }
   if (ask.to !== undefined) {
@@ -226,7 +231,7 @@ export function keyEdit(src: string, ask: KeyAsk, fps: number, offset = 0): { sr
   }
   if (ask.value !== undefined) {
     const value = ask.value;
-    if (v.numeric ? typeof value !== 'number' || !Number.isFinite(value) : typeof value !== 'string') return { refused: 'bad_value' };
+    if (v.numeric ? typeof value !== 'number' || !Number.isFinite(value) : typeof value !== typeof stops[0]?.value) return { refused: 'bad_value' };
     // narrowed above: a number in a list of numbers, a text in one of texts
     if (i >= 0) return out(stops.map((s, k) => (k === i ? { ...s, value: value as Stop['value'] } : s)));
     return out([...stops, { at: onFrame(ask.t, fps), value: value as Stop['value'] }].sort((x, y) => x.at - y.at));

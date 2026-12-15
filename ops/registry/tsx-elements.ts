@@ -6,6 +6,7 @@
 import { setAttr, findElement } from '../../core/tsx-attr.ts';
 import { timeEdit } from '../../core/tsx-time.ts';
 import type { TsxTree } from '../../core/tsx-tree.ts';
+import { instanceAttrs, trackKind } from '../../core/tsx-inputs.ts';
 import { keyAt, sourceOf, valueOf, type Stop } from '../../core/tsx-values.ts';
 import type { Context } from '../context.ts';
 import { readTsx, writeTsxTree } from '../tsx-nodes.ts';
@@ -75,15 +76,21 @@ export function tsxSetParam(ctx: Context, rel: string, i: SetParamInput) {
     if (names.length > 1) throw new Error('names is for moving several keyframes: give t and to');
     if (i.value === undefined) throw new Error('set_param takes a value (or t with remove, to or ease)');
     const { element, attr, el } = where(names[0]!);
-    const src = el.attrs[attr];
+    const src = instanceAttrs(el, tree)[attr];
     const now = src === undefined ? null : valueOf(src);
+    if (now?.kind === 'source' || now?.kind === 'ref') throw new Error(`${attr} has a formula, path or binding. Edit its source to preserve the track.`);
     if (i.t === undefined) {
       if (now?.kind === 'keys') throw new Error(`${attr} has keyframes: give t, the moment to set`);
       tree = ok(setAttr(tree, element, attr, attrSource(i.value)));
     } else {
-      if (typeof i.value !== 'number' && typeof i.value !== 'string') throw new Error('a keyframe holds a number, a colour or a text');
-      const t = +i.t.toFixed(4);
-      const stops: Stop[] = now?.kind === 'keys' ? keyAt(now.stops, t, i.value as number) : [{ at: t, value: i.value }];
+      if (!['number', 'boolean', 'string'].includes(typeof i.value)) throw new Error('a keyframe holds a number, boolean, colour or text');
+      const kind = trackKind(tree, el, attr, src ?? attrSource(i.value));
+      if (!kind) throw new Error(attr + ' cannot be keyframed');
+      if (typeof i.value !== (kind === 'boolean' || kind === 'number' ? kind : 'string')) throw new Error(attr + ' requires ' + kind);
+      const fps = Number(tree.root[0]?.attrs.fps?.slice(1, -1)) || 30;
+      const t = Math.round(i.t * fps) / fps;
+      if (!Number.isFinite(t) || t < 0) throw new Error('invalid keyframe time');
+      const stops: Stop[] = now?.kind === 'keys' ? keyAt(now.stops, t, i.value as Stop['value']) : [{ at: t, value: i.value as Stop['value'] }];
       tree = ok(setAttr(tree, element, attr, attrSource(stops)));
     }
   }

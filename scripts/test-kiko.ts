@@ -18,6 +18,16 @@ const theme = process.argv.includes('--dark') ? 'dark' : 'light';
 process.env.MOGA_HOME = path.join(run, 'home');
 process.env.MOGA_ANALYTICS = '0';
 fs.cpSync(path.join(repo, 'engine/fixture/projects/kiko'), dir, { recursive: true });
+const entryFile = path.join(dir, file);
+const driver = `export const meta = {"controls":[{"id":"wind","element":"drift","attr":"value","type":"slider","scope":"composition","min":0,"max":1,"step":0.01}]};`;
+fs.writeFileSync(
+  entryFile,
+  fs
+    .readFileSync(entryFile, 'utf8')
+    .replace('export default', driver + '\nexport default')
+    .replace('<Null id="drift"', '<Null id="drift" value={[{at:0,value:0},{at:1,value:1}]}')
+    .replace('<Row id="line"', '<Kiko id="twin" yaw={0} slotOf={ref("end")} scale={0.32} y={102} x={540} />\n    <Row id="line"'),
+);
 const ctx = createContext(dir);
 const out = path.join(repo, 'out/studio-nsh');
 fs.mkdirSync(out, { recursive: true });
@@ -48,6 +58,16 @@ try {
       const args = await tsxProps(dir, file, 'kiko', 1);
       assert(Array.isArray(args));
       const get = (key: string) => args.find((a) => a.name === key);
+      assert.deepEqual(get('blink')?.stops, [
+        [0, true],
+        [1, false],
+      ]);
+      assert.equal(get('glassesColor')?.stops?.length, 2);
+      assert.notEqual(get('glassesColor')?.value, 'rgba(86, 105, 200, 1)');
+      const twin = await tsxProps(dir, file, 'twin', 1);
+      assert(Array.isArray(twin));
+      assert.equal(twin.find((p) => p.name === 'yaw')?.value, 28);
+      assert.match(fs.readFileSync(path.join(dir, 'components/kiko.tsx'), 'utf8'), /y=\{50\}/);
       assert.equal(get('blink')?.value, false);
       assert.deepEqual(get('yaw')?.keys, [
         [0, 0],
@@ -58,6 +78,7 @@ try {
       assert.match(fs.readFileSync(path.join(dir, file), 'utf8'), /slotOf=\{ref\(['"]seat['"]\)\}/);
     }
     fs.cpSync(path.join(repo, 'engine/fixture/projects/kiko'), path.join(out, 'kiko'), { recursive: true });
+    fs.cpSync(path.join(dir, 'components'), path.join(out, 'kiko/components'), { recursive: true });
     fs.copyFileSync(path.join(dir, file), path.join(out, 'kiko', file));
   } finally {
     server.closeAllConnections();

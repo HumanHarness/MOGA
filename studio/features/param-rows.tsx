@@ -214,7 +214,7 @@ function StopLine(props: { p: Params; x: Param; s: Stop; first: boolean }) {
           {short(props.s.v)}
         </Text>
       </Press>
-      <If when={!props.first}>
+      <If when={!props.first && (!props.p.tsx || props.x.type === 'number' || props.x.type === 'color')}>
         <Picker
           items={[...EASES.map((e) => ({ value: e.value, title: tr(`preview.ease_${e.value}`) })), { value: 'custom', title: tr('preview.ease_custom') }]}
           value={easeName(props.s.ease)}

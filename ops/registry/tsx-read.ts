@@ -10,6 +10,8 @@ import { findElement } from '../../core/tsx-attr.ts';
 import type { Context } from '../context.ts';
 import * as history from '../history.ts';
 import { isTsxPath, printTree, type TsxEl } from '../../core/tsx-tree.ts';
+import { readTsx } from '../tsx-nodes.ts';
+import { instanceAttrs, trackKind, resting } from '../../core/tsx-inputs.ts';
 import { valueOf } from '../../core/tsx-values.ts';
 import { isClock } from '../../core/tsx-time.ts';
 import { videoPath } from '../media-ids.ts';
@@ -155,7 +157,8 @@ export async function tsxTimeline(ctx: Context, rel: string, i: TsxReadInput): P
   const by = index(c.elements, c.duration);
   let whole: { path: string; tsx: TsxElementInfo } | undefined;
   if (i.element) {
-    const found = findElement(parseTsx(fs.readFileSync(path.join(ctx.project.dir, rel), 'utf8')), i.element);
+    const tree = readTsx(ctx.project.dir, rel).tree;
+    const found = findElement(tree, i.element);
     if ('why' in found) throw new Error(found.why);
     whole = { path: found.path.join('/'), tsx: { id: found.el.id, tag: found.el.tag, attrs: found.el.attrs, ...by.get(found.el.id) } };
   }
@@ -231,7 +234,8 @@ function paramType(p: TsxProp | undefined): { type: ParamType; keyable: boolean 
  * then. */
 export async function tsxElementParams(ctx: Context, rel: string, i: { element: string; t?: number; stops?: boolean }): Promise<ElementParams> {
   const c = (await compiled(ctx, rel)).composition;
-  const found = findElement(parseTsx(fs.readFileSync(path.join(ctx.project.dir, rel), 'utf8')), i.element);
+  const tree = readTsx(ctx.project.dir, rel).tree;
+  const found = findElement(tree, i.element);
   if ('why' in found) throw new Error(found.why);
   const el = found.el;
   const known = index(c.elements, c.duration).get(el.id);
@@ -242,12 +246,22 @@ export async function tsxElementParams(ctx: Context, rel: string, i: { element: 
     return new Map((got ?? []).map((p) => [p.name, p]));
   };
   const rest = await read(start);
-  const params = Object.entries(el.attrs)
+  const params = Object.entries(instanceAttrs(el, tree))
     .filter(([name]) => name !== 'id')
     .map(([name, src]) => {
       const p = rest.get(name);
-      const stops = i.stops !== false && p?.keys?.length ? { stops: p.keys.map(([t, v]) => ({ t, v })) } : {};
-      return { name, prop: name, label: name, ...paramType(p), value: p?.value ?? src, ...stops };
+      const v = valueOf(src);
+      const type = trackKind(tree, el, name, src);
+      const keys = p?.stops ?? p?.keys;
+      const stops =
+        i.stops === false
+          ? {}
+          : v.kind === 'keys'
+            ? { stops: v.stops.map((s) => ({ t: s.at, v: s.value, ...(s.ease !== undefined ? { ease: s.ease } : {}) })) }
+            : keys?.length
+              ? { stops: keys.map(([t, v]) => ({ t, v })) }
+              : {};
+      return { name, prop: name, label: name, type: type ?? paramType(p).type, keyable: !!type, value: p?.value ?? resting(v) ?? src, ...stops };
     });
   const now = i.t === undefined ? undefined : await read(start + i.t);
   return {

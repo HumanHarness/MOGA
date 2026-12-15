@@ -20,6 +20,12 @@ const VALUE = {
     'Source text: "text" or {expression}, e.g. {120}, "#f5a524", {(t) => t * 20}, a keyframe list {[{ at: 0, value: 0 }, …]}; null takes it away (the default then)',
 };
 
+import { graphChange } from '../tsx-graph.ts';
+import { dependencies } from '../../core/tsx-dependencies.ts';
+function inspect(dir: string, file: string) {
+  const result = readTsx(dir, file);
+  return { ...result, dependencies: dependencies(result.tree) };
+}
 export const TSX_OPERATIONS: Operation[] = [
   CONVERT_PROJECT,
   ...BRANCH_OPERATIONS,
@@ -27,10 +33,10 @@ export const TSX_OPERATIONS: Operation[] = [
     name: 'read_tsx',
     fr: 'FR4',
     description:
-      "A composition written in TSX (compositions/<name>.tsx) as its tree: each element by id with its tag, its attributes as source text and its children; a <Layer>'s children are its nodes, wired by in/of/map refs. With it, which lines write each element (lines) and where the graph view draws its nodes (places, from compositions/<name>.graph.json; null when it has none). With no path, the project's TSX compositions by path. Read-only.",
+      "A composition written in TSX (compositions/<name>.tsx) as its tree: each element by id with its tag, its attributes as source text and its children; a <Layer>'s children are its nodes, wired by in/of/map refs. Includes dependencies (exact paths, attributes and ambiguous references), imported definitions, which lines write each element (lines) and where the graph view draws its nodes (places, from compositions/<name>.graph.json; null when it has none). With no path, the project's TSX compositions by path. Read-only.",
     input: { type: 'object', properties: { path: { type: 'string', description: 'compositions/<name>.tsx' } } },
     positional: ['path'],
-    run: (ctx, i) => (i.path ? readTsx(ctx.project.dir, i.path) : { compositions: tsxCompositions(ctx.project.dir) }),
+    run: (ctx, i) => (i.path ? inspect(ctx.project.dir, i.path) : { compositions: tsxCompositions(ctx.project.dir) }),
   },
   {
     name: 'write_tsx_nodes',
@@ -73,7 +79,7 @@ export const TSX_OPERATIONS: Operation[] = [
     name: 'set_tsx_attr',
     fr: 'FR4',
     description:
-      'Set or take away one attribute of any element in a composition written in TSX, printed back to the file: what the parameter panel writes. element: its id, or where ids repeat, the ids from the root down joined with / (layers/badge/bar). value: source text, null takes the attribute away. Refused with why, and the file left as it was: no such element or more than one, id (rename it), a layer node\'s in, of or map (link or unlink), a value neither "text" nor {expression}. Answers the file\'s new tree and text, like read_tsx.',
+      'For graph edits pass guard (mapping, layout or definition), expected (previous attribute source, null for omitted, definition revision from read_tsx for shared edits), and instance for a shared component. Set or take away one attribute of any element in a composition written in TSX, printed back to the file: what the parameter panel writes. element: its id, or where ids repeat, the ids from the root down joined with / (layers/badge/bar). value: source text, null takes the attribute away. Refused with why, and the file left as it was: no such element or more than one, id (rename it), a layer node\'s in, of or map (link or unlink), a value neither "text" nor {expression}. Answers the file\'s new tree and text, like read_tsx.',
     mutates: true,
     input: {
       type: 'object',
@@ -81,12 +87,18 @@ export const TSX_OPERATIONS: Operation[] = [
       properties: {
         path: { type: 'string', description: 'compositions/<name>.tsx' },
         element: { type: 'string', description: 'The element: its id, or its path of ids from the root joined with /' },
+        guard: { type: 'string', enum: ['mapping', 'layout', 'definition'] },
+        expected: { type: ['string', 'null'] },
+        instance: { type: 'string' },
         attr: { type: 'string', description: 'The attribute' },
         value: VALUE,
       },
     },
     positional: ['path', 'element', 'attr'],
-    run: (ctx, i) => writeTsxAttr(ctx.project.dir, i.path, i.element, i.attr, i.value as string | null),
+    run: (ctx, i) =>
+      i.guard
+        ? graphChange(ctx.project.dir, i as Parameters<typeof graphChange>[1])
+        : writeTsxAttr(ctx.project.dir, i.path, i.element, i.attr, i.value as string | null),
   },
   {
     name: 'set_tsx_attrs',
