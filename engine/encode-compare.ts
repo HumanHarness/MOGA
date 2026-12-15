@@ -40,7 +40,9 @@ const out = path.resolve(values.out!);
 const ref = path.join(out, 'ref');
 fs.rmSync(out, { recursive: true, force: true });
 fs.mkdirSync(ref, { recursive: true });
-const ffmpeg = process.env.FFMPEG ?? 'ffmpeg';
+// a path is made absolute: `measure` runs ffmpeg in the output folder
+const ffmpegCommand = process.env.FFMPEG ?? 'ffmpeg';
+const ffmpeg = /[\\/]/.test(ffmpegCommand) ? path.resolve(ffmpegCommand) : ffmpegCommand;
 
 // the engine's own frames, the reference every video is measured against
 const drawn = JSON.parse(execFileSync(bin, ['--source', source, '--out', ref, '--json'], { encoding: 'utf8' }));
@@ -116,11 +118,13 @@ function measure(file: string) {
   const graph =
     `[0:v]scale=in_color_matrix=${matrix}:in_range=${range === 'pc' ? 'full' : 'limited'},format=rgb24,split[a1][a2];` +
     `[1:v]format=rgb24,split[b1][b2];` +
-    `[a1][b1]psnr=stats_file=${path.join(out, 'psnr.log')}[p];[a2][b2]ssim[s];[p][s]vstack`;
+    // the log is named relative to ffmpeg's working folder: a full path in a filtergraph needs its `:` (a Windows
+    // drive), `\`, `'`, `,`, `;` and `[` escaped twice over
+    `[a1][b1]psnr=stats_file=psnr.log[p];[a2][b2]ssim[s];[p][s]vstack`;
   const r = spawnSync(
     ffmpeg,
     ['-v', 'info', '-i', file, '-framerate', String(fps), '-start_number', String(first), '-i', pattern, '-lavfi', graph, '-f', 'null', '-'],
-    { encoding: 'utf8' },
+    { encoding: 'utf8', cwd: out },
   );
   const psnr = Number(/PSNR .* average:([\d.inf]+)/.exec(r.stderr)?.[1]);
   const ssim = Number(/SSIM .* All:([\d.]+)/.exec(r.stderr)?.[1]);
