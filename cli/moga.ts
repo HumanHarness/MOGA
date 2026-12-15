@@ -9,6 +9,7 @@ import { createContext } from '../ops/context.ts';
 import { asks, host as liveHost, isLive, keepLive } from '../ops/live-sync.ts';
 import { writeFileAtomic } from '../ops/write-atomic.ts';
 import { createHandler, listen, servedProjects, withProjects } from '../server/http.ts';
+import { endPages } from '../server/pages.ts';
 import { listProjects, newProject, openProject, projectById } from '../ops/projects.ts';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -127,14 +128,17 @@ if ((process.env.HTTPS_PROXY || process.env.https_proxy) && !process.env.NODE_US
     // it ends with the app, even one that quit without ending it (killed, crashed): an old MOGA left answering would
     // serve the next version of the app
     const parent = process.ppid;
-    setInterval(() => {
+    // its page servers are told to stop first, so CEF's processes end with it (#1550)
+    const end = () => void endPages().finally(() => process.exit(0));
+    const watch = setInterval(() => {
       try {
         process.kill(parent, 0);
-        if (process.ppid !== parent) process.exit(0);
-      } catch {
-        process.exit(0);
-      }
-    }, 2000).unref();
+        if (process.ppid === parent) return;
+      } catch {}
+      clearInterval(watch);
+      end();
+    }, 2000);
+    watch.unref();
   }
   const project = typeof flags.project === 'string' ? flags.project : undefined;
   if (cmd === 'mcp') {
