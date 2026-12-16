@@ -100,8 +100,9 @@ pub fn software_threads() -> usize {
 }
 
 /// The process's places for decoding in software (#1656): one for each clip decoding on the CPU, capped by the
-/// computer's CPU busy share as the hardware places are by the decoder's ([`sample_cpu`]). At the least as many as the
-/// cores hold software decoders at once ([`software_threads`]), so a computer that is busy anyway still plays.
+/// computer's CPU busy share as the hardware places are by the decoder's ([`sample_cpu`]). They start with no cap
+/// ([`Places::open`]), and fall to at the least as many as the cores hold software decoders at once
+/// ([`software_threads`]), so a computer that is busy anyway still plays.
 pub fn software() -> &'static Places {
     SOFTWARE.get_or_init(|| {
         if crate::parallel::threads() {
@@ -109,11 +110,21 @@ pub fn software() -> &'static Places {
                 .name("moga-cpu-busy".into())
                 .spawn(sample_cpu);
         }
-        Places::new((crate::parallel::available() / software_threads()).max(1))
+        Places::open((crate::parallel::available() / software_threads()).max(1))
     })
 }
 
 impl Places {
+    /// Places that start with no cap, until the busy share first says the computer is saturated; then they fall to the
+    /// places held, and on towards `floor`. Software decoders start so: what one costs differs by a hundred times
+    /// between a 4K H.264 clip and a 720p ProRes proxy, and a cap that starts low holds back cheap clips for the
+    /// seconds it takes to grow (eight ProRes proxies on BEAR-PC, 0.97 of frames on time fell to 0.90).
+    pub fn open(floor: usize) -> Self {
+        let p = Places::new(floor);
+        p.state.lock().unwrap().cap = usize::MAX;
+        p
+    }
+
     /// Places that start at, and never fall below, `floor`.
     pub fn new(floor: usize) -> Self {
         Places {
@@ -175,7 +186,8 @@ impl Places {
             s.full += 1;
             if s.full >= FULL_FOR {
                 s.full = 0;
-                s.cap = (s.cap - 1).max(s.floor);
+                // below the places held: no clip comes in until one goes
+                s.cap = s.cap.min(s.held).saturating_sub(1).max(s.floor);
             }
             return;
         }
@@ -187,7 +199,7 @@ impl Places {
             } else {
                 1
             };
-            s.cap += fit.clamp(1, refused);
+            s.cap = s.cap.saturating_add(fit.clamp(1, refused));
         }
     }
 
@@ -388,6 +400,26 @@ mod tests {
             p.busy(1.0);
         }
         assert_eq!(p.cap(), 2);
+    }
+
+    #[test]
+    fn software_places_start_open_and_close_on_the_clips_held_once_the_computer_saturates() {
+        let p: &'static Places = Box::leak(Box::new(Places::open(2)));
+        let held: Vec<_> = (0..6).map(|_| p.take(0).unwrap()).collect();
+        // cheap clips: a quiet computer lets every one in
+        p.busy(0.1);
+        assert!(p.offer(1));
+        // six 4K clips in software saturate it: no new one comes in, the six held go on
+        p.busy(0.99);
+        p.busy(0.99);
+        assert_eq!(p.cap(), 5);
+        assert!(!p.offer(1));
+        assert_eq!(p.held(), 6);
+        for _ in 0..10 {
+            p.busy(1.0);
+        }
+        assert_eq!(p.cap(), 2);
+        drop(held);
     }
 
     #[test]
