@@ -1,7 +1,6 @@
 // An element's own tab, on the web target: under the tabs, the values its code declares, a keyed one unfolding to its
 // keyframes and their curves; chips for all and each keyed value, and the keyframes on a row of their own over the play
-// bar's track, one diamond per moment: the picked value's alone, or with none picked the value nearest the playhead's in
-// its colour and the moments only others have muted. A press on a keyframe takes the playhead there and the rows show its values.
+// bar's track. The overview stays neutral until explicitly selecting a property.
 // Pictures land in out/studio-nsh/params-*.png.
 // Against a running `moga serve` on its default port: nsh test --target web test/params.test.tsx
 import { expect, open, test } from 'nsh/test';
@@ -18,10 +17,11 @@ for (const colorScheme of ['light', 'dark'] as const)
       colorScheme,
       network: 'live',
       storage: {
+        'moga.server': process.env.MOGA_SERVER ?? 'http://127.0.0.1:8790',
         'moga.ask-analytics': 'off',
         'moga.settings': ZH,
         'moga.launcher': 'off',
-        'moga.tabs': JSON.stringify({ width: 320 }),
+        'moga.tabs': JSON.stringify({ width: 320, params: false }),
         'moga.params': JSON.stringify({ snap: true }),
       },
     });
@@ -30,14 +30,19 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.keyboard.press('f6');
     try {
       await app.waitFor('id:param-list', { timeout: 15000 });
+      expect(app.shows('id:param-list-toggle')).toBe(false);
+      expect(app.shows('id:param-heading')).toBe(true);
       await app.waitFor('id:param-row-angle', { timeout: 10000 });
       await app.wait(2000);
       for (const n of ['angle', 'size', 'fade', 'tint', 'glow', 'shape']) expect(app.shows(`id:param-row-${n}`)).toBe(true);
-      // a chip for all and one per value with keyframes
-      for (const n of ['all', 'angle', 'size', 'fade']) expect(app.shows(`id:param-filter-${n}`)).toBe(true);
-      // the keyframe row over the track, 全部: at 0 s every value has a keyframe, so it follows the first listed, the
-      // angle; one diamond per moment (frames 0, 45, 75, 90), the angle's in its colour, the size's 2.5 s muted
-      for (const f of [0, 45, 90]) expect(app.shows(`id:playbar-key-${f}-angle`)).toBe(true);
+      await app.press('id:param-keyed-only');
+      await app.waitUntil(() => !app.shows('id:param-row-glow'));
+      expect(app.shows('id:param-row-angle')).toBe(true);
+      await app.press('id:param-keyed-only');
+      await app.waitFor('id:param-row-glow');
+      // All moments share the same neutral overview until a property is picked.
+      for (const f of [0, 45, 90]) expect(app.shows(`id:playbar-key-${f}`)).toBe(true);
+      expect(app.shows('id:playbar-property')).toBe(false);
       expect(app.shows('id:playbar-key-0-here')).toBe(true);
       expect(app.shows('id:playbar-key-75')).toBe(true);
       expect(app.shows('id:playbar-key-75-size')).toBe(false);
@@ -52,13 +57,12 @@ for (const colorScheme of ['light', 'dark'] as const)
       expect(Math.abs(keys.width - track.width) <= 2).toBe(true);
       await app.screenshot(out(`params-${colorScheme}`));
 
-      // a press on the muted diamond takes the playhead to 2.5 s: the row now follows the size, and the angle's 1.5 s
-      // is the muted one
+      // Seeking leaves all tracks visible.
       await app.press('id:playbar-key-75');
       await app.wait(1200);
-      expect(app.shows('id:playbar-key-75-size')).toBe(true);
+      expect(app.shows('id:playbar-key-75-size')).toBe(false);
       expect(app.shows('id:playbar-key-75-here')).toBe(true);
-      expect(app.shows('id:playbar-key-0-size')).toBe(true);
+      expect(app.shows('id:playbar-key-0-size')).toBe(false);
       expect(app.shows('id:playbar-key-45')).toBe(true);
       expect(app.shows('id:playbar-key-45-angle')).toBe(false);
       await app.screenshot(out(`params-follow-${colorScheme}`));
@@ -72,12 +76,9 @@ for (const colorScheme of ['light', 'dark'] as const)
       expect(app.shows('id:playbar-key-75-focus')).toBe(true);
       expect(app.shows('id:playbar-key-0-size')).toBe(true);
       expect(app.shows('id:playbar-key-45')).toBe(false);
-      // its control pinned under its chip in the column, its row still in the list
-      expect(app.shows('id:param-pin-size')).toBe(true);
+      expect(app.shows('id:param-pin-size')).toBe(false);
+      expect(app.shows('id:param-filters')).toBe(false);
       expect(app.shows('id:param-row-size')).toBe(true);
-      const chip = app.layout('id:param-filter-size')!;
-      const pin = app.layout('id:param-pin-size')!;
-      expect(pin.y >= chip.y + chip.height - 1).toBe(true);
       await app.screenshot(out(`params-focus-${colorScheme}`));
       // 全部 in the line over the row: every value's moments again
       await app.press('id:key-chip-all');
@@ -86,22 +87,30 @@ for (const colorScheme of ['light', 'dark'] as const)
       expect(app.shows('id:param-pin-size')).toBe(false);
 
       // the angle's chip: the row shows its keyframes alone, in its colour, nothing muted
-      await app.press('id:param-filter-angle');
+      await app.press('id:key-chip-angle');
       await app.wait(600);
       for (const f of [0, 45, 90]) expect(app.shows(`id:playbar-key-${f}-angle`)).toBe(true);
       expect(app.shows('id:playbar-key-75')).toBe(false);
       await app.screenshot(out(`params-picked-${colorScheme}`));
-      // its keyframes unfolded on its row: B's a press away, with the curve into it
+      // its keyframes unfolded on its row: B is a press away
       await app.press('id:param-stops-toggle-angle');
       await app.wait(400);
       await app.press('id:param-stop-angle-45');
       await app.wait(1500);
-      expect(app.texts()).toContain('90');
+      expect(app.texts().some((t) => t.includes('90°'))).toBe(true);
       // the column's heading no longer names the keyframe at the playhead
       expect(app.texts()).not.toContain('在关键帧 B');
-      expect(app.shows('id:param-ease-angle-45')).toBe(true);
+      expect(app.shows('id:param-ease-angle-45')).toBe(false);
       await app.screenshot(out(`params-attr-${colorScheme}`));
-      await app.press('id:param-filter-all');
+      const angle = () => Number(app.accessibility('id:param-angle-field')?.value);
+      expect(angle()).toBe(90);
+      await app.drag('id:param-angle-field', { x: 20, y: 0 });
+      await app.waitUntil(() => angle() > 90);
+      await app.wait(700);
+      expect(angle()).toBe(110);
+      expect(app.shows('id:param-stop-angle-45')).toBe(true);
+      await app.screenshot(out(`params-drag-${colorScheme}`));
+      await app.press('id:key-chip-all');
 
       // the colour picker, with the design system's colours
       await app.press('id:param-tint-color');
@@ -148,3 +157,62 @@ for (const colorScheme of ['light', 'dark'] as const)
       await app.wait(1500);
     }
   }, 120000);
+
+test('nearby property chips, search and live readout', async () => {
+  const app = await open('./params-entry.tsx', {
+    locale: 'zh-CN',
+    width: 1600,
+    height: 1000,
+    colorScheme: 'light',
+    network: 'live',
+    storage: { 'moga.server': process.env.MOGA_SERVER ?? 'http://127.0.0.1:8790', 'moga.ask-analytics': 'off', 'moga.launcher': 'off', 'moga.settings': ZH },
+  });
+  await app.waitFor('id:rail-chat', { timeout: 60000 });
+  await app.keyboard.press('shift+f4');
+  try {
+    await app.waitFor('id:key-chip-options', { timeout: 20000 });
+    expect(app.shows('id:key-chip-channel1')).toBe(true);
+    expect(app.shows('id:key-chip-channel2')).toBe(false);
+    expect(app.shows('id:playbar-property')).toBe(false);
+    await app.press('id:key-chip-options');
+    await app.waitFor('id:key-limit-3');
+    await app.press('id:key-limit-3');
+    await app.waitUntil(() => !app.shows('id:key-chip-channel0'));
+    await app.wait(350);
+    const last = app.layout('id:key-limit-8')!;
+    expect(last.x + last.width <= 1600).toBe(true);
+    await app.screenshot(out('strip-options'));
+    expect(app.shows('id:key-option-angle')).toBe(true);
+    await app.type('id:key-chip-search', 'tint');
+    await app.waitUntil(() => !app.shows('id:key-option-angle'));
+    await app.screenshot(out('strip-results'));
+    await app.waitFor('id:key-option-tint');
+    await app.press('id:key-option-tint');
+    await app.waitFor('id:key-chip-tint');
+    await app.waitFor('id:playbar-value');
+    await app.wait(350);
+    expect(app.shows('id:playbar-color')).toBe(true);
+    await app.screenshot(out('strip-color'));
+    expect(app.shows('id:pick-toolbar')).toBe(false);
+    await app.press('id:key-chip-all');
+    await app.press('id:key-chip-angle');
+    const reading = () => app.accessibility('id:playbar-property')?.value ?? '';
+    await app.waitUntil(() => reading() === '0°');
+    await app.press('id:play');
+    await app.waitUntil(() => reading().endsWith('°') && reading() !== '0°', { timeout: 25000 });
+    await app.wait(450);
+    expect(app.shows('id:key-chip-size')).toBe(true);
+    await app.press('id:play');
+    await app.wait(350);
+    await app.screenshot(out('strip-live'));
+    await app.press('id:key-chip-all');
+    expect(app.shows('id:playbar-property')).toBe(false);
+    await app.screenshot(out('strip-all'));
+  } catch (error) {
+    await app.screenshot(out('strip-failure'));
+    throw error;
+  } finally {
+    await app.keyboard.press('f7');
+    await app.wait(1000);
+  }
+}, 120000);

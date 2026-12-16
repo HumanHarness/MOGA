@@ -21,12 +21,12 @@ export const CORE = ['get_composition', 'timeline', 'trail', 'element_params', '
 /** The app's own operations: a conversation inside MOGA has no use for them. */
 export const APP_ONLY = new Set(
   (
-    'info list_engines list_agent_models list_providers set_provider add_model remove_model remove_provider list_models usage activity record_activity logs export_logs analytics set_analytics set_feedback_text share_feedback set_cloud_sync live_sync live_sync_status live_sync_restore live_sync_seen live_sync_reconnect presence presence_set track ' +
+    'info list_engines list_agent_models list_providers set_provider add_model remove_model remove_provider list_models usage activity record_activity logs export_logs analytics set_analytics set_feedback_text share_feedback set_cloud_sync live_sync live_sync_status live_sync_restore live_sync_seen live_sync_reconnect presence_set track ' +
     'proxy_demand beta beta_redeem beta_apply beta_tags beta_related_tags beta_invites beta_sign_out list_prices set_price ' +
     'list_skills list_chats get_chat chat_context new_chat chat_send stop_chat withdraw_message answer_agent rename_chat delete_chat ' +
     'create_assignment send_to_assignment wait_assignments list_assignments read_assignment resolve_assignment orchestration set_orchestration ' +
     'list_projects working_projects open_project indexed_folders index_folder memory set_memory export_project pack_project export_feedback reveal open_pack new_project use_project rename_project project_settings duplicate_project forget_project delete_project ' +
-    'jobs cancel ci bake bake_status cut_still timeline_rows undo_state pending_changes review_change edit_change list_fonts add_font list_plugins clip_height upload_part ' +
+    'jobs cancel ci bake bake_status cut_still timeline_rows undo_state pending_changes review_change edit_change list_fonts add_font clip_height upload_part ' +
     // what the person does in the Studio: settling feedback
     'tag_note ' +
     'set_note_status review_note judge_feedback seen_rebuilt ' +
@@ -39,7 +39,7 @@ export const APP_ONLY = new Set(
  * even one connected from outside over MCP: an agent does not judge its own work or sign the person in. */
 export const STUDIO_ONLY = new Set(
   (
-    'beta beta_redeem beta_apply beta_tags beta_related_tags beta_invites beta_sign_out analytics set_analytics set_feedback_text export_feedback share_feedback set_cloud_sync live_sync live_sync_status live_sync_restore live_sync_seen live_sync_reconnect presence presence_set track ' +
+    'beta beta_redeem beta_apply beta_tags beta_related_tags beta_invites beta_sign_out analytics set_analytics set_feedback_text export_feedback share_feedback set_cloud_sync live_sync live_sync_status live_sync_restore live_sync_seen live_sync_reconnect presence_set track ' +
     'list_prices set_price list_engines list_agent_models list_providers set_provider add_model remove_model remove_provider list_models usage activity record_activity ' +
     'list_chats get_chat new_chat chat_send stop_chat withdraw_message answer_agent rename_chat delete_chat orchestration set_orchestration ' +
     'tag_note ' +
@@ -87,7 +87,7 @@ export const REPLACED: Record<string, string> = {
     (
       'browse list_assets list_compositions list_tokens list_motion list_components list_packages list_styles list_notes list_examples ' +
       'list_references missing_references list_media find_media list_codebases list_sites list_templates ' +
-      'list_plugins list_skills list_projects list_features hub_search hub_outdated'
+      'list_skills list_projects list_features hub_search hub_outdated'
     )
       .split(' ')
       .map((n) => [n, 'search']),
@@ -184,6 +184,7 @@ export const AREAS: [string, string[]][] = [
     ['note', 'list_feedback_tags', 'recall_feedback', 'mark_read', 'mark_example', 'promote_example', 'guard_example', 'check_examples'],
   ],
   ['Taste and checks', ['taste', 'features', 'cases', 'distill', 'accept_rule', 'lint', 'check_lint_rule', 'motion', 'compare', 'profile']],
+  ['Current participants', ['presence']],
   ['Versions', ['history', 'snapshot', 'restore', 'undo', 'redo', 'revert', 'link']],
   [
     'Files, references, library',
@@ -193,6 +194,7 @@ export const AREAS: [string, string[]][] = [
       'create_proxy',
       'link_reference',
       'relink_reference',
+      'source_uses',
       'missing_media',
       'relink_media',
       'refetch_media',

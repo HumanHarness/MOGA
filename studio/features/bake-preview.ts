@@ -1,7 +1,6 @@
 // Baking the preview as the Studio goes (docs/decisions/studio.md#baked-frames): every second of the composition shown
 // is baked (ops/registry/bake.ts) when the Studio is quiet (studio/background.ts), and while it plays, one second at a
-// time (moga-capture paints each with one view per performance core), so playing shows video instead of painting the
-// page wherever the bake keeps ahead of the playhead. The order:
+// time, so playing shows video instead of painting the page wherever the bake keeps ahead of the playhead. The order:
 //   0. what bake, then play waits for (bake-buffer.ts), first to last;
 //   1. one stretch forward to the end, as a video player buffers: paused, from the playhead; playing, from a second or
 //      two ahead of it (the one playing is played before it could be baked), and on from where that stretch got to,
@@ -38,10 +37,6 @@ let generation = 0;
 // Progress is broadcast across clients; identify each attempt, including on plain HTTP where randomUUID is unavailable.
 const client = Math.random().toString(36).slice(2);
 let attempt = 0;
-
-/** How many of moga-capture's views a bake made while playing paints with (one per performance core otherwise): on a
- * MacBook Air M3 every view cost live playing 7–15 fps and froze the preview at times (PR #645). */
-const ALONGSIDE_VIEWS = 1;
 
 /** How many seconds ahead of the playhead baking starts when the playhead has caught up with it: about what a second
  * takes to bake, so the one it bakes is not played before it is done. */
@@ -161,21 +156,16 @@ export function bakeAsShown() {
     const firstUp = new Set<number>();
     const queue = (s: number) => {
       queued.add(s);
-      /** How many capture views this second's bake paints with: 1 when it started while playing. */
-      let views: number | undefined;
-      let running = false;
+      /** Whether this second's bake started while playing. */
+      let alongsidePlaying: boolean | undefined;
       later({
         // one asked for before the latest edit goes first: it is dropped at once
         priority: () => (!now() ? 1e9 : firstUp.has(s) && !w.run(() => waitedFor(name, s)) ? 8000 - s : w.run(() => priority(name, s, playhead(), w.key))),
         // while playing (where turned on: preview-quality.ts), only the seconds ahead of the playhead start baking,
-        // one capture view at a time (a bake started paused with every view stops; one started playing finishes even
-        // once the playhead passes it, so the next time through plays it baked), so playing keeps the cores it needs;
-        // not while bake, then play plays what it baked
+        // (a bake started paused stops; one started playing finishes even once the playhead passes it, so the next
+        // time through plays it baked); not while bake, then play plays what it baked
         alongside: () =>
-          bakeWhilePlaying() &&
-          now() &&
-          (running ? views === ALONGSIDE_VIEWS : w.run(() => s > Math.floor(playhead()))) &&
-          w.run(() => playing() && !playingBaked()),
+          bakeWhilePlaying() && now() && (alongsidePlaying ?? w.run(() => s > Math.floor(playhead()))) && w.run(() => playing() && !playingBaked()),
         // playing or scrubbing stops it (the request is dropped, and MOGA stops rendering): it is asked again later
         run: async (stopped) => {
           if (!now()) return;
@@ -185,8 +175,7 @@ export function bakeAsShown() {
             return;
           }
           const signal = either(stopped, gone.signal);
-          views = w.run(() => playing()) ? ALONGSIDE_VIEWS : undefined;
-          running = true;
+          alongsidePlaying = w.run(() => playing());
           const request = `${client}-${++attempt}`;
           w.run(() => baking(view, s, request));
           const end = () => w.run(() => endAttempt(view, request));
@@ -203,7 +192,6 @@ export function bakeAsShown() {
                 seconds: [s],
                 playhead: w.run(() => Math.max(0, playhead())),
                 live: w.run(playsInTime),
-                ...(views ? { views } : {}),
                 ...(fresh ? { fresh } : {}),
               },
               w,
@@ -310,7 +298,7 @@ export function bakeAsShown() {
       pending = null;
       busy = true;
       try {
-        const r = await rpc('bake', { ...look, ...target, views: 1, keep: w.run(bakeCache) }, w, gone.signal);
+        const r = await rpc('bake', { ...look, ...target, keep: w.run(bakeCache) }, w, gone.signal);
         if (!now() || !r.frameParts) return;
         const remaining = r.pruned ? await read() : null;
         if (!now()) return;

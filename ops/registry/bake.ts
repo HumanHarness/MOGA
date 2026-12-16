@@ -1,492 +1,163 @@
-// Baking the preview (docs/decisions/studio.md#baked-frames): seconds of a composition rendered ahead, frame-exact, and
-// kept on this computer as videos the stage plays instead of painting (runtime/baked.ts). Each second is one video
-// segment named by the keys of its frames (core/bake-key.ts), so an edit re-bakes only the seconds it touched; they live
-// in out/baked/, the project's cache, never in what it shares. out/baked/index.json lists the segments there are.
-// On a Mac the encoder is VideoToolbox (the media engine, not the CPU); elsewhere x264. Part of the operation registry.
+// Baking the preview (docs/decisions/studio.md#baked-frames): frames of a composition drawn ahead by MOGA's engine and
+// kept on this computer, so the preview shows them instead of drawing them again. The engine draws them (moga-gpu
+// `--bake`), the frames the preview and an export draw, and keeps each losslessly as MOG2 in out/baked/engine/ under
+// its frame key (what it draws, this engine, and the project's files: ops/engine-baked.ts `bakedStamp`): the file and
+// key the engine preview's own bake keeps a frame under (runtime/engine-bake.ts), so each shows what the other baked,
+// and an edit bakes again only the frames it changed. Only a TSX composition bakes, as only one exports (#1497): a
+// composition in JSON is migrated to TSX (convert_project), and until then plays live. Part of the operation registry.
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { rpcOperation, type Operation } from '../operation.ts';
 import type { Context } from '../context.ts';
-import type { Compiled } from '../../core/types.ts';
-import { capture, previewCaptureIdentity, stopCapture } from '../capture-mac.ts';
-import { bakeFrameFile, feedBakeFrames, frameRank, frameWriterBudget, pruneBakeFrames, type BakeCounts, type FrameOrder } from '../bake-frames.ts';
-import { frameKeys } from '../frame-keys.ts';
-import { bakeSeconds, projectBakeKeys, opaqueBake } from '../../core/bake-key.ts';
-import { bakeScaleOf, bakeSize, previewScaleOf } from '../../core/bake-scale.ts';
-import type { PreviewFrames } from '../../core/preview-frames.ts';
-import type { BakeStatus, Baked } from '../../core/bake-rpc.ts';
-import type { In } from '../operation.ts';
-import { pagesFor } from '../memory.ts';
-import { stageQuery, type StagePreview } from '../stage-query.ts';
-import { bakeBudget, bakeStore } from '../bake-store.ts';
-
-type BakeTarget = { composition: string; lang?: string };
-type BakeLook = StagePreview & { scale: number };
-
-let hevc: boolean | null = null;
-/** The encoder's arguments for frames of `pixels`: HEVC from VideoToolbox on a Mac (every Mac that runs the app decodes
- * it in hardware; at a given size it keeps more detail than H.264, bench/bake-mac/rate.ts) at 12 Mb/s for 1080p, its
- * bitrate following the pixel count (MOGA_BAKE_RATE sets it for measuring), else x264 at CRF 12, which every desktop
- * decodes. */
-function encodeArgs(pixels: number): string[] {
-  if (hevc === null) {
-    const list = spawnSync('ffmpeg', ['-hide_banner', '-encoders'], { encoding: 'utf8' }).stdout ?? '';
-    hevc = process.platform === 'darwin' && list.includes('hevc_videotoolbox');
-  }
-  const rate = process.env.MOGA_BAKE_RATE ?? `${Math.max(1000, Math.round((12000 * pixels) / (1920 * 1080)))}k`;
-  return hevc ? ['-c:v', 'hevc_videotoolbox', '-b:v', rate, '-tag:v', 'hvc1'] : ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '12'];
-}
-
-/** Encodes a second's frames, of `pixels` each, into one video at `out`, without holding up the server meanwhile:
- * `input` says how they come (ffmpeg's input arguments), `feed` writes them, waiting while ffmpeg is behind; `signal`
- * ends ffmpeg. */
-export function encode(
-  input: string[],
-  pixels: number,
-  fps: number,
-  out: string,
-  signal: AbortSignal | undefined,
-  feed: (write: (b: Buffer) => Promise<void>, signal: AbortSignal) => Promise<void>,
-): Promise<void> {
-  const args = ['-v', 'error', '-y', ...input, ...encodeArgs(pixels)];
-  args.push('-pix_fmt', 'yuv420p', '-g', String(fps), '-an', '-movflags', '+faststart', '-f', 'mp4', out);
-  return new Promise((resolve, reject) => {
-    const ff = spawn('ffmpeg', args, {
-      stdio: ['pipe', 'ignore', 'pipe'],
-      // A cancelled bake discards its partial segment. FFmpeg can stay blocked reading stdin after SIGTERM.
-      killSignal: 'SIGKILL',
-      signal,
-    });
-    const stopped = new AbortController();
-    const feedSignal = signal ? AbortSignal.any([signal, stopped.signal]) : stopped.signal;
-    let err = '';
-    let failed: Error | undefined;
-    ff.stderr.on('data', (d) => (err += d));
-    // On Windows the output file stays locked until ffmpeg exits, including when cancellation kills it.
-    ff.on('error', (e) => (failed = e));
-    ff.on('close', async (code) => {
-      stopped.abort();
-      await feeding;
-      if (failed) reject(failed);
-      else if (code !== 0) reject(new Error(err.trim().split('\n').at(-1) || `exit ${code}`));
-      else resolve();
-    });
-    // EPIPE when ffmpeg ends early: its exit says why
-    ff.stdin.on('error', () => {});
-    // a write waits while ffmpeg is behind, and fails once ffmpeg is gone (stopped by `signal`, or ended early): waiting
-    // for a drain that never comes held moga-capture's reading, and every bake after it, for good
-    const write = (b: Buffer) =>
-      new Promise<void>((resolve, reject) => {
-        const gone = () => reject(new Error('ffmpeg ended'));
-        if (feedSignal.aborted || ff.stdin.destroyed) return gone();
-        if (ff.stdin.write(b)) return resolve();
-        const settle = (ok: boolean) => {
-          ff.stdin.off('drain', drained);
-          ff.stdin.off('close', closed);
-          if (ok) resolve();
-          else gone();
-        };
-        const drained = () => settle(true);
-        const closed = () => settle(false);
-        ff.stdin.once('drain', drained);
-        ff.stdin.once('close', closed);
-      });
-    const feeding = feed(write, feedSignal).then(
-      () => ff.stdin.end(),
-      (e) => {
-        failed ??= e;
-        ff.kill('SIGKILL');
-      },
-    );
-  });
-}
-
-// The Studio may ask for one second per operation. A stable pin URL lets its capture views stay loaded.
-// Keep one recent revision per project, plus any older pins still being read by an overlapping bake.
-type PreviewPin = { source: Compiled; composition: string; readers: number };
-const latestPin = new WeakMap<Context['project'], PreviewPin>();
-function holdPin(project: Context['project'], target: BakeTarget, source: Compiled) {
-  let pin = latestPin.get(project);
-  if (pin?.source !== source) {
-    if (!project.isPinned(target.composition) && project.compiled(target) !== source) throw new Error('composition changed before capture');
-    const composition = project.pin(target.composition, target.lang);
-    if (pin && !pin.readers) project.unpin(pin.composition);
-    pin = { source, composition, readers: 0 };
-    latestPin.set(project, pin);
-  }
-  pin.readers++;
-  return {
-    composition: pin.composition,
-    release() {
-      if (!--pin.readers && latestPin.get(project) !== pin) project.unpin(pin.composition);
-    },
-  };
-}
-
-// Two project contexts served at the same base URL can both have a pin called film@1.
-const versions = new WeakMap<Compiled, number>();
-let version = 0;
-
-/** Where moga-capture paints a composition's stage, and at what size. */
-async function stagePage(ctx: Context, c: Compiled, target: BakeTarget, theme: string, how: BakeLook) {
-  // at half resolution the page lays the stage out at its size, scaled down whole (never zoomed: WebKit would keep
-  // small text at its smallest size); sizes even, as 4:2:0 needs
-  const { width: W, height: H } = bakeSize(c.meta.width, c.meta.height, how.scale);
-  if (!versions.has(c)) versions.set(c, ++version);
-  const q = stageQuery(target, theme, how);
-  q.set('v', String(versions.get(c)));
-  return { url: `${await ctx.renderer.stage()}/runtime/stage.html?${q}`, W, H };
-}
-
-type DesktopSecond = BakeLook & {
-  from: number;
-  to: number;
-  out: string;
-  theme: 'light' | 'dark';
-  views?: number;
-  told: (done: number) => void;
-  counts: BakeCounts;
-};
-type NativeCache = { fresh: boolean; key: (n: number) => string; stored: (bytes: number) => void };
-
-/** Bakes a pinned second with moga-capture, or returns false to restart the whole encode with Chromium. */
-async function bakeCaptured(ctx: Context, c: Compiled, target: BakeTarget, how: DesktopSecond, cache: NativeCache): Promise<boolean> {
-  const { from, to, out, theme, counts, told } = how;
-  const cap = capture();
-  if (!cap) return false;
-  const { url, W, H } = await stagePage(ctx, c, target, theme, how);
-  const fps = Math.round(c.meta.fps);
-  const frames = Array.from({ length: to - from }, (_, k) => from + k);
-  const input = ['-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${W}x${H}`, '-framerate', String(fps), '-i', '-'];
-  try {
-    const renderKeys = frameKeys(c, frames, { theme, scale: how.scale, quality: 97, alpha: true, dir: ctx.project.dir, preview: how });
-    counts.encodes++;
-    await encode(input, W * H, fps, out, ctx.signal, (write, signal) =>
-      feedBakeFrames({
-        dir: path.join(path.dirname(out), 'frames'),
-        backend: cap.identity,
-        keys: frames.map((n, i) => renderKeys[i] + cache.key(n)),
-        from,
-        size: W * H * 4,
-        fresh: cache.fresh,
-        stored: cache.stored,
-        signal,
-        counts,
-        write,
-        told,
-        capture: (missing, got) =>
-          cap.frames(
-            url,
-            W,
-            H,
-            how.scale !== 1,
-            missing,
-            how.views,
-            (n, w, h, px) => {
-              if (w !== W || h !== H) throw new Error(`frame ${n} came back ${w}×${h}, not ${W}×${H}`);
-              return got(n, px);
-            },
-            signal,
-          ),
-      }),
-    );
-    return true;
-  } catch (e) {
-    if (ctx.signal?.aborted) throw e;
-    // the render's pages bake from here on
-    stopCapture();
-    return false;
-  }
-}
-
-/** Whether frames from..to draw an adjustment element. WebKit cannot grade them exactly (runtime/adjust.ts: no HTML in a
- * canvas, so the LUT is only fitted), so such a second bakes with the export's own Chromium and plays as it renders. An
- * adjustment element anywhere in a nested composition counts for every second. */
-function grades(c: Compiled, from: number, to: number): boolean {
-  const any = (k: Compiled, inside: (l: Compiled['groups'][number]['layers'][number]) => boolean) =>
-    k.groups.some((g) => g.layers.some((l) => l.type === 'adjustment' && inside(l)));
-  return any(c, (l) => l.startFrame < to && l.endFrame > from) || Object.values(c.nested ?? {}).some((k) => any(k, () => true));
-}
-
-async function bakeRendered(ctx: Context, c: Compiled, target: BakeTarget, how: DesktopSecond) {
-  const { from, to, out, theme, counts, told, scale } = how;
-  const fps = Math.round(c.meta.fps);
-  // lossless frames (PNG) from the render's own pipeline and frame cache, then one encode
-  const r = await ctx.renderer.run(
-    ctx.renderer.renderToCache(target, {
-      range: {
-        fromFrame: from,
-        toFrame: to,
-        from: from / fps,
-        to: to / fps,
-        frames: to - from,
-      },
-      theme,
-      scale,
-      preview: how,
-      quality: 97,
-      workers: pagesFor(os.cpus().length >= 8 ? 4 : 2),
-      alpha: true,
-      // drawing the frames is most of the time: it is told as nine tenths of the second, the encode the rest
-      onFrame: (done) => told(Math.floor(done * 0.9)),
-    }),
-    ctx.signal,
-  );
-  counts.drawn += r.rendered;
-  counts.reused += r.cached;
-  // Chromium rounds fractional pixel dimensions to a pixel; match the even dimensions of the other encoders.
-  const { width, height } = bakeSize(c.meta.width, c.meta.height, scale);
-  const input = ['-f', 'image2pipe', '-framerate', String(fps), '-i', '-', '-vf', `scale=${width}:${height},setsar=1`];
-  counts.encodes++;
-  await encode(input, width * height, fps, out, ctx.signal, async (write) => {
-    let k = 0;
-    const n = r.files.length,
-      drawn = Math.floor(n * 0.9);
-    for (const f of r.files) {
-      await write(await fs.promises.readFile(f));
-      told(drawn + Math.floor((++k * (n - drawn)) / n));
-    }
-  });
-}
+import type { BakeStatus } from '../../core/bake-rpc.ts';
+import { bakeBudget } from '../disk-budget.ts';
+import { BAKED_ENGINE, bakedStamp, pruneBakedFrames } from '../engine-baked.ts';
+import { engineBinary, engineCommand, hasPages } from '../engine-render.ts';
+import { tsxTarget } from '../tsx-target.ts';
 
 /** How far the second baking now got, for the Studio (`/api/events` `bake`): its project, composition and second, and
  * the share of its frames done, a few times a second. */
-export type BakeProgress = { project: string; composition: string; second: number; share: number; request?: string; framePart?: PreviewFrames };
+export type BakeProgress = {
+  project: string;
+  composition: string;
+  second: number;
+  share: number;
+  request?: string;
+};
 export const bakeEvents = new EventEmitter();
-/** A committed lossless picture is immediately playable. Video encode progress is sampled until the segment is published. */
 const PROGRESS_MS = 100;
-function progressOf(ctx: Context, composition: string, second: number, frames: number, request?: string, framePart?: PreviewFrames) {
-  let last = 0;
-  return (done: number) => {
-    const now = Date.now();
-    if (!framePart && done < frames && now - last < PROGRESS_MS) return;
-    last = now;
-    const e: BakeProgress = {
-      project: path.resolve(ctx.project.dir),
-      composition,
-      second,
-      share: Math.min(1, done / Math.max(1, frames)),
-      request,
-      ...(framePart ? { framePart } : {}),
+
+/** What a bake needs of a composition's format, as `moga-gpu --summary` tells it. */
+type Format = { fps: number; frames: number; pages: boolean };
+
+/** The composition's format, as the engine compiles it; an error names what does not compile. */
+function formatOf(file: string): Promise<Format> {
+  return new Promise((resolve, reject) => {
+    const p = spawn(engineBinary(), ['--source', file, '--summary'], { stdio: ['ignore', 'pipe', 'pipe'] });
+    let out = '',
+      err = '';
+    p.stdout.on('data', (b: Buffer) => (out += b));
+    p.stderr.on('data', (b: Buffer) => (err += b));
+    p.on('error', (e) => reject(new Error(`moga-gpu (${engineBinary()}): ${e.message}`)));
+    p.on('close', () => {
+      try {
+        const said = JSON.parse(out) as {
+          composition: { fps: number; duration: number; elements?: { kind?: string }[] } | null;
+          diagnostics: { message: string }[];
+        };
+        const c = said.composition;
+        if (!c) throw new Error(`the engine cannot draw it: ${said.diagnostics.map((d) => d.message).join('; ')}`);
+        resolve({ fps: c.fps, frames: Math.round(c.duration * c.fps), pages: hasPages(c.elements) });
+      } catch (e) {
+        reject(out ? e : new Error(`moga-gpu --summary: ${err.trim().split('\n').at(-1) ?? ''}`));
+      }
+    });
+  });
+}
+
+/** The composition as the engine draws it: its TSX file and format, or null for one in JSON (or a language). */
+async function engineTarget(ctx: Context, i: { composition: string; lang?: string }): Promise<{ file: string; f: Format } | null> {
+  const rel = tsxTarget(ctx.project.dir, { composition: i.composition, lang: i.lang });
+  if (!rel) return null;
+  const file = path.join(ctx.project.dir, rel);
+  return { file, f: await formatOf(file) };
+}
+
+/** The seconds a composition in JSON has: none of them bakes. */
+const jsonSeconds = (ctx: Context, i: { composition: string; lang?: string }) => {
+  const c = ctx.project.compiled({ composition: i.composition, lang: i.lang });
+  return Math.ceil(c.frames / c.meta.fps);
+};
+
+/** Frames `from`..`to` (both in) of a second's range as the engine draws them. */
+const framesOf = (f: Format, second: number) => {
+  const fps = Math.round(f.fps);
+  const from = second * fps;
+  return { from, to: Math.min(f.frames, from + fps) - 1 };
+};
+
+type Engine = { file: string; f: Format };
+type Said = {
+  n?: number;
+  key?: string;
+  done?: boolean;
+  drawn?: number;
+  kept?: number;
+  keys?: string[];
+};
+
+/** moga-gpu over frames from..to of `e`: `--keys` lists their keys, `--bake` draws and keeps those not kept. Each line it
+ * prints is handed to `line`; the last is its summary. Stopped (the process killed) by `signal`. */
+function engine(ctx: Context, e: Engine, from: number, to: number, mode: string[], line: (s: Said) => void, signal?: AbortSignal): Promise<Said> {
+  const run = engineCommand(e.f.pages, ctx.project.dir);
+  const args = ['--source', e.file, '--media', ctx.project.dir, '--from', String(from), '--to', String(to), '--stamp', bakedStamp(ctx.project.dir), ...mode];
+  return new Promise((resolve, reject) => {
+    const p = spawn(run.bin, [...args, ...run.outside], {
+      stdio: ['ignore', 'pipe', 'pipe'],
+      env: run.env,
+      signal,
+      killSignal: 'SIGKILL',
+    });
+    let rest = '',
+      err = '',
+      last: Said | undefined;
+    p.stdout.on('data', (b: Buffer) => {
+      const lines = (rest + b).split('\n');
+      rest = lines.pop()!;
+      for (const l of lines) {
+        if (!l.trim()) continue;
+        last = JSON.parse(l) as Said;
+        line(last);
+      }
+    });
+    p.stderr.on('data', (b: Buffer) => (err += b));
+    p.on('error', reject);
+    p.on('close', (code) => {
+      if (code === 0 && last?.done !== undefined) resolve(last);
+      else if (code === 0 && mode.includes('--keys') && last) resolve(last);
+      else reject(new Error(err.trim().split('\n').at(-1) || `moga-gpu exited ${code}`));
+    });
+  });
+}
+
+/** Every frame's key, and whether its file is kept, by second. */
+async function keysBySecond(ctx: Context, e: Engine) {
+  const fps = Math.round(e.f.fps);
+  const seconds = Math.ceil(e.f.frames / fps);
+  const said = e.f.frames ? await engine(ctx, e, 0, e.f.frames - 1, ['--keys'], () => {}) : { keys: [] };
+  const keys = (said as { keys?: string[] }).keys ?? [];
+  const dir = path.join(ctx.project.dir, BAKED_ENGINE);
+  const kept = new Set(fs.existsSync(dir) ? fs.readdirSync(dir) : []);
+  return Array.from({ length: seconds }, (_, s) => {
+    const of = keys.slice(s * fps, (s + 1) * fps);
+    return {
+      second: s,
+      keys: of,
+      baked: of.length > 0 && of.every((k) => kept.has(`${k}.rgba.z`)),
     };
-    bakeEvents.emit('bake', e);
-  };
-}
-
-function bakeSpan(c: Compiled, group?: string) {
-  if (!group) return { from: 0, to: bakeSeconds(c) };
-  const g = c.groups.find((g) => g.id === group);
-  if (!g) throw new Error(`Unknown inline composition: ${group}`);
-  return { from: g.start, to: g.end };
-}
-
-// Experimental desktop store. The media-stamped capture key names the bytes, and the
-// segment fingerprint lets the stage reject manifests for a different document or preview setting.
-function framePreviewBackend(ctx: Context, enabled?: boolean) {
-  return typeof process !== 'undefined' && (enabled ?? process.env.MOGA_FRAME_PREVIEW === '1') ? previewCaptureIdentity() : null;
-}
-function framePreview(ctx: Context, i: In, backend: string, write: false): Promise<BakeStatus>;
-function framePreview(ctx: Context, i: In, backend: string, write: true): Promise<Baked>;
-async function framePreview(ctx: Context, i: In, backend: string, write: boolean): Promise<BakeStatus | Baked> {
-  const target = { composition: i.composition, lang: i.lang };
-  const c = ctx.project.compiled(target);
-  const theme = i.theme ?? c.meta.theme ?? 'light';
-  const scale = bakeScaleOf(i.scale);
-  const how = { scale, motion: i.motion ?? 'full', previewScale: previewScaleOf(i.previewScale), group: i.group };
-  const { width, height } = bakeSize(c.meta.width, c.meta.height, scale);
-  const size = width * height * 4;
-  const fps = Math.round(c.meta.fps);
-  const span = bakeSpan(c, i.group);
-  const start = Math.floor(span.from),
-    end = Math.ceil(span.to);
-  const selected = write ? i.frame : undefined;
-  if (selected !== undefined && (selected < Math.floor(span.from * fps) || selected >= Math.min(c.frames, Math.ceil(span.to * fps))))
-    throw new Error('Preview frame outside composition');
-  const seconds: number[] =
-    selected !== undefined
-      ? [Math.floor(selected / fps)]
-      : write && i.seconds
-        ? [...new Set<number>(i.seconds)].filter((s) => s >= start && s < end)
-        : Array.from({ length: end - start }, (_, j) => start + j);
-  const parts: PreviewFrames[] = [];
-  const keys: Record<number, string> = {};
-  const counts = { drawn: 0, reused: 0, encodes: 0 };
-  const done: number[] = [];
-  let kept = 0,
-    skipped = 0,
-    pruned = false;
-  const dir = path.join(ctx.outDir, 'baked'),
-    framesDir = path.join(dir, 'frames');
-  const budget = bakeBudget(i.keep);
-  const variant = projectBakeKeys(c, theme, how.motion, scale, how.previewScale, how.group);
-  const ns = seconds.flatMap((s) => Array.from({ length: Math.min(fps, c.frames - s * fps) }, (_, j) => s * fps + j));
-  const pixelKeys = frameKeys(c, ns, { theme, scale, quality: 97, alpha: true, dir: ctx.project.dir, preview: how });
-  const files = write ? undefined : new Set(fs.existsSync(framesDir) ? fs.readdirSync(framesDir) : []);
-  // Past the budget, frames no current revision names go first, then this revision's farthest from the playhead; when
-  // only frames nearer than the second being baked are left, baking stops and the rest plays live (pruneBakeFrames).
-  let order: FrameOrder | undefined;
-  let used = 0,
-    full = false;
-  const stop = new AbortController();
-  const signal = ctx.signal ? AbortSignal.any([ctx.signal, stop.signal]) : stop.signal;
-  const room = () => {
-    const r = pruneBakeFrames(framesDir, budget, true, order);
-    used = r.bytes;
-    if (r.removed) pruned = true;
-    return !r.full;
-  };
-  const stored = (added: number) => {
-    used += added;
-    if (used > budget && !room()) stop.abort();
-  };
-  if (write) {
-    const all = Array.from({ length: Math.min(c.frames, end * fps) - start * fps }, (_, j) => start * fps + j);
-    const at = Math.round((i.playhead ?? (selected !== undefined ? selected / fps : (seconds[0] ?? 0))) * fps);
-    // Frames of a second that plays live in time go first, unless it is a second being baked now.
-    const live = new Set(((i.live ?? []) as number[]).filter((s) => !seconds.includes(s)));
-    const rank = frameRank(at, fps, live);
-    const frameOf = new Map(
-      frameKeys(c, all, { theme, scale, quality: 97, alpha: true, dir: ctx.project.dir, preview: how }).map((p, j) => [
-        bakeFrameFile(backend, p + variant.frame(all[j]!)),
-        all[j]!,
-      ]),
-    );
-    const limit = Math.max(0, ...(selected !== undefined ? [selected] : ns).map(rank));
-    order = { rank: (name) => (frameOf.has(name) ? rank(frameOf.get(name)!) : undefined), limit };
-    if (fs.existsSync(framesDir)) full = !room();
-  }
-  let pin: ReturnType<typeof holdPin> | undefined;
-  let offset = 0;
-  try {
-    for (const second of seconds) {
-      ctx.signal?.throwIfAborted();
-      if (full) break;
-      const from = second * fps,
-        length = Math.min(fps, c.frames - from);
-      const ids = pixelKeys.slice(offset, offset + length).map((p, j) => p + variant.frame(from + j));
-      offset += length;
-      const names = ids.map((id) => bakeFrameFile(backend, id));
-      const part: PreviewFrames = {
-        second,
-        segment: variant.segment(second),
-        fps,
-        width,
-        height,
-        files: names.map((name) => ((files ? files.has(name) : fs.existsSync(path.join(framesDir, name))) ? name.slice(0, 64) : null)),
-      };
-      part.missing = Object.fromEntries(names.flatMap((name, j) => (part.files[j] ? [] : [[j, name.slice(0, 64)]])));
-      parts.push(part);
-      if ((i.expectedSegment && i.expectedSegment !== part.segment) || size > 32 * 2 ** 20 || !opaqueBake(c, i.group)) {
-        part.files.fill(null);
-        skipped++;
-        continue;
-      }
-      if (write) {
-        pin ??= holdPin(ctx.project, target, c);
-        const before = counts.drawn;
-        const progress = progressOf(ctx, i.composition, second, length, i.request, part);
-        const index = selected === undefined ? 0 : selected - from;
-        try {
-          await feedBakeFrames({
-            dir: framesDir,
-            backend,
-            keys: selected === undefined ? ids : [ids[index]!],
-            from: from + index,
-            size,
-            previewWidth: width,
-            stored,
-            counts,
-            fresh: !!i.fresh,
-            pixels: false,
-            signal,
-            write: async () => {},
-            told: (n) => {
-              part.files[index + n - 1] = names[index + n - 1]!.slice(0, 64);
-              delete part.missing![index + n - 1];
-              if (selected === undefined) progress(n);
-            },
-            capture: async (missing, got) => {
-              const cap = capture();
-              if (!cap || cap.identity !== backend) throw new Error('Preview capture unavailable');
-              const page = await stagePage(ctx, c, pin!, theme, how);
-              await cap.frames(
-                page.url,
-                width,
-                height,
-                scale !== 1,
-                missing,
-                i.views,
-                (n, w, h, px) => {
-                  if (w !== width || h !== height) throw new Error('Unexpected preview dimensions');
-                  return got(n, px);
-                },
-                signal,
-              );
-            },
-          });
-        } catch (e) {
-          if (!stop.signal.aborted || ctx.signal?.aborted) throw e;
-          full = true;
-        }
-        if (part.files.every(Boolean) && before === counts.drawn) kept++;
-      }
-      if (part.files.every(Boolean)) {
-        done.push(second);
-        keys[second] = part.segment;
-      }
-    }
-  } finally {
-    pin?.release();
-    if (write) pruned = (await bakeStore(dir).settle(new Set(), budget, true, true, order)) || pruned;
-  }
-  if (!write) return { seconds: end, baked: done, keys, frameParts: parts, ...(i.group ? { span } : {}) };
-  return {
-    composition: i.composition,
-    seconds: seconds.length,
-    baked: done.length - kept,
-    kept,
-    skipped,
-    keys,
-    frameParts: parts,
-    pruned,
-    ...(full ? { full } : {}),
-    ...counts,
-  };
+  });
 }
 
 export const BAKE_OPERATIONS: Operation[] = [
   rpcOperation('bake_status', {
-    writes: true,
+    writes: false,
     idempotent: true,
     fr: 'FR4',
-    description: 'List completed preview seconds for this composition and its preview settings, restoring the playback index if a bake was interrupted.',
+    description:
+      "List the seconds of a composition whose frames the engine has baked as it is now. With keys, each second's frame keys (the files in out/baked/engine/).",
     positional: ['composition'],
     run: async (ctx, i) => {
-      const backend = framePreviewBackend(ctx, i.framePreview);
-      if (backend) return framePreview(ctx, i, backend, false);
-      const c = ctx.project.compiled({ composition: i.composition, lang: i.lang });
-      const span = bakeSpan(c, i.group);
-      const seconds = Math.ceil(span.to);
-      const files = await bakeStore(path.join(ctx.outDir, 'baked')).published();
-      const baked: number[] = [];
-      const keys: Record<number, string> = {};
-      // with keys, every second's: the stage plays a second baked only by the key worked out here (runtime/baked.ts)
-      const all: Record<number, string> = {};
-      if ((files.size || i.keys) && opaqueBake(c, i.group)) {
-        const { segment } = projectBakeKeys(c, i.theme ?? c.meta.theme ?? 'light', i.motion, bakeScaleOf(i.scale), previewScaleOf(i.previewScale), i.group);
-        for (let s = Math.floor(span.from); s < seconds; s++) {
-          const key = segment(s);
-          if (i.keys) all[s] = key;
-          if (files.has(key)) {
-            baked.push(s);
-            if (i.keys) keys[s] = key;
-          }
-        }
-      }
-      return { seconds, baked, ...(i.group ? { span } : {}), ...(i.keys ? { keys, segments: all } : {}) };
+      const e = await engineTarget(ctx, i);
+      if (!e) return { seconds: jsonSeconds(ctx, i), baked: [] };
+      const all = await keysBySecond(ctx, e);
+      const status: BakeStatus = {
+        seconds: all.length,
+        baked: all.filter((s) => s.baked).map((s) => s.second),
+      };
+      if (i.keys) status.frames = Object.fromEntries(all.map((s) => [s.second, s.keys]));
+      return status;
     },
   }),
   rpcOperation('bake', {
@@ -494,104 +165,98 @@ export const BAKE_OPERATIONS: Operation[] = [
     idempotent: true,
     fr: 'FR4',
     description:
-      'Bake seconds of a composition for the preview: each second rendered frame-exact and kept as a video in out/baked/ that the preview plays instead of painting. Seconds already baked as the composition is now are kept. Without seconds, the whole film.',
+      'Bake seconds of a composition for the preview: each frame drawn by the engine, as the preview and an export draw it, and kept in out/baked/engine/ by its key, which the preview shows instead of drawing it. Frames already baked as the composition is now are kept. Without seconds, the whole film. Only a TSX composition bakes; one in JSON plays live until it is migrated (convert_project).',
     positional: ['composition'],
     run: async (ctx, i) => {
-      const backend = framePreviewBackend(ctx, i.framePreview);
-      if (backend) return framePreview(ctx, i, backend, true);
-      if (i.frame !== undefined || i.expectedSegment !== undefined) throw new Error('This server does not support individual preview frames');
       const t0 = Date.now();
-      const target: BakeTarget = { composition: i.composition, lang: i.lang };
-      const c = ctx.project.compiled(target);
-      const theme = i.theme ?? c.meta.theme ?? 'light';
-      const fps = Math.round(c.meta.fps);
-      const motion: string = i.motion ?? 'full';
-      const scale = bakeScaleOf(i.scale);
-      const previewScale = previewScaleOf(i.previewScale);
-      const look = { motion, previewScale, ...(i.group ? { group: i.group } : {}) };
-      const { segment, frame } = projectBakeKeys(c, theme, motion, scale, previewScale, i.group);
-      const span = bakeSpan(c, i.group);
-      const start = Math.floor(span.from),
-        end = Math.ceil(span.to);
-      const seconds: number[] = (i.seconds ?? Array.from({ length: end - start }, (_, n) => start + n)).filter((s: number) => s >= start && s < end);
-      const dir = path.join(ctx.outDir, 'baked');
-      const store = bakeStore(dir);
-      const touched = new Set<string>();
-      const keys: Record<number, string> = {};
-      const opaque = opaqueBake(c, i.group);
-      const counts = { drawn: 0, reused: 0, encodes: 0 };
-      const budget = bakeBudget(i.keep);
-      const framesDir = path.join(dir, 'frames');
-      const cache: NativeCache = {
-        fresh: !!i.fresh,
-        stored: frameWriterBudget(framesDir, budget),
-        key: frame,
+      const e = await engineTarget(ctx, i);
+      const base = {
+        composition: i.composition,
+        theme: i.theme ?? 'light',
+        motion: i.motion ?? 'full',
+        scale: 1,
+        previewScale: 1,
       };
-      let pinned: ReturnType<typeof holdPin> | undefined;
-      let pruned = false;
-      let skipped = 0,
-        baked = 0,
-        kept = 0;
+      if (!e) {
+        const all = jsonSeconds(ctx, i);
+        const asked = (i.seconds ?? Array.from({ length: all }, (_, s) => s)).filter((s: number) => s >= 0 && s < all);
+        return {
+          ...base,
+          seconds: asked.length,
+          baked: 0,
+          kept: 0,
+          skipped: asked.length,
+          ms: Date.now() - t0,
+        };
+      }
+      const fps = Math.round(e.f.fps);
+      const all = Math.ceil(e.f.frames / fps);
+      const seconds = [...new Set<number>(i.seconds ?? Array.from({ length: all }, (_, s) => s))].filter((s) => s >= 0 && s < all).sort((a, b) => a - b);
+      const keys: Record<number, string[]> = {};
+      let baked = 0,
+        kept = 0,
+        drawn = 0;
+      const project = path.resolve(ctx.project.dir);
+      // one engine run per stretch of seconds in a row: it starts (compiles, loads faces, opens the device) once
+      const runs: number[][] = [];
+      for (const s of seconds) {
+        const last = runs.at(-1);
+        if (last && last.at(-1) === s - 1) last.push(s);
+        else runs.push([s]);
+      }
       try {
-        for (const s of seconds) {
+        for (const run of runs) {
           ctx.signal?.throwIfAborted();
-          if (!opaque) {
-            skipped++;
-            continue;
+          const from = framesOf(e.f, run[0]!).from,
+            to = framesOf(e.f, run.at(-1)!).to;
+          // the frames each second has had kept so far, told as its share
+          const done = new Map<number, number>();
+          let told = 0;
+          const said = await engine(
+            ctx,
+            e,
+            from,
+            to,
+            ['--bake', path.join(ctx.project.dir, BAKED_ENGINE), ...(i.fresh ? ['--fresh'] : [])],
+            (l) => {
+              if (l.n === undefined) return;
+              const second = Math.floor(l.n / fps);
+              const n = (done.get(second) ?? 0) + 1;
+              done.set(second, n);
+              const { from: a, to: b } = framesOf(e.f, second);
+              const now = Date.now();
+              if (n < b - a + 1 && now - told < PROGRESS_MS) return;
+              told = now;
+              const p: BakeProgress = {
+                project,
+                composition: i.composition,
+                second,
+                share: Math.min(1, n / (b - a + 1)),
+                request: i.request,
+              };
+              bakeEvents.emit('bake', p);
+            },
+            ctx.signal,
+          );
+          drawn += said.drawn ?? 0;
+          for (const s of run) {
+            const { from: a, to: b } = framesOf(e.f, s);
+            keys[s] = (said.keys ?? []).slice(a - from, b - from + 1);
+            if (done.has(s)) baked++;
+            else kept++;
           }
-          const key = segment(s);
-          // asked for again: the newest, so the last to go when out/baked/ is full
-          if (!i.fresh && (await store.keep(key))) {
-            touched.add(`${key}.mp4`);
-            if (i.keys) keys[s] = key;
-            kept++;
-            continue;
-          }
-          const from = s * fps,
-            to = Math.min(c.frames, from + fps);
-          const told = progressOf(ctx, i.composition, s, to - from, i.request);
-          // the store removes the temporary file when the bake fails or stops, and publishes it only once it is whole
-          const draw = async (tmp: string) => {
-            // Every stage in this bake reads the same revision, even if the project changes while an encoder waits.
-            pinned ??= holdPin(ctx.project, target, c);
-            const how = { ...look, scale, theme, views: i.views, from, to, out: tmp, counts, told };
-            if (grades(c, from, to) || !(await bakeCaptured(ctx, c, pinned, how, cache))) await bakeRendered(ctx, c, pinned, how);
-            ctx.signal?.throwIfAborted();
-            return true;
-          };
-          let published: boolean;
-          try {
-            published = await store.write(key, draw);
-          } catch (e) {
-            if (ctx.signal?.aborted) throw e;
-            throw new Error(`bake: could not bake second ${s}: ${(e as Error).message}`);
-          }
-          if (!published) {
-            skipped++;
-            continue;
-          }
-          touched.add(`${key}.mp4`);
-          if (i.keys) keys[s] = key;
-          baked++;
         }
       } finally {
-        // what was baked before a stop counts too
-        pinned?.release();
-        pruned = await store.settle(touched, budget, true);
+        pruneBakedFrames(ctx.project.dir, bakeBudget(i.keep));
       }
       return {
-        composition: i.composition,
-        theme,
-        motion,
-        scale,
-        previewScale,
+        ...base,
         seconds: seconds.length,
         baked,
         kept,
-        skipped,
-        ...counts,
-        ...(i.keys ? { keys } : {}),
-        ...(pruned ? { pruned } : {}),
+        skipped: 0,
+        drawn,
+        ...(i.keys ? { frames: keys } : {}),
         ms: Date.now() - t0,
       };
     },

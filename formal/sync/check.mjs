@@ -1,4 +1,4 @@
-// Model-checks formal/sync/Room.tla (live sync's room and its copies) with TLC, once per config, and compares each
+// Model-checks the live sync models with TLC, once per config, and compares each
 // result with what the config is expected to give (EXPECT below); formal/tlc.mjs runs it.
 import path from 'node:path';
 import { check } from '../tlc.mjs';
@@ -92,7 +92,49 @@ const SAVE = {
   SaveForce: 'Compatible violated', // A stale forced save ignores support for the new snapshot.
 };
 
+// #1592. Concurrent first additions and removals must preserve the other copy's independent changes.
+const COLLECTIONS = {
+  Collections: 'pass',
+  WholeThread: 'Kept violated', // First replies overwrite each other on a note with no thread.
+  WholeTags: 'Kept violated', // A tag change writes back an older set of tags.
+  WholeLocale: 'Kept violated', // Both copies created the same locale file with different keys.
+  StaleCollection: 'Agree violated', // The room publishes the sender's original value after merging.
+};
+
+// #1593. The inverse has left its copy. Explicit writes race it on the way to the room.
+const REVERSAL = {
+  Reversal: 'pass',
+  ReversalBefore: 'Preserved violated', // A late inverse is applied like an explicit edit.
+  ReversalValue: 'Preserved violated', // Comparing values misses a write of the same value.
+  ReversalTail: 'Preserved violated', // A partial log is taken as proof that a field is unchanged.
+  ReversalBatch: 'Preserved violated', // One conflict drops independent inverse fields.
+  ReversalMixed: 'Preserved violated', // Expiry drops explicit edits sent with an inverse.
+  ReversalWitness: 'NoPartialABA violated', // Both intervening writes and the surviving inverse actually ran.
+};
+
+// #1619. Crash between file replacements or after recording the inverse, and lose its reply.
+const MULTI_FILE = {
+  MultiFile: 'pass',
+  MultiForget: 'Atomic violated', // A partial inverse becomes an outside edit.
+  MultiBlind: 'Atomic violated', // Recovery writes over another editor's post-crash changes.
+  MultiDuplicate: 'Once violated', // Restart has forgotten an accepted sequence number.
+  MultiWitness: 'NoLostAnswer violated', // A peer write, lost reply, replay and fresh join all ran.
+};
+
 check(here, 'Room', EXPECT, [
+  { module: 'MultiFile', expect: MULTI_FILE },
   { module: 'Undo', expect: UNDO },
   { module: 'Save', expect: SAVE },
+  { module: 'Collections', expect: COLLECTIONS },
+  { module: 'Reversal', expect: REVERSAL },
+  {
+    module: 'BranchPins',
+    expect: {
+      BranchPins: 'pass',
+      PinsLatest: 'Exact violated',
+      PinsPartial: 'ReadyOnly violated',
+      PinsOrder: 'Exact violated',
+      PinsWitness: 'NoReplay violated',
+    },
+  },
 ]);

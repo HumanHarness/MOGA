@@ -188,9 +188,13 @@ A config per guard shows each fails without it (upload first, the sweep's guard 
 
 <a id="offline"></a>
 
-## Offline: replay, never merge, never two copies
+## Offline replay
 
 A copy that loses the room keeps editing; its changes queue in order. On reconnect, however long it was away, it catches up and then sends its queue. Each queued change is applied against the room's document as it is now: a property someone else set since is overwritten by this later change, and a change to an element that no longer exists is dropped, so is one to an element removed and made again under its id since (the room stamps each item of an id-keyed array with the revision it was made at, `$born`, and a change says the stamp it saw; [tsx-format](tsx-format.md#recommend)). The person sees "N 处修改没能应用" when any were dropped; they stay in this copy's history and can be brought back.
+
+For a few collections the unit of an edit is smaller than the file or array. Two people can post the first replies on a piece of feedback, add different tags, or create the same language file with different translations. Keep both contributions. Replies have their own ids. A change to tags says which names were present before the edit so that it removes only the names the writer took out and adds only the new ones. Two first translations of the same string still follow room order. First read marks in `library/reads.json` combine by reader and feedback id. Browser tabs use the same rules when merging their local files.
+
+A writer sends an ordinary patch with an optional merge instruction for these cases. The room resolves it against the current document and stores and broadcasts the resulting patch. A reader applies the published value, including during catch-up. A Hub predating this change can still apply the ordinary patch. Deploy the Hub before relying on the new writers. Existing documents need no conversion.
 
 **Nobody is overwritten without knowing it** (`ops/live-over.ts`). When a value this copy changed while away was also set by another copy meanwhile, this copy's change still wins (it comes later), but it says so: its change carries which values it set over newer ones and whose they were (`over`, passed on by the room), and both devices are told once, "离线时改的 N 处覆盖了 Desk 后来改的值" here and "Laptop 离线时的修改覆盖了你后来改的 N 处" there. Each side keeps the value it lost and can put it back with one press (改回对方的 / 改回我的, `live_sync_restore`), which is an edit like any other and syncs. Two copies online that change one value within the same moment are told the same way.
 
@@ -229,14 +233,18 @@ An element's keyframes are its `anim`, an array of segments (`{ prop, from, to, 
 Now:
 
 - **An array whose items all have a `prop` and no `id` is addressed per prop** (`core/sync-patch.ts`): `@<prop>` names that prop's segments, in their order; a change sets or removes them together, and the props' order is a change of its own (`order` with `@<prop>` names), as with id-keyed items. An element's first keyframes make its `anim`; taking its last away removes the segments and then the array only when nothing is left in it (`del` with `empty`), so another device's keyframes added meanwhile stay. Segments of one prop not kept together are said as one value as before, so every copy still ends the same.
-- **Two edits of the same value's keyframes** are still decided by the room: the later wins, as with any property ([room](#room)).
+- **Two edits of one curve** can keep both recordings when their influence on the curve is provably separate. The copy supplies the prior curve as an optional hint. The room compares it with the proposed and current curves, including interpolated frames outside the edited stops. The room publishes the resulting value so older readers can use it. Touching or overlapping ranges, unsupported expressions and an old room retain the whole-property ordering rule. Two offline batches with interleaved ranges also use whole-property order when neither fits in an unchanged interval of the other. A reversal in flight can pass only if the room can prove independence from each intervening peer write. See `formal/keys/Ranges.tla` and `test/collaboration-keyframes.test.ts`.
 - **Mixed versions.** A copy says `keys` in its hello and the room says `keys` in its answer. A copy talks per prop only to a room that said so; to a room from before it says the whole array, as before. A copy from before (no `keys`) hears a change said per prop as the whole array as the room has it right after (`legacy` beside the message, `hub/room.ts` legacyChanges), and a catch-up holding one comes to it as the whole project. Deploy order does not matter.
 
 Checked for every order in a small model (`pnpm verify:keys`, `formal/keys/Keyframes.tla`: three copies editing and undoing two values' keyframes; `Before.cfg`, the code before, loses one; `Mixed.cfg`, a copy from before among new ones, agrees) and on the real code (`test/keyframe-sync.test.ts`, with seeded random edits on new copies and copies from before; `test/sync-patch.test.ts`).
 
 <a id="undo"></a>
 
+An explicit TSX rename or move of a single subtree can carry an independent attribute edit across the change. A copy remembers the relocation while its batch awaits acknowledgement. A reused identity, a deletion or ambiguous structure cannot establish a relocation. Matching the contents of two elements alone would attach edits to unrelated work. See `formal/tsx/Refactor.tla`.
+
 ## Undo is per copy
+
+On the desktop a multi-file reversal can be interrupted between file replacements. The recovery record belongs to this device in the MOGA home, outside project history and outside the files carried by the room. Under the project lock, the complete history entry determines whether to finish cleaning up or roll back the partial replacement. A file changed independently on disk must survive recovery. This mechanism covers a process exit with the same local project, history objects and home. Browser storage has its own mirror and failure handling.
 
 Undo is itself a change and syncs like one. Each copy (each device, each tab) undoes only the changes made on it, its agents' included, never another device's. _Changed 2026-12-06, replacing "never an agent's": Cmd+Z taking back an agent's change that went wrong is what the person wants._
 
@@ -247,6 +255,12 @@ For example, Alice changes a rectangle's width, height and radius in one operati
 For JSON and TSX, check both the value now and later remote changes to overlapping paths, including a value changed back. Keep a file edited elsewhere when a whole replacement, deletion or parse failure makes a safe reversal impossible. An untouched file can return byte for byte. Prepare the changes together and roll back prior replacements on a write failure. A process killed mid-write still has no cross-file crash transaction. Restoring a specific version remains a separate, deliberate action.
 
 This follows [Yjs on tracking origins](https://docs.yjs.dev/api/undo-manager) and [Figma on deriving redo from undo](https://www.figma.com/blog/how-figmas-multiplayer-technology-works/). MOGA applies these principles to its existing commit log.
+
+### A reversal on the way to the room
+
+A second copy can edit a field while the first copy is already undoing it. The first copy has yet to hear that edit. It marks which patches in its send came from an undo or redo and the room revision they rely on. The room checks the intervening changes before applying those patches. An overlapping edit by another copy wins even when the value changed back. The rest of the reversal and explicit edits in the same send can still land.
+
+If the room no longer has the full interval, it drops the guarded patches. The acknowledgement counts dropped changes and the sender records any correction as synced. A peer can write the exact value the reversal would have restored. A local history record keeps the superseded paths even if the bytes already match. For a full state after a lost acknowledgement, the room retains the skipped patch indexes with the last accepted sequence for that copy. The copy keeps the pending reversal with its agreed state so that a retry cannot silently turn it into a new explicit edit. The protection requires an updated writer and Hub. An older writer sends ordinary edits.
 
 Why: Cmd+Z undoing what someone did on another device would surprise the person; undoing what an agent just did here is often the point.
 
@@ -267,6 +281,8 @@ On a computer, the app (`moga serve`) is the project's one copy in the room; a C
 What the room and the app last agreed on is kept in the MOGA home (`sync/<room>.json`), so an edit made while the app was closed, by an agent or by hand, is found by comparing the files with it when the app opens, and sent on top of what other copies changed meanwhile.
 
 <a id="media"></a>
+
+In the browser an open copy pauses writes when the account changes. The original account can resume. A failed OPFS flush keeps pending writes in memory for a retry when the tab becomes active. Closing the tab before storage recovers can still lose those writes. See `formal/opfs/TabRecovery.tla`.
 
 ## Media: the index syncs at once, the bytes follow
 
@@ -385,6 +401,8 @@ Chats are part of the document and sync from the first phase of chats. Each chat
 **Built so far** (#556, #557, #558): `chats/<id>.json` syncs as a document, its messages merged by id, and is held back while a turn runs in it on this computer (`agent/working.ts` tells live sync), so a turn reaches the other copies as one change when it ends; meanwhile its reply goes out as it grows, at most once a second, passed on by the room and not kept. Each new chat records its home device (`home`). A message to a Claude Code or Codex chat whose home is another device (`chat_send`) becomes an _ask_: the room keeps it until that device, joined, has run it (in the room's order, one at a time; `moga serve` runs it with `chat_send`), and every copy shows it waiting (`get_chat`), with "电脑离线，上线后执行" while the home device is not there. The home device says it is done only once the turn is in the room, so the conversation is there when the wait ends. A message sent here with an API engine runs here, with this device's key (keys stay in the MOGA home, never in a project); what this copy had asked the home device and still waits is taken back and carried into it. An API conversation's context (`chats/<id>.context`) stays where its turns ran. The open chat in the Studio follows another copy's turn as it grows (the event stream says the chat changed; the Studio reads it again with the turn so far), and stopping a turn from any copy stops it on its home device (the room passes `stop` on).
 
 <a id="kinds"></a>
+
+The room keeps a request until it is withdrawn or completed. A reconnect rebuilds pending requests from the room. A read-only home waits for edit access. A cancellation can discard a queued request, but cannot recall a tool that already ran. If delivery is uncertain, inspect the conversation and resulting versions before asking again. This protocol does not elect another home after a crash. See `formal/agent/Handoff.tla` and `formal/access/InFlight.tla`.
 
 ## What syncs and how it merges: one table
 

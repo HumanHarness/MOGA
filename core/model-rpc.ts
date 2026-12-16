@@ -1,6 +1,6 @@
-// The model services the api engine answers with on the person's own key, and the panels a project adds to the Studio.
+// The model services the api engine answers with on the person's own key.
 // The inputs the operation registry and the Studio's Hono client share for list_providers, set_provider, list_models,
-// remove_model, remove_provider and list_plugins, and what each answers.
+// remove_model and remove_provider, and what each answers.
 
 /** Every model service agent/providers.ts knows, by id, in its order (test/model-rpc.test.ts keeps them one). */
 export const PROVIDER_IDS = [
@@ -65,7 +65,6 @@ export const modelInputs = {
     required: ['provider'],
     properties: { provider: PROVIDER_ID },
   },
-  list_plugins: { type: 'object', properties: {} },
 } as const;
 
 /** A model service as Settings lists it: whether it has a key (never the key), its model and the ones it suggests. */
@@ -92,8 +91,6 @@ export type ProviderRow = {
 export type Need = 'service' | 'key' | 'url' | 'model';
 /** A model as the service lists it, with its display name where it gives one. */
 export type ModelInfo = { id: string; name?: string };
-/** A panel a project adds to the Studio (plugins/<id>/plugin.json). */
-export type Plugin = { id: string; title: string; icon: string; place: 'side' | 'sub'; order: number; url: string };
 
 export type ModelResults = {
   list_providers: { active: string | null; providers: ProviderRow[] };
@@ -104,5 +101,4 @@ export type ModelResults = {
   remove_model: { provider: string; added: string[]; model: string | null };
   /** A custom service forgotten: its address, key and models. The active service after it, if any is left. */
   remove_provider: { provider: string; active: string | null };
-  list_plugins: Plugin[];
 };

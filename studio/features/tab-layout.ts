@@ -11,8 +11,6 @@ export const DEFAULT_PLACE: TabsPlace = 'right';
 export const tabsPlace = signal<TabsPlace>(DEFAULT_PLACE);
 /** The column's list of the elements of the composition in front is open (folded, only its heading shows). */
 export const elementsOpen = signal(true);
-/** The column's list of the values an element's own tab tunes (features/params.tsx) is open. */
-export const paramsOpen = signal(true);
 /** The person picked the column's side themselves (its side button, a tab's menu, Settings), so it is kept. */
 let chosen = false;
 
@@ -24,8 +22,8 @@ export const TAB_MAX = 360;
 export const ICONS_BELOW = 128;
 export const tabWidth = signal(TAB_WIDTH);
 /** How much of the column's height its tabs take when the elements or values under them are open (the rest is theirs),
- * as the person dragged the line between them; never more than the tabs need (tab-column.tsx). */
-export const tabsShare = signal(0.5);
+ * as the person dragged the line between them; null fits the list until the first drag. */
+export const tabsShare = signal<number | null>(null);
 /** The width a click on the handle folded the column from, which the next click opens it back to. */
 let unfolded = TAB_WIDTH;
 /** The column is folded to its narrowest (a click on its handle, or dragged there). */
@@ -45,7 +43,6 @@ const save = () =>
       unfolded,
       share: tabsShare(),
       elements: elementsOpen(),
-      params: paramsOpen(),
     }),
   ).catch(() => {});
 
@@ -59,7 +56,6 @@ void Storage.getItem('moga.tabs')
       unfolded?: number;
       share?: number;
       elements?: boolean;
-      params?: boolean;
     };
     chosen = s.chosen === true && (s.place === 'left' || s.place === 'right');
     tabsPlace.set(chosen ? (s.place as TabsPlace) : DEFAULT_PLACE);
@@ -67,21 +63,19 @@ void Storage.getItem('moga.tabs')
     if (typeof s.unfolded === 'number') unfolded = clamp(s.unfolded);
     if (typeof s.share === 'number') tabsShare.set(Math.max(0.1, Math.min(0.9, s.share)));
     elementsOpen.set(s.elements !== false);
-    paramsOpen.set(s.params !== false);
     // a strip along the header (`top`), or a side saved before it was chosen, is the default side from now on
     if (s.place !== undefined && s.place !== tabsPlace()) save();
   })
   .catch(() => {});
 
-export function setTabs(s: { place?: TabsPlace; width?: number; share?: number; elements?: boolean; params?: boolean }) {
+export function setTabs(s: { place?: TabsPlace; width?: number; share?: number | null; elements?: boolean }) {
   if (s.place !== undefined) {
     tabsPlace.set(s.place);
     chosen = true;
   }
   if (s.width !== undefined) tabWidth.set(clamp(s.width));
-  if (s.share !== undefined) tabsShare.set(Math.max(0.1, Math.min(0.9, s.share)));
+  if (s.share !== undefined) tabsShare.set(s.share === null ? null : Math.max(0.1, Math.min(0.9, s.share)));
   if (s.elements !== undefined) elementsOpen.set(s.elements);
-  if (s.params !== undefined) paramsOpen.set(s.params);
   save();
 }
 /** A click on the column's handle: folds the column to its narrowest, or opens a folded one back to the width it was

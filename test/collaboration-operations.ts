@@ -54,7 +54,7 @@ export const other = {
   'Services and diagnostics': 'share_feedback beta_redeem beta_apply beta_invites beta_sign_out save_curve_preset delete_curve_preset doctor track',
   'Other projects': 'new_project duplicate_project',
   'Exports and jobs':
-    'pack_folder pack_component pack_project_package pack_media export_logs pin cut_still render bake_status bake export_html create_proxy proxy_demand jobs cancel export_project pack_project export_feedback export_item',
+    'pack_folder pack_component pack_project_package pack_media export_logs pin cut_still render bake export_html create_proxy proxy_demand jobs cancel export_project pack_project export_feedback export_item',
   'Device and Studio': [
     'set_orchestration downloads link e2ee_setup e2ee_unlock set_provider add_model remove_model remove_provider set_memory',
     'record_activity set_analytics set_feedback_text set_price proxy_settings open_project index_folder reveal move_project forget_project delete_project project_cover show_in_studio',
@@ -78,7 +78,7 @@ export const remaining = {
   Review:
     'list_feedback_tags list_notes feedback_state features list_features cases distill check_lint_rule recall_feedback trail list_examples get_example check_examples',
   'Media, files and staging': [
-    'read_picture media_credits list_references list_media find_media media_state upload_part missing_references missing_media',
+    'read_picture media_credits list_references list_media find_media source_uses media_state upload_part missing_references missing_media',
     'list_codebases list_sites read_document reference_frame',
   ].join(' '),
   'Project and library': [
@@ -86,18 +86,17 @@ export const remaining = {
     'taste list_styles list_motion used_in element_params timeline_rows read_item timeline search read_tsx list_presets performance_keys',
     'control_bake_target tool_console_target tool_panel tool_gesture_target browse list_templates get_template list_skills list_strings',
   ].join(' '),
-  'Inspect and render': 'preview_component lint motion elements_at still look profile sheet preview compare',
-  'Device and settings':
-    'list_plugins list_engines list_providers memory usage activity logs analytics list_prices list_projects working_projects indexed_folders',
+  'Inspect and render': 'preview_component lint motion elements_at still look profile sheet preview compare bake_status',
+  'Device and settings': 'list_engines list_providers memory usage activity logs analytics list_prices list_projects working_projects indexed_folders',
 };
 
 // Relayed tags have the same meaning in both directions, although the payloads can differ.
 const relay = {
   progress: 'Announce upload progress. MediaQuota covers storage. Progress notices are unmodeled.',
-  ask: 'Keep a request for the home device and report whether that device is online. No queue model.',
+  ask: 'Keep a request for the home device and report whether that device is online. See agent/Handoff and access/InFlight.',
   turn: 'Relay a chat update. No streaming model.',
-  done: 'Remove a queued request by id. No queue model.',
-  stop: 'Request a chat stop. No cancellation model.',
+  done: 'Remove a queued request by id. See agent/Handoff and access/InFlight.',
+  stop: 'Request a chat stop. See agent/Handoff for pending work, excluding running tool effects.',
   presence: 'Relay current participants, send a fresh list on join and clear on departure. See presence/Remote.',
 } satisfies Record<ToRoom['t'] & FromRoom['t'], string>;
 
@@ -152,9 +151,9 @@ if (import.meta.main) {
       'This cross-cutting list repeats names from the tables. A missing hint does not establish that an operation stays offline.',
       external.join(' '),
       '## What the models check',
-      'Room.Edit stands for a changed property. Tsx checks tree edits and Keyframes checks changes per property. Undo checks which fields each copy can still undo or redo after delivery.',
+      'Room.Edit stands for a changed property. Tsx checks tree edits and Keyframes checks changes per property. Undo checks which fields each copy can still undo or redo after delivery. Reversal checks peer edits in flight. Collections checks independent first replies, tags and translations.',
       'Save checks private snapshot promotion while another copy converts the project or saves. Room checks delivery separately. The registry entries above are not individual TLA+ actions.',
-      'The seeded walk in test/collaboration-monkey.test.ts drives set_tsx_attrs, undo and redo. Other operations need their own implementation checks.',
+      'The seeded walk in test/collaboration-monkey.test.ts drives set_tsx_attrs, undo and redo. The scheduled walk in test/collaboration-schedule.test.ts adds replies, tags and translations and separates sends from acknowledgements. Other operations need their own implementation checks.',
       '## Live protocol',
       table('Copy to room', toRoom),
       table('Room to copy', fromRoom),

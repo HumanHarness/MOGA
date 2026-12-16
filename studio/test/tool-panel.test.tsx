@@ -170,12 +170,9 @@ for (const colorScheme of ['dark', 'light'] as const)
         await app.waitFor('id:console');
         await app.wait(350);
         await screenshot('column');
-        await app.press('id:rail-properties');
-        await app.waitFor('id:tsx-props', { timeout: 15000 });
-        await app.waitFor('id:console-light');
         await app.waitFor('id:console-rhythm-x');
         await app.waitFor('id:console-rhythm-y');
-        const panel = app.layout('id:panel-properties')!;
+        const panel = app.layout('id:tab-column-below')!;
         const control = app.layout('id:console')!;
         expect(control.x >= panel.x && control.x + control.width <= panel.x + panel.width + 1).toBe(true);
         await app.waitFor('id:console', { timeout: 30000 });
@@ -212,6 +209,7 @@ for (const colorScheme of ['dark', 'light'] as const)
           await app.press('id:console-apply');
           await app.waitFor('id:console-saved', { timeout: 30000 });
           await app.press('id:tsx-layer-meter');
+          await app.press('id:tsx-layer-meter-properties');
           await app.waitFor('id:tsx-value-meter-scale-key');
           await screenshot('inspector-layer');
           await app.press('id:tsx-node-bar');
@@ -225,13 +223,8 @@ for (const colorScheme of ['dark', 'light'] as const)
           await app.waitFor('id:tsx-global');
           await app.press('id:rail-graph');
           await app.waitFor('id:graph-pane');
-          expect(app.shows('id:tsx-props')).toBe(true);
+          expect(app.shows('id:rail-properties')).toBe(false);
           await screenshot('graph');
-          await app.keyboard.press('f1');
-          await app.waitUntil(() => !app.shows('id:tsx-props'));
-          await app.press('id:preview-properties');
-          await app.waitFor('id:console');
-          expect(app.shows('id:console-light')).toBe(false);
           await app.waitFor('id:console-motion');
           await app.press('id:tsx-layer-meter');
           await app.waitFor('id:tsx-layer-meter');

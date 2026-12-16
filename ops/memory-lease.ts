@@ -1,8 +1,7 @@
-// One pool of memory for everything that draws in this MOGA process: the headless Chromium pages of renders and bakes,
-// and on a Mac the capture views that bake the preview (ops/capture-mac.ts). The pool is the budget ops/memory.ts
-// decides (the person's cap, else half the machine) less the Studio's own share, counted in MiB, an Effect Semaphore
-// with a permit per MiB. Before, each of them asked pagesFor for its share of the whole budget, so a render, a bake and
-// the capture running at once could each count on all of it (the capture alone took 2-10 GB beside the stage's 0.6-3.7).
+// One pool of memory for everything that draws in this MOGA process: the headless Chromium pages of renders. The pool
+// is the budget ops/memory.ts decides (the person's cap, else half the machine) less the Studio's own share, counted in
+// MiB, an Effect Semaphore with a permit per MiB. Before, each job asked pagesFor for its share of the whole budget, so
+// several running at once could each count on all of it.
 // - A lease asks for up to `want` pages of a kind. The first is always granted, so every job goes on (it takes its
 //   share when there is one, and none when the pool is spent); each one more only while the pool has its share then.
 // - Leases are scoped (Effect.acquireRelease): what a job took goes back when it ends, fails or is stopped.

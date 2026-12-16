@@ -7,7 +7,8 @@
 // engine/convert.ts writes it, made when it is first moved, trimmed or cut. Each edit is taken or refused with why, and a
 // refused one changes nothing. Pure: ops/tsx-nodes.ts reads and writes the file.
 import { canonValue, freeId, type TsxEl, type TsxTree } from './tsx-tree.ts';
-import { findElement, swapAt, type AttrWritten } from './tsx-attr.ts';
+import { isDiscrete, trackKind } from './tsx-inputs.ts';
+import { findElement, setAttr, swapAt, type AttrWritten } from './tsx-attr.ts';
 import { sourceOf, valueOf, type Stop } from './tsx-values.ts';
 
 /** One timeline edit. Times are seconds on the composition's clock; `by` is signed seconds. */
@@ -224,6 +225,8 @@ function keys(tree: TsxTree, e: Extract<TimeEdit, { edit: 'keys' }>): AttrWritte
   const src = f.el.attrs[e.attr];
   const v = src === undefined ? null : valueOf(src);
   if (!v || v.kind !== 'keys') return refuse(`\`${f.path.join('/')}\`'s ${e.attr} has no keyframes`);
+  const discrete = isDiscrete(trackKind(tree, f.el, e.attr, src!) ?? '');
+  if (discrete && e.ease !== undefined && e.ease !== 'hold') return refuse('a discrete track holds its value');
   const picked = (s: Stop) => e.at.some((t) => Math.abs(s.at - t) < SAME);
   const missing = e.at.find((t) => !v.stops.some((s) => Math.abs(s.at - t) < SAME));
   if (missing !== undefined) return refuse(`${e.attr} has no keyframe at ${missing}s`);
@@ -232,10 +235,14 @@ function keys(tree: TsxTree, e: Extract<TimeEdit, { edit: 'keys' }>): AttrWritte
   let stops: Stop[];
   if (e.remove) {
     stops = v.stops.filter((s) => !picked(s));
+    if (!stops.length && !v.numeric && v.stops.length === 1) {
+      const value = v.stops[0]!.value;
+      return setAttr(tree, e.element, e.attr, typeof value === 'boolean' ? sourceOf({ kind: 'switch', on: value }) : JSON.stringify(value));
+    }
     if (!stops.length) return refuse(`${e.attr} keeps at least one keyframe: set it to one value instead`);
   } else if (e.move !== undefined) {
     const by = e.move;
-    stops = v.stops.map((s) => (picked(s) ? { ...s, at: round(s.at + by) } : s));
+    stops = v.stops.map((s) => (picked(s) ? { ...s, at: v.numeric ? round(s.at + by) : s.at + by } : s));
     if (stops.some((s) => s.at < -SAME)) return refuse('a keyframe would go before the element starts');
     const times = stops.map((s) => s.at).sort((a, b) => a - b);
     if (times.some((t, k) => k > 0 && t - times[k - 1]! < SAME)) return refuse('two keyframes would be at the same time');

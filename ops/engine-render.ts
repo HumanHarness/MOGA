@@ -83,6 +83,8 @@ export function engineSource(a: {
   compiled: Compiled;
   theme?: string;
   tune?: Tune | null;
+  /** where the clips and pictures are, when not in `dir` (an older version written out apart: engine-history.ts) */
+  files?: string;
 }): { file: string } | { skipped: string } {
   // a render's pin (slideshow@1) lives in the renderer's process only: the converter reads the composition's file, which
   // is what the pin froze unless it was edited in the moment since
@@ -94,6 +96,8 @@ export function engineSource(a: {
     .update(fingerprint(a.compiled))
     .update(theme)
     .update(String(fs.statSync(convert).mtimeMs))
+    // where its clips are named from: absolute paths into the project, for an older version
+    .update(a.files ? `files:${a.files}` : '')
     .digest('hex')
     .slice(0, 16);
   // tuned values change as a slider moves: they are converted every time, into one folder, never kept by their key
@@ -101,7 +105,8 @@ export function engineSource(a: {
   const report = path.join(out, 'convert.json');
   if (a.tune || !fs.existsSync(report)) {
     const tune = a.tune ? ['--tune', JSON.stringify(a.tune)] : [];
-    const r = spawnSync(process.execPath, [convert, a.dir, name, '--out', out, '--theme', theme, ...tune], { encoding: 'utf8' });
+    const files = a.files ? ['--files', a.files] : [];
+    const r = spawnSync(process.execPath, [convert, a.dir, name, '--out', out, '--theme', theme, ...tune, ...files], { encoding: 'utf8' });
     if (r.status) return { skipped: `convert: ${r.stderr.split('\n').find((l) => l.startsWith('Error')) ?? r.status}` };
   }
   const missing = (JSON.parse(fs.readFileSync(report, 'utf8')) as { missing: { why: string }[] }).missing;

@@ -1,8 +1,8 @@
 // MOGA, the desktop app. The Control Rail on the left shows and hides the panels (the conversation, the library, the
-// preview, settings, a project's plugins); right of it, the panels in a free layout (panels.tsx): columns
+// preview, settings); right of it, the panels in a free layout (panels.tsx): columns
 // and rows as a person drags them, panels sharing a place as tabs. Every panel is a ui/panel Panel: a rounded tonal
 // block with a fixed-height header of icon + label; one gap token (--panel-gap) separates them everywhere and shows the
-// window's darker tone (no lines). Panels come from the registry, so a plugin can add one or replace a built-in.
+// window's darker tone (no lines). Panels come from the registry.
 //
 // Each project open is a window of its own (windows.ts), all drawn here from one engine: each window's components work
 // in its scope (scope.ts), so its project, tabs, conversation and layout are its own.
@@ -32,7 +32,6 @@ import { SettingsScreen } from './features/settings';
 import { watchForUpdates } from './features/update';
 import { watchForNewBuild } from './features/web-update';
 import { Rail } from './features/rail';
-import { loadPlugins } from './features/plugins';
 import { loadCamera } from './features/camera';
 import { BenchBar, PerfRecorder } from './features/perf-recorder';
 import { benchFromLink } from './features/bake-bench';
@@ -96,16 +95,14 @@ import { addressReady, followLinks, incoming, offerDesktop, showPlace } from './
 import { opensProject } from '../core/place-link.ts';
 import { launcherReady, launchWindow, reloaded } from './launch';
 import { Splash, splashReady } from './features/splash';
-import { PropsPane } from './features/tsx-props';
 import { GraphPane } from './features/graph-view';
-import { PROPERTIES } from './features/tsx-props-switch';
 import { ensureEngine } from './features/engine';
 import { PhoneApp } from './features/phone';
 import { InAppMoga } from './features/in-app-view';
 import { decided, phone } from './features/phone-mode';
 import { t as tr } from 'nsh/i18n';
 
-// every window has MOGA's own panels; a project's plugins add theirs to its window (features/plugins.tsx)
+// every window has MOGA's own panels
 onScope(() => {
   registerPanel({
     id: 'chat',
@@ -165,16 +162,6 @@ onScope(() => {
     order: 0,
     chrome: false,
     render: () => <PreviewPane />,
-  });
-  registerPanel({
-    id: PROPERTIES,
-    get title() {
-      return tr('panel.properties');
-    },
-    icon: 'sliders-horizontal',
-    place: 'sub',
-    order: 15,
-    render: () => <PropsPane />,
   });
   registerPanel({
     id: 'graph',
@@ -466,7 +453,7 @@ async function start(first: Win) {
           projectId.set('');
           return loadProject();
         });
-      await first.run(() => Promise.all([loadChats(), loadPlugins()]));
+      await first.run(() => loadChats());
     }
   } finally {
     splashReady();
@@ -475,7 +462,7 @@ async function start(first: Win) {
   // the launch (the lock asked for `moga serve`): load what found nothing then
   if ((await untilUnlocked()) && !deferred && !first.closed) {
     await first.run(loadProject);
-    await first.run(() => Promise.all([loadChats(), loadPlugins()]));
+    await first.run(() => loadChats());
   }
   // a link from the site's samples (?open=) goes straight into that project, past the start screen
   if (await first.run(openLinked)) first.run(() => launching.set(false));
@@ -507,7 +494,7 @@ function loadOnEntering() {
         void w.run(async () => {
           if (w.closed || untracked(info) || untracked(projectId)) return;
           await loadProject();
-          await w.run(() => Promise.all([loadChats(), loadPlugins()]));
+          await w.run(() => loadChats());
         }),
       0,
     );

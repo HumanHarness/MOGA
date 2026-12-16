@@ -86,7 +86,7 @@ function mappedKeys(keys: Key[], { low = 0, high = 1 }: Mapping): Stop[] {
 }
 
 // Keep the full precision of the recording and of keys outside the take.
-function source(stops: Stop[]) {
+export function recordingSource(stops: Stop[]) {
   const written = stops.map(({ at, value, ease }) => `{at: ${at}, value: ${value}${ease === undefined ? '' : ', ease: ' + JSON.stringify(ease)}}`);
   return { value: `{[${written.join(', ')}]}`, count: written.length };
 }
@@ -104,7 +104,7 @@ export function performanceKeys({ takes, channel, low = 0, high = 1, glideMs = 1
   }
   const stops = mappedKeys(keys, { channel, low, high });
   delete stops[0].ease;
-  return source(stops);
+  return recordingSource(stops);
 }
 
 // A jump at either cut needs two values at the same instant. The engine approaches the first and
@@ -145,5 +145,5 @@ export function applyTake(src: string, take: Take, mapping: Mapping) {
   const first = right[0];
   if (end.at === to && first?.at === to && end.value === first.value && (first.ease === undefined || first.ease === 'linear')) replacement.pop();
   else if (first?.at !== to || first.ease !== 'hold') right.unshift({ at: to, value: at(to), ease: 'hold' });
-  return source([...left, ...replacement, ...right]).value;
+  return recordingSource([...left, ...replacement, ...right]).value;
 }

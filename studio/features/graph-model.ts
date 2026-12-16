@@ -2,6 +2,9 @@
 // graph.json, pure: a box per node with its typed ports, a wire per reference, and the composition's graph (a box per
 // layer, the references that cross layers). Nothing here is drawn or written: graph-view.tsx draws it, and every write
 // goes through core/node-edits.ts and place_nodes.
+import { dependencies, reads } from '../../core/tsx-dependencies.ts';
+import { compLayers } from '../../core/tsx-dependencies.ts';
+export { compLayers, layoutTargets } from '../../core/tsx-dependencies.ts';
 import type { GraphFile, LayerPlaces } from '../../core/node-places.ts';
 import {
   aboutOf,
@@ -78,9 +81,7 @@ function portType(e: TsxEl, name: string): PortType | null {
 
 /** The ids named inside an expression: `ref("a")`, `prop("a", …)`, `size("a")`. */
 export function namedIn(src: string): string[] {
-  const out: string[] = [];
-  for (const m of src.matchAll(/\b(?:ref|prop|size)\(\s*(?:"([^"]*)"|'([^']*)')/g)) out.push(m[1] ?? m[2]!);
-  return [...new Set(out)];
+  return [...new Set(reads(src).map((r) => r.id))];
 }
 
 /** A layer's graph: each of its children a box at its place (graph.json's, else the automatic layout's), each wire
@@ -273,16 +274,12 @@ export function extent(boxes: { x: number; y: number; h: number }[], frames: { x
 
 /** A reference from one layer to another: what names it (`prop`, `parent`, `matte`, an adjustment's `to`, a sound's
  * `level`), from the layer or one of its nodes. */
-export type CompWire = { from: string; to: string; attr: string };
+export type CompWire = { from: string; to: string; attr: string; targets?: string[] };
+export function wireLabel({ from, targets, to, attr }: CompWire) {
+  return { from: targets?.length ? from + ' / ' + targets.join(', ') : from, to, attr };
+}
 export type CompBox = { id: string; tag: string; nodes: number; x: number; y: number };
 export type CompGraph = { boxes: CompBox[]; wires: CompWire[] };
-
-/** The layers of a composition: its root's elements, a `<Group>` (a timeline folder) opened, since the graph shows data,
- * not folders. */
-export function compLayers(tree: TsxTree): TsxEl[] {
-  const open = (els: TsxEl[]): TsxEl[] => els.flatMap((e) => (e.tag === 'Group' ? open(e.children) : isNote(e) ? [] : [e]));
-  return open(tree.root[0]?.children ?? []);
-}
 
 export const COMP_ROW = 112;
 export const COMP_COL = 240;
@@ -291,25 +288,19 @@ export const COMP_COL = 240;
  * a wire per reference that crosses layers. A layer that others read stands a row above them. */
 export function compGraph(tree: TsxTree): CompGraph {
   const layers = compLayers(tree);
-  const ids = new Set(layers.map((l) => l.id));
-  const wires: CompWire[] = [];
-  const seen = new Set<string>();
-  for (const l of layers) {
-    const scan = (e: TsxEl) => {
-      for (const [attr, src] of Object.entries(e.attrs)) {
-        const named = [...(attr === 'parent' || attr === 'matte' || attr === 'to' ? (refsOf(src) ?? []) : []), ...namedIn(src)];
-        for (const r of named) {
-          const key = `${r}>${l.id}:${attr}`;
-          if (r !== l.id && ids.has(r) && !seen.has(key)) {
-            seen.add(key);
-            wires.push({ from: r, to: l.id, attr });
-          }
-        }
-      }
-      for (const c of e.children) scan(c);
-    };
-    scan(l);
+  const edges = new Map<string, CompWire>();
+  for (const dep of dependencies(tree).edges) {
+    const from = dep.from.layer,
+      to = dep.to.layer,
+      attr = dep.to.attr;
+    if (from === to) continue;
+    const key = JSON.stringify([from, to, attr]);
+    const edge: CompWire = edges.get(key) ?? { from, to, attr };
+    const id = dep.from.path.split('/').at(-1)!;
+    if (id !== from && !edge.targets?.includes(id)) (edge.targets ??= []).push(id);
+    edges.set(key, edge);
   }
+  const wires = [...edges.values()];
   const depth = new Map<string, number>();
   const d = (id: string, trail = new Set<string>()): number => {
     if (depth.has(id)) return depth.get(id)!;

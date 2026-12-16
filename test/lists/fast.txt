@@ -9,11 +9,8 @@ test/app-net.test.ts
 test/ax-issue.test.ts
 test/backgrounds.test.ts
 test/bake-compression.test.ts
-test/bake-encode.test.ts
 test/bake-key.test.ts
-test/bake-prune.test.ts
 test/bake-rpc.test.ts
-test/bake-store.test.ts
 test/bench-gpu.test.ts
 test/beta-rpc.test.ts
 test/beta.test.ts
@@ -44,7 +41,15 @@ test/cloud-sync-rpc.test.ts
 test/cloud-sync.test.ts
 test/cloud.test.ts
 test/codebase.test.ts
+test/collaboration-agent.test.ts
+test/collaboration-batch.test.ts
+test/collaboration-branches.test.ts
+test/collaboration-keyframes.test.ts
+test/collaboration-media.test.ts
 test/collaboration-monkey.test.ts
+test/collaboration-move.test.ts
+test/collaboration-races.test.ts
+test/collaboration-schedule.test.ts
 test/component-lint.test.ts
 test/component-upgrades.test.ts
 test/components.test.ts
@@ -96,6 +101,7 @@ test/events.test.ts
 test/exchange.test.ts
 test/explicit-layers.test.ts
 test/export-rpc.test.ts
+test/feature-review.test.ts
 test/feedback-carry.test.ts
 test/feedback-events.test.ts
 test/feedback-export.test.ts
@@ -181,6 +187,7 @@ test/library.test.ts
 test/limits.test.ts
 test/lint-later.test.ts
 test/listen-volume.test.ts
+test/live-agent-monkey.test.ts
 test/live-delete-tabs.test.ts
 test/live-edit-again.test.ts
 test/live-first-join.test.ts
@@ -196,6 +203,7 @@ test/live-sync-media.test.ts
 test/live-sync-order.test.ts
 test/live-sync-restart.test.ts
 test/live-sync.test.ts
+test/live-undo-delivery.test.ts
 test/live-undo.test.ts
 test/live-unheard.test.ts
 test/live-view.test.ts
@@ -289,6 +297,7 @@ test/registry.test.ts
 test/render-queue-rpc.test.ts
 test/reply-mentions.test.ts
 test/review.test.ts
+test/room-inflight.test.ts
 test/room-keep.test.ts
 test/room-meta.test.ts
 test/room-share.test.ts
@@ -315,6 +324,7 @@ test/state-tables.test.ts
 test/studio-base64.test.ts
 test/studio-log.test.ts
 test/switch-sweep.test.ts
+test/sync-collections.test.ts
 test/sync-coverage.test.ts
 test/sync-kinds.test.ts
 test/sync-patch.test.ts
@@ -358,6 +368,7 @@ test/tsx-history.test.ts
 test/tsx-keys.test.ts
 test/tsx-layers-shared.test.ts
 test/tsx-layers.test.ts
+test/tsx-mapping.test.ts
 test/tsx-nest.test.ts
 test/tsx-new.test.ts
 test/tsx-nodes.test.ts
@@ -366,6 +377,7 @@ test/tsx-open.test.ts
 test/tsx-ops-monkey.test.ts
 test/tsx-paste.test.ts
 test/tsx-read.test.ts
+test/tsx-refactor-sync.test.ts
 test/tsx-review.test.ts
 test/tsx-sync-monkey.test.ts
 test/tsx-time.test.ts

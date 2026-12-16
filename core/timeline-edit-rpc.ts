@@ -387,6 +387,7 @@ export type TimedElement = {
 /** A clip on a track: its kind and label colour, the composition it shows, whether it can be heard (its own sound) and
  * is muted, and its window. */
 export type RowClip = {
+  keys?: LayerSwitches['keys'];
   src?: string;
   element: string;
   name?: string;

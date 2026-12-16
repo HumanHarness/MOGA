@@ -74,7 +74,6 @@ export type MemoryState = {
   machine: number;
   budget: number;
   render_workers: number;
-  bake_pages: number;
   web_bake_stages: number;
   available?: number;
   reserve: number;

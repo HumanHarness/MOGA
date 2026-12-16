@@ -18,4 +18,16 @@ const EXPECT = {
   NoSaveTurn: 'Counted or NoLeak violated',
 };
 
-check(here, 'Move', EXPECT);
+check(here, 'Move', EXPECT, [
+  {
+    module: 'Transfer',
+    expect: {
+      Transfer: 'pass',
+      OldOwner: 'Authorized violated',
+      OldRoom: 'NoRollback violated',
+      OldLatest: 'NoRollback violated',
+      OldLink: 'CurrentLink violated',
+      OldJoin: 'CurrentMember violated',
+    },
+  },
+]);

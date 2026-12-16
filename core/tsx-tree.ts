@@ -25,8 +25,29 @@ export type TsxTop = { id: string; src: string; lead?: string[] };
 export type TsxLines = { path: string[]; tag: string; from: number; to: number; attrs: Record<string, [number, number]> };
 /** A whole file. form: how the default export holds its element: as a value (a composition) or as what a function
  * answers (a component). */
+export type Input = {
+  type: 'number' | 'boolean' | 'color' | 'string' | 'layout' | 'list';
+  default?: string | number | boolean;
+  group?: string;
+  min?: number;
+  max?: number;
+};
+export type Definition = {
+  file: string;
+  revision: string;
+  inputs: Record<string, Input>;
+  root: TsxEl;
+  source: string;
+  lines: TsxLines[];
+  lets: string[];
+  callers: string[];
+};
+export type Definitions = Record<string, Definition>;
+
 export type TsxTree = {
   $tsx: 1;
+  definitions?: Definitions;
+  importErrors?: Record<string, string>;
   tops: TsxTop[];
   form: 'value' | 'fn';
   /** a component written `export default function Name() { … }`: its name */
@@ -169,3 +190,7 @@ export function freeId(id: string, taken: Set<string>): string {
   if (!taken.has(id)) return id;
   for (let n = 2; ; n++) if (!taken.has(`${id}-${n}`)) return `${id}-${n}`;
 }
+
+/** Tags supplied by default imports in this file. */
+export const importedTags = (tree: TsxTree) =>
+  new Set(tree.tops.filter((t) => t.id.startsWith('import:')).map((t) => /^import\s+(\w+)\s+from\s/.exec(t.src)?.[1]));

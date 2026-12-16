@@ -12,6 +12,30 @@ The inventory partitions the [registry](../../ops/registry.ts) by primary effect
 
 A new operation needs exactly one entry in [the inventory](../../test/collaboration-operations.ts). The fast suite checks the names against the registry, the declared writers against the first two tables and the sample paths against live and snapshot scans. TypeScript checks the message and error tables against [both directions of the room protocol](../../core/sync-patch.ts). These checks cannot detect a new network call inside an existing operation.
 
+## Review a feature
+
+Start with the person's task and the operation an agent will call. Add its storage decision to the [inventory](../../test/collaboration-operations.ts) and select the matching behavior in [feature-contracts.ts](../../test/feature-contracts.ts). The same operation must appear once in each list. The contract groups operations by how they interact, independently of which files they touch. For a change to an existing operation, revisit the contract even when its name stays the same.
+
+1. **Agent access.** Give creative operations to both the in-app agent and the outside MCP client. Try the actual call, including the discovery path when a tool is loaded on demand. A replacement operation may provide the route. Reserve sign-in, consent and personal judgments for the person. Explain a restricted surface in the PR. Do not extend the list of pre-existing operations outside shared workflows to avoid making a decision.
+2. **Human interaction.** Link the feature map journey. Exercise the action from the Studio or its conversation, then inspect the result, the explanation of an error and the route back. A dedicated control is useful only when a person needs one. For a visual change, attach the comparisons the PR template asks for. For a change without a visible control, show the person's request and the observable result.
+3. **Verification.** Select a positive TLA+ module registered with its TLC runner and a seeded test registered with the fast suite. Reuse a model only when its state and actions cover the proposed behavior. For a new race, demonstrate that removing the protection breaks an invariant or test. Record the model bounds, real operations run, seed and device coverage in the PR.
+
+### Seven decisions for a shared operation
+
+| Question                                  | Record                                                            |
+| ----------------------------------------- | ----------------------------------------------------------------- |
+| What must survive two simultaneous edits? | `keep`, including which identities distinguish the edits          |
+| What may replace an earlier result?       | `overwrite`, including the ordering rule                          |
+| Can the same request be delivered twice?  | `retry`, distinguishing delivery from executing the command again |
+| What can a disconnected copy do?          | `offline`, including the point at which to check the base again   |
+| What changes when access is withdrawn?    | `permission`, including queued work                               |
+| Whose edit may be reversed?               | `undo`, including operations outside project history              |
+| How can the person recover?               | `recovery`, including where local edits remain                    |
+
+For example, a reply has its own id. Retrying its delivery should keep one copy. A second person replying with the same words should create a second reply. A test that checks only that both screens match can miss the loss of both replies.
+
+`pnpm lint` checks the registry against these decisions, the in-app toolset, both MCP catalogs including deferred schemas, the journey and the test registrations. It cannot judge usability or infer that a model matches the implementation. Run the actual checks separately. The PR's CI uses paths such as `formal/sync/Room` in the contract file to select TLC families. When no model or journey fits, add one.
+
 ## What can race?
 
 TLC explores every ordering within each configuration's bounds. The models below describe effects shared by many operations. Run a model family with its checking script. For example, `node formal/sync/check.mjs` checks Room, Undo and Save. Some configurations deliberately disable a guard and must produce a counterexample.
@@ -27,7 +51,15 @@ TLC explores every ordering within each configuration's bounds. The models below
 | Editors become viewers, a public link ends or participants leave.                                                                                                     | `access/Access`, `share/Share`, `presence/Remote`                                                         | `hub-plans`, `room-share`, `presence-cloud`                                                     |
 | Feedback follows an element through removal, rename or undo.                                                                                                          | `feedback/Feedback` models placement only.                                                                | `feedback-place`                                                                                |
 
-Auto sync compares private saves. Live sync sends edits to a room. A passing delivery check alone says nothing about whether the Hub can promote an old private save. Check both paths. Branch contents, chat request delivery and cancellation, upload progress, encryption, sign-in and membership changes need separate implementation checks. No single model composes all of these events.
+### Concurrent contributions and reversals
+
+| Situation                                                                                  | TLA+ scope                                                                                       | Implementation check                                                    |
+| ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------- |
+| Two writers create the first replies or translations, or change tags.                      | `sync/Collections` keeps independent additions and checks delivery of the room's resolved patch. | `sync-collections`, `collaboration-races`                               |
+| A peer edits a field after a reversal leaves the writer, including a change away and back. | `sync/Reversal` checks guarded and explicit patches together, with bounded history.              | `live-undo-delivery`, `collaboration-races`, `collaboration-schedule`   |
+| A member leaves while another is editing.                                                  | `access/Membership` starts at the Hub's decision. It excludes messages already in flight.        | `hub-orgs` checks active and idle copies, rejoining and missed notices. |
+
+Auto sync compares private saves. Live sync sends edits to a room. A passing delivery check alone says nothing about whether the Hub can promote an old private save. Check both paths. Branch contents, chat request delivery and cancellation, upload progress, encryption, sign-in and upstream membership events need separate implementation checks. No single model composes all of these events.
 
 ## Replay the random checks
 
@@ -39,3 +71,26 @@ SEEDS=24 COPIES=4 STEPS=60 DROPS=1 node --test test/tsx-sync-monkey.test.ts
 ```
 
 The first test runs `set_tsx_attrs`, `undo` and `redo` through the registry. It compares each copy against an independent record of edits and checks a new copy after the race. Save the failing seed, step count and trace. The seed reproduces the choices, while timing may vary. These walks use an in-memory room. They exercise a sample of the inventory and make no claim about deployed accounts or physical devices.
+
+### Replay delivery independently of editing
+
+```sh
+node --import ./test/home.ts --test test/collaboration-races.test.ts test/live-undo-delivery.test.ts
+SCHEDULE_SEEDS=30 node --import ./test/home.ts --test test/collaboration-schedule.test.ts
+SCHEDULE_SEED=3 SCHEDULE_TRACE=1 node --import ./test/home.ts --test test/collaboration-schedule.test.ts
+```
+
+The fixed cases try both room orders from the same revision. The seeded cases control when writes reach the room and when each copy receives its ordered answers. They repeat sends, interrupt acknowledgements, restart the in-memory room and both clients, and join from an empty directory. Check what each author contributed and how often each change landed before comparing copies. Save the seed, case and trace on failure.
+
+The collection model treats order as immaterial. The reversal model starts with one prepared reversal and checks the room's choice of fields. Real history, transport retries and on-disk contents are checked separately by the implementation tests. Neither model covers deployed identities or physical device failures.
+
+### Replay a collaboration failure
+
+Tests using [schedules](../../test/collaboration-seeds.ts) print the seed in each test name. Run the failing file alone with that seed. For more schedules unset `SCHEDULE_SEED` and set `SCHEDULE_SEEDS` to the number of runs. The seed controls generated choices, not the OS scheduler or the browser.
+
+```sh
+SCHEDULE_SEED=3 node --import ./test/home.ts --test test/collaboration-keyframes.test.ts
+SCHEDULE_SEEDS=12 node --import ./test/home.ts --test --test-concurrency=1 test/live-agent-monkey.test.ts test/room-inflight.test.ts
+```
+
+For recovery across tabs, run the browser cases in `test/web-tabs.test.ts` as well as `test/live-read.test.ts`. For a multi-file reversal, run `test/collaboration-batch.test.ts` on a desktop. The child exits between file writes. This covers process termination with the same device storage available on restart. It cannot establish durability after a power failure.

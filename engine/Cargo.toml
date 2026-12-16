@@ -157,9 +157,13 @@ ffmpeg-sys-next = { version = "9", optional = true, default-features = false, fe
 cef = { version = "=158.1.1", optional = true }
 
 [target.'cfg(windows)'.dependencies]
+# Media Foundation's frames opened by wgpu's Vulkan device where they lie (src/windows_surface.rs): ash as wgpu-hal 31
+# binds it
+ash = "0.38"
 windows = { version = "0.62", features = [
   "Win32_Foundation",
   "Win32_Graphics_Direct3D",
+  "Win32_Graphics_Direct3D_Fxc",
   "Win32_Graphics_Direct3D11",
   "Win32_Graphics_Direct3D12",
   "Win32_Graphics_Dxgi",
@@ -204,6 +208,7 @@ wasm-bindgen-test = "0.3.80"
 # libcuda opened at run time, as libav opens it, so a machine without NVIDIA's driver still starts
 [target.'cfg(target_os = "linux")'.dependencies]
 ash = { version = "0.38", optional = true }
+
 libloading = { version = "0.9.1", optional = true }
 
 # the TSX format's Wasm for TypeScript (scripts/format-wasm.ts): small over fast, as it only reads and prints files

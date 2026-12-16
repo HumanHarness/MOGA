@@ -4,7 +4,9 @@
 // layer's dot held draws a wire: let go on another layer, it asks whether the layer it came from becomes that layer's
 // parent or its matte, each said with why not where it cannot (a parent loop), and the one chosen is written once
 // (set_tsx_attr). Pure parts: graph-gesture.ts compLinkAsk and compUnlinkAsk.
-import { Canvas, Text, token, View } from 'nsh';
+import { secondPress } from './double-press';
+import { LayoutInputs } from './graph-inputs';
+import { Canvas, Scroll, Text, token, View, cleanup, keymap, signal, type ScrollRef } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
 import { scoped } from '../scope';
@@ -12,7 +14,7 @@ import { Icon } from '../ui/icon';
 import { COMP_ATTRS, compBoxesIn, compChoices, compLinkAsk, compUnlinkAsk, howOf, nextSel, rectOf, type CompAttr, type Rect } from './graph-gesture';
 import { graphHand } from './graph-select';
 import { layersPick, pickedLayers } from './tsx-pick';
-import { COMP_H, COMP_ROW, COMP_W, compExtras, compGraph, compLayers, extent, NOTE_H, NOTE_W, type CompGraph, type CompWire } from './graph-model';
+import { COMP_H, COMP_ROW, COMP_W, compExtras, compGraph, compLayers, wireLabel, extent, NOTE_H, NOTE_W, type CompGraph, type CompWire } from './graph-model';
 import { compAboutLines, compBoxAt, CompSection, compSectionPicked } from './graph-comp-extras';
 import { noteLink, NoteView, notePicked } from './graph-note';
 import { controls, drag, graphSaid, Surface, type ViewCtl, type XY } from './graph-surface';
@@ -28,6 +30,7 @@ const WIRE_HIT = 7;
 
 /** A wire of the composition's graph picked: its own, since the shared pick (tsx-pick.ts) is of one layer's things. */
 export const compWire = scoped<CompWire | null>(null);
+export const compWireHint = () => tr('graph.hint_ref', wireLabel(compWire()!));
 /** The box drawn by a drag on the composition's background while it is held: the layers it touches are picked. */
 const compMarquee = scoped<Rect | null>(null);
 /** A wire held from a layer's dot: where the hand is, and the layer it is over. */
@@ -180,7 +183,7 @@ export function CompView(props: { ctl: ViewCtl }) {
           <View
             class="absolute"
             style={{ left: (c().a.x + c().b.x) / 2 - 4, top: (c().a.y + c().b.y) / 2 - 4, width: 8, height: 8, pointerEvents: 'none' }}
-            accessibilityLabel={tr('graph.ref', { from: c().w.from, to: c().w.to, attr: c().w.attr })}
+            accessibilityLabel={tr('graph.ref', wireLabel(c().w))}
             testID={`graph-ref-${c().w.from}-${c().w.to}-${c().w.attr}${isPicked(c().w) ? '-picked' : ''}`}
           />
         )}
@@ -228,6 +231,11 @@ export function CompView(props: { ctl: ViewCtl }) {
                   // Shift adds the layer to those picked, ⌘/Ctrl takes it in or out; a press alone opens its graph
                   const how = howOf(e?.modifiers);
                   if (how !== 'only') return pickTsx(layersPick(nextSel(pickedLayers(tsxPick()), b().id, how)));
+                  if (tsxOpen()?.tree.definitions?.[b().tag] && !secondPress('graph-instance:' + b().id) && (e?.clickCount ?? 1) < 2) {
+                    compWire.set(null);
+                    pickTsx(layersPick([b().id]));
+                    return;
+                  }
                   pickTsx({ kind: 'layer', layer: b().id });
                   reveal(b().id);
                 }}
@@ -238,7 +246,16 @@ export function CompView(props: { ctl: ViewCtl }) {
                 <View class="flex-row items-center gap-(--space-2)">
                   <Icon name="layers" size={14} tone="muted-foreground" />
                   <Text class={`flex-1 truncate ${LABEL} font-medium text-foreground`}>{b().id}</Text>
-                  <Text class={`${SMALL} text-muted-foreground`}>{b().nodes ? tr('preview.tsx_nodes', { n: b().nodes }) : tr('graph.own_picture')}</Text>
+                  <If
+                    when={tsxOpen()?.tree.definitions?.[b().tag]}
+                    else={
+                      <Text class={SMALL + ' text-muted-foreground'}>{b().nodes ? tr('preview.tsx_nodes', { n: b().nodes }) : tr('graph.own_picture')}</Text>
+                    }
+                  >
+                    <Press onPress={() => pickTsx({ kind: 'layer', layer: b().id })} accessibilityLabel={b().tag} testID={'graph-enter-' + b().id}>
+                      <Text class={LABEL + ' text-primary'}>{b().tag + ' ›'}</Text>
+                    </Press>
+                  </If>
                 </View>
               </View>
               {/* its parent and its matte, said in the box and chosen from a list: a wire from a dot does the same */}
@@ -268,17 +285,35 @@ export function CompView(props: { ctl: ViewCtl }) {
         {(n) => <NoteView note={n()} shown={() => n()} layer={null} ctl={props.ctl} over={over} />}
       </Each>
       <If when={attrMenu()}>
-        <AttrMenu layer={attrMenu()!.layer} attr={attrMenu()!.attr} at={attrMenu()!.at} />
+        <AttrMenu ctl={props.ctl} layer={attrMenu()!.layer} attr={attrMenu()!.attr} at={attrMenu()!.at} />
       </If>
       <If when={choosing()}>
-        <Choice from={choosing()!.from} to={choosing()!.to} at={choosing()!.at} />
+        <Choice ctl={props.ctl} from={choosing()!.from} to={choosing()!.to} at={choosing()!.at} />
       </If>
     </Surface>
   );
 }
 
 /** Where a wire was let go on a layer: the attributes it can write there, each with why not where it cannot. */
-function Choice(props: { from: string; to: string; at: XY }) {
+function position(ctl: ViewCtl, at: XY, w: number, h: number) {
+  const z = ctl.zoom(),
+    p = ctl.pan(),
+    size = ctl.size();
+  const x = (p.x + 4) / z,
+    y = (p.y + 4) / z;
+  const right = (p.x + size.width - 4) / z,
+    bottom = (p.y + size.height - 4) / z;
+  const width = Math.min(w, Math.max(1, right - x)),
+    maxHeight = Math.min(h, Math.max(1, bottom - y));
+  const above = at.y - COMP_H - 12 - maxHeight;
+  return {
+    left: Math.max(x, Math.min(right - width, at.x)),
+    top: Math.max(y, at.y + maxHeight <= bottom ? at.y : above >= y ? above : bottom - maxHeight),
+    width,
+    maxHeight,
+  };
+}
+function Choice(props: { ctl: ViewCtl; from: string; to: string; at: XY }) {
   const asks = () => asksFor(props.from, props.to);
   const pick = async (attr: CompAttr) => {
     const a = asks().find((x) => x.attr === attr)!.ask;
@@ -288,37 +323,40 @@ function Choice(props: { from: string; to: string; at: XY }) {
   return (
     <View
       class="absolute gap-(--space-1) rounded-(--radius-lg) bg-surface-container-highest p-(--space-2)"
-      style={{ left: props.at.x, top: props.at.y, width: 280 }}
+      style={position(props.ctl, props.at, 320, 260)}
       testID="graph-comp-choice"
     >
-      <Each of={asks()} key={(x) => x.attr}>
-        {(x) => (
-          <Press
-            onPress={() => void pick(x().attr)}
-            disabled={'why' in x().ask}
-            accessibilityLabel={tr(`graph.comp_set_${x().attr}`, { from: props.from, to: props.to })}
-            class="rounded-(--radius) px-(--space-3) py-(--space-2) hover:bg-accent"
-            testID={`graph-comp-set-${x().attr}`}
-          >
-            <Text class={`${LABEL} ${'why' in x().ask ? 'text-muted-foreground' : 'text-foreground'}`}>
-              {tr(`graph.comp_set_${x().attr}`, { from: props.from, to: props.to })}
-            </Text>
-            <If when={'why' in x().ask || (x().ask as { replaces?: string }).replaces}>
-              <Text class={`${SMALL} text-muted-foreground`}>
-                {'why' in x().ask ? (x().ask as { why: string }).why : tr('graph.comp_replaces', { was: (x().ask as { replaces?: string }).replaces ?? '' })}
+      <Scroll>
+        <LayoutInputs el={compLayers(tsxOpen()!.tree).find((el) => el.id === props.to)!} from={props.from} close={() => choosing.set(null)} />
+        <Each of={asks()} key={(x) => x.attr}>
+          {(x) => (
+            <Press
+              onPress={() => void pick(x().attr)}
+              disabled={'why' in x().ask}
+              accessibilityLabel={tr(`graph.comp_set_${x().attr}`, { from: props.from, to: props.to })}
+              class="rounded-(--radius) px-(--space-3) py-(--space-2) hover:bg-accent"
+              testID={`graph-comp-set-${x().attr}`}
+            >
+              <Text class={`${LABEL} ${'why' in x().ask ? 'text-muted-foreground' : 'text-foreground'}`}>
+                {tr(`graph.comp_set_${x().attr}`, { from: props.from, to: props.to })}
               </Text>
-            </If>
-          </Press>
-        )}
-      </Each>
-      <Press
-        onPress={() => choosing.set(null)}
-        accessibilityLabel={tr('graph.comp_cancel')}
-        class="rounded-(--radius) px-(--space-3) py-(--space-2) hover:bg-accent"
-        testID="graph-comp-cancel"
-      >
-        <Text class={`${LABEL} text-muted-foreground`}>{tr('graph.comp_cancel')}</Text>
-      </Press>
+              <If when={'why' in x().ask || (x().ask as { replaces?: string }).replaces}>
+                <Text class={`${SMALL} text-muted-foreground`}>
+                  {'why' in x().ask ? (x().ask as { why: string }).why : tr('graph.comp_replaces', { was: (x().ask as { replaces?: string }).replaces ?? '' })}
+                </Text>
+              </If>
+            </Press>
+          )}
+        </Each>
+        <Press
+          onPress={() => choosing.set(null)}
+          accessibilityLabel={tr('graph.comp_cancel')}
+          class="rounded-(--radius) px-(--space-3) py-(--space-2) hover:bg-accent"
+          testID="graph-comp-cancel"
+        >
+          <Text class={`${LABEL} text-muted-foreground`}>{tr('graph.comp_cancel')}</Text>
+        </Press>
+      </Scroll>
     </View>
   );
 }
@@ -353,41 +391,72 @@ function AttrChip(props: { layer: string; attr: CompAttr }) {
 
 /** The list under a layer's box: 无 and every other layer, the one now checked; a layer that cannot be it (a parent that
  * would loop) says why and cannot be chosen. Chosen, it is written once (set_tsx_attr). */
-function AttrMenu(props: { layer: string; attr: CompAttr; at: XY }) {
+function AttrMenu(props: { ctl: ViewCtl; layer: string; attr: CompAttr; at: XY }) {
   const choices = () => compChoices(compLayers(tsxOpen()!.tree), props.layer, props.attr);
   const pick = async (c: ReturnType<typeof choices>[number]) => {
     attrMenu.set(null);
     if (c.set) await editTsx({ set: c.set });
   };
+  let list: ScrollRef | undefined;
+  const cursor = signal<string | null | undefined>(undefined);
+  const move = (step: number) => {
+    const rows = choices();
+    let index = rows.findIndex((c) => (cursor() === undefined ? c.now : c.from === cursor()));
+    do {
+      index += step;
+    } while (rows[index]?.why);
+    const row = rows[index];
+    if (row) {
+      cursor.set(row.from);
+      const top = rows.slice(0, index).reduce((n, r) => n + (r.why ? 54 : 36), 0);
+      list?.scrollTo({ y: Math.max(0, top - 36), animated: false });
+    }
+  };
+  cleanup(
+    keymap.bind(
+      {
+        up: () => move(-1),
+        down: () => move(1),
+        escape: () => attrMenu.set(null),
+        enter: () => {
+          const c = choices().find((c) => (cursor() === undefined ? c.now : c.from === cursor()));
+          if (c && !c.why) void pick(c);
+        },
+      },
+      { when: 'always', overFocused: true },
+    ),
+  );
   return (
     <View
       class="absolute gap-(--space-1) rounded-(--radius-lg) bg-surface-container-highest p-(--space-2) shadow-lg"
-      style={{ left: props.at.x, top: props.at.y, width: 240 }}
+      style={position(props.ctl, props.at, 240, 50 + choices().length * 58)}
       testID={`graph-comp-menu-${props.attr}-${props.layer}`}
     >
       <Text class={`px-(--space-3) pt-(--space-1) ${SMALL} text-muted-foreground`}>{tr(`graph.comp_pick_${props.attr}`, { layer: props.layer })}</Text>
-      <Each of={choices()} key={(c) => c.from ?? ''}>
-        {(c) => (
-          <Press
-            onPress={() => void pick(c())}
-            disabled={!!c().why}
-            accessibilityLabel={c().from ?? tr('graph.comp_none')}
-            accessibilityState={{ selected: c().now }}
-            class={`rounded-(--radius) px-(--space-3) py-(--space-2) ${c().now ? 'bg-secondary-container' : 'hover:bg-accent'}`}
-            testID={`graph-comp-pick-${props.attr}-${c().from ?? 'none'}`}
-          >
-            <View class="flex-row items-center gap-(--space-2)">
-              <Text class={`flex-1 ${LABEL} ${c().why ? 'text-muted-foreground' : 'text-foreground'}`}>{c().from ?? tr('graph.comp_none')}</Text>
-              <If when={c().now}>
-                <Icon name="check" size={14} tone="foreground" />
+      <Scroll ref={(r) => (list = r)}>
+        <Each of={choices()} key={(c) => c.from ?? ''}>
+          {(c) => (
+            <Press
+              onPress={() => void pick(c())}
+              disabled={!!c().why}
+              accessibilityLabel={c().from ?? tr('graph.comp_none')}
+              accessibilityState={{ selected: c().now }}
+              class={`rounded-(--radius) px-(--space-3) py-(--space-2) ${cursor() === c().from ? 'bg-primary-container' : c().now ? 'bg-secondary-container' : 'hover:bg-accent'}`}
+              testID={`graph-comp-pick-${props.attr}-${c().from ?? 'none'}`}
+            >
+              <View class="flex-row items-center gap-(--space-2)">
+                <Text class={`flex-1 ${LABEL} ${c().why ? 'text-muted-foreground' : 'text-foreground'}`}>{c().from ?? tr('graph.comp_none')}</Text>
+                <If when={c().now}>
+                  <Icon name="check" size={14} tone="foreground" />
+                </If>
+              </View>
+              <If when={c().why}>
+                <Text class={`${SMALL} text-muted-foreground`}>{c().why}</Text>
               </If>
-            </View>
-            <If when={c().why}>
-              <Text class={`${SMALL} text-muted-foreground`}>{c().why}</Text>
-            </If>
-          </Press>
-        )}
-      </Each>
+            </Press>
+          )}
+        </Each>
+      </Scroll>
     </View>
   );
 }
