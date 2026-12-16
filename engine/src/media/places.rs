@@ -8,7 +8,8 @@
 //! - **Video memory** bounds them: a clip takes a place only while the adapter's budget has room for the frames it
 //!   keeps ([`fits`]).
 //! - **The decoder's busy share** caps them: the backend samples the decode engine's utilization once a second
-//!   ([`Places::busy`], all processes on that engine). While it has room ([`ROOM`]) and a clip was turned away for want
+//!   ([`Places::busy`], all processes on that engine: the GPU engine counters on Windows, NVML's decoder utilization
+//!   for libav's NVDEC on Linux). While it has room ([`ROOM`]) and a clip was turned away for want
 //!   of a place, the cap rises by one; while it is saturated ([`FULL`], [`FULL_FOR`] samples in a row) it falls by one,
 //!   never below [`START`]. Past saturation another place only spreads the same frames thinner (six 4K clips on 12
 //!   places: 33% of frames on time fell to 11%, #1565), and below it a clip turned away pays a software decode for

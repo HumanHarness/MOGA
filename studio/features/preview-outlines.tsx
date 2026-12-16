@@ -10,7 +10,7 @@ import { Box } from '../ui/pick-box';
 import { LitOnStage } from './feedback-lit';
 import { picksOf } from './feedback';
 import { hovered } from './element-hover';
-import { elementIcon, elementLabel } from './labels';
+import { elementIcon, elementLabel, layerName } from './labels';
 import { pickLabels } from './pick-labels';
 import { JustChanged, OthersOnStage } from './presence-stage';
 import { followed, followList, picksKey } from './stage-follow';
@@ -43,7 +43,7 @@ export function Outlines(props: { width: number }) {
       <If when={hovered() && !picks().some((p) => p.layer === hovered()!.layer)}>
         <Box
           box={hovered()!.box}
-          name={hovered()!.layer}
+          name={layerName(hovered()!.layer)}
           icon={elementIcon(hovered()!.layer)}
           strong={false}
           k={k()}
@@ -56,7 +56,7 @@ export function Outlines(props: { width: number }) {
       {shown().map((b) => (
         <Box
           box={b.box}
-          name={b.layer}
+          name={layerName(b.layer)}
           icon={elementIcon(b.layer)}
           strong
           k={k()}
@@ -74,7 +74,7 @@ export function Outlines(props: { width: number }) {
       {Object.entries(regionNow()).map(([name, b]) => (
         <Box
           box={b}
-          name={name}
+          name={layerName(name)}
           icon={elementIcon(name)}
           strong
           k={k()}
