@@ -431,7 +431,10 @@ One pick, shared with the frame, and the same pick mode switch (default one at a
   time and tracks (or rows) from the last click to this one.
 - A click on an empty lane lets the pick go and leaves the playhead where it is; time moves on the time ruler and the
   playhead ([§7.10](#playhead)).
-- A drag on empty space boxes and replaces the pick; with Shift or Ctrl/⌘ it adds.
+- A drag on a layer or track lane's empty space boxes and replaces the pick: the elements whose clips the box touches,
+  with its left and right edges, frame-exact, as the pick's stretch (the work area, [§7.5](#moving-around)), so 批注 is
+  about those elements over that time. With Alt it picks only the stretch; a box that touches no clip picks the
+  stretch too. On a keyframe row the box picks keyframes; with Shift or Ctrl/⌘ it adds them.
 - A click on a track's head picks the track (to rename, mute, and for phase 2 feedback).
 - Keyframes are picked the same way, apart from elements: picking keyframes leaves the element pick as it was.
 - In the add mode a plain click is Ctrl/⌘-click. Esc lets everything go.
@@ -505,8 +508,13 @@ seconds; a vertical line shows where.
 - Time shows as `h:m:s:f`; the switch beside the timecode field shows seconds or frames (this device).
 - Trackpad and mouse: [§7.16](#gestures). While playing the view pages with the playhead until the person scrolls.
 - iPad: one finger on empty space scrolls, pinch zooms, a long press on a clip then a drag moves it.
-- I and O set the work area (also dragged on the ruler): playing loops it, and export can take only it. It is the
-  device's, not the document's.
+- **The work area** (_changed 2026-12-16_, #1654) is the pick's stretch: one value, the same as the words' start and
+  end ([feedback §9](feedback.md#pick-toolbar)), never a second band. I and O set it; so does a drag on the **range
+  bar**, a strip 10 px high under the time ruler (over the cache bar), which picks the stretch alone (the composition
+  is what it is about); a drag of either end of it moves that end, a drag inside it moves it whole, keeping what is
+  picked, and a press that does not move lets it go. Ends snap as the playhead does, to whole frames. It is drawn on the
+  ruler and behind the lanes as a band. With loop on, playing loops it; export can take only it. It is the device's,
+  not the document's. The ruler's own press still moves the playhead ([§7.10](#playhead)).
 
 ### 7.6 Keys
 
@@ -708,9 +716,10 @@ track cannot be deleted.
 - **Value popover.** Resting on a keyframe opens, after a moment, a small popover over it: the value as a number field
   (typed or scrubbed, [§7.14](#number-field)), its ease, and delete. It writes on the keyframe's time, whatever the
   playhead. Moving the pointer away closes it unless it has the focus.
-- **Floating toolbar.** With two or more keyframes picked, a small toolbar floats over the box: eases of the catalogue
+- **Their actions on the pick toolbar** (_changed 2026-12-16_, #1653). With keyframes picked, the pick toolbar
+  ([feedback §9](feedback.md#pick-toolbar)) carries their actions before 批注 and 引用: eases of the catalogue
   (`ease_keyframes`), the curve area (opens the [curve area](studio.md#curve-area) for the picked values under the
-  lanes), copy, delete.
+  lanes), copy, delete. The toolbar that floated over the lanes for two or more is gone: one toolbar for every pick.
 
 ### 7.14 Number fields
 

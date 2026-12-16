@@ -1,9 +1,10 @@
-// The timeline panel's time ruler and, under it, its cache bar. The ruler is ticked in whole steps of time far enough
-// apart for their labels, with the playhead's head on it; a press on it puts the playhead on the frame under the
-// pointer, and on along while held. The cache bar, 4 px high, says for each frame where its picture is (cache-bar.ts):
+// The timeline panel's time ruler and, under it, the range bar and the cache bar. The ruler is ticked in whole steps of
+// time far enough apart for their labels, with the playhead's head on it and the work area as a band; a press on it
+// puts the playhead on the frame under the pointer, and on along while held. The range bar picks the work area
+// (timeline-range.tsx). The cache bar, 4 px high, says for each frame where its picture is (cache-bar.ts):
 // in memory green, baked to disk blue, baking a lighter blue, stale (made before an edit) the old colour faded and
 // hatched; hovered, a stretch says what it is and how many frames. The playhead's head is a short cap and a pentagon.
-// Design: docs/decisions/timeline.md#playhead, #cache-bar.
+// Design: docs/decisions/timeline.md#playhead, #cache-bar, §7.5.
 import { Canvas, signal, Text, token, View, type CanvasRenderingContext2D, type GestureResponderEvent } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { Hint } from '../ui/button';
@@ -16,6 +17,7 @@ import { lit } from './feedback-lit';
 import { cacheBar, type CacheState, type Stretch } from './cache-bar';
 import { panelMoments, snapLine } from './timeline-snapping';
 import { SNAP_PX, snapNear } from './timeline-snap';
+import { RangeBar, WorkAreaBand } from './timeline-range';
 
 /** The least room between two labelled ticks (px). */
 const LABEL_ROOM = 64;
@@ -123,6 +125,8 @@ export function TimeRuler(props: { length: () => number; fps: () => number; widt
         accessibilityLabel={tr('timeline.ruler')}
         testID="timeline-ruler"
       >
+        {/* the work area: the pick's stretch, picked on the range bar under the ruler */}
+        <WorkAreaBand x={props.x} tint="bg-primary/12" testID="timeline-ruler-work-area" />
         {/* the moment (a line) or stretch (a band) of the feedback pointed at (feedback-lit.tsx) */}
         <If when={lit()?.stretch}>
           <View
@@ -151,6 +155,7 @@ export function TimeRuler(props: { length: () => number; fps: () => number; widt
           testID="timeline-playhead-head"
         />
       </View>
+      <RangeBar length={props.length} fps={props.fps} width={props.width} x={props.x} />
       <View class="relative overflow-hidden rounded-(--radius-xs) bg-surface-container" style={{ height: CACHE_BAR }} testID="timeline-cache-bar">
         {stretches().map((s) => {
           const w = Math.max(1, props.x(s.to) - props.x(s.from));

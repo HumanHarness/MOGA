@@ -2,7 +2,7 @@
 // leaves them, how far a drag may take them, what a box picks, and where a paste puts them.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { clampMove, keyId, keysInBox, keysInput, pastedKeys, pickedAfter, pressed, type LaneSlot } from '../studio/features/key-pick.ts';
+import { clampMove, clipsInBox, keyId, keysInBox, keysInput, pastedKeys, pickedAfter, pressed, type LaneSlot } from '../studio/features/key-pick.ts';
 
 const a = keyId({ element: 'intro', name: 'scale', frame: 6 });
 const b = keyId({ element: 'intro', name: 'opacity', frame: 0 });
@@ -66,4 +66,25 @@ test("pasted keyframes: the earliest at the playhead, the rest as far after, fro
     { element: 'a', name: 'x', frame: 105, v: 1, ease: 'linear' },
     { element: 'b', name: 'scale', frame: 100, v: 2 },
   ]);
+});
+
+test('a box over layer rows picks the elements whose clips run into its stretch, top first', () => {
+  const rows: LaneSlot[] = [
+    { h: 32, clips: [{ element: 'title', start: 0, end: 2 }] },
+    { h: 20, key: { element: 'title', name: 'x', start: 0, frames: [0, 30] } },
+    {
+      h: 32,
+      clips: [
+        { element: 'card', start: 3, end: 5 },
+        { element: 'logo', start: 1, end: 4 },
+      ],
+    },
+  ];
+  // across both layer rows from 1.5 s to 3.5 s: the title, then the card and the logo
+  assert.deepEqual(clipsInBox(rows, 10, 70, 3.5, 1.5), ['title', 'card', 'logo']);
+  // only the keyframe row: no element
+  assert.deepEqual(clipsInBox(rows, 34, 50, 0, 5), []);
+  // a stretch that only meets a clip's edge does not touch it
+  assert.deepEqual(clipsInBox(rows, 60, 70, 4, 6), ['card']);
+  assert.deepEqual(clipsInBox(rows, 0, 10, 2, 3), []);
 });
