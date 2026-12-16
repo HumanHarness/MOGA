@@ -118,6 +118,7 @@ pub fn props(c: &Comp, id: &str, t: f64) -> Option<Vec<Prop>> {
                 Param::Steps(_) => "text keys",
                 Param::PathOf(_) => "path expression",
                 Param::ColorIf(_) => "colour choice",
+                Param::ColorFn(_) => "colour expression",
             };
             let keys = match p {
                 Param::Keys(k) => k.iter().map(|k| [k.at, k.value]).collect(),

@@ -1682,6 +1682,22 @@ pub enum Param {
     PathOf(Arc<PathOf>),
     /// `side === "right" ? "#e53935" : accent`: one of two colours (each may be another choice), by a number not 0
     ColorIf(Arc<(Program, Param, Param)>),
+    /// `(t, p) => mix("#f06", "#0af", p.u)`, `t => hsl(t * 90, 0.8, 0.6)`: a colour worked out each frame, copy or unit
+    ColorFn(Arc<ColorExpr>),
+}
+
+/// A colour computed from numbers: a colour written as itself (or a token, a parameter, a choice), built from its
+/// channels, two mixed, or one of two.
+#[derive(Debug, Clone)]
+pub enum ColorExpr {
+    Of(Param),
+    /// `hsl(h, s, l)` (h in degrees, s and l 0 to 1), `oklch(l, c, h)`, `rgb(r, g, b)` (0 to 255); an alpha 0 to 1 last
+    Hsl([Program; 4]),
+    Oklch([Program; 4]),
+    Rgb([Program; 4]),
+    /// `mix(a, b, k)`: k of the way from a to b, in OKLab (as a person sees the in-between)
+    Mix(Box<ColorExpr>, Box<ColorExpr>, Program),
+    If(Program, Box<ColorExpr>, Box<ColorExpr>),
 }
 
 /// A template of path data: the text between the numbers, and each number's expression (one fewer).
@@ -5702,7 +5718,11 @@ impl Compiler<'_, '_> {
                     .filter(|p| {
                         matches!(
                             p,
-                            Param::Steps(_) | Param::Colors(_) | Param::Arg(_) | Param::ColorIf(_)
+                            Param::Steps(_)
+                                | Param::Colors(_)
+                                | Param::Arg(_)
+                                | Param::ColorIf(_)
+                                | Param::ColorFn(_)
                         )
                     })
                     .cloned(),
@@ -6387,6 +6407,47 @@ impl Compiler<'_, '_> {
             {
                 self.expr(unparen(f.body.as_expression()?), spec, el, path)
             }
+            // a colour worked out: `t => hsl(t * 90, 0.8, 0.6)`, `(t, p) => mix(a, b, p.u)`
+            Expression::ArrowFunctionExpression(f) if spec.ty == Type::Color => {
+                let params = &f.params.items;
+                let named = |k: usize, n: &str| matches!(&params[k].pattern, BindingPattern::BindingIdentifier(b) if b.name == n);
+                let ok = f.params.rest.is_none()
+                    && match params.len() {
+                        1 => named(0, "t"),
+                        2 => named(0, "t") && (named(1, "p") || named(1, "i")),
+                        _ => false,
+                    };
+                let Some(body) = f.body.as_expression().filter(|_| ok) else {
+                    self.error(
+                        "bad-expression",
+                        &format!(
+                            "`{}` takes `t => …` or `(t, p) => …` giving a colour: a colour or token, `hsl(h, s, l)`, `oklch(l, c, h)`, `rgb(r, g, b)` (each with an alpha last if wanted), `mix(a, b, k)` or `c ? a : b`",
+                            spec.name
+                        ),
+                        f.params.span,
+                        Some(el),
+                        Some(spec.name),
+                        Some("t => mix(\"#f06\", \"#0af\", t)".into()),
+                    );
+                    return None;
+                };
+                let was = std::mem::replace(&mut self.per, params.len() == 2 && named(1, "p"));
+                let before = self.out.editable.len();
+                let c = self.color_expr(unparen(body), spec, el, path);
+                self.per = was;
+                self.out.editable.truncate(before);
+                let c = c?;
+                self.out.editable.push(Editable {
+                    path: path.into(),
+                    start: f.span.start,
+                    end: f.span.end,
+                    computed: true,
+                });
+                Some(match c {
+                    ColorExpr::Of(p) => p,
+                    c => Param::ColorFn(Arc::new(c)),
+                })
+            }
             // one of two colours, by a condition
             Expression::ConditionalExpression(c) if spec.ty == Type::Color => {
                 let test = Program::new(&self.lower(unparen(&c.test), spec, el)?);
@@ -6660,6 +6721,79 @@ impl Compiler<'_, '_> {
                 );
                 None
             }
+        }
+    }
+
+    /// A colour expression's body: what it is built from, each number compiled as any expression is.
+    fn color_expr(
+        &mut self,
+        x: &Expression,
+        spec: &Spec,
+        el: &str,
+        path: &str,
+    ) -> Option<ColorExpr> {
+        let mut num = |me: &mut Self, a: &oxc_ast::ast::Argument| -> Option<Program> {
+            let e = a.as_expression()?;
+            Some(Program::new(&me.lower(unparen(e), spec, el)?))
+        };
+        match x {
+            Expression::CallExpression(call) if matches!(&call.callee, Expression::Identifier(f) if matches!(f.name.as_str(), "hsl" | "oklch" | "rgb")) =>
+            {
+                let Expression::Identifier(f) = &call.callee else {
+                    unreachable!()
+                };
+                if !(3..=4).contains(&call.arguments.len()) {
+                    self.error(
+                        "bad-expression",
+                        &format!("`{}` takes three numbers and an alpha if wanted", f.name),
+                        call.span,
+                        Some(el),
+                        Some(spec.name),
+                        None,
+                    );
+                    return None;
+                }
+                let mut ps = Vec::with_capacity(4);
+                for a in &call.arguments {
+                    ps.push(num(self, a)?);
+                }
+                if ps.len() == 3 {
+                    ps.push(Program::new(&Expr::Num(1.0)));
+                }
+                let ps: [Program; 4] = ps.try_into().ok()?;
+                Some(match f.name.as_str() {
+                    "hsl" => ColorExpr::Hsl(ps),
+                    "oklch" => ColorExpr::Oklch(ps),
+                    _ => ColorExpr::Rgb(ps),
+                })
+            }
+            Expression::CallExpression(call) if matches!(&call.callee, Expression::Identifier(f) if f.name == "mix") =>
+            {
+                if call.arguments.len() != 3 {
+                    self.error(
+                        "bad-expression",
+                        "`mix(a, b, k)` takes two colours and how far from the first to the second",
+                        call.span,
+                        Some(el),
+                        Some(spec.name),
+                        None,
+                    );
+                    return None;
+                }
+                let a =
+                    self.color_expr(unparen(call.arguments[0].as_expression()?), spec, el, path)?;
+                let b =
+                    self.color_expr(unparen(call.arguments[1].as_expression()?), spec, el, path)?;
+                let k = num(self, &call.arguments[2])?;
+                Some(ColorExpr::Mix(Box::new(a), Box::new(b), k))
+            }
+            Expression::ConditionalExpression(c) => {
+                let test = Program::new(&self.lower(unparen(&c.test), spec, el)?);
+                let a = self.color_expr(unparen(&c.consequent), spec, el, path)?;
+                let b = self.color_expr(unparen(&c.alternate), spec, el, path)?;
+                Some(ColorExpr::If(test, Box::new(a), Box::new(b)))
+            }
+            _ => self.expr(x, spec, el, path).map(ColorExpr::Of),
         }
     }
 
@@ -9147,7 +9281,7 @@ impl Comp {
                 Value::Bool(b) => Some((*b).into()),
                 _ => None,
             },
-            Some(p @ (Param::Colors(_) | Param::ColorIf(_))) => {
+            Some(p @ (Param::Colors(_) | Param::ColorIf(_) | Param::ColorFn(_))) => {
                 n.color_of(Some(p), at).map(Into::into)
             }
             Some(Param::Expr(p)) => number(p.run_unit(at.t, at.i, at.unit)),
@@ -9260,6 +9394,37 @@ impl Node {
             }
             Param::Expr(p) => Param::Expr(p.filled(nums, texts, prefix)),
             Param::PathOf(f) => f.map(|p| p.filled(nums, texts, prefix)),
+            Param::ColorFn(c) => {
+                fn fill(
+                    n: &Node,
+                    k: &str,
+                    c: &ColorExpr,
+                    prefix: &str,
+                    nums: &[Expr],
+                    texts: &[TextArg],
+                ) -> ColorExpr {
+                    let f = |p: &Program| p.filled(nums, texts, prefix);
+                    match c {
+                        ColorExpr::Of(p) => {
+                            ColorExpr::Of(n.filled_param(k, p, prefix, nums, texts))
+                        }
+                        ColorExpr::Hsl(p) => ColorExpr::Hsl(p.each_ref().map(f)),
+                        ColorExpr::Oklch(p) => ColorExpr::Oklch(p.each_ref().map(f)),
+                        ColorExpr::Rgb(p) => ColorExpr::Rgb(p.each_ref().map(f)),
+                        ColorExpr::Mix(a, b, w) => ColorExpr::Mix(
+                            Box::new(fill(n, k, a, prefix, nums, texts)),
+                            Box::new(fill(n, k, b, prefix, nums, texts)),
+                            f(w),
+                        ),
+                        ColorExpr::If(test, a, b) => ColorExpr::If(
+                            f(test),
+                            Box::new(fill(n, k, a, prefix, nums, texts)),
+                            Box::new(fill(n, k, b, prefix, nums, texts)),
+                        ),
+                    }
+                }
+                Param::ColorFn(Arc::new(fill(self, k, c, prefix, nums, texts)))
+            }
             Param::Arg(i) => {
                 if let Some(track) = texts.get(*i).and_then(|a| a.track.as_ref()) {
                     return track.clone();
@@ -9885,8 +10050,91 @@ impl Node {
                 ))
             }
             Some(Param::Fixed(Value::Str(s))) => Some(shown(s)),
+            Some(Param::ColorFn(c)) => {
+                let [r, g, b, a] = self.color_fn(c, t)?;
+                if a <= 0.0 {
+                    return Some("transparent".into());
+                }
+                let un = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round();
+                Some(format!(
+                    "rgba({}, {}, {}, {})",
+                    un(r),
+                    un(g),
+                    un(b),
+                    a.clamp(0.0, 1.0)
+                ))
+            }
             _ => None,
         }
+    }
+
+    /// A computed colour at `t`: straight sRGB, 0 to 1, with its alpha.
+    fn color_fn(&self, c: &ColorExpr, t: At) -> Option<[f32; 4]> {
+        use color::{AlphaColor, Hsl, Oklab, Oklch, Srgb};
+        let run = |p: &Program| p.run_unit(t.t, t.i, t.unit) as f32;
+        let alpha = |p: &Program| run(p).clamp(0.0, 1.0);
+        Some(match c {
+            ColorExpr::Of(p) => {
+                let [r, g, b, a] = crate::color(&self.color_of(Some(p), t)?)?;
+                if a <= 0.0 {
+                    [0.0; 4]
+                } else {
+                    [r / a, g / a, b / a, a]
+                }
+            }
+            ColorExpr::Hsl([h, s, l, a]) => {
+                let c = AlphaColor::<Hsl>::new([
+                    run(h).rem_euclid(360.0),
+                    run(s).clamp(0.0, 1.0) * 100.0,
+                    run(l).clamp(0.0, 1.0) * 100.0,
+                    alpha(a),
+                ]);
+                c.convert::<Srgb>().components
+            }
+            ColorExpr::Oklch([l, ch, h, a]) => {
+                let c = AlphaColor::<Oklch>::new([
+                    run(l).clamp(0.0, 1.0),
+                    run(ch).max(0.0),
+                    run(h).rem_euclid(360.0),
+                    alpha(a),
+                ]);
+                c.convert::<Srgb>().components
+            }
+            ColorExpr::Rgb([r, g, b, a]) => [
+                run(r).clamp(0.0, 255.0) / 255.0,
+                run(g).clamp(0.0, 255.0) / 255.0,
+                run(b).clamp(0.0, 255.0) / 255.0,
+                alpha(a),
+            ],
+            ColorExpr::Mix(a, b, k) => {
+                let (ca, cb) = (self.color_fn(a, t)?, self.color_fn(b, t)?);
+                let k = run(k).clamp(0.0, 1.0);
+                let la = AlphaColor::<Srgb>::new(ca).convert::<Oklab>().premultiply();
+                let lb = AlphaColor::<Srgb>::new(cb).convert::<Oklab>().premultiply();
+                let m: [f32; 4] = std::array::from_fn(|n| {
+                    la.components[n] + (lb.components[n] - la.components[n]) * k
+                });
+                color::PremulColor::<Oklab>::new(m)
+                    .un_premultiply()
+                    .convert::<Srgb>()
+                    .components
+            }
+            ColorExpr::If(test, a, b) => {
+                if test.run_unit(t.t, t.i, t.unit) != 0.0 {
+                    self.color_fn(a, t)?
+                } else {
+                    self.color_fn(b, t)?
+                }
+            }
+        })
+        .map(|[r, g, b, a]| {
+            [
+                r.clamp(0.0, 1.0),
+                g.clamp(0.0, 1.0),
+                b.clamp(0.0, 1.0),
+                a.clamp(0.0, 1.0),
+            ]
+        })
     }
 
     fn str_at(&self, k: &str, t: f64) -> Option<String> {
@@ -9923,7 +10171,7 @@ impl Node {
                             None => ParamValue::String(s.clone()),
                         }
                     }
-                    Param::Colors(_) | Param::ColorIf(_) => ParamValue::Color(
+                    Param::Colors(_) | Param::ColorIf(_) | Param::ColorFn(_) => ParamValue::Color(
                         self.color_of(Some(p), t)
                             .and_then(|c| crate::color(&c))
                             .map(straight)
@@ -10051,7 +10299,7 @@ impl Node {
                 Param::Fixed(_) | Param::Colors(_) => true,
                 Param::Expr(p) => !p.uses_t && !p.uses_i && !p.uses_arg && !p.uses_u,
                 Param::PathOf(f) => f.still(),
-                Param::ColorIf(_) => true,
+                Param::ColorIf(_) | Param::ColorFn(_) => true,
                 Param::Keys(_) | Param::Steps(_) | Param::Path(_) | Param::Arg(_) => false,
             }
         }
@@ -10247,7 +10495,10 @@ impl Node {
                 .map(|k| {
                     let v = match self.props.get(*k) {
                         Some(
-                            Param::Fixed(Value::Str(_)) | Param::Colors(_) | Param::ColorIf(_),
+                            Param::Fixed(Value::Str(_))
+                            | Param::Colors(_)
+                            | Param::ColorIf(_)
+                            | Param::ColorFn(_),
                         )
                         | Some(Param::Arg(_)) => self
                             .color(k, t)
@@ -15027,6 +15278,58 @@ void main() { gl_FragColor = vec4(uTint * uSpeed + uDeep + uC[1] + uOrigin.x, 1.
         close(call(Func::Seeded, &[42.0, 1.0]), 0.44829055899754167);
         close(call(Func::Seeded, &[42.0, 2.0]), 0.8524657934904099);
         close(call(Func::Seeded, &[0.0, 0.0]), 0.6270739405881613);
+    }
+
+    #[test]
+    fn a_colour_is_worked_out_each_frame_and_copy() {
+        let out = compile(
+            r##"export default (
+  <Composition id="t" width={400} height={400} duration={2}>
+    <Rect id="a" w={10} h={10} fill={(t) => mix("#ff0000", "#0000ff", t)} />
+    <Rect id="b" w={10} h={10} fill={(t) => hsl(120, 1, 0.5)} />
+    <Repeat id="r" count={3}>
+      <Rect id="c" w={10} h={10} fill={(t, p) => (p.i > 0 ? rgb(0, 0, 255) : "#ff0000")} />
+    </Repeat>
+    <Text id="d" text="x" color={(t) => oklch(0.7, 0.1, t * 90, 0.5)} />
+  </Composition>
+);"##,
+        );
+        assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+        let comp = out.comp.unwrap();
+        let at = |t: f64, i: f64| At {
+            t,
+            i,
+            unit: [i, 3.0],
+            ..Default::default()
+        };
+        let c = |n: &Node, k: &str, a: At| n.color(k, a).unwrap();
+        assert_eq!(
+            c(&comp.nodes[0], "fill", at(0.0, 0.0)),
+            "rgba(255, 0, 0, 1)"
+        );
+        assert_eq!(
+            c(&comp.nodes[0], "fill", at(1.0, 0.0)),
+            "rgba(0, 0, 255, 1)"
+        );
+        // half way in OKLab: a purple, not the dark sRGB midpoint
+        let mid = crate::color(&c(&comp.nodes[0], "fill", at(0.5, 0.0))).unwrap();
+        assert!(mid[0] > 0.45 && mid[2] > 0.45, "{mid:?}");
+        assert_eq!(
+            c(&comp.nodes[1], "fill", at(0.0, 0.0)),
+            "rgba(0, 255, 0, 1)"
+        );
+        let copy = &comp.nodes[2].children[0];
+        assert_eq!(c(copy, "fill", at(0.0, 0.0)), "rgba(255, 0, 0, 1)");
+        assert_eq!(c(copy, "fill", at(0.0, 2.0)), "rgba(0, 0, 255, 1)");
+        assert!(c(&comp.nodes[3], "color", at(0.0, 0.0)).ends_with(", 0.5)"));
+        let bad = compile(
+            r##"export default (
+  <Composition id="t" width={400} height={400}>
+    <Rect id="a" w={10} h={10} fill={(t, q) => "#fff"} />
+  </Composition>
+);"##,
+        );
+        assert_eq!(bad.errors(), 1, "{:#?}", bad.diagnostics);
     }
 
     #[test]
