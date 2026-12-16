@@ -342,30 +342,8 @@ export class Chats {
       if (s) parts.push(brief ? `<skill name="${s.name}"/>` : `<skill name="${s.name}">\n${s.body}\n</skill>`);
     }
     if (!brief) parts.push(...this.guide(c, m));
-    for (const q of m.quotes ?? []) {
-      if (q.kind === 'message') {
-        const src = c.messages.find((x) => x.id === q.message);
-        parts.push(`<quote from="${src?.role ?? 'unknown'}">${q.excerpt ?? src?.text ?? ''}</quote>`);
-      } else if (q.kind === 'moment') {
-        const attrs = `composition="${q.composition}" t="${q.t.toFixed(3)}"${q.to !== undefined ? ` to="${q.to.toFixed(3)}"` : ''}${q.region ? ` region="x ${Math.round(q.region.x)}, y ${Math.round(q.region.y)}, w ${Math.round(q.region.w)}, h ${Math.round(q.region.h)} (composition pixels)"` : ''}`;
-        parts.push(
-          (brief
-            ? `<moment ${attrs}${q.layers?.length ? ` elements="${q.layers.join(', ')}"` : ''}${q.track ? ` track="${q.track}"` : ''}/>`
-            : this.pointed('moment', attrs, q.composition, { t: q.t, to: q.to, layers: q.layers, track: q.track, region: q.region })) + keysTags(q.keys),
-        );
-      } else if (q.kind === 'note') {
-        const n = q.on ? undefined : notesOf(this.project, q.composition).find((x) => x.id === q.id);
-        if (q.on || !n) parts.push(q.on ? noteOnTag(this.project, q.on, q.id) : `<note id="${q.id}" composition="${q.composition}"/>`);
-        else {
-          parts.push(this.noteRef('note', q.composition, n, brief));
-        }
-      } else {
-        const e = new Library(this.project).examples().find((x) => x.id === q.id);
-        parts.push(e ? `<example ${exampleAttrs(e)}>${e.note}</example>` : `<example id="${q.id}"/>`);
-      }
-    }
-    for (const r of m.refs ?? [])
-      parts.push(brief ? `<mention kind="${r.kind}" id="${r.scene ? r.scene + '/' : ''}${r.id}"/>` : this.describeRef(r, c.composition));
+    for (const q of m.quotes ?? []) parts.push(this.quotePart(c.messages, q, brief));
+    for (const r of m.refs ?? []) parts.push(this.refPart(r, c.composition, brief));
     // the composition the person is on, as it is now, so a turn starts editing instead of reading it; on none, the project
     const on = m.refs?.find((r) => r.kind === 'composition' && r.focus)?.id ?? c.composition;
     if (!brief)
@@ -377,6 +355,25 @@ export class Chats {
     if (!brief && c.orchestrator) parts.push(this.assign.openAssignments(c.id), this.assign.relay(c));
     parts.push(m.text);
     return parts.join('\n\n');
+  }
+
+  /** The words the engine gets for one quote of a message (compose), and what its chip shows on hover (prompt_preview). */
+  quotePart(messages: Message[], q: Quote, brief = false): string {
+    const src = q.kind === 'message' ? messages.find((x) => x.id === q.message) : undefined;
+    if (q.kind === 'message') return `<quote from="${src?.role ?? 'unknown'}">${q.excerpt ?? src?.text ?? ''}</quote>`;
+    if (q.kind === 'moment') {
+      const attrs = `composition="${q.composition}" t="${q.t.toFixed(3)}"${q.to !== undefined ? ` to="${q.to.toFixed(3)}"` : ''}${q.region ? ` region="x ${Math.round(q.region.x)}, y ${Math.round(q.region.y)}, w ${Math.round(q.region.w)}, h ${Math.round(q.region.h)} (composition pixels)"` : ''}`;
+      const about = { t: q.t, to: q.to, layers: q.layers, track: q.track, region: q.region };
+      const short = `<moment ${attrs}${q.layers?.length ? ` elements="${q.layers.join(', ')}"` : ''}${q.track ? ` track="${q.track}"` : ''}/>`;
+      return (brief ? short : this.pointed('moment', attrs, q.composition, about)) + keysTags(q.keys);
+    }
+    if (q.kind === 'note') {
+      if (q.on) return noteOnTag(this.project, q.on, q.id);
+      const n = notesOf(this.project, q.composition).find((x) => x.id === q.id);
+      return n ? this.noteRef('note', q.composition, n, brief) : `<note id="${q.id}" composition="${q.composition}"/>`;
+    }
+    const e = new Library(this.project).examples().find((x) => x.id === q.id);
+    return e ? `<example ${exampleAttrs(e)}>${e.note}</example>` : `<example id="${q.id}"/>`;
   }
 
   private current(name: string): string {
@@ -515,8 +512,10 @@ export class Chats {
     return (brief ? `<${tag} ${head}>${n.text}</${tag}>` : this.pointed(tag, head, composition, n, n.text, n.id)) + keysTags(n.targets);
   }
 
-  /** One @-mention as the agent reads it: what it is, and what is known about it (its judged examples first). */
-  private describeRef(r: Ref, composition?: string): string {
+  /** One @-mention as the agent reads it (compose, and its chip's hover): what it is, and what is known about it (its
+   * judged examples first); brief, only named. */
+  refPart(r: Ref, composition?: string, brief = false): string {
+    if (brief) return `<mention kind="${r.kind}" id="${r.scene ? r.scene + '/' : ''}${r.id}"/>`;
     const tag = r.focus ? 'looking-at' : 'mention';
     const esc = (x: string) => x.replace(/"/g, "'");
     const lib = new Library(this.project);
