@@ -26,7 +26,7 @@ const CASES: [string, string[]][] = [
   ['从 MOGA Hub 装一个 price-ticker 组件', ['hub_import']],
   ['新建一个 30 秒的竖屏合成，叫 reel', ['new_composition']],
   ['把 ~/Movies/ref.mp4 这个视频作为参考加进项目', ['link_reference', 'import_file']],
-  ['做一个自定义组件：一个会转的环形进度条', ['new_component']],
+  ['把一个会转的环形进度条写成可复用的 TSX 合成', ['put_composition']],
   ['把英文翻译补上', ['list_strings', 'put_strings']],
   ['用一个模板做片头', ['use_template']],
   ['根据我之前的好坏评价，总结出规则', ['distill', 'cases']],
