@@ -311,6 +311,157 @@ pub fn trim(path: &BezPath, start: f64, end: f64) -> BezPath {
     out
 }
 
+/// A path flattened to lines, each with its length so far along it: where on it a particle is born and where a text
+/// running along it puts each glyph.
+pub struct Flat {
+    lines: Vec<kurbo::Line>,
+    along: Vec<f64>,
+    bounds: kurbo::Rect,
+    closed: bool,
+}
+
+impl Flat {
+    pub fn new(path: &BezPath) -> Self {
+        let mut lines = vec![];
+        let (mut start, mut last) = (kurbo::Point::ZERO, kurbo::Point::ZERO);
+        let mut closed = false;
+        kurbo::flatten(path.iter(), 0.25, |el| match el {
+            kurbo::PathEl::MoveTo(p) => (start, last) = (p, p),
+            kurbo::PathEl::LineTo(p) => {
+                lines.push(kurbo::Line::new(last, p));
+                last = p;
+            }
+            kurbo::PathEl::ClosePath => {
+                if last != start {
+                    lines.push(kurbo::Line::new(last, start));
+                }
+                last = start;
+                closed = true;
+            }
+            _ => {}
+        });
+        // one that ends where it starts goes round as a closed one does
+        closed |= !lines.is_empty() && last.distance(start) < 1e-6;
+        let mut total = 0.0;
+        let along = lines
+            .iter()
+            .map(|l| {
+                total += l.length();
+                total
+            })
+            .collect();
+        Self {
+            lines,
+            along,
+            bounds: kurbo::Shape::bounding_box(path),
+            closed,
+        }
+    }
+
+    pub fn length(&self) -> f64 {
+        self.along.last().copied().unwrap_or(0.0)
+    }
+
+    /// The point `d` along it and the way it runs there (radians); a closed path goes round again, an open one has
+    /// none before its start or past its end.
+    pub fn at_length(&self, d: f64) -> Option<(kurbo::Point, f64)> {
+        let total = self.length();
+        if total <= 0.0 {
+            return None;
+        }
+        let d = if self.closed {
+            d.rem_euclid(total)
+        } else if (0.0..=total).contains(&d) {
+            d
+        } else {
+            return None;
+        };
+        let k = self
+            .along
+            .partition_point(|&a| a < d)
+            .min(self.lines.len() - 1);
+        let before = if k == 0 { 0.0 } else { self.along[k - 1] };
+        let l = self.lines[k];
+        let p = kurbo::ParamCurve::eval(&l, ((d - before) / l.length().max(1e-12)).clamp(0.0, 1.0));
+        let v = l.p1 - l.p0;
+        Some((p, v.y.atan2(v.x)))
+    }
+
+    fn winding(&self, p: kurbo::Point) -> i32 {
+        self.lines
+            .iter()
+            .map(|l| {
+                let (a, b) = (l.p0, l.p1);
+                let side = (b.x - a.x) * (p.y - a.y) - (p.x - a.x) * (b.y - a.y);
+                match (a.y <= p.y, b.y <= p.y) {
+                    (true, false) if side > 0.0 => 1,
+                    (false, true) if side < 0.0 => -1,
+                    _ => 0,
+                }
+            })
+            .sum()
+    }
+
+    /// Where a particle is born, from its own random numbers: a point of the area drawn from the box until one falls
+    /// inside (the nonzero rule, as it is filled), or of the edge by length. A path with no area, a line, gives birth
+    /// along itself.
+    fn birth(&self, on_edge: bool, pick: impl Fn(u64) -> f64) -> [f64; 2] {
+        if self.lines.is_empty() {
+            return [self.bounds.center().x, self.bounds.center().y];
+        }
+        if !on_edge {
+            for j in 0..64 {
+                let p = kurbo::Point::new(
+                    self.bounds.x0 + pick(2 * j) * self.bounds.width(),
+                    self.bounds.y0 + pick(2 * j + 1) * self.bounds.height(),
+                );
+                if self.winding(p) != 0 {
+                    return [p.x, p.y];
+                }
+            }
+        }
+        let d = pick(128) * self.length();
+        let (p, _) = self
+            .at_length(d.min(self.length()))
+            .unwrap_or((self.bounds.center(), 0.0));
+        [p.x, p.y]
+    }
+}
+
+/// `trim` with After Effects' offset, which turns the trimmed span round the path and wraps
+/// past its end; with `each`, every subpath (each contour of a glyph) is trimmed by the same
+/// fractions at once instead of the whole path along its length.
+fn trim_by(path: &BezPath, start: f64, end: f64, offset: f64, each: bool) -> BezPath {
+    if !each {
+        return trim_wrapped(path, start, end, offset);
+    }
+    let mut out = BezPath::new();
+    let mut sub = BezPath::new();
+    for el in path.elements() {
+        if matches!(el, kurbo::PathEl::MoveTo(_)) && !sub.elements().is_empty() {
+            out.extend(trim_wrapped(&sub, start, end, offset));
+            sub = BezPath::new();
+        }
+        sub.push(*el);
+    }
+    out.extend(trim_wrapped(&sub, start, end, offset));
+    out
+}
+
+fn trim_wrapped(path: &BezPath, start: f64, end: f64, offset: f64) -> BezPath {
+    if end - start >= 1.0 {
+        return path.clone();
+    }
+    let from = (start + offset).rem_euclid(1.0);
+    let to = from + (end - start).max(0.0);
+    if to <= 1.0 {
+        return trim(path, from, to);
+    }
+    let mut out = trim(path, from, 1.0);
+    out.extend(trim(path, 0.0, to - 1.0));
+    out
+}
+
 /// The standard library's path makers, each centred on (0, 0).
 fn build(kind: Kind, [a, b, c, d]: [f64; 4]) -> BezPath {
     use kurbo::Shape as _;
@@ -366,6 +517,15 @@ pub enum Kind {
     Subtract,
     Xor,
     Repeat,
+    /// a text split into units, its other nodes drawn once for each: its first child (or the text its `of` names) is the
+    /// text, laid out and not drawn itself; each of the rest is placed at a unit's centre and reads that unit as `p`
+    Units,
+    /// a text's glyphs as a Path (its first child, or the text its `in` names): laid out as the text is drawn, centred
+    /// where the text is placed, each glyph's contours in reading order, so path operations, trims and morphs take it
+    Outline,
+    /// a Path drawn from `start` to `end` of its length (0 to 1), moved along it by `offset`; with `each`, every subpath
+    /// (a glyph's strokes) trimmed one after another in turn, as a hand writes them
+    Trim,
     Image,
     Video,
     Text,
@@ -1143,7 +1303,7 @@ impl Compiler<'_, '_> {
         let taken: std::collections::HashSet<String> = self
             .read
             .iter()
-            .filter(|n| takes_in(n.kind))
+            .filter(|n| takes_in(n.kind) || matches!(n.kind, Kind::Emitter | Kind::Text))
             .flat_map(|n| n.children.iter().map(|c| c.id.clone()))
             .chain(
                 effects
@@ -1257,7 +1417,10 @@ fn drop_broken(nodes: &mut Vec<Node>, broken: &std::collections::HashSet<String>
 fn takes_in(kind: Kind) -> bool {
     matches!(
         kind,
-        Kind::Union
+        Kind::Units
+            | Kind::Outline
+            | Kind::Trim
+            | Kind::Union
             | Kind::Intersect
             | Kind::Subtract
             | Kind::Xor
@@ -1404,7 +1567,7 @@ fn is_effect(kind: Kind, el: &JSXElement) -> bool {
 
 /// Whether a node of this kind takes what is drawn (a copy or a layout of it), not Paths.
 fn takes_drawn(kind: Kind) -> bool {
-    matches!(kind, Kind::Repeat | Kind::Row | Kind::Column)
+    matches!(kind, Kind::Repeat | Kind::Units | Kind::Row | Kind::Column)
 }
 
 /// Where line `n` (from 1) of a `<Shader>`'s `frag` is written, its indent left out.
@@ -1503,6 +1666,15 @@ impl Compiler<'_, '_> {
                     Some("in"),
                     None,
                 ),
+                Some(n) if kind == Kind::Outline && n.kind != Kind::Text => self.error(
+                    "node-type",
+                    &format!("<Outline> `{id}` takes a <Text>; `{r}` is not one"),
+                    *span,
+                    Some(id),
+                    Some("in"),
+                    None,
+                ),
+                Some(n) if kind == Kind::Outline => taken.push(n.clone()),
                 Some(n) if !takes_drawn(kind) && !particles && !n.is_path() => self.error(
                     "node-type",
                     &format!("<{tag}> `{id}` takes Paths; `{r}` is not one"),
@@ -1527,12 +1699,19 @@ impl Compiler<'_, '_> {
                 usize::MAX,
                 "one or more nodes: what each copy draws, in order",
             ),
+            Kind::Units => (
+                1,
+                usize::MAX,
+                "one or more nodes: what each unit draws, in order",
+            ),
             Kind::Row | Kind::Column => (
                 1,
                 usize::MAX,
                 "one or more nodes: what it lays out, in order",
             ),
             Kind::Solver | Kind::Instances => (1, 1, "exactly one set of particles"),
+            Kind::Outline => (1, 1, "exactly one <Text>"),
+            Kind::Trim => (1, 1, "exactly one Path"),
             _ => (1, usize::MAX, "one or more Paths"),
         };
         if n < least || n > most {
@@ -1549,6 +1728,112 @@ impl Compiler<'_, '_> {
             taken.extend(self.instanced(el, id, &layer));
         }
         Some(taken)
+    }
+
+    /// A `<Units>`'s text, first among its children: the `<Text>` its `of` names (in a `<Layer>`), or the first it holds.
+    fn unit_source(&mut self, el: &JSXElement, id: &str, children: &mut Vec<Node>) {
+        let is_text = |n: &Node| n.kind == Kind::Text;
+        if !self.named_source(
+            el,
+            id,
+            children,
+            ("Units", "of", "splits a text", "a <Text>"),
+            is_text,
+        ) && children.first().is_none_or(|c| !is_text(c))
+        {
+            self.error(
+                "node-arity",
+                &format!("<Units> `{id}` splits a text: name it in `of`, or write the <Text> as its first child"),
+                el.opening_element.span,
+                Some(id),
+                Some("of"),
+                None,
+            );
+        }
+    }
+
+    /// The path an `<Emitter>` gives birth on, its only child: the one its `from` names (in a `<Layer>`), or the one it
+    /// holds. With none it emits from its point.
+    fn emitter_source(&mut self, el: &JSXElement, id: &str, children: &mut Vec<Node>) {
+        let named = self.named_source(
+            el,
+            id,
+            children,
+            ("Emitter", "from", "emits from a path", "a Path"),
+            Node::is_path,
+        );
+        if !named && (children.len() > 1 || children.first().is_some_and(|c| !c.is_path())) {
+            self.error(
+                "node-type",
+                &format!(
+                    "<Emitter> `{id}` emits from one path: hold one shape, or name it in `from`"
+                ),
+                el.opening_element.span,
+                Some(id),
+                Some("from"),
+                None,
+            );
+        }
+    }
+
+    /// A node a `<Units>` or an `<Emitter>` reads by `attr` in a `<Layer>`, put first among its children. False when it
+    /// names none.
+    fn named_source(
+        &mut self,
+        el: &JSXElement,
+        id: &str,
+        children: &mut Vec<Node>,
+        (tag, attr, does, kind): (&str, &str, &str, &str),
+        fits: impl Fn(&Node) -> bool,
+    ) -> bool {
+        let Some(value) = el.opening_element.attributes.iter().find_map(|a| match a {
+            JSXAttributeItem::Attribute(a) if attr_name(a) == attr => Some(a),
+            _ => None,
+        }) else {
+            return false;
+        };
+        let Some(layer) = self.layer.clone() else {
+            self.error(
+                "bad-ref",
+                &format!("<{tag}> `{id}` names what it reads in `{attr}`, which only a node in a <Layer> does"),
+                value.span,
+                Some(id),
+                Some(attr),
+                Some(format!("write {kind} as its first child")),
+            );
+            return true;
+        };
+        let refs = match &value.value {
+            Some(JSXAttributeValue::ExpressionContainer(c)) => match c.expression.as_expression() {
+                Some(x) => self.refs(unparen(x), tag, &layer, true),
+                None => vec![],
+            },
+            _ => vec![],
+        };
+        let [(r, span)] = refs.as_slice() else {
+            self.error(
+                "node-arity",
+                &format!("<{tag}> `{id}` {does}: name exactly one in `{attr}`"),
+                value.span,
+                Some(id),
+                Some(attr),
+                Some(format!("{attr}={{ref(\"name\")}}")),
+            );
+            return true;
+        };
+        match self.read.iter().find(|n| n.id == *r) {
+            Some(n) if fits(n) => children.insert(0, n.clone()),
+            Some(_) => self.error(
+                "node-type",
+                &format!("<{tag}> `{id}` {does}; `{r}` is not {kind}"),
+                *span,
+                Some(id),
+                Some(attr),
+                None,
+            ),
+            None => self.pending.push((id.to_owned(), r.clone(), *span)),
+        }
+        true
     }
 
     /// What an `<Instances>` draws at each particle: the one node its `of` names, written above it.
@@ -1685,6 +1970,24 @@ pub enum Param {
     PathOf(Arc<PathOf>),
     /// `side === "right" ? "#e53935" : accent`: one of two colours (each may be another choice), by a number not 0
     ColorIf(Arc<(Program, Param, Param)>),
+    /// `(t, p) => mix("#f06", "#0af", p.u)`, `t => hsl(t * 90, 0.8, 0.6)`: a colour worked out each frame, copy or unit
+    ColorFn(Arc<ColorExpr>),
+    /// `(t, p) => pick(rand(p.i) * 3, "Serif", "Mono", "Black")`: one of some words (a font), by a number worked out
+    Pick(Arc<(Program, Vec<String>)>),
+}
+
+/// A colour computed from numbers: a colour written as itself (or a token, a parameter, a choice), built from its
+/// channels, two mixed, or one of two.
+#[derive(Debug, Clone)]
+pub enum ColorExpr {
+    Of(Param),
+    /// `hsl(h, s, l)` (h in degrees, s and l 0 to 1), `oklch(l, c, h)`, `rgb(r, g, b)` (0 to 255); an alpha 0 to 1 last
+    Hsl([Program; 4]),
+    Oklch([Program; 4]),
+    Rgb([Program; 4]),
+    /// `mix(a, b, k)`: k of the way from a to b, in OKLab (as a person sees the in-between)
+    Mix(Box<ColorExpr>, Box<ColorExpr>, Program),
+    If(Program, Box<ColorExpr>, Box<ColorExpr>),
 }
 
 /// A template of path data: the text between the numbers, and each number's expression (one fewer).
@@ -1886,9 +2189,12 @@ pub enum Expr {
     T,
     /// the index of the copy being drawn, inside `<Repeat>`; 0 elsewhere
     I,
-    /// in a split text's unit look (`unitY` …): the unit's index, and how many units there are
+    /// in a split text's unit look (`unitY` …): the unit's index, and how many units there are; `Units` is also how
+    /// many copies a `<Repeat>` makes (`p.n`)
     U,
     Units,
+    /// inside a `<Units>`: what the unit being drawn is (`UNIT_FIELDS`): its box, its word and line, what it is
+    UnitInfo(usize),
     /// a component's declared parameter, by its index; replaced by the value an instance gives it
     Arg(usize),
     /// A layout measurement in the calling scope. Resolve the target before prefixing local ids.
@@ -2028,7 +2334,153 @@ fn with_item(
     (args, texts)
 }
 
+/// One unit of a text as a `<Units>` splits it: its bytes, its box from the text box's top left, the word and line it
+/// is in, and what it is.
+struct UnitRun {
+    range: [usize; 2],
+    at: [f64; 4],
+    word: usize,
+    line: usize,
+    punct: bool,
+    cjk: bool,
+}
+
+/// A text's units, split by character (`chars`), by word (`words`), Chinese, Japanese and Korean by character and the
+/// rest by word (`auto`), or by laid-out line (`lines`), white space in none; `span` measures a run's box.
+fn unit_runs(text: &str, split: &str, span: impl Fn([usize; 2]) -> [f64; 4]) -> Vec<UnitRun> {
+    let mut runs: Vec<[usize; 2]> = vec![];
+    let mut words: Vec<usize> = vec![];
+    let (mut word, mut in_word, mut start) = (0usize, false, 0usize);
+    let by_char = split == "chars" || split == "lines";
+    for (i, c) in text.char_indices() {
+        let end = i + c.len_utf8();
+        if c.is_whitespace() {
+            if in_word {
+                if !by_char {
+                    runs.push([start, i]);
+                    words.push(word);
+                }
+                word += 1;
+            }
+            in_word = false;
+            continue;
+        }
+        let alone = by_char || (split == "auto" && is_cjk(c));
+        if alone {
+            if in_word && !by_char {
+                runs.push([start, i]);
+                words.push(word);
+                word += 1;
+                in_word = false;
+            }
+            runs.push([i, end]);
+            words.push(word);
+            if split == "auto" {
+                word += 1;
+            } else {
+                in_word = true;
+            }
+        } else if !in_word {
+            in_word = true;
+            start = i;
+        }
+    }
+    if in_word && !by_char {
+        runs.push([start, text.len()]);
+        words.push(word);
+    }
+    let boxes: Vec<[f64; 4]> = runs.iter().map(|r| span(*r)).collect();
+    // lines by where each run's box sits: a new line wherever one starts below the last
+    let mut lines = Vec::with_capacity(runs.len());
+    let (mut line, mut top) = (0usize, None::<f64>);
+    for b in &boxes {
+        match top {
+            Some(y) if b[1] > y + b[3].max(1.0) * 0.5 => {
+                line += 1;
+                top = Some(b[1]);
+            }
+            None => top = Some(b[1]),
+            _ => {}
+        }
+        lines.push(line);
+    }
+    let mut out: Vec<UnitRun> = runs
+        .iter()
+        .zip(&boxes)
+        .zip(words.iter().zip(&lines))
+        .map(|((r, b), (w, l))| {
+            let s = &text[r[0]..r[1]];
+            UnitRun {
+                range: *r,
+                at: *b,
+                word: *w,
+                line: *l,
+                punct: s.chars().all(|c| {
+                    c.is_ascii_punctuation()
+                        || matches!(
+                            c,
+                            '，' | '。'
+                                | '、'
+                                | '！'
+                                | '？'
+                                | '：'
+                                | '；'
+                                | '“'
+                                | '”'
+                                | '‘'
+                                | '’'
+                                | '（'
+                                | '）'
+                                | '《'
+                                | '》'
+                                | '…'
+                                | '—'
+                        )
+                }),
+                cjk: s.chars().any(is_cjk),
+            }
+        })
+        .collect();
+    if split == "lines" {
+        // one unit a line: from its first run to its last, its box around theirs
+        let mut merged: Vec<UnitRun> = vec![];
+        for u in out {
+            match merged.last_mut() {
+                Some(m) if m.line == u.line => {
+                    let (x0, y0) = (m.at[0].min(u.at[0]), m.at[1].min(u.at[1]));
+                    let (x1, y1) = (
+                        (m.at[0] + m.at[2]).max(u.at[0] + u.at[2]),
+                        (m.at[1] + m.at[3]).max(u.at[1] + u.at[3]),
+                    );
+                    m.at = [x0, y0, x1 - x0, y1 - y0];
+                    m.range[1] = u.range[1];
+                    m.punct &= u.punct;
+                    m.cjk |= u.cjk;
+                }
+                _ => merged.push(UnitRun { word: u.line, ..u }),
+            }
+        }
+        out = merged;
+    }
+    out
+}
+
+/// What `p` reads of the unit a `<Units>` is drawing, by name: its box's centre from the text's place and its size,
+/// the word and line it is in (from 0), and 1 when it is a punctuation mark or a Chinese, Japanese or Korean character.
+const UNIT_FIELDS: [&str; 8] = ["x", "y", "w", "h", "word", "line", "punct", "cjk"];
+
+/// The unit a `<Units>` is drawing: its own text, what `p` reads of it (`UNIT_FIELDS`), and the text it is a unit of,
+/// whose look a `<Text>` in it with no `text` of its own takes.
+pub(crate) struct UnitNow {
+    text: String,
+    info: [f64; 8],
+    /// the text it is a unit of; none for a particle, whose `p.x`, `p.y` are where it was born
+    source: Option<std::rc::Rc<Item>>,
+}
+
 thread_local! {
+    /// inside a `<Units>`: the unit being drawn
+    static UNIT: std::cell::RefCell<Option<UnitNow>> = const { std::cell::RefCell::new(None) };
     /// the scheme and theme of the composition being drawn: what its colour tokens read as
     static LOOK: std::cell::Cell<(Scheme, Theme)> = const { std::cell::Cell::new((Scheme { seed: 0, variant: 0 }, Theme::Light)) };
     /// what rows and columns laid out so far this frame: id → x, y (from its row's centre), w, h
@@ -2044,6 +2496,10 @@ thread_local! {
     static PIECE: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
     /// how the frame being drawn measures text (its `Cx`), while it is drawn (see `Drawing`)
     static CX: std::cell::Cell<*const ()> = const { std::cell::Cell::new(std::ptr::null()) };
+    /// a text split by line is being laid out to count its lines
+    static PROBING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// while `Comp::frame_lay` draws a frame: what turns a text into its glyphs' outline
+    static OUTLINER: std::cell::Cell<Option<*const (dyn Fn(&Item) -> BezPath + 'static)>> = const { std::cell::Cell::new(None) };
 }
 
 /// An element's place and size as laid out this frame (`size("id")`). One not laid out yet (drawn after what reads
@@ -2450,6 +2906,7 @@ enum Inst {
     I,
     U,
     Units,
+    UnitInfo(usize),
     /// a keyframe list from the program's table
     Keys(usize),
     Neg,
@@ -2531,6 +2988,7 @@ impl Program {
                 Expr::I => code.push(Inst::I),
                 Expr::U => code.push(Inst::U),
                 Expr::Units => code.push(Inst::Units),
+                Expr::UnitInfo(f) => code.push(Inst::UnitInfo(*f)),
                 // unfilled: the parameter's place holds nothing
                 Expr::Arg(_)
                 | Expr::LayoutArg(..)
@@ -2604,7 +3062,9 @@ impl Program {
                     )
                 }),
             uses_i: code.contains(&Inst::I),
-            uses_u: code.iter().any(|c| matches!(c, Inst::U | Inst::Units)),
+            uses_u: code
+                .iter()
+                .any(|c| matches!(c, Inst::U | Inst::Units | Inst::UnitInfo(_))),
             code,
         }
     }
@@ -2658,6 +3118,9 @@ impl Program {
                 Inst::I => st.push(i),
                 Inst::U => st.push(unit[0]),
                 Inst::Units => st.push(unit[1]),
+                Inst::UnitInfo(f) => {
+                    st.push(UNIT.with(|u| u.borrow().as_ref().map_or(0.0, |u| u.info[f])))
+                }
                 Inst::Keys(k) => st.push(sample_keys(&self.keys[k], t)),
                 Inst::Size(k, f) => st.push(laid_of(&self.names[k], f)),
                 Inst::Measure(k, f) => st.push(measure_of(&self.names[k], f)),
@@ -3008,6 +3471,7 @@ impl Expr {
             Expr::I
             | Expr::U
             | Expr::Units
+            | Expr::UnitInfo(_)
             | Expr::Arg(_)
             | Expr::LayoutArg(..)
             | Expr::Text(..)
@@ -3082,6 +3546,8 @@ pub enum Type {
     PathData,
     Points,
     Split,
+    /// where an `<Emitter>` with a path gives birth: `area` or `edge`
+    On,
     Align,
     Blend,
     Mask,
@@ -3195,6 +3661,8 @@ const SWITCHES: [&str; 5] = ["off", "solo", "muted", "locked", "label"];
 const LABELS: [&str; 8] = [
     "amber", "blue", "clay", "green", "pink", "purple", "red", "teal",
 ];
+/// how a drawn element's picture mixes with what is under it (a group's `blend`, on one element)
+const BLEND: Spec = p("blend", Type::Blend, true, None);
 const BOOLEAN: &[Spec] = &[DRAW[0], DRAW[1], DRAW[2], DRAW[3], DRAW[4], DRAW[5]];
 const DRAW: [Spec; 6] = [
     p("fill", Type::Color, false, None),
@@ -3331,6 +3799,18 @@ const REPEAT: &[Spec] = &[
     p("gap", Type::Number, true, None),
     p("gapY", Type::Number, true, None),
 ];
+/// a text's units, each drawing what the node holds: split by character, word, `auto` (Chinese, Japanese and Korean by
+/// character, the rest by word) or line
+const UNITS: &[Spec] = &[p("split", Type::Split, false, None)];
+const TRIM: &[Spec] = &[
+    p("start", Type::Number, true, Some((0.0, 1.0))),
+    p("end", Type::Number, true, Some((0.0, 1.0))),
+    p("offset", Type::Number, true, None),
+    p("each", Type::Bool, false, None),
+    DRAW[0],
+    DRAW[1],
+    DRAW[2],
+];
 const TEXT: &[Spec] = &[
     p("text", Type::String, true, None),
     p("font", Type::String, false, None),
@@ -3395,6 +3875,7 @@ const TEXT: &[Spec] = &[
     p("unitRotateX", Type::Number, true, None),
     // where each unit scales and turns about, down its line's box: 0 its top, 1 its foot
     p("unitOriginY", Type::Number, false, Some((-2.0, 3.0))),
+    p("pathOffset", Type::Number, true, None),
 ];
 const COMP: &[Spec] = &[
     p("width", Type::Number, false, Some((1.0, 16384.0))),
@@ -3410,7 +3891,7 @@ const EASES: &[&str] = &["hold", "linear", "smooth", "bezier", "in", "out", "inO
 const ALIGNS: &[&str] = &["left", "center", "right"];
 const BLENDS: &[&str] = &["normal", "multiply", "screen", "add"];
 const MASKS: &[&str] = &["alpha", "luma", "inverse"];
-const SPLITS: &[&str] = &["chars", "words", "auto"];
+const SPLITS: &[&str] = &["chars", "words", "auto", "lines"];
 /// a group is a container: its own time (from `start`, for `duration`, at `speed`, from `offset` into its children's
 /// time), a blend mode, and a mask (its first child)
 const GROUP: &[Spec] = &[
@@ -3526,6 +4007,7 @@ const EMITTER: &[Spec] = &[
     p("spread", Type::Number, true, Some((0.0, 360.0))),
     p("speed", Type::Number, true, None),
     p("life", Type::Number, true, Some((0.0, 3600.0))),
+    p("on", Type::On, false, None),
 ];
 /// particles moved
 const SOLVER: &[Spec] = &[
@@ -3574,6 +4056,9 @@ fn specs(kind: Option<Kind>) -> Vec<&'static Spec> {
         Some(Kind::Null) => NULL,
         Some(Kind::Audio) => AUDIO,
         Some(Kind::Repeat) => REPEAT,
+        Some(Kind::Units) => UNITS,
+        Some(Kind::Outline) => BOOLEAN,
+        Some(Kind::Trim) => TRIM,
         Some(Kind::Image) => IMAGE,
         Some(Kind::Shader) => SHADER,
         Some(Kind::Video) => VIDEO,
@@ -3592,7 +4077,31 @@ fn specs(kind: Option<Kind>) -> Vec<&'static Spec> {
         Some(Kind::Shadow) => SHADOW,
     };
     let place: &[Spec] = if kind.is_some() { PLACE } else { &[] };
-    place.iter().chain(own.iter()).collect()
+    // what draws a picture of its own blends it with what is under it, as a group does (a group has its own `blend`)
+    let blend: &[Spec] = match kind {
+        Some(
+            Kind::Rect
+            | Kind::Ellipse
+            | Kind::Polygon
+            | Kind::Star
+            | Kind::Path
+            | Kind::Morph
+            | Kind::Union
+            | Kind::Intersect
+            | Kind::Subtract
+            | Kind::Xor
+            | Kind::Text
+            | Kind::Image
+            | Kind::Video
+            | Kind::Shader
+            | Kind::Html
+            | Kind::Repeat
+            | Kind::Row
+            | Kind::Column,
+        ) => &[BLEND],
+        _ => &[],
+    };
+    place.iter().chain(own.iter()).chain(blend.iter()).collect()
 }
 
 fn tag_kind(tag: &str) -> Option<Kind> {
@@ -3607,6 +4116,9 @@ fn tag_kind(tag: &str) -> Option<Kind> {
         "Null" => Some(Kind::Null),
         "Audio" => Some(Kind::Audio),
         "Repeat" => Some(Kind::Repeat),
+        "Units" => Some(Kind::Units),
+        "Outline" => Some(Kind::Outline),
+        "Trim" => Some(Kind::Trim),
         "Image" => Some(Kind::Image),
         "Shader" => Some(Kind::Shader),
         "Video" => Some(Kind::Video),
@@ -3939,6 +4451,7 @@ fn compile_file(
         typed: HashMap::new(),
         reading: None,
         own: None,
+        per: false,
         clip: vec![],
         layer: None,
         wires: vec![],
@@ -4104,6 +4617,8 @@ struct Compiler<'s, 'r> {
     /// the keyframes under the expression being compiled (`{ keys, expr: (value, t) => … }`): `value`, and what
     /// `loopOut`, `loopIn` and `valueAt` read
     own: Option<Arc<Vec<Key>>>,
+    /// the expression being compiled is `(t, p) => …`: `p.i`, `p.n` and `p.u` read the copy or unit it runs for
+    per: bool,
     /// Numeric inputs already compiled on this composition clock, indexed by element and attribute.
     typed: HashMap<String, HashMap<String, (Type, Param)>>,
     controls: HashMap<String, HashMap<&'static str, Expr>>,
@@ -5271,17 +5786,21 @@ impl Compiler<'_, '_> {
         }
         let boolean = matches!(
             kind,
-            Kind::Union | Kind::Intersect | Kind::Subtract | Kind::Xor | Kind::Morph
+            Kind::Union | Kind::Intersect | Kind::Subtract | Kind::Xor | Kind::Morph | Kind::Trim
         );
         let children = if matches!(
             kind,
             Kind::Group
                 | Kind::Repeat
+                | Kind::Units
+                | Kind::Outline
+                | Kind::Trim
                 | Kind::Row
                 | Kind::Column
                 | Kind::Grade
                 | Kind::Solver
                 | Kind::Instances
+                | Kind::Emitter
         ) || boolean
         {
             // a group is a clip: what is in it reads its start and duration
@@ -5334,6 +5853,25 @@ impl Compiler<'_, '_> {
                 }
                 None => written,
             };
+            if kind == Kind::Units {
+                self.unit_source(el, &id, &mut children);
+            }
+            if kind == Kind::Emitter {
+                self.emitter_source(el, &id, &mut children);
+            }
+            if matches!(kind, Kind::Row | Kind::Column) {
+                for ch in children.iter().filter(|c| !c.has_extent()) {
+                    let mut d = self.diag(
+                        Severity::Warning,
+                        "no-size",
+                        format!("<{tag}> `{id}` lays out `{}`, which has no size: it takes no room and sits on the next one", ch.id),
+                        el.opening_element.span,
+                    );
+                    d.element = Some(ch.id.clone());
+                    d.suggestion = Some("give it a w and h, or put a shape or text in it".into());
+                    self.out.diagnostics.push(d);
+                }
+            }
             if tag == "Layer" {
                 children = self.drawn(el, &id, children);
                 // an error in a layer stops that layer, and only that layer, from drawing (nodes.md, lint)
@@ -5355,13 +5893,25 @@ impl Compiler<'_, '_> {
             if timed {
                 self.clip.pop();
             }
+            if kind == Kind::Outline && !has_attr(el, "in") {
+                for ch in children.iter().filter(|c| c.kind != Kind::Text) {
+                    self.error(
+                        "node-type",
+                        &format!("<Outline> `{id}` takes a <Text>; `{}` is not one", ch.id),
+                        el.opening_element.span,
+                        Some(&id),
+                        None,
+                        None,
+                    );
+                }
+            }
             if boolean && !has_attr(el, "in") {
                 for ch in &children {
                     if !ch.is_path() {
                         self.error(
                                 "not-a-path",
                                 &format!(
-                                    "<{tag}> combines paths; `{}` is not one (Rect, Ellipse, Polygon, Star, Path, Morph, Union, Intersect, Subtract, Xor, and groups or components of them are)",
+                                    "<{tag}> combines paths; `{}` is not one (Rect, Ellipse, Polygon, Star, Path, Morph, Union, Intersect, Subtract, Xor, Outline, Trim, and groups or components of them are)",
                                     ch.id
                                 ),
                                 el.opening_element.span,
@@ -5392,7 +5942,17 @@ impl Compiler<'_, '_> {
                         }),
                     );
             }
-            vec![]
+            let mut children = vec![];
+            if kind == Kind::Text {
+                self.named_source(
+                    el,
+                    &id,
+                    &mut children,
+                    ("Text", "path", "runs along a path", "a Path"),
+                    Node::is_path,
+                );
+            }
+            children
         };
         if kind == Kind::Shader
             && let Some(Param::Fixed(Value::Str(frag))) = props.get("frag")
@@ -5694,7 +6254,11 @@ impl Compiler<'_, '_> {
                     .filter(|p| {
                         matches!(
                             p,
-                            Param::Steps(_) | Param::Colors(_) | Param::Arg(_) | Param::ColorIf(_)
+                            Param::Steps(_)
+                                | Param::Colors(_)
+                                | Param::Arg(_)
+                                | Param::ColorIf(_)
+                                | Param::ColorFn(_)
                         )
                     })
                     .cloned(),
@@ -5810,7 +6374,9 @@ impl Compiler<'_, '_> {
                         || extra.iter().any(|s| s.ty == Type::Points && s.name == name)))
                 || (name == "in" && self.filter_instance)
                 || (name == "map" && kind == Some(Kind::Displace))
-                || (name == "of" && kind == Some(Kind::Instances))
+                || (name == "of" && matches!(kind, Some(Kind::Instances | Kind::Units)))
+                || (name == "from" && kind == Some(Kind::Emitter))
+                || (name == "path" && kind == Some(Kind::Text))
                 || (name == "in"
                     && kind.is_some_and(|k| {
                         takes_in(k)
@@ -6240,6 +6806,7 @@ impl Compiler<'_, '_> {
             | Type::Mask
             | Type::Fit
             | Type::Split
+            | Type::On
             | Type::Theme
             | Type::Seed
             | Type::Variant => {
@@ -6255,7 +6822,8 @@ impl Compiler<'_, '_> {
                         "variant is tonal-spot, vibrant, expressive or fidelity",
                     ),
                     Type::Mask => (MASKS, "mask is alpha, luma or inverse"),
-                    Type::Split => (SPLITS, "split is chars or words"),
+                    Type::Split => (SPLITS, "split is chars, words, auto or lines"),
+                    Type::On => (&["area", "edge"], "on is area or edge"),
                     _ => (FITS, "fit is cover, contain, fill, none or scale-down"),
                 };
                 if names.contains(&v) {
@@ -6397,6 +6965,83 @@ impl Compiler<'_, '_> {
                     ) =>
             {
                 self.expr(unparen(f.body.as_expression()?), spec, el, path)
+            }
+            // a font picked each frame, copy or unit: `(t, p) => pick(rand(p.i) * 3, "Serif", "Mono", "Black")`
+            Expression::ArrowFunctionExpression(f)
+                if spec.ty == Type::String && spec.name == "font" =>
+            {
+                let params = &f.params.items;
+                let named = |k: usize, n: &str| matches!(&params[k].pattern, BindingPattern::BindingIdentifier(b) if b.name == n);
+                let ok = f.params.rest.is_none()
+                    && match params.len() {
+                        1 => named(0, "t"),
+                        2 => named(0, "t") && (named(1, "p") || named(1, "i")),
+                        _ => false,
+                    };
+                let Some(body) = f.body.as_expression().filter(|_| ok) else {
+                    self.error(
+                        "bad-expression",
+                        "`font` takes `t => …` or `(t, p) => …` picking a font: `pick(k, \"A\", \"B\", …)` (the k-th, from 0) or `c ? \"A\" : \"B\"`",
+                        f.params.span,
+                        Some(el),
+                        Some(spec.name),
+                        None,
+                    );
+                    return None;
+                };
+                let was = std::mem::replace(&mut self.per, params.len() == 2 && named(1, "p"));
+                let mut words = vec![];
+                let index = self.pick_expr(unparen(body), spec, el, &mut words);
+                self.per = was;
+                let index = index?;
+                self.out.editable.push(Editable {
+                    path: path.into(),
+                    start: f.span.start,
+                    end: f.span.end,
+                    computed: true,
+                });
+                Some(Param::Pick(Arc::new((Program::new(&index), words))))
+            }
+            // a colour worked out: `t => hsl(t * 90, 0.8, 0.6)`, `(t, p) => mix(a, b, p.u)`
+            Expression::ArrowFunctionExpression(f) if spec.ty == Type::Color => {
+                let params = &f.params.items;
+                let named = |k: usize, n: &str| matches!(&params[k].pattern, BindingPattern::BindingIdentifier(b) if b.name == n);
+                let ok = f.params.rest.is_none()
+                    && match params.len() {
+                        1 => named(0, "t"),
+                        2 => named(0, "t") && (named(1, "p") || named(1, "i")),
+                        _ => false,
+                    };
+                let Some(body) = f.body.as_expression().filter(|_| ok) else {
+                    self.error(
+                        "bad-expression",
+                        &format!(
+                            "`{}` takes `t => …` or `(t, p) => …` giving a colour: a colour or token, `hsl(h, s, l)`, `oklch(l, c, h)`, `rgb(r, g, b)` (each with an alpha last if wanted), `mix(a, b, k)` or `c ? a : b`",
+                            spec.name
+                        ),
+                        f.params.span,
+                        Some(el),
+                        Some(spec.name),
+                        Some("t => mix(\"#f06\", \"#0af\", t)".into()),
+                    );
+                    return None;
+                };
+                let was = std::mem::replace(&mut self.per, params.len() == 2 && named(1, "p"));
+                let before = self.out.editable.len();
+                let c = self.color_expr(unparen(body), spec, el, path);
+                self.per = was;
+                self.out.editable.truncate(before);
+                let c = c?;
+                self.out.editable.push(Editable {
+                    path: path.into(),
+                    start: f.span.start,
+                    end: f.span.end,
+                    computed: true,
+                });
+                Some(match c {
+                    ColorExpr::Of(p) => p,
+                    c => Param::ColorFn(Arc::new(c)),
+                })
             }
             // one of two colours, by a condition
             Expression::ConditionalExpression(c) if spec.ty == Type::Color => {
@@ -6674,6 +7319,151 @@ impl Compiler<'_, '_> {
         }
     }
 
+    /// A picked word's body: the index of the word it picks, its words added to `words` as they are found.
+    fn pick_expr(
+        &mut self,
+        x: &Expression,
+        spec: &Spec,
+        el: &str,
+        words: &mut Vec<String>,
+    ) -> Option<Expr> {
+        match x {
+            Expression::StringLiteral(s) => {
+                words.push(s.value.as_str().unwrap_or("").to_owned());
+                Some(Expr::Num((words.len() - 1) as f64))
+            }
+            Expression::ConditionalExpression(c) => {
+                let test = self.lower(unparen(&c.test), spec, el)?;
+                let a = self.pick_expr(unparen(&c.consequent), spec, el, words)?;
+                let b = self.pick_expr(unparen(&c.alternate), spec, el, words)?;
+                Some(Expr::Cond(Box::new(test), Box::new(a), Box::new(b)))
+            }
+            Expression::CallExpression(call)
+                if matches!(&call.callee, Expression::Identifier(f) if f.name == "pick")
+                    && call.arguments.len() >= 2 =>
+            {
+                let k = self.lower(unparen(call.arguments[0].as_expression()?), spec, el)?;
+                let first = words.len();
+                for a in &call.arguments[1..] {
+                    match a.as_expression().map(unparen) {
+                        Some(Expression::StringLiteral(s)) => {
+                            words.push(s.value.as_str().unwrap_or("").to_owned())
+                        }
+                        _ => {
+                            self.error(
+                                "bad-expression",
+                                "`pick(k, …)` picks among words written as they are: `pick(k, \"Serif\", \"Mono\")`",
+                                a.span(),
+                                Some(el),
+                                Some(spec.name),
+                                None,
+                            );
+                            return None;
+                        }
+                    }
+                }
+                let n = (words.len() - first) as f64;
+                // the k-th of its words, from 0, k clamped into them
+                Some(Expr::Bin(
+                    Op::Add,
+                    Box::new(Expr::Num(first as f64)),
+                    Box::new(Expr::Call(
+                        Func::Clamp,
+                        vec![
+                            Expr::Call(Func::Floor, vec![k]),
+                            Expr::Num(0.0),
+                            Expr::Num(n - 1.0),
+                        ],
+                    )),
+                ))
+            }
+            _ => {
+                self.error(
+                    "bad-expression",
+                    "a picked font is a word written as it is, `pick(k, \"A\", \"B\", …)` or `c ? \"A\" : \"B\"`",
+                    x.span(),
+                    Some(el),
+                    Some(spec.name),
+                    None,
+                );
+                None
+            }
+        }
+    }
+
+    /// A colour expression's body: what it is built from, each number compiled as any expression is.
+    fn color_expr(
+        &mut self,
+        x: &Expression,
+        spec: &Spec,
+        el: &str,
+        path: &str,
+    ) -> Option<ColorExpr> {
+        let num = |me: &mut Self, a: &oxc_ast::ast::Argument| -> Option<Program> {
+            let e = a.as_expression()?;
+            Some(Program::new(&me.lower(unparen(e), spec, el)?))
+        };
+        match x {
+            Expression::CallExpression(call) if matches!(&call.callee, Expression::Identifier(f) if matches!(f.name.as_str(), "hsl" | "oklch" | "rgb")) =>
+            {
+                let Expression::Identifier(f) = &call.callee else {
+                    unreachable!()
+                };
+                if !(3..=4).contains(&call.arguments.len()) {
+                    self.error(
+                        "bad-expression",
+                        &format!("`{}` takes three numbers and an alpha if wanted", f.name),
+                        call.span,
+                        Some(el),
+                        Some(spec.name),
+                        None,
+                    );
+                    return None;
+                }
+                let mut ps = Vec::with_capacity(4);
+                for a in &call.arguments {
+                    ps.push(num(self, a)?);
+                }
+                if ps.len() == 3 {
+                    ps.push(Program::new(&Expr::Num(1.0)));
+                }
+                let ps: [Program; 4] = ps.try_into().ok()?;
+                Some(match f.name.as_str() {
+                    "hsl" => ColorExpr::Hsl(ps),
+                    "oklch" => ColorExpr::Oklch(ps),
+                    _ => ColorExpr::Rgb(ps),
+                })
+            }
+            Expression::CallExpression(call) if matches!(&call.callee, Expression::Identifier(f) if f.name == "mix") =>
+            {
+                if call.arguments.len() != 3 {
+                    self.error(
+                        "bad-expression",
+                        "`mix(a, b, k)` takes two colours and how far from the first to the second",
+                        call.span,
+                        Some(el),
+                        Some(spec.name),
+                        None,
+                    );
+                    return None;
+                }
+                let a =
+                    self.color_expr(unparen(call.arguments[0].as_expression()?), spec, el, path)?;
+                let b =
+                    self.color_expr(unparen(call.arguments[1].as_expression()?), spec, el, path)?;
+                let k = num(self, &call.arguments[2])?;
+                Some(ColorExpr::Mix(Box::new(a), Box::new(b), k))
+            }
+            Expression::ConditionalExpression(c) => {
+                let test = Program::new(&self.lower(unparen(&c.test), spec, el)?);
+                let a = self.color_expr(unparen(&c.consequent), spec, el, path)?;
+                let b = self.color_expr(unparen(&c.alternate), spec, el, path)?;
+                Some(ColorExpr::If(test, Box::new(a), Box::new(b)))
+            }
+            _ => self.expr(x, spec, el, path).map(ColorExpr::Of),
+        }
+    }
+
     /// `t => expr`, with one parameter named `t` and an expression body
     fn arrow(
         &mut self,
@@ -6691,7 +7481,12 @@ impl Compiler<'_, '_> {
         let ok = (!keyed || (!params.is_empty() && named(0, "value")))
             && match params.len() - lead.min(params.len()) {
                 1 => named(lead, "t"),
-                2 => named(lead, "t") && (named(lead + 1, "i") || (unit && named(lead + 1, "u"))),
+                2 => {
+                    named(lead, "t")
+                        && (named(lead + 1, "i")
+                            || named(lead + 1, "p")
+                            || (unit && named(lead + 1, "u")))
+                }
                 3 => unit && named(lead, "t") && named(lead + 1, "u") && named(lead + 2, "units"),
                 _ => false,
             };
@@ -6699,7 +7494,7 @@ impl Compiler<'_, '_> {
             self.error(
                 "bad-expression",
                 &format!(
-                    "`{}` takes {}`t => …` (`t` in seconds), or `(t, i) => …` inside `<Repeat>` (`i` the copy's index){}",
+                    "`{}` takes {}`t => …` (`t` in seconds), or `(t, p) => …` once per copy or unit (`p.i` its index, `p.n` how many, `p.u` 0 to 1 along them), or `(t, i) => …` inside `<Repeat>`{}",
                     spec.name,
                     if keyed { "`value` first, then " } else { "" },
                     if unit {
@@ -6718,10 +7513,13 @@ impl Compiler<'_, '_> {
         if spec.ty == Type::Number && !keyed && path == format!("{el}/{}", spec.name) {
             self.reading = Some(vec![]);
         }
+        let per = params.len() == lead + 2 && named(lead + 1, "p");
+        let was = std::mem::replace(&mut self.per, per);
         let lowered = match f.body.as_expression() {
             Some(x) => self.lower(x, spec, el),
             None => self.block(f.body.as_function_body()?, spec, el),
         };
+        self.per = was;
         let sources = self.reading.take().unwrap_or_default();
         let program = Program::new(&lowered?);
         let linked = !sources.is_empty();
@@ -7161,6 +7959,44 @@ impl Compiler<'_, '_> {
                     );
                 }
                 Some(Expr::Arg(k))
+            }
+            // p.i, p.n, p.u in `(t, p) => …`: the unit's (in a split text's unit look) or the copy's index, how many
+            // there are, and 0 to 1 along them
+            Expression::StaticMemberExpression(m)
+                if self.per && matches!(&m.object, Expression::Identifier(o) if o.name == "p") =>
+            {
+                let unit = spec.name.starts_with("unit");
+                let (i, n) = if unit {
+                    (Expr::U, Expr::Units)
+                } else {
+                    (Expr::I, Expr::Units)
+                };
+                match m.property.name.as_str() {
+                    "i" => Some(i),
+                    "n" => Some(n),
+                    f if UNIT_FIELDS.contains(&f) => Some(Expr::UnitInfo(
+                        UNIT_FIELDS.iter().position(|k| *k == f).unwrap(),
+                    )),
+                    "u" => Some(Expr::Bin(
+                        Op::Div,
+                        Box::new(i),
+                        Box::new(Expr::Call(
+                            Func::Max,
+                            vec![
+                                Expr::Bin(Op::Sub, Box::new(n), Box::new(Expr::Num(1.0))),
+                                Expr::Num(1.0),
+                            ],
+                        )),
+                    )),
+                    other => bad(
+                        self,
+                        &format!(
+                            "`p` has no `{other}`: it has `i` (the index), `n` (how many) and `u` (0 to 1 along them), and in a <Units> `x`, `y`, `w`, `h`, `word`, `line`, `punct` and `cjk`"
+                        ),
+                        m.property.span,
+                        Some("p.i".into()),
+                    ),
+                }
             }
             // items.length: how many items a list parameter has
             Expression::StaticMemberExpression(m)
@@ -8585,6 +9421,7 @@ fn type_name(t: Type) -> &'static str {
         Type::Mask => "mask mode",
         Type::Fit => "fit",
         Type::Split => "split",
+        Type::On => "area or edge",
         Type::Theme => "theme",
         Type::Seed => "seed colour",
         Type::Variant => "scheme variant",
@@ -8693,13 +9530,11 @@ impl Comp {
     }
 
     /// The frame at time `t` (seconds): every value sampled, a pure function of `t`. Texts are measured by an estimate;
-    /// [`Comp::frame_with`] measures them as they are laid out.
+    /// [`Comp::frame_lay`] measures them as they are laid out.
     pub fn frame(&self, t: f64) -> Frame {
         self.sampled(t, None)
     }
 
-    /// The frame at time `t`, a text's size (for a `<Row>` and `size()`) measured by `measure`: the painter that will
-    /// draw it, so the layout is the one drawn ([`crate::Painter::measure`]).
     /// Whether any element is a video clip: a film with none has nothing to read ahead.
     pub fn has_clips(&self) -> bool {
         fn any(nodes: &[Node]) -> bool {
@@ -8710,15 +9545,26 @@ impl Comp {
         any(&self.nodes)
     }
 
-    pub fn frame_with(
-        &self,
-        t: f64,
-        measure: &mut dyn FnMut(&Item, Option<[usize; 2]>) -> [f64; 4],
-    ) -> Frame {
-        let cell = std::cell::RefCell::new(measure);
+    /// The frame at `t`, a text's size (for a `<Row>` and `size()`) and its glyphs (for an `<Outline>`) by `lay`: the
+    /// painter that will draw it, so the layout is the one drawn.
+    pub fn frame_lay(&self, t: f64, lay: &mut dyn Lay) -> Frame {
+        let cell = std::cell::RefCell::new(lay);
+        let outline = |item: &Item| cell.borrow_mut().outline(item);
+        let outline: &(dyn Fn(&Item) -> BezPath + '_) = &outline;
+        // SAFETY: the lifetime is erased only for the thread-local, which is cleared before `outline` goes out of scope
+        let erased: *const (dyn Fn(&Item) -> BezPath + 'static) =
+            unsafe { std::mem::transmute(outline as *const (dyn Fn(&Item) -> BezPath + '_)) };
+        // put back on the way out, an unwind included, so the pointer never outlives `outline`
+        struct Restore(Option<*const (dyn Fn(&Item) -> BezPath + 'static)>);
+        impl Drop for Restore {
+            fn drop(&mut self) {
+                OUTLINER.with(|o| o.set(self.0));
+            }
+        }
+        let _restore = Restore(OUTLINER.with(|o| o.replace(Some(erased))));
         self.sampled(
             t,
-            Some(&|item: &Item, run: Option<[usize; 2]>| (cell.borrow_mut())(item, run)),
+            Some(&|item: &Item, run: Option<[usize; 2]>| cell.borrow_mut().laid(item, run)),
         )
     }
 
@@ -8818,6 +9664,68 @@ impl Comp {
 /// top left; without, [w, h, 0, 0].
 pub type Measure<'a> = dyn Fn(&Item, Option<[usize; 2]>) -> [f64; 4] + 'a;
 
+/// What lays out a frame's texts as they will be drawn: their sizes and runs ([`Measure`]), and their glyphs as one
+/// outline, centred on the text's place (what an `<Outline>` of it is).
+pub trait Lay {
+    fn laid(&mut self, item: &Item, run: Option<[usize; 2]>) -> [f64; 4];
+    fn outline(&mut self, item: &Item) -> BezPath;
+}
+
+/// A text's glyphs as one outline, by the painter drawing this frame; without one (a check, a test) each character as
+/// its box, as `Cx::text_size` estimates it.
+fn text_outline(item: &Item) -> BezPath {
+    if let Some(f) = OUTLINER.with(|o| o.get()) {
+        // SAFETY: set only by `Comp::frame_lay` for as long as the closure it points at is borrowed by that call
+        let f = unsafe { &*f };
+        return f(item);
+    }
+    let Item::Text {
+        text,
+        size,
+        path,
+        path_offset,
+        ..
+    } = item
+    else {
+        return BezPath::new();
+    };
+    let lines: Vec<&str> = text.split('\n').collect();
+    let h = size * 1.15;
+    // on a path: each character's middle along it from the offset, the first line's foot on it
+    let along = path.as_deref().map(|p| {
+        let flat = Flat::new(p);
+        (path_offset * flat.length(), flat)
+    });
+    let foot = lines.len() as f64 * h / 2.0 - h * 0.9;
+    let mut out = BezPath::new();
+    for (row, line) in lines.iter().enumerate() {
+        let em = |c: char| if (c as u32) >= 0x2e80 { 1.0 } else { 0.55 } * size;
+        let width: f64 = line.chars().map(em).sum();
+        let mut x = -width / 2.0;
+        let y = row as f64 * h - lines.len() as f64 * h / 2.0;
+        for c in line.chars() {
+            let rect = kurbo::Rect::new(x, y + h * 0.2, x + em(c) * 0.9, y + h * 0.9);
+            x += em(c);
+            if c.is_whitespace() {
+                continue;
+            }
+            let at = match &along {
+                Some((from, flat)) => match flat.at_length(from + rect.center().x) {
+                    Some((p, turn)) => {
+                        kurbo::Affine::translate(p.to_vec2())
+                            * kurbo::Affine::rotate(turn)
+                            * kurbo::Affine::translate((-rect.center().x, foot))
+                    }
+                    None => continue,
+                },
+                None => kurbo::Affine::IDENTITY,
+            };
+            out.extend(at * kurbo::Shape::to_path(&rect, 0.1));
+        }
+    }
+    out
+}
+
 /// What sampling a frame reads besides time: the path cache, and how a text is measured.
 struct Cx<'a> {
     paths: &'a PathCache,
@@ -8878,7 +9786,8 @@ impl Cx<'_> {
 pub struct At {
     pub t: f64,
     pub i: f64,
-    /// in a split text's unit look: the unit's index and how many there are
+    /// in a split text's unit look: the unit's index and how many there are; in a `<Repeat>`'s copy, the copy's index
+    /// and how many copies
     pub unit: [f64; 2],
     pub dx: f64,
     pub dy: f64,
@@ -9128,7 +10037,7 @@ impl Comp {
                 Value::Bool(b) => Some((*b).into()),
                 _ => None,
             },
-            Some(p @ (Param::Colors(_) | Param::ColorIf(_))) => {
+            Some(p @ (Param::Colors(_) | Param::ColorIf(_) | Param::ColorFn(_))) => {
                 n.color_of(Some(p), at).map(Into::into)
             }
             Some(Param::Expr(p)) => number(p.run_unit(at.t, at.i, at.unit)),
@@ -9241,6 +10150,38 @@ impl Node {
             }
             Param::Expr(p) => Param::Expr(p.filled(nums, texts, prefix)),
             Param::PathOf(f) => f.map(|p| p.filled(nums, texts, prefix)),
+            Param::Pick(p) => Param::Pick(Arc::new((p.0.filled(nums, texts, prefix), p.1.clone()))),
+            Param::ColorFn(c) => {
+                fn fill(
+                    n: &Node,
+                    k: &str,
+                    c: &ColorExpr,
+                    prefix: &str,
+                    nums: &[Expr],
+                    texts: &[TextArg],
+                ) -> ColorExpr {
+                    let f = |p: &Program| p.filled(nums, texts, prefix);
+                    match c {
+                        ColorExpr::Of(p) => {
+                            ColorExpr::Of(n.filled_param(k, p, prefix, nums, texts))
+                        }
+                        ColorExpr::Hsl(p) => ColorExpr::Hsl(p.each_ref().map(f)),
+                        ColorExpr::Oklch(p) => ColorExpr::Oklch(p.each_ref().map(f)),
+                        ColorExpr::Rgb(p) => ColorExpr::Rgb(p.each_ref().map(f)),
+                        ColorExpr::Mix(a, b, w) => ColorExpr::Mix(
+                            Box::new(fill(n, k, a, prefix, nums, texts)),
+                            Box::new(fill(n, k, b, prefix, nums, texts)),
+                            f(w),
+                        ),
+                        ColorExpr::If(test, a, b) => ColorExpr::If(
+                            f(test),
+                            Box::new(fill(n, k, a, prefix, nums, texts)),
+                            Box::new(fill(n, k, b, prefix, nums, texts)),
+                        ),
+                    }
+                }
+                Param::ColorFn(Arc::new(fill(self, k, c, prefix, nums, texts)))
+            }
             Param::Arg(i) => {
                 if let Some(track) = texts.get(*i).and_then(|a| a.track.as_ref()) {
                     return track.clone();
@@ -9353,6 +10294,22 @@ impl Node {
         })
     }
 
+    /// How many lines a text split by line is laid out in: by the painter while a frame is drawn, otherwise by its
+    /// written line breaks.
+    fn line_count(&self, t: At, text: &str) -> usize {
+        let cx = CX.get();
+        if cx.is_null() || PROBING.get() {
+            return text.split('\n').count();
+        }
+        // laid out without its units (which this counts), as the painter lays it out to find them
+        PROBING.set(true);
+        let probe = self.own_text_item(self.place(t), t);
+        PROBING.set(false);
+        // SAFETY: as in `laid_of`: the pointer is set only while the `Cx` it points at is borrowed by the frame
+        let cx = unsafe { &*(cx as *const Cx) };
+        unit_runs(text, "lines", |r| cx.span_box(&probe, r)).len()
+    }
+
     fn units(&self, t: At) -> Vec<crate::scene::UnitLook> {
         let Some(split) = self.split(t) else {
             return vec![];
@@ -9360,6 +10317,8 @@ impl Node {
         let text = self.text(t);
         let n = if split == "words" {
             text.split_whitespace().count()
+        } else if split == "lines" {
+            self.line_count(t, &text)
         } else if split == "auto" {
             TextFn::Units.of(&text) as usize
         } else {
@@ -9758,7 +10717,9 @@ impl Node {
             | Kind::Union
             | Kind::Intersect
             | Kind::Subtract
-            | Kind::Xor => true,
+            | Kind::Xor
+            | Kind::Outline
+            | Kind::Trim => true,
             Kind::Group => !self.children.is_empty() && self.children.iter().all(Node::is_path),
             _ => false,
         }
@@ -9872,8 +10833,91 @@ impl Node {
                 ))
             }
             Some(Param::Fixed(Value::Str(s))) => Some(shown(s)),
+            Some(Param::ColorFn(c)) => {
+                let [r, g, b, a] = self.color_fn(c, t)?;
+                if a <= 0.0 {
+                    return Some("transparent".into());
+                }
+                let un = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round();
+                Some(format!(
+                    "rgba({}, {}, {}, {})",
+                    un(r),
+                    un(g),
+                    un(b),
+                    a.clamp(0.0, 1.0)
+                ))
+            }
             _ => None,
         }
+    }
+
+    /// A computed colour at `t`: straight sRGB, 0 to 1, with its alpha.
+    fn color_fn(&self, c: &ColorExpr, t: At) -> Option<[f32; 4]> {
+        use color::{AlphaColor, Hsl, Oklab, Oklch, Srgb};
+        let run = |p: &Program| p.run_unit(t.t, t.i, t.unit) as f32;
+        let alpha = |p: &Program| run(p).clamp(0.0, 1.0);
+        Some(match c {
+            ColorExpr::Of(p) => {
+                let [r, g, b, a] = crate::color(&self.color_of(Some(p), t)?)?;
+                if a <= 0.0 {
+                    [0.0; 4]
+                } else {
+                    [r / a, g / a, b / a, a]
+                }
+            }
+            ColorExpr::Hsl([h, s, l, a]) => {
+                let c = AlphaColor::<Hsl>::new([
+                    run(h).rem_euclid(360.0),
+                    run(s).clamp(0.0, 1.0) * 100.0,
+                    run(l).clamp(0.0, 1.0) * 100.0,
+                    alpha(a),
+                ]);
+                c.convert::<Srgb>().components
+            }
+            ColorExpr::Oklch([l, ch, h, a]) => {
+                let c = AlphaColor::<Oklch>::new([
+                    run(l).clamp(0.0, 1.0),
+                    run(ch).max(0.0),
+                    run(h).rem_euclid(360.0),
+                    alpha(a),
+                ]);
+                c.convert::<Srgb>().components
+            }
+            ColorExpr::Rgb([r, g, b, a]) => [
+                run(r).clamp(0.0, 255.0) / 255.0,
+                run(g).clamp(0.0, 255.0) / 255.0,
+                run(b).clamp(0.0, 255.0) / 255.0,
+                alpha(a),
+            ],
+            ColorExpr::Mix(a, b, k) => {
+                let (ca, cb) = (self.color_fn(a, t)?, self.color_fn(b, t)?);
+                let k = run(k).clamp(0.0, 1.0);
+                let la = AlphaColor::<Srgb>::new(ca).convert::<Oklab>().premultiply();
+                let lb = AlphaColor::<Srgb>::new(cb).convert::<Oklab>().premultiply();
+                let m: [f32; 4] = std::array::from_fn(|n| {
+                    la.components[n] + (lb.components[n] - la.components[n]) * k
+                });
+                color::PremulColor::<Oklab>::new(m)
+                    .un_premultiply()
+                    .convert::<Srgb>()
+                    .components
+            }
+            ColorExpr::If(test, a, b) => {
+                if test.run_unit(t.t, t.i, t.unit) != 0.0 {
+                    self.color_fn(a, t)?
+                } else {
+                    self.color_fn(b, t)?
+                }
+            }
+        })
+        .map(|[r, g, b, a]| {
+            [
+                r.clamp(0.0, 1.0),
+                g.clamp(0.0, 1.0),
+                b.clamp(0.0, 1.0),
+                a.clamp(0.0, 1.0),
+            ]
+        })
     }
 
     fn str_at(&self, k: &str, t: f64) -> Option<String> {
@@ -9890,6 +10934,23 @@ impl Node {
         match self.prop(k) {
             Some(Param::Fixed(Value::Str(s))) => Some(s.clone()),
             _ => None,
+        }
+    }
+
+    /// As `str`, for a word that may be picked each frame, copy or unit (`pick(…)`, `c ? "a" : "b"`).
+    fn str_in(&self, k: &str, t: At) -> Option<String> {
+        match self.prop(k) {
+            Some(Param::Pick(p)) => {
+                let (index, words) = &**p;
+                let i = index.run_unit(t.t, t.i, t.unit);
+                let i = if i.is_finite() {
+                    i.floor().clamp(0.0, (words.len().max(1) - 1) as f64)
+                } else {
+                    0.0
+                };
+                words.get(i as usize).cloned()
+            }
+            _ => self.str(k),
         }
     }
 
@@ -9910,7 +10971,7 @@ impl Node {
                             None => ParamValue::String(s.clone()),
                         }
                     }
-                    Param::Colors(_) | Param::ColorIf(_) => ParamValue::Color(
+                    Param::Colors(_) | Param::ColorIf(_) | Param::ColorFn(_) => ParamValue::Color(
                         self.color_of(Some(p), t)
                             .and_then(|c| crate::color(&c))
                             .map(straight)
@@ -10070,7 +11131,9 @@ impl Node {
                 Param::Fixed(_) | Param::Colors(_) => true,
                 Param::Expr(p) => !p.uses_t && !p.uses_i && !p.uses_arg && !p.uses_u,
                 Param::PathOf(f) => f.still(),
-                Param::ColorIf(_) => true,
+                Param::ColorIf(_) | Param::ColorFn(_) => true,
+                // a picked font changes an outline of the text
+                Param::Pick(p) => !p.0.uses_t && !p.0.uses_i && !p.0.uses_arg && !p.0.uses_u,
                 Param::Keys(_) | Param::Steps(_) | Param::Path(_) | Param::Arg(_) => false,
             }
         }
@@ -10153,6 +11216,86 @@ impl Node {
                 let key = key_of(&[key, progress.to_bits()]);
                 // a morph held at one progress (most of a poster's) is blended once
                 (paths.get(key, || (*prepared.at(progress)).clone()), key)
+            }
+            Kind::Outline => {
+                let Some(src) = self.children.first().filter(|c| c.kind == Kind::Text) else {
+                    return (Arc::new(BezPath::new()), 0);
+                };
+                let place = src.place(At {
+                    dx: 0.0,
+                    dy: 0.0,
+                    cam: None,
+                    ..t
+                });
+                let mut item = src.text_item(place, t);
+                // on a path its glyphs are placed by the path, not by the text's own place
+                let on = src.text_path(t, paths);
+                if let Item::Text { path, .. } = &mut item {
+                    *path = on.as_ref().map(|(p, _)| p.clone());
+                }
+                let Item::Text {
+                    text,
+                    family,
+                    size,
+                    weight,
+                    w,
+                    letter_spacing,
+                    stretch,
+                    align,
+                    path_offset,
+                    ..
+                } = &item
+                else {
+                    unreachable!()
+                };
+                let m = match on {
+                    Some(_) => kurbo::Affine::IDENTITY,
+                    None => crate::placed(&place, 0.0, 0.0),
+                };
+                let mut key = vec![
+                    Kind::Outline as u64,
+                    path_key(text),
+                    path_key(family),
+                    size.to_bits(),
+                    weight.to_bits(),
+                    w.unwrap_or(-1.0).to_bits(),
+                    letter_spacing.unwrap_or(0.0).to_bits(),
+                    stretch.unwrap_or(100.0).to_bits(),
+                    // the painter's glyphs and the estimate without one are different outlines
+                    OUTLINER.with(|o| o.get().is_some()) as u64,
+                    path_key(align.as_deref().unwrap_or("")),
+                    on.as_ref().map_or(0, |(_, k)| *k),
+                    path_offset.to_bits(),
+                ];
+                key.extend(m.as_coeffs().map(f64::to_bits));
+                let key = key_of(&key);
+                (paths.get(key, || m * text_outline(&item)), key)
+            }
+            Kind::Trim => {
+                let (parts, key) = self.placed_children(t, paths);
+                let (start, end, offset) = (
+                    self.num("start", t, 0.0).clamp(0.0, 1.0),
+                    self.num("end", t, 1.0).clamp(0.0, 1.0),
+                    self.num("offset", t, 0.0),
+                );
+                let each = self.bool("each");
+                let key = key_of(&[
+                    key_of(&key),
+                    start.to_bits(),
+                    end.to_bits(),
+                    offset.to_bits(),
+                    each as u64,
+                ]);
+                (
+                    paths.get(key, || {
+                        let mut whole = BezPath::new();
+                        for (p, m) in &parts {
+                            whole.extend(*m * (**p).clone());
+                        }
+                        trim_by(&whole, start, end, offset, each)
+                    }),
+                    key,
+                )
             }
             Kind::Union | Kind::Intersect | Kind::Subtract | Kind::Xor => {
                 let (parts, key) = self.placed_children(t, paths);
@@ -10266,7 +11409,10 @@ impl Node {
                 .map(|k| {
                     let v = match self.props.get(*k) {
                         Some(
-                            Param::Fixed(Value::Str(_)) | Param::Colors(_) | Param::ColorIf(_),
+                            Param::Fixed(Value::Str(_))
+                            | Param::Colors(_)
+                            | Param::ColorIf(_)
+                            | Param::ColorFn(_),
                         )
                         | Some(Param::Arg(_)) => self
                             .color(k, t)
@@ -10318,10 +11464,96 @@ impl Node {
 
     /// A text as drawn at `t`, at `place`.
     fn text_item(&self, place: Place, t: At) -> Item {
+        let item = self.own_text_item(place, t);
+        if self.prop("text").is_some() {
+            return item;
+        }
+        // a <Text> with no words of its own in a <Units> draws the unit, in its text's look where it sets none
+        UNIT.with(|u| {
+            let u = u.borrow();
+            let Some((u, source)) = u.as_ref().and_then(|u| Some((u, u.source.as_deref()?))) else {
+                return item;
+            };
+            let (
+                Item::Text {
+                    place,
+                    family,
+                    size,
+                    weight,
+                    color,
+                    letter_spacing,
+                    stretch,
+                    stroke,
+                    stroke_width,
+                    ..
+                },
+                Item::Text {
+                    family: f0,
+                    size: s0,
+                    weight: w0,
+                    color: c0,
+                    letter_spacing: l0,
+                    stretch: st0,
+                    stroke: k0,
+                    stroke_width: kw0,
+                    ..
+                },
+            ) = (item, source)
+            else {
+                unreachable!()
+            };
+            let own = |k: &str| self.props.contains_key(k);
+            Item::Text {
+                place,
+                text: u.text.clone(),
+                family: if own("font") { family } else { f0.clone() },
+                size: if own("size") { size } else { *s0 },
+                weight: if own("weight") { weight } else { *w0 },
+                color: if own("color") { color } else { c0.clone() },
+                align: None,
+                w: None,
+                wrap: false,
+                letter_spacing: if own("letterSpacing") {
+                    letter_spacing
+                } else {
+                    *l0
+                },
+                units: vec![],
+                split: None,
+                typed: None,
+                hold: false,
+                caret: 0.0,
+                line_height: None,
+                unit_mask: false,
+                balance: false,
+                hug: false,
+                mark: None,
+                mark_color: None,
+                mark_progress: 1.0,
+                stretch: if own("stretch") { stretch } else { *st0 },
+                tabular: false,
+                stroke: if own("stroke") { stroke } else { k0.clone() },
+                stroke_width: if own("strokeWidth") {
+                    stroke_width
+                } else {
+                    *kw0
+                },
+                glyphs: None,
+                mark_line: None,
+                unit_origin_y: None,
+                mark_fill: false,
+                mark_text: None,
+                path: None,
+                path_offset: 0.0,
+            }
+        })
+    }
+
+    fn own_text_item(&self, place: Place, t: At) -> Item {
         Item::Text {
             place,
             text: self.text(t),
-            family: family(&self.str("font").unwrap_or_else(|| "sans".into())),
+            family: family(&self.str_in("font", t).unwrap_or_else(|| "sans".into())),
             size: self.num("size", t, 48.0),
             weight: self.num("weight", t, 700.0),
             color: self.color("color", t).unwrap_or_else(|| "#000".into()),
@@ -10362,7 +11594,49 @@ impl Node {
                 .map(|_| self.num("unitOriginY", t, 0.5)),
             mark_fill: self.str("markStyle").as_deref() == Some("fill"),
             mark_text: self.color("markText", t),
+            path: None,
+            path_offset: self.num("pathOffset", t, 0.0),
         }
+    }
+
+    /// Whether a `<Row>` or `<Column>` can measure it (`extent`): a shape, a text, a picture, a laid-out row, or a group
+    /// with a size or something sized in it.
+    fn has_extent(&self) -> bool {
+        match self.kind {
+            Kind::Rect
+            | Kind::Ellipse
+            | Kind::Image
+            | Kind::Video
+            | Kind::Shader
+            | Kind::Html
+            | Kind::Text
+            | Kind::Row
+            | Kind::Column => true,
+            Kind::Units => self.children.first().is_some_and(|c| c.kind == Kind::Text),
+            Kind::Group => {
+                self.props.contains_key("w")
+                    || self.props.contains_key("h")
+                    || self.children.iter().any(Node::has_extent)
+            }
+            _ => self.is_path(),
+        }
+    }
+
+    /// The path a `<Text>` runs along (its child, from its `path` in a `<Layer>`), where the text's parent places it.
+    fn text_path(&self, t: At, paths: &PathCache) -> Option<(Arc<BezPath>, u64)> {
+        let shape = self.children.first()?;
+        let t = At {
+            dx: 0.0,
+            dy: 0.0,
+            cam: None,
+            ..t
+        };
+        let (path, key) = shape.geometry(t, paths);
+        let m = crate::placed(&shape.place(t), 0.0, 0.0);
+        let mut k = vec![key];
+        k.extend(m.as_coeffs().map(f64::to_bits));
+        let key = key_of(&k);
+        Some((paths.get(key, || m * (*path).clone()), key))
     }
 
     /// How large it is laid out in a `<Row>` or `<Column>` (its box, before its own scale and turn, as CSS lays out
@@ -10376,10 +11650,20 @@ impl Node {
             }
             Kind::Text => (cx.text_size(&self.text_item(self.place(t), t)), [0.0, 0.0]),
             Kind::Row | Kind::Column => (self.laid(t, cx).1, [0.0, 0.0]),
-            Kind::Group => {
+            // a text's units take the room the text does
+            Kind::Units => match self.children.first().filter(|c| c.kind == Kind::Text) {
+                Some(src) => (
+                    cx.text_size(&src.text_item(src.place(t), t)),
+                    [src.num("x", t, 0.0), src.num("y", t, 0.0)],
+                ),
+                None => ([0.0, 0.0], [0.0, 0.0]),
+            },
+            // a group with a size of its own is that box from its origin; one without is as big as what it draws
+            Kind::Group if self.props.contains_key("w") || self.props.contains_key("h") => {
                 let [w, h] = wh(0.0);
                 ([w, h], [w / 2.0, h / 2.0])
             }
+            Kind::Group => self.contents_extent(self.group_time(t), cx),
             Kind::Polygon
             | Kind::Star
             | Kind::Path
@@ -10387,7 +11671,9 @@ impl Node {
             | Kind::Union
             | Kind::Intersect
             | Kind::Subtract
-            | Kind::Xor => {
+            | Kind::Xor
+            | Kind::Outline
+            | Kind::Trim => {
                 let b = kurbo::Shape::bounding_box(&*self.geometry(t, cx.paths).0);
                 if b.area() <= 0.0 && b.width() <= 0.0 && b.height() <= 0.0 {
                     return ([0.0, 0.0], [0.0, 0.0]);
@@ -10396,6 +11682,52 @@ impl Node {
             }
             _ => ([0.0, 0.0], [0.0, 0.0]),
         }
+    }
+
+    /// What a group draws, as one box around its children each placed, scaled and turned in it: its size, and its
+    /// centre from the group's origin. A row lays a group of a letter on its slip by this.
+    fn contents_extent(&self, t: At, cx: &Cx) -> ([f64; 2], [f64; 2]) {
+        let (mut lo, mut hi) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
+        for c in &self.children {
+            if matches!(
+                c.kind,
+                Kind::Camera
+                    | Kind::Null
+                    | Kind::Audio
+                    | Kind::Grade
+                    | Kind::Blur
+                    | Kind::Glow
+                    | Kind::Shadow
+                    | Kind::Displace
+            ) || c.adjusts()
+                || !c.drawn(t)
+            {
+                continue;
+            }
+            let ([w, h], [ox, oy]) = c.extent(t, cx);
+            if w <= 0.0 && h <= 0.0 {
+                continue;
+            }
+            let (x, y) = (c.num("x", t, 0.0), c.num("y", t, 0.0));
+            let k = c.num("scale", t, 1.0);
+            let (kx, ky) = (k * c.num("scaleX", t, 1.0), k * c.num("scaleY", t, 1.0));
+            let (sn, cs) = c.num("rotate", t, 0.0).to_radians().sin_cos();
+            for (px, py) in [(-0.5, -0.5), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5)] {
+                let (bx, by) = ((ox + px * w) * kx, (oy + py * h) * ky);
+                let p = [x + bx * cs - by * sn, y + bx * sn + by * cs];
+                for a in 0..2 {
+                    lo[a] = lo[a].min(p[a]);
+                    hi[a] = hi[a].max(p[a]);
+                }
+            }
+        }
+        if lo[0] > hi[0] {
+            return ([0.0, 0.0], [0.0, 0.0]);
+        }
+        (
+            [hi[0] - lo[0], hi[1] - lo[1]],
+            [(lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0],
+        )
     }
 
     /// A row's or column's children where they are laid (the offset each is placed by, from the row's centre), and
@@ -10516,7 +11848,42 @@ impl Node {
 
     fn paint_plane(&self, t: At, cx: &Cx, items: &mut Vec<Item>, projected: bool) {
         let start = items.len();
+        // an element blended on its own is drawn in a layer of its own with that blend, as a group of one is
+        let blend = match self.kind {
+            Kind::Group => LayerBlend::Normal,
+            _ => match self.str_at("blend", t.t).as_deref() {
+                Some("multiply") => LayerBlend::Multiply,
+                Some("screen") => LayerBlend::Screen,
+                Some("add") => LayerBlend::Add,
+                _ => LayerBlend::Normal,
+            },
+        };
+        let own = blend != LayerBlend::Normal;
+        if own {
+            items.push(Item::Push {
+                matrix: [1.0, 0.0, 0.0, 1.0, 0.0, 0.0],
+                opacity: 1.0,
+                clip: None,
+                corners: None,
+                grade: None,
+                blend,
+                mask: None,
+                streak: None,
+                blur: 0.0,
+                warp: None,
+                filter: None,
+                displace: None,
+            });
+        }
+        let inner = items.len();
         self.draw(t, cx, items, projected);
+        if own {
+            if items.len() == inner {
+                items.truncate(start);
+            } else {
+                items.push(Item::Pop);
+            }
+        }
         if items.len() > start && !self.id.is_empty() {
             MARKS.with(|m| {
                 if let Some(m) = m.borrow_mut().as_mut() {
@@ -10532,6 +11899,10 @@ impl Node {
                                     | Kind::Subtract
                                     | Kind::Xor
                                     | Kind::Morph
+                                    | Kind::Outline
+                                    | Kind::Trim
+                                    | Kind::Text
+                                    | Kind::Emitter
                             ),
                     })
                 }
@@ -10615,7 +11986,9 @@ impl Node {
             | Kind::Union
             | Kind::Intersect
             | Kind::Subtract
-            | Kind::Xor => {
+            | Kind::Xor
+            | Kind::Outline
+            | Kind::Trim => {
                 items.push(Item::Geometry {
                     place,
                     path: self.geometry(t, cx.paths).0,
@@ -10699,7 +12072,13 @@ impl Node {
             | Kind::Displace
             | Kind::Emitter
             | Kind::Solver => {}
-            Kind::Text => items.push(self.text_item(place, t)),
+            Kind::Text => {
+                let mut item = self.text_item(place, t);
+                if let Item::Text { path, .. } = &mut item {
+                    *path = self.text_path(t, cx.paths).map(|(p, _)| p);
+                }
+                items.push(item)
+            }
             Kind::Shader => items.push(Item::Shader {
                 place,
                 w: self.num("w", t, 100.0),
@@ -10889,7 +12268,7 @@ impl Node {
                 });
                 let scale = self.num("scale", t, 1.0);
                 let shrink = self.bool("shrink");
-                for p in particles(points, t) {
+                for p in particles(points, t, cx.paths) {
                     let k = scale * if shrink { 1.0 - p.age / p.life } else { 1.0 };
                     items.push(Item::Push {
                         matrix: [k, 0.0, 0.0, k, p.x, p.y],
@@ -10905,6 +12284,14 @@ impl Node {
                         filter: None,
                         displace: None,
                     });
+                    // its copy reads where the particle was born as `p.x`, `p.y`
+                    let was = UNIT.with(|c| {
+                        c.replace(Some(UnitNow {
+                            text: String::new(),
+                            info: [p.born[0], p.born[1], 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+                            source: None,
+                        }))
+                    });
                     of.paint(
                         At {
                             i: p.index as f64,
@@ -10916,7 +12303,133 @@ impl Node {
                         cx,
                         items,
                     );
+                    UNIT.with(|c| *c.borrow_mut() = was);
                     items.push(Item::Pop);
+                }
+                items.push(Item::Pop);
+            }
+            Kind::Units => {
+                // its text laid out where it is placed, not drawn; the rest of its children once at each unit's centre
+                let Some((src, rest)) = self
+                    .children
+                    .split_first()
+                    .filter(|(s, _)| s.kind == Kind::Text)
+                else {
+                    return;
+                };
+                let (s0, c0) = place.rotate.to_radians().sin_cos();
+                let (kx, ky) = (place.scale * place.scale_x, place.scale * place.scale_y);
+                items.push(Item::Push {
+                    matrix: [c0 * kx, s0 * kx, -s0 * ky, c0 * ky, place.x, place.y],
+                    opacity: place.opacity,
+                    clip: None,
+                    corners: None,
+                    grade: None,
+                    blend: Default::default(),
+                    mask: None,
+                    streak: None,
+                    blur: 0.0,
+                    warp: None,
+                    filter: None,
+                    displace: None,
+                });
+                let inner = At {
+                    dx: 0.0,
+                    dy: 0.0,
+                    cam: None,
+                    ..t
+                };
+                let item = std::rc::Rc::new(src.text_item(src.place(inner), inner));
+                let Item::Text {
+                    text,
+                    place: tp,
+                    align,
+                    size,
+                    path_offset,
+                    ..
+                } = &*item
+                else {
+                    unreachable!()
+                };
+                let [bw, bh] = cx.text_size(&item);
+                // the text box's top left, where its runs are measured from (a text is placed by its box's centre)
+                let (ox, oy) = (
+                    tp.x - tp.anchor_x.unwrap_or(bw / 2.0),
+                    tp.y - tp.anchor_y.unwrap_or(bh / 2.0),
+                );
+                let split = self.str("split").unwrap_or_else(|| "auto".into());
+                let runs = unit_runs(text, &split, |r| cx.span_box(&item, r));
+                let n = runs.len();
+                // a text on a path: each unit's middle at its distance along the line, turned to the path, as the
+                // painter puts its glyphs (a unit's middle about 0.35 em above the baseline the path carries)
+                let along = src.text_path(inner, cx.paths).map(|(p, _)| {
+                    let flat = Flat::new(&p);
+                    let anchor = match align.as_deref() {
+                        Some("left" | "start") => 0.0,
+                        Some("right" | "end") => bw,
+                        _ => bw / 2.0,
+                    };
+                    let first = runs.first().map_or(0.0, |u| u.at[1] + u.at[3] / 2.0);
+                    (path_offset * flat.length() - anchor, first, flat)
+                });
+                for (k, u) in runs.into_iter().enumerate() {
+                    let [x, y, w, h] = u.at;
+                    let unit_at = match &along {
+                        Some((from, first, flat)) => {
+                            let Some((p, turn)) = flat.at_length(from + x + w / 2.0) else {
+                                continue;
+                            };
+                            kurbo::Affine::translate(p.to_vec2())
+                                * kurbo::Affine::rotate(turn)
+                                * kurbo::Affine::translate((0.0, y + h / 2.0 - first - 0.35 * size))
+                        }
+                        None => kurbo::Affine::translate((ox + x + w / 2.0, oy + y + h / 2.0)),
+                    };
+                    let centre = unit_at * kurbo::Point::ZERO;
+                    let info = [
+                        centre.x,
+                        centre.y,
+                        w,
+                        h,
+                        u.word as f64,
+                        u.line as f64,
+                        u.punct as u8 as f64,
+                        u.cjk as u8 as f64,
+                    ];
+                    let was = UNIT.with(|c| {
+                        c.replace(Some(UnitNow {
+                            text: text[u.range[0]..u.range[1]].to_owned(),
+                            info,
+                            source: Some(item.clone()),
+                        }))
+                    });
+                    let at = At {
+                        i: k as f64,
+                        unit: [k as f64, n as f64],
+                        dx: 0.0,
+                        dy: 0.0,
+                        cam: None,
+                        ..t
+                    };
+                    items.push(Item::Push {
+                        matrix: unit_at.as_coeffs(),
+                        opacity: 1.0,
+                        clip: None,
+                        corners: None,
+                        grade: None,
+                        blend: Default::default(),
+                        mask: None,
+                        streak: None,
+                        blur: 0.0,
+                        warp: None,
+                        filter: None,
+                        displace: None,
+                    });
+                    for ch in rest {
+                        ch.paint(at, cx, items);
+                    }
+                    items.push(Item::Pop);
+                    UNIT.with(|c| *c.borrow_mut() = was);
                 }
                 items.push(Item::Pop);
             }
@@ -10949,6 +12462,8 @@ impl Node {
                     let at = At {
                         t: t.t,
                         i: n as f64,
+                        // what `p.n` reads in a copy's `(t, p) => …` (a split text inside sets its own)
+                        unit: [n as f64, count as f64],
                         dx: (col - (cols as f64 - 1.0) / 2.0) * gx,
                         dy: (row - (rows as f64 - 1.0) / 2.0) * gy,
                         cam: None,
@@ -10971,6 +12486,8 @@ pub struct Particle {
     pub index: usize,
     pub x: f64,
     pub y: f64,
+    /// where it was born, which a copy of an `<Instances>` reads as `p.x`, `p.y`
+    pub born: [f64; 2],
     pub age: f64,
     pub life: f64,
 }
@@ -10981,7 +12498,7 @@ const PARTICLES: usize = 10_000;
 /// The particles an `<Emitter>`, or a `<Solver>` over one, has living at `t`, oldest first. Each is born at
 /// n / rate and sent from the emitter's place at its birth; a solver's gravity and drag are worked out exactly
 /// (v' = g − k v), so any time is drawn on its own and comes out the same whichever way the playhead arrived.
-pub fn particles(points: &Node, t: At) -> Vec<Particle> {
+pub fn particles(points: &Node, t: At, paths: &PathCache) -> Vec<Particle> {
     let (emitter, gravity, drag) = match points.kind {
         Kind::Solver => match points.children.first() {
             Some(e) if e.kind == Kind::Emitter => (
@@ -11001,6 +12518,12 @@ pub fn particles(points: &Node, t: At) -> Vec<Particle> {
     }
     let seed = emitter.num("seed", start, 0.0).round() as i64 as u64;
     let rand = |n: usize, k: u64| mix64(seed.wrapping_mul(0x1000_0001) ^ ((n as u64) << 3 | k));
+    // with a path, each is born on its area or its edge as the path is at that birth
+    let from = emitter.children.first().map(|shape| {
+        let on_edge = emitter.str("on").as_deref() == Some("edge");
+        (shape, on_edge, HashMap::<u64, Flat>::new())
+    });
+    let mut from = from;
     let newest = (t.t * rate).floor() as usize;
     // a particle lives `life` seconds from its birth, read then; none older than the longest life is looked at
     let longest = emitter
@@ -11017,6 +12540,36 @@ pub fn particles(points: &Node, t: At) -> Vec<Particle> {
         if age < 0.0 || age >= life {
             continue;
         }
+        let [bx, by] = {
+            let (ex, ey) = (emitter.num("x", at, 0.0), emitter.num("y", at, 0.0));
+            match &mut from {
+                Some((shape, on_edge, births)) => {
+                    let shape_at = At {
+                        dx: 0.0,
+                        dy: 0.0,
+                        cam: None,
+                        ..at
+                    };
+                    let (path, key) = shape.geometry(shape_at, paths);
+                    let m = crate::placed(&shape.place(shape_at), 0.0, 0.0);
+                    let mut k = vec![key];
+                    k.extend(m.as_coeffs().map(f64::to_bits));
+                    let births = births
+                        .entry(key_of(&k))
+                        .or_insert_with(|| Flat::new(&(m * (*path).clone())));
+                    let pick = |j: u64| {
+                        mix64(
+                            seed.wrapping_mul(0x1000_0001)
+                                ^ ((n as u64) << 3 | 2)
+                                ^ j.wrapping_mul(0x9e37_79b9_7f4a_7c15),
+                        )
+                    };
+                    let [x, y] = births.birth(*on_edge, pick);
+                    [ex + x, ey + y]
+                }
+                None => [ex, ey],
+            }
+        };
         let angle =
             emitter.num("angle", at, -90.0) + (rand(n, 0) - 0.5) * emitter.num("spread", at, 30.0);
         let speed = emitter.num("speed", at, 200.0) * (0.5 + 0.5 * rand(n, 1));
@@ -11031,8 +12584,9 @@ pub fn particles(points: &Node, t: At) -> Vec<Particle> {
         };
         out.push(Particle {
             index: n,
-            x: emitter.num("x", at, 0.0) + vx * carry,
-            y: emitter.num("y", at, 0.0) + vy * carry + gravity * fall,
+            x: bx + vx * carry,
+            y: by + vy * carry + gravity * fall,
+            born: [bx, by],
             age,
             life,
         });
@@ -12276,7 +13830,13 @@ export default () => (<Group id="g"><Plate id="p" /></Group>);"##;
         let drops = find(&comp.nodes, "drops").unwrap_or_else(|| panic!("{:#?}", comp.nodes));
         let kids: Vec<&str> = drops.children.iter().map(|c| c.id.as_str()).collect();
         assert_eq!(kids, ["fall", "drop"]);
-        let at = |t: f64| particles(&drops.children[0], At { t, ..At::default() });
+        let at = |t: f64| {
+            particles(
+                &drops.children[0],
+                At { t, ..At::default() },
+                &PathCache::default(),
+            )
+        };
         // 60 a second, each living 2.4 s: at 2 s the 121 born so far; at 4 s those of the last 2.4 s
         assert_eq!(at(2.0).len(), 121);
         assert_eq!(at(4.0).len(), 144);
@@ -12291,6 +13851,7 @@ export default () => (<Group id="g"><Plate id="p" /></Group>);"##;
                 t: 2.0,
                 ..At::default()
             },
+            &PathCache::default(),
         )[30];
         assert!(p.y > straight.y, "{p:?} {straight:?}");
         let items = comp.frame(2.0).items;
@@ -13681,6 +15242,222 @@ export default (
     }
 
     #[test]
+    fn an_emitter_gives_birth_on_a_path_s_area_or_edge() {
+        let src = std::fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../fixture/source/text-paths.tsx"
+        ))
+        .unwrap();
+        let out = compile(&src);
+        assert!(out.diagnostics.is_empty(), "{:?}", out.diagnostics);
+        let comp = out.comp.unwrap();
+        fn find<'a>(ns: &'a [Node], id: &str) -> Option<&'a Node> {
+            ns.iter().find_map(|n| {
+                if n.id == id {
+                    Some(n)
+                } else {
+                    find(&n.children, id)
+                }
+            })
+        }
+        let paths = PathCache::default();
+        for (emitter, word, edge) in [
+            ("dust-from", "dust-word", false),
+            ("gather-from", "gather-word", true),
+        ] {
+            let e = find(&comp.nodes, emitter).unwrap();
+            let shape = find(&comp.nodes, word).unwrap();
+            let at = At {
+                t: 0.5,
+                ..At::default()
+            };
+            let (path, _) = shape.geometry(at, &paths);
+            let births = Flat::new(&(crate::placed(&shape.place(at), 0.0, 0.0) * (*path).clone()));
+            let living = particles(e, at, &paths);
+            assert!(living.len() > 500, "{}", living.len());
+            for p in &living {
+                let b = kurbo::Point::new(p.born[0], p.born[1]);
+                if edge {
+                    let near = births
+                        .lines
+                        .iter()
+                        .any(|l| kurbo::ParamCurveNearest::nearest(l, b, 1e-6).distance_sq < 1e-6);
+                    assert!(near, "{p:?} is not on the edge");
+                } else {
+                    assert_ne!(births.winding(b), 0, "{p:?} is not inside");
+                }
+            }
+            // born where it was, however the playhead got there
+            assert_eq!(living[100], particles(e, at, &PathCache::default())[100]);
+        }
+        // a copy reads where its particle was born as p.x
+        let fills: std::collections::HashSet<String> = comp
+            .frame(0.5)
+            .items
+            .iter()
+            .filter_map(|i| match i {
+                Item::Geometry { fill, .. } | Item::Path { fill, .. } => fill.clone(),
+                _ => None,
+            })
+            .collect();
+        assert!(fills.len() > 20, "{fills:?}");
+    }
+
+    #[test]
+    fn a_text_runs_along_a_path_and_its_units_follow_it() {
+        let src = std::fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../fixture/source/text-on-path.tsx"
+        ))
+        .unwrap();
+        let out = compile(&src);
+        assert!(out.diagnostics.is_empty(), "{:?}", out.diagnostics);
+        let comp = out.comp.unwrap();
+        let items = comp.frame(1.0).items;
+        // the ring's text carries the ring, where its layer places it
+        let ring = items
+            .iter()
+            .find_map(|i| match i {
+                Item::Text {
+                    text,
+                    path: Some(p),
+                    ..
+                } if text.starts_with("AROUND") => Some(p.clone()),
+                _ => None,
+            })
+            .expect("the ring's text and its path");
+        let b = kurbo::Shape::bounding_box(&*ring);
+        assert!(
+            (b.center().x - 330.0).abs() < 1.0 && (b.width() - 420.0).abs() < 1.0,
+            "{b:?}"
+        );
+        // each character of the arc's units is turned to the arc and sits on it
+        let turns: Vec<[f64; 6]> = items
+            .iter()
+            .filter_map(|i| match i {
+                Item::Push { matrix, .. } if matrix[1].abs() > 1e-3 => Some(*matrix),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(turns.len(), "onebyone".len(), "{turns:?}");
+        let arc = Flat::new(&BezPath::from_svg("M 700 600 Q 930 380 1160 600").unwrap());
+        for m in &turns {
+            let near = arc
+                .lines
+                .iter()
+                .map(|l| {
+                    kurbo::ParamCurveNearest::nearest(l, kurbo::Point::new(m[4], m[5]), 1e-6)
+                        .distance_sq
+                        .sqrt()
+                })
+                .fold(f64::MAX, f64::min);
+            assert!(near < 0.5 * 56.0, "{m:?} is {near} from the arc");
+        }
+        // the first is turned up the arc's rising side, the last down its falling side
+        assert!(
+            turns[0][1] < 0.0 && turns[turns.len() - 1][1] > 0.0,
+            "{turns:?}"
+        );
+        // an open path has nothing past its ends; a closed one goes round
+        assert!(arc.at_length(-1.0).is_none() && arc.at_length(arc.length() + 1.0).is_none());
+        let circle = Flat::new(&kurbo::Shape::to_path(
+            &kurbo::Circle::new((0.0, 0.0), 10.0),
+            1e-3,
+        ));
+        assert!(
+            circle.at_length(-1.0).is_some() && circle.at_length(circle.length() * 3.5).is_some()
+        );
+    }
+
+    #[test]
+    fn trim_by_wraps_its_offset_and_trims_each_subpath_at_once() {
+        use kurbo::{ParamCurveArclen, Shape as _};
+        let len = |p: &BezPath| p.segments().map(|s| s.arclen(1e-6)).sum::<f64>();
+        let ring = kurbo::Circle::new((0.0, 0.0), 10.0).to_path(1e-3);
+        // 0.8..1.2 is 0.8..1 and 0..0.2: two pieces, 40% of the length
+        let wrapped = trim_by(&ring, 0.0, 0.4, 0.8, false);
+        assert!((len(&wrapped) / len(&ring) - 0.4).abs() < 1e-3);
+        assert_eq!(
+            wrapped
+                .elements()
+                .iter()
+                .filter(|e| matches!(e, kurbo::PathEl::MoveTo(_)))
+                .count(),
+            2
+        );
+        // a small ring and a big one: along the length the half ends inside the big one; each takes half of both
+        let mut two = kurbo::Circle::new((0.0, 0.0), 1.0).to_path(1e-3);
+        two.extend(kurbo::Circle::new((50.0, 0.0), 10.0).to_path(1e-3));
+        let along = trim_by(&two, 0.0, 0.5, 0.0, false);
+        let each = trim_by(&two, 0.0, 0.5, 0.0, true);
+        assert!((len(&along) / len(&two) - 0.5).abs() < 1e-3);
+        assert!((len(&each) / len(&two) - 0.5).abs() < 1e-3);
+        let starts = |p: &BezPath| {
+            p.elements()
+                .iter()
+                .filter(|e| matches!(e, kurbo::PathEl::MoveTo(_)))
+                .count()
+        };
+        assert_eq!((starts(&along), starts(&each)), (2, 2));
+        let small = |p: &BezPath| {
+            p.segments()
+                .filter(|s| s.bounding_box().max_x() < 2.0)
+                .map(|s| s.arclen(1e-6))
+                .sum::<f64>()
+        };
+        assert!(
+            (small(&along) - len(&kurbo::Circle::new((0.0, 0.0), 1.0).to_path(1e-3))).abs() < 1e-3
+        );
+        assert!(
+            (small(&each) * 2.0 - len(&kurbo::Circle::new((0.0, 0.0), 1.0).to_path(1e-3))).abs()
+                < 1e-3
+        );
+    }
+
+    #[test]
+    fn a_text_outline_is_a_path_that_trims_and_combines() {
+        let out = compile(
+            r##"export default (
+  <Composition id="t" width={400} height={400}>
+    <Subtract id="cut" fill="#fff">
+      <Outline id="o"><Text id="w" text="AB" x={200} y={200} size={40} /></Outline>
+      <Rect id="r" x={200} y={200} w={400} h={4} />
+    </Subtract>
+    <Trim id="tr" end={0.5} each={true} stroke="#fff" strokeWidth={2}>
+      <Outline id="o2"><Text id="w2" text="AB" x={200} y={300} size={40} /></Outline>
+    </Trim>
+  </Composition>
+);"##,
+        );
+        assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+        let items = out.comp.unwrap().frame(0.0).items;
+        let paths: Vec<_> = items
+            .iter()
+            .filter_map(|i| match i {
+                Item::Geometry { path, .. } => Some(kurbo::Shape::bounding_box(&**path)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(paths.len(), 2, "{items:#?}");
+        // the text's glyphs sit where it is drawn: about its centre
+        assert!(
+            (paths[0].center().x - 200.0).abs() < 10.0
+                && (paths[0].center().y - 200.0).abs() < 10.0,
+            "{:?}",
+            paths[0]
+        );
+        assert!((paths[1].center().y - 300.0).abs() < 25.0, "{:?}", paths[1]);
+        let bad = compile(
+            r##"export default (
+  <Composition id="t" width={400} height={400}>
+    <Outline id="o"><Rect id="r" w={4} h={4} /></Outline>
+  </Composition>
+);"##,
+        );
+        assert!(bad.errors() > 0, "{:#?}", bad.diagnostics);
+    }
+
+    #[test]
     fn repeat_draws_copies_that_share_one_path() {
         let src = r##"export default (
   <Composition id="c" width={400} height={400}>
@@ -15024,6 +16801,241 @@ void main() { gl_FragColor = vec4(uTint * uSpeed + uDeep + uC[1] + uOrigin.x, 1.
         close(call(Func::Seeded, &[42.0, 1.0]), 0.44829055899754167);
         close(call(Func::Seeded, &[42.0, 2.0]), 0.8524657934904099);
         close(call(Func::Seeded, &[0.0, 0.0]), 0.6270739405881613);
+    }
+
+    #[test]
+    fn units_draw_their_nodes_once_for_each_unit_of_a_text() {
+        let out = compile(
+            r##"export default (
+  <Composition id="t" width={400} height={400}>
+    <Units id="u" x={200} y={100} split="chars">
+      <Text id="src" text="ab c" size={20} font="A" color="#f00" />
+      <Rect id="slip" w={(t, p) => p.w} h={(t, p) => 10 + p.word} fill={(t, p) => (p.i > 1 ? "#00f" : "#0f0")} />
+      <Text id="glyph" font={(t, p) => pick(p.i, "A", "B")} />
+    </Units>
+    <Units id="w" split="words">
+      <Text id="src2" text="one two 三四" size={20} />
+      <Rect id="dot" w={1} h={1} fill="#000" />
+    </Units>
+  </Composition>
+);"##,
+        );
+        assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+        let items = out.comp.unwrap().frame(0.0).items;
+        let boxes: Vec<(f64, f64, String)> = items
+            .iter()
+            .filter_map(|i| match i {
+                Item::Box { w, h, fill, .. } => Some((*w, *h, fill.clone().unwrap_or_default())),
+                _ => None,
+            })
+            .collect();
+        // three units (the space is none), each its own width; then the words: "one", "two", and 三四 as one word
+        assert_eq!(boxes.len(), 3 + 3, "{boxes:?}");
+        assert_eq!(boxes[0].0, 11.0);
+        assert_eq!(boxes[2].1, 11.0, "c is in the second word");
+        assert!(boxes[2].2.contains("0, 0, 255"), "{:?}", boxes[2]);
+        let texts: Vec<(String, String, String)> = items
+            .iter()
+            .filter_map(|i| match i {
+                Item::Text {
+                    text,
+                    family,
+                    color,
+                    ..
+                } => Some((text.clone(), family.clone(), color.clone())),
+                _ => None,
+            })
+            .collect();
+        // the source is not drawn; each unit's text in the source's look, its font picked
+        assert_eq!(texts.len(), 3, "{texts:?}");
+        assert_eq!(
+            texts.iter().map(|t| t.0.as_str()).collect::<Vec<_>>(),
+            ["a", "b", "c"]
+        );
+        assert!(
+            texts[0].1.contains('A') && texts[1].1.contains('B') && texts[2].1.contains('B'),
+            "{texts:?}"
+        );
+        assert!(
+            texts
+                .iter()
+                .all(|t| t.2.contains("255, 0, 0") || t.2 == "#f00"),
+            "{texts:?}"
+        );
+    }
+
+    #[test]
+    fn a_colour_is_worked_out_each_frame_and_copy() {
+        let out = compile(
+            r##"export default (
+  <Composition id="t" width={400} height={400} duration={2}>
+    <Rect id="a" w={10} h={10} fill={(t) => mix("#ff0000", "#0000ff", t)} />
+    <Rect id="b" w={10} h={10} fill={(t) => hsl(120, 1, 0.5)} />
+    <Repeat id="r" count={3}>
+      <Rect id="c" w={10} h={10} fill={(t, p) => (p.i > 0 ? rgb(0, 0, 255) : "#ff0000")} />
+    </Repeat>
+    <Text id="d" text="x" color={(t) => oklch(0.7, 0.1, t * 90, 0.5)} />
+  </Composition>
+);"##,
+        );
+        assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+        let comp = out.comp.unwrap();
+        let at = |t: f64, i: f64| At {
+            t,
+            i,
+            unit: [i, 3.0],
+            ..Default::default()
+        };
+        let c = |n: &Node, k: &str, a: At| n.color(k, a).unwrap();
+        assert_eq!(
+            c(&comp.nodes[0], "fill", at(0.0, 0.0)),
+            "rgba(255, 0, 0, 1)"
+        );
+        assert_eq!(
+            c(&comp.nodes[0], "fill", at(1.0, 0.0)),
+            "rgba(0, 0, 255, 1)"
+        );
+        // half way in OKLab: a purple, not the dark sRGB midpoint
+        let mid = crate::color(&c(&comp.nodes[0], "fill", at(0.5, 0.0))).unwrap();
+        assert!(mid[0] > 0.45 && mid[2] > 0.45, "{mid:?}");
+        assert_eq!(
+            c(&comp.nodes[1], "fill", at(0.0, 0.0)),
+            "rgba(0, 255, 0, 1)"
+        );
+        let copy = &comp.nodes[2].children[0];
+        assert_eq!(c(copy, "fill", at(0.0, 0.0)), "rgba(255, 0, 0, 1)");
+        assert_eq!(c(copy, "fill", at(0.0, 2.0)), "rgba(0, 0, 255, 1)");
+        assert!(c(&comp.nodes[3], "color", at(0.0, 0.0)).ends_with(", 0.5)"));
+        let bad = compile(
+            r##"export default (
+  <Composition id="t" width={400} height={400}>
+    <Rect id="a" w={10} h={10} fill={(t, q) => "#fff"} />
+  </Composition>
+);"##,
+        );
+        assert_eq!(bad.errors(), 1, "{:#?}", bad.diagnostics);
+    }
+
+    #[test]
+    fn a_row_lays_groups_by_what_they_draw() {
+        let out = compile(
+            r##"export default (
+  <Composition id="t" width={400} height={400}>
+    <Row id="r" x={200} y={200} gap={0}>
+      <Group id="a" rotate={5}><Rect id="ap" w={100} h={40} fill="#000" /></Group>
+      <Group id="b"><Rect id="bp" w={60} h={40} fill="#000" x={10} /></Group>
+    </Row>
+  </Composition>
+);"##,
+        );
+        assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+        let items = out.comp.unwrap().frame(0.0).items;
+        let xs: Vec<f64> = items
+            .iter()
+            .filter_map(|i| match i {
+                Item::Push { matrix, .. } if matrix[0] != 1.0 || matrix[4] != 0.0 => {
+                    Some(matrix[4])
+                }
+                _ => None,
+            })
+            .collect();
+        // 160 wide in all: the first group's box centred 50 from the row's left, the second's (its slip 10 right of
+        // its origin) 130, so its origin at 120
+        // the row's own push, then the two groups'
+        assert_eq!(xs.len(), 3, "{xs:?}");
+        assert!(
+            (xs[1] - 50.0).abs() < 1e-6 && (xs[2] - 120.0).abs() < 1e-6,
+            "{xs:?}"
+        );
+        assert!(out.diagnostics.is_empty(), "{:#?}", out.diagnostics);
+        // what has no size to lay out is warned of
+        let no_size = compile(
+            r##"export default (
+  <Composition id="t" width={400} height={400}>
+    <Row id="r" x={200} y={200}>
+      <Group id="empty" />
+      <Repeat id="copies" count={3}><Rect id="c" w={10} h={10} fill="#000" /></Repeat>
+      <Group id="sized" w={40} h={40} />
+    </Row>
+  </Composition>
+);"##,
+        );
+        let warned: Vec<_> = no_size
+            .diagnostics
+            .iter()
+            .filter(|d| d.code == "no-size")
+            .map(|d| d.element.clone().unwrap_or_default())
+            .collect();
+        assert_eq!(warned, ["empty", "copies"], "{:#?}", no_size.diagnostics);
+    }
+
+    #[test]
+    fn a_drawn_element_blends_on_its_own() {
+        let out = compile(
+            r##"export default (
+  <Composition id="t" width={400} height={400}>
+    <Text id="a" text="add" blend="add" color="#f00" />
+    <Rect id="b" w={10} h={10} fill="#0f0" blend="screen" />
+    <Rect id="c" w={10} h={10} fill="#00f" />
+  </Composition>
+);"##,
+        );
+        assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+        let items = out.comp.unwrap().frame(0.0).items;
+        let blends: Vec<LayerBlend> = items
+            .iter()
+            .filter_map(|i| match i {
+                Item::Push { blend, .. } => Some(*blend),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(blends, [LayerBlend::Add, LayerBlend::Screen]);
+        assert_eq!(items.iter().filter(|i| matches!(i, Item::Pop)).count(), 2);
+    }
+
+    #[test]
+    fn a_per_element_expression_reads_p() {
+        let out = compile(
+            r##"export default (
+  <Composition id="t" width={400} height={400} fps={10} duration={1}>
+    <Text id="a" text="one two three" split="words" unitY={(t, p) => p.i * 10 + p.n * 100 + p.u} />
+    <Repeat id="r" count={3}>
+      <Rect id="b" w={(t, p) => p.i + p.n * 10 + p.u} h={10} fill="#000" />
+    </Repeat>
+  </Composition>
+);"##,
+        );
+        assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+        let comp = out.comp.unwrap();
+        let at = |i: f64, unit: [f64; 2]| At {
+            i,
+            unit,
+            ..Default::default()
+        };
+        // unit 2 of 5: its index, how many, and 0 to 1 along them
+        assert_eq!(
+            comp.nodes[0].num("unitY", at(0.0, [2.0, 5.0]), 0.0),
+            20.0 + 500.0 + 0.5
+        );
+        // copy 1 of 3, as the Repeat passes it
+        assert_eq!(
+            comp.nodes[1].children[0].num("w", at(1.0, [1.0, 3.0]), 0.0),
+            1.0 + 30.0 + 0.5
+        );
+        let bad = compile(
+            r##"export default (
+  <Composition id="t" width={400} height={400}>
+    <Text id="a" text="one two" split="words" unitY={(t, p) => p.q} />
+  </Composition>
+);"##,
+        );
+        assert!(
+            bad.diagnostics
+                .iter()
+                .any(|d| d.message.contains("`p` has no `q`")),
+            "{:#?}",
+            bad.diagnostics
+        );
     }
 
     #[test]
