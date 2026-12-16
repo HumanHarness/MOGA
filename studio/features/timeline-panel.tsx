@@ -31,7 +31,7 @@ import { Empty } from '../ui/surface';
 import { togglesOne } from '../ui/held';
 import { inContent } from '../ui/zoom';
 import { secondPress } from './double-press';
-import { pickLayer, toggleLayer } from './feedback';
+import { toggleLayer } from './feedback';
 import {
   cancelEdge,
   cancelMove,
@@ -51,7 +51,7 @@ import {
   type SlipDrag,
 } from './held-timing';
 import { iconOfClip, iconOfRow, labelOfClip, labelOfRow } from './timeline-looks';
-import { KEY_ROW, KeyChip, KeyHeader, KeyLane, KeyPopover, keyRowsOf, laneSlotOf, toggleOpen } from './timeline-keys';
+import { CameraFold, KEY_ROW, KeyChip, KeyHeader, KeyLane, KeyPopover, keyRowsOf, laneSlotOf, toggleOpen } from './timeline-keys';
 import type { LaneSlot } from './key-pick';
 import { TimeRuler } from './timeline-ruler';
 import { WorkAreaBand } from './timeline-range';
@@ -60,7 +60,7 @@ import { opened, rows } from './timeline-rows';
 import { panelMoments, snapLine } from './timeline-snapping';
 import { SNAP_PX, snapNear, stopAtNeighbours } from './timeline-snap';
 import { sweptRows, type Slot } from './switch-sweep';
-import { DepthSwitches } from './timeline-depth';
+import { pickClip, DepthSwitches, CutButtons, CameraShade, cameraMenu } from './timeline-depth';
 import { GAP, HeaderGap, headWidth } from './timeline-gap';
 import { setParamsView, snapping } from './params';
 import { LaneCurves } from './timeline-curves';
@@ -120,7 +120,11 @@ function TimelinePane() {
   // the rows top first as the headers lay them out, for a drag down a switch column
   const slots = (): Slot[] => shown().flatMap((r) => [{ id: r.band ? null : r.id, h: LANE }, ...keyRowsOf(r).map(() => ({ id: null, h: KEY_ROW }))]);
   // the same rows as a box drawn over the lanes reads them, with each keyframe row's keyframes
-  const lanes = (): LaneSlot[] => shown().flatMap((r) => [{ h: LANE, row: r.id, clips: r.clips }, ...keyRowsOf(r).map((k) => laneSlotOf(r, k, KEY_ROW))]);
+  const lanes = (): LaneSlot[] =>
+    shown().flatMap((r) => [
+      { h: LANE, row: r.id, clips: r.clips },
+      ...keyRowsOf(r).map((k) => (typeof k === 'string' ? { h: KEY_ROW } : laneSlotOf(r, k, KEY_ROW))),
+    ]);
   const per = () => length() / Math.max(1, width());
   // a clip dragged up or down: the track (track composition) or layer row (layer composition, the row it takes in draw
   // order) under the hand, and how far down its lane is
@@ -174,6 +178,9 @@ function TimelinePane() {
               onPress={() => setParamsView({ snap: !snapping() })}
               testID="timeline-snap"
             />
+            <If when={rows()?.rows.some((r) => r.tsx?.filming)}>
+              <CutButtons />
+            </If>
             <AddButton />
           </View>
           <View style={{ width: GAP }} />
@@ -190,9 +197,7 @@ function TimelinePane() {
                     return (
                       <>
                         {r.band ? <GroupHeader band={r.band} height={LANE} /> : <RowHeader row={r} slots={slots} />}
-                        {keyRowsOf(r).map((k) => (
-                          <KeyHeader row={r} param={k} />
-                        ))}
+                        {keyRowsOf(r).map((k) => (typeof k === 'string' ? <CameraFold row={r} group={k} /> : <KeyHeader row={r} param={k} />))}
                       </>
                     );
                   }}
@@ -217,9 +222,9 @@ function TimelinePane() {
                         ) : (
                           <Lane row={r} x={x} per={per} trackAt={trackAt} box={laneBoxGesture(r.id, lanes, per)} />
                         )}
-                        {keyRowsOf(r).map((k) => (
-                          <KeyLane row={r} param={k} x={x} per={per} lanes={lanes} />
-                        ))}
+                        {keyRowsOf(r).map((k) =>
+                          typeof k === 'string' ? <View style={{ height: KEY_ROW }} /> : <KeyLane row={r} param={k} x={x} per={per} lanes={lanes} />,
+                        )}
                       </>
                     );
                   }}
@@ -392,6 +397,7 @@ function RowHeader(props: { row: PanelRow; slots: () => Slot[] }) {
     r.layer
       ? [
           { label: tr('timeline.rename'), icon: 'pencil-line', onSelect: startRename, testID: `menu-timeline-rename-${r.id}` },
+          ...cameraMenu(r),
           { label: tr('timeline.pick_label'), icon: 'palette', onSelect: () => labelling.set(r.id), testID: `menu-timeline-label-${r.id}` },
         ]
       : [{ label: tr('timeline.rename'), icon: 'pencil-line', onSelect: startRename, testID: `menu-timeline-rename-${r.id}` }, ...trackMenu()];
@@ -548,6 +554,7 @@ function Lane(props: { row: TimelineRow; x: (t: number) => number; per: () => nu
         <SourceSpans row={props.row} x={props.x} label={(c) => (props.row.layer ? labelOfRow(props.row) : labelOfClip(c))} />
         {props.row.clips.map((c) => (
           <Clip
+            filming={props.row.tsx?.filming}
             clip={c}
             label={props.row.layer ? labelOfRow(props.row) : labelOfClip(c)}
             icon={props.row.layer ? null : iconOfClip(c)}
@@ -568,6 +575,7 @@ function Lane(props: { row: TimelineRow; x: (t: number) => number; per: () => nu
 const pointed = scoped<string | null>(null);
 
 function Clip(props: {
+  filming?: [number, number][];
   clip: RowClip;
   label: Label;
   /** Its kind's icon, drawn before its name on a track, where any kind goes; a layer's row header has it instead. */
@@ -667,7 +675,7 @@ function Clip(props: {
     if (slip && moving) void dropSlip(slip);
     else if (drag && moving) void dropMove(drag);
     else if (shiftHeld) toggleLayer('', c.element);
-    else pickLayer('', c.element);
+    else pickClip(c.element, !!props.filming);
     slip = null;
     drag = null;
     moving = false;
@@ -705,6 +713,7 @@ function Clip(props: {
         text={c.name ?? layerName(c.element)}
         class={`text-(length:--type-label-small) leading-(--type-label-small-line) ${picked() ? 'font-semibold text-background' : look().on}`}
       />
+      <CameraShade clip={c} filming={props.filming} x={props.x} />
       {/* its own sound turned off (set_layers muted): a crossed speaker at its right end */}
       <If when={c.muted}>
         <View class="pl-(--space-1)" accessibilityLabel={tr('timeline.clip_muted')} testID={`timeline-clip-muted-${c.element}`}>

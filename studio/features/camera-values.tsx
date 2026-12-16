@@ -1,0 +1,124 @@
+// The Camera layer's two property groups in the preview tab. The shared row keeps the same key and reference actions.
+import { type JSX, signal, Text, View } from 'nsh';
+import { t as tr } from 'nsh/i18n';
+import type { TsxEl } from '../../core/tsx-tree.ts';
+import { valueOf } from '../../core/tsx-values.ts';
+import { Button } from '../ui/button';
+import { NumberField } from '../ui/scrub';
+import { editTsx, tsxFormat, tsxState } from './tsx-open';
+import { lensPx, optics } from './tsx-transform-3d';
+
+export function showSection(next: Set<string>, id: string, attr: string) {
+  if (!tsxState().tree?.root[0]?.children.some((c) => c.id === id && c.tag === 'Camera')) return;
+  next.delete('@keys/' + id);
+  if (optics.has(attr)) next.delete('@lens/' + id);
+  else next.add('@transform/' + id);
+}
+
+type Values = {
+  node: TsxEl;
+  names: string[];
+  sources: Record<string, string>;
+  opened: () => ReadonlySet<string>;
+  toggle: (key: string) => void;
+  row: (p: { last: boolean; tag: string; layer: string; node: string; name: string; src: string }) => JSX.Element;
+};
+export function CameraValues(props: Values) {
+  return (
+    <View>
+      <CameraGroup {...props} lens={false} />
+      <CameraGroup {...props} lens={true} />
+    </View>
+  );
+}
+export function cameraLabel(name: string) {
+  if (['x', 'y', 'z'].includes(name)) return tr('timeline.camera_position') + ' ' + name.toUpperCase();
+  const labels: Record<string, string> = {
+    lens: tr('timeline.camera_focal'),
+    focusDistance: tr('timeline.camera_focus'),
+    aperture: tr('timeline.camera_aperture'),
+    zoom: tr('timeline.camera_zoom'),
+    shutter: tr('timeline.camera_shutter') + ' °',
+    rotateX: tr('timeline.camera_rotation') + ' X',
+    rotateY: tr('timeline.camera_rotation') + ' Y',
+    roll: tr('timeline.camera_roll'),
+    target: tr('timeline.camera_target'),
+    position: tr('timeline.camera_position'),
+  };
+  return labels[name] ?? name;
+}
+function CameraGroup(props: Values & { lens: boolean }) {
+  const ValueRow = props.row;
+  const key = (props.lens ? '@lens/' : '@transform/') + props.node.id;
+  const expanded = () => props.opened().has(key) !== props.lens;
+  const names = () => props.names.filter((n) => optics.has(n) === props.lens && !['parent', 'off', 'solo', 'locked', 'motionBlurOff', 'label'].includes(n));
+  return (
+    <View>
+      <View class="flex-row ml-(--space-4)">
+        <Button
+          variant="text"
+          label={props.lens ? tr('timeline.camera_lens') : tr('timeline.camera_transform')}
+          icon={expanded() ? 'chevron-down' : 'chevron-right'}
+          onPress={() => props.toggle(key)}
+          testID={`camera-${props.lens ? 'lens' : 'transform'}-${props.node.id}`}
+        />
+      </View>
+      <If when={expanded()}>
+        <Each of={names().map((name) => ({ name, src: props.sources[name]! }))} key={(x) => x.name + '=' + x.src}>
+          {(x: () => { name: string; src: string }) => (
+            <View>
+              <ValueRow last={names().at(-1) === x().name} tag="Camera" layer="" node={props.node.id} name={x().name} src={x().src} />
+              <If when={x().name === 'lens' || x().name === 'aperture'}>
+                <LensUnits node={props.node} name={x().name} src={x().src} />
+              </If>
+            </View>
+          )}
+        </Each>
+      </If>
+    </View>
+  );
+}
+
+// Alternate units are views of a literal. Keyframes and expressions stay in their original editor.
+function LensUnits(props: { node: TsxEl; name: string; src: string }) {
+  const width = () => tsxFormat()?.width ?? 1920;
+  const px = () => lensPx(props.node.attrs.lens, width());
+  const aperture = () => lensPx(props.src, width());
+  const set = (n: number) => void editTsx({ set: { element: props.node.id, attr: props.name, value: '{' + Number(n.toFixed(6)) + '}' } });
+  const unit = (label: string, value: number, convert: (n: number) => number) => {
+    const draft = signal<number | null>(null);
+    return (
+      <View class="flex-row items-center gap-(--space-1)">
+        <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{label}</Text>
+        <NumberField
+          value={draft() ?? value}
+          shown={draft() === null && !value ? '—' : undefined}
+          min={0.01}
+          max={label === '°' ? 179.99 : 100000}
+          step={0.01}
+          onChange={(n) => draft.set(n)}
+          onEnd={(n) => {
+            draft.set(null);
+            if (n > 0) set(convert(n));
+          }}
+          label={label}
+          testID={`camera-${props.node.id}-${label}`}
+        />
+      </View>
+    );
+  };
+  return (
+    <If when={px() !== null && aperture() !== null}>
+      <View class="flex-row flex-wrap items-center ml-(--space-8) gap-(--space-2)">
+        {props.name === 'lens' ? (
+          <>
+            {valueOf(props.src).kind === 'text' ? unit('px', px()!, (n) => n) : unit('mm', (px()! * 36) / width(), (n) => (width() * n) / 36)}
+            {unit('°', px() ? (360 / Math.PI) * Math.atan(width() / (2 * px()!)) : 0, (n) => width() / (2 * Math.tan((n * Math.PI) / 360)))}
+          </>
+        ) : px() ? (
+          unit('f/', aperture() ? px()! / aperture()! : 0, (n) => px()! / n)
+        ) : null}
+      </View>
+    </If>
+  );
+}

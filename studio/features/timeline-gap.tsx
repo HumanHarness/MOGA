@@ -7,10 +7,10 @@ import { inContent } from '../ui/zoom';
 
 /** The gap between the row headers and the lanes, dragged to size the headers. */
 export const GAP = 8;
-const HEAD_MIN = 200;
+const HEAD_MIN = 232;
 const HEAD_MAX = 520;
 /** How wide the row headers are, on this device. */
-export const headWidth = scoped(320);
+export const headWidth = scoped(352);
 
 /** The gap between the row headers and the lanes: dragged sideways, it sizes the headers. */
 export function HeaderGap() {

@@ -216,6 +216,20 @@ mod web {
 
     #[cfg(feature = "compile")]
     #[wasm_bindgen]
+    pub fn cameras(entry: &str, files: &str, frame: u32) -> Result<String, JsError> {
+        let files: std::collections::HashMap<String, String> =
+            serde_json::from_str(files).map_err(|e| JsError::new(&e.to_string()))?;
+        let out = super::format::compile_files(entry, &|p| files.get(p).cloned());
+        let Some(c) = &out.comp else {
+            return Err(JsError::new(
+                &serde_json::json!(out.diagnostics).to_string(),
+            ));
+        };
+        serde_json::to_string(&c.cameras(frame.into())).map_err(|e| JsError::new(&e.to_string()))
+    }
+
+    #[cfg(feature = "compile")]
+    #[wasm_bindgen]
     pub fn at(entry: &str, files: &str, times: &str) -> Result<String, JsError> {
         super::at_json(entry, files, times).map_err(|e| JsError::new(&e))
     }

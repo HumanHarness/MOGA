@@ -109,3 +109,9 @@ export async function controlTracks(dir: string, rel: string, source: string, ex
     tracks: { element: string; attr: string; values: number[] }[];
   };
 }
+
+export async function tsxCameras(dir: string, rel: string, frame = 0): Promise<import('../core/parent-space.ts').CameraPlan> {
+  const m = await load();
+  const got = files(dir, rel);
+  return JSON.parse(m.cameras(got.entry, JSON.stringify(got.files), frame));
+}
