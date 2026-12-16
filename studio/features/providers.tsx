@@ -378,7 +378,7 @@ export function OfferPicker(props: {
   );
   const rowId = (o: Offer) => [o.provider, o.model ?? ''].join(SEP);
   const chosen = () => [props.provider, props.model ?? ''].join(SEP);
-  const rows = computed<PickerRow[]>(() =>
+  const rows = computed<PickerRow[]>((): PickerRow[] =>
     offers().map((o) => ({
       id: rowId(o),
       label: o.model === null ? o.service : o.name ? bareName(o.name) : bareModel(o.model),
@@ -477,7 +477,7 @@ function ServiceStep(props: { id: string; onPick: (p: ProviderRow) => void }) {
       .filter((p) => p.free && freeOf(p.id))
       .sort((a, b) => (uiLocale().startsWith('zh') ? Number(b.id === 'zhipu') - Number(a.id === 'zhipu') : 0));
   const recommended = () => offers().some((p) => p.id === props.id);
-  const rows = computed<PickerRow[]>(() =>
+  const rows = computed<PickerRow[]>((): PickerRow[] =>
     all()
       .filter((p) => !freeOf(p.id))
       .map((p) => ({ id: p.id, label: p.label, family: providerBrand(p.id) ?? OTHER, brand: providerBrand(p.id), hasKey: p.hasKey && !p.local })),

@@ -17,11 +17,14 @@ test("a project's cover is a still of a composition in each theme, listed with t
   const c = await run('project_cover', {});
   assert.equal(c.composition, 'showcase');
   assert.match(c.t, /^\d+f$/);
-  assert.deepEqual(c.cover, { light: 'out/cover/light.png', dark: 'out/cover/dark.png' });
+  // the Home's card shows a 640-pixel WebP; the whole PNG is kept beside it for the cloud project
+  assert.deepEqual(c.cover, { light: 'out/cover/light.webp', dark: 'out/cover/dark.webp' });
   const light = fs.readFileSync(path.join(ctx.project.dir, c.cover.light));
   const dark = fs.readFileSync(path.join(ctx.project.dir, c.cover.dark));
-  assert.equal(light.subarray(1, 4).toString(), 'PNG');
+  assert.equal(light.subarray(8, 12).toString(), 'WEBP');
   assert.notDeepEqual(light, dark);
+  assert.equal(fs.readFileSync(path.join(ctx.project.dir, 'out/cover/light.png')).subarray(1, 4).toString(), 'PNG');
+  assert.ok(light.length < fs.statSync(path.join(ctx.project.dir, 'out/cover/light.png')).size);
   const listed = (await run('list_projects', {})).find((x: any) => x.id === p.id);
   assert.deepEqual(listed.cover, c.cover);
   // asked again, nothing is drawn: the same frame comes from the kept library cover
@@ -57,7 +60,7 @@ test('a cover picked by hand (set_cover): a composition at a time, a picture or 
   const m = await run('set_cover', { media: 'media/red.png' });
   assert.equal(m.media, 'media/red.png');
   const light = fs.readFileSync(path.join(dir, m.cover.light));
-  assert.equal(light.subarray(1, 4).toString(), 'PNG');
+  assert.equal(light.subarray(8, 12).toString(), 'WEBP');
   assert.deepEqual(light, fs.readFileSync(path.join(dir, m.cover.dark)));
   assert.deepEqual(config().cover, { media: 'media/red.png' });
 

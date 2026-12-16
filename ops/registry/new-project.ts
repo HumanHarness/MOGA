@@ -16,6 +16,7 @@ import { toTrash } from '../trash.ts';
 import { exclusive } from '../history.ts';
 import { compositionNames } from '../tsx-list.ts';
 import { range } from './inputs.ts';
+import { shrunk } from '../covers.ts';
 import { writeFileAtomic } from '../write-atomic.ts';
 import { sendCover } from '../cloud.ts';
 import { stopTurnsIn, workingIn } from '../../agent/working.ts';
@@ -57,7 +58,7 @@ export const project_cover = rpcOperation('project_cover', {
   idempotent: true,
   fr: 'FR1',
   description:
-    "Make this project's cover, the picture its card on the Home shows (list_projects gives its files as cover): a still of composition at t, in light and dark, or only theme. Without composition, what set_cover picked (a composition's frame, or a picture or a video's frame kept with the project), else main (or the first composition) at 40% of the way through. Kept as a library cover is, so asking again draws nothing until what that frame shows changes. Returns what it shows (composition and t, or media), the files, and cloud: true when the project is in the cloud and its card there took the new light picture.",
+    "Make this project's cover, the picture its card on the Home shows (list_projects gives its files as cover: 640-pixel WebPs, beside the whole PNGs out/cover/<theme>.png): a still of composition at t, in light and dark, or only theme. Without composition, what set_cover picked (a composition's frame, or a picture or a video's frame kept with the project), else main (or the first composition) at 40% of the way through. Kept as a library cover is, so asking again draws nothing until what that frame shows changes. Returns what it shows (composition and t, or media), the files, and cloud: true when the project is in the cloud and its card there took the new light picture.",
   run: async (ctx, i) => {
     const dir = ctx.project.dir;
     const names = compositionNames(ctx.project);
@@ -66,14 +67,19 @@ export const project_cover = rpcOperation('project_cover', {
     const themes = i.theme ? [i.theme] : (['light', 'dark'] as const);
     const cover: ProjectCover['cover'] = {};
     const sent = async () => ((await sendCover(dir).catch(() => false)) ? { cloud: true as const } : {});
+    // each theme's whole picture (what the cloud project takes) and the card's, shrunk (what the Home shows)
+    const keep = async (theme: 'light' | 'dark', png: string) => {
+      const whole = path.join(dir, projects.COVER_FILE(theme));
+      fs.mkdirSync(path.dirname(whole), { recursive: true });
+      if (png !== whole) fs.copyFileSync(png, whole);
+      fs.writeFileSync(path.join(dir, projects.COVER_CARD(theme)), await shrunk(fs.readFileSync(whole), projects.COVER_CARD_WIDTH));
+      cover[theme] = projects.COVER_CARD(theme);
+    };
     if (picked && 'media' in picked && fs.existsSync(path.resolve(dir, picked.media))) {
       // a picture has no theme: the same in both
       const light = path.join(dir, projects.COVER_FILE('light'));
       await fileCover(path.resolve(dir, picked.media), picked.t ?? 0, light);
-      for (const theme of themes) {
-        if (theme !== 'light') fs.copyFileSync(light, path.join(dir, projects.COVER_FILE(theme)));
-        cover[theme] = projects.COVER_FILE(theme);
-      }
+      for (const theme of themes) await keep(theme, light);
       return { media: picked.media, ...(picked.t ? { t: picked.t } : {}), cover, ...(await sent()) };
     }
     const chosen = picked && 'composition' in picked && names.includes(picked.composition) ? picked : undefined;
@@ -82,10 +88,7 @@ export const project_cover = rpcOperation('project_cover', {
     const t = i.t ?? chosen?.t ?? `${Math.floor(range(ctx, { composition }).frames * 0.4)}f`;
     for (const theme of themes) {
       const [still] = (await runOperation('still', { composition, t: [t], theme, cover: true }, ctx)) as { file: string; t: number }[];
-      const to = projects.COVER_FILE(theme);
-      fs.mkdirSync(path.dirname(path.join(dir, to)), { recursive: true });
-      fs.copyFileSync(path.join(dir, still!.file), path.join(dir, to));
-      cover[theme] = to;
+      await keep(theme, path.join(dir, still!.file));
     }
     // a project in the cloud: its card there shows the new picture too (offline, it goes with the next save)
     return { composition, t, cover, ...(await sent()) };

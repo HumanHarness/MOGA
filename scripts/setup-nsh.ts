@@ -7,8 +7,10 @@
 //   node scripts/setup-nsh.ts --link     # the same, then link it as ~/.local/bin/nsh (macOS, Linux: scripts/dev-tools.sh)
 //
 // The checkout stays next to its build (~/.cache/moga-nsh/<rev>, or MOGA_NSH_DIR), as NSH's own `install.sh --source`
-// keeps it: the CLI builds development hosts and runtimes from it. On GitHub Actions the folder is added to the job's
-// PATH; workflows cache ~/.cache/moga-nsh by the manifest's hash, so a revision is built once.
+// keeps it: the CLI builds development hosts and runtimes from it. On Linux x86_64 (the cloud, CI) the CLI itself is
+// downloaded when the fork has released it for this revision (its `MOGA CLI` workflow; MOGA_NSH_FROM_SOURCE=1 builds
+// it anyway). On GitHub Actions the folder is added to the job's PATH; workflows cache ~/.cache/moga-nsh by the
+// manifest's hash, so a revision is set up once.
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -26,6 +28,32 @@ export function pinnedRev(manifest = fs.readFileSync(path.join(ROOT, 'studio/ext
 
 function onPath(tool: string): boolean {
   return (process.env.PATH ?? '').split(path.delimiter).some((d) => d && fs.existsSync(path.join(d, tool)));
+}
+
+/** The fork's prebuilt CLI for this revision, where one is released (Linux x86_64: the cloud and CI; the fork's
+ * `MOGA CLI` workflow publishes `cli-<rev>` for each commit of its main), put where `cargo build --release` would put
+ * it: nsh finds its checkout from the binary's own path, a cargo profile folder (`.cargo-lock`) in the checkout's
+ * target. False when there is none for this revision, or it fails its checksum: then the CLI is built from source. */
+function prebuilt(rev: string, bin: string): boolean {
+  if (process.platform !== 'linux' || process.arch !== 'x64' || process.env.MOGA_NSH_FROM_SOURCE) return false;
+  const asset = 'nsh-x86_64-unknown-linux-gnu.tar.gz';
+  const base = `${REPOSITORY}/releases/download/cli-${rev}`;
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-nsh-'));
+  try {
+    // curl, not fetch: it goes through the proxy the cloud and CI set in HTTPS_PROXY
+    for (const f of [asset, `${asset}.sha256`]) execFileSync('curl', ['-fsSL', '-o', path.join(tmp, f), `${base}/${f}`], { stdio: 'ignore' });
+    execFileSync('sha256sum', ['-c', `${asset}.sha256`], { cwd: tmp, stdio: 'ignore' });
+    fs.mkdirSync(bin, { recursive: true });
+    execFileSync('tar', ['-xzf', path.join(tmp, asset), '-C', bin]);
+    fs.writeFileSync(path.join(bin, '.cargo-lock'), '');
+    console.log(`nsh: the fork's prebuilt CLI for ${rev.slice(0, 9)}`);
+    return true;
+  } catch {
+    console.log(`nsh: no prebuilt CLI for ${rev.slice(0, 9)}; building it from source`);
+    return false;
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
 }
 
 function setup(): string {
@@ -49,7 +77,7 @@ function setup(): string {
     git('fetch', '--quiet', '--depth', '1', 'origin', rev);
     git('checkout', '--quiet', '--detach', 'FETCH_HEAD');
   }
-  if (!fs.existsSync(nsh) || head !== rev) {
+  if ((!fs.existsSync(nsh) || head !== rev) && !prebuilt(rev, bin)) {
     // the binary in the checkout's own target folder, as NSH's `install.sh --source` builds it (huacnlee/cargo puts
     // it there too, its build units elsewhere)
     const { CARGO_TARGET_DIR: _, ...env } = process.env;

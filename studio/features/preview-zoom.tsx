@@ -120,7 +120,7 @@ export function previewZoom(room: () => Size, off: () => boolean) {
     }),
   );
   // the share of the film's pixels the screen shows it at, fitted whole: the size its seconds bake at (preview-quality.ts)
-  const fit = computed<PreviewFit | null>((last) => {
+  const fit = computed<PreviewFit | null>((last: PreviewFit | null | undefined) => {
     if (layoutDragging() && last != null) return last;
     const r = room();
     if (r.width <= 0 || r.height <= 0 || !timeline()?.width) return null;

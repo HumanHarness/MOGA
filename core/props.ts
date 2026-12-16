@@ -153,7 +153,7 @@ export function propsGuide(): string {
     `composition: ${own('composition')}; crop { x, y, w, h } (its own px) shows only that region, fitted into the box`,
     `code: ${own('code')}; values for its page as "param:<name>" (keyframe them for a curve the page reads), each declared in params { <name>: { type, label, min, max, step, unit, options, default } } so a person can tune it`,
     `audio (no picture, none of the above): ${own('audio')}; keyframes on volume make its level curve (a duck under a voice, a swell), eased like any keyframe`,
-    `component: ${own('component')}; its attrs in attrs{} (list_components tag), keyframed as "attr:<name>"`,
+    `component: ${own('component')}; its attrs in attrs{} (read_item component <tag>), keyframed as "attr:<name>"`,
     `adjustment (grades everything under it; no box): opacity (how much of the grade), ${own('adjustment')}`,
     `inline composition (elements in the document): ${own('group')}, keyframed on the composition element in its parent; its box is the full composition frame. A shared composition puts its elements into the parent depth space, with no flat transform`,
     'the camera ("@camera", "<group>@camera"): x, y (the point at the frame centre), zoom, z (lower pushes in), lens (px; above 0 every element is drawn in perspective at its z, nearer over farther), focus (a z, or "@<element>" to follow that element: keyframe it from one element to another for a focus pull), aperture (depth-of-field blur); lens and aperture change every element, so keep them unless asked',
