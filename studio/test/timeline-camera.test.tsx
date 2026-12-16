@@ -19,12 +19,14 @@ for (const colorScheme of ['light', 'dark'] as const)
       network: 'live',
       storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
     });
-    await app.waitFor('id:stage-ready', { timeout: 30000 });
+    // the preview's stage is not waited for: these pictures are of the timeline and the tab, and a headless browser
+    // with no WebGPU adapter cannot draw it
+    await app.waitFor('id:rail-timeline', { timeout: 30000 });
     await app.keyboard.press('mod+k');
     await app.type('id:palette-input', 'space');
     await app.waitFor('id:palette-row-composition:space', { timeout: 5000 });
     await app.press('id:palette-row-composition:space');
-    await app.waitFor('id:tab-composition-space', { timeout: 5000 });
+    await app.wait(1500);
     await app.press('id:rail-timeline');
     await app.waitFor('id:timeline-head-row-camera', { timeout: 10000 });
     await app.waitFor('id:timeline-depth-card', { timeout: 5000 });
@@ -43,10 +45,16 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.wait(300);
     await app.screenshot(out(`timeline-camera-add-${colorScheme}`));
     await app.keyboard.press('escape');
-    // the card picked: its transform in 3D
-    await app.press('id:timeline-name-card');
-    await app.wait(1500);
+    // the card's values in the tab: its transform in 3D; then the camera's
+    await app.press('id:tsx-layer-card-properties');
+    await app.waitFor('id:tsx-values-card', { timeout: 5000 });
+    await app.wait(800);
     await app.screenshot(out(`timeline-camera-card-${colorScheme}`));
+    await app.press('id:tsx-layer-card-properties');
+    await app.press('id:tsx-layer-camera-properties');
+    await app.waitFor('id:tsx-values-camera', { timeout: 5000 });
+    await app.wait(800);
+    await app.screenshot(out(`timeline-camera-values-${colorScheme}`));
   }, 120000);
 
 // compositions/space.tsx:
