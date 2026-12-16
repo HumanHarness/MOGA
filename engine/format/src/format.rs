@@ -5837,6 +5837,19 @@ impl Compiler<'_, '_> {
             if kind == Kind::Emitter {
                 self.emitter_source(el, &id, &mut children);
             }
+            if matches!(kind, Kind::Row | Kind::Column) {
+                for ch in children.iter().filter(|c| !c.has_extent()) {
+                    let mut d = self.diag(
+                        Severity::Warning,
+                        "no-size",
+                        format!("<{tag}> `{id}` lays out `{}`, which has no size: it takes no room and sits on the next one", ch.id),
+                        el.opening_element.span,
+                    );
+                    d.element = Some(ch.id.clone());
+                    d.suggestion = Some("give it a w and h, or put a shape or text in it".into());
+                    self.out.diagnostics.push(d);
+                }
+            }
             if tag == "Layer" {
                 children = self.drawn(el, &id, children);
                 // an error in a layer stops that layer, and only that layer, from drawing (nodes.md, lint)
@@ -11493,6 +11506,29 @@ impl Node {
         }
     }
 
+    /// Whether a `<Row>` or `<Column>` can measure it (`extent`): a shape, a text, a picture, a laid-out row, or a group
+    /// with a size or something sized in it.
+    fn has_extent(&self) -> bool {
+        match self.kind {
+            Kind::Rect
+            | Kind::Ellipse
+            | Kind::Image
+            | Kind::Video
+            | Kind::Shader
+            | Kind::Html
+            | Kind::Text
+            | Kind::Row
+            | Kind::Column => true,
+            Kind::Units => self.children.first().is_some_and(|c| c.kind == Kind::Text),
+            Kind::Group => {
+                self.props.contains_key("w")
+                    || self.props.contains_key("h")
+                    || self.children.iter().any(Node::has_extent)
+            }
+            _ => self.is_path(),
+        }
+    }
+
     /// The path a `<Text>` runs along (its child, from its `path` in a `<Layer>`), where the text's parent places it.
     fn text_path(&self, t: At, paths: &PathCache) -> Option<(Arc<BezPath>, u64)> {
         let shape = self.children.first()?;
@@ -16755,6 +16791,26 @@ void main() { gl_FragColor = vec4(uTint * uSpeed + uDeep + uC[1] + uOrigin.x, 1.
             (xs[1] - 50.0).abs() < 1e-6 && (xs[2] - 120.0).abs() < 1e-6,
             "{xs:?}"
         );
+        assert!(out.diagnostics.is_empty(), "{:#?}", out.diagnostics);
+        // what has no size to lay out is warned of
+        let no_size = compile(
+            r##"export default (
+  <Composition id="t" width={400} height={400}>
+    <Row id="r" x={200} y={200}>
+      <Group id="empty" />
+      <Repeat id="copies" count={3}><Rect id="c" w={10} h={10} fill="#000" /></Repeat>
+      <Group id="sized" w={40} h={40} />
+    </Row>
+  </Composition>
+);"##,
+        );
+        let warned: Vec<_> = no_size
+            .diagnostics
+            .iter()
+            .filter(|d| d.code == "no-size")
+            .map(|d| d.element.clone().unwrap_or_default())
+            .collect();
+        assert_eq!(warned, ["empty", "copies"], "{:#?}", no_size.diagnostics);
     }
 
     #[test]
