@@ -8,21 +8,45 @@ export function declarations(tree: TsxTree): Record<string, Input> {
   const t = tree.tops.find((t) => t.id === 'export:params');
   if (!t) return {};
   const src = t.src.replace(/^[^=]*=/, '').replace(/;\s*$/, '');
+  return Object.fromEntries(
+    Object.entries(literals<Input>(src)).filter(([, x]) => x && ['number', 'boolean', 'string', 'layout', 'list', 'color'].includes(x.type)),
+  );
+}
+function literals<T>(src: string): Record<string, T> {
   const json = src.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\/\/[^\n]*|\/\*[\s\S]*?\*\/|[A-Za-z_$][\w$]*(?=\s*:)|,(?=\s*[}\]])/g, (m) => {
     if (m.startsWith('"')) return m;
     if (m.startsWith("'")) return '"' + m.slice(1, -1).replace(/\\'|\\.|"/g, (ch) => (ch === "\\'" ? "'" : ch === '"' ? '\\"' : ch)) + '"';
     return m.startsWith('/') || m === ',' ? '' : JSON.stringify(m);
   });
   try {
-    const fields: Record<string, Input> = JSON.parse(json);
-    return Object.fromEntries(Object.entries(fields).filter(([, x]) => x && ['number', 'boolean', 'string', 'layout', 'list', 'color'].includes(x.type)));
+    const value = JSON.parse(json);
+    return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
   } catch {
     return {};
   }
 }
 
+export const controlTypes = ['number', 'boolean', 'color', 'point2', 'point3', 'choice', 'element'] as const;
+export type RigControl = {
+  type: (typeof controlTypes)[number];
+  default: string | number | boolean | number[];
+  group?: string;
+  id?: string;
+  min?: number;
+  max?: number;
+  options?: string[];
+};
+export function rigControls(el: TsxEl): Record<string, RigControl> {
+  if (el.tag !== 'Null' || !el.attrs.controls) return {};
+  return Object.fromEntries(Object.entries(literals<RigControl>(el.attrs.controls.slice(1, -1))).filter(([, d]) => d && controlTypes.includes(d.type)));
+}
 export function instanceAttrs(el: TsxEl, tree?: TsxTree) {
   const attrs = { ...el.attrs };
+  if (el.tag === 'Null') {
+    delete attrs.controls;
+    for (const [key, d] of Object.entries(rigControls(el)))
+      attrs[key] ??= typeof d.default === 'string' ? JSON.stringify(d.default) : '{' + JSON.stringify(d.default) + '}';
+  }
   for (const [key, d] of Object.entries(tree?.definitions?.[el.tag]?.inputs ?? {})) {
     if (key in attrs || d.type === 'list') continue;
     if (d.type === 'layout') {
@@ -68,6 +92,8 @@ export function trackKind(tree: TsxTree, el: TsxEl, attr: string, src: string) {
   const d = tree.definitions?.[el.tag]?.inputs?.[attr];
   const v = valueOf(src);
   if (v.kind === 'source' || v.kind === 'ref') return;
+  const kind = rigControls(el)[attr]?.type;
+  if (kind) return kind === 'number' || kind === 'boolean' || kind === 'color' ? kind : undefined;
   if (d) return d.type === 'list' || d.type === 'layout' ? undefined : d.type === 'string' ? 'text' : d.type;
   if (el.tag === 'Composition' || ['id', 'motionBlur', 'start', 'end', 'duration', 'fps'].includes(attr) || fixed[el.tag]?.includes(attr)) return;
   if (el.tag === 'Text' && attr === 'text') return 'text';

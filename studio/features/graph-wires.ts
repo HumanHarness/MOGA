@@ -1,3 +1,4 @@
+import { t as tr } from 'nsh/i18n';
 import { token, type CanvasRenderingContext2D } from 'nsh';
 import { controls, type XY } from './graph-surface';
 import { portAt, type Wire, type PortType, type Box } from './graph-model';
@@ -96,4 +97,13 @@ export function drawWires(cx: CanvasRenderingContext2D, curves: Curve[], pick: T
     cx.stroke();
   }
   cx.setLineDash([]);
+}
+
+/** A value's source as one short line: a string's text, an expression's or a list's own words, cut by the box. */
+export function shortSource(src: string) {
+  const s = src.trim();
+  if (/^"[^"]*"$/.test(s)) return s.slice(1, -1);
+  const inner = s.replace(/^\{([\s\S]*)\}$/, '$1').replace(/\s+/g, ' ');
+  if (/^\[\s*\{\s*at:/.test(inner)) return tr('graph.keys', { n: (inner.match(/\bat:/g) ?? []).length });
+  return inner;
 }

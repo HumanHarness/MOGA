@@ -7,7 +7,7 @@ import { clock, span } from './draft';
 import { iconOf, localDetail, refOf, type Row } from './assets-library';
 import { quoteSelection } from './feedback';
 import { iconOfComposition } from '../ui/labels';
-import { compositionIcon, elementLook } from './labels';
+import { compositionIcon, elementLook, layerName } from './labels';
 import { t as tr } from 'nsh/i18n';
 import { scoped } from '../scope';
 
@@ -164,12 +164,12 @@ export function mentionOptions(query: string): Option[] {
       for (const p of track.parts.filter((x) => t >= x.start && t < x.end))
         out.push({
           key: `now:layer:${p.scene}/${p.layer}`,
-          label: p.layer,
+          label: layerName(p.layer),
           detail: tr('chat.layer_now', { scene: p.scene }),
           group: tr('chat.g.now'),
           icon: elementLook(p.layer, tl.composition).icon,
           search: '组件 element layer',
-          ref: { kind: 'layer', id: p.layer, scene: p.scene, composition: tl.composition ?? undefined, label: p.layer },
+          ref: { kind: 'layer', id: p.layer, scene: p.scene, composition: tl.composition ?? undefined, label: layerName(p.layer) },
         });
   }
   for (const t of tabs()) {
@@ -251,11 +251,11 @@ export function mentionOptions(query: string): Option[] {
     for (const p of t.parts)
       out.push({
         key: `layer:${p.scene}/${p.layer}`,
-        label: p.layer,
+        label: layerName(p.layer),
         detail: tr('chat.layer_detail', { scene: p.scene }),
         group: tr('chat.g.in_frame'),
         icon: elementLook(p.layer, tl!.composition).icon,
-        ref: { kind: 'layer', id: p.layer, scene: p.scene, composition: tl!.composition ?? undefined, label: p.layer },
+        ref: { kind: 'layer', id: p.layer, scene: p.scene, composition: tl!.composition ?? undefined, label: layerName(p.layer) },
       });
   // every word must match the path, the description or the tags: "cta 不好", "teaser/endcard", "@agent"
   const words = query

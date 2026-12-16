@@ -10,6 +10,7 @@ import { spot, type Point } from '../ui/spot';
 import { wheelScrub } from './wheel-scrub';
 import { aroundWheel } from './preview-wheel';
 import { previewZoom, ZoomedFrame, type FrameZoom } from './preview-zoom';
+import { frameLayout, noteFrame } from './pick-toolbar';
 import type { Region } from '../api';
 import { rpc, WEB } from '../api';
 import { asset, composition, info, reference, mediaFile, docItem, noteOn, playhead, playing, quote, selection, timeline, duration, refresh } from '../store';
@@ -226,6 +227,7 @@ function Canvas(props: { width: number; height: number; onDown?: () => void; zoo
   let transforming = false;
   const grant = (e: Point, guided = false) => {
     if (!guided) props.onDown?.();
+    if (!guided) noteFrame({ x: e.pageX, y: e.pageY }, { x: e.locationX, y: e.locationY }, k());
     began = Date.now();
     playing.set(false);
     // a camera tool on (camera-tool.tsx): the drag moves the camera, nothing is picked
@@ -289,6 +291,7 @@ function Canvas(props: { width: number; height: number; onDown?: () => void; zoo
     const result = click(a.x, a.y, current);
     lastClick = held?.shift || held?.control || held?.platform ? undefined : { press, current, result };
   };
+  const frameAt = frameLayout(spot('inspector', undefined, { drag: { grant: (e: Point) => grant(e, true), move, release } }), () => untracked(k)); // the guide's pointer drags a box (or clicks) here through these same handlers
   return (
     <RightMenu items={previewMenu} onOpenChange={(open) => open && pickUnderPointer()} class="absolute inset-0">
       <View
@@ -298,6 +301,7 @@ function Canvas(props: { width: number; height: number; onDown?: () => void; zoo
           if (layoutDragging()) return;
           frameCursor.set(transformCursor(e.position.x, e.position.y, k())); // over a handle, its shape (transform-box.tsx)
           if (props.zoom?.middle(e) || e.pressedButton || playing() || from()) return;
+          noteFrame(e.pagePosition, e.position, k());
           hover.move(e.position.x, e.position.y);
         })}
         onMouseLeave={bind(() => (frameCursor.set(null), hover.leave()))}
@@ -313,8 +317,7 @@ function Canvas(props: { width: number; height: number; onDown?: () => void; zoo
           playing.set(false);
           playhead.set(t);
         })}
-        // the guide's pointer drags a box (or clicks) here through these same handlers
-        ref={spot('inspector', undefined, { drag: { grant: (e: Point) => grant(e, true), move, release } })}
+        {...frameAt}
         onStartShouldSetResponder={() => true}
         onResponderGrant={(e: Point) => grant(e)}
         onResponderMove={move}

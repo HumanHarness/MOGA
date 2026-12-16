@@ -194,14 +194,15 @@ async function png(rgba: Uint8Array, width: number, height: number): Promise<Uin
   return new Uint8Array(await (await canvas.convertToBlob({ type: 'image/png' })).arrayBuffer());
 }
 
-/** PNGs of these frames of a TSX composition, at its own size, named as the renderer names stills (f00012.png). */
-export function engineStills(project: string, rel: string, frames: number[], o: { theme?: Theme; outDir: string }): Promise<Still[]> {
+/** PNGs of these frames of a TSX composition, named as the renderer names stills (f00012.png): at its own size, or
+ * at most `width` wide, shrunk on the GPU before it is read back (a cover). */
+export function engineStills(project: string, rel: string, frames: number[], o: { theme?: Theme; outDir: string; width?: number }): Promise<Still[]> {
   return oneAtATime(async () => {
     const { e, meta } = await loaded(project, rel);
     fs.mkdirSync(o.outDir, { recursive: true });
     const out: Still[] = [];
     for (const frame of frames) {
-      const a = await e.ask({ op: 'pixels', at: { frame, rate: meta.rate } });
+      const a = await e.ask({ op: 'pixels', at: { frame, rate: meta.rate }, ...(o.width ? { width: o.width } : {}) });
       const got = a.answer as { width: number; height: number; error?: string };
       if (got.error || !a.bytes) throw new Error(`the engine could not draw frame ${frame}: ${got.error ?? 'no pixels'}`);
       drewAll(rel);
@@ -281,7 +282,7 @@ export function engineVideo(project: string, rel: string, o: VideoItem['options'
 
 /** The tab's renderer, with a TSX composition's stills and videos drawn by the engine. */
 export class EngineRenderer extends Renderer {
-  override stills(target: Target, frames: number[], o: { theme?: Theme; outDir: string; scale?: number }): Promise<Still[]> {
+  override stills(target: Target, frames: number[], o: { theme?: Theme; outDir: string; scale?: number; width?: number }): Promise<Still[]> {
     const rel = tsxTarget(this.project.dir, target);
     return rel ? engineStills(this.project.dir, rel, frames, o) : super.stills(target, frames, o);
   }

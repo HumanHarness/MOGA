@@ -1,6 +1,6 @@
 // `pnpm check`, the pre-push check: format, lint and types always, then each heavier step only when the change since
-// main can reach it (scripts/changes.ts): the fast tests, Chromium and ffmpeg (doctor), the render tests, scene CI, and
-// the Studio's UI budget, seeded fuzz and heavy poster (pnpm ui:check).
+// main can reach it (scripts/changes.ts): the fast tests, Chromium and ffmpeg (doctor), the engine (moga-gpu), the render
+// tests, scene CI, and the Studio's UI budget, seeded fuzz and heavy poster (pnpm ui:check).
 // It prints what it ran, what it skipped and why, and how long each step took.
 //   node scripts/check.ts        what the change reaches
 //   node scripts/check.ts --all  every step, every example project
@@ -94,6 +94,16 @@ const steps: Step[] = [
   },
   // a first download of Chromium on a slow network takes a while
   { name: 'doctor', cmd: ['node', 'cli/moga.ts', 'doctor', '--fix'], run: render || scenes.length > 0, why: 'nothing renders', limit: 15 * MIN },
+  // A TSX composition is drawn only by moga-gpu (#1497), and MCP converts the project it opens to TSX, so what renders
+  // needs it built from this checkout: missing, the render tests fail with ENOENT; older than engine/, they test a
+  // stale engine. Cargo builds only what changed, so an engine already up to date costs a second (#1714).
+  {
+    name: 'engine',
+    cmd: ['cargo', 'build', '--release', '--bin', 'moga-gpu', '--manifest-path', 'engine/Cargo.toml'],
+    run: render || scenes.length > 0,
+    why: 'nothing renders',
+    limit: 20 * MIN,
+  },
   {
     name: 'render tests',
     cmd: [],
@@ -145,6 +155,8 @@ function run(cmd: string[], limit: number): Promise<{ code: number; timedOut: bo
     // Ctrl-C on the push stops the step too
     const stop = () => kill('SIGTERM');
     process.once('SIGINT', stop);
+    // a program that is not installed (cargo without Rust) fails the step by its name instead of throwing
+    child.on('error', (e) => console.log(`\ncheck: ${cmd[0]}: ${e.message}`));
     child.on('close', (code) => {
       clearTimeout(timer);
       process.off('SIGINT', stop);

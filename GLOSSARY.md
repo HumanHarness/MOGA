@@ -394,6 +394,14 @@ _Avoid_: layer colour, type colour
 The strip of times along the top of the timeline's lanes: a press puts the playhead at the frame under the pointer, and held it scrubs. Carries the playhead's head and the work area.
 _Avoid_: timebar, scrubber, time header
 
+**Work area** (工作区):
+The stretch of time picked on the timeline: by I and O, a drag on the range bar under the time ruler, or a box drawn on the lanes. It is the pick's stretch, the same value as the start and end feedback is about; playing loops it when loop is on, and export can take only it. It belongs to this device.
+_Avoid_: in/out range, loop region, selection range
+
+**Range bar** (范围条):
+The strip under the time ruler where a drag picks the work area, its ends dragged to move them.
+_Avoid_: work area bar, in/out bar
+
 **Cache bar** (缓存条):
 The strip under the timeline's time ruler that shows, frame by frame, whether a frame's picture is in memory, baked to disk, being baked, made before an edit that changed it (no longer valid), or not made, so a person sees what will play smoothly.
 _Avoid_: render bar, buffer, progress bar

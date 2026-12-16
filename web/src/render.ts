@@ -120,7 +120,7 @@ export class Renderer extends EventEmitter {
   page(target: Target, theme?: Theme, o: { scale?: number } = {}): Promise<Stage> {
     return StagePage.open(this.project, target, theme, o);
   }
-  stills(target: Target, frames: number[], o: { theme?: Theme; outDir: string; scale?: number }): Promise<Still[]> {
+  stills(target: Target, frames: number[], o: { theme?: Theme; outDir: string; scale?: number; width?: number }): Promise<Still[]> {
     return oneAtATime(() => this.stillsNow(target, frames, o));
   }
   private async stillsNow(target: Target, frames: number[], o: { theme?: Theme; outDir: string; scale?: number }): Promise<Still[]> {

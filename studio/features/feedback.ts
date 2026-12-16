@@ -42,6 +42,7 @@ import { hiddenLayers, hiddenTracks, solo, soloLayers, soloTracks } from './visi
 export { hiddenTracks, solo, soloTracks };
 import { t as tr } from 'nsh/i18n';
 import { here, onScope, scoped, scopedComputed, scopeEffect } from '../scope';
+import { layerName } from './labels';
 
 /** The note open on the timeline, under its lane. */
 export const noteFocused = scoped<string | null>(null);
@@ -267,7 +268,7 @@ export function previewed(): Subject | null {
   const f = untracked(layerFocus);
   if (!f) return { t, label: untracked(timeline)?.composition ?? c, detail: tr('scope.composition') };
   const group = !!untracked(timeline)?.scenes.some((x) => x.id === f.layer);
-  return { t, element: f.layer, scene: f.scene || undefined, group, label: f.layer, detail: group ? tr('scope.scene') : tr('pick.component') };
+  return { t, element: f.layer, scene: f.scene || undefined, group, label: layerName(f.layer), detail: group ? tr('scope.scene') : tr('pick.component') };
 }
 /** What kind of thing an item is, in the words the library uses for it. */
 function detailOf(kind: string, name: string): string {
@@ -394,7 +395,7 @@ export const levels = scopedComputed((): Level[] => {
   if ((many || s.scope === 'range' || (s.scope === 'frame' && !s.region)) && s.layers?.length)
     out.push({
       key: 'layers',
-      label: s.layers.join(tr('common.list_sep')),
+      label: s.layers.map(layerName).join(tr('common.list_sep')),
       detail: s.layers.length > 1 ? tr('pick.n_components', { n: s.layers.length }) : tr('pick.component'),
       active: !!many,
       go: () => {},
@@ -404,7 +405,7 @@ export const levels = scopedComputed((): Level[] => {
   if (layer && s.scene)
     out.push({
       key: 'layer',
-      label: layer,
+      label: layerName(layer),
       detail: tr('pick.component'),
       active: s.scope === 'layer',
       go: () => pickLayer(s.scene!, layer, s.box),
@@ -489,6 +490,30 @@ export function addEnd() {
 export function dropEnd() {
   const { from } = span();
   setSpan(from, from);
+}
+/** The work area (docs/decisions/timeline.md §7.5): the pick's stretch when it has one, null when it is a moment. The same
+ * value as the words' start and end, the band on the time ruler and the lanes, what playing loops and what export can
+ * take; set by I/O, the range bar under the ruler or a box drawn on the lanes. */
+export const workArea = scopedComputed(() => (hasEnd() ? span() : null));
+/** The work area given up: a stretch picked alone goes, a pick with one is about the moment it was picked at again. */
+export function dropWorkArea() {
+  const s = selection();
+  if (subject()) return dropEnd();
+  if (!s || s.to === undefined || s.to <= (s.from ?? 0)) return;
+  if (s.scope === 'range') return selection.set(null);
+  const t = +untracked(playhead).toFixed(3);
+  selection.set({ ...s, from: t, to: t });
+}
+/** Elements picked with a stretch of time (a box drawn over the lanes): the elements, from–to their stretch. */
+export function pickWithStretch(picks: ElementPick[], from: number, to: number) {
+  pickMany(picks);
+  if (picks.length) setSpan(from, to, untracked(playhead));
+}
+/** Only a stretch of time picked, whatever was picked before (the range bar, or Alt and a box on the lanes). */
+export function pickStretch(from: number, to: number) {
+  if (subject()) return setSpan(from, to, untracked(playhead));
+  selection.set(null);
+  setSpan(from, to, untracked(playhead));
 }
 /** When what is picked is on screen: its elements' (or its scene's) time in the film, the band a stretch is chosen in. */
 export const life = scopedComputed<{ start: number; end: number } | null>(() => {
