@@ -85,7 +85,7 @@ export const REPLACED: Record<string, string> = {
   reference_frame: 'look',
   ...Object.fromEntries(
     (
-      'browse list_assets list_compositions list_tokens list_motion list_components list_packages list_styles list_notes list_examples ' +
+      'browse list_assets list_compositions list_tokens list_motion list_packages list_styles list_notes list_examples ' +
       'list_references missing_references list_media find_media list_codebases list_sites list_templates ' +
       'list_skills list_projects list_features hub_search hub_outdated'
     )

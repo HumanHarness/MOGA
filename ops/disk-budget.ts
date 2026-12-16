@@ -6,7 +6,9 @@
 // - out/footage/: the stills, proxies and decoded sound of video and sound layers (ops/footage-cache.ts), as After
 //   Effects' and Premiere's disk cache: 10 % of the disk, 4–64 GiB (MOGA_FOOTAGE_CACHE_MB sets it);
 // - out/cache/frames/: the frames renders and previews painted (ops/cache-store.ts), 5 % of the disk, 2–16 GiB
-//   (MOGA_FRAME_CACHE_MB sets it).
+//   (MOGA_FRAME_CACHE_MB sets it);
+// - out/covers/: the covers cards show (ops/covers.ts), whole and shrunk, 1 % of the disk, 256 MiB–2 GiB
+//   (MOGA_COVER_CACHE_MB sets it).
 // The whole disk, not what is free, so a cache never shrinks from its own growth. Several processes share a project's
 // caches (the Studio, each agent's MCP server, the CLI), so a file used in the last IN_USE_MS is in use whoever used it:
 // none ever goes, and a temporary file is removed only once the process writing it is gone (leftBehind).
@@ -50,6 +52,9 @@ export const footageBudget = (dir: string) => diskShare(dir, 0.1, 4 * GIB, 64 * 
 
 /** The bytes out/cache/frames/ may take on the disk holding `dir`: 5 % of it, 2–16 GiB. */
 export const renderFrameBudget = (dir: string) => diskShare(dir, 0.05, 2 * GIB, 16 * GIB, 'MOGA_FRAME_CACHE_MB');
+
+/** The bytes out/covers/ may take on the disk holding `dir`: 1 % of it, 256 MiB–2 GiB. */
+export const coverBudget = (dir: string) => diskShare(dir, 0.01, 256 * MIB, 2 * GIB, 'MOGA_COVER_CACHE_MB');
 
 /** A temporary file with no process to finish it (a crash, a kill): one whose name carries its writer's pid
  * (`<name>.<pid>.<n>.part`, `.tmp`, `.part-<pid>.mp4`) once that process is gone, one with none once untouched for an hour. */

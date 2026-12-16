@@ -39,10 +39,10 @@ import { normaliseTag } from './tags.ts';
 import { DOCUMENT_EXTS, importDocument, listDocuments } from './documents.ts';
 import { LOOK, referenceStill } from './registry/look.ts';
 import { clipTimeline } from './registry/clip-timeline.ts';
-import { coverStill, stillsDir } from './registry/cover-still.ts';
+import { covers } from './covers.ts';
 import { typeHint, unquoteJson, type Schema } from './registry/coerce.ts';
 export { unquoteJson };
-import { S, background, langSuffix, needTarget, range, rel, stretch, target, toFrame } from './registry/inputs.ts';
+import { S, background, fpsOf, langSuffix, needTarget, stillsDir, range, rel, stretch, target, toFrame } from './registry/inputs.ts';
 import { dropMade, dropMarks } from './registry/made.ts';
 import { MG, Project as ProjectDir, type Target } from './project.ts';
 import { timelineTracks } from './registry/timeline-tracks.ts';
@@ -71,6 +71,7 @@ import {
 import { notesOf, placeNotes } from './feedback.ts';
 import { opening } from './registry/feedback-recall.ts';
 import { notesFor, notesOnFor, unreadOn, whoOf, withUnread } from './inbox.ts';
+import { tsxComponents, tsxDefinition } from './tsx-components.ts';
 import { componentFiles, componentsDir, checkTag, readProjectComponents, componentPaths } from './components.ts';
 import { listSites } from './sites.ts';
 import { prepareProxy } from './proxy.ts';
@@ -128,7 +129,6 @@ const SEARCH_KINDS = ['composition', 'asset', 'reference', 'media', 'document', 
 const LISTS: Record<string, { op: (i: In) => string; fixed?: In; rows?: (r: any) => unknown[] }> = {
   token: { op: () => 'list_tokens' },
   preset: { op: () => 'list_motion' },
-  component: { op: () => 'list_components' },
   package: { op: (i) => (i.filter?.outdated ? 'hub_outdated' : 'list_packages') },
   skill: { op: () => 'list_skills' },
   project: { op: () => 'list_projects' },
@@ -145,7 +145,7 @@ const LISTS: Record<string, { op: (i: In) => string; fixed?: In; rows?: (r: any)
   reference: { op: (i) => (i.filter?.missing ? 'missing_references' : 'list_references') },
 };
 /** Every kind search takes: what its index holds and what it lists through LISTS. */
-const ALL_SEARCH_KINDS = [...new Set([...SEARCH_KINDS, 'feedback', 'element', ...Object.keys(LISTS)])];
+const ALL_SEARCH_KINDS = [...new Set([...SEARCH_KINDS, 'feedback', 'element', 'component', ...Object.keys(LISTS)])];
 
 /** One kind of search, listed by the operation that lists it: words go to its own query when it has one, else every
  * word must match somewhere in an item; filter is checked against that operation's input. */
@@ -175,16 +175,51 @@ async function listKind(ctx: Context, kind: string, i: In): Promise<unknown[]> {
     ...(q && asks ? { [asks]: q } : {}),
   };
   const r = await registry.run(name, input, ctx);
-  let rows = (l.rows ? l.rows(r) : Array.isArray(r) ? r : (Object.values(r as object).find(Array.isArray) ?? [r])) as Record<string, unknown>[];
+  const rows = (l.rows ? l.rows(r) : Array.isArray(r) ? r : (Object.values(r as object).find(Array.isArray) ?? [r])) as Record<string, unknown>[];
+  return filterRows(ctx, kind, i, rows, q, !!asks);
+}
+
+function searchComponents(ctx: Context, i: In) {
+  const invalid = Object.keys(i.filter ?? {}).filter((k) => k !== 'tag');
+  if (invalid.length) throw new Error(`search kind component: filter takes tag, not ${invalid.join(', ')}`);
+  const p = ctx.project;
+  const { components, problems } = readProjectComponents(p.dir);
+  const pkgs = new Map(packages.packageStatus(p).map(({ tag, name, version, modified }) => [tag, { name, version, modified }]));
+  const rows = [
+    ...tsxComponents(p.dir).map((c) => ({ ...c, name: c.from, ref: 'component:' + c.from, source: 'tsx' })),
+    ...components.map(({ tag, schema }) => ({
+      tag,
+      name: tag,
+      ref: 'component:' + tag,
+      source: 'project',
+      ...(pkgs.has(tag) ? { package: pkgs.get(tag) } : {}),
+      title: schema.title,
+      description: schema.description,
+      animatable: Object.entries(schema.properties)
+        .filter(([, prop]) => prop['x-m3e-animatable'])
+        .map(([name]) => name),
+    })),
+    ...problems.map(({ tag, error }) => ({ tag, name: tag, source: 'project', error })),
+  ];
+  return filterRows(
+    ctx,
+    'component',
+    i,
+    rows.filter((row) => !i.filter?.tag || row.tag === i.filter.tag),
+    String(i.q ?? '').trim(),
+  );
+}
+
+function filterRows(ctx: Context, kind: string, i: In, rows: Record<string, unknown>[], q: string, queried = false) {
   // a component or preset someone described is found by those words too
   if (kind === 'component' || kind === 'preset') {
     const all = readDescriptions(ctx.project);
     rows = rows.map((row) => {
-      const ref = `${kind}:${String(row.tag ?? row.name ?? '')}`;
+      const ref = String(row.ref ?? `${kind}:${String(row.tag ?? row.name ?? '')}`);
       return all[ref] ? { ...row, described: describedLine(descriptionOf(ctx.project, ref, all)) } : row;
     });
   }
-  if (q && !asks) {
+  if (q && !queried) {
     const words = q.toLowerCase().split(/\s+/).filter(Boolean);
     rows = rows.filter((row) => {
       const text = JSON.stringify(row);
@@ -533,45 +568,6 @@ export const OPERATIONS: Operation[] = tsxRouted([
     positional: ['project'],
     run: (ctx, i) => tokens.importTokens(ctx.project, new ProjectDir(projects.projectById(i.project).dir), { refs: i.refs, conflicts: i.conflicts }),
   }),
-  rpcOperation('list_components', {
-    fr: 'FR1',
-    description:
-      'List the components a "component" element can use (props.tag): the project\'s own (components/<tag>/), M3 Expressive\'s (m3e-button, m3e-shape…) among them once imported as packages, with their animatable props. Give a tag for its full prop schema (and a project component\'s source and files); set props through attrs{} or "attr:<prop>" and keyframe "attr:<prop>". A project component that does not load is listed with its error.',
-    positional: ['tag'],
-    run: (ctx, i) => {
-      const all = ctx.project.components();
-      const { problems } = readProjectComponents(ctx.project.dir);
-      if (i.tag) {
-        const broken = problems.find((p) => p.tag === i.tag);
-        if (broken) throw new Error(broken.error);
-        if (!all[i.tag]) throw new Error(`unknown component "${i.tag}"`);
-        const f = componentFiles(ctx.project.dir, i.tag);
-        const pkg = packages.packageStatus(ctx.project).find((x) => x.tag === i.tag);
-        return {
-          tag: i.tag,
-          ...all[i.tag],
-          source: 'project' as const,
-          ...(pkg ? { package: { name: pkg.name, version: pkg.version, modified: pkg.modified } } : {}),
-          files: componentPaths(ctx.project.dir, i.tag),
-          code: fs.readFileSync(f.source!, 'utf8'),
-        };
-      }
-      const pkgs = new Map(packages.packageStatus(ctx.project).map((x) => [x.tag, { name: x.name, version: x.version, modified: x.modified }]));
-      return [
-        ...Object.entries(all).map(([tag, s]) => ({
-          tag,
-          source: 'project' as const,
-          ...(pkgs.has(tag) ? { package: pkgs.get(tag) } : {}),
-          title: s.title,
-          description: s.description,
-          animatable: Object.entries(s.properties)
-            .filter(([, p]) => p['x-m3e-animatable'])
-            .map(([k]) => k),
-        })),
-        ...problems.map((p) => ({ tag: p.tag, source: 'project' as const, error: p.error })),
-      ];
-    },
-  }),
   PREVIEW_COMPONENT,
   // ------------------------------------------------------------------ write
   ...PACKAGE_OPERATIONS,
@@ -775,7 +771,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
   rpcOperation('read_item', {
     fr: 'FR1',
     description:
-      'A library item that is text, as the Studio shows it in a document tab (an agent reads the files with its own file tools instead): a rule (a taste rule as a page: what it measures, its bound, why, its cases and where it fires now; a code rule as its source), a skill (its SKILL.md), a file in a linked codebase (code by id "<codebase>/<path>", up to 256 KB), a project component\'s source (component by its tag), a composition as JSON (composition by its name from browse), or one element of a composition as written (element by id "<composition>#<element>": a code element\'s page as HTML, an element showing a project component as that component\'s source, any other element as its JSON). Returns { kind, name, title, format: markdown | code, language?, text, path? }.',
+      'A library item that is text, as the Studio shows it in a document tab (an agent reads the files with its own file tools instead): a rule (a taste rule as a page: what it measures, its bound, why, its cases and where it fires now; a code rule as its source), a skill (its SKILL.md), a file in a linked codebase (code by id "<codebase>/<path>", up to 256 KB), a project component\'s source (component by name from search, the exact TSX import or a 0.x tag), a composition as JSON (composition by its name from browse), or one element of a composition as written (element by id "<composition>#<element>": a code element\'s page as HTML, an element showing a project component as that component\'s source, any other element as its JSON). Returns { kind, name, title, format: markdown | code, language?, text, path? }.',
     positional: ['kind', 'name'],
     run: async (ctx, i): Promise<ItemText> => {
       const LANG: Record<string, string> = {
@@ -838,16 +834,33 @@ export const OPERATIONS: Operation[] = tsxRouted([
         };
       }
       if (i.kind === 'component') {
+        const def = tsxDefinition(ctx.project.dir, i.name);
+        if (def)
+          return {
+            kind: i.kind,
+            name: i.name,
+            title: def.tag,
+            format: 'code',
+            language: 'tsx',
+            text: fs.readFileSync(def.file, 'utf8'),
+            path: rel(ctx, def.file),
+          };
+        const { components, problems } = readProjectComponents(ctx.project.dir);
+        const schema = components.find((c) => c.tag === i.name)?.schema;
+        if (!schema) throw new Error(problems.find((p) => p.tag === i.name)?.error ?? `unknown component "${i.name}"`);
         const f = componentFiles(ctx.project.dir, i.name);
-        if (!f.source) throw new Error(`no project component "${i.name}" (search kind component)`);
+        const pkg = packages.packageStatus(ctx.project).find((x) => x.tag === i.name);
         return {
           kind: 'component',
           name: i.name,
           title: `<${i.name}>`,
           format: 'code',
-          language: langOf(f.source),
-          text: fs.readFileSync(f.source, 'utf8'),
-          path: rel(ctx, f.source),
+          language: langOf(f.source!),
+          text: fs.readFileSync(f.source!, 'utf8'),
+          path: rel(ctx, f.source!),
+          schema,
+          files: componentPaths(ctx.project.dir, i.name),
+          ...(pkg ? { package: { name: pkg.name, version: pkg.version, modified: pkg.modified } } : {}),
         };
       }
       if (i.kind === 'code') {
@@ -1025,7 +1038,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
     name: 'search',
     fr: 'FR1',
     description:
-      'Find or list anything in brief, each hit with a ref to open with lookup. Without kind, q looks through everything in the library: compositions (title, description, element ids, names and text), assets, reference videos and media (with what describe said of them), feedback, templates, tokens (id, name, type and value), components, skills, websites, documents (by every word in them) and codebases, each also by the library folder it is filed in; rules and commits only for words. Where something is used: kind element finds every element (and composition meta) with q in any field, its own or its asset\'s, as grep does (q is the text, any case, or /pattern/flags), each with its composition, JSON Patch path, the nested composition it is in, when it shows, its text and the fields that matched (no read needed after): a token (q primary), a preset (q pop), an asset, a word. q: words in any language, all must match (full-text; Chinese also by pinyin, 卡片 as "kapian"; ids like brand.primary too); without q, every item of kind. kind narrows, and token, component, skill, site and codebase asked for by kind come in full from their own list (token with resolved values). kind: composition, asset, reference (videos), media, document (PDF, Word, notes: read_document), feedback (comments, findings, good/bad marks), note (a composition\'s review notes), template, rule, commit (history), token (resolved values), preset (motion presets), component, package, skill, style, feature, codebase, code (files in linked codebases), site, project, computer_file (on this computer, to import), hub_package (MOGA Hub). filter: that kind\'s options, e.g. {verdict: "bad", open: true} for feedback, {status: "open"} for note, {role: "enter"} for preset, {type: "color"} for token, {missing: true} for reference, {outdated: true} for package. folder: what is filed in a library folder. #tag in q keeps tagged hits.',
+      'For reusable definitions use kind component. Each TSX result includes from (the exact import), tag, params and a ref for lookup. Find or list anything in brief, each hit with a ref to open with lookup. Without kind, q looks through everything in the library: compositions (title, description, element ids, names and text), assets, reference videos and media (with what describe said of them), feedback, templates, tokens (id, name, type and value), components, skills, websites, documents (by every word in them) and codebases, each also by the library folder it is filed in; rules and commits only for words. Where something is used: kind element finds every element (and composition meta) with q in any field, its own or its asset\'s, as grep does (q is the text, any case, or /pattern/flags), each with its composition, JSON Patch path, the nested composition it is in, when it shows, its text and the fields that matched (no read needed after): a token (q primary), a preset (q pop), an asset, a word. q: words in any language, all must match (full-text; Chinese also by pinyin, 卡片 as "kapian"; ids like brand.primary too); without q, every item of kind. kind narrows, and token, component, skill, site and codebase asked for by kind come in full from their own list (token with resolved values). kind: composition, asset, reference (videos), media, document (PDF, Word, notes: read_document), feedback (comments, findings, good/bad marks), note (a composition\'s review notes), template, rule, commit (history), token (resolved values), preset (motion presets), component, package, skill, style, feature, codebase, code (files in linked codebases), site, project, computer_file (on this computer, to import), hub_package (MOGA Hub). filter: that kind\'s options, e.g. {verdict: "bad", open: true} for feedback, {status: "open"} for note, {role: "enter"} for preset, {type: "color"} for token, {missing: true} for reference, {outdated: true} for package. folder: what is filed in a library folder. #tag in q keeps tagged hits.',
     input: {
       type: 'object',
       properties: {
@@ -1058,8 +1071,9 @@ export const OPERATIONS: Operation[] = tsxRouted([
       const listed = asked.filter((k) => LISTS[k] && (!indexed.has(k) || (i.filter && Object.keys(i.filter).length)));
       const out: unknown[] = [];
       for (const k of listed) out.push(...(await listKind(ctx, k, i)));
+      if (asked.includes('component')) out.push(...searchComponents(ctx, i));
       if (asked.includes('element')) out.push(...searchElements(ctx.project, String(i.q ?? ''), { composition: i.composition, limit: i.limit }));
-      const rest = asked.filter((k) => !listed.includes(k) && k !== 'element');
+      const rest = asked.filter((k) => !listed.includes(k) && k !== 'element' && k !== 'component');
       if (asked.length && !rest.length) return out;
       if (asked.length) i.kind = rest;
       i.q = i.q ?? '';
@@ -1453,7 +1467,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
       if (kind === 'component') {
         checkTag(to);
         const dir = path.join(componentsDir(p.dir), from);
-        if (!fs.existsSync(dir)) throw new Error(`component "${from}" not found (list_components lists them)`);
+        if (!fs.existsSync(dir)) throw new Error(`component "${from}" not found (search kind component lists them)`);
         if (fs.existsSync(path.join(componentsDir(p.dir), to))) throw new Error(`there is already a component "${to}"`);
         fs.renameSync(dir, path.join(componentsDir(p.dir), to));
         const f = path.join(p.dir, 'moga.json');
@@ -2233,7 +2247,8 @@ export const OPERATIONS: Operation[] = tsxRouted([
       needTarget(i);
       const frames = i.t.map((t: number | string) => toFrame(ctx, i, t));
       const draw = (outDir: string, requested = frames) => ctx.renderer.stills(target(i), requested, { theme: i.theme, outDir });
-      const files = i.cover ? await coverStill(ctx.project, ctx.outDir, target(i), frames, i.theme, draw) : await draw(stillsDir(ctx, i));
+      if (i.width && !i.cover) throw new Error('width is for a cover: ask with cover: true');
+      const files = i.cover ? await covers(ctx.project, ctx.outDir, target(i), frames, fpsOf(ctx, i), i.theme, draw, i.width) : await draw(stillsDir(ctx, i));
       return files.map((f) => ({ frame: f.frame, t: +f.t.toFixed(3), file: rel(ctx, f.file) }));
     },
   }),

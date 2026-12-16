@@ -22,14 +22,14 @@ async function exportMenu(base: string) {
   void requestOperation(base, 'export_item', { name: 'main' });
   // @ts-expect-error a kind is a composition, an asset or the taste
   void requestOperation(base, 'export_item', { kind: 'component', name: 'main' });
-  // @ts-expect-error pack_component needs a version
+  // Studio can omit the version and let the package operation choose it.
   void requestOperation(base, 'pack_component', { tag: 'price-ticker' });
   // @ts-expect-error a licence is one the Hub takes
   void requestOperation(base, 'pack_component', { tag: 'price-ticker', version: '1.0.0', license: 'proprietary' });
   // @ts-expect-error a deck's breaks are times
   void requestOperation(base, 'export_html', { composition: 'main', breaks: [true] });
-  const listed = await (await requestOperation(base, 'list_components', {})).json();
-  if (listed.ok && Array.isArray(listed.result)) listed.result.map((c) => ('error' in c ? c.error : c.animatable.length));
+  const item = await (await requestOperation(base, 'read_item', { kind: 'component', name: 'price-ticker' })).json();
+  if (item.ok) void item.result.package?.modified;
   const packed = await (await requestOperation(base, 'pack_component', { tag: 'price-ticker', version: '1.0.0' })).json();
   if (packed.ok) void packed.result.files.map((f) => f.trim());
   const deck = await (await requestOperation(base, 'export_html', { composition: 'main' })).json();

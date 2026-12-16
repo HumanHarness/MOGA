@@ -10,6 +10,7 @@
 //   document:<name>         a PDF, Word file or notes the person brought; document:<name>#p12 its page 12
 // Finding them is two steps, as a web search is followed by opening a page: search returns refs with a title and a
 // line of summary; lookup returns one in full.
+import { tsxDefinition } from './tsx-components.ts';
 import { filePath } from './media-ids.ts';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -168,6 +169,8 @@ export function describe(ctx: Context, ref: string): RefBrief {
       });
     }
     case 'component': {
+      const def = tsxDefinition(p.dir, id);
+      if (def) return one({ title: def.tag, summary: brief(def.description) });
       const c = p.components()[id];
       if (!c) throw new Error(`no component "${id}"`);
       return one({ title: c.title || id, summary: brief(c.description) });
@@ -307,6 +310,8 @@ export function open(ctx: Context, ref: string, max = 4000): RefBrief & { detail
         return { ...n, ...(name !== undefined ? { name } : {}), ...(dark !== undefined ? { dark } : {}), uses: tokens.usesOf(p, `{${b.id}}`) };
       }
       case 'component': {
+        const def = tsxDefinition(p.dir, b.id);
+        if (def) return { from: def.from, tag: def.tag, params: def.params };
         const c = p.components()[b.id]!;
         return { title: c.title, description: c.description, properties: c.properties };
       }

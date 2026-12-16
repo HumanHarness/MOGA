@@ -1,14 +1,18 @@
-// A library cover is kept as a file manager keeps a thumbnail (ops/registry/cover-still.ts): opening the project again
-// draws nothing, and an edit draws again only the cover of what it touched.
+// A cover is kept as a file manager keeps a thumbnail (ops/covers.ts): opening the project again draws nothing, an
+// edit draws again only the cover of what it touched, and a card gets it shrunk to its width as a WebP.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { PNG } from 'pngjs';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
-import { coverStill } from '../ops/registry/cover-still.ts';
+import { covers } from '../ops/covers.ts';
 import { tmpProject } from './helpers.ts';
+
+/** The clock the sample's and the fixture's compositions count frames at. */
+const FPS = 30;
 
 test('a cover is drawn once, kept across openings, and drawn again once its frame changes', async () => {
   const dir = tmpProject('sample');
@@ -22,7 +26,7 @@ test('a cover is drawn once, kept across openings, and drawn again once its fram
       fs.writeFileSync(file, 'png');
       return [{ frame: 30, t: 1, file }];
     };
-    return (await coverStill(ctx.project, ctx.outDir, { composition }, [30], 'light', draw))[0]!.file;
+    return (await covers(ctx.project, ctx.outDir, { composition }, [30], FPS, 'light', draw))[0]!.file;
   };
   const a = await cover('promo');
   assert.equal(await cover('promo'), a);
@@ -49,7 +53,7 @@ test('parallel covers keep their own pixels when both render frame zero', async 
   });
   let draws = 0;
   const cover = (composition: string) =>
-    coverStill(ctx.project, ctx.outDir, { composition }, [0], 'light', async (out) => {
+    covers(ctx.project, ctx.outDir, { composition }, [0], FPS, 'light', async (out) => {
       fs.mkdirSync(out, { recursive: true });
       const file = path.join(out, 'f00000-light.png');
       fs.writeFileSync(file, composition);
@@ -58,9 +62,9 @@ test('parallel covers keep their own pixels when both render frame zero', async 
       return [{ frame: 0, t: 0, file }];
     });
   const names = ['promo', 'el-outro'];
-  const covers = await Promise.all(names.map(cover));
+  const both = await Promise.all(names.map(cover));
   assert.deepEqual(
-    covers.map(([s]) => fs.readFileSync(s!.file, 'utf8')),
+    both.map(([s]) => fs.readFileSync(s!.file, 'utf8')),
     names,
   );
 });
@@ -83,7 +87,7 @@ test('duplicate frames and matching cover keys return every time in order and dr
       return { frame, t: frame / fps, file };
     });
   };
-  const read = (frames = requested) => coverStill(ctx.project, ctx.outDir, target, frames, 'light', (out, missing = frames) => draw(out, missing));
+  const read = (frames = requested) => covers(ctx.project, ctx.outDir, target, frames, fps, 'light', (out, missing = frames) => draw(out, missing));
   await read([0]);
   const result = await read();
   assert.deepEqual(
@@ -109,7 +113,7 @@ test('a failed draw drops its partial covers and a retry publishes a complete on
   const target = { composition: 'promo' };
   let partial = '';
   await assert.rejects(
-    coverStill(ctx.project, ctx.outDir, target, [0], 'light', async (out) => {
+    covers(ctx.project, ctx.outDir, target, [0], FPS, 'light', async (out) => {
       fs.mkdirSync(out, { recursive: true });
       partial = path.join(out, 'f0.png');
       fs.writeFileSync(partial, 'incomplete');
@@ -118,7 +122,7 @@ test('a failed draw drops its partial covers and a retry publishes a complete on
     /draw failed/,
   );
   assert.equal(fs.existsSync(partial), false);
-  const [cover] = await coverStill(ctx.project, ctx.outDir, target, [0], 'light', async (out) => {
+  const [cover] = await covers(ctx.project, ctx.outDir, target, [0], FPS, 'light', async (out) => {
     const file = path.join(out, 'f0.png');
     fs.writeFileSync(file, 'complete');
     return [{ frame: 0, t: 0, file }];
@@ -147,7 +151,7 @@ test('a TSX composition has covers, kept until its source or a file it imports c
       fs.writeFileSync(file, 'png');
       return [{ frame, t: frame / 30, file }];
     };
-    return (await coverStill(ctx.project, ctx.outDir, { composition: 'acceptance' }, [frame], 'light', draw))[0]!;
+    return (await covers(ctx.project, ctx.outDir, { composition: 'acceptance' }, [frame], FPS, 'light', draw))[0]!;
   };
   const a = await cover();
   assert.equal(a.t, 1);
@@ -180,7 +184,7 @@ test("a TSX project's cover is a still of its composition, and the Home counts i
     fs.mkdirSync(o.outDir, { recursive: true });
     return frames.map((frame) => {
       const file = path.join(o.outDir, `f${frame}.png`);
-      fs.writeFileSync(file, `png ${frame}`);
+      fs.writeFileSync(file, png(1080, 640));
       return { frame, t: frame / 30, file };
     });
   };
@@ -191,12 +195,77 @@ test("a TSX project's cover is a still of its composition, and the Home counts i
   assert.equal(c.composition, 'acceptance');
   assert.equal(c.t, '48f');
   assert.deepEqual(asked, [[48], [48]]);
-  assert.deepEqual(c.cover, { light: 'out/cover/light.png', dark: 'out/cover/dark.png' });
-  assert.equal(fs.readFileSync(path.join(dir, c.cover.light), 'utf8'), 'png 48');
+  assert.deepEqual(c.cover, { light: 'out/cover/light.webp', dark: 'out/cover/dark.webp' });
+  assert.equal(PNG.sync.read(fs.readFileSync(path.join(dir, 'out/cover/light.png'))).width, 1080);
   const listed = (await run('list_projects', {})).find((x: any) => x.id === p.id);
   assert.deepEqual(listed.cover, c.cover);
   assert.equal(listed.compositions, 1);
   // picked by hand, by its name
   const s = await run('set_cover', { composition: 'acceptance', t: '10f' });
   assert.deepEqual([s.composition, s.t], ['acceptance', '10f']);
+});
+
+/** A WebP's width, from its first chunk (lossy VP8, lossless VP8L or extended VP8X). */
+function webpWidth(b: Buffer) {
+  const kind = b.subarray(12, 16).toString();
+  if (kind === 'VP8 ') return b.readUInt16LE(26) & 0x3fff;
+  if (kind === 'VP8L') return (b.readUInt16LE(21) & 0x3fff) + 1;
+  return b.readUIntLE(24, 3) + 1;
+}
+
+/** A whole PNG `w` × `h` of one colour, as the engine would draw a frame. */
+function png(w: number, h: number) {
+  const p = new PNG({ width: w, height: h });
+  p.data.fill(200);
+  return PNG.sync.write(p);
+}
+
+test('a card gets its cover shrunk to its width as a WebP, kept without the whole one', async (t) => {
+  const dir = tmpProject('sample');
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const ctx = createContext(dir);
+  let drawn = 0;
+  const draw = async (out: string, frames: number[]) => {
+    drawn++;
+    fs.mkdirSync(out, { recursive: true });
+    return frames.map((frame) => {
+      const file = path.join(out, `f${frame}.png`);
+      fs.writeFileSync(file, png(1920, 1080));
+      return { frame, t: frame / 30, file };
+    });
+  };
+  const ask = (width?: 320 | 640) => covers(ctx.project, ctx.outDir, { composition: 'promo' }, [30], FPS, 'light', draw, width);
+  const [card] = await ask(640);
+  assert.match(card!.file, /@640\.webp$/);
+  const webp = fs.readFileSync(card!.file);
+  assert.equal(webp.subarray(8, 12).toString(), 'WEBP');
+  assert.equal(webpWidth(webp), 640);
+  // the whole one is kept beside it, and another width is shrunk from it without drawing
+  const [whole] = await ask();
+  assert.match(whole!.file, /\.png$/);
+  assert.equal(PNG.sync.read(fs.readFileSync(whole!.file)).width, 1920);
+  const [small] = await ask(320);
+  assert.match(small!.file, /@320\.webp$/);
+  assert.equal(drawn, 1);
+  // a card's cover answers on its own once the whole one was let go of
+  fs.rmSync(whole!.file);
+  assert.equal((await ask(640))[0]!.file, card!.file);
+  assert.equal(drawn, 1);
+});
+
+test('still: width shrinks a cover, and is refused without one', async (t) => {
+  const dir = tmpProject('sample');
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const ctx = createContext(dir);
+  ctx.renderer.stills = async (_tg, frames, o) => {
+    fs.mkdirSync(o.outDir, { recursive: true });
+    return frames.map((frame) => {
+      const file = path.join(o.outDir, `f${frame}.png`);
+      fs.writeFileSync(file, png(1280, 720));
+      return { frame, t: frame / 30, file };
+    });
+  };
+  const [s] = (await registry.run('still', { composition: 'promo', t: [1], cover: true, width: 320 }, ctx)) as { file: string }[];
+  assert.match(s.file, /^out\/covers\/.+@320\.webp$/);
+  await assert.rejects(registry.run('still', { composition: 'promo', t: [1], width: 320 }, ctx), /width is for a cover/);
 });
