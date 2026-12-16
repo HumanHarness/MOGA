@@ -18,7 +18,7 @@ const tree = (camera: string) =>
 const el = (t: ReturnType<typeof tree>, id: string) => t.root[0]!.children.find((e) => e.id === id)!;
 const names = (pairs: [string, string][]) => pairs.map(([n]) => n);
 
-test('a layer shows x, y and one rotation flat, and x, y, z with rotation X, Y and Z in depth', () => {
+test('a layer shows x, y and one rotation flat, and x, y, z, a depth scale and rotation X, Y and Z in depth', () => {
   const flat = tree('');
   assert.equal(inDepth(flat, el(flat, 'card')), false);
   assert.deepEqual(names(transformOf(flat, el(flat, 'card'))), ['x', 'y', 'scale', 'rotate', 'opacity']);
@@ -29,6 +29,7 @@ test('a layer shows x, y and one rotation flat, and x, y, z with rotation X, Y a
     ['y', '{200}'],
     ['z', '{0}'],
     ['scale', '{1}'],
+    ['scaleZ', '{1}'],
     ['rotateX', '{0}'],
     ['rotateY', '{30}'],
     ['rotate', '{0}'],
@@ -36,7 +37,7 @@ test('a layer shows x, y and one rotation flat, and x, y, z with rotation X, Y a
   ]);
   // a fixed layer stays flat under the camera
   assert.equal(inDepth(deep, el(deep, 'caption')), false);
-  assert.deepEqual(names(transformOf(deep, el(deep, 'rig'))), ['x', 'y', 'z', 'scale', 'rotateX', 'rotateY', 'rotate']);
+  assert.deepEqual(names(transformOf(deep, el(deep, 'rig'))), ['x', 'y', 'z', 'scale', 'scaleZ', 'rotateX', 'rotateY', 'rotate']);
 });
 
 test('a camera shows where its eye is (lens in front of life size), how it turns and its lens', () => {
