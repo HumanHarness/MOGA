@@ -109,9 +109,10 @@ export const PACKAGE_OPERATIONS: Operation[] = [
     writes: true,
     fr: 'FR1',
     description:
-      "Pack a project component (components/<tag>/) into one package file anyone can import into another project with import_package: out/packages/<name>-<version>.mogapkg, or in the folder `to`. It must build on its own (its own files only, nothing from this project's node_modules). name defaults to the tag (an optional @scope/: @acme/price-ticker), version is major.minor.patch, title and description default to the schema's, license to MIT. The same folder always packs to the same bytes and hash. Returns the file and the manifest (name, version, hash, files).",
+      "Pack a project component (components/<tag>/) into one package file anyone can import into another project with import_package: out/packages/<name>-<version>.mogapkg, or in the folder `to`. It must build on its own (its own files only, nothing from this project's node_modules). name defaults to the tag (an optional @scope/: @acme/price-ticker), version is major.minor.patch (defaults to 1.0.0 or the imported version, advancing the patch for local edits), title and description default to the schema's, license to MIT. The same folder always packs to the same bytes and hash. Returns the file and the manifest (name, version, hash, files).",
     positional: ['tag', 'version'],
     run: async (ctx, i) => {
+      const version = i.version ?? nextVersion(packages.packageStatus(ctx.project).find((pkg) => pkg.tag === i.tag));
       const warnings: string[] = [];
       framingWarnings(ctx, [i.tag], warnings);
       const previews = i.preview !== false ? await coverOf(ctx, i.tag, warnings) : undefined;
@@ -119,7 +120,7 @@ export const PACKAGE_OPERATIONS: Operation[] = [
       const tags = i.tags ?? tagReader(ctx.project)({ kind: 'component', name: i.tag });
       // and what describe said of it, read on the Marketplace without downloading it
       const described = describedOf(ctx.project, { kind: 'component', name: i.tag });
-      const { bytes, manifest } = packages.packComponent(ctx.project.dir, i.tag, { ...(i as packages.PackOptions), tags, described, previews });
+      const { bytes, manifest } = packages.packComponent(ctx.project.dir, i.tag, { ...(i as packages.PackOptions), version, tags, described, previews });
       const dir = i.to ? path.resolve(ctx.project.dir, i.to) : path.join(ctx.outDir, 'packages');
       fs.mkdirSync(dir, { recursive: true });
       const file = path.join(dir, packages.fileName(manifest));
@@ -508,3 +509,12 @@ function framingWarnings(ctx: Context, tags: string[], warnings: string[]) {
         `${tag} has no "x-moga-preview" in its schema.json: the Hub previews it over the whole 1920×1080 frame with its defaults. Add { w, h, attrs, anim, dur } as you would place it`,
       );
 }
+
+/** The next version to pack a component at: the one packed before when nothing changed since, the next patch when
+ * something did, 1.0.0 the first time. */
+const nextVersion = (pkg?: { version: string; modified: boolean }) => {
+  if (!pkg) return '1.0.0';
+  if (!pkg.modified) return pkg.version;
+  const [a, b, c] = pkg.version.split('.').map(Number);
+  return [a, b, (c || 0) + 1].join('.');
+};

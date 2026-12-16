@@ -1,4 +1,4 @@
-// export_item, list_components, pack_component, pack_project and export_html over HTTP and the Studio's Hono client, the
+// export_item, read_item, pack_component, pack_project and export_html over HTTP and the Studio's Hono client, the
 // calls the Studio's 导出 menu and its slide deck export make: each writes from the project of the request URL, answers
 // what it wrote, and keeps its refusals' words; an input the schema does not take is refused before anything is written.
 import { test } from 'node:test';
@@ -49,15 +49,15 @@ test('the export menu writes bundles, packages, projects and decks through HTTP 
     assert.deepEqual([kind.ok, kind.error], [false, 'invalid input for export_item: kind must be one of "composition", "asset", "taste"']);
 
     // the component list, one component in full with the package it came from, and one that is not there
-    const listed = await (await requestOperation(base, 'list_components', {})).json();
+    const listed = await (await plain(base, 'search', { kind: 'component' })).json();
     assert.ok(listed.ok && Array.isArray(listed.result));
-    assert.ok(listed.result.some((c) => c.tag === 'm3e-button' && 'animatable' in c && c.package?.name === '@m3e/button'));
-    const button = await (await requestOperation(base, 'list_components', { tag: 'm3e-button' })).json();
+    assert.ok(listed.result.some((c: any) => c.tag === 'm3e-button' && 'animatable' in c && c.package?.name === '@m3e/button'));
+    const button = await (await requestOperation(base, 'read_item', { kind: 'component', name: 'm3e-button' })).json();
     assert.ok(button.ok && !Array.isArray(button.result));
-    assert.equal(button.result.tag, 'm3e-button');
+    assert.equal(button.result.name, 'm3e-button');
     assert.deepEqual(button.result.package, { name: '@m3e/button', version: '0.0.1', modified: false });
-    assert.ok(button.result.code.length > 0 && button.result.files.length > 0);
-    const unknown = await (await plain(base, 'list_components', { tag: 'nope-tag' })).json();
+    assert.ok(button.result.text.length > 0 && button.result.files!.length > 0);
+    const unknown = await (await plain(base, 'read_item', { kind: 'component', name: 'nope-tag' })).json();
     assert.deepEqual(unknown, { ok: false, error: 'unknown component "nope-tag"', ref: unknown.ref });
 
     // a component packs to a .mogapkg with its manifest; a version that is not major.minor.patch is refused by name
