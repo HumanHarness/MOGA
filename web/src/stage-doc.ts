@@ -26,7 +26,7 @@ export type StagePayload = {
 };
 
 /** Where a project is served in the tab: set by the engine (moga.ts), which knows which project it started with. */
-let baseOf: (dir: string) => string = () => '';
+export let baseOf: (dir: string) => string = () => '';
 export const setStageBase = (f: (dir: string) => string) => void (baseOf = f);
 
 /** What the renderer and the checks drive: a stage in this page, or the page's from the engine worker. */

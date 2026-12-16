@@ -4,8 +4,8 @@
 // piece here, as its dot on the feedback bar does while this side shows: what it is about (a chip goes there on the
 // timeline), its thread with the agent, its tags and verdicts, and a reply. At its foot, the batch: notes kept to be
 // handed together (hand-feedback.tsx).
-import { computed, Scroll, signal, Text, untracked, View } from 'nsh';
-import { Button as Press, RichEditor } from 'nsh/base';
+import { computed, List as ThreadList, Scroll, signal, Text, untracked, View } from 'nsh';
+import { Button as Press } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
 import { scoped, scopedComputed } from '../scope';
 import { Icon } from '../ui/icon';
@@ -13,25 +13,27 @@ import { Segmented } from '../ui/tabs';
 import { Switch } from '../ui/switch';
 import { Chip } from '../ui/chip';
 import { ListRow } from '../ui/list';
-import { Hint, IconButton } from '../ui/button';
+import { Button, IconButton } from '../ui/button';
 import { spot } from '../ui/spot';
 import { LOOK } from '../ui/labels';
 import type { Tone } from '../ui/icon';
 import { fmt, noteComposition, noteOn, playhead, selection, timeline } from '../store';
 import { tellError } from '../error-notice';
-import { mentionEditor } from './say-mentions';
 import { idOfPath } from '../../core/feedback-targets.ts';
 import { noteFocused, picksOf } from './feedback';
 import { keyPicked } from './key-picked';
 import { labelOf } from './presence';
 import { items, type Item } from './said';
-import { openSaid } from './said-menu';
-import { addNote, settleNote } from '../notes';
+import { openSaid, peekSaid } from './said-menu';
+import { addNote } from '../notes';
 import { lit, litOf } from './feedback-lit';
 import { FILTERS, inFilter, listed, type Filter, type Pick } from './feedback-filter';
 import { KIND } from './playbar-ticks';
 import { TargetChips } from './said-targets';
-import { NoteDetail } from './note-detail';
+import { noteExpanded, NoteActions, NoteFacts, NoteFollow, ReplyRow, Settle } from './note-detail';
+import { peopleOf, StackedAvatars } from './people';
+import { NoteField } from './note-field';
+import { ThreadMessage } from './thread-message';
 import { Batch, held, watchListeners } from './hand-feedback';
 
 const filter = scoped<Filter>('open');
@@ -44,6 +46,7 @@ const namesOf = (it: Item) => {
   return x?.layers?.length ? x.layers : x?.layer ? [x.layer] : [];
 };
 const all = scopedComputed(() => items({ lapsed: true }).map((it) => ({ ...it, names: namesOf(it) })));
+type Listed = ReturnType<typeof all>[number];
 
 /** What is picked now: elements, keyframes, a stretch of the ruler. */
 function pickNow(): Pick {
@@ -52,8 +55,9 @@ function pickNow(): Pick {
   return { elements: new Set(picksOf(s).map((p) => p.layer)), keys: keyPicked(), stretch };
 }
 
-/** What a row says under its words: when, what about, its state, how many replies. */
-function supporting(it: Item): string {
+/** What a row says under its words: when, what about, its state; in the thread's head also its tags and how many
+ * replies (a row shows those in its foot, as chips and the people in it). */
+function supporting(it: Item, all = true): string {
   const fps = timeline()?.fps ?? 30;
   const when = it.untimed ? '' : `${fmt(it.t, fps)}${it.to !== undefined && it.to > it.t ? ` – ${fmt(it.to, fps)}` : ''}`;
   const about = it.targets?.length
@@ -70,23 +74,16 @@ function supporting(it: Item): string {
       ? tr('feedback.state_lapsed')
       : '';
   const replies = (it.note?.thread?.length ?? 0) > 0 ? tr('feedback.replies', { n: it.note!.thread!.length }) : '';
-  return [state, it.whoName ?? '', when, about, ...(feedback?.tags ?? []), replies].filter(Boolean).join(' · ');
+  return (all ? [state, it.whoName ?? '', when, about, ...(feedback?.tags ?? []), replies] : [state, when, about]).filter(Boolean).join(' · ');
 }
 
-/** A row's one-press settle: resolve what is open or lapsed, open again what is resolved
- * (docs/decisions/feedback.md#resolved-hidden, #gone-and-lapsed). */
-function Settle(props: { it: Item }) {
+/** A row's settle, the same split button as its thread's (note-detail.tsx Settle): resolve or put aside what is open
+ * or lapsed, open again what is resolved (docs/decisions/feedback.md#resolved-hidden, #gone-and-lapsed). */
+function RowSettle(props: { it: Item }) {
   const id = () => props.it.note?.id ?? props.it.example?.id;
-  const again = () => !!props.it.resolved;
   return (
     <If when={id()}>
-      <IconButton
-        icon={again() ? 'rotate-ccw-clock' : 'check'}
-        label={tr(again() ? 'comments.reopen' : 'comments.resolve')}
-        size="sm"
-        onPress={() => void settleNote(id()!, again() ? 'open' : 'resolved')}
-        testID={again() ? 'feedback-reopen' : 'feedback-resolve'}
-      />
+      <Settle id={id()!} open={!props.it.resolved} ids={{ resolve: 'feedback-resolve', notPlanned: 'feedback-not-planned', reopen: 'feedback-reopen' }} />
     </If>
   );
 }
@@ -105,7 +102,6 @@ function List() {
   const count = (f: Filter) => all().filter((it) => inFilter(it, f)).length;
   const authors = computed(() => [...new Map(all().map((it) => [it.who ?? '', it.whoName ?? it.who ?? ''])).entries()].filter(([k]) => k));
   const shown = computed(() => listed(all(), { filter: filter(), who: who(), pick: aboutPicked() ? pickNow() : null, fps: fps() }));
-  const focused = (it: Item) => !!noteFocused() && noteFocused() === (it.note?.id ?? it.example?.id);
   return (
     <View class="flex-1 gap-(--space-3) p-(--space-3)" testID="feedback-list-view">
       <Segmented
@@ -128,23 +124,7 @@ function List() {
       </View>
       <Scroll class="flex-1" contentClass="gap-(--space-1)" testID="feedback-list">
         {shown().map((it, i) => (
-          <View onMouseEnter={() => lit.set(litOf({ t: it.t, to: it.to, targets: it.targets, names: it.names }))} onMouseLeave={() => lit.set(null)}>
-            <ListRow
-              index={i}
-              count={shown().length}
-              icon={KIND[it.kind].icon}
-              badge={badge(it)}
-              headline={it.text}
-              supporting={supporting(it)}
-              selected={focused(it)}
-              dim={it.resolved || it.lapsed}
-              fill="highest"
-              onPress={() => openSaid(it)}
-              trailing={<Settle it={it} />}
-              testID={`feedback-row-${it.key}`}
-              pressID={`feedback-open-${it.key}`}
-            />
-          </View>
+          <Row it={it} index={i} count={shown().length} next={shown()[i + 1]} />
         ))}
         <If when={!shown().length}>
           <Text class="p-(--space-3) text-(length:--type-body-medium) leading-(--type-body-medium-line) text-muted-foreground" testID="feedback-none">
@@ -152,6 +132,99 @@ function List() {
           </Text>
         </If>
       </Scroll>
+    </View>
+  );
+}
+
+/** How many of a piece's latest replies its row shows unfolded. */
+const INLINE = 3;
+const idOf = (it: Item) => it.note?.id ?? it.example?.id ?? it.key;
+/** Who opened a piece: its note's author, or the person (a mark). */
+const openerOf = (it: Item): 'person' | 'agent' => it.note?.by?.kind ?? (it.note?.author === 'agent' ? 'agent' : 'person');
+
+/** A piece in the list, folded: its words, when and what about, settled in one press; its tags and the people in its
+ * thread at its foot. Pressed, it unfolds in place (one at a time) to its latest replies and a field to answer, so most
+ * feedback is answered without leaving the list; its whole thread opens as a page of its own. */
+function Row(props: { it: Listed; index: number; count: number; next?: Item }) {
+  const it = () => props.it;
+  const open = () => noteExpanded() === idOf(it());
+  const people = () => peopleOf([{ side: openerOf(it()), by: it().note?.by }, ...(it().note?.thread ?? []).map((r) => ({ side: r.author, by: r.by }))]);
+  const tags = () => (it().note ?? it().example)?.tags ?? [];
+  const toggle = () => {
+    if (open()) return noteExpanded.set(null);
+    noteExpanded.set(idOf(it()));
+    peekSaid(it());
+  };
+  return (
+    <View onMouseEnter={() => lit.set(litOf({ t: it().t, to: it().to, targets: it().targets, names: it().names }))} onMouseLeave={() => lit.set(null)}>
+      <ListRow
+        index={props.index}
+        count={props.count}
+        icon={KIND[it().kind].icon}
+        badge={badge(it())}
+        headline={it().text}
+        supporting={supporting(it(), false)}
+        selected={open()}
+        dim={it().resolved || it().lapsed}
+        fill="highest"
+        onPress={toggle}
+        trailing={<RowSettle it={it()} />}
+        chips={
+          <View class="gap-(--space-3)">
+            <View class="flex-row items-center gap-(--space-2)">
+              <View class="min-w-0 flex-1 flex-row flex-wrap gap-(--space-1)">
+                {tags().map((tag) => (
+                  <Chip size="inline" label={tag} />
+                ))}
+              </View>
+              <StackedAvatars people={people()} testID={`feedback-people-${it().key}`} />
+            </View>
+            <If when={open()}>
+              <Unfolded it={it()} next={props.next} />
+            </If>
+          </View>
+        }
+        testID={`feedback-row-${it().key}`}
+        pressID={`feedback-expand-${it().key}`}
+      />
+    </View>
+  );
+}
+
+/** A row unfolded: its latest replies, its whole thread a press away, the person's verdict on a fix and a field to
+ * follow up (none once settled), and the next piece. */
+function Unfolded(props: { it: Item; next?: Item }) {
+  const n = () => props.it.note ?? null;
+  const thread = () => n()?.thread ?? [];
+  return (
+    <View class="gap-(--space-3)" testID="feedback-unfolded">
+      <Each of={thread().slice(-INLINE)} key={(r) => r.id ?? r.at}>
+        {(r) => <ReplyRow r={r()} />}
+      </Each>
+      <View class="flex-row items-center justify-between">
+        <Button
+          label={thread().length > INLINE ? tr('feedback.thread_all', { n: thread().length + 1 }) : tr('feedback.thread_open')}
+          icon="message-square"
+          variant="text"
+          size="sm"
+          onPress={() => openSaid(props.it)}
+          testID="feedback-open-thread"
+        />
+        <If when={props.next}>
+          <IconButton
+            icon="chevron-down"
+            label={tr('feedback.next')}
+            size="sm"
+            onPress={() => {
+              noteExpanded.set(idOf(props.next!));
+              peekSaid(props.next!);
+            }}
+            testID="feedback-next"
+          />
+        </If>
+      </View>
+      <NoteActions note={n()} settle={false} />
+      <NoteFollow note={n()} />
     </View>
   );
 }
@@ -165,95 +238,99 @@ const focusedItem = scopedComputed(() => {
   return id ? (all().find((it) => (it.note?.id ?? it.example?.id) === id) ?? null) : null;
 });
 
-/** One piece opened: back to the list, what was said and when, what it is about, then its thread (NoteDetail). */
+/** How many messages of a long thread show at first; more come as it is scrolled to its top. */
+const LATEST = 10;
+/** How many of the open piece's messages show (its id with the count, so opening another starts at LATEST again). */
+const loaded = scoped<{ id: string; n: number } | null>(null);
+type Message = { key: string; reply?: NonNullable<NonNullable<Item['note']>['thread']>[number] };
+
+/** One piece opened, as a thread: a line on what it is about over a list of its messages, the piece itself first and
+ * every reply after it, the latest at the bottom where it opens (only the last LATEST, more as it is scrolled up). What
+ * the person does with it and the field to follow up sit at the panel's foot (Foot). */
 function Detail(props: { it: Item }) {
   const it = () => props.it;
+  const id = () => it().note?.id ?? it().example?.id ?? it().key;
+  const messages = computed<Message[]>(() => [
+    { key: 'opening' },
+    ...(it().note?.thread ?? []).map((reply, i) => ({ key: reply.id ?? `${i}:${reply.at}`, reply })),
+  ]);
+  const shown = computed(() => {
+    const n = loaded()?.id === id() ? loaded()!.n : LATEST;
+    return messages().slice(Math.max(0, messages().length - n));
+  });
+  const more = () => {
+    if (shown().length < messages().length) loaded.set({ id: id(), n: shown().length + LATEST });
+  };
   return (
-    <Scroll class="flex-1" contentClass="gap-(--space-3) p-(--space-3)" testID="feedback-detail">
-      <View class="flex-row items-start gap-(--space-2)">
+    <View class="flex-1" testID="feedback-detail">
+      <View class="flex-row items-center gap-(--space-2) px-(--space-3) py-(--space-2)">
         <IconButton icon="arrow-left" label={tr('hub.back')} size="sm" onPress={() => noteFocused.set(null)} testID="feedback-back" />
-        <View class={`mt-(--space-1) h-6 w-6 items-center justify-center rounded-(--radius-full) ${badge(it()).box}`}>
-          <Icon name={KIND[it().kind].icon} size={14} tone={badge(it()).ink} />
-        </View>
-        <View class="min-w-0 flex-1 gap-(--space-1)">
-          <Text class="text-(length:--type-body-large) leading-(--type-body-large-line) text-foreground" testID="feedback-detail-text">
-            {it().text}
-          </Text>
-          <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{supporting(it())}</Text>
-        </View>
-        <Settle it={it()} />
+        <Text
+          class="min-w-0 flex-1 truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground"
+          testID="feedback-detail-about"
+        >
+          {supporting(it())}
+        </Text>
       </View>
-      <If when={it().targets?.length}>
-        <TargetChips id={it().note?.id} targets={it().targets!} t={it().t} to={it().to} />
-      </If>
-      <NoteDetail />
-    </Scroll>
+      {/* one cell per message, made as it nears the screen; a new note on another piece starts the list anew */}
+      <Each of={[id()]} key={(k) => k}>
+        {() => (
+          <ThreadList
+            each={shown()}
+            keyExtractor={(m: Message) => m.key}
+            initialScrollAtEnd
+            maintainVisibleContentPosition={{ autoscrollToBottomThreshold: 48 }}
+            onLoadMoreAtStart={more}
+            estimatedItemSize={72}
+            class="flex-1"
+            contentClass="gap-(--space-4) px-(--space-3) pb-(--space-3)"
+            testID="feedback-thread"
+          >
+            {(m: () => Message) => (m().reply ? <ReplyRow r={m().reply!} /> : <Opening it={it()} />)}
+          </ThreadList>
+        )}
+      </Each>
+    </View>
   );
 }
 
-/** Writes a note straight from the panel, with nothing picked: about what the tab shows at the playhead, the elements
- * and items it names by @ (the palette's pick, as in the selection toolbar's words). It waits in the batch as the
- * toolbar's notes do. */
-function Say() {
-  const text = signal('');
-  const sending = signal(false);
-  const can = () => !!text().trim() && !!(noteComposition() || noteOn()) && !sending();
-  const send = async () => {
-    if (!untracked(can)) return;
-    sending.set(true);
-    try {
-      await addNote({ t: playhead() }, text().trim(), { mentions: m.mentions(), quote: false, held: true });
-      m.clear();
-    } catch (e) {
-      tellError(tr('hub.say_failed'), e);
-    } finally {
-      sending.set(false);
-    }
-  };
-  const m = mentionEditor(text, () => void send());
-  // tests and the guide type into it the way a person does (as the toolbar's words: selection-toolbar.tsx)
-  const inputSpot = spot('feedback-say-input', undefined, { value: () => text(), type: m.type });
+/** The piece that opened the thread, as its first message: who said it, its words, what they point at and the
+ * pictures they brought, what it is about (a chip goes there on the timeline), its tags. */
+function Opening(props: { it: Item }) {
+  const it = () => props.it;
+  const n = () => it().note;
+  const side = () => (n()?.by?.kind ?? (n()?.author === 'agent' ? 'agent' : 'person')) as 'person' | 'agent';
   return (
-    // one rounded box is the field, as the conversation's composer is (chat.tsx): the words, then @ and send under them
-    <View class="gap-(--space-1) rounded-(--radius-lg) bg-muted p-(--space-2)" testID="feedback-say">
-      <View ref={inputSpot} tooltip={<Hint>{tr('hub.say_hint')}</Hint>}>
-        <RichEditor
-          editor={m.ed}
-          placeholder={tr('hub.say_placeholder')}
-          accessibilityLabel={tr('hub.say_placeholder')}
-          onChange={m.change}
-          onCompositionChange={(e) => {
-            m.ime.change(e.composing);
-            m.composing.set(e.composing);
-          }}
-          class="max-h-40 min-h-10 px-(--space-2) pt-(--space-3) pb-(--space-1)"
-          classes={{ content: 'text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground', placeholder: 'text-muted-foreground' }}
-          testID="feedback-say-input"
-        />
-      </View>
-      <View class="flex-row items-center gap-(--space-1)">
-        <IconButton
-          icon="at-sign"
-          label={tr('chat.mention')}
-          size="sm"
-          onPress={() => {
-            m.ed.focus();
-            m.ed.insertContent('@');
-            m.change();
-          }}
-          testID="feedback-say-at"
-        />
-        <View class="flex-1" />
-        <IconButton
-          icon="send"
-          label={tr('toolbar.send_note_button')}
-          variant="filled"
-          disabled={!can()}
-          onPress={() => void send()}
-          testID="feedback-say-send"
-        />
-      </View>
-    </View>
+    <ThreadMessage side={side()} by={n()?.by} text={it().text} mentions={n()?.mentions} testID="feedback-opening">
+      <If when={it().targets?.length}>
+        <TargetChips id={n()?.id} targets={it().targets!} t={it().t} to={it().to} />
+      </If>
+      <NoteFacts note={n() ?? null} />
+    </ThreadMessage>
+  );
+}
+
+/** Writes a note straight from the panel, with nothing picked: about what the tab shows at the playhead, naming what
+ * it is about by @, a skill by / and a look by a picture (note-field.tsx). It waits in the batch as the toolbar's notes
+ * do. */
+function Say() {
+  return (
+    <NoteField
+      placeholder={tr('hub.say_placeholder')}
+      hint={tr('hub.say_hint')}
+      sendLabel={tr('toolbar.send_note_button')}
+      ready={() => !!(noteComposition() || noteOn())}
+      onSend={async (text, mentions) => {
+        try {
+          await addNote({ t: playhead() }, text, { mentions, quote: false, held: true });
+          return true;
+        } catch (e) {
+          tellError(tr('hub.say_failed'), e);
+          return false;
+        }
+      }}
+      testID="feedback-say"
+    />
   );
 }
 
@@ -264,8 +341,11 @@ function Foot() {
   watchListeners();
   return (
     <View class="gap-(--space-2) bg-surface-container-low px-(--space-3) py-(--space-2)" testID="feedback-foot">
-      <If when={!focusedItem()}>
-        <Say />
+      {/* the field stays at the foot: a new note on the list; on the piece open, what to do with it and a follow-up
+          (none once it is settled, until it is opened again) */}
+      <If when={focusedItem()} else={<Say />}>
+        <NoteActions />
+        <NoteFollow />
       </If>
       <Press
         ref={spot('feedback-batch', () => () => open.set(!untracked(open)))}

@@ -52,8 +52,8 @@ export type ConvertHost = {
   read(file: string): Uint8Array | null;
   /** a folder's entries, each with whether it is a folder; null when there is no folder there */
   list(folder: string): { name: string; dir: boolean }[] | null;
-  /** Hash a copy with the package format's paths when the original example files are unavailable. */
-  packageHash?(files: Record<string, Uint8Array>): string;
+  /** Compare with MOGA's build-time example when the example folder is unavailable. */
+  matchesExample?(pack: string, tag: string, files: Record<string, Uint8Array>): boolean;
   /** a project component's page module (ops/components.ts moduleCode) */
   moduleCode(tag: string): string;
   /** the component host page's script (runtime/component-host.ts, bundled for a page) */
@@ -79,14 +79,14 @@ export type ConvertOptions = {
   cwd?: string;
   /** where the files say they were converted from, as written in each file's first line */
   from: string;
-  /** the project's moga.json (which packs it installed) */
-  config: Record<string, unknown>;
   host: ConvertHost;
   theme?: string;
   /** values the Studio tuned and has not written, drawn in place of the element's own at every time */
   tune?: Record<string, Record<string, unknown>>;
   /** a project's own components drawn live by the outside renderer, rather than baked */
   live?: boolean;
+  /** Temporary standalone pages load the stage sheets over HTTP, or the web build's bundled stylesheets. */
+  pageStyles?: 'stage' | string[];
   /** groups of shapes written as they were before explicit layers (test/explicit-frames.test.ts) */
   groups?: boolean;
   /** where the clips and pictures it names are, when not in `dir`: an older version written out apart from its
@@ -725,7 +725,7 @@ export async function convertComposition(o: ConvertOptions): Promise<ConvertResu
           : { type: 'string', default: typeof d === 'string' ? d : d === undefined ? '' : JSON.stringify(d) };
     }
     const repo = path.join(here, '..');
-    const rel = (f: string) => path.relative(into, path.join(repo, f));
+    const rel = (f: string) => (o.pageStyles === 'stage' ? '/' + f : path.relative(into, path.join(repo, f)));
     const faces = [
       'roboto/400',
       'roboto/500',
@@ -742,14 +742,14 @@ export async function convertComposition(o: ConvertOptions): Promise<ConvertResu
       'jetbrains-mono/400',
       'jetbrains-mono/500',
     ];
+    const styles = Array.isArray(o.pageStyles) ? o.pageStyles : [...faces.map((f) => rel(`node_modules/@fontsource/${f}.css`)), rel('runtime/m3e.css')];
     const config = { tag, props, theme, tokens: c.tokens, project: path.relative(into, path.resolve(dir)) + '/' };
     const page = `<!doctype html>
 <!-- <${tag}> drawn live by the engine's outside renderer: written by engine/convert.ts --live-components -->
 <html>
   <head>
     <meta charset="utf-8" />
-${faces.map((f) => `    <link rel="stylesheet" href="${rel(`node_modules/@fontsource/${f}.css`)}" />`).join('\n')}
-    <link rel="stylesheet" href="${rel('runtime/m3e.css')}" />
+${styles.map((href) => `    <link rel="stylesheet" href="${href.replace(/"/g, '&quot;')}" />`).join('\n')}
     <style>
       * { box-sizing: border-box; margin: 0; padding: 0; }
       html, body { width: 100%; height: 100%; overflow: hidden; background: transparent; }
@@ -1742,14 +1742,8 @@ ${faces.map((f) => `    <link rel="stylesheet" href="${rel(`node_modules/@fontso
       const b = folderFiles(theirs);
       return names.length === Object.keys(b).length && names.every((n) => b[n] && same(a[n]!, b[n]!));
     }
-    // The web version has the engine library without the examples. A package hashes relative paths,
-    // a bundle item includes its components/<tag>/ prefix. Neither the tag nor the package name proves identity.
-    const config = o.config as { bundles?: Record<string, { items?: Record<string, string> }>; packages?: Record<string, { name?: string; hash?: string }> };
-    const name = pack === 'sample' ? '@m3e/' + tag.slice(4) : '@moga/' + pack;
-    const item = config.bundles?.[name]?.items?.['component:' + tag];
-    if (item) return host.packageHash?.(Object.fromEntries(names.map((n) => ['components/' + tag + '/' + n, a[n]!]))) === item;
-    const pkg = config.packages?.[tag];
-    return pkg?.name === name && !!pkg.hash && host.packageHash?.(a) === pkg.hash;
+    // A modified copy can be repacked with a valid hash of its own. Only MOGA's reference identifies the original.
+    return host.matchesExample?.(pack, tag, a) ?? false;
   }
 
   function useProjectSource(tag: string): boolean {

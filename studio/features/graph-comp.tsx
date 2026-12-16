@@ -3,7 +3,7 @@
 // opens that layer's graph; a press on a wire picks it, and a parent or a matte picked is cut from the crumb row. A
 // layer's dot held draws a wire: let go on another layer, it asks whether the layer it came from becomes that layer's
 // parent or its matte, each said with why not where it cannot (a parent loop), and the one chosen is written once
-// (set_tsx_attr). Pure parts: graph-gesture.ts compLinkAsk and compUnlinkAsk.
+// (set_parent for composition layers, set_tsx_attr for mattes). Pure parts: graph-gesture.ts compLinkAsk and compUnlinkAsk.
 import { secondPress } from './double-press';
 import { LayoutInputs } from './graph-inputs';
 import { Canvas, Scroll, Text, token, View, cleanup, keymap, signal, type ScrollRef } from 'nsh';
@@ -19,6 +19,8 @@ import { compAboutLines, compBoxAt, CompSection, compSectionPicked } from './gra
 import { noteLink, NoteView, notePicked } from './graph-note';
 import { controls, drag, graphSaid, Surface, type ViewCtl, type XY } from './graph-surface';
 import { reveal } from './tsx-nodes';
+import { layerRef } from '../../core/tsx-values.ts';
+import type { AttrEdit } from './tsx-phase';
 import { editTsx, tsxOpen } from './tsx-open';
 import { pickTsx, tsxPick } from './tsx-picked';
 
@@ -40,13 +42,22 @@ const attrMenu = scoped<{ layer: string; attr: CompAttr; at: XY } | null>(null);
 /** A wire let go on a layer: what it writes is chosen there. */
 const choosing = scoped<{ from: string; to: string; at: XY } | null>(null);
 
+// Preserve a layer's world pose through the same operation as the timeline parent picker.
+function writeWire(set: AttrEdit['set']) {
+  if (set.attr === 'parent' && tsxOpen()?.path.startsWith('compositions/')) {
+    const parent = set.value === null ? null : layerRef(set.value);
+    if (parent !== undefined) return editTsx({ parent: { element: set.element, parent } });
+  }
+  return editTsx({ set });
+}
+
 /** The composition's graph wire picked, cut: a parent or a matte taken away; anything else is said where it is written. */
 export async function cutCompWire() {
   const w = compWire();
   if (!w) return;
   const a = compUnlinkAsk(w);
   if ('why' in a) return void graphSaid.set(a.why);
-  if (await editTsx(a)) compWire.set(null);
+  if (await writeWire(a.set)) compWire.set(null);
 }
 
 /** What letting go on `to` could write, per attribute. */
@@ -318,7 +329,7 @@ function Choice(props: { ctl: ViewCtl; from: string; to: string; at: XY }) {
   const pick = async (attr: CompAttr) => {
     const a = asks().find((x) => x.attr === attr)!.ask;
     choosing.set(null);
-    if ('set' in a) await editTsx({ set: a.set });
+    if ('set' in a) await writeWire(a.set);
   };
   return (
     <View
@@ -395,7 +406,7 @@ function AttrMenu(props: { ctl: ViewCtl; layer: string; attr: CompAttr; at: XY }
   const choices = () => compChoices(compLayers(tsxOpen()!.tree), props.layer, props.attr);
   const pick = async (c: ReturnType<typeof choices>[number]) => {
     attrMenu.set(null);
-    if (c.set) await editTsx({ set: c.set });
+    if (c.set) await writeWire(c.set);
   };
   let list: ScrollRef | undefined;
   const cursor = signal<string | null | undefined>(undefined);

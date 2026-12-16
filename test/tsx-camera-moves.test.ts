@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { tsxBoxesAt } from '../ops/tsx-compile.ts';
 import { tmpProject } from './helpers.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
@@ -84,14 +85,14 @@ const film = `export default (
 );
 `;
 
-function project() {
+function project(extra = '') {
   const dir = tmpProject();
   fs.mkdirSync(path.join(dir, 'compositions'), { recursive: true });
-  fs.writeFileSync(path.join(dir, 'compositions', 'film.tsx'), film);
+  fs.writeFileSync(path.join(dir, 'compositions', 'film.tsx'), film.replace('</Composition>', extra + '</Composition>'));
   const ctx = createContext(dir);
   const run = (op: string, i: Record<string, unknown>): Promise<any> => registry.run(op, i, ctx);
   const text = () => fs.readFileSync(path.join(dir, 'compositions', 'film.tsx'), 'utf8');
-  return { run, text };
+  return { run, text, dir };
 }
 
 /** 50 mm on a 36 mm film across 1280 px. */
@@ -166,4 +167,80 @@ test("camera_rig gives what the preview's camera tool needs to draw a move exact
     // and the stage is tuned to the camera's own values, through the rig it follows
     nearVec(ownOf(now, drawn).eye, ownOf(await run('camera_rig', { composition: 'film', at: 1 }), drawn).eye, 1e-3);
   }
+});
+
+test('a turned Null carries a keyed orbit, measured against the projected corners in the format engine', async () => {
+  const { run, dir } = project(`<Null id="root" x={640} y={360} rotateX={-12} rotate={7} scale={1.1} />
+    <Null id="pivot" parent={ref("root")} rotateY={[{at:0,value:-35},{at:1,value:40}]} scaleZ={1.6}/>
+    <Camera id="cam" parent="pivot" lens={800} roll={8} rotateX={3} rotateY={-5} />`);
+  const times = [1, 0, 0.5, 1];
+  const boxes = await tsxBoxesAt(dir, 'compositions/film.tsx', times);
+  assert.ok('frames' in boxes);
+  for (const [i, at] of times.entries()) {
+    const rig = await run('camera_rig', { composition: 'film', at });
+    assert.equal(rig.chain.length, 2);
+    const quad = boxes.frames[i]!.find((b) => b.id === 'card')!.quad;
+    const theta = (-rig.roll * Math.PI) / 180;
+    for (const [j, [x, y]] of (
+      [
+        [200, 150],
+        [400, 150],
+        [400, 250],
+        [200, 250],
+      ] as const
+    ).entries()) {
+      const [a, b, d] = seen(rig.pose, [x, y, -100]) as Vec;
+      const k = rig.lens / d;
+      nearVec(quad[j]!, [640 + k * (a * Math.cos(theta) - b * Math.sin(theta)), 360 + k * (a * Math.sin(theta) + b * Math.cos(theta))], 1e-5);
+    }
+  }
+  for (const m of [{ orbit: { x: 12, y: 8 } }, { pan: { x: 15, y: 24 } }, { dolly: 17 }]) {
+    const args = { composition: 'film', at: 0.5 };
+    const rig = await run('camera_rig', args);
+    const expected = moved(rig, m);
+    await run('move_camera', { ...args, ...m });
+    const actual = await run('camera_rig', args);
+    nearVec(actual.pose.eye, expected.eye, 0.001);
+    nearVec(axesOfPose(actual.pose).flat(), axesOfPose(expected).flat(), 0.00001);
+    near(actual.roll, rig.roll, 0.001);
+  }
+});
+
+test('keep preserves camera framing and the child plane when attaching and detaching across 3D parents', async () => {
+  const { run, dir, text } = project(`<Null id="pivot" x={640} y={360} rotateX={24} rotateY={-32} rotate={19} scaleZ={2} scale={1.25} />
+    <Null id="zero" scaleZ={0} />
+    <Camera id="cam" x={640} y={360} lens={900} />`);
+  const corners = async () => {
+    const b = await tsxBoxesAt(dir, 'compositions/film.tsx', [0]);
+    assert.ok('frames' in b);
+    return b.frames[0]!.find((q) => q.id === 'card')!.quad.flat();
+  };
+  const original = await corners();
+  for (const parent of ['pivot', null])
+    for (const element of ['cam', 'card']) {
+      await run('set_parent', { composition: 'film', element, parent });
+      nearVec(await corners(), original, 0.005);
+      nearVec((await run('camera_rig', { composition: 'film' })).pose.eye, [640, 360, 900], 0.001);
+    }
+  const before = text();
+  await assert.rejects(run('set_parent', { composition: 'film', element: 'cam', parent: 'zero' }), /zero scale/);
+  assert.equal(text(), before);
+});
+
+test('a two-node camera keeps its target in container space as the parent turns', async () => {
+  const { run } = project(`<Null id="pivot" x={640} y={360} rotateY={45} scaleZ={2} />
+    <Camera id="cam" parent="pivot" target={[640,360,0]} lens={600} z={300} />`);
+  const { pose } = await run('camera_rig', { composition: 'film' });
+  nearVec(pose.eye, [640 + 300 * Math.SQRT2, 360, 300 * Math.SQRT2]);
+  nearVec(seen(pose, [640, 360, 0]), [0, 0, 600]);
+});
+
+test('a position triple stays one triple when reparenting a camera', async () => {
+  const { run, text } = project(`<Null id="pivot" x={640} y={360} rotateY={30} scaleZ={2} />
+    <Camera id="cam" position={[640,360,900]} lens={900} />`);
+  const result = await run('set_parent', { composition: 'film', element: 'cam', parent: 'pivot' });
+  assert.ok(result.kept.includes('position'));
+  assert.match(text(), /position=\{\[/);
+  const { pose } = await run('camera_rig', { composition: 'film' });
+  nearVec(pose.eye, [640, 360, 900], 0.001);
 });

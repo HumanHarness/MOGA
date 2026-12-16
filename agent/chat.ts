@@ -7,11 +7,12 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { skillsFor, type Skill } from './skills.ts';
+import { noteAsks, threadBrief } from './note-asks.ts';
 export type { Skill } from './skills.ts';
 import type { Project } from '../ops/project.ts';
 import { Library, type Example } from '../ops/library.ts';
 import { elementsAbout, keysTags, mentionAttrs, noteOnTag, notesOf, type Keys } from '../ops/feedback.ts';
-import { whereAttrs, whereOf } from '../ops/where.ts';
+import { elementTimeAttrs, whereAttrs, whereOf } from '../ops/where.ts';
 import { trail } from '../ops/trail.ts';
 import { motionPresets } from '../ops/motion-presets.ts';
 import * as versions from '../ops/history.ts';
@@ -327,45 +328,22 @@ export class Chats {
     return skillsFor(this.project.dir, this.repo);
   }
 
-  /** The words the engine gets for one message: the skill it invokes, what was quoted and mentioned, then the text.
+  /** The words the engine gets for one message: the skill it invokes (agent/note-asks.ts), what was quoted and mentioned, then the text.
    * brief: an earlier message replayed as history, where a skill, a site or a layer's fields once said are only named
    * (they were for that turn; the model reads what is current from the latest message and its tools).
    * now: what to say of the composition the person is on instead of its whole index (an api conversation that has
    * the index already gets only what changed since; '' says nothing). */
   compose(c: Chat, m: Message, brief = false, now?: string): string {
     const parts: string[] = [];
-    const skill = m.skill ?? (m.refs?.some((r) => r.kind === 'site') ? 'site-promo' : undefined);
-    if (skill) {
+    const asks = noteAsks(this.project, m.quotes);
+    for (const skill of m.skill ? [m.skill] : asks.skills.length ? asks.skills : m.refs?.some((r) => r.kind === 'site') ? ['site-promo'] : []) {
       const s = this.skills().find((x) => x.name === skill);
       if (!s && m.skill) throw new Error(`unknown skill "/${m.skill}"`);
-      // a website @-mentioned with no skill asks for its promo
       if (s) parts.push(brief ? `<skill name="${s.name}"/>` : `<skill name="${s.name}">\n${s.body}\n</skill>`);
     }
-    if (!brief) parts.push(...this.guide(c, m));
-    for (const q of m.quotes ?? []) {
-      if (q.kind === 'message') {
-        const src = c.messages.find((x) => x.id === q.message);
-        parts.push(`<quote from="${src?.role ?? 'unknown'}">${q.excerpt ?? src?.text ?? ''}</quote>`);
-      } else if (q.kind === 'moment') {
-        const attrs = `composition="${q.composition}" t="${q.t.toFixed(3)}"${q.to !== undefined ? ` to="${q.to.toFixed(3)}"` : ''}${q.region ? ` region="x ${Math.round(q.region.x)}, y ${Math.round(q.region.y)}, w ${Math.round(q.region.w)}, h ${Math.round(q.region.h)} (composition pixels)"` : ''}`;
-        parts.push(
-          (brief
-            ? `<moment ${attrs}${q.layers?.length ? ` elements="${q.layers.join(', ')}"` : ''}${q.track ? ` track="${q.track}"` : ''}/>`
-            : this.pointed('moment', attrs, q.composition, { t: q.t, to: q.to, layers: q.layers, track: q.track, region: q.region })) + keysTags(q.keys),
-        );
-      } else if (q.kind === 'note') {
-        const n = q.on ? undefined : notesOf(this.project, q.composition).find((x) => x.id === q.id);
-        if (q.on || !n) parts.push(q.on ? noteOnTag(this.project, q.on, q.id) : `<note id="${q.id}" composition="${q.composition}"/>`);
-        else {
-          parts.push(this.noteRef('note', q.composition, n, brief));
-        }
-      } else {
-        const e = new Library(this.project).examples().find((x) => x.id === q.id);
-        parts.push(e ? `<example ${exampleAttrs(e)}>${e.note}</example>` : `<example id="${q.id}"/>`);
-      }
-    }
-    for (const r of m.refs ?? [])
-      parts.push(brief ? `<mention kind="${r.kind}" id="${r.scene ? r.scene + '/' : ''}${r.id}"/>` : this.describeRef(r, c.composition));
+    if (!brief) parts.push(...asks.look, ...this.guide(c, m));
+    for (const q of m.quotes ?? []) parts.push(this.quotePart(c.messages, q, brief));
+    for (const r of m.refs ?? []) parts.push(this.refPart(r, c.composition, brief));
     // the composition the person is on, as it is now, so a turn starts editing instead of reading it; on none, the project
     const on = m.refs?.find((r) => r.kind === 'composition' && r.focus)?.id ?? c.composition;
     if (!brief)
@@ -377,6 +355,25 @@ export class Chats {
     if (!brief && c.orchestrator) parts.push(this.assign.openAssignments(c.id), this.assign.relay(c));
     parts.push(m.text);
     return parts.join('\n\n');
+  }
+
+  /** The words the engine gets for one quote of a message (compose), and what its chip shows on hover (prompt_preview). */
+  quotePart(messages: Message[], q: Quote, brief = false): string {
+    const src = q.kind === 'message' ? messages.find((x) => x.id === q.message) : undefined;
+    if (q.kind === 'message') return `<quote from="${src?.role ?? 'unknown'}">${q.excerpt ?? src?.text ?? ''}</quote>`;
+    if (q.kind === 'moment') {
+      const attrs = `composition="${q.composition}" t="${q.t.toFixed(3)}"${q.to !== undefined ? ` to="${q.to.toFixed(3)}"` : ''}${q.region ? ` region="x ${Math.round(q.region.x)}, y ${Math.round(q.region.y)}, w ${Math.round(q.region.w)}, h ${Math.round(q.region.h)} (composition pixels)"` : ''}`;
+      const about = { t: q.t, to: q.to, layers: q.layers, track: q.track, region: q.region };
+      const short = `<moment ${attrs}${q.layers?.length ? ` elements="${q.layers.join(', ')}"` : ''}${q.track ? ` track="${q.track}"` : ''}/>`;
+      return (brief ? short : this.pointed('moment', attrs, q.composition, about)) + keysTags(q.keys);
+    }
+    if (q.kind === 'note') {
+      if (q.on) return noteOnTag(this.project, q.on, q.id);
+      const n = notesOf(this.project, q.composition).find((x) => x.id === q.id);
+      return n ? this.noteRef('note', q.composition, n, brief) : `<note id="${q.id}" composition="${q.composition}"/>`;
+    }
+    const e = new Library(this.project).examples().find((x) => x.id === q.id);
+    return e ? `<example ${exampleAttrs(e)}>${e.note}</example>` : `<example id="${q.id}"/>`;
   }
 
   private current(name: string): string {
@@ -409,7 +406,7 @@ export class Chats {
       where = whereAttrs(w);
       const { ids, picked } = elementsAbout(this.project, composition, about);
       const shown = ids.slice(0, POINTED_MAX);
-      const times = new Map(w.elements.map((e) => [e.id, `${e.start}–${e.end}s`]));
+      const times = new Map(w.elements.map((e) => [e.id, elementTimeAttrs(e)]));
       const nesting = new Map(w.elements.filter((e) => e.nesting.length).map((e) => [e.id, e.nesting.join('/')]));
       const found = this.layerBlocks(doc, shown, times, nesting);
       body = found.map((b) => '\n  ' + b).join('');
@@ -470,11 +467,7 @@ export class Chats {
       ...(n.review ? { review: n.review } : {}),
       ...(n.thread.length
         ? {
-            thread: n.thread.map((r) => ({
-              author: r.author,
-              text: r.text,
-              ...('change' in r && r.change ? { changed: r.change.fields.map((f) => ({ path: f.path, before: f.before, after: f.after })) } : {}),
-            })),
+            thread: n.thread.map(threadBrief),
           }
         : {}),
       ...(n.keep?.length ? { keep: n.keep } : {}),
@@ -505,7 +498,7 @@ export class Chats {
         }
       const time = times?.get(id);
       const inside = nesting?.get(id);
-      return [`<element id="${id}" path="${f.path}"${inside ? ` nesting="${inside}"` : ''}${time ? ` time="${time}"` : ''}>${json}${asset}</element>`];
+      return [`<element id="${id}" path="${f.path}"${inside ? ` nesting="${inside}"` : ''}${time ?? ''}>${json}${asset}</element>`];
     });
   }
 
@@ -515,8 +508,10 @@ export class Chats {
     return (brief ? `<${tag} ${head}>${n.text}</${tag}>` : this.pointed(tag, head, composition, n, n.text, n.id)) + keysTags(n.targets);
   }
 
-  /** One @-mention as the agent reads it: what it is, and what is known about it (its judged examples first). */
-  private describeRef(r: Ref, composition?: string): string {
+  /** One @-mention as the agent reads it (compose, and its chip's hover): what it is, and what is known about it (its
+   * judged examples first); brief, only named. */
+  refPart(r: Ref, composition?: string, brief = false): string {
+    if (brief) return `<mention kind="${r.kind}" id="${r.scene ? r.scene + '/' : ''}${r.id}"/>`;
     const tag = r.focus ? 'looking-at' : 'mention';
     const esc = (x: string) => x.replace(/"/g, "'");
     const lib = new Library(this.project);
@@ -671,7 +666,7 @@ export class Chats {
 1. Find it. <composition-now> indexes the composition as it is now: the compositions nested in it with their times (each is an element of this composition: pass composition = this one, element = its id), one line per element as a tree, front to back (id, asset, patch path, when it shows, text, own props, motion, keyed props, open feedback), then <assets-used> and <tokens-used> values; a composition in TSX (format="tsx") comes as its source, which is its index. Trust it, and read a part in full only for what it leaves out (get_composition { name, element }: keyframes, long props; timeline { composition, t }: what is on screen at a time, each element with its box, center, corners and place in the frame, at a list of times, or over a stretch with t and to, such as a transition). <moment>, <note> and <mention> tags say where the person pointed, with each pointed layer in full. <motion-presets> and <color-roles> list what you can pick from: call search (kind preset or token) only for a preset's steps or another kind of token. Do not call search, taste or features unless the request needs them. To find a picture, clip, sound or component by what it shows, search with words first: one someone looked at before says what it shows (and what happens when, for a clip), and <media-used> says it for those in the composition; look only at what is not described yet, then describe it in the same step as your next call (spans for a clip), so no one looks at it again. Call reads that do not depend on each other together, in one step.
 2. Change it. One edit_elements call for every element you change: props (it sets props an element takes from its asset too), start and end, motion presets, keyframes, order; align and distribute line elements up instead of computing pixels. Adding, removing, moving or renaming an element: edit_tsx, one edit a call; something new reuses an asset judged good (search kind asset). A new film or a complex, continuous scene may also be one code element (add_code: a page whose window.seek(t) draws the whole timeline), written in one call instead of many elements, with no need to split it into components; elements stay selectable one by one in the Studio and a code element is one, so keep words people will change as text elements over it, and declare the values someone may tune as its params (suggested). A part of a code scene worth reusing elsewhere becomes its own component or asset, not copied code. When your turn ends, lint renders what you changed (overflow, overlap, safe area) and sends back any errors: fix them; no separate lint call.
 3. Check. Lint is the check. Do not check again with timeline or look unless the person asked about placement or the change moved something lint cannot see. Then reply in the person's language in a line or two: what you changed where (and at which moment), and the idea behind the change. When the edit finishes the request, pass that reply with the call (reply): if the edit succeeds and lint finds nothing the turn ends there, otherwise you see why and go on.`,
-      `Feedback. When the index shows feedback on what you change (feedback:N), read the trail first (every note's thread, each earlier fix and whether it was accepted); with none, skip it. A <note> or <moment> brings the trail of what it points at (<trail>, or trail="none" when there is nothing to read): do not call trail for those elements. Build on it: do not undo an accepted fix or bring back what the person moved away from (an edit that does gets a reminder in its result); when they ask for an older value or version, set it or restore. When a change answers a note or mark, pass feedback: [its id] on every operation that makes it. Never resolve feedback yourself. When the person says something is good or bad, record it with mark_example (scope and region exactly as pointed) before changing anything. Leave basis out of most edits. Only when a ref a tool answer gave you (a rule:, feedback: or commit: from search, lookup or the trail, or taste) shaped the change, pass basis: [those refs]; a made-up ref fails the edit. Search for them only when the request is about taste or earlier feedback.`,
+      `Feedback. When the index shows feedback on what you change (feedback:N), read the trail first (every note's thread, each earlier fix and whether it was accepted); with none, skip it. A <note> or <moment> brings the trail of what it points at (<trail>, or trail="none" when there is nothing to read): do not call trail for those elements. Each <element> in it carries its time in the film (time); over a stretch (t to to) also the part of the stretch it is on screen in, on the film's clock (in-range), and that part on the element's own clock (own), where its keyframes' at are counted; for a moment, own is that moment on its own clock. An element with no in-range is not on screen in the stretch. Build on it: do not undo an accepted fix or bring back what the person moved away from (an edit that does gets a reminder in its result); when they ask for an older value or version, set it or restore. When a change answers a note or mark, pass feedback: [its id] on every operation that makes it. Never resolve feedback yourself. When the person says something is good or bad, record it with mark_example (scope and region exactly as pointed) before changing anything. Leave basis out of most edits. Only when a ref a tool answer gave you (a rule:, feedback: or commit: from search, lookup or the trail, or taste) shaped the change, pass basis: [those refs]; a made-up ref fails the edit. Search for them only when the request is about taste or earlier feedback.`,
       `Vague taste ("颜色有点土", "太挤了") can be measured: search kind feature with their words, ask which feature they mean (offer the two or three likeliest), make two or three variants that change only it, mark the one they pick good and the others bad (mark_example); after a few picks offer distill's top proposal as a rule in their words, and accept_rule only when they agree. A standard one bound cannot say is code: write lint/<id>.ts, then check_lint_rule { id }.`,
       `Asking. When a request to make something is a sentence or two and leaves open what would change the whole film (length, aspect, look, language, a voice or music) and the project, its taste and its references do not tell you, ask before you build: one question call (AskUserQuestion in Claude Code, ask_person otherwise) with up to four questions, each two to four options with the one you recommend first. Decide everything else yourself (palette, easing, layout, timing) and say what you chose. Do not ask when the request already says it, or about an edit to something that exists; when they skip, decide and go on.\n${CITING}`,
       this.guidesNote(),

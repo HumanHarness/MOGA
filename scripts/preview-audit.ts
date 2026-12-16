@@ -1,20 +1,21 @@
-// Every component of a project as the Hub's live preview shows it (hub/stage.ts: its x-moga-preview, else the whole
-// 1920×1080 frame on its own clock), rendered in light and dark and measured, so a preview that shows nothing, is cut
+// Every TSX definition and installed 0.x tag on its own clock (including any authored preview),
+// rendered in light and dark and measured, so a preview that shows nothing, is cut
 // off at the frame's edge or never moves is found before it is published.
 //   node scripts/preview-audit.ts <project dir>… [--out <dir>]
 // For each component it prints how much of the frame shows something (ink, the most in any frame), whether ink
 // touches the frame's edge, how much it moves between frames, and its contact sheets; a line starting "!" needs a look.
-// Exits 1 when any preview is blank.
+// Exits 1 when any preview is blank or fails to draw.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createContext } from '../ops/context.ts';
-import { registry } from '../ops/registry.ts';
+import { tsxComponents } from '../ops/tsx-components.ts';
+import { componentStills } from '../ops/registry/component-frames.ts';
+import { contactSheet } from '../ops/render.ts';
 import { previewHint } from '../ops/component-build.ts';
 import { inkOf } from '../ops/ink.ts';
 import { PREVIEW_SECONDS } from '../hub/stage.ts';
 
-type Frame = { file: string; t?: number; theme?: string };
 type Measure = { ink: number; edge: boolean; motion: number };
 
 function measure(files: string[]): Measure {
@@ -47,40 +48,40 @@ export async function auditPreviews(dirs: string[], out: string) {
     });
     const ctx = createContext(dir);
     try {
-      for (const [tag, schema] of Object.entries(ctx.project.components())) {
-        const hinted = Object.keys(previewHint(schema)).length > 0;
-        // as the Hub shows it: a component with no x-moga-preview plays on its own clock, nothing swept
-        const r = (await registry.run(
-          'preview_component',
-          {
-            tag,
-            frames: 8,
-            dur: previewHint(schema).dur ?? PREVIEW_SECONDS,
-            ...(hinted ? {} : { anim: [] }),
-          },
-          ctx,
-        )) as {
-          sheets: Record<string, string>;
-          frames: Frame[];
-          errors: string[];
-        };
-        const byTheme = (th: string) => r.frames.filter((f) => f.theme === th || f.file.includes(th)).map((f) => path.join(dir, f.file));
-        const m = {
-          light: measure(byTheme('light')),
-          dark: measure(byTheme('dark')),
-        };
-        const name = `${path.basename(src)}-${tag}`;
+      const entries = [
+        ...Object.entries(ctx.project.components()).map(([tag, schema]) => ({ tag, hint: previewHint(schema) })),
+        ...tsxComponents(dir).map(({ from }) => ({ tag: from, hint: undefined })),
+      ];
+      for (const { tag, hint } of entries) {
+        const name = `${path.basename(src)}-${encodeURIComponent(tag)}`;
         fs.mkdirSync(out, { recursive: true });
-        for (const [th, f] of Object.entries(r.sheets)) fs.copyFileSync(path.join(dir, f), path.join(out, `${name}-${th}.png`));
+        const audit = async (theme: 'light' | 'dark') => {
+          const sheet = path.join(out, name + '-' + theme + '.png');
+          fs.rmSync(sheet, { force: true });
+          try {
+            const files = await componentStills(ctx, tag, { theme, count: 8, dur: hint?.dur ?? PREVIEW_SECONDS, animate: false });
+            await contactSheet(files, sheet, 3);
+            return measure(files.map((f) => f.file));
+          } catch (error) {
+            console.error(`! ${name} (${theme}) ${String(error)}`);
+            return;
+          }
+        };
+        const light = await audit('light'),
+          dark = await audit('dark');
+        if (!light || !dark) {
+          blank++;
+          continue;
+        }
+        const m = { light, dark };
         const worst = Math.min(m.light.ink, m.dark.ink);
         // a component over the whole frame (no box of its own) may well reach its edge
-        const boxed = previewHint(schema).w !== undefined || previewHint(schema).h !== undefined;
+        const boxed = hint?.w !== undefined || hint?.h !== undefined;
         const flags = [
           worst < 0.001 && 'blank',
           boxed && (m.light.edge || m.dark.edge) && 'touches the edge',
           Math.max(m.light.motion, m.dark.motion) < 0.002 && 'still',
-          r.errors.length && `errors: ${r.errors.join('; ')}`,
-          !hinted && 'no x-moga-preview',
+          hint && !Object.keys(hint).length && 'no x-moga-preview',
         ].filter(Boolean);
         if (worst < 0.001) blank++;
         const pct = (x: number) => `${(x * 100).toFixed(1)}%`;

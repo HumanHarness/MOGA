@@ -35,7 +35,7 @@ const RING_SCHEMA = {
 };
 
 test('the retired DOM operations have no aliases', async () => {
-  for (const name of ['new_component', 'put_component', 'list_components']) {
+  for (const name of ['new_component', 'put_component', 'list_components', 'preview_component']) {
     assert.ok(!registry.describe().some((op) => op.name === name));
     await assert.rejects(run(name, { tag: 'hello-card', code: RING, schema: RING_SCHEMA }), /unknown operation/);
   }
@@ -57,6 +57,15 @@ export default function StarCard() { return <Rect />; }`,
   }
   const hits = await call('search', { kind: 'component', q: 'glowTest' });
   assert.deepEqual(hits.map((h: any) => h.from).sort(), sources.slice().sort());
+  const cards = await call('browse', { kind: ['component'] });
+  assert.deepEqual(
+    cards.items
+      .map((row: any) => row.name)
+      .filter((name: string) => name.endsWith('.tsx'))
+      .sort(),
+    sources.slice().sort(),
+  );
+  assert.ok(cards.items.some((row: any) => row.name === 'm3e-button'));
   for (const hit of hits) {
     const i = sources.indexOf(hit.from);
     assert.equal(hit.tag, 'StarCard');
@@ -68,6 +77,9 @@ export default function StarCard() { return <Rect />; }`,
     assert.ok(item.text.includes('default: ' + i));
     assert.equal((await call('lookup', { ref: hit.ref })).detail.params.glowTest.default, i);
   }
+  for (const name of ['../components/../components/star-card.tsx', '@example/kit/missing.tsx', 'constructor'])
+    for (const op of ['still', 'look']) await assert.rejects(call(op, { component: name, t: [1] }), /unknown component/);
+  await assert.rejects(call('look', { component: sources[0], attrs: { unknown: 1 } }), /unknown component parameter/);
   for (const name of ['../moga.json', '../components/../moga.json', '/etc/hosts']) await assert.rejects(call('read_item', { kind: 'component', name }));
 });
 

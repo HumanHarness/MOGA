@@ -24,6 +24,10 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.waitFor('text:DejaVu Serif');
     await app.wait(400);
     await app.screenshot(out(`font-picker-${colorScheme}`));
+    // typing narrows the list (the Combo filters, not the combobox): only the family that holds the words is left
+    await app.type('id:font-input', 'dejavu');
+    await app.wait(300);
+    expect(app.shows('text:Field Sans')).toBe(false);
     await app.press('text:DejaVu Serif');
     await app.wait(400);
     expect(app.requests().filter((r) => r.url === url('add_font')).length).toBe(1);

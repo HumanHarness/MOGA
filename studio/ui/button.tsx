@@ -286,11 +286,19 @@ export function VerdictSplit(props: {
   );
 }
 
+/** A split half's colours: a yes in green, a no in red, or the theme's tonal colour for actions that judge nothing
+ * (标记为解决 and 暂不处理). */
+const SPLIT: Record<'good' | 'bad' | 'tonal', { fill: string; ink: Tone }> = {
+  good: { fill: 'bg-good hover:bg-good/80', ink: 'good-foreground' },
+  bad: { fill: 'bg-bad hover:bg-bad/80', ink: 'bad-foreground' },
+  tonal: { fill: 'bg-secondary hover:bg-secondary/80', ink: 'secondary-foreground' },
+};
+
 /**
  * Two (or one) icon buttons joined into one pill, M3's split button: a yes in green and a no in red that read as one
  * choice. The halves are cut apart by a hair, their outer corners round and their inner ones nearly square.
  */
-export function SplitButton(props: { items: { icon: IconName; label: string; tone: 'good' | 'bad'; onPress: () => void; testID?: string }[] }) {
+export function SplitButton(props: { items: { icon: IconName; label: string; tone: 'good' | 'bad' | 'tonal'; onPress: () => void; testID?: string }[] }) {
   const shown = () => props.items;
   return (
     <View class="flex-row items-center gap-(--space-1)">
@@ -304,10 +312,10 @@ export function SplitButton(props: { items: { icon: IconName; label: string; ton
             accessibilityLabel={it.label}
             testID={it.testID}
             tooltip={<Hint>{it.label}</Hint>}
-            class={`h-8 w-9 items-center justify-center ${first ? 'rounded-l-(--radius-full)' : 'rounded-l-(--radius-xs)'} ${last ? 'rounded-r-(--radius-full)' : 'rounded-r-(--radius-xs)'} ${it.tone === 'good' ? 'bg-good hover:bg-good/80' : 'bg-bad hover:bg-bad/80'} active:opacity-80`}
+            class={`h-8 w-9 items-center justify-center ${first ? 'rounded-l-(--radius-full)' : 'rounded-l-(--radius-xs)'} ${last ? 'rounded-r-(--radius-full)' : 'rounded-r-(--radius-xs)'} ${SPLIT[it.tone].fill} active:opacity-80`}
           >
             <View>
-              <Icon name={it.icon} size={16} tone={it.tone === 'good' ? 'good-foreground' : 'bad-foreground'} />
+              <Icon name={it.icon} size={16} tone={SPLIT[it.tone].ink} />
             </View>
           </BaseButton>
         );

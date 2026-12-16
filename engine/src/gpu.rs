@@ -1703,6 +1703,70 @@ impl Renderer {
         Some((target, true))
     }
 
+    /// `src` (a [`Renderer::target`]) shrunk to `width` × `height` on `enc`, each texel the mean of the area of `src`
+    /// it covers (mips.wgsl): what a read back asked at a smaller width (a cover, ops/covers.ts) copies, so only its
+    /// pixels cross to the CPU. An sRGB target is averaged in linear light, as its format reads and writes it.
+    pub fn shrunk(
+        &mut self,
+        enc: &mut wgpu::CommandEncoder,
+        src: &wgpu::Texture,
+        width: u32,
+        height: u32,
+    ) -> wgpu::Texture {
+        let format = src.format();
+        let to = self.texture(width, height, format);
+        let device = &self.device;
+        let pipeline = self
+            .mip_pipes
+            .entry(format)
+            .or_insert_with(|| mip_pipeline(device, format));
+        let size = wgpu::util::DeviceExt::create_buffer_init(
+            device,
+            &wgpu::util::BufferInitDescriptor {
+                label: None,
+                contents: bytemuck::cast_slice(&[width as f32, height as f32]),
+                usage: wgpu::BufferUsages::UNIFORM,
+            },
+        );
+        let from = src.create_view(&Default::default());
+        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: None,
+            layout: &pipeline.get_bind_group_layout(0),
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&from),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: size.as_entire_binding(),
+                },
+            ],
+        });
+        let view = to.create_view(&Default::default());
+        let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("moga-gpu shrunk"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        pass.set_pipeline(pipeline);
+        pass.set_bind_group(0, &group, &[]);
+        pass.draw(0..3, 0..1);
+        drop(pass);
+        to
+    }
+
     /// Picture `id`'s mip chain, drawn from its texture: a spare one of its size, or a new one.
     fn mipped(&mut self, id: u64) -> (wgpu::Texture, wgpu::BindGroup) {
         let base = self.textures[&id].texture.clone();
@@ -1743,33 +1807,10 @@ impl Renderer {
             }),
         };
         let device = &self.device;
-        let pipeline = self.mip_pipes.entry(format).or_insert_with(|| {
-            let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-                label: Some("moga-gpu mips"),
-                source: wgpu::ShaderSource::Wgsl(include_str!("mips.wgsl").into()),
-            });
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("moga-gpu mips"),
-                layout: None,
-                vertex: wgpu::VertexState {
-                    module: &shader,
-                    entry_point: Some("full_vs"),
-                    buffers: &[],
-                    compilation_options: Default::default(),
-                },
-                fragment: Some(wgpu::FragmentState {
-                    module: &shader,
-                    entry_point: Some("mip_fs"),
-                    targets: &[Some(format.into())],
-                    compilation_options: Default::default(),
-                }),
-                primitive: wgpu::PrimitiveState::default(),
-                depth_stencil: None,
-                multisample: wgpu::MultisampleState::default(),
-                multiview_mask: None,
-                cache: None,
-            })
-        });
+        let pipeline = self
+            .mip_pipes
+            .entry(format)
+            .or_insert_with(|| mip_pipeline(device, format));
         let level = |t: &wgpu::Texture, l: u32| {
             t.create_view(&wgpu::TextureViewDescriptor {
                 base_mip_level: l,
@@ -2743,4 +2784,34 @@ pub async fn device(
         .await
         .map_err(|e| format!("no GPU device: {e}"))?;
     Ok((adapter, device, queue))
+}
+
+/// The pass that draws one texture into a smaller one in `format`, each texel the mean of the area it covers
+/// (mips.wgsl): a picture's mip levels ([`Renderer::mipped`]) and a frame read back shrunk ([`Renderer::shrunk`]).
+fn mip_pipeline(device: &wgpu::Device, format: wgpu::TextureFormat) -> wgpu::RenderPipeline {
+    let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("moga-gpu mips"),
+        source: wgpu::ShaderSource::Wgsl(include_str!("mips.wgsl").into()),
+    });
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("moga-gpu mips"),
+        layout: None,
+        vertex: wgpu::VertexState {
+            module: &shader,
+            entry_point: Some("full_vs"),
+            buffers: &[],
+            compilation_options: Default::default(),
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: &shader,
+            entry_point: Some("mip_fs"),
+            targets: &[Some(format.into())],
+            compilation_options: Default::default(),
+        }),
+        primitive: wgpu::PrimitiveState::default(),
+        depth_stencil: None,
+        multisample: wgpu::MultisampleState::default(),
+        multiview_mask: None,
+        cache: None,
+    })
 }

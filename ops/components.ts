@@ -67,7 +67,7 @@ export function checkSchema(tag: string, raw: unknown): ComponentSchema {
 
 /**
  * The source is checked before it is kept: it must say renderAt and export its element by default, and it must build
- * (a plain module parse; anything else bundle). What it draws is only known on a stage (preview_component; a script
+ * (a plain module parse; anything else bundle). What it draws is only known on a stage (look; a script
  * error is a runtime/error in lint).
  */
 export function checkSource(tag: string, name: SourceName, code: string): void {

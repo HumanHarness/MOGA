@@ -147,6 +147,18 @@ test('an MCP connection answering a compact conversation can link a Kiko attribu
       await server.connect(a);
       await client.connect(b);
       const { tools } = await client.listTools();
+      const element = 'rig_' + mode;
+      const added = await client.callTool({
+        name: 'add_null',
+        arguments: { composition: 'acceptance', id: element, controls: { turn: { type: 'number', default: 13 } } },
+      });
+      assert.ok(!added.isError, JSON.stringify(added.content));
+      const attr = mode === 'compose' ? 'pitch' : 'roll';
+      const wired = await client.callTool({ name: 'link_value', arguments: { ...target, attr, source: { element, attr: 'turn' } } });
+      assert.ok(!wired.isError, JSON.stringify(wired.content));
+      const values = await tsxProps(dir, file, 'twin', 0);
+      assert.ok(Array.isArray(values));
+      assert.equal(values.find((p) => p.name === attr)?.value, 13);
       const link = tools.find((tool) => tool.name === 'link');
       assert.ok(link?.inputSchema.properties?.compare);
       assert.ok(link?.inputSchema.properties?.attr);
@@ -187,4 +199,118 @@ test('Kiko guarded conversion rejects stale source keys and clipping without los
   await write('twin', { mapping: { attr: 'yaw', max: 0.25 } });
   assert.throws(make, /clipping/);
   await assert.rejects(write('twin', { mapping: { attr: 'yaw', max: 0 } }), /Invalid range/);
+});
+test('Seven controls, a shared expression and a safe disconnect through MCP', async (t) => {
+  const { dir, source } = project();
+  const c = new Client({ name: 'rig', version: '1' });
+  t.after(async () => {
+    await c.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  await c.connect(
+    new StdioClientTransport({
+      command: process.execPath,
+      args: [path.join(REPO, 'cli/moga.ts'), 'mcp', '--project', dir],
+      env: { PATH: process.env.PATH!, HOME: os.homedir(), MOGA_HOME: path.join(dir, 'home'), MOGA_ANALYTICS: '0' },
+    }),
+  );
+  const { tools } = await c.listTools();
+  for (const mode of [undefined, 'compose', 'edit'] as const) {
+    const list = toolset(tools, '', undefined, mode).functions();
+    for (const name of ['link_value', 'add_null'])
+      assert.ok(
+        list.find((x) => x.function.name === name),
+        name,
+      );
+  }
+  async function call(name: string, args: object) {
+    const r = await c.callTool({ name, arguments: { composition: 'acceptance', ...args } });
+    const text = (r.content as { text: string }[])[0]!.text;
+    if (r.isError) throw Error(text);
+    return JSON.parse(text);
+  }
+  const controls = {
+    turn: { type: 'number', default: 8, min: -60, max: 60, id: 'stable', group: 'Pose' },
+    blinkOn: { type: 'boolean', default: false },
+    accent: { type: 'color', default: '#ff6600' },
+    gaze: { type: 'point2', default: [4, 5] },
+    aim: { type: 'point3', default: [1, 2, 3] },
+    pose: { type: 'choice', options: ['a', 'b'], default: 'b' },
+    subject: { type: 'element', default: 'kiko' },
+  };
+  await call('add_null', { id: 'rig', controls });
+  const read = (element: string, t = 0) => call('element_params', { element, t }) as Promise<ElementParams>;
+  const rig = await read('rig');
+  assert.equal(rig.params.filter((p) => p.control).length, 7);
+  assert.deepEqual(rig.now!.aim, [1, 2, 3]);
+  const link = (attr: string, name: string, element = 'twin') => call('link_value', { element, attr, source: { element: 'rig', attr: name } });
+  await link('blink', 'blinkOn');
+  await link('glassesColor', 'accent');
+  await link('pitch', 'gaze.x');
+  await link('yaw', 'turn', 'kiko');
+  const sum = 'prop("rig","turn") + prop("rig","aim.z") * 2';
+  const edit = { element: 'twin', attr: 'yaw', expression: sum };
+  const done = await call('link_value', edit);
+  assert.ok(!done.tree);
+  const info = await read('twin');
+  assert.equal(info.now!.yaw, 14);
+  assert.equal(info.now!.pitch, 4);
+  assert.equal(info.now!.blink, false);
+  assert.equal(info.now!.glassesColor, '#ff6600');
+  const yaw = info.params.find((p) => p.name === 'yaw')!;
+  assert.equal(yaw.sources?.length, 2);
+  const kept = source();
+  for (const change of [
+    edit,
+    { ...edit, expected: yaw.expected, expression: 'prop("twin","yaw")' },
+    { ...edit, expected: yaw.expected, expression: 'prop("rig","blinkOn")*2' },
+  ])
+    await assert.rejects(call('link_value', change));
+  assert.equal(source(), kept);
+  await call('link_value', { element: 'twin', attr: 'yaw', expected: yaw.expected, detachAt: 0 });
+  assert.equal((await read('twin')).now!.yaw, 14);
+  await call('edit_elements', {
+    elements: [
+      {
+        element: 'rig',
+        keyframes: {
+          turn: [
+            { t: 0, v: 10 },
+            { t: 1, v: 25 },
+          ],
+        },
+      },
+    ],
+  });
+  assert.equal((await read('kiko', 1)).now!.yaw, 25);
+  await call('edit_elements', {
+    elements: [
+      {
+        element: 'rig',
+        keyframes: {
+          blinkOn: [
+            { t: 0, v: false },
+            { t: 1, v: true },
+          ],
+          accent: [
+            { t: 0, v: '#ff6600' },
+            { t: 1, v: '#00ccff' },
+          ],
+        },
+      },
+    ],
+  });
+  const end = await read('twin', 1),
+    start = await read('twin', 0);
+  assert.equal(end.now!.blink, true);
+  assert.equal(start.now!.blink, false);
+  assert.notEqual(end.now!.glassesColor, start.now!.glassesColor);
+  const driven = (await read('kiko')).params.find((p) => p.name === 'yaw')!;
+  assert.equal(driven.mapping?.min, -60);
+  assert.equal(driven.mapping?.max, 60);
+  await call('edit_elements', { elements: [{ element: 'kiko', mapping: { attr: 'yaw', expected: driven.expected, high: 30, low: -30 } }] });
+  assert.equal((await read('kiko', 1)).now!.yaw, 12.5);
+  assert.equal((await read('twin', 1)).now!.yaw, 14);
+  await assert.rejects(link('turn', 'turn', 'rig'));
+  await assert.rejects(link('roll', 'accent'));
 });

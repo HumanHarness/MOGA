@@ -352,6 +352,11 @@ export type WhereElement = {
   /** Its stretch on the film's clock (seconds). */
   start: number;
   end: number;
+  /** Feedback on a stretch: the part of the stretch the element is in, on the film's clock (none when it is not in it). */
+  inRange?: { start: number; end: number };
+  /** The moment, or that part of the stretch, on the element's own clock, where its keyframes are (none when it is not
+   * on screen then). */
+  own?: { start: number; end?: number };
 };
 
 export type Where = {
@@ -430,6 +435,8 @@ export type NoteReply = {
   /** Who exactly: whose account, which device, which program (ops/inbox.ts). */
   by?: Who;
   text: string;
+  /** What else it points at, as a note's mentions (skill:<name>, media:<path>, …). */
+  mentions?: string[];
   at: string;
   commit?: string;
   /** A person's decision about a version, separate from the change that fixed the feedback. */
@@ -733,7 +740,7 @@ export type ComponentSchema = {
   properties: Record<string, PropSchema>;
   /** project: one of the project's own (components/<tag>/). */
   'x-moga-source'?: 'project';
-  /** How it is shown on its own (preview_component, the Hub's live preview, its cover), in a 1920×1080 frame. */
+  /** How it is shown on its own (look, the Hub's live preview, its cover), in a 1920×1080 frame. */
   'x-moga-preview'?: PreviewHint;
   /** Its colour label (core/labels.ts LABELS): how the library and the Hub's chips colour it. Default teal. */
   'x-moga-label'?: Label;

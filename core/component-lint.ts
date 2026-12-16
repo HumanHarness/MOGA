@@ -47,7 +47,7 @@ export function paramGroupFinding(tag: string, schema: Pick<ComponentSchema, 'pr
   };
 }
 
-/** The component rules that stop a component from drawing as asked (preview_component refuses on them). */
+/** The component rules that stop a component from drawing as asked (look refuses on them). */
 export const COMPONENT_ERRORS = new Set(Object.keys(COMPONENT_RULES).filter((r) => COMPONENT_RULES[r]!.sev === 'error'));
 
 // A position or a move of a part, by name: x, y, left, top, offsetX, posX, translateY, shiftX… Not a size (width,
