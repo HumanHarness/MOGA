@@ -15,7 +15,8 @@ import { dialogBox } from '../ui/dialog';
 import { rpc, WEB, type Timeline } from '../api';
 import type { RpcInput } from '../../core/operation-rpc.ts';
 import type { RenderedVideo } from '../../core/render-rpc.ts';
-import { composition, info, mode, playhead, selection, tabs, tellError, timeline } from '../store';
+import { composition, info, mode, playhead, selection, shownComposition, tabs, tellError, timeline } from '../store';
+import { tabComposition } from './history-list';
 import { open as openPanel } from '../panels';
 import { t as tr } from 'nsh/i18n';
 import { here, perScope, scoped, scopedComputed } from '../scope';
@@ -116,8 +117,6 @@ export const exportDialog = scoped(false);
 const targets = scoped<string[]>([]);
 /** Opened from the preview: this tab, or every composition tab. Opened from the library: what was picked. */
 const scope = scoped<'this' | 'tabs' | 'picked'>('this');
-/** Each target's size, frame rate and length, read as the dialog opens. */
-const dims = scoped<Record<string, Pick<Timeline, 'width' | 'height' | 'fps' | 'duration'>>>({});
 const file = scoped('');
 const range = scoped<'whole' | 'scene' | 'selection' | 'element'>('whole');
 /** The element the dialog can render alone: the one picked, as the dialog opens. */
@@ -142,38 +141,28 @@ export const pickedLayer = () => {
   return (s?.picks?.length === 1 ? s.picks[0].layer : s?.layer) ?? '';
 };
 
-const openComps = () => [
-  ...new Set(
-    tabs()
-      .filter((t) => t.kind === 'composition')
-      .map((t) => t.name),
-  ),
-];
+/** Every composition open in a tab, a TSX one (its file's tab) by its name. */
+const openComps = () => [...new Set(tabs().flatMap((t) => tabComposition(t) ?? []))];
 export const titleOf = (name: string) => info()?.compositions.find((c) => c.name === name)?.title ?? name;
+/** Written in TSX: the render takes it whole, opaque and as written, so no layer alone, clear ground or other language
+ * (ops/registry/render.ts). */
+export const isTsx = (name: string) => info()?.compositions.find((c) => c.name === name)?.format === 'tsx';
+/** Whether any composition the dialog exports is written in TSX. */
+const written = () => targets().some(isTsx);
 /** Only the open composition alone has a scene under the playhead and a stretch picked on the ruler. */
-const single = () => targets().length === 1 && targets()[0] === composition();
+const single = () => targets().length === 1 && targets()[0] === shownComposition();
 
-function setTargets(names: string[]) {
-  targets.set(names);
-  const update = dims.update;
-  for (const n of names)
-    if (!dims()[n])
-      void rpc('timeline', { composition: n }).then(
-        ({ width, height, fps, duration }) => update((d) => ({ ...d, [n]: { width, height, fps, duration } })),
-        () => {},
-      );
-}
 
 /** The dialog's settings, from the start: for the open composition, or for the compositions named. False when there
  * is nothing to export. */
 function prepare(names?: string[]) {
-  const list = names?.length ? names : composition() ? [composition()] : [];
+  const list = names?.length ? names : shownComposition() ? [shownComposition()] : [];
   if (!list.length) return false;
   scope.set(names?.length ? 'picked' : 'this');
-  setTargets(list);
+  targets.set(list);
   file.set(list[0]);
   range.set(single() && stretch() ? 'selection' : 'whole');
-  alone.set(single() ? pickedLayer() : '');
+  alone.set(single() && !written() ? pickedLayer() : '');
   pickFormat('mp4');
   resetDeck();
   theme.set(mode());
@@ -210,11 +199,13 @@ export function renderNow(all = false) {
 }
 
 const FILE = /^[^\\/:*?"<>|]{1,80}$/;
-const dimOf = (name: string) => (name === composition() && timeline() ? timeline()! : dims()[name]);
+/** A composition's size, frame rate and length: the open one's timeline, else as info lists it (a TSX one too). */
+export const formatOf = (name: string): Pick<Timeline, 'width' | 'height' | 'fps' | 'duration'> | undefined =>
+  name === composition() && timeline() ? timeline()! : info()?.compositions.find((c) => c.name === name);
 const even = (n: number) => Math.round(n / 2) * 2;
 /** How long one composition's video is, by the range picked. */
 const secondsOf = (name: string) => {
-  const d = dimOf(name);
+  const d = formatOf(name);
   if (!d) return 0;
   if (single() && range() === 'scene' && sceneNow()) return sceneNow()!.end - sceneNow()!.start;
   if (single() && range() === 'selection' && stretch()) return stretch()!.to - stretch()!.from;
@@ -234,7 +225,7 @@ const sizeOf = (k: number) => {
   const all = [
     ...new Set(
       targets()
-        .map((n) => dimOf(n))
+        .map((n) => formatOf(n))
         .filter(Boolean)
         .map((d) => `${even(d!.width * k)}×${even(d!.height * k)}`),
     ),
@@ -242,7 +233,7 @@ const sizeOf = (k: number) => {
   return all.length === 1 ? all[0] : null;
 };
 const pixels = () => sizeOf(size() === 'half' ? 0.5 : 1) ?? (size() === 'half' ? tr('export.size_half') : tr('export.size_full'));
-const fpsLabel = () => [...new Set(targets().map((n) => dimOf(n)?.fps ?? 30))].join('/');
+const fpsLabel = () => [...new Set(targets().map((n) => formatOf(n)?.fps ?? 30))].join('/');
 const count = () => targets().length * langs().length;
 const clock = () => {
   const d = new Date();
@@ -299,15 +290,15 @@ async function enqueue(folder?: string) {
   const added: Entry[] = [];
   try {
     for (const name of names) {
-      const d = w.run(() => dimOf(name)) ?? (await rpc('timeline', { composition: name }, w));
+      const d = w.run(() => formatOf(name)) ?? (await rpc('timeline', { composition: name }, w));
       const secs = w.run(() => secondsOf(name)) || d.duration;
       // one file per composition: the name typed for one, the composition's own name for several
       const stem = many ? name : filename;
       const split = ls.length > 1;
       for (const l of ls) {
         // one pin per video, taken now (a render releases its pin when it ends): what is edited from here on does not
-        // reach these videos
-        const pin = (await rpc('pin', { composition: name, ...(l ? { lang: l } : {}) }, w)).pin;
+        // reach these videos. A TSX composition has none: the render reads its files (ops/registry/render.ts)
+        const pin = w.run(() => isTsx(name)) ? name : (await rpc('pin', { composition: name, ...(l ? { lang: l } : {}) }, w)).pin;
         const file = `${stem}${split && l ? '-' + l : ''}.${ext}`;
         const out = folder ? exportPath(folder, file) : `out/${file}`;
         added.push({
@@ -555,8 +546,8 @@ export const moreItems = () => {
   const n = openComps().length;
   return [
     { value: 'tabs', title: tr('export.render_tabs', { n }), icon: 'film' as const, disabled: n < 2 },
-    { value: 'dialog', title: tr('export.render_settings'), icon: 'sliders-horizontal' as const, disabled: !composition() },
-    { value: 'layer', title: tr('export.offer_layer'), icon: 'layers' as const, disabled: !composition() || !pickedLayer() },
+    { value: 'dialog', title: tr('export.render_settings'), icon: 'sliders-horizontal' as const, disabled: !shownComposition() },
+    { value: 'layer', title: tr('export.offer_layer'), icon: 'layers' as const, disabled: !composition() || isTsx(composition()) || !pickedLayer() },
     { value: 'composition', title: zipped(tr('export.file_composition')), icon: DEFAULT_ICON, disabled: !composition() },
     { value: 'asset', title: zipped(tr('export.file_asset')), icon: 'shapes' as const, disabled: !p?.asset },
     { value: 'component', title: tr('export.file_component'), icon: 'file-code' as const, disabled: !p?.component },
@@ -597,7 +588,7 @@ export function ExportButton() {
 export function ExportDialog() {
   const label = 'text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium text-muted-foreground';
   const note = 'text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground';
-  const others = () => (info()?.langs ?? []).slice(1);
+  const others = () => (written() ? [] : (info()?.langs ?? []).slice(1));
   // several at once, one video each; the last one picked stays
   const toggleLang = (l: string) => langs.update((a) => (a.includes(l) ? (a.length > 1 ? a.filter((x) => x !== l) : a) : [...a, l]));
   const many = () => targets().length > 1;
@@ -611,7 +602,7 @@ export function ExportDialog() {
   };
   const pickScope = (v: 'this' | 'tabs') => {
     scope.set(v);
-    setTargets(v === 'tabs' ? openComps() : [composition()]);
+    targets.set(v === 'tabs' ? openComps() : [shownComposition()]);
     if (v === 'tabs') {
       range.set('whole');
       resetDeck();
@@ -683,7 +674,7 @@ export function ExportDialog() {
               <Text class={note}>{tr('export.range_element_note')}</Text>
             </If>
           </View>
-          <FormatPicker label={label} note={note} />
+          <FormatPicker label={label} note={note} opaque={written()} />
           <View class="gap-(--space-2)">
             <Text class={label}>{tr('export.quality')}</Text>
             <Segmented
