@@ -1,7 +1,7 @@
 // The elements a reply's calls touched, for the chips under each call in the conversation.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { comparisonsOf, itemsOf, touchesOf, type ToolCall, type Unit } from '../studio/features/call-touches.ts';
+import { placesOf, comparisonsOf, itemsOf, touchesOf, type ToolCall, type Unit } from '../studio/features/call-touches.ts';
 
 const unit = (layer: string, status: Unit['status'], composition = 'teaser'): Unit => ({ kind: 'layer', composition, layer, status });
 const call = (name: string, input: unknown, ok = true): ToolCall => ({ name, input, ok });
@@ -171,5 +171,18 @@ test('a failed, unconfirmed or unpinned call never offers an approximation', () 
       ...[-1, '2', NaN, Infinity].map((t) => call('show_in_studio', { ...input, t })),
     ]),
     [],
+  );
+});
+
+test('chat opens the linked attribute and version pair, skipping failures', () => {
+  const ref = { composition: 'linear', element: 'twin', attr: 'yaw', t: 0.5 };
+  assert.deepEqual(
+    placesOf([
+      call('link', ref),
+      call('link', ref, false),
+      call('link', { composition: 'linear', diff: 'abc..def' }),
+      call('link', { composition: 'linear', diff: '..' }),
+    ]),
+    [ref, { composition: 'linear', diff: { from: 'abc', to: 'def' } }],
   );
 });

@@ -13,6 +13,9 @@ import { cloudProject } from './cloud-sync';
 import { lookAt } from './history';
 import { openCompare } from './review';
 import { goTo, openLinkedCloud } from './projects';
+import { openComparison } from './version-grid';
+import { focusedMap } from './graph-focus';
+import { openProperty } from './open-property';
 import { RELEASES } from './download';
 
 /** The address this page was opened at: what it names is opened as the app starts (App.tsx start). */
@@ -28,7 +31,16 @@ export function placeNow(): Place {
   return {
     project: cloudProject() ?? undefined,
     local,
-    tab: t && (t.kind === 'composition' || t.kind === 'asset' || t.kind === 'reference') ? { kind: t.kind, name: t.name } : undefined,
+    tab:
+      t?.kind === 'tsx' && !c?.grid && t.name.startsWith('compositions/')
+        ? { kind: 'composition', name: t.name.slice('compositions/'.length).replace(/\.tsx$/, '') }
+        : t && (t.kind === 'composition' || t.kind === 'asset' || t.kind === 'reference') && !c?.grid
+          ? { kind: t.kind, name: t.name }
+          : undefined,
+    ...(t?.kind === 'tsx' && !c && focusedMap()?.path === t.name ? { element: focusedMap()!.element, attr: focusedMap()!.attr } : {}),
+    ...(c?.grid?.every((s) => s.composition && s.id && s.id !== 'now')
+      ? { compare: c.grid.map((s) => ({ composition: s.composition!, version: s.id, branch: s.branch })) }
+      : {}),
     // a version against the one before it is named by the version alone, as an agent's link names it
     diff:
       c && !c.grid && !c.chat && c.to
@@ -84,6 +96,10 @@ export async function goToPlace(p: Place): Promise<boolean> {
 export async function showPlace(p: Place) {
   const w = here();
   const names = w.run(() => info());
+  if (p.compare) {
+    w.run(() => openComparison(p.compare!, p.t));
+    return;
+  }
   if (p.tab) {
     const there =
       p.tab.kind === 'composition'
@@ -91,17 +107,23 @@ export async function showPlace(p: Place) {
         : p.tab.kind === 'asset'
           ? names?.assets.includes(p.tab.name)
           : true;
-    if (there) w.run(() => openTab({ kind: p.tab!.kind, name: p.tab!.name }));
+    const comp = p.tab.kind === 'composition' && names?.compositions.find((c) => c.name === p.tab!.name);
+    if (comp && 'format' in comp && comp.format === 'tsx') {
+      if (p.element && !p.diff) return w.run(() => openProperty(comp.name, p.element!, p.attr, p.t));
+      w.run(() => openTab({ kind: 'tsx', name: 'compositions/' + comp.name + '.tsx' }));
+    } else if (there) w.run(() => openTab({ kind: p.tab!.kind, name: p.tab!.name }));
     else w.run(() => tell(tr('place.tab_gone', { name: p.tab!.name })));
   }
   if (p.diff) {
     const d = p.diff;
     if (d.from)
-      w.run(() => openCompare({ from: d.from!, to: d.to, title: tr('place.diff_title'), composition: p.tab?.kind === 'composition' ? p.tab.name : undefined }));
+      w.run(() =>
+        openCompare({ at: p.t, from: d.from!, to: d.to, title: tr('place.diff_title'), composition: p.tab?.kind === 'composition' ? p.tab.name : undefined }),
+      );
     else {
       await w.run(loadVersions);
       const c = w.run(() => versions().find((v) => v.id === d.to));
-      if (c?.parent) w.run(() => lookAt(c));
+      if (c?.parent) w.run(() => lookAt(c, p.t));
       else w.run(() => tell(tr('place.version_gone')));
     }
   }

@@ -48,12 +48,38 @@ export function callsOf(c: ToolCall): ToolCall[] {
   return list.map((x) => ({ name: str(rec(x).name), input: rec(x).input ?? {}, ok: rec(x).ok === false ? false : c.ok }));
 }
 
+/** A chip replays a successful reference in this project, never the execution of the tool. */
+export function placesOf(tools: ToolCall[]) {
+  const out: { composition: string; element?: string; attr?: string; diff?: { from?: string; to: string }; t?: number }[] = [];
+  for (const c of tools.flatMap(callsOf)) {
+    const name = opName(c.name);
+    if (c.ok !== true || !['link', 'show_in_studio'].includes(name)) continue;
+    const i = rec(c.input),
+      composition = str(i.composition),
+      element = str(i.element),
+      attr = str(i.attr),
+      t = i.t;
+    if (!composition || i.compare || i.guide || i.reference || i.asset || (t !== undefined && (typeof t !== 'number' || !Number.isFinite(t) || t < 0)))
+      continue;
+    const pair = str(i.diff).split('..');
+    if (i.diff && (pair.length > 2 || !pair.every((p) => /^[\w-]{1,64}$/.test(p)))) continue;
+    if (!element && !i.diff && name !== 'link') continue;
+    out.push({
+      composition,
+      ...(element ? { element, attr: attr || undefined } : {}),
+      ...(i.diff ? { diff: { from: pair.length === 2 ? pair[0] : undefined, to: pair.at(-1)! } } : {}),
+      ...(t === undefined ? {} : { t }),
+    });
+  }
+  return out;
+}
+
 /** A reply keeps tool inputs, not their results. Only explicitly pinned sources can be reopened:
  * omitted versions and "now" would show different work later. A failed batch may have stopped early. */
 export function comparisonsOf(tools: ToolCall[]) {
   const out: { compare: ComparisonSource[]; t?: number }[] = [];
   for (const c of tools.flatMap(callsOf)) {
-    if (c.ok !== true || opName(c.name) !== 'show_in_studio') continue;
+    if (c.ok !== true || !['link', 'show_in_studio'].includes(opName(c.name))) continue;
     const input = rec(c.input);
     const { compare, t } = input;
     if (['composition', 'asset', 'guide', 'element', 'task', 'auto'].some((key) => key in input)) continue;

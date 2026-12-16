@@ -5,6 +5,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { createMcpServer } from '../mcp/server.ts';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { REPO } from './helpers.ts';
@@ -13,7 +15,8 @@ import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import type { ElementParams } from '../core/params.ts';
 import { tsxProps } from '../ops/tsx-compile.ts';
-import { planMapping } from '../core/tsx-mapping.ts';
+import { parsePlace } from '../core/place-link.ts';
+import { planMapping, mappedValue, readMap } from '../core/tsx-mapping.ts';
 import { readTsx } from '../ops/tsx-nodes.ts';
 
 const file = 'compositions/acceptance.tsx';
@@ -53,6 +56,7 @@ test('Kiko on the real MCP server and built-in toolsets: propose, guard, apply t
   const { tools } = await c.listTools();
   for (const mode of [undefined, 'compose', 'edit'] as const) {
     const list = toolset(tools, '', undefined, mode).functions();
+    if (mode) assert.ok(JSON.stringify(list.find((x) => x.function.name === 'link')?.function.parameters).includes('"compare"'));
     for (const [name, key] of [
       ['edit_elements', '"mapping"'],
       ['element_params', '"proposeMapping"'],
@@ -98,6 +102,25 @@ test('Kiko on the real MCP server and built-in toolsets: propose, guard, apply t
     assert.equal((await read({ t })).now?.yaw, t * 31);
     assert.equal((await read({ t, element: 'kiko' })).now?.yaw, t * 12);
   }
+  const follow = { attr: 'yaw', driver: 'twin', driverAttr: 'yaw', min: 0, max: 31, low: 0, high: -32 };
+  for (const curve of ['quad', 'smooth', 'step', [0.3, 0.1, 0.5, 0.8], 'linear'] as const) {
+    await change({ element: 'kiko', mapping: { ...follow, curve } });
+    const p = (await read({ element: 'kiko' })).params.find((x) => x.name === 'yaw')!;
+    assert.deepEqual(p.mapping?.curve ?? 'linear', curve);
+    assert.deepEqual(readMap(p.expected!), p.mapping);
+    for (const t of [0.25, 0.5, 1]) {
+      const actual = Number((await read({ element: 'kiko', t })).now?.yaw);
+      assert.ok(Math.abs(actual - mappedValue(p.mapping!, 31 * t)) < 0.005, String(curve) + ' at ' + t + ' got ' + actual);
+      if (curve === 'quad' && t === 0.5) assert.equal(actual, -8);
+    }
+  }
+  const url = await call('link', { composition: 'acceptance', element: 'kiko', attr: 'yaw', t: 0.5 });
+  assert.equal(parsePlace(url.desktop).attr, 'yaw');
+  await assert.rejects(call('link', { ...target, attr: 'bogus' }));
+  const linked = source();
+  await assert.rejects(change({ element: 'twin', mapping: { ...follow, driver: 'kiko' } }), /before|cycle/);
+  await assert.rejects(change({ element: 'kiko', mapping: { attr: 'yaw', curve: 'quad', clamp: false } }), /clamp/);
+  assert.equal(source(), linked);
   await change({ element: 'twin', mapping: { attr: 'yaw', action: 'keys' } });
   assert.deepEqual((await read()).params.find((p) => p.name === 'yaw')?.stops, [
     { t: 0, v: 0 },
@@ -107,6 +130,34 @@ test('Kiko on the real MCP server and built-in toolsets: propose, guard, apply t
   const sampled = await tsxProps(dir, file, 'twin', 0.5);
   assert(Array.isArray(sampled));
   assert.equal(sampled.find((p) => p.name === 'yaw')?.value, 15.5);
+});
+test('an MCP connection answering a compact conversation can link a Kiko attribute', async (t) => {
+  const { dir } = project();
+  const ctx = createContext(dir);
+  t.after(async () => {
+    await ctx.renderer.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  for (const mode of ['compose', 'edit'] as const) {
+    const chat = ctx.chats.create({ engine: 'api', mode }, 'acceptance');
+    const { server } = createMcpServer(ctx, { by: { chat: chat.id, message: 'test' } });
+    const client = new Client({ name: 'mapping-links', version: '1' });
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    try {
+      await server.connect(a);
+      await client.connect(b);
+      const { tools } = await client.listTools();
+      const link = tools.find((tool) => tool.name === 'link');
+      assert.ok(link?.inputSchema.properties?.compare);
+      assert.ok(link?.inputSchema.properties?.attr);
+      const result = await client.callTool({ name: 'link', arguments: { ...target, attr: 'yaw', t: 0.5 } });
+      assert.ok(!result.isError);
+      assert.match(JSON.stringify(result.content), /attr=yaw/);
+    } finally {
+      await client.close();
+      await server.close();
+    }
+  }
 });
 test('Kiko guarded conversion rejects stale source keys and clipping without losing a formula', async (t) => {
   const { dir, source } = project();
