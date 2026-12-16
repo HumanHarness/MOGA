@@ -4,7 +4,7 @@
 // chat's composer. Picked on the frame, it sits under the picked box (over it when there is no room below), never over
 // a handle, and keeps out of the way while the box is moved, scaled or turned; picked anywhere else, it sits under where
 // the hand let go (over it when there is no room below). It stays inside the window.
-import { computed, signal, untracked, View } from 'nsh';
+import { computed, signal, untracked, View, type ViewRef } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { Button, IconButton } from '../ui/button';
 import { TOUCH } from '../ui/touch';
@@ -49,6 +49,19 @@ export const noteFrameAt = (page: { x: number; y: number }, k: number) => {
   const p = unzoom(page);
   if (Number.isFinite(p.x) && Number.isFinite(p.y) && k > 0) frameAt = { ...p, k };
 };
+/** The frame view's ref and layout handler: it is measured each time it is laid out, so what opens by the frame knows
+ * where it is before the pointer has been over it. `ref` is the view's other ref, if any (the guide's spot). */
+export function frameLayout(ref: ((r: ViewRef) => void) | undefined, k: () => number) {
+  let view: ViewRef | undefined;
+  return {
+    ref: (r: ViewRef) => ((view = r), ref?.(r)),
+    onLayout: () =>
+      void view?.measure().then(
+        (m) => m && noteFrameAt(m.pagePosition, k()),
+        () => null,
+      ),
+  };
+}
 /** The pointer on the frame, pressed or passing over it: `page` where it is in the window (as the event has it, before
  * the UI's zoom), `at` where on the frame, `k` the frame's points per frame pixel. A zoomed-in picture moves under the
  * pointer without a new layout, so the pointer keeps it current. */

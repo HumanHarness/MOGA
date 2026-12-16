@@ -11,7 +11,7 @@ import { spot, type Point } from '../ui/spot';
 import { wheelScrub } from './wheel-scrub';
 import { aroundWheel } from './preview-wheel';
 import { previewZoom, ZoomedFrame, type FrameZoom } from './preview-zoom';
-import { noteFrame, noteFrameAt } from './pick-toolbar';
+import { frameLayout, noteFrame } from './pick-toolbar';
 import type { Region } from '../api';
 import { Box } from '../ui/pick-box';
 import { pickLabels } from './pick-labels';
@@ -230,7 +230,6 @@ function Canvas(props: { width: number; height: number; onDown?: () => void; zoo
   let lassoing = false;
   // a press on the picked elements' transform box is its drag: a move, a scale, a turn, the anchor (transform-box.tsx)
   let transforming = false;
-  let inspector: ViewRef | undefined;
   const grant = (e: Point, guided = false) => {
     if (!guided) props.onDown?.();
     if (!guided) noteFrame({ x: e.pageX, y: e.pageY }, { x: e.locationX, y: e.locationY }, k());
@@ -293,7 +292,7 @@ function Canvas(props: { width: number; height: number; onDown?: () => void; zoo
     const result = click(a.x, a.y, current);
     lastClick = held?.shift || held?.control || held?.platform ? undefined : { press, current, result };
   };
-  const guideRef = spot('inspector', undefined, { drag: { grant: (e: Point) => grant(e, true), move, release } });
+  const frameAt = frameLayout(spot('inspector', undefined, { drag: { grant: (e: Point) => grant(e, true), move, release } }), () => untracked(k)); // the guide's pointer drags a box (or clicks) here through these same handlers
   return (
     <RightMenu items={previewMenu} onOpenChange={(open) => open && pickUnderPointer()} class="absolute inset-0">
       <View
@@ -319,15 +318,7 @@ function Canvas(props: { width: number; height: number; onDown?: () => void; zoo
           playing.set(false);
           playhead.set(t);
         })}
-        // the guide's pointer drags a box (or clicks) here through these same handlers
-        ref={(r: ViewRef) => ((inspector = r), guideRef?.(r))}
-        // where the frame is in the window, for what opens by it (pick-toolbar.tsx, selection-toolbar.tsx)
-        onLayout={() =>
-          void inspector?.measure().then(
-            (m) => m && noteFrameAt(m.pagePosition, untracked(k)),
-            () => null,
-          )
-        }
+        {...frameAt}
         onStartShouldSetResponder={() => true}
         onResponderGrant={(e: Point) => grant(e)}
         onResponderMove={move}
