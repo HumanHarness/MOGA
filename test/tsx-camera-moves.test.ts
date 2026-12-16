@@ -244,3 +244,75 @@ test('a position triple stays one triple when reparenting a camera', async () =>
   const { pose } = await run('camera_rig', { composition: 'film' });
   nearVec(pose.eye, [640, 360, 900], 0.001);
 });
+
+test('Camera cuts share the timeline and named edits leave the filming camera alone', async () => {
+  const { run, text } = project(`
+<Null id="pivot" x={640} y={360} scaleZ={2}/>
+<Camera id="a" parent="pivot" duration={3} position={[0,0,600]} rotateY={[{at:0,value:0},{at:2,value:20}]} lens={600} focusDistance={440}/>
+<Camera id="b" start={1} duration={1} target={[640,360,0]} lens="50mm" shutter={120}/>
+`);
+  const read = (frame: number, element?: string) => run('get_composition', { name: 'film', cameras: true, frame, ...(element ? { element } : {}) });
+  for (const [frame, id] of [
+    [29, 'a'],
+    [30, 'b'],
+    [59, 'b'],
+    [60, 'a'],
+    [89, 'a'],
+    [90, null],
+  ] as const)
+    assert.equal((await read(frame)).active, id);
+  const {
+    cameras: [a, b],
+    gaps,
+  } = await read(45);
+  assert.deepEqual(a.span, [0, 90]);
+  assert.deepEqual(a.effective, [
+    [0, 30],
+    [60, 90],
+  ]);
+  assert.deepEqual(gaps, [[90, 240]]);
+  assert.equal(a.parent, 'pivot');
+  nearVec(a.local.position, [0, 0, 600]);
+  nearVec(a.world.eye, [640, 360, 1200]);
+  near(a.local.rotateY, 15);
+  nearVec(b.local.target, [640, 360, 0]);
+  near(b.local.lens, LENS);
+  const rows = await run('timeline_rows', { composition: 'film' });
+  assert.deepEqual(rows.rows.find((r: { id: string }) => r.id === 'a').tsx.filming, a.effective);
+  await assert.rejects(read(45, 'missing'), /Choose a, b/);
+  const edit = (e: Record<string, unknown>) => run('edit_elements', { composition: 'film', elements: [{ element: 'a', ...e }] });
+  await edit({ props: { lens: 850 } });
+  const selected = await read(45, 'a');
+  assert.equal(selected.active, 'b');
+  assert.equal(selected.cameras[0].local.lens, 850);
+  near(selected.cameras[0].local.rotateY, 15);
+  assert.deepEqual((await read(45, 'b')).cameras[0], b);
+  await edit({
+    start: '2f',
+    end: '89f',
+    keyframes: {
+      position: [
+        { t: 0, v: [0, 0, 500] },
+        { t: 2, v: [0, 0, 700] },
+      ],
+      rotateX: [
+        { t: 0, v: 0 },
+        { t: 2, v: 10 },
+      ],
+    },
+  });
+  const trimmed = (await read(30, 'a')).cameras[0];
+  assert.deepEqual(trimmed.span, [2, 89]);
+  assert.deepEqual(trimmed.effective, [
+    [2, 30],
+    [60, 89],
+  ]);
+  assert.ok(trimmed.local.position[2] > 500 && trimmed.local.position[2] < 700);
+  assert.deepEqual((await read(45, 'b')).cameras[0], b);
+  await edit({ order: 'front' });
+  assert.equal((await read(45)).active, 'a');
+  await run('set_layers', { composition: 'film', elements: ['a'], off: true });
+  assert.equal((await read(45)).active, 'b');
+  assert.equal((await read(60)).active, null);
+  assert.match(text(), /shutter=\{120\}/);
+});

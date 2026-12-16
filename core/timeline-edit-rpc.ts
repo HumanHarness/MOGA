@@ -448,7 +448,16 @@ export type TimelineRow = {
    * children's ids in the order written, and whether any of its attributes has keyframes. Under a camera (one in its
    * container) a layer is in depth or flat (`fixed`), the timeline's 3D switch; `parent` is the layer beside it that it
    * follows (docs/decisions/camera.md, points 5 and 6). */
-  tsx?: { path: string; tag: string; children: string[]; keyed: boolean; depth?: 'in' | 'flat'; parent?: string };
+  tsx?: {
+    path: string;
+    tag: string;
+    children: string[];
+    keyed: boolean;
+    depth?: 'in' | 'flat';
+    parent?: string;
+    filming?: [number, number][];
+    blur?: { off: boolean; own: boolean; inherited: boolean };
+  };
   clips: RowClip[];
 };
 /** The timeline panel's view of a composition: the version it was read at (base for the operations it sends), how it
