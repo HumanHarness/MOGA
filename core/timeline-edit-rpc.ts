@@ -260,6 +260,12 @@ export const timelineEditInputs = {
       at: { type: 'number', minimum: 0, description: 'Composition seconds: the moment changed (the playhead)' },
       move: point('Frame pixels to move by'),
       scale: { type: 'number', exclusiveMinimum: 0, description: 'A factor to scale by, around pivot' },
+      stretch: {
+        type: 'object',
+        properties: { x: { type: 'number', exclusiveMinimum: 0 }, y: { type: 'number', exclusiveMinimum: 0 } },
+        additionalProperties: false,
+        description: 'Factors to stretch each element by along its own x and y (its scaleX and scaleY), around pivot: a side handle of the transform box',
+      },
       rotate: { type: 'number', description: 'Degrees to turn by (clockwise), around pivot' },
       pivot: point('Frame pixels scale and rotate go around (default: each element’s own anchor)'),
       anchor: point('One element: its anchor’s new place in its own pixels; it does not move on the frame'),

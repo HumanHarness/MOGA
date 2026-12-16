@@ -252,6 +252,7 @@ test/params.test.ts
 test/path.test.ts
 test/perf-lint.test.ts
 test/performance-keys.test.ts
+test/pick-under.test.ts
 test/place-link.test.ts
 test/plays.test.ts
 test/pr-evidence.test.ts
@@ -305,6 +306,7 @@ test/rpc-child.test.ts
 test/said-clusters.test.ts
 test/sample-package.test.ts
 test/sampler.test.ts
+test/scale-lock.test.ts
 test/scene-ci.test.ts
 test/search-words.test.ts
 test/secrets.test.ts
