@@ -350,7 +350,6 @@
         "ops/cef.ts",
         "ops/engine-history.ts",
         "ops/engine-preview.ts",
-        "ops/market-source.ts",
         "ops/tsx-compile.ts",
         "ops/frame-keys.ts",
         "ops/render-jobs.ts",
@@ -455,6 +454,7 @@
       "level": 7,
       "modules": [
         "ops/registry.ts",
+        "ops/market-source.ts",
         "core/operation-rpc.ts",
         "core/library-rpc.ts",
         "core/curve-preset-rpc.ts",

@@ -5,7 +5,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { PNG } from 'pngjs';
 import { COMPONENT_ERRORS, lintDoc } from '../../core/lint.ts';
-import { PREVIEW_FRAME, previewDoc, previewHint } from '../component-build.ts';
+import { componentSource, FPS } from './component-source.ts';
+import { previewDoc, previewHint } from '../component-build.ts';
 import { readProjectComponents } from '../components.ts';
 import type { Context } from '../context.ts';
 import { trimRect, trimStills } from '../ink.ts';
@@ -26,7 +27,6 @@ type Request = {
   animate?: boolean;
 };
 
-const FPS = 30;
 export const componentKey = (name: string) => 'component-' + crypto.createHash('sha256').update(name).digest('hex').slice(0, 24);
 
 function samples(o: Request, dur: number) {
@@ -75,13 +75,7 @@ export async function componentFrames(ctx: Context, name: string, o: Request): P
         return ` ${k}={${JSON.stringify(v)}}`;
       })
       .join('');
-    const { width, height } = PREVIEW_FRAME;
-    // Definitions draw around their placement. Keep the origin on the wrapper so x and y can be parameters.
-    const source = `import Sample from "${from}";\nexport default (<Composition id="preview" width={${width}} height={${height}} duration={${dur}} fps={${FPS}} theme="${theme}" background="{md.sys.color.surface}">
-  <Group id="centre" x={${width / 2}} y={${height / 2}}>
-    <Sample id="item"${attrs} />
-  </Group>
-</Composition>);\n`;
+    const source = componentSource(from, dur, theme, attrs);
     fs.mkdirSync(folder, { recursive: true });
     fs.writeFileSync(file, source);
     try {
