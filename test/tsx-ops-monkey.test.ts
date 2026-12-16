@@ -128,6 +128,18 @@ function pickStep(r: () => number, text: string): Step {
     () => ({ op: 'add_note', input: { t: +(r() * 6).toFixed(2), text: 'monkey', element: name.split('/').slice(1).join('/') || undefined } }),
     () => ({ op: 'revert', input: { commit: 'HEAD' } }),
     () => ({ op: 'new_composition', input: { name: `part-${Math.floor(r() * 4)}`, tsx: true, duration: pick([1, 2]) } }),
+    // camera and null layers (issue 1637): added, linked to a parent beside them (kept where they are, or not), moved
+    () => ({ op: 'add_camera', input: { lens: pick([24, 50, 85]), at: +(r() * 4).toFixed(2) } }),
+    () => ({ op: 'add_null', input: { x: Math.round(r() * 1280), y: Math.round(r() * 720) } }),
+    () => {
+      const e = pick(top);
+      const beside = top.filter((x) => x !== e && x.path.split('/').length === e?.path.split('/').length);
+      return { op: 'set_parent', input: { element: e?.path ?? name, parent: pick([...beside.map((x) => x.el.id), null]) ?? null, keep: r() < 0.7 } };
+    },
+    () => ({
+      op: 'set_props',
+      input: { element: pick(top)?.path ?? name, props: { z: Math.round(r() * 400 - 200), rotateY: Math.round(r() * 120 - 60), rotateX: Math.round(r() * 60 - 30) } },
+    }),
   ];
   return pick(steps)();
 }
