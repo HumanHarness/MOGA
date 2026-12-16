@@ -8,14 +8,15 @@
 // `values` and `solo`. Not yet: `tune`, sound.
 import { cleanup, gpuView, signal, untracked, type WebViewRef } from 'nsh';
 import { groundsLast, nearestOver } from '../../core/near.ts';
+import type { PreviewBox } from '../../core/preview-boxes.ts';
 import { onFrame, picks, type Box, type Outline } from '../../runtime/region.ts';
 import { base } from '../api';
 import { bind, here } from '../scope';
 
 type Rate = { num: number; den: number };
 type Loaded = { width: number; height: number; fps: number; rate: Rate; duration: number; pickable: Record<string, string>; tracks: boolean };
-/** core/preview-boxes.ts `PreviewBox`, as the engine answers it: the local box's corners in frame pixels. */
-type EngineBox = { id: string; quad: [number, number][]; visible: boolean };
+/** core/preview-boxes.ts `PreviewBox`, as the engine answers it (engine/format/src/boxes.rs). */
+type EngineBox = PreviewBox;
 type Ask = { id: number; ask: object };
 type Answer = { id: number; answer?: unknown; error?: string };
 const makeStage = () =>
@@ -99,7 +100,8 @@ const toBoxes = (got: EngineBox[]) =>
         ys = b.quad.map((q) => q[1]);
       const x = Math.min(...xs),
         y = Math.min(...ys);
-      return { id: b.id, box: { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y } };
+      // the box as drawn (turned, through a camera) goes along: the transform box's edge and handles are drawn from it
+      return { id: b.id, box: { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y }, frame: b };
     });
 
 /** One engine stage, spoken to as a stage page is: `attach` gets what takes its messages (as a web view's ref takes
@@ -163,10 +165,10 @@ export function EngineView(props: {
   const rate = () => meta?.rate ?? { num: 30, den: 1 };
   const at = (seconds: number) => ({ frame: frameOf(seconds, rate()), rate: rate() });
   const owners = () => meta?.pickable ?? {};
-  const withScenes = (got: { id: string; box: Box }[]) =>
-    got.flatMap(({ id, box }) => {
+  const withScenes = (got: { id: string; box: Box; frame: PreviewBox }[]) =>
+    got.flatMap(({ id, box, frame }) => {
       const p = follow.find((f) => f.layer === id);
-      return p ? [{ scene: p.scene, layer: id, box }] : [];
+      return p ? [{ scene: p.scene, layer: id, box, frame }] : [];
     });
   /** Where the elements named are drawn at `seconds`, in drawing order (back to front). */
   const boxesAt = async (seconds: number, ids: string[]) => (meta && ids.length ? toBoxes(await ask<EngineBox[]>({ op: 'boxes', at: at(seconds), ids })) : []);
