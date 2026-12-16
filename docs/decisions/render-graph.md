@@ -180,7 +180,7 @@ nesting, media, or the order of adjustments and the camera.
 | 4   | Tokens and theme: a colour or size the elements name                                                                                                                                           | `put_token`, `delete_token`, `import_tokens`                                                                                                       | yes                                                      | keys + pixels, files              |
 | 5   | The film's own meta: size, fps, duration, ground                                                                                                                                               | `set_format`, `patch_composition`                                                                                                                  | yes                                                      | keys + pixels                     |
 | 6   | Inline groups, sequences (`dur`, `attach`), transitions and presentation, cards, `space: shared`                                                                                               | `edit_elements`, `patch_composition`, `stagger_layers`                                                                                             | yes, but `stagger_layers` (row 8)                        | keys + pixels                     |
-| 7   | Code, HTML and component elements: params, the page, a project component's source                                                                                                              | `add_code`, `edit_elements` (`param:`), `put_component`, `import_package`, `hub_import`                                                            | yes                                                      | keys + pixels                     |
+| 7   | Code, HTML and component elements: params, the page, a project component's source                                                                                                              | `add_code`, `edit_elements` (`param:`), `import_package`, `hub_import`                                                                             | yes                                                      | keys + pixels                     |
 | 8   | Props the catalogue lists as later: crop, clip and masks, path `d`, polygon and star kinds, split text, text hold and wrap; motion presets, path stops, motion blur, `fixed`                   | `edit_elements`, `set_motion`, `set_keyframe`, `set_param`                                                                                         | yes, but masks (none exist: `clipX`…`clipR` is the clip) | keys + pixels                     |
 | 9   | Assets and templates placed in a composition                                                                                                                                                   | `put_asset`, `use_template`, `promote_example`, `import_item`, `update_original`, `pick_variant`                                                   | yes, but `pick_variant` (row 13)                         | keys + pixels, files              |
 | 10  | The same change through each edit operation                                                                                                                                                    | `set_props`, `set_param`, `set_keyframe`, `move_element`, `patch_composition`, `put_composition`                                                   | yes, but `set_keyframe` (no `dur`: another motion)       | files: equal to `edit_elements`'s |
@@ -217,7 +217,7 @@ needs motion presets, so it comes with them (row 8). An operation draws only ele
 for a few (a part of a sequence) still runs; `MONKEY_SEEDS` runs more seeds of the key monkey by hand. Row 7: a code element whose page loads a script from the project
 (`media/lib/paint.js`) and reads a param, a project component (two, `mk-chip` and `mk-dot`) and a kept site's piece
 showing the site's own picture; the monkey gives the page again (`add_code`), sets and keys the param, saves the
-script by hand, puts the component's source and schema again (`put_component`), switches the tag, sets and keys an
+script by hand, puts the component's source and schema again on disk, switches the tag, sets and keys an
 attr, points the piece at another piece (or one that is not there), and saves the piece or its picture by hand. The
 key monkey's files and the cold project hold `components/` and `sites/`. Row 8: a shape's own SVG path, its kind
 (ellipse, polygon, star with its sides and inner radius), a line through a depth space (`points`), a text's wrap and
@@ -275,7 +275,7 @@ components or brings them from elsewhere. The monkey moves one or two of a compo
 composition of their own (`nest_elements`, a group among them; one pinned to another, one fixed on the frame of a
 moving camera, or a part of a sequence is refused, whole), makes every inline group a file (`separate_compositions`,
 late in a run so the steps on groups have their share first), makes an empty composition (`new_composition`), starts a
-project component (`put_component`, which the tag step can then pick), brings the chip in from a package
+project component (`import_package`, which the tag step can then pick), brings the chip in from a package
 (`import_package`, under another tag or over the project's own) and from MOGA Hub (`hub_import`, two versions: one
 that draws otherwise, one that draws as the project's chip does; the Hub's Worker runs in the process,
 `test/monkey/hub.ts`), writes a keyframe segment (`set_keyframe`), and works with a second project (the fixture's
@@ -374,7 +374,7 @@ What the first runs found:
   `space: shared` on an element that was not live.
 - **Not stale:** a renderer kept across renders draws a page's script, a piece and its picture saved again, as a new
   one does.
-- **Mutants:** a component's code version left out of the render key is caught at a `put_component` (seed 7, step
+- **Mutants:** a component's code version left out of the render key is caught at a component source change (seed 7, step
   139; seed 3, step 91); a page's own files left out, at the script saved again (seed 7, step 39; seed 3 missed it).
 - **Clip boxes clipped everything away.** The catalogue's values for `clipX` … `clipH` were fractions (0 to 1), but
   they are world pixels, so a clip left an element a box of one pixel or none: a test of opacity, not of the clip.
@@ -476,7 +476,7 @@ What the first runs found:
   original's version, which `update_original` moves on); neither draws. `drawnMeta` leaves them out too
   (`test/frame-keys.test.ts`, `test/exchange.test.ts`; found by the silent oracle).
 - **A project component started and undone could not be started again, and was listed as a broken one**: undo took
-  its files away and left its folder empty. An empty folder is no component now, and `put_component` takes it
+  its files away and left its folder empty. An empty folder is no component now, and `import_package` takes it
   (`test/components.test.ts`; found by the key monkey).
 - **`nest_elements` threw on an inline group or a sound** ("Cannot read properties of undefined"): it read the
   elements' times as painted layers, and a group is compiled as a group, a sound as neither (`test/nest-elements.test.ts`;
