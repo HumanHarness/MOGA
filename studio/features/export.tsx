@@ -152,7 +152,6 @@ const written = () => targets().some(isTsx);
 /** Only the open composition alone has a scene under the playhead and a stretch picked on the ruler. */
 const single = () => targets().length === 1 && targets()[0] === shownComposition();
 
-
 /** The dialog's settings, from the start: for the open composition, or for the compositions named. False when there
  * is nothing to export. */
 function prepare(names?: string[]) {
