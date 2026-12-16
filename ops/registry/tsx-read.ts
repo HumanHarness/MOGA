@@ -386,6 +386,8 @@ export async function tsxUsedIn(ctx: Context, rel: string): Promise<CompositionU
 
 /** Tags written in a composition that are not drawn, so not rows of its timeline. */
 const UNDRAWN = new Set(['Note', 'Section', 'Marker']);
+/** Layers a camera does not see as planes: cameras, nulls and sounds have no 3D switch. */
+const UNFILMED = new Set(['Camera', 'Null', 'Audio']);
 
 /** `timeline_rows` for a TSX composition: one row per element, top first (the last drawn on top), each by its path of
  * ids from the composition (`film/card/plate`: ids are only unique among siblings), its tag, its children's ids in the
@@ -414,11 +416,21 @@ export async function tsxTimelineRows(ctx: Context, rel: string): Promise<Timeli
       const src = el.tag === 'Video' && el.attrs.src ? valueOf(el.attrs.src) : null;
       const clip = { element: id, ...(src?.kind === 'text' ? { src: videoPath(ctx.project.dir, src.text) } : {}), type, start, end: Math.max(start, end) };
       const kids = el.children.filter((k) => !UNDRAWN.has(k.tag));
+      const filmed = written.some((x) => x.tag === 'Camera') && !UNFILMED.has(el.tag);
+      const fixed = el.attrs.fixed === undefined ? null : valueOf(el.attrs.fixed);
+      const follows = el.attrs.parent === undefined ? null : valueOf(el.attrs.parent);
       rows.push({
         id,
         label: el.id,
         layer: { type: clip.type, ...(parent ? { group: parent } : {}) },
-        tsx: { path: at.join('/'), tag: el.tag, children: kids.map((k) => k.id), keyed: keyed(el) },
+        tsx: {
+          path: at.join('/'),
+          tag: el.tag,
+          children: kids.map((k) => k.id),
+          keyed: keyed(el),
+          ...(filmed ? { depth: fixed?.kind === 'switch' && fixed.on ? ('flat' as const) : ('in' as const) } : {}),
+          ...(follows?.kind === 'text' ? { parent: follows.text } : {}),
+        },
         clips: [clip],
       });
       if (kids.length) {

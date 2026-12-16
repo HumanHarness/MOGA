@@ -1,10 +1,12 @@
 // The timeline's ＋ (docs/decisions/timeline.md §7.3): a text, a shape, an adjustment element or an empty composition,
 // added at the playhead (add_elements), 3 s, on the picked clip's track (up to a free one, as a paste goes) or above the
-// picked layer, and picked at once so it can be edited on the frame. One change, one undo.
+// picked layer, and picked at once so it can be edited on the frame. A camera and a null (docs/decisions/camera.md) are
+// added to a composition written in TSX from the playhead to its end (add_camera, add_null), on top. One change, one
+// undo.
 import { untracked } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import type { TimedElement } from '../../core/timeline-edit-rpc.ts';
-import { rpc } from '../api';
+import { op, rpc } from '../api';
 import { here } from '../scope';
 import { playhead, refresh, selection, tell, timelineComposition } from '../store';
 import { IconButton } from '../ui/button';
@@ -14,7 +16,7 @@ import { changedSince } from './held-timing';
 import { iconOfTrack } from './labels';
 import { rows } from './timeline-rows';
 
-const KINDS = ['text', 'shape', 'adjustment', 'composition'] as const;
+const KINDS = ['text', 'shape', 'adjustment', 'composition', 'camera', 'null'] as const;
 type Kind = (typeof KINDS)[number];
 
 /** Adds one element of a kind where the ＋ puts it, then picks it. */
@@ -33,6 +35,17 @@ export function addElement(kind: Kind, w = here()) {
         : r.rows.some((x) => x.id === layer)
           ? { row: layer }
           : {};
+  if (kind === 'camera' || kind === 'null') {
+    const at = Math.max(0, untracked(playhead));
+    void op<{ element: string }>(kind === 'camera' ? 'add_camera' : 'add_null', { composition: name, ...(at > 0 ? { at } : {}) }, w).then(
+      async (out) => {
+        await w.run(refresh);
+        w.run(() => pickLayer('', out.element));
+      },
+      (e: unknown) => w.run(() => tell(String((e as Error)?.message ?? e))),
+    );
+    return;
+  }
   void rpc(
     'add_elements',
     {
@@ -53,7 +66,7 @@ export function addElement(kind: Kind, w = here()) {
   );
 }
 
-/** The ＋ beside the magnet: a press opens the four kinds to add. */
+/** The ＋ beside the magnet: a press opens the kinds to add. */
 export function AddButton() {
   const w = here();
   const opener = menuOpener();

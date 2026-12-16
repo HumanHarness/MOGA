@@ -28,6 +28,9 @@ const ICON = {
   Image: 'image',
   Video: 'video',
   Audio: 'audio-lines',
+  // a camera and a null (docs/decisions/camera.md): every list, menu and tab that shows one takes its icon from here
+  Camera: 'camera',
+  Null: 'crosshair',
   Union: 'combine',
   Subtract: 'combine',
   Intersect: 'combine',
