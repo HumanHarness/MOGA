@@ -18,7 +18,8 @@ const load = () =>
   }));
 
 /** One element of a compiled composition. start and duration are seconds, as written (absent when an expression). */
-export type TsxElement = { id: string; kind: string; start?: number; duration?: number; children?: TsxElement[] };
+/** composition: the file of the composition it places (`<Intro id="intro" />`). */
+export type TsxElement = { id: string; kind: string; start?: number; duration?: number; children?: TsxElement[]; composition?: string };
 
 /** A compiler finding: where it is (1-based lines and columns) and, when it is about one, the element and param. */
 export type TsxDiagnostic = {
