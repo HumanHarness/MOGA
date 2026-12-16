@@ -1,6 +1,6 @@
 // Covers for what a bundle holds, one per item, so the Hub's market shows each component and colour look on its own
 // card with a picture of it (hub/items.ts keeps them beside the package, outside its hash). A component's is its
-// cover as a package's would be (coverOf: the frame of preview_component that shows the most of it, cut to what it
+// cover as a package's would be (coverOf: the preview frame that shows the most of it, cut to what it
 // draws as the library's card is, light and dark); a
 // colour look's is a painted scene, the left half as it is and the right half through the look. Skills, rules and
 // tokens have no picture: the market draws a token's colour itself and shows the others by their kind's icon.
@@ -10,31 +10,32 @@ import { PNG } from 'pngjs';
 import { gradePixel, NEUTRAL, parseCube, type Cube } from '../core/grade.ts';
 import type { Context } from './context.ts';
 import { inkOf } from './ink.ts';
+import { componentStills } from './registry/component-frames.ts';
 import { runOperation } from './operation.ts';
 import { MG } from './project.ts';
 
 export type ItemCover = { kind: string; name: string; theme: 'light' | 'dark'; png: Uint8Array };
 
-/** A component's light and dark covers: the frame of preview_component that shows the most of it (an entrance has
- * landed, an exit has not begun), so the card shows the component whole, cut to what it draws (preview_component's trim: a
+/** A component's light and dark covers: the preview frame that shows the most of it (an entrance has
+ * landed, an exit has not begun), so the card shows the component whole, cut to what it draws (a common trim: a
  * 16:9 box with a margin, drawn sharp), so a small one fills the card as it does the library's. A failure is a warning: it goes without one.
  * So is a component with no x-moga-preview, which the Hub shows over the whole frame with its defaults. */
 export async function coverOf(ctx: Context, tag: string, warnings: string[]): Promise<Record<string, Uint8Array> | undefined> {
   try {
-    const pv = (await runOperation('preview_component', { tag, theme: 'both', frames: 6, trim: true }, ctx)) as {
-      frames: { file: string; theme: string }[];
-      errors: string[];
-    };
-    if (pv.errors.length) throw new Error(`it threw while drawing: ${pv.errors[0]}`);
-    // every frame of a theme is cut to one box, so the moment that shows the most is the same as on whole frames
-    const best = new Map<string, { file: Uint8Array; ink: number }>();
-    for (const f of pv.frames) {
-      const file = new Uint8Array(fs.readFileSync(path.resolve(ctx.project.dir, f.file)));
-      const { ink } = inkOf(file);
-      // ties go to the later frame, where its animation has settled
-      if (ink >= (best.get(f.theme)?.ink ?? -1)) best.set(f.theme, { file, ink });
+    const covers: Record<string, Uint8Array> = {};
+    for (const theme of ['light', 'dark'] as const) {
+      const frames = await componentStills(ctx, tag, { theme, count: 6, cover: true });
+      let best = -1;
+      for (const frame of frames) {
+        const file = new Uint8Array(fs.readFileSync(frame.file));
+        const { ink } = inkOf(file);
+        if (ink >= best) {
+          best = ink;
+          covers[theme + '.png'] = file;
+        }
+      }
     }
-    return Object.fromEntries([...best].map(([theme, b]) => [`${theme}.png`, b.file]));
+    return covers;
   } catch (e) {
     warnings.push(`packed without a preview: ${(e as Error).message}`);
     return undefined;

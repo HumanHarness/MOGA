@@ -1,3 +1,4 @@
+import { isSourceComponent } from '../../core/library.ts';
 // What the library does with a row, from its buttons, a double click or its menu (a right click, a held finger on a
 // touch screen): open it in a tab, cite it in the conversation, copy it in from another project, export it, or publish
 // it (or everything picked) to the Marketplace.
@@ -188,7 +189,7 @@ export const menuOf = (r: Row) => (): MenuEntries => {
   const publishing = publishEntry(rows);
   if (publishing) out.push(publishing);
   // filing, naming and deleting: what the library's operations already do, from the menu
-  const filed = rows.every((x) => !x.inline) ? rows.filter((x) => FILED.has(x.kind)) : [];
+  const filed = rows.every((x) => !x.inline && !isSourceComponent(x)) ? rows.filter((x) => FILED.has(x.kind)) : [];
   out.push(
     { type: 'separator' },
     filed.length > 0 && {
@@ -202,6 +203,7 @@ export const menuOf = (r: Row) => (): MenuEntries => {
     },
     !many &&
       !r.inline &&
+      !isSourceComponent(r) &&
       RENAMED.has(r.kind) && {
         label: tr('menu.library.rename'),
         icon: 'pencil-line',
@@ -211,7 +213,7 @@ export const menuOf = (r: Row) => (): MenuEntries => {
     !many && { label: tr('menu.copy_name'), icon: 'copy', onSelect: () => void copy(r.name, r.title), testID: `menu-copy-${r.kind}-${r.name}` },
   );
   const w = here();
-  const gone = rows.filter((x) => !x.inline && DELETE[x.kind]);
+  const gone = rows.filter((x) => !x.inline && !isSourceComponent(x) && DELETE[x.kind]);
   if (gone.length && gone.length === rows.length)
     out.push(
       { type: 'separator' },

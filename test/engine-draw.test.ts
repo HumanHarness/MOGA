@@ -191,3 +191,55 @@ test('a TSX composition’s render carries its sounds, each faded out where it e
     assert.ok(rms(1.55, 1.95) < full / 50, `after it ends: ${rms(1.55, 1.95)}`);
   });
 });
+
+test(
+  'local and installed TSX definitions render independently and leave no composition behind',
+  { skip: !fs.existsSync(real) && 'moga-gpu is not built' },
+  async () => {
+    const dir = tmpProject();
+    const ctx = createContext(dir);
+    const run = (op: string, i: Record<string, unknown>): Promise<any> => registry.run(op, i, ctx);
+    const imports = ['../components/card.tsx', '@demo/pack/card.tsx'];
+    for (const [i, file] of ['components/card.tsx', 'packages/@demo/pack/card.tsx'].entries()) {
+      const dest = path.join(dir, file);
+      fs.mkdirSync(path.dirname(dest), { recursive: true });
+      fs.writeFileSync(
+        dest,
+        `export const params = {size: {type:'number', default:${i ? 400 : 120}}};
+export default function Card() {return <Rect id="box" w={size} h={120} fill="#ff0000" />;}`,
+      );
+    }
+    const before = fs.readdirSync(path.join(dir, 'compositions'));
+    await withGpu(real, async () => {
+      const read = async (component: string, extra = {}) => {
+        const [f] = await run('still', { component, t: [1], ...extra });
+        assert.equal(f.frame, 30);
+        return fs.readFileSync(path.join(dir, f.file));
+      };
+      const a = await read(imports[0]!);
+      const b = await read(imports[1]!);
+      const { PNG } = await import('pngjs');
+      const px = PNG.sync.read(a);
+      const centre = ((px.height / 2) * px.width + px.width / 2) * 4;
+      assert.deepEqual([...px.data.subarray(centre, centre + 4)], [255, 0, 0, 255]);
+      assert.notDeepEqual(a, b);
+      assert.deepEqual(await read(imports[0]!, { attrs: { size: 400 } }), b);
+      const pic = await run('look', { component: imports[1], t: ['45f', 0, 1] });
+      assert.deepEqual(
+        pic.frames.map((f: any) => f.frame),
+        [45, 0, 30],
+      );
+      assert.ok(fs.existsSync(path.join(dir, pic.file)));
+      assert.equal((await run('look', { component: imports[0], t: 1 })).frames[0].frame, 30);
+      const grid = await run('look', { component: imports[0], from: 1, to: 1.5, grid: '2x1' });
+      assert.deepEqual(
+        grid.frames.map((f: any) => f.frame),
+        [30, 44],
+      );
+      fs.writeFileSync(path.join(dir, 'components/broken.tsx'), 'export const params = {}; export default function Broken(){return <NoSuchElement />;}');
+      await assert.rejects(run('still', { component: '../components/broken.tsx', t: [0] }));
+    });
+    assert.deepEqual(fs.readdirSync(path.join(dir, 'compositions')), before);
+    assert.deepEqual(fs.readdirSync(path.join(dir, 'out/tmp/compositions')), []);
+  },
+);

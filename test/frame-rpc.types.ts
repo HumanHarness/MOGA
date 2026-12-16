@@ -14,8 +14,8 @@ async function frames(base: string) {
   void requestOperation(base, 'still', { composition: 'main' });
   // @ts-expect-error crop is a boolean
   void requestOperation(base, 'reference_frame', { reference: 'references/a.mp4', crop: 'yes' });
-  // @ts-expect-error a component preview names its tag
-  void requestOperation(base, 'preview_component', { frames: 2 });
+  // @ts-expect-error use the exact component import
+  void requestOperation(base, 'still', { component: 42, t: [1] });
   // @ts-expect-error a cut gives the size it is drawn at
   void requestOperation(base, 'cut_still', { file: 'out/a.png', cuts: [{ x: 0, y: 0, w: 1, h: 1 }] });
   // @ts-expect-error a ref is text
@@ -26,8 +26,7 @@ async function frames(base: string) {
   if (cards.ok) cards.result.map((c) => c.file.trim());
   const opened = await (await requestOperation(base, 'lookup', { ref: 'composition:main' })).json();
   if (opened.ok) void (Array.isArray(opened.result) ? opened.result.map((r) => r.kind) : opened.result.title.trim());
-  const preview = await (await requestOperation(base, 'preview_component', { tag: 'price-ticker' })).json();
-  // @ts-expect-error a preview answers its frames, not a file
-  if (preview.ok) void preview.result.file;
+  const preview = await (await requestOperation(base, 'still', { component: '../components/ticker.tsx', t: [1], cover: true })).json();
+  if (preview.ok) preview.result.map((f) => f.file.trim());
 }
 void frames;

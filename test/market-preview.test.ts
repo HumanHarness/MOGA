@@ -111,7 +111,7 @@ test('the engine draws a Hub item from its source, converted in the throwaway co
   // in the cache's copy, never the open project
   assert.ok(card.dir.startsWith(cacheRoot()));
   assert.deepEqual(fs.readdirSync(a.project.dir).sort(), before);
-  // a component, framed as preview_component frames it; one that builds its own DOM is a page the engine shows (<Html>)
+  // a component, framed as look frames it; one that builds its own DOM is a page the engine shows (<Html>)
   const tile = await marketSource('plain-card', 'component:flag-tile');
   assert.ok(!('skipped' in tile.source), JSON.stringify(tile.source));
   const t = tile.source as { entry: string; files: Record<string, string> };

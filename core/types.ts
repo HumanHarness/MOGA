@@ -733,7 +733,7 @@ export type ComponentSchema = {
   properties: Record<string, PropSchema>;
   /** project: one of the project's own (components/<tag>/). */
   'x-moga-source'?: 'project';
-  /** How it is shown on its own (preview_component, the Hub's live preview, its cover), in a 1920×1080 frame. */
+  /** How it is shown on its own (look, the Hub's live preview, its cover), in a 1920×1080 frame. */
   'x-moga-preview'?: PreviewHint;
   /** Its colour label (core/labels.ts LABELS): how the library and the Hub's chips colour it. Default teal. */
   'x-moga-label'?: Label;

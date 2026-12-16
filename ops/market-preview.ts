@@ -2,7 +2,7 @@
 // MOGA Hub before anything is imported: a stage document and its tokens, as the stage takes them inline. Nothing goes
 // into the open project, its history or its library.
 // - A component: the Hub's own live preview of its package (GET /v1/stage/<hash>, hub/stage.ts): the document that
-//   draws it framed as preview_component frames it, with its built code, its default props and its preview length.
+//   draws it framed as look frames it, with its built code, its default props and its preview length.
 // - A composition of a bundle: the package is downloaded as a preview (?preview=1: no download counted) into a cache
 //   under the MOGA home, one throwaway project per version, the composition and what it needs imported there as
 //   hub_import would (its components, nested compositions, pictures), and its stage document read from that project.
@@ -82,7 +82,7 @@ export async function marketStage(name: string, item: string): Promise<MarketSta
 
 /** This version's own throwaway project under the cache, with `item` imported as hub_import would, never into the
  * open one: a composition as itself, a component (a component package's, or one a bundle carries) with a composition
- * of its own that shows it as preview_component frames it (`component-<tag>`). Names that composition. */
+ * of its own that shows it as look frames it (`component-<tag>`). Names that composition. */
 export async function previewProject(pkg: Awaited<ReturnType<typeof info>>, item: string): Promise<{ p: Project; dir: string; composition: string }> {
   const dir = path.join(cacheRoot(), pkg.hash.slice(7, 23));
   if (!fs.existsSync(path.join(dir, 'moga.json'))) {

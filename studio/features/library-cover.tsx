@@ -129,18 +129,8 @@ function coverFrame(r: Row): CoverFrame | undefined {
     (r.kind === 'reference'
       ? rpc('reference_frame', { reference: r.name, t }, w)
       : r.kind === 'component'
-        ? // a component on its own, as its x-moga-preview shows it, cut to what it draws: the middle of three
-          // frames, where an entrance has landed and an exit has not begun
-          rpc(
-            'preview_component',
-            {
-              tag: r.name,
-              theme,
-              frames: 3,
-              trim: true,
-            },
-            w,
-          ).then((x) => x.frames[1] ?? x.frames[0])
+        ? // perf: background (ask queues one card at a time, three frames share one crop)
+          rpc('still', { component: r.name, theme, t: [0, (r.duration ?? 2) / 2, r.duration ?? 2], cover: true }, w).then((x) => x[1] ?? x[0])
         : r.kind === 'asset'
           ? // what it draws then, to cut it out when it is small on its frame
             Promise.all([

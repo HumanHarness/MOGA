@@ -7,6 +7,13 @@ import { descriptionOf, leftOutGroups, nameOf, publishWay, sharedTags, tabItem }
 
 const row = (kind: string, name = 'x', extra: Record<string, unknown> = {}) => ({ kind, name, title: name, detail: '', tags: [] as string[], ...extra });
 
+test('a TSX definition is previewed without the old tag package actions', () => {
+  for (const name of ['../components/demo.tsx', '@moga/test/demo.tsx']) {
+    const row = { kind: 'component', name };
+    assert.equal(publishWay([row]), null);
+  }
+});
+
 test('every kind a bundle carries offers publishing; a lone component is its own package', () => {
   assert.equal(publishWay([row('component')]), 'component');
   for (const kind of ['composition', 'skill', 'rule', 'token', 'media']) assert.equal(publishWay([row(kind)]), 'items', kind);

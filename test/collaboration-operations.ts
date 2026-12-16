@@ -87,7 +87,7 @@ export const remaining = {
     'taste list_styles list_motion used_in element_params timeline_rows read_item timeline search read_tsx list_presets performance_keys',
     'control_bake_target tool_console_target tool_panel tool_gesture_target browse list_templates get_template list_skills list_strings',
   ].join(' '),
-  'Inspect and render': 'preview_component lint motion elements_at still look profile sheet preview compare bake_status',
+  'Inspect and render': 'lint motion elements_at still look profile sheet preview compare bake_status',
   'Device and settings': 'list_engines list_providers memory usage activity logs analytics list_prices list_projects working_projects indexed_folders',
 };
 

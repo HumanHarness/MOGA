@@ -115,7 +115,8 @@ import { describedLine, describedWords, descriptionOf, readDescriptions } from '
 import { elementsAt } from './registry/elements-at.ts';
 import { placeFrame } from './registry/place.ts';
 import { tsxRouted } from './registry/tsx-ops.ts';
-import { PREVIEW_COMPONENT } from './registry/preview-component.ts';
+import { componentStills } from './registry/component-frames.ts';
+import { previewHint } from './component-build.ts';
 import { PROFILE } from './registry/profile.ts';
 
 export type { In, Operation } from './operation.ts';
@@ -568,7 +569,6 @@ export const OPERATIONS: Operation[] = tsxRouted([
     positional: ['project'],
     run: (ctx, i) => tokens.importTokens(ctx.project, new ProjectDir(projects.projectById(i.project).dir), { refs: i.refs, conflicts: i.conflicts }),
   }),
-  PREVIEW_COMPONENT,
   // ------------------------------------------------------------------ write
   ...PACKAGE_OPERATIONS,
   {
@@ -1722,6 +1722,17 @@ export const OPERATIONS: Operation[] = tsxRouted([
           good: a.good.length,
           bad: a.bad.length,
         });
+      for (const c of tsxComponents(ctx.project.dir))
+        rows.push({
+          kind: 'component',
+          name: c.from,
+          title: c.tag,
+          detail: `素材 · 组件 · ${c.from}`,
+          media: 'motion',
+          folder: folderOf('component', c.from),
+          tags: [],
+          duration: 2,
+        });
       // the project's own components (components/<tag>/): 素材 that move, which can be published to MOGA Hub
       const pkgs = packages.records(ctx.project);
       for (const [tag, c] of Object.entries(ctx.project.components()))
@@ -1730,6 +1741,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
             kind: 'component',
             name: tag,
             title: c.title || tag,
+            duration: previewHint(c).dur ?? 2,
             detail: `素材 · 组件${c.description ? ' · ' + c.description : ''}`,
             media: 'motion',
             folder: folderOf('component', tag),
@@ -2240,10 +2252,16 @@ export const OPERATIONS: Operation[] = tsxRouted([
   }),
   rpcOperation('still', {
     fr: 'FR4',
-    description: 'Render PNG frames of a composition or asset at the given times (headless). Times snap to whole frames; t: [2.5, "80f", "4b"].',
+    description:
+      'Render PNG frames of a composition, asset or component (use the import path returned by search kind component) at the given times (headless). Times snap to whole frames; t: [2.5, "80f", "4b"].',
     positional: ['composition', 't'],
     image: true,
     run: async (ctx, i) => {
+      if (i.component !== undefined) {
+        if (i.composition || i.asset || i.lang) throw new Error('give component alone');
+        const files = await componentStills(ctx, i.component, { t: i.t, theme: i.theme, cover: i.cover, attrs: i.attrs, dur: i.dur });
+        return files.map((f) => ({ frame: f.frame, t: +f.t.toFixed(3), file: rel(ctx, f.file) }));
+      }
       needTarget(i);
       const frames = i.t.map((t: number | string) => toFrame(ctx, i, t));
       const draw = (outDir: string, requested = frames) => ctx.renderer.stills(target(i), requested, { theme: i.theme, outDir });

@@ -294,7 +294,7 @@ export const prior = {
     'list_compositions get_composition list_tokens folder_bundle package_tags list_packages taste',
     'list_styles list_motion used_in element_params read_item timeline search read_tsx list_presets performance_keys',
     'control_bake_target tool_console_target tool_panel tool_gesture_target browse list_templates get_template',
-    'preview_component lint motion elements_at still look profile sheet preview compare',
+    'lint motion elements_at still look profile sheet preview compare',
   ].join(' '),
   person: [
     'open_pack hub_publish hub_yank hub_checkout hub_cancel_plan hub_test_checkout hub_test_change hub_test_cancel',
