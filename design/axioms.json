@@ -122,6 +122,7 @@
         "ops/trail.ts",
         "ops/where.ts",
         "ops/tsx-where.ts",
+        "core/tsx-reader.ts",
         "ops/inbox.ts",
         "ops/projects.ts",
         "core/project-info.ts",
