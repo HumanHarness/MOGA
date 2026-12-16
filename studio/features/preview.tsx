@@ -54,17 +54,7 @@ import { PresenceStack } from './presence';
 import { FollowChip } from './follow';
 import { LASSO_STEP, Outline, outlineBox, pickTool } from './preview-pick';
 import { frameCursor, TransformBox, transformCancel, transformCursor, transformMove, transformPress, transformRelease } from './transform-box';
-import {
-  cameraCancel,
-  cameraMiddle,
-  cameraMiddleUp,
-  cameraMove,
-  cameraPress,
-  cameraRelease,
-  cameraTool,
-  cameraWheel,
-  hasCamera,
-} from './camera-tool';
+import { cameraCancel, cameraMiddle, cameraMiddleUp, cameraMove, cameraPress, cameraRelease, cameraTool, cameraWheel, hasCamera } from './camera-tool';
 import { MotionPathView } from './motion-path';
 import { t as tr } from 'nsh/i18n';
 import { TokensPane } from './tokens';
