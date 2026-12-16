@@ -549,6 +549,10 @@ test('a note that names a skill hands the agent that skill, and its pictures as 
   // a picture is a reference to look at; a sound is not one
   assert.match(words, /Reference pictures the person attached to the notes \(media:media\/look\.png\): look \{ media \}/);
   assert.doesNotMatch(words, /attached to the notes \([^)]*hum\.mp3/);
+  // a follow-up names a picture the same way, and keeps it on its reply
+  await run('reply_note', { composition: 'teaser', id: n.id, text: '再参考这张', mentions: ['media:media/more.webp'] });
+  assert.deepEqual((await run('list_notes', { composition: 'teaser' })).find((x: any) => x.id === n.id).thread.at(-1).mentions, ['media:media/more.webp']);
+  assert.match(said(), /\(media:media\/look\.png, media:media\/more\.webp\)/);
   // the message's own skill wins over the note's
   assert.match(said('mark'), /^<skill name="mark">/);
   assert.doesNotMatch(said('mark'), /<skill name="brief">/);

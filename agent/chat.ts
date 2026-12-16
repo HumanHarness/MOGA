@@ -7,7 +7,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { skillsFor, type Skill } from './skills.ts';
-import { noteAsks } from './note-asks.ts';
+import { noteAsks, threadBrief } from './note-asks.ts';
 export type { Skill } from './skills.ts';
 import type { Project } from '../ops/project.ts';
 import { Library, type Example } from '../ops/library.ts';
@@ -470,11 +470,7 @@ export class Chats {
       ...(n.review ? { review: n.review } : {}),
       ...(n.thread.length
         ? {
-            thread: n.thread.map((r) => ({
-              author: r.author,
-              text: r.text,
-              ...('change' in r && r.change ? { changed: r.change.fields.map((f) => ({ path: f.path, before: f.before, after: f.after })) } : {}),
-            })),
+            thread: n.thread.map(threadBrief),
           }
         : {}),
       ...(n.keep?.length ? { keep: n.keep } : {}),

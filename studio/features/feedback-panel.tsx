@@ -5,7 +5,7 @@
 // timeline), its thread with the agent, its tags and verdicts, and a reply. At its foot, the batch: notes kept to be
 // handed together (hand-feedback.tsx).
 import { computed, Scroll, signal, Text, untracked, View } from 'nsh';
-import { Button as Press, RichEditor } from 'nsh/base';
+import { Button as Press } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
 import { scoped, scopedComputed } from '../scope';
 import { Icon } from '../ui/icon';
@@ -13,15 +13,12 @@ import { Segmented } from '../ui/tabs';
 import { Switch } from '../ui/switch';
 import { Chip } from '../ui/chip';
 import { ListRow } from '../ui/list';
-import { Hint, IconButton } from '../ui/button';
+import { IconButton } from '../ui/button';
 import { spot } from '../ui/spot';
 import { LOOK } from '../ui/labels';
 import type { Tone } from '../ui/icon';
 import { fmt, noteComposition, noteOn, playhead, selection, timeline } from '../store';
 import { tellError } from '../error-notice';
-import { mentionEditor } from './say-mentions';
-import { AddFilesButton } from './chat-sessions';
-import { importPaste } from './imports';
 import { IMAGE } from './draft';
 import { Picture } from '../ui/surface';
 import { fileUrl } from '../api';
@@ -36,7 +33,8 @@ import { lit, litOf } from './feedback-lit';
 import { FILTERS, inFilter, listed, type Filter, type Pick } from './feedback-filter';
 import { KIND } from './playbar-ticks';
 import { TargetChips } from './said-targets';
-import { NoteDetail } from './note-detail';
+import { NoteDetail, NoteFollow } from './note-detail';
+import { NoteField } from './note-field';
 import { Batch, held, watchListeners } from './hand-feedback';
 
 const filter = scoped<Filter>('open');
@@ -192,7 +190,7 @@ function Detail(props: { it: Item }) {
         <TargetChips id={it().note?.id} targets={it().targets!} t={it().t} to={it().to} />
       </If>
       <Pictures it={it()} />
-      <NoteDetail />
+      <NoteDetail follow={false} />
     </Scroll>
   );
 }
@@ -216,63 +214,27 @@ function Pictures(props: { it: Item }) {
   );
 }
 
-/** Writes a note straight from the panel, with nothing picked: about what the tab shows at the playhead, the elements
- * and items it names by @ (the palette's pick, as in the selection toolbar's words). It waits in the batch as the
- * toolbar's notes do. */
+/** Writes a note straight from the panel, with nothing picked: about what the tab shows at the playhead, naming what
+ * it is about by @, a skill by / and a look by a picture (note-field.tsx). It waits in the batch as the toolbar's notes
+ * do. */
 function Say() {
-  const text = signal('');
-  const sending = signal(false);
-  const can = () => !!text().trim() && !!(noteComposition() || noteOn()) && !sending();
-  const send = async () => {
-    if (!untracked(can)) return;
-    sending.set(true);
-    try {
-      await addNote({ t: playhead() }, text().trim(), { mentions: m.mentions(), quote: false, held: true });
-      m.clear();
-    } catch (e) {
-      tellError(tr('hub.say_failed'), e);
-    } finally {
-      sending.set(false);
-    }
-  };
-  const m = mentionEditor(text, () => void send());
-  // tests and the guide type into it the way a person does (as the toolbar's words: selection-toolbar.tsx)
-  const inputSpot = spot('feedback-say-input', undefined, { value: () => text(), type: m.type });
   return (
-    // one rounded box is the field, as the conversation's composer is (chat.tsx): the words, then @ and send under them
-    <View class="gap-(--space-1) rounded-(--radius-lg) bg-muted p-(--space-2)" testID="feedback-say">
-      <View ref={inputSpot} tooltip={<Hint>{tr('hub.say_hint')}</Hint>}>
-        <RichEditor
-          editor={m.ed}
-          placeholder={tr('hub.say_placeholder')}
-          accessibilityLabel={tr('hub.say_placeholder')}
-          onChange={m.change}
-          onCompositionChange={(e) => {
-            m.ime.change(e.composing);
-            m.composing.set(e.composing);
-          }}
-          onPasteFiles={(e) => void m.bring(importPaste(e.paste.files, e.paste.uris))}
-          class="max-h-40 min-h-10 px-(--space-2) pt-(--space-3) pb-(--space-1)"
-          classes={{ content: 'text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground', placeholder: 'text-muted-foreground' }}
-          testID="feedback-say-input"
-        />
-      </View>
-      <View class="flex-row items-center gap-(--space-1)">
-        {/* as the composer's row: files (a reference picture) into the library and the note, @ to name, / for a skill */}
-        <AddFilesButton onPick={(got) => void m.bring(got)} />
-        <IconButton icon="at-sign" label={tr('chat.mention')} size="sm" onPress={() => m.sign('@')} testID="feedback-say-at" />
-        <IconButton icon="slash" label={tr('chat.use_skill')} size="sm" onPress={() => m.sign('/')} testID="feedback-say-slash" />
-        <View class="flex-1" />
-        <IconButton
-          icon="send"
-          label={tr('toolbar.send_note_button')}
-          variant="filled"
-          disabled={!can()}
-          onPress={() => void send()}
-          testID="feedback-say-send"
-        />
-      </View>
-    </View>
+    <NoteField
+      placeholder={tr('hub.say_placeholder')}
+      hint={tr('hub.say_hint')}
+      sendLabel={tr('toolbar.send_note_button')}
+      ready={() => !!(noteComposition() || noteOn())}
+      onSend={async (text, mentions) => {
+        try {
+          await addNote({ t: playhead() }, text, { mentions, quote: false, held: true });
+          return true;
+        } catch (e) {
+          tellError(tr('hub.say_failed'), e);
+          return false;
+        }
+      }}
+      testID="feedback-say"
+    />
   );
 }
 
@@ -283,8 +245,9 @@ function Foot() {
   watchListeners();
   return (
     <View class="gap-(--space-2) bg-surface-container-low px-(--space-3) py-(--space-2)" testID="feedback-foot">
-      <If when={!focusedItem()}>
-        <Say />
+      {/* the field stays at the foot: a new note on the list, a follow-up on the piece open */}
+      <If when={focusedItem()} else={<Say />}>
+        <NoteFollow />
       </If>
       <Press
         ref={spot('feedback-batch', () => () => open.set(!untracked(open)))}

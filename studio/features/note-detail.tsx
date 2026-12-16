@@ -1,9 +1,8 @@
 // A note opened in its row of 反馈与历史: its thread, what changed for it, and the person's answer (fixed, not yet with
 // why, or one more thing).
-import { computed, Scroll, Text, View } from 'nsh';
-import { Button, IconButton } from '../ui/button';
+import { Scroll, Text, View } from 'nsh';
+import { Button } from '../ui/button';
 import { Icon } from '../ui/icon';
-import { TextField } from '../ui/field';
 import { type Note, type Who } from '../api';
 import { account } from './account';
 import { noteComposition, quote, send, shownNotes, versions } from '../store';
@@ -14,7 +13,8 @@ import { Chip } from '../ui/chip';
 import { FeedbackTags } from './feedback-tags';
 import { noteFocused } from './feedback';
 import { t as tr } from 'nsh/i18n';
-import { here, scoped, scopeEffect } from '../scope';
+import { here, scoped, scopedComputed, scopeEffect } from '../scope';
+import { NoteField } from './note-field';
 
 /** Who wrote a reply, as the thread names them: the agent's program, or the person (我 when it is the one signed in
  * here, else their name), and the device it was written on. */
@@ -26,12 +26,13 @@ export function whoSays(side: 'person' | 'agent', by?: Who): string {
 /** A note still waiting for an answer. */
 export const waiting = (n: Note) => n.status === 'open';
 
+const note = scopedComputed(() => shownNotes().find((n) => n.id === noteFocused()) ?? null);
+
 /**
  * A picked note opened in its row of the feedback panel (the row already says who, when and what): its thread, the
- * person's verdict on a fix, a follow-up.
+ * person's verdict on a fix, a follow-up (`follow` false: the panel keeps that at its foot, NoteFollow).
  */
-export function NoteDetail() {
-  const note = computed(() => shownNotes().find((n) => n.id === noteFocused()) ?? null);
+export function NoteDetail(props: { follow?: boolean } = {}) {
   const small = 'text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground';
   return (
     <If when={note()}>
@@ -101,33 +102,8 @@ export function NoteDetail() {
             {note()!.keep?.length ? tr('timeline.accepted_kept', { n: note()!.keep!.length }) : tr('timeline.accepted')}
           </Text>
         </If>
-        <If when={following() || note()!.status === 'open'}>
-          <View class="flex-row items-center gap-(--space-2)">
-            <View class="flex-1">
-              <TextField
-                value={followUp()}
-                onChange={followUp.set}
-                onSubmit={() => void follow(note())}
-                label={following() ? tr('timeline.still_wrong') : tr('timeline.follow_up')}
-                placeholder={following() ? tr('timeline.still_wrong_placeholder') : tr('timeline.follow_up_placeholder')}
-                testID="note-follow"
-              />
-            </View>
-            <IconButton icon="send" label={tr('common.send')} size="sm" onPress={() => void follow(note())} testID="note-follow-send" />
-          </View>
-          {/* not sure how to say it: ask the agent for a few ways to try */}
-          <If when={following()}>
-            <View class="flex-row flex-wrap items-center gap-(--space-2)">
-              <Button
-                label={tr('timeline.ask_options')}
-                icon="sparkles"
-                variant="text"
-                size="sm"
-                onPress={() => void askOptions(note())}
-                testID="ask-options"
-              />
-            </View>
-          </If>
+        <If when={props.follow !== false}>
+          <NoteFollow />
         </If>
         {/* a person's own feedback: they say when it is handled, and can take that back. A fix waiting for their look
             is handled by 好了 */}
@@ -178,9 +154,40 @@ function NotPlanned(props: { id: string }) {
   );
 }
 
+/** The follow-up on the opened note, while it is open or a fix is said to be still wrong: the same field a new note is
+ * written in (note-field.tsx), so it names, picks a skill and brings a picture the same way; and, not sure how to
+ * say what is wrong, a few ways for the agent to try. */
+export function NoteFollow() {
+  return (
+    <If when={note() && (following() || note()!.status === 'open')}>
+      <View class="gap-(--space-1)">
+        {/* a field of its own for each note, and again after each ask for ways to try: it starts empty */}
+        <Each of={[`${note()!.id}#${asked()}`]} key={(k) => k}>
+          {() => (
+            <NoteField
+              placeholder={following() ? tr('timeline.still_wrong_placeholder') : tr('timeline.follow_up_placeholder')}
+              sendLabel={tr('common.send')}
+              text={followUp}
+              onSend={(text, mentions) => follow(note(), text, mentions)}
+              testID="note-follow"
+            />
+          )}
+        </Each>
+        <If when={following()}>
+          <View class="flex-row flex-wrap items-center gap-(--space-2)">
+            <Button label={tr('timeline.ask_options')} icon="sparkles" variant="text" size="sm" onPress={() => void askOptions(note())} testID="ask-options" />
+          </View>
+        </If>
+      </View>
+    </If>
+  );
+}
+
 // ---- following up on a note: not fixed yet (with why), or one more thing
 const following = scoped(false);
 const followUp = scoped('');
+/** Counts the asks for ways to try, each of which empties the field. */
+const asked = scoped(0);
 scopeEffect(() => {
   noteFocused();
   following.set(false);
@@ -195,18 +202,17 @@ async function askOptions(n: Note | null) {
   await w.run(() => {
     following.set(false);
     followUp.set('');
+    asked.set(asked() + 1);
     quote(n.on ? { kind: 'note', composition: '', on: n.on, id: n.id } : { kind: 'note', composition: noteComposition(), id: n.id });
     showChat();
     return send(said ? tr('timeline.options_prompt_said', { said }) : tr('timeline.options_prompt'));
   });
 }
-async function follow(n: Note | null) {
-  if (!n || !followUp().trim()) return;
+async function follow(n: Note | null, text: string, mentions: string[]): Promise<boolean> {
+  if (!n || !text) return false;
   const w = here();
-  if (following() || n.review === 'waiting') await reviewNote(n.id, 'not_fixed', followUp());
-  else await replyNote(n.id, followUp());
-  w.run(() => {
-    following.set(false);
-    followUp.set('');
-  });
+  if (following() || n.review === 'waiting') await reviewNote(n.id, 'not_fixed', text, mentions);
+  else await replyNote(n.id, text, mentions);
+  w.run(() => following.set(false));
+  return true;
 }

@@ -54,6 +54,19 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.screenshot(out(`feedback-hub-skill-${colorScheme}`));
     await app.press('id:feedback-say-send');
     await app.waitUntil(() => app.value('id:feedback-say-input') === '', { timeout: 5000 });
+    // an opened note: its follow-up is the same field, at the panel's foot where the new note's was
+    await app.press('text:标题出现太慢');
+    await app.waitFor('id:feedback-detail', { timeout: 5000 });
+    await app.waitFor('id:note-follow-slash', { timeout: 3000 });
+    expect(app.shows('id:feedback-say')).toBe(false);
+    await app.type('id:note-follow-input', `再快一点 ${colorScheme}`);
+    await app.wait(300);
+    await app.screenshot(out(`feedback-hub-follow-${colorScheme}`));
+    await app.press('id:note-follow-send');
+    await app.waitUntil(() => app.value('id:note-follow-input') === '', { timeout: 5000 });
+    await app.waitFor(`text:再快一点 ${colorScheme}`, { timeout: 5000 });
+    await app.press('id:feedback-back');
+    await app.waitFor('id:feedback-say', { timeout: 3000 });
     // and back to the conversation
     await app.press('id:hub-chat');
     await app.waitFor('id:chat-pane', { timeout: 3000 });

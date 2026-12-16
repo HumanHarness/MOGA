@@ -364,11 +364,14 @@ chip (`media:<path>`). Both are mentions, so the note keeps one list of what it 
 the same way: the built-in agent is handed the skill a note names when the message names none, with a line asking it
 to `look` at each picture before it changes anything; an agent over MCP or the CLI reads the same meaning in the
 mentions' description. A picture reaches an agent through `look`, as every picture does, since what a person says
-reaches each engine as text. The note's page shows its pictures under its words.
+reaches each engine as text. The note's page shows its pictures under its words. A follow-up on an opened note is written in the
+same field, kept at the panel's foot where the new note's field is, and its reply keeps its own mentions, so a
+follow-up can ask for a skill or bring a picture as the note did.
 
-Enforced by: `mentionEditor` in `studio/features/say-mentions.tsx` (both note fields: 反馈's and the selection
-toolbar's), `Pictures` in `studio/features/feedback-panel.tsx`, `compose` in `agent/chat.ts`, the mentions description
-in `core/note-rpc.ts`. `test/chat.test.ts`, `studio/test/feedback-hub.test.tsx`.
+Enforced by: `NoteField` in `studio/features/note-field.tsx` (反馈's new note and follow-up), `mentionEditor` in
+`studio/features/say-mentions.tsx` (those and the selection toolbar's words), `Pictures` in
+`studio/features/feedback-panel.tsx`, `agent/note-asks.ts` (what the built-in agent is handed), `noteMentions` in
+`core/note-rpc.ts` (what an outside agent reads). `test/chat.test.ts`, `studio/test/feedback-hub.test.tsx`.
 
 ## Migration
 

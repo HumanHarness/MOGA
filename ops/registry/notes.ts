@@ -395,7 +395,7 @@ export const NOTE_THREAD_OPERATIONS: Operation[] = [
     mutates: true,
     run: (ctx, i) =>
       onNote(ctx, i, i.id, (note) => {
-        note.thread = [...withIds(note.thread), reply(whoOf(ctx), i.text)];
+        note.thread = [...withIds(note.thread), reply(whoOf(ctx), i.text, { mentions: i.mentions })];
       }),
   }),
   rpcOperation('seen_rebuilt', {
@@ -468,7 +468,7 @@ export const NOTE_THREAD_OPERATIONS: Operation[] = [
         note.thread = [
           ...withIds(note.thread),
           {
-            ...reply(whoOf(ctx), i.text ?? '', { status: i.verdict === 'accepted' ? 'accepted' : 'open' }),
+            ...reply(whoOf(ctx), i.text ?? '', { status: i.verdict === 'accepted' ? 'accepted' : 'open', mentions: i.mentions }),
             ...(i.verdict === 'accepted' ? { closeReason: 'resolved' as const } : {}),
           },
         ];
