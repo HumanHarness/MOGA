@@ -445,8 +445,10 @@ export type TimelineRow = {
   /** A layer composition's row: its element's kind, switches and colour. */
   layer?: { type: string } & LayerSwitches;
   /** A TSX composition's row: its path of ids from the composition (what element_params takes), its tag, its
-   * children's ids in the order written, and whether any of its attributes has keyframes. */
-  tsx?: { path: string; tag: string; children: string[]; keyed: boolean };
+   * children's ids in the order written, and whether any of its attributes has keyframes. Under a camera (one in its
+   * container) a layer is in depth or flat (`fixed`), the timeline's 3D switch; `parent` is the layer beside it that it
+   * follows (docs/decisions/camera.md, points 5 and 6). */
+  tsx?: { path: string; tag: string; children: string[]; keyed: boolean; depth?: 'in' | 'flat'; parent?: string };
   clips: RowClip[];
 };
 /** The timeline panel's view of a composition: the version it was read at (base for the operations it sends), how it

@@ -123,7 +123,7 @@ const errorsIn = async (dir: string, rel: string) =>
 /** An edit of a TSX composition that leaves it with an error it did not have is refused: the file goes back as it
  * was (or goes, when the edit made it), and the error says what the compiler found, so an agent fixes its input instead
  * of breaking the file. One that takes the file away (delete, rename) is not checked. */
-async function checked<T>(ctx: Context, rel: string, edit: () => T | Promise<T>): Promise<T> {
+export async function checked<T>(ctx: Context, rel: string, edit: () => T | Promise<T>): Promise<T> {
   const file = path.join(ctx.project.dir, rel);
   const before = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null;
   const had = new Set(before === null ? [] : await errorsIn(ctx.project.dir, rel));

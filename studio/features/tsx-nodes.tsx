@@ -33,6 +33,7 @@ import { valueOf } from '../../core/tsx-values.ts';
 import { byName, focusParam, lookOf, params, stopHere, toggleKey, type Param } from './params';
 import { PARAM_LOOK } from '../ui/param-look';
 import { attributes, keyCounts, layersOf, propertyControl } from './tsx-keys';
+import { transformOf } from './tsx-transform-3d';
 import { shownPhase } from './tsx-phase';
 import { layersPick, pickedLayer, pickedLayers, pickedNode } from './tsx-pick';
 import { howOf, nextSel } from './graph-gesture';
@@ -192,9 +193,23 @@ const sections = scopedComputed(() => {
   const file = tsxOpen();
   return file && !viewOnlyNow() ? controlSections(file.path, file.tree) : null;
 });
+type InlineItem = NonNullable<ReturnType<typeof sections>>['independent'][number];
+const compactControl = (item: InlineItem) => item.at.binding?.owner !== undefined && !item.at.sources;
+function IndependentControl(props: { item: InlineItem; inset?: boolean }) {
+  const expanded = signal(false);
+  return (
+    <View class={props.inset ? 'gap-(--space-1)' : 'px-(--space-3) gap-(--space-1)'} testID="inline-parameters">
+      <ParameterControl read={() => props.item} options={{ expanded: expanded(), toggle: () => expanded.set(!expanded()) }} />
+      <If when={expanded()}>
+        <BakeControl item={props.item} />
+      </If>
+    </View>
+  );
+}
 function InlineControls(props: { layer?: string; inset?: boolean }) {
   const layer = () => props.layer ?? '';
   const controls = () => sections()?.groups.get(layer()) ?? [];
+  const rows = computed(() => controls().filter(compactControl));
   const consoleHere = () => sections()?.consoleLayer === layer();
   const key = () => JSON.stringify([tsxOpen()?.path, layer()]);
   return (
@@ -202,7 +217,10 @@ function InlineControls(props: { layer?: string; inset?: boolean }) {
       <Each of={[key()]} key={(k) => k}>
         {() => (
           <View class="gap-(--space-2) pb-(--space-2)">
-            <Each of={params()?.params.filter((x) => x.owner === layer()) ?? []} key={(x: Param) => x.name}>
+            <Each
+              of={params()?.params.filter((x) => x.owner === layer() && !rows().some((item) => item.element + '/value' === x.name)) ?? []}
+              key={(x: Param) => x.name}
+            >
               {(x: () => Param) => (
                 <PropertyRow
                   p={params() ?? undefined}
@@ -217,6 +235,9 @@ function InlineControls(props: { layer?: string; inset?: boolean }) {
                 </PropertyRow>
               )}
             </Each>
+            <Each of={rows()} key={(it) => JSON.stringify([it.index, it.element])}>
+              {(it) => <IndependentControl item={it()} inset={props.inset} />}
+            </Each>
             <If when={consoleHere()}>
               <>
                 <ConsoleControl inset={props.inset} />
@@ -225,7 +246,7 @@ function InlineControls(props: { layer?: string; inset?: boolean }) {
                 </Each>
               </>
             </If>
-            <If when={controls().length > 0}>
+            <If when={controls().length > rows().length}>
               <SingleControl inset={props.inset} layer={layer()} />
             </If>
           </View>
@@ -236,7 +257,10 @@ function InlineControls(props: { layer?: string; inset?: boolean }) {
 }
 function SingleControl(props: { layer: string; inset?: boolean }) {
   const selection = signal<{ path: string; index: number } | null>(null);
-  const all = () => sections()?.groups.get(props.layer) ?? [];
+  const all = () =>
+    sections()
+      ?.groups.get(props.layer)
+      ?.filter((it) => !compactControl(it)) ?? [];
   const options = computed(() => {
     const list = all(),
       file = tsxOpen();
@@ -602,12 +626,16 @@ function LayerRow(props: { layer: TsxEl }) {
 }
 
 function NodeValues(props: { only?: boolean; layer: string; node: TsxEl; more?: boolean }) {
-  const sources = computed(() => attributes(props.node, tsxState().tree ?? undefined));
+  const transform = computed(() => (props.layer ? [] : transformOf(tsxState().tree, props.node)));
+  // its transform shown at the defaults it is drawn with where it does not write them (tsx-transform-3d.ts)
+  const sources = computed(() => ({ ...Object.fromEntries(transform()), ...attributes(props.node, tsxState().tree ?? undefined) }));
   const visibleNames = () => {
     const attrs = Object.keys(sources()).filter((a) => a !== 'id');
     if (props.layer) return attrs;
     if (props.node.tag === 'Layer') return [...new Set([...TRANSFORM, ...attrs.filter((a) => !['start', 'duration', 'end', 'fps'].includes(a))])];
-    return attrs.filter((a) => !['start', 'duration', 'end', 'fps', 'src'].includes(a));
+    // its transform first, 3D under a camera (tsx-transform-3d.ts), then what else it writes
+    const own = transform().map(([name]) => name);
+    return [...new Set([...own, ...attrs.filter((a) => !['start', 'duration', 'end', 'fps', 'src'].includes(a))])];
   };
   // scale, scaleX, scaleY and scaleZ as one row with a proportion lock (scale-row.tsx), where the first of them stands
   const oneScale = computed(() => !props.layer && scaleRowFits(sources()));

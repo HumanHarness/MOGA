@@ -13,7 +13,8 @@ const URL_JAR = 'https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla
 const SHA = '936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88';
 
 /** What each config gives on the design as built (core/feedback-place.ts; the carrying in F3): every switch on passes,
- * and turning one part off breaks the rule it guards. */
+ * and turning one part off breaks the rule it guards. A variant's config checks TypeOK and that rule alone: with a part off
+ * the model can break more than one rule, and TLC's workers report whichever they reach first (#1688). */
 const EXPECT = process.env.ONLY
   ? { [process.env.ONLY]: 'pass' }
   : {
