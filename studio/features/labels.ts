@@ -46,18 +46,25 @@ export const iconOfTrack = (t: TrackLook): IconName =>
 type Timeline = NonNullable<ReturnType<typeof timeline>>;
 /** Each timeline's tracks by the elements on them, built once per timeline: a poster with a thousand elements asks for
  * every one of them, and searching every track each time made that a million steps. */
-const tracksByLayer = new WeakMap<Timeline, Map<string, Timeline['tracks'][number]>>();
-function trackOf(layer: string) {
+type Track = Timeline['tracks'][number];
+const tracksByLayer = new WeakMap<Timeline, Map<string, { track: Track; part: Track['parts'][number] }>>();
+function onTimeline(layer: string) {
   const tl = timeline();
   if (!tl) return undefined;
   let m = tracksByLayer.get(tl);
   if (!m) {
     m = new Map();
-    for (const t of tl.tracks) for (const p of t.parts) if (!m.has(p.layer)) m.set(p.layer, t);
+    for (const track of tl.tracks) for (const part of track.parts) if (!m.has(part.layer)) m.set(part.layer, { track, part });
     tracksByLayer.set(tl, m);
   }
   return m.get(layer);
 }
+const trackOf = (layer: string) => onTimeline(layer)?.track;
+/** A layer as a person reads it: its own name, else its own id. The timeline names an element inside groups by its path
+ * of ids under the composition (`intro/intro-look/headline`, core/tsx-attr.ts findElement), the key it is picked and
+ * followed by; a composition is a TSX of its own that other compositions use, so where a layer is named it is by
+ * itself, never by the groups it sits in (#1690). The key stays where something is matched or kept by it. */
+export const layerName = (layer: string): string => onTimeline(layer)?.part.name ?? layer.slice(layer.lastIndexOf('/') + 1);
 export type ElementLook = { icon: IconName; label: Label };
 /** What an element is drawn as when it is not (yet) known: a box in the default colour. */
 const UNKNOWN: ElementLook = { icon: 'box', label: labelOf(undefined) };

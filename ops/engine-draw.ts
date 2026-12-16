@@ -3,7 +3,8 @@
 // taken by the engine; any other target draws through Chromium as before. The engine draws the file as it is: no
 // theme. A video's sound is the composition's `<Audio>` elements as the engine places them (moga_format::sounds,
 // in `--summary`), mixed by the render's mixer (ops/sound-mix.ts) under the picture. Frames come out at the
-// composition's own size; a scale below 1 shrinks the video afterwards with ffmpeg.
+// composition's own size; a scale below 1 shrinks the video afterwards with ffmpeg. Stills are drawn by the project's
+// engine kept running (ops/engine-session.ts), but for a composition with `<Html>` layers, drawn here.
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
@@ -16,6 +17,7 @@ import { RATE, conformSound } from './sound-conform.ts';
 import { mixSounds } from './sound-mix.ts';
 import type { Target } from './project.ts';
 import { RenderError, Renderer, type Still, type Theme, type VideoOptions, type VideoResult } from './render.ts';
+import { sessionStills } from './engine-session.ts';
 import type { Progress } from './render-jobs.ts';
 import { tsxTarget } from './tsx-target.ts';
 
@@ -207,9 +209,20 @@ const attempt = <A>(f: () => Promise<A>) => Effect.tryPromise({ try: f, catch: (
 
 /** The renderer, with a TSX composition's stills and videos drawn by the engine. */
 export class EngineRenderer extends Renderer {
-  override stillsE(target: Target, frames: number[], o: { theme?: Theme; outDir: string; scale?: number }): Effect.Effect<Still[], RenderError> {
+  /** A TSX composition's stills drawn by the project's engine kept running (ops/engine-session.ts), at most `width`
+   * wide; one with `<Html>` layers by the command line, whose process draws its pages, at its own size. */
+  override stillsE(
+    target: Target,
+    frames: number[],
+    o: { theme?: Theme; outDir: string; scale?: number; width?: number },
+  ): Effect.Effect<Still[], RenderError> {
     const rel = tsxTarget(this.project.dir, target);
-    return rel ? attempt(() => engineStills(this.project.dir, rel, frames, o)) : super.stillsE(target, frames, o);
+    if (!rel) return super.stillsE(target, frames, o);
+    const dir = this.project.dir;
+    return sessionStills(dir, rel, frames, o).pipe(
+      Effect.mapError((e) => new RenderError({ message: e.message })),
+      Effect.flatMap((drawn) => (drawn ? Effect.succeed(drawn) : attempt(() => engineStills(dir, rel, frames, o)))),
+    );
   }
   override videoE(target: Target, o: VideoOptions): Effect.Effect<VideoResult, RenderError> {
     const rel = tsxTarget(this.project.dir, target);
