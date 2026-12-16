@@ -13,13 +13,13 @@ import { noteFocused } from './feedback';
 type Size = { width: number; height: number };
 
 /** Where the picture sits in its box (object-contain): its scale and its top-left corner. */
-function fitted(box: Size, pic: Size) {
+export function fitted(box: Size, pic: Size) {
   const k = Math.min(box.width / pic.width, box.height / pic.height) || 1;
   return { k, x: (box.width - pic.width * k) / 2, y: (box.height - pic.height * k) / 2 };
 }
 
 /** The edged box both the drawing and a part already picked use: a clear fill, a solid 2 pt edge. */
-function Box(props: { r: Region; fill: string; testID: string }) {
+export function Box(props: { r: Region; fill: string; testID: string }) {
   return (
     <View
       class={`absolute ${props.fill}`}

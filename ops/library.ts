@@ -21,7 +21,7 @@ import { relPath, toSlashes } from './rel.ts';
 import { onExists } from './note-on.ts';
 
 /** The files kept with an example: its frame, clip and strip, and the clip of each fix it was given. */
-const filesOf = (e: Example): string[] => [e.still, e.clip, e.strip, ...(e.attempts ?? []).map((a) => a.clip)].filter((f): f is string => !!f);
+const filesOf = (e: Example): string[] => [e.still, e.stillEnd, e.clip, e.strip, ...(e.attempts ?? []).map((a) => a.clip)].filter((f): f is string => !!f);
 
 /** A mark: feedback that keeps a snapshot of what it judged (a comment has none). */
 export const isMark = (e: Example) => e.snapshot !== undefined && e.snapshot !== null;
@@ -229,8 +229,9 @@ export class Library {
     fs.rmSync(this.exampleFile(id));
     for (const f of filesOf(e)) if (f) fs.rmSync(path.join(this.project.dir, f), { force: true });
   }
-  stillPath(id: string) {
-    return path.join(this.dir('examples'), id + '.png');
+  /** An example's judged frame, or a note's frame as it was written (suffix -end: a stretch's last). */
+  stillPath(id: string, suffix = '') {
+    return path.join(this.dir('examples'), `${id}${suffix}.png`);
   }
   clipPath(id: string) {
     return path.join(this.dir('examples'), id + '.mp4');
