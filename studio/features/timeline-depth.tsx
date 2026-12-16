@@ -42,14 +42,14 @@ export function DepthSwitches(props: { row: TimelineRow; hidden?: boolean }) {
       value: r.tsx?.depth === 'in' ? '{true}' : null,
     });
   };
-  const follow = (parent: string | null) => void write('set_parent', { composition: composition(), element: r.id, parent });
-  const items = (): MenuEntries => [
+  const follow = (parent: string | null, keep: boolean) => void write('set_parent', { composition: composition(), element: r.id, parent, keep });
+  const choices = (keep: boolean): MenuEntries => [
     {
       label: tr('timeline.parent_none'),
       icon: 'unlink',
       disabled: !r.tsx?.parent,
-      onSelect: () => follow(null),
-      testID: `timeline-parent-none-${r.id}`,
+      onSelect: () => follow(null, keep),
+      testID: `timeline-parent-${keep ? '' : 'local-'}none-${r.id}`,
     },
     { type: 'separator' },
     ...besideOf(rows()?.rows ?? [], r).map((x) => {
@@ -58,10 +58,15 @@ export function DepthSwitches(props: { row: TimelineRow; hidden?: boolean }) {
         label: x.label,
         icon: iconOfRow(x),
         disabled: id === r.tsx?.parent,
-        onSelect: () => follow(id),
-        testID: `timeline-parent-${r.id}-${id}`,
+        onSelect: () => follow(id, keep),
+        testID: `timeline-parent-${keep ? '' : 'local-'}${r.id}-${id}`,
       };
     }),
+  ];
+  const items = (): MenuEntries => [
+    ...choices(true),
+    { type: 'separator' },
+    { label: tr('timeline.parent_local'), icon: 'link', submenu: choices(false), testID: `timeline-parent-local-${r.id}` },
   ];
   return (
     <If when={!props.hidden} else={<View class="h-8" />}>

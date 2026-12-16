@@ -4,37 +4,11 @@
 // (engine/format/src/format.rs, `aim` and `pose`): y is down, a camera not turned looks along −z, rotateY turns it
 // right, rotateX up, and a target (a two-node camera) aims it before rotateX and rotateY add to the aim. Pure.
 
-export type Vec = [number, number, number];
-
-/** Where a camera stands and how it is turned: its eye, rotateY and rotateX in degrees, and its target when it has one. */
-export type Pose = { eye: Vec; rotateY: number; rotateX: number; target: Vec | null };
+import { RAD, add, sub, times, length, dot, anglesOf, axesOf, type Pose, type Vec, type Rig } from './parent-space.ts';
+export { anglesOf, axesOf, ownOf, toWorld, toOwn, worldView, type Pose, type Vec, type Place, type Rig } from './parent-space.ts';
 
 /** How far up or down a camera may look, so it never turns over the top (where right would flip). */
 export const PITCH_LIMIT = 89;
-
-const RAD = Math.PI / 180;
-const add = (a: Vec, b: Vec): Vec => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
-const sub = (a: Vec, b: Vec): Vec => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-const times = (a: Vec, k: number): Vec => [a[0] * k, a[1] * k, a[2] * k];
-const dot = (a: Vec, b: Vec) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-const length = (a: Vec) => Math.hypot(a[0], a[1], a[2]);
-
-/** A direction as degrees: yaw to the right of −z, pitch up (y is down). */
-export function anglesOf(d: Vec): { yaw: number; pitch: number } {
-  const n = length(d);
-  if (n < 1e-9) return { yaw: 0, pitch: 0 };
-  return { yaw: Math.atan2(d[0], -d[2]) / RAD, pitch: Math.asin(Math.max(-1, Math.min(1, -d[1] / n))) / RAD };
-}
-
-/** Right, down and forward of a camera looking at yaw and pitch degrees, with no roll: the engine's `aim`. */
-export function axesOf(yaw: number, pitch: number): [Vec, Vec, Vec] {
-  const [sy, cy] = [Math.sin(yaw * RAD), Math.cos(yaw * RAD)];
-  const [sp, cp] = [Math.sin(pitch * RAD), Math.cos(pitch * RAD)];
-  const f: Vec = [sy * cp, -sp, -cy * cp];
-  const r: Vec = [cy, 0, sy];
-  const d: Vec = [r[1] * f[2] - r[2] * f[1], r[2] * f[0] - r[0] * f[2], r[0] * f[1] - r[1] * f[0]];
-  return [r, d, f];
-}
 
 /** Where the pose looks, as yaw and pitch: its target's direction and the turn added to it, or its own turn. */
 function aimOf(p: Pose) {
@@ -113,39 +87,6 @@ export function lookAt(p: Pose, point: Vec): Pose {
 /** The point `ahead` px in front of the eye along where it looks: what a one-node camera orbits about by default. */
 export const ahead = (p: Pose, by: number): Vec => add(p.eye, times(axesOfPose(p)[2], by));
 
-/** A layer's place as its parent carries it (the engine's Node::carry): x, y, z, its turn and its scale. */
-export type Place = { x: number; y: number; z: number; rotate: number; scale: number };
-
-/** A place in `p`'s space carried into its container's (one step of Node::carry). */
-export function carry(p: Place, q: Place): Place {
-  const [s, c] = [Math.sin((p.rotate * Math.PI) / 180), Math.cos((p.rotate * Math.PI) / 180)];
-  const [x, y] = [q.x * p.scale, q.y * p.scale];
-  return { x: p.x + x * c - y * s, y: p.y + x * s + y * c, z: p.z + q.z * p.scale, rotate: q.rotate + p.rotate, scale: q.scale * p.scale };
-}
-
-/** A place in the container's space taken into `p`'s: the inverse of carry. */
-export function uncarry(p: Place, q: Place): Place {
-  if (p.scale === 0) throw new Error('the parent is scaled to 0, so nothing can be kept in its space');
-  const [s, c] = [Math.sin((p.rotate * Math.PI) / 180), Math.cos((p.rotate * Math.PI) / 180)];
-  const [dx, dy] = [q.x - p.x, q.y - p.y];
-  return { x: (dx * c + dy * s) / p.scale, y: (-dx * s + dy * c) / p.scale, z: (q.z - p.z) / p.scale, rotate: q.rotate - p.rotate, scale: q.scale / p.scale };
-}
-
-const PLAIN = { rotate: 0, scale: 1 };
-/** A point in a layer's own space carried into its container's through the layers it follows, nearest first. */
-export const toWorld = (chain: Place[], p: Vec): Vec => {
-  const w = chain.reduce((q, up) => carry(up, q), { x: p[0], y: p[1], z: p[2], ...PLAIN });
-  return [w.x, w.y, w.z];
-};
-/** A point in the container's space taken into the layer's own: the inverse of toWorld. */
-export const toOwn = (chain: Place[], p: Vec): Vec => {
-  const o = [...chain].reverse().reduce((q, up) => uncarry(up, q), { x: p[0], y: p[1], z: p[2], ...PLAIN });
-  return [o.x, o.y, o.z];
-};
-
-/** A camera as the preview's camera tool moves it: its pose in its container, the layers it follows (nearest first),
- * its roll as the frame shows it (its own and its parents' turns), and its lens (px). */
-export type Rig = { pose: Pose; chain: Place[]; roll: number; lens: number };
 /** One move of a camera tool, as move_camera takes it. */
 export type Move = { orbit?: { x: number; y: number }; about?: Vec; pan?: { x: number; y: number }; dolly?: number };
 
@@ -156,6 +97,3 @@ export function moved(rig: Rig, m: Move): Pose {
   if (m.pan) return pan(rig.pose, m.pan.x, m.pan.y, rig.roll);
   return dolly(rig.pose, m.dolly ?? 0);
 }
-
-/** A pose as the camera's own values: its eye in its own space (through the layers it follows), its turn and target. */
-export const ownOf = (rig: Rig, p: Pose) => ({ eye: toOwn(rig.chain, p.eye), rotateY: p.rotateY, rotateX: p.rotateX, target: p.target });

@@ -18,7 +18,8 @@ const file = 'compositions/acceptance.tsx';
 const fanout = process.argv.includes('--fanout');
 const rig = process.argv.includes('--controls');
 const trace = fanout || process.argv.includes('--trace');
-const check = rig ? 'checkControls' : trace ? 'checkTrace' : process.argv.includes('--mapping') ? 'checkMapping' : 'checkKiko';
+const orbit = process.argv.includes('--orbit');
+const check = orbit ? 'checkOrbit' : rig ? 'checkControls' : trace ? 'checkTrace' : process.argv.includes('--mapping') ? 'checkMapping' : 'checkKiko';
 const mapping = process.argv.includes('--mapping');
 const theme = process.argv.includes('--dark') ? 'dark' : 'light';
 process.env.MOGA_HOME = path.join(run, 'home');
@@ -28,8 +29,31 @@ const entryFile = path.join(dir, file);
 const driver = `export const meta = {"controls":[{"id":"wind","element":"drift","attr":"value","type":"slider","scope":"composition","min":0,"max":1,"step":0.01}]};`;
 fs.writeFileSync(
   entryFile,
-  rig || mapping || trace
+  orbit
     ? `import Kiko from '../components/kiko.tsx';
+
+export default (
+  <Composition id="acceptance" background="#131933" width={1080} height={540} fps={30} duration={4}>
+    <Rect id="moon" x={540} y={248} z={-420} w={576} h={576} radius={288} fill="#323b76" />
+    <Rect id="arc" x={540} y={248} z={-320} w={540} h={540} radius={270} fill="#4b58a4" />
+    <Rect id="sun" x={540} y={248} z={-240} w={460} h={460} radius={230} fill="#9caeff" />
+    <Rect id="star" x={190} y={142} z={-100} w={34} h={34} radius={17} fill="#ffd18d" />
+    <Rect id="planet" x={910} y={338} z={-110} w={90} h={90} radius={45} fill="#6ee1d7" />
+    <Rect id="base" x={540} y={458} z={-40} w={262} h={18} radius={9} fill="#5563a8" />
+    <Kiko id="kiko" x={540} y={260} scale={1.18} glasses={1} glassesColor="#4253ad" blink={true} antenna={0.9}
+      yaw={[{at:0,value:-14},{at:1,value:16},{at:2,value:10},{at:4,value:-14}]} />
+    <Rect id="peach" x={196} y={407} z={168} w={108} h={108} radius={54} fill="#ff957d" />
+    <Rect id="spark" x={882} y={113} z={196} w={48} h={48} radius={24} fill="#ffca81" />
+    <Null id="pivot" x={540} y={270} rotateX={-6}
+      rotateY={[{at:0,value:-24},{at:1,value:24},{at:2,value:28},{at:4,value:-24}]}
+      scaleZ={[{at:0,value:1.1},{at:1,value:0.95},{at:2,value:0.92},{at:4,value:1.1}]} />
+    <Camera id="orbit" parent="pivot" x={0} y={0} z={900} lens={900} />
+    <Camera id="detail" x={540} y={244} z={660} lens={1000} start={1.6} duration={0.8} />
+  </Composition>
+);
+`
+    : rig || mapping || trace
+      ? `import Kiko from '../components/kiko.tsx';
 ${driver.replace('"id":"wind"', '"id":"wind","label":"风力"')}
 export default (
   <Composition id="acceptance" background="#eceef5" duration={4} fps={30} height={540} width={1080}>
@@ -39,11 +63,11 @@ export default (
   </Composition>
 );
 `
-    : fs
-        .readFileSync(entryFile, 'utf8')
-        .replace('export default', driver + '\nexport default')
-        .replace('<Null id="drift"', '<Null id="drift" value={[{at:0,value:0},{at:1,value:1}]}')
-        .replace('<Row id="line"', '<Kiko id="twin" yaw={0} slotOf={ref("end")} scale={0.32} y={102} x={540} />\n    <Row id="line"'),
+      : fs
+          .readFileSync(entryFile, 'utf8')
+          .replace('export default', driver + '\nexport default')
+          .replace('<Null id="drift"', '<Null id="drift" value={[{at:0,value:0},{at:1,value:1}]}')
+          .replace('<Row id="line"', '<Kiko id="twin" yaw={0} slotOf={ref("end")} scale={0.32} y={102} x={540} />\n    <Row id="line"'),
 );
 const ctx = createContext(dir);
 if (rig) {
@@ -139,6 +163,21 @@ try {
       }
       const result = await compileTsx(dir, file);
       assert(result.composition, JSON.stringify(result.diagnostics));
+      if (orbit) {
+        assert.match(fs.readFileSync(entryFile, 'utf8'), /id="orbit"[^>]*rotateY=\{-[\d.]+\}/);
+        for (const [at, expected] of [
+          [0, 'orbit'],
+          [1, 'orbit'],
+          [2, 'detail'],
+          [3, 'orbit'],
+        ] as const) {
+          const rig = (await registry.run('camera_rig', { composition: 'acceptance', at }, ctx)) as { camera: string; pose: { eye: number[] } };
+          assert.equal(rig.camera, expected);
+          if (at === 0) assert.ok(rig.pose.eye[0]! < 300);
+          if (at === 1) assert.ok(rig.pose.eye[0]! > 780);
+        }
+        continue;
+      }
       if (rig) {
         const read = async (element: string) => (await tsxElementParams(ctx, file, { element, t: 0 })).now!;
         const a = await read('kiko'),
@@ -209,7 +248,10 @@ try {
       assert.equal(get('parent')?.value, 'drift');
       assert.match(fs.readFileSync(path.join(dir, file), 'utf8'), /slotOf=\{ref\(['"]seat['"]\)\}/);
     }
-    const capture = path.join(out, rig ? 'controls-kiko' : trace ? (fanout ? 'fanout-kiko' : 'chain-kiko') : mapping ? 'mapped-kiko' : 'kiko');
+    const capture = path.join(
+      out,
+      orbit ? 'orbit-kiko' : rig ? 'controls-kiko' : trace ? (fanout ? 'fanout-kiko' : 'chain-kiko') : mapping ? 'mapped-kiko' : 'kiko',
+    );
     fs.cpSync(path.join(repo, 'engine/fixture/projects/kiko'), capture, { recursive: true });
     fs.cpSync(path.join(dir, 'components'), path.join(capture, 'components'), { recursive: true });
     fs.copyFileSync(path.join(dir, file), path.join(capture, file));

@@ -550,3 +550,67 @@ export function checkControls(server: string, colorScheme: 'dark' | 'light', reo
     120000,
   );
 }
+
+export function checkOrbit(server: string, colorScheme: 'dark' | 'light', reopen: boolean) {
+  const kind = 'orbit';
+  test(
+    'Kiko camera orbit ' + (reopen ? 'reopen' : 'edit'),
+    async () => {
+      const app = await open('./kiko-entry.tsx', {
+        platform: 'macos',
+        locale: 'zh-CN',
+        colorScheme,
+        network: 'live',
+        width: 1500,
+        height: 1100,
+        storage: {
+          'moga.server': server,
+          'moga.native-preview': 'true',
+          'moga.launcher': 'off',
+          'moga.ask-analytics': 'off',
+          'moga.settings': JSON.stringify({ ui: 'zh-CN' }),
+          'moga.layout.v2': JSON.stringify({
+            layout: { t: 'split', id: 'root', axis: 'col', kids: [stack('preview'), stack('timeline')] },
+            fronts: {},
+            sizes: { root: [664, 410] },
+            homes: {},
+            floating: [],
+          }),
+        },
+      });
+      const press = async (id: string) => {
+        await app.waitFor('id:' + id, { timeout: 10000 });
+        await app.press('id:' + id);
+        await app.wait(350);
+      };
+      const shot = async (s: string) => {
+        await app.wait(600);
+        await app.screenshot('../out/studio-nsh/kiko-' + kind + '-' + colorScheme + '-' + s + '.png');
+      };
+      await app.waitFor('id:rail-preview', { timeout: 50000 });
+      await app.keyboard.press('f6');
+      await app.waitFor('id:tsx-layer-kiko', { timeout: 30000 });
+      await app.wait(1300);
+      if (app.shows('id:error-notice-close')) await press('error-notice-close');
+
+      await app.waitFor('id:timeline-head-row-orbit', { timeout: 10000 });
+      await shot(reopen ? 'reopened' : 'start');
+      await app.keyboard.press('f7');
+      await app.wait(800);
+      await shot(reopen ? 'saved' : 'turn');
+      if (reopen) {
+        await app.keyboard.press('f10');
+        await app.wait(700);
+        await shot('detail');
+        return;
+      }
+      if (!app.shows('id:camera-tool-bar')) await press('preview-tools');
+      await press('camera-tool-orbit');
+      await app.drag('id:inspector', { x: 32, y: -16 });
+      await app.wait(1200);
+      await shot('drag');
+      expect(app.shows('id:tsx-refused')).toBe(false);
+    },
+    120000,
+  );
+}
