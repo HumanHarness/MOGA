@@ -6,7 +6,7 @@ import path from 'node:path';
 import { tmpProject } from './helpers.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
-import { ahead, anglesOf, axesOf, axesOfPose, dolly, lookAt, moved, orbit, ownOf, pan, type Pose, type Vec } from '../core/camera-moves.ts';
+import { ahead, anglesOf, axesOf, axesOfPose, dolly, dollyBy, lookAt, moved, orbit, ownOf, pan, type Pose, type Vec } from '../core/camera-moves.ts';
 
 const near = (a: number, b: number, eps = 1e-6) => assert.ok(Math.abs(a - b) < eps, `${a} is not ${b}`);
 const nearVec = (a: readonly number[], b: readonly number[], eps = 1e-6) => a.forEach((v, k) => near(v, b[k]!, eps));
@@ -55,6 +55,17 @@ test('pan moves the eye and target along its own axes, dolly along where it look
   const two: Pose = { eye: [0, 0, 500], rotateY: 0, rotateX: 0, target: [0, 0, 0] };
   nearVec(pan(two, 5, 0).target!, [5, 0, 0]);
   assert.throws(() => dolly(two, 600), /would pass the camera's target/);
+});
+
+test('a dolly tool drag goes by halvings of the distance to what the camera frames, so it never passes it', () => {
+  const one: Pose = { eye: [0, 0, -2666], rotateY: 0, rotateX: 0, target: null };
+  const rig = (pose: Pose) => ({ pose, chain: [], roll: 0, lens: 2666 });
+  assert.equal(dollyBy(rig(one), 1), 1333);
+  assert.equal(dollyBy(rig(one), -1), -2666);
+  const two: Pose = { eye: [0, 0, 500], rotateY: 0, rotateX: 0, target: [0, 0, 100] };
+  assert.equal(dollyBy(rig(two), 2), 300);
+  // four frames dragged, it still stops short of the target
+  dolly(two, dollyBy(rig(two), 8));
 });
 
 test("look_at turns a one-node camera to the point and moves a two-node one's target there", () => {

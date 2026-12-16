@@ -229,7 +229,7 @@ function Canvas(props: { width: number; height: number; onDown?: () => void; zoo
     began = Date.now();
     playing.set(false);
     // a camera tool on (camera-tool.tsx): the drag moves the camera, nothing is picked
-    if (!guided && cameraPress(e, k())) return;
+    if (!guided && cameraPress(e, k(), props.width)) return;
     lassoing = !guided && pickTool() === 'lasso';
     held = e.modifiers;
     // Ctrl/⌘ on the frame picks deep (core/pick-under.ts), so only Shift adds

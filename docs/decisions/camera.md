@@ -329,7 +329,9 @@ three handle modes, named curves and springs as presets, and the source writes t
 - **Orbit, pan and dolly**, as After Effects' camera tools: orbit turns the active camera about its target (two-node) or
   about the point under the cursor (one-node; until that point is read from the stage, about the point on its view axis
   at the plane drawn at life size); pan moves it in its own x and y; dolly moves it along its view axis towards the
-  cursor. One key cycles them (Shift+V; revised 2026-12-16: C stays 评论, the Studio's comment key); with the pointer,
+  cursor, by a share of its distance to what it frames (a drag across the whole frame quarters it), so a drag feels
+  the same near or far and never passes through (revised 2026-12-16, after a check on a real GPU: a fixed pixels per
+  point went through the scene on a small preview). One key cycles them (Shift+V; revised 2026-12-16: C stays 评论, the Studio's comment key); with the pointer,
   left drag orbits, middle drag pans, wheel or right drag dollies.
 - **They edit the document.** Each drag is one operation (`move_camera { camera, at, orbit | pan | dolly }`), held and
   committed as the transform box (TB35) does through the held-value state machine; on a camera with keyframes it sets

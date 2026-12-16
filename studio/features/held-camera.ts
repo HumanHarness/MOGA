@@ -21,6 +21,10 @@ export type CameraDrag = {
   at: number;
   from: [number, number];
   k: number;
+  /** The frame's width on screen, in points: a dolly goes by the share of it the pointer moves. */
+  width: number;
+  /** Where the pointer is, once it is past the slop. */
+  to: [number, number] | null;
   tool: 'orbit' | 'pan' | 'dolly' | 'select';
   rig: Rigged | null;
   move: Move | null;

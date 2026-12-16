@@ -92,6 +92,15 @@ export function dolly(p: Pose, by: number): Pose {
   return { ...p, eye: add(p.eye, times(f, by)) };
 }
 
+/** How far forward a dolly by `share` goes: a share of 1 halves the distance to what the camera frames (its target, or
+ * the plane drawn at life size, `lens` ahead), -1 doubles it, as After Effects' dolly speeds up with distance. A drag
+ * then feels the same however far the camera stands and never reaches what it frames. */
+export function dollyBy(rig: Rig, share: number): number {
+  const p = rig.pose;
+  const far = p.target ? dot(sub(p.target, p.eye), axesOfPose(p)[2]) : rig.lens;
+  return far * (1 - 2 ** -share);
+}
+
 /** Aimed at `point`, as After Effects' Look at Selected Layers: a two-node camera's target moves there, a one-node
  * camera turns (rotateY and rotateX) to face it. The eye stays. */
 export function lookAt(p: Pose, point: Vec): Pose {
