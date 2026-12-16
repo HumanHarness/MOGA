@@ -160,8 +160,10 @@ export const APPEND_ONLY = new Set<EngineId>(['deepseek', 'api']);
 export const COMPACT_AT = Number(process.env.MOGA_COMPACT_AT) || 48_000;
 /** How many elements a pointed moment or note brings in full; the rest are named. */
 const POINTED_MAX = 10;
-/** An api conversation as the model last read it, how big it was, and the composition's index the agent last had. */
-type Context = { transcript: Transcript; tokens: number; seen?: { composition: string; index: string } };
+/** An api conversation as the model last read it, how big it was, and the composition's index the agent last had.
+ * A session engine keeps its own transcript, so its file holds only what it has seen. */
+type Context = { transcript: Transcript; tokens: number; seen?: Seen };
+type Seen = { composition: string; index: string };
 const now = () => new Date().toISOString();
 /** Whether a message quotes or mentions something beyond the composition the person is on (composition-index indexFor). */
 const isPointed = (m: Pick<Message, 'quotes' | 'refs'>) => !!(m.quotes?.length || m.refs?.some((r) => !r.focus));
@@ -206,7 +208,7 @@ export class Chats {
       return undefined;
     }
   }
-  private keep(id: string, x: Context) {
+  private keep(id: string, x: Context | { seen: Seen }) {
     writeWhole(this.file(id).replace(/\.json$/, '.context'), JSON.stringify(x));
   }
   /** A conversation grown too long, made short: the turns before the last one become a summary of what was asked,
@@ -704,12 +706,13 @@ export class Chats {
     if (!ok.ok) throw new Error(`${engine.label} is not available: ${ok.detail}`);
     const user = this.message(i);
     const on = user.refs?.find((r) => r.kind === 'composition' && r.focus)?.id ?? c.composition;
-    // an api engine goes on from the conversation as the model last read it (prefix cached): the composition's index
-    // once, then only what changed since the agent last looked (the agent knows its own edits from its tool calls)
+    // an engine goes on from the conversation as the model last read it (an api engine's transcript, prefix cached; a
+    // session engine's resumed session): the composition's index once, then only what changed since the agent last
+    // looked (the agent knows its own edits from its tool calls)
     const api = APPEND_ONLY.has(c.engine);
     let context = api ? this.context(c.id) : undefined;
     if (context && context.tokens > COMPACT_AT) context = this.compact(c, context);
-    const seen = context?.seen;
+    const seen = api ? context?.seen : c.session ? this.context(c.id)?.seen : undefined;
     const prompt = this.compose(c, user, false, on && seen?.composition === on ? this.changed(on, seen.index, isPointed(user)) : undefined);
     // an engine without a session of this conversation (DeepSeek before this, any engine switched to mid-conversation,
     // whose session cannot carry over) gets the conversation so far, so a switch keeps the thread
@@ -822,13 +825,14 @@ export class Chats {
           reply.status = 'done';
           reply.usage = timeTurn(reply.usage, reply.at, this.project.name);
           if (r.model) reply.model = r.model;
+          const seen = on ? { composition: on, index: this.current(on, isPointed(user)) } : undefined;
+          if (api && r.transcript) this.keep(c.id, { transcript: r.transcript, tokens: used.read, ...(seen ? { seen } : {}) });
+          // a session that read this turn's message read the whole index, or a change on one it had; a session the
+          // engine started over has only that change, so the next message brings the whole index again
+          if (!api && r.session)
+            if (seen && (!c.session || r.session === c.session)) this.keep(c.id, { seen });
+            else fs.rmSync(this.file(c.id).replace(/\.json$/, '.context'), { force: true });
           if (r.session) c.session = r.session;
-          if (api && r.transcript)
-            this.keep(c.id, {
-              transcript: r.transcript,
-              tokens: used.read,
-              ...(on ? { seen: { composition: on, index: this.current(on, isPointed(user)) } } : {}),
-            });
           log('info', 'agent.turn_end', { ...scope, ok: true, ms: reply.usage.ms, data: { ...used.totals(r.model), tools: r.tools.length, ...reply.usage } });
         })
         .catch((e: Error) => {

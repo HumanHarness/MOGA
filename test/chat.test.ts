@@ -256,6 +256,40 @@ test('a conversation grown past the limit is compacted: earlier turns as a summa
   assert.ok(msgs.length < kept.transcript.messages.length);
 });
 
+test('a session engine reads the composition once, then only what changed, and all of it again on a new session', async () => {
+  const { ENGINES } = await import('../agent/engines.ts');
+  const real = ENGINES.claude;
+  const prompts: string[] = [];
+  let session = 's1';
+  ENGINES.claude = {
+    ...real,
+    available: () => ({ ok: true, detail: 'stub' }),
+    async turn(i, on) {
+      prompts.push(i.prompt);
+      on({ kind: 'text', text: 'ok' });
+      return { text: 'ok', tools: [], session };
+    },
+  };
+  try {
+    const chat = await run('new_chat', { engine: 'claude', composition: 'teaser' });
+    await run('chat_send', { chat: chat.id, text: '看看' });
+    assert.match(prompts[0], /<composition-now name="teaser"/);
+    await run('chat_send', { chat: chat.id, text: '再看看' });
+    assert.doesNotMatch(prompts[1], /<composition-now |<composition-changed /);
+    await run('set_props', { composition: 'teaser', layer: 'cta', props: { y: 555 } });
+    await run('chat_send', { chat: chat.id, text: '我挪了按钮' });
+    assert.match(prompts[2], /<composition-changed name="teaser" since="your last turn">[\s\S]*"y":555/);
+    assert.doesNotMatch(prompts[2], /<composition-now /);
+    // the engine could not resume and started over: that session has only the change, so the next turn brings it all
+    session = 's2';
+    await run('chat_send', { chat: chat.id, text: '好' });
+    await run('chat_send', { chat: chat.id, text: '再来' });
+    assert.match(prompts[4], /<composition-now name="teaser"/);
+  } finally {
+    ENGINES.claude = real;
+  }
+});
+
 test('switching the model mid-conversation drops the old session and hands the new one the conversation so far', async () => {
   const chat = await run('new_chat', { engine: 'claude' });
   // a conversation another engine held, with a session only it could resume
@@ -713,7 +747,10 @@ test('on a composition written in TSX, a moment, a note and a mention cite the f
   assert.match(picked, /<also-here>\n {4}intro Group lines=14-63 time=0–3\.167s own=0\.300s\n/);
   assert.ok(!picked.includes('id="headline"'));
   assert.match(stretch, /<here>\n[^<]*headline Text "Team of Bots" lines=32-46 time=0–3\.167s in-range=1\.000–2\.000s own=1\.000–2\.000s\n/);
-  assert.match(note, /^<note id="[^"]+" composition="teaser" t="1" element="intro\/intro-look\/intro-frame\/intro-world\/sub"[^>]*>副标题换成 primary\n {2}<element id="sub" tag="Text" lines="47-57"/);
+  assert.match(
+    note,
+    /^<note id="[^"]+" composition="teaser" t="1" element="intro\/intro-look\/intro-frame\/intro-world\/sub"[^>]*>副标题换成 primary\n {2}<element id="sub" tag="Text" lines="47-57"/,
+  );
   assert.match(
     shown.refs[0],
     /^<mention kind="element" composition="teaser" file="compositions\/teaser\.tsx" id="url" tag="Text" lines="\d+-\d+" time="8–10\.667s">\n\d+\| +<Text\n/,
