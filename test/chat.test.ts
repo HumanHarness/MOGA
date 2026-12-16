@@ -712,7 +712,7 @@ test('on a composition written in TSX, a moment, a note and a mention cite the f
   // the others on screen: one line each, no source
   assert.match(picked, /<also-here>\n {4}intro Group lines=14-63 time=0–3\.167s own=0\.300s\n/);
   assert.ok(!picked.includes('id="headline"'));
-  assert.match(stretch, /<here>\n[^<]*headline Text lines=32-46 time=0–3\.167s in-range=1\.000–2\.000s own=1\.000–2\.000s\n/);
+  assert.match(stretch, /<here>\n[^<]*headline Text "Team of Bots" lines=32-46 time=0–3\.167s in-range=1\.000–2\.000s own=1\.000–2\.000s\n/);
   assert.match(note, /^<note id="[^"]+" composition="teaser" t="1" element="intro\/intro-look\/intro-frame\/intro-world\/sub"[^>]*>副标题换成 primary\n {2}<element id="sub" tag="Text" lines="47-57"/);
   assert.match(
     shown.refs[0],

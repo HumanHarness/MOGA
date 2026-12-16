@@ -18,7 +18,18 @@ const UNDRAWN = new Set(['Note', 'Section', 'Marker', 'Draw', 'Output']);
 /** One element of a TSX composition: the name to edit it by (its id, or its ref where ids repeat), its ref as feedback
  * names it (its ids after the composition's, clock groups left out: core/tsx-world.ts), its tag, the path of ids from
  * the root (clock groups included, as findElement takes it), the lines that write it (from 1, both ends written on) and its stretch. */
-export type TsxPlace = { name: string; ref: string; tag: string; path: string[]; from: number; to: number; start: number; end: number };
+export type TsxPlace = {
+  name: string;
+  ref: string;
+  tag: string;
+  path: string[];
+  from: number;
+  to: number;
+  start: number;
+  end: number;
+  /** a composition or component it places, imported from another file: that file, from the project */
+  src?: string;
+};
 
 /** A TSX composition read for where: its file, source, fps and every drawn element in the order written. */
 export type TsxWhere = { file: string; source: string; tree: TsxTree; fps: number; duration: number; elements: TsxPlace[] };
@@ -31,6 +42,12 @@ export function tsxWhere(p: Project, composition: string): TsxWhere | null {
   const root = tree.root[0];
   if (!root) throw new Error(`compositions/${composition}.tsx holds no composition`);
   const lines = new Map(tsxLines(source).map((l) => [l.path.join('/'), l]));
+  // what a tag places when it is imported (`import Intro from './intro.tsx'`): that file, from the project
+  const imported = new Map<string, string>();
+  for (const top of tree.tops) {
+    const m = /^\s*import\s+([\w$]+)\s+from\s+["']\.\.?\/([^"']+)["']/.exec(top.src);
+    if (m) imported.set(m[1]!, top.src.includes("'../") || top.src.includes('"../') ? m[2]! : `compositions/${m[2]}`);
+  }
   const num = (el: TsxEl, k: string, d: number) => {
     const v = el.attrs[k] === undefined ? null : valueOf(el.attrs[k]);
     return v?.kind === 'number' ? v.n : d;
@@ -56,7 +73,20 @@ export function tsxWhere(p: Project, composition: string): TsxWhere | null {
     const l = lines.get(path.join('/'));
     if ('why' in w || !l) return [];
     const r = ref.join('/');
-    return [{ name: ids.get(el.id) === 1 ? el.id : r, ref: r, tag: el.tag, path, from: l.from, to: l.to, start: r3(w.start), end: r3(w.end) }];
+    const src = imported.get(el.tag);
+    return [
+      {
+        name: ids.get(el.id) === 1 ? el.id : r,
+        ref: r,
+        tag: el.tag,
+        path,
+        from: l.from,
+        to: l.to,
+        start: r3(w.start),
+        end: r3(w.end),
+        ...(src ? { src } : {}),
+      },
+    ];
   });
   return { file: `compositions/${composition}.tsx`, source, tree, fps: num(root, 'fps', 30), duration: num(root, 'duration', 0), elements };
 }

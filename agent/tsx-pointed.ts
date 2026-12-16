@@ -13,11 +13,26 @@ import { findElement } from '../core/tsx-attr.ts';
 import type { Project } from '../ops/project.ts';
 
 /** What a pointed TSX composition gives. source: whose lines come with it (the elements picked, every element listed,
- * none); others: how many of the elements on screen that were not picked are listed, one line each; numbered: each
+ * none); numbered: each
  * source line opens with its number; lines: the most lines one element brings; dedupe: give no element's lines when the
- * same message carries the whole file (agent/composition-index.ts). */
-export type PointStyle = { source: 'picked' | 'all' | 'none'; others: number; numbered: boolean; lines: number; dedupe: boolean };
-export const POINT_STYLE: PointStyle = { source: 'picked', others: 30, numbered: true, lines: 40, dedupe: true };
+ * same message carries them (agent/composition-index.ts); fold: past this many elements on screen and not picked, each
+ * is its id and label alone; index: what <composition-now> carries of a TSX composition (its source, an outline of its
+ * elements, or only its format); values: each keyed attribute of a picked element at the moment, with the keys around it. */
+export type PointStyle = {
+  source: 'picked' | 'all' | 'none';
+  fold: number;
+  numbered: boolean;
+  lines: number;
+  dedupe: boolean;
+  index: 'whole' | 'outline' | 'none';
+  values: boolean;
+};
+export const POINT_STYLE: PointStyle = { source: 'picked', fold: 30, numbered: true, lines: 40, dedupe: true, index: 'whole', values: false };
+
+/** Each keyed attribute of an element at a moment, as the compiler gives it (ops/tsx-compile.ts tsxProps): filled before
+ * the prompt is composed (the compiler is async, composing is not), read when style.values is on. */
+export const VALUES = new Map<string, { name: string; value?: unknown; keys?: [number, number][] }[]>();
+export const valuesKey = (composition: string, element: string, t: number) => `${composition}\u0000${element}\u0000${t}`;
 
 /** An element's times as a <moment> says them (ops/where.ts elementTimeAttrs), from its stretch. */
 function timeAttrs(e: TsxPlace, t: number, to?: number): string {
@@ -47,6 +62,34 @@ function sourceOf(w: TsxWhere, e: TsxPlace, style: PointStyle): string {
 /** What the same message carries of a composition's source (<composition-now>): its first `lines` lines. */
 export type Shown = { composition: string; lines: number };
 
+/** What a person calls an element: its timeline label, else the start of its text. */
+export function labelOf(w: TsxWhere, e: TsxPlace): string {
+  const f = findElement(w.tree, e.path.slice(1).join('/'));
+  if ('why' in f) return '';
+  for (const k of ['label', 'text']) {
+    const v = f.el.attrs[k] === undefined ? null : valueOf(f.el.attrs[k]!);
+    if (v?.kind === 'text') return v.text.length > 24 ? v.text.slice(0, 24) + '…' : v.text;
+  }
+  return '';
+}
+
+/** A picked element's keyed attributes at t (VALUES), each its value then and the keyframes either side. */
+function valuesAt(w: TsxWhere, e: TsxPlace, t: number): string {
+  const got = VALUES.get(valuesKey(w.file, e.name, t));
+  if (!got) return '';
+  const r = (x: unknown) => (typeof x === 'number' ? +x.toFixed(3) : x);
+  const own = t - e.start;
+  return got
+    .filter((p) => p.keys?.length)
+    .map((p) => {
+      const ks = p.keys!;
+      const after = ks.findIndex(([at]) => at > own);
+      const near = after < 0 ? ks.slice(-1) : after === 0 ? ks.slice(0, 1) : ks.slice(after - 1, after + 1);
+      return `${p.name}=${r(p.value)} (keys ${near.map(([at, v]) => `${r(at)}:${r(v)}`).join(' → ')}${ks.length > near.length ? `, ${ks.length} in all` : ''})`;
+    })
+    .join('; ');
+}
+
 /** The attributes and body of a <moment> or <note> on a TSX composition: the file; each element picked with its lines,
  * times and (as the style says) its source; then the others on screen then, one line each. shown: how many of the
  * file's first lines the same message already carries, which no element repeats (source="above"). */
@@ -62,18 +105,25 @@ export function tsxPointed(
   const gone = named.filter((n) => !tsxPlaceOf(w, n));
   const live = tsxLive(w, about.t, to).filter((e) => !picked.includes(e));
   const wanted = (isPicked: boolean) => style.source === 'all' || (style.source === 'picked' && isPicked);
+  const now = (e: TsxPlace) => {
+    const got = style.values && valuesAt(w, e, about.t);
+    return got ? `\n    <now t="${about.t}">${got}</now>` : '';
+  };
   const block = (e: TsxPlace, isPicked: boolean) =>
-    `<element id="${e.name}" tag="${e.tag}" lines="${linesAttr(e)}"${timeAttrs(e, about.t, to)}${wanted(isPicked) && e.to <= shown ? ' source="above"' : ''}>` +
-    (wanted(isPicked) && e.to > shown ? `\n${sourceOf(w, e, style)}\n  </element>` : '</element>');
+    `<element id="${e.name}" tag="${e.tag}"${e.src ? ` from="${e.src}"` : ''} lines="${linesAttr(e)}"${timeAttrs(e, about.t, to)}${wanted(isPicked) && e.to <= shown ? ' source="above"' : ''}>` +
+    (isPicked ? now(e) : '') +
+    (wanted(isPicked) && e.to > shown ? `\n${sourceOf(w, e, style)}\n  </element>` : isPicked && style.values ? '\n  </element>' : '</element>');
   let body = picked.map((e) => '\n  ' + block(e, true)).join('');
-  const listed = live.slice(0, style.others);
-  if (listed.length) {
-    const one = (e: TsxPlace) => `${e.name} ${e.tag} lines=${linesAttr(e)}${timeAttrs(e, about.t, to).replace(/ ([\w-]+)="([^"]*)"/g, ' $1=$2')}`;
-    const rest = live.length > listed.length ? `\n    … ${live.length - listed.length} more on screen (read_tsx lists them)` : '';
+  if (live.length) {
+    const folded = live.length > style.fold;
+    const one = (e: TsxPlace) =>
+      folded
+        ? `${e.name}${labelOf(w, e) ? ` "${labelOf(w, e)}"` : ''}`
+        : `${e.name} ${e.tag}${e.src ? ` from=${e.src}` : ''}${labelOf(w, e) ? ` "${labelOf(w, e)}"` : ''} lines=${linesAttr(e)}${timeAttrs(e, about.t, to).replace(/ ([\w-]+)="([^"]*)"/g, ' $1=$2')}`;
     body +=
       style.source === 'all'
-        ? listed.map((e) => '\n  ' + block(e, false)).join('') + rest
-        : `\n  <${picked.length ? 'also-here' : 'here'}>\n    ${listed.map(one).join('\n    ')}${rest}\n  </${picked.length ? 'also-here' : 'here'}>`;
+        ? live.map((e) => '\n  ' + block(e, false)).join('')
+        : `\n  <${picked.length ? 'also-here' : 'here'}>\n    ${live.map(one).join('\n    ')}\n  </${picked.length ? 'also-here' : 'here'}>`;
   }
   const attrs = ` file="${w.file}"${gone.length ? ` gone="${gone.join(', ')}"` : ''}`;
   return { attrs, body, els: [...picked, ...live] };
@@ -83,7 +133,7 @@ export function tsxPointed(
 export function tsxElementRef(w: TsxWhere, name: string, tag: string, composition: string, style: PointStyle = POINT_STYLE): string | null {
   const e = tsxPlaceOf(w, name);
   if (!e) return null;
-  return `<${tag} kind="element" composition="${composition}" file="${w.file}" id="${e.name}" tag="${e.tag}" lines="${linesAttr(e)}" time="${e.start}–${e.end}s">\n${sourceOf(w, e, style)}\n</${tag}>`;
+  return `<${tag} kind="element" composition="${composition}" file="${w.file}" id="${e.name}" tag="${e.tag}"${e.src ? ` from="${e.src}"` : ''} lines="${linesAttr(e)}" time="${e.start}–${e.end}s">\n${sourceOf(w, e, style)}\n</${tag}>`;
 }
 
 /** What the pictures and clips among these elements show, as described (ops/descriptions.ts shownIn for JSON). */
