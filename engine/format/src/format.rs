@@ -3077,6 +3077,10 @@ const PLACE: &[Spec] = &[
     // x and y together, moving along a path with its own tangents (keys only; a still position is x and y)
     p("position", Type::Motion, true, None),
     p("rotate", Type::Number, true, None),
+    // turned in depth about its centre (degrees, as CSS rotateX / rotateY; After Effects' X and Y Rotation), seen at an
+    // angle by its container's camera; a group's turn, the camera's tilt and pan (docs/decisions/camera.md, point 5)
+    p("rotateX", Type::Number, true, None),
+    p("rotateY", Type::Number, true, None),
     p("scale", Type::Number, true, Some((0.0, 100.0))),
     // a stretch along its own x or y, on top of scale
     p("scaleX", Type::Number, true, Some((-1e4, 1e4))),
@@ -3375,11 +3379,8 @@ const GROUP: &[Spec] = &[
     p("w", Type::Number, true, Some((0.0, 1e5))),
     p("h", Type::Number, true, Some((0.0, 1e5))),
     p("clip", Type::Bool, false, None),
-    // turned in depth about its origin (degrees, as CSS rotateX / rotateY), the pivot `originZ` in front of (+) or
-    // behind (−) the plane, seen from `perspective` away (0: no perspective); the group is drawn flat, then laid down
-    // turned
-    p("rotateX", Type::Number, true, None),
-    p("rotateY", Type::Number, true, None),
+    // turned in depth (PLACE's `rotateX`, `rotateY`) about its origin, the pivot `originZ` in front of (+) or behind
+    // (−) the plane, seen from `perspective` away (0: no perspective); the group is drawn flat, then laid down turned
     p("perspective", Type::Number, true, Some((0.0, 1e6))),
     p("originZ", Type::Number, true, None),
 ];
@@ -3422,9 +3423,8 @@ const ROW: &[Spec] = &[
 const CAMERA: &[Spec] = &[
     // the point it looks at (After Effects' point of interest), moving along its own path like a position
     p("target", Type::Motion, true, None),
-    // turned about its eye: pan (right is positive) and tilt (up is positive), degrees, after `target` aims it
-    p("rotateX", Type::Number, true, None),
-    p("rotateY", Type::Number, true, None),
+    // (PLACE's `rotateX` and `rotateY` turn it about its eye: tilt, up is positive, and pan, right is positive,
+    // degrees, after `target` aims it)
     p("start", Type::Number, false, None),
     p("duration", Type::Number, false, Some((0.0, 86400.0))),
     p("lens", Type::Number, true, Some((0.0, 1e6))),
@@ -8671,9 +8671,23 @@ impl Cam {
     }
 
     /// The plane at depth z, as a projective map (row by row) from its (x, y) to the frame.
-    fn plane(&self, z: f64, [w, h]: [f64; 2]) -> [f64; 9] {
-        let [r, d, f] = self.axes;
-        let o = self.view(0.0, 0.0, z);
+    fn plane(&self, z: f64, size: [f64; 2]) -> [f64; 9] {
+        self.plane_through([0.0, 0.0, z], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], size)
+    }
+
+    /// The plane through `origin` whose x and y run along `u` and `v` (unit vectors in its container), as a projective
+    /// map (row by row) from its (x, y) to the frame: a point (x, y) of it is `origin + x·u + y·v`.
+    fn plane_through(
+        &self,
+        origin: [f64; 3],
+        u: [f64; 3],
+        v: [f64; 3],
+        [w, h]: [f64; 2],
+    ) -> [f64; 9] {
+        let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+        // the view axes read along the plane's own: how far right, down and ahead one step along u and along v goes
+        let [r, d, f] = self.axes.map(|a| [dot(a, u), dot(a, v)]);
+        let o = self.view(origin[0], origin[1], origin[2]);
         let k = self.lens * self.zoom;
         let (sn, cs) = (-self.roll).to_radians().sin_cos();
         // screen right and down, rolled: the rows a point's view is read through
@@ -10986,8 +11000,12 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
         }
         // under a turned camera an element is a plane at its depth, seen at an angle: drawn flat around its centre and
         // laid down through the plane's projective map (camera.md, point 5)
+        // an element turned in depth itself (not a group, which turns its own way) is such a plane under any camera
+        let own = (ch.kind != Kind::Group)
+            .then(|| (ch.num("rotateX", inner, 0.0), ch.num("rotateY", inner, 0.0)))
+            .filter(|&(x, y)| x != 0.0 || y != 0.0);
         let plane = inner.cam.filter(|c| {
-            c.turned()
+            (c.turned() || own.is_some())
                 && !FACING.with(|f| f.get())
                 && piece.is_none()
                 && !ch.bool("fixed")
@@ -11004,7 +11022,18 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
                     let m = kurbo::Affine::translate((sx, sy))
                         * kurbo::Affine::scale(s)
                         * kurbo::Affine::translate((-x, -y));
-                    let h = cam.plane(z, inner.size);
+                    let h = match own {
+                        // its x and y axes turned as CSS's rotateX · rotateY turns them (y down, z nearer), about its
+                        // centre: a point (px, py) of the flat layer is at centre + (px − x)·u + (py − y)·v
+                        Some((rx, ry)) => {
+                            let (sx, cx) = rx.to_radians().sin_cos();
+                            let (sy, cy) = ry.to_radians().sin_cos();
+                            let (u, v) = ([cy, sx * sy, -cx * sy], [0.0, cx, sx]);
+                            let origin = [0, 1, 2].map(|i| [x, y, z][i] - x * u[i] - y * v[i]);
+                            cam.plane_through(origin, u, v, inner.size)
+                        }
+                        None => cam.plane(z, inner.size),
+                    };
                     let mi = m.inverse().as_coeffs();
                     let mi = [mi[0], mi[2], mi[4], mi[1], mi[3], mi[5], 0.0, 0.0, 1.0];
                     let mut warp = [0.0; 9];
@@ -13595,6 +13624,70 @@ export default (
                 .iter()
                 .any(|i| matches!(i, Item::Push { warp: Some(_), .. }))
         );
+    }
+
+    #[test]
+    fn an_element_turned_in_depth_is_a_plane_seen_at_an_angle() {
+        let src = |turn: &str| {
+            format!(
+                r##"export default (
+  <Composition id="c" width={{1280}} height={{720}} fps={{30}} duration={{4}}>
+    <Camera id="cam" x={{640}} y={{360}} lens={{1000}} />
+    <Rect id="card" x={{640}} y={{360}} w={{400}} h={{200}} fill="#e33" {turn} />
+  </Composition>
+);"##
+            )
+        };
+        // where a point (x, y) of the card is seen: through the plane it is laid down on (matrix · warp)
+        let seen = |turn: &str, p: [f64; 2]| -> [f64; 2] {
+            let out = compile(&src(turn));
+            assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+            let items = out.comp.unwrap().frame(0.0).items;
+            let (m, w) = items
+                .iter()
+                .find_map(|i| match i {
+                    Item::Push {
+                        matrix,
+                        warp: Some(w),
+                        ..
+                    } => Some((*matrix, *w)),
+                    _ => None,
+                })
+                .expect("a turned card is laid down through a warp");
+            let q = [0, 1, 2].map(|r| w[r * 3] * p[0] + w[r * 3 + 1] * p[1] + w[r * 3 + 2]);
+            let (x, y) = (q[0] / q[2], q[1] / q[2]);
+            [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]]
+        };
+        let close =
+            |a: [f64; 2], b: [f64; 2]| (a[0] - b[0]).abs() < 1e-6 && (a[1] - b[1]).abs() < 1e-6;
+        // not turned, the camera draws it as before, with no warp
+        assert_eq!(
+            format!("{:?}", compile(&src("")).comp.unwrap().frame(0.0).items),
+            format!(
+                "{:?}",
+                compile(&src("rotateY={0}")).comp.unwrap().frame(0.0).items
+            )
+        );
+        // its centre stays where it is seen
+        assert!(close(seen("rotateY={30}", [640.0, 360.0]), [640.0, 360.0]));
+        // turned 90° about its vertical axis it is seen edge on: its right edge lands on its centre line
+        assert!((seen("rotateY={90}", [840.0, 360.0])[0] - 640.0).abs() < 1e-6);
+        // turned 60°, its right edge goes away (smaller than half its width from the centre) and its left edge comes
+        // nearer (larger), seen in perspective
+        let (right, left) = (
+            seen("rotateY={60}", [840.0, 360.0])[0] - 640.0,
+            640.0 - seen("rotateY={60}", [440.0, 360.0])[0],
+        );
+        assert!(
+            right < 100.0 && left > 100.0 && right > 0.0,
+            "{right} {left}"
+        );
+        // rotateX tips its top away (CSS's rotateX): the top edge is seen nearer the centre than the bottom edge
+        let (top, bottom) = (
+            360.0 - seen("rotateX={45}", [640.0, 260.0])[1],
+            seen("rotateX={45}", [640.0, 460.0])[1] - 360.0,
+        );
+        assert!(top < bottom, "{top} {bottom}");
     }
 
     #[test]
