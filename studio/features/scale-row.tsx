@@ -91,59 +91,64 @@ export function ScaleRow(props: { last: boolean; node: TsxEl; sources: Record<st
           field="wide"
           focus={() => scaleParam() && focusParam(scaleParam()!.name)}
         >
+          {/* one axis a line; beside them, the chain over the scale diamond */}
           <View class="flex-1 flex-row items-center gap-(--space-1)">
-            <Each of={axes()} key={(a: Axis) => a}>
-              {(axis: () => Axis) => {
-                let from: Scales | null = null;
-                const begin = () => (from ??= untracked(scales));
-                return (
-                  <View class="min-w-0 flex-1 flex-row items-center gap-(--space-1)">
-                    <Text class="text-(length:--type-label-medium) text-muted-foreground">{axis().toUpperCase()}</Text>
-                    <NumberField
-                      value={percentOf(scales(), axis())}
-                      min={-1e6}
-                      max={1e6}
-                      step={0.1}
-                      onChange={(n) => edit(axis(), n, false, begin())}
-                      onEnd={(n) => {
-                        edit(axis(), n, true, begin());
-                        from = null;
-                      }}
-                      label={`scale ${axis().toUpperCase()} %`}
-                      testID={`${id}-${axis()}`}
-                    />
-                  </View>
-                );
-              }}
-            </Each>
-            <IconButton
-              size="sm"
-              icon={locked() ? 'link' : 'unlink'}
-              selected={locked()}
-              label={locked() ? tr('preview.scale_unlock') : tr('preview.scale_lock')}
-              onPress={() =>
-                unlocked.update((s) => {
-                  const next = new Set(s);
-                  if (next.has(props.node.id)) next.delete(props.node.id);
-                  else next.add(props.node.id);
-                  return next;
-                })
-              }
-              testID={`${id}-lock`}
-            />
-            <If when={scaleParam()?.keyable ? scaleParam() : null}>
-              {(x) => (
-                <IconButton
-                  size="sm"
-                  testID={id + '-key'}
-                  icon={stopHere(params()!, x()) ? 'diamond-filled' : 'diamond-plus'}
-                  label={stopHere(params()!, x()) ? tr('preview.params_key_remove') : tr('preview.params_key_add')}
-                  tone={PARAM_LOOK[lookOf(params()!, x().name)].ink}
-                  disabled={playhead() < (x().node?.offset ?? 0)}
-                  onPress={() => void toggleKey(params()!, x())}
-                />
-              )}
-            </If>
+            <View class="flex-1 gap-(--space-1)">
+              <Each of={axes()} key={(a: Axis) => a}>
+                {(axis: () => Axis) => {
+                  let from: Scales | null = null;
+                  const begin = () => (from ??= untracked(scales));
+                  return (
+                    <View class="flex-row items-center gap-(--space-1)">
+                      <Text class="text-(length:--type-label-medium) text-muted-foreground">{axis().toUpperCase()}</Text>
+                      <NumberField
+                        value={percentOf(scales(), axis())}
+                        min={-1e6}
+                        max={1e6}
+                        step={0.1}
+                        onChange={(n) => edit(axis(), n, false, begin())}
+                        onEnd={(n) => {
+                          edit(axis(), n, true, begin());
+                          from = null;
+                        }}
+                        label={`scale ${axis().toUpperCase()} %`}
+                        testID={`${id}-${axis()}`}
+                      />
+                    </View>
+                  );
+                }}
+              </Each>
+            </View>
+            <View class="items-center gap-(--space-1)">
+              <IconButton
+                size="sm"
+                icon={locked() ? 'link' : 'unlink'}
+                selected={locked()}
+                label={locked() ? tr('preview.scale_unlock') : tr('preview.scale_lock')}
+                onPress={() =>
+                  unlocked.update((s) => {
+                    const next = new Set(s);
+                    if (next.has(props.node.id)) next.delete(props.node.id);
+                    else next.add(props.node.id);
+                    return next;
+                  })
+                }
+                testID={`${id}-lock`}
+              />
+              <If when={scaleParam()?.keyable ? scaleParam() : null}>
+                {(x) => (
+                  <IconButton
+                    size="sm"
+                    testID={id + '-key'}
+                    icon={stopHere(params()!, x()) ? 'diamond-filled' : 'diamond-plus'}
+                    label={stopHere(params()!, x()) ? tr('preview.params_key_remove') : tr('preview.params_key_add')}
+                    tone={PARAM_LOOK[lookOf(params()!, x().name)].ink}
+                    disabled={playhead() < (x().node?.offset ?? 0)}
+                    onPress={() => void toggleKey(params()!, x())}
+                  />
+                )}
+              </If>
+            </View>
           </View>
         </PropertyRow>
       </View>
