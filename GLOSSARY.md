@@ -72,7 +72,7 @@ An element that shows a still picture.
 _Avoid_: picture layer, bitmap
 
 **Code element**:
-An element drawn by code: one of the project's components, a sandboxed page, or a captured piece of a website.
+An element drawn by a sandboxed page or a captured piece of a website. In 0.x this also included a project component drawn in the DOM.
 _Avoid_: component layer, html layer, kit component, effect
 
 **Outside renderer** (外部渲染器):
@@ -116,7 +116,7 @@ An element that is a filled or stroked box or path.
 _Avoid_: rect, rectangle layer
 
 **Component**:
-A piece of code in the project that a code element draws, with props it can animate.
+A reusable definition with parameters. Each placement in a composition has its own values, timing and keyframes. In 1.0 the definition is TSX. In 0.x a project component paired a DOM class with a separate schema.
 _Avoid_: kit, widget, custom element
 
 **Package**:

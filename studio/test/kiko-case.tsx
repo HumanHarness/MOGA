@@ -255,6 +255,14 @@ export function checkMapping(server: string, colorScheme: 'dark' | 'light', reop
       await app.wait(700);
       expect(app.texts()).toContain('15.5');
       await shot('flow-chat');
+      await app.press('id:mapping-curve');
+      await app.press('text:平方');
+      await app.wait(500);
+      expect(app.texts()).toContain('7.75');
+      await app.press('id:mapping-curve');
+      await app.press('text:贝塞尔');
+      await app.drag('id:mapping-plot', { x: 32, y: -25 });
+      await shot('flow-curve');
       await app.press('id:mapping-cancel');
       await app.keyboard.press('f7');
       await app.wait(700);

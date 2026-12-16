@@ -16,6 +16,7 @@ import { dropMissing } from './drop-gone';
 import { pickLayer, seek } from './feedback';
 import { startGuide } from './guide';
 import { loadPending } from './review';
+import { openProperty } from './open-property';
 import { openComparison } from './version-grid';
 import type { ComparisonSource } from '../../core/history.ts';
 import { reloadTokens } from './choices';
@@ -31,6 +32,7 @@ import { givesUp, retryWait } from './live-retry.ts';
 import { keepMessages } from './chat-keep';
 
 type Show = {
+  attr?: string;
   compare?: ComparisonSource[];
   composition?: string;
   asset?: string;
@@ -171,6 +173,7 @@ async function showTarget(s: Show) {
   const w = here();
   if (s.compare) return openComparison(s.compare, s.t);
   const item = s.composition && info()?.compositions.find((c) => c.name === s.composition);
+  if (item && 'format' in item && item.format === 'tsx' && s.element) return openProperty(item.name, s.element, s.attr, s.t);
   if (item && 'format' in item && item.format === 'tsx') openTab({ kind: 'tsx', name: `compositions/${item.name}.tsx` });
   else openTab(s.composition ? { kind: 'composition', name: s.composition } : { kind: 'asset', name: s.asset! });
   if (s.t !== undefined) seek(s.t);

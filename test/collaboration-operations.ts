@@ -8,7 +8,7 @@ export const sampleHash = createHash('sha256').update('{}').digest('hex');
 export const outputs = {
   'moga.json': 'rename_project project_settings set_cover e2ee_project link_codebase unlink_codebase cloud_pull',
   'tokens.json brand.tokens.json': 'put_token delete_token import_tokens',
-  'components/card/component.tsx components/card/schema.json components/card/badge.png components/card.tsx': 'new_component put_component',
+  'components/card/component.tsx components/card/schema.json components/card/badge.png components/card.tsx': 'put_component',
   'packages/@moga/card/card.tsx packages/@moga/card/card.png': 'import_package hub_import import_item update_original',
   'fonts/fonts.css fonts/card.woff2': 'add_font',
   'compositions/main.json compositions/main.tsx': [

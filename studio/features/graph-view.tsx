@@ -18,7 +18,7 @@ import { InstanceGraph, Trace } from './graph-inputs';
 import { MappingEditor, canMap, graphMapping } from './graph-mapping';
 import { type LinkDraft, curveOf, pointOn, ghostOf, drawWires, isWire, mid, nearestWire } from './graph-wires';
 export { nearestWire } from './graph-wires';
-import { Canvas, signal, computed, Text, View, type KeyEvent } from 'nsh';
+import { Canvas, Scroll, signal, computed, Text, View, type KeyEvent } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
 import type { Frame } from '../../core/node-places.ts';
@@ -119,7 +119,9 @@ function GraphOverview() {
               </If>
               <Crumbs layer={layer()} ctl={ctl} trace={() => trace.set(!trace())} />
               <If when={canMap() && graphMapping() !== null}>
-                <MappingEditor />
+                <Scroll horizontal>
+                  <MappingEditor />
+                </Scroll>
               </If>
               <If when={trace() || (!layer() && compWire()) || layer()?.tag === 'Layer'}>
                 <Trace wire={trace() ? null : compWire()} layer={layer()?.id} />

@@ -112,7 +112,12 @@ export function createMcpServer(start: Context | null, options: { by?: Context['
     }
   })();
   const modeTools = mode
-    ? MODE_TOOLS.map((name) => ({ name, description: modeFunction(name, mode)!.description, inputSchema: modeFunction(name, mode)!.parameters }))
+    ? offered
+        .filter((o) => MODE_TOOLS.includes(o.name))
+        .map((o) => {
+          const f = modeFunction(o.name, mode);
+          return f ? { name: o.name, description: f.description, inputSchema: f.parameters, annotations: annotations(o) } : tool(o);
+        })
     : undefined;
   const rest = all ? [] : offered.filter((o) => !MCP_CORE.includes(o.name)).map((o) => o.name);
   const LOADER = {
@@ -326,6 +331,7 @@ export function unwrap(v: unknown, op?: Operation): Record<string, unknown> | un
  * own system prompt (agent/chat.ts). */
 export const guide = (guides = guideNames()) => `How to work with MOGA, in few calls:
 - Plan the film first (shots with times, exact words, look), then build it in a few large calls, not many small ones. An empty project has nothing to search: do not list templates, tokens or examples there. Read a guide only for its details, all you need in one call: lookup { ref: ["skill:elements", "skill:explainer"] }. Guides: ${guides}.
+- For TSX mappings, inspect element_params.drivers, then use edit_elements with mapping {attr, driver, driverAttr, curve}. Keep existing keys. Use link {composition, element, attr, t}, link {composition, diff} or link {compare, t} with 2–4 saved versions to return a desktop or web URL. Give explicit versions for chat replay.
 - Conventions every tool keeps: times are seconds (2.5), frames ("80f") or beats ("4b"), snapped to whole frames; an element's keyframes and a component's t count from the element's start. x, y are pixels of the parent from its top-left corner (y down), placing the element's centre; rotate is clockwise degrees, opacity 0 to 1. Colours are sRGB (#hex) or tokens ({md.sys.color.primary}) resolved for the theme shown, light or dark. Each edit is one version in the history: undo takes it back, and look { composition, t, against: "<its commit>^" } shows it before and after.
 - Two ways to build; mix them as the film needs:
   1. Elements: a composition is a TSX file (compositions/<name>.tsx): one put_composition { name, tsx } with every element (Text, Rect, Image, a component, a group or an imported composition per shot), motion written as keyframes on the attributes. Each stays selectable and editable in the Studio. skill:elements has the shape of a composition and what each element takes.

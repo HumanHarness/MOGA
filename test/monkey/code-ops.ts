@@ -69,8 +69,7 @@ export const CODE: Operation[] = [
     category: 'code',
     name: 'attr',
     on: ['component'],
-    // the chip's attrs (the one new_component starts has others of its own)
-    enabled: (_, e) => !!e && e.props?.tag !== 'mk-new',
+    enabled: (_, e) => !!e,
     // An attr at rest (or none: the schema's default), or keyframed as "attr:size".
     make: (s, e, r) => {
       const k = r();

@@ -37,3 +37,18 @@ follow the driver and reopen. Check the right avatar at frames 0, 15 and 30
 (0, 15.5 and 31 degrees) while the left stays at -8. Inspect the flow screenshots
 under out/studio-nsh and the saved mapped-kiko composition. The MCP and agent
 tool contracts are covered separately by `node --test test/tsx-mapping.test.ts`.
+
+For a numeric input on another instance, use two Kiko instances in the same
+composition. Map drift.value (0 to 1) to kiko.yaw (0 to 28), then kiko.yaw
+(0 to 28) to twin.yaw (0 to -32) with a quadratic curve. At 0.5 s check 14
+and -8 degrees. Open the graph, press the composition name, then Trace and
+View source on the kiko.yaw → twin.yaw row. The middle node's curve menu
+changes the response. Drag a Bézier handle and compare before applying.
+Its sliders button edits the source instance, attribute and ranges in place.
+For a new mapping use Map control in the graph toolbar.
+
+From a completed chat replay a link to twin.yaw at 0.5 s, a version diff
+at that time and four explicitly pinned branches. Check that both sides
+of the diff keep the requested time after loading and that later branch
+edits do not change the linked versions. Run test/tsx-mapping.test.ts,
+test/place-link.test.ts, test/call-touches.test.ts and test/engine-history.test.ts.

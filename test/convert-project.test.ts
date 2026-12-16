@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { tmpProject } from './helpers.ts';
+import { legacyComponent, tmpProject } from './helpers.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { compileTsx } from '../ops/tsx-compile.ts';
@@ -14,6 +14,35 @@ import { overview } from '../mcp/server.ts';
 import type { Converted } from '../ops/registry/convert-project.ts';
 
 const ls = (dir: string, sub: string) => (fs.existsSync(path.join(dir, sub)) ? fs.readdirSync(path.join(dir, sub)).sort() : []);
+
+test('conversion reuses one native definition and isolates a project DOM component in an Html layer', async () => {
+  const dir = tmpProject('components');
+  const ctx = createContext(dir);
+  await registry.run('put_component', { ...legacyComponent, tag: 'local-caption' }, ctx);
+  const file = path.join(dir, 'compositions/reuse.json');
+  const source = JSON.stringify({
+    version: 2,
+    meta: { width: 1280, height: 720, fps: 30, duration: 2 },
+    elements: [
+      { id: 'first', type: 'component', props: { tag: 'stat-tile', attrs: { target: 125 }, x: 320, y: 360 } },
+      { id: 'second', type: 'component', props: { tag: 'stat-tile', attrs: { target: 725 }, x: 960, y: 360 } },
+      { id: 'caption', type: 'component', props: { tag: 'local-caption', attrs: { label: 'Example' } } },
+    ],
+  });
+  fs.writeFileSync(file, source);
+  await registry.run('convert_project', {}, ctx);
+  const text = fs.readFileSync(path.join(dir, 'compositions/reuse.tsx'), 'utf8');
+  assert.match(text, /import StatTile from "@moga\/components\/stat-tile\.tsx"/);
+  assert.match(text, /<StatTile\b[^>]*id="first"[^>]*target=\{125\}/);
+  assert.match(text, /<StatTile\b[^>]*id="second"[^>]*target=\{725\}/);
+  assert.match(text, /<Html\b[^>]*pages\/local-caption\/index\.html/);
+  assert.ok(fs.existsSync(path.join(dir, 'pages/local-caption/index.html')));
+  assert.ok((await compileTsx(dir, 'compositions/reuse.tsx')).composition);
+  assert.equal(fs.readFileSync(path.join(dir, 'archive/json/compositions/reuse.json'), 'utf8'), source);
+  await registry.run('undo', {}, ctx);
+  assert.equal(fs.readFileSync(file, 'utf8'), source);
+  assert.ok(!fs.existsSync(path.join(dir, 'compositions/reuse.tsx')));
+});
 
 test('a JSON project becomes TSX: the library as packages, the JSON kept aside, and undo puts it back', async () => {
   const dir = tmpProject('launch');
