@@ -59,12 +59,18 @@ async function compiled(ctx: Context, rel: string) {
 /** Each element by id with its kind, parent, and start and end on the composition's clock where written as numbers;
  * one with no length of its own ends with its parent. */
 function index(els: TsxElement[], duration: number) {
-  const by = new Map<string, { kind: string; in?: string; start?: number; end?: number }>();
+  const by = new Map<string, { kind: string; in?: string; start?: number; end?: number; composition?: string }>();
   const walk = (list: TsxElement[], parent: string | undefined, at: number | undefined, until: number | undefined) => {
     for (const e of list) {
       const start = at === undefined ? undefined : at + (e.start ?? 0);
       const end = start !== undefined && e.duration !== undefined ? start + e.duration : e.start === undefined ? until : undefined;
-      by.set(e.id, { kind: e.kind, ...(parent ? { in: parent } : {}), ...(start !== undefined ? { start } : {}), ...(end !== undefined ? { end } : {}) });
+      by.set(e.id, {
+        kind: e.kind,
+        ...(parent ? { in: parent } : {}),
+        ...(start !== undefined ? { start } : {}),
+        ...(end !== undefined ? { end } : {}),
+        ...(e.composition ? { composition: e.composition } : {}),
+      });
       walk(e.children ?? [], e.id, start, end);
     }
   };
@@ -188,6 +194,9 @@ export async function tsxLint(ctx: Context, rel: string): Promise<Lint> {
   return { errors: issues.filter((x) => x.severity === 'error').length, warnings: issues.filter((x) => x.severity === 'warn').length, issues };
 }
 
+/** A nested composition's name, from its file (`compositions/intro.tsx` → `intro`); null for any other element. */
+const nestedName = (file?: string) => /(?:^|\/)compositions\/([^/]+)\.tsx$/.exec(file ?? '')?.[1] ?? null;
+
 /** `timeline` without a time: the composition's format, and a track for each element with when it is on screen. */
 function overview(rel: string, c: { width: number; height: number; fps: number; duration: number }, by: ReturnType<typeof index>): TimelineOverview {
   return {
@@ -201,7 +210,8 @@ function overview(rel: string, c: { width: number; height: number; fps: number; 
     tracks: [...by].map(([id, e]) => ({
       track: id,
       asset: null,
-      composition: null,
+      // a nested composition's track names it, so a double click on it on the frame opens it (studio feedback.ts openLayer)
+      composition: nestedName(e.composition),
       type: e.kind,
       parts: [{ in: e.in ?? '', element: id, start: e.start ?? 0, end: e.end ?? c.duration }],
     })),

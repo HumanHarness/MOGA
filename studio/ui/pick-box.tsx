@@ -1,5 +1,6 @@
-// A picked component's box on a frame: a tinted, square-cornered box where the stage draws it, its icon and name on a tab above. The
-// preview draws the hovered and picked ones; a tab in compare mode draws the changed ones on both sides.
+// A picked component's box on a frame: an edge where the stage draws it, its icon and name on a tab above, and nothing
+// over the element itself, so its colours stay as they are (#1650). The preview draws the hovered and picked ones; a tab
+// in compare mode draws the changed ones on both sides. The edge is four thin fills, not a border (dashed.tsx).
 import { Text, View } from 'nsh';
 import type { Region } from '../api';
 import { Icon, type IconName, type Tone } from './icon';
@@ -7,7 +8,6 @@ import { LOOK, type Label } from './labels';
 import { Dashed } from './dashed';
 
 const PRIMARY = {
-  box: 'bg-primary/25',
   boxSoft: 'bg-primary/12',
   fill: 'bg-primary',
   fillSoft: 'bg-primary/70',
@@ -15,6 +15,9 @@ const PRIMARY = {
   on: 'text-primary-foreground',
   onTone: 'primary-foreground' as Tone,
 };
+/** A picked box's edge and a hovered one's dashes (px). */
+const EDGE = 1.5;
+const HOVER_EDGE = 1;
 /** The tab's height (h-5), and the most it takes across: a longer name ends in an ellipsis. */
 const TAB_H = 20;
 const TAB_MAX = 240;
@@ -53,13 +56,17 @@ export function Box(p: {
   return (
     <If when={shown()}>
       <>
-        <View
-          class={`absolute ${p.strong && !p.ghost ? look().box : look().boxSoft}`}
-          style={{ left: shown()!.x, top: shown()!.y, width: shown()!.w, height: shown()!.h, pointerEvents: 'none' }}
-          testID={p.testID}
-        />
         <If when={p.ghost}>
-          <Dashed left={shown()!.x} top={shown()!.y} w={shown()!.w} h={shown()!.h} fill={look().solid} />
+          <View
+            class={`absolute ${look().boxSoft}`}
+            style={{ left: shown()!.x, top: shown()!.y, width: shown()!.w, height: shown()!.h, pointerEvents: 'none' }}
+          />
+        </If>
+        <If
+          when={p.strong && !p.ghost}
+          else={<Dashed left={shown()!.x} top={shown()!.y} w={shown()!.w} h={shown()!.h} t={p.ghost ? 2 : HOVER_EDGE} fill={look().solid} testID={p.testID} />}
+        >
+          <Edge at={shown()!} t={EDGE} fill={look().solid} testID={p.testID} />
         </If>
         {/* across the whole frame: the gap before the tab gives way first, so a tab near the right edge moves left */}
         <View class="absolute left-0 flex-row" style={{ top: above() ? shown()!.y - TAB_H : shown()!.y, width: W(), pointerEvents: 'none' }}>
@@ -81,5 +88,17 @@ export function Box(p: {
         </View>
       </>
     </If>
+  );
+}
+
+/** A box's solid edge, `t` thick, inside it: four fills along its sides. */
+function Edge(p: { at: { x: number; y: number; w: number; h: number }; t: number; fill: string; testID?: string }) {
+  return (
+    <View class="absolute" style={{ left: p.at.x, top: p.at.y, width: p.at.w, height: p.at.h, pointerEvents: 'none' }} testID={p.testID}>
+      <View class={`absolute inset-x-0 top-0 ${p.fill}`} style={{ height: p.t }} />
+      <View class={`absolute inset-x-0 bottom-0 ${p.fill}`} style={{ height: p.t }} />
+      <View class={`absolute inset-y-0 left-0 ${p.fill}`} style={{ width: p.t }} />
+      <View class={`absolute inset-y-0 right-0 ${p.fill}`} style={{ width: p.t }} />
+    </View>
   );
 }

@@ -291,6 +291,16 @@ menu.preview.export:
   de: 'Nur dieses Element exportieren…'
   fr: 'Exporter cet élément seul…'
   pt: 'Exportar só este elemento…'
+menu.preview.select_layer:
+  en: 'Select layer'
+  zh: '选择图层'
+  zh-Hant: '選擇圖層'
+  ja: 'レイヤーを選択'
+  ko: '레이어 선택'
+  es: 'Seleccionar capa'
+  de: 'Ebene auswählen'
+  fr: 'Sélectionner un calque'
+  pt: 'Selecionar camada'
 menu.preview.hide:
   en: 'Hide'
   zh: '隐藏'

@@ -4,32 +4,14 @@ import { Clipboard, platform, untracked, type WebViewRef } from 'nsh';
 import type { PreviewCamera } from '../../runtime/protocol.ts';
 import { base, inAppStage, WEB, type Region } from '../api';
 import { answerAsk, handsDoc, referenceFiles, stageDocument } from './stage-asks';
-import {
-  activeTab,
-  asset,
-  composition,
-  lang,
-  reference,
-  mode,
-  playhead,
-  playing,
-  selection,
-  timeline,
-  duration,
-  previewRevision,
-  tell,
-  type ElementPick,
-  tellError,
-} from '../store';
+import { activeTab, asset, composition, lang, reference, mode, playhead, playing, timeline, duration, previewRevision, tell, tellError } from '../store';
 import { directElements, layerSpan, openGroup } from './layer-focus';
 import { bakeScale, previewMotion, previewScale } from './preview-quality';
 import { previewMapping } from './held-mapping';
 import { loadRevision, loadWhat, nativeStageShown, refusedByEngine, stagePage, tsxShown, unplayable } from './stage-page';
 import { drawFrame, frameReset, shown } from './frame-owed';
-import { looking, picksOf, playFrom } from './feedback';
-import { othersPicks } from './presence';
-import { landedPicks } from './presence-changed';
-import { litPicks } from './feedback-lit';
+import { looking, playFrom } from './feedback';
+import { drawnId, followed, followList, onBoxes, picksKey, type FollowedBox } from './stage-follow';
 import { comparing } from './compare';
 import { compareClock } from './compare-clock';
 import { t as tr } from 'nsh/i18n';
@@ -40,7 +22,7 @@ import { onStageSound, stopStageSound, type SoundMsg } from './stage-sound';
 import { heardVolume } from './volume';
 import { soundPlays } from './sound-frame';
 import { holdWhile } from '../background';
-import { showHover } from './element-hover';
+import { hoverPick, pickedNow } from './frame-pick';
 import { bakeFirst, bakePlayed, bakeView, previewCacheMessage } from './bake-status';
 import { geometryQueries, type GeometryReply, type Hit, type Picked } from './geometry-queries';
 import { frameGate } from './value-tune';
@@ -429,17 +411,7 @@ holdWhile(() => !!st().web && !comparing() && !!trace() && (!ready() || refreshi
  * (core/element-colors.ts): the dots after its name in the element list and the toolbar's chips. */
 export const colorsOf = scoped<Record<string, string[]>>({});
 
-/** Where each picked element is drawn on the frame shown, as the stage says after every frame: the outlines follow
- * them as the playhead moves, and one not on screen has none. `key` names the picks it answers for. */
-export type FollowedBox = { scene: string; layer: string; box: Region; frame?: import('../../core/preview-boxes.ts').PreviewBox };
-export const followed = scoped<{ key: string; boxes: FollowedBox[] } | null>(null);
-export const picksKey = (picks: ElementPick[]) => picks.map((k) => `${k.scene}/${k.layer}`).join('|');
-/** What the stage follows: this window's picks, then others' picks and changes (presence.tsx) and lit feedback, each once. */
-export const followList = (): ElementPick[] => {
-  const mine = picksOf(selection());
-  const more = [...othersPicks(), ...landedPicks(), ...litPicks()];
-  return [...mine, ...more.filter((o, i) => !mine.some((m) => m.layer === o.layer) && more.findIndex((x) => x.layer === o.layer) === i)];
-};
+// what the stage follows: the picked elements' boxes it answers after every frame (stage-follow.ts)
 scopeEffect(() => {
   const picks = followList();
   // a stage started again follows nothing: tell it once it is ready
@@ -447,11 +419,8 @@ scopeEffect(() => {
   const key = picksKey(picks);
   if (key === untracked(followed)?.key) return;
   followed.set(null);
-  post({ type: 'follow', picks });
+  post({ type: 'follow', picks: picks.map((p) => ({ ...p, layer: drawnId(p.layer) })) });
 });
-export function onBoxes(boxes: FollowedBox[]) {
-  followed.set({ key: picksKey(untracked(followList)), boxes });
-}
 
 // the stage page, loaded as HTML with the server as its base: NSH puts its message bridge into it on every platform
 // only the answer for the server the window uses now counts: an older one (the server it started with, before the
@@ -590,7 +559,7 @@ export function onMessage(data: string) {
   else if (m.type === 'colors') colorsOf.set((m as { colors?: Record<string, string[]> }).colors ?? {});
   else if (m.type === 'pick') {
     const r = m as unknown as Picked & { hover: boolean };
-    if (r.hover) showHover(m.seq, r.layers[0] ?? null);
+    if (r.hover) hoverPick(m.seq, r);
     else st().geometry.receive({ type: 'pick', seq: m.seq, picked: r });
   }
 }
@@ -778,7 +747,7 @@ export function measure(type: 'pick' | 'hit' | 'near' | 'drawn' | 'values', args
 
 /** A real click on empty space returns zero layers. An abandoned click leaves selection alone. */
 export async function pickAt(x: number, y: number) {
-  return (await measure('pick', { x, y }))?.picked ?? null;
+  return (await measure('pick', { x, y, picked: pickedNow() }))?.picked ?? null;
 }
 
 /** What the region picks on one frame, or over the stretch ending at to. A retired measurement cannot change the selection. */

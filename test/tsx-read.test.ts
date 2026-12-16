@@ -32,6 +32,30 @@ function project(source = SOURCE) {
   return { dir, ctx: createContext(dir) };
 }
 
+test('timeline names the composition a nested one places on its track, so a double click on the frame opens it', async () => {
+  const { dir, ctx } = project(`import Shot from "./shot.tsx";
+export default (
+  <Composition id="film" width={400} height={200} fps={30} duration={2}>
+    <Rect id="back" x={200} y={100} w={400} h={200} fill="#fff" />
+    <Shot id="s" />
+  </Composition>
+);
+`);
+  fs.writeFileSync(
+    path.join(dir, 'compositions', 'shot.tsx'),
+    `export default (
+  <Composition id="shot" width={400} height={200} fps={30} duration={2}>
+    <Rect id="face" x={200} y={100} w={100} h={50} fill="#000" />
+  </Composition>
+);
+`,
+  );
+  const o = (await registry.run('timeline', { composition: 'film' }, ctx)) as TimelineOverview;
+  const named = Object.fromEntries(o.tracks.map((t) => [t.track, t.composition]));
+  assert.equal(named.s, 'shot');
+  assert.equal(named.back, null);
+});
+
 test('timeline without a time lists every element with when it is on screen', async () => {
   const { ctx } = project();
   const o = (await registry.run('timeline', { composition: 'film' }, ctx)) as TimelineOverview;

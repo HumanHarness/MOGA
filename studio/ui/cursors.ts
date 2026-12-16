@@ -13,6 +13,9 @@
 // - A place a point is set on precisely (the easing curve's box): the crosshair (PRECISE).
 // - A button that takes no press right now: not-allowed (DISABLED).
 // - Something pressed to open it, that is not a button (a tick on the play bar): the pointing hand (POINTER).
+// - A picked element's transform handle on the frame: the resize arrows the way it pulls, as the box is turned
+//   (resizeCursor); its turn handle and the ring just outside a corner: the hand, closed while turning (turnCursor),
+//   until NSH has a turning shape.
 // Panel splitters and links take NSH's own (the resize arrows, the pointing hand), and the frame itself keeps the
 // arrow: a click picks, a drag boxes or circles.
 
@@ -24,6 +27,7 @@ export type Cursor =
   | 'row-resize'
   | 'nwse-resize'
   | 'nesw-resize'
+  | 'ns-resize'
   | 'crosshair'
   | 'not-allowed'
   | 'pointer'
@@ -51,3 +55,7 @@ export const DISABLED: Cursor = 'not-allowed';
 export const ARROW: Cursor = 'default';
 /** Something pressed to open it that is not drawn as a button. */
 export const POINTER: Cursor = 'pointer';
+/** A transform handle pulled at `deg` on screen (0: sideways, 90: up and down, y down), to the nearest of the four arrows. */
+export const resizeCursor = (deg: number): Cursor => (['ew-resize', 'nwse-resize', 'ns-resize', 'nesw-resize'] as const)[Math.round(deg / 45) % 4]!;
+/** The transform box's turn handle, or the ring outside a corner: open while the pointer rests there, closed while turning. */
+export const turnCursor = (held: boolean): Cursor => (held ? 'grabbing' : 'grab');

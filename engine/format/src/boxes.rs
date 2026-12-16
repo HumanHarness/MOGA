@@ -31,6 +31,8 @@ pub struct PreviewBox {
     pub flat: bool,
     /// whether anything of it shows (on the frame, not fully transparent)
     pub visible: bool,
+    /// the elements holding it (its groups, the components placing it), innermost first
+    pub within: Vec<String>,
 }
 
 /// The items an element drew: `items[start..end]` of the frame.
@@ -124,6 +126,7 @@ pub fn boxes(
     let space = spaces(&frame.items);
     let screen = Rect::new(0.0, 0.0, frame.width, frame.height);
     let mut out: Vec<PreviewBox> = vec![];
+    let every = marks;
     // in drawing order: a container before what it holds
     let mut marks: Vec<&Mark> = marks.iter().collect();
     marks.sort_by_key(|m| (m.start, std::cmp::Reverse(m.end)));
@@ -168,6 +171,7 @@ pub fn boxes(
                         parent: coeffs(space[m.start].0),
                         flat: !flat,
                         visible: opacity > 0.0 && seen(&q, screen),
+                        within: vec![],
                     }
                 })
             }
@@ -187,12 +191,32 @@ pub fn boxes(
                     parent: coeffs(at),
                     flat: !warped,
                     visible: opacity * place.opacity > 0.0 && seen(&q, screen),
+                    within: vec![],
                 })
             }),
         }) else {
             continue;
         };
-        out.push(b);
+        out.push(PreviewBox {
+            within: holding(every, m),
+            ..b
+        });
+    }
+    out
+}
+
+/// The elements whose run holds `m`'s, innermost (shortest) first.
+fn holding(marks: &[Mark], m: &Mark) -> Vec<String> {
+    let mut up: Vec<&Mark> = marks
+        .iter()
+        .filter(|o| o.id != m.id && o.start <= m.start && m.end <= o.end)
+        .collect();
+    up.sort_by_key(|o| o.end - o.start);
+    let mut out: Vec<String> = vec![];
+    for o in up {
+        if !out.contains(&o.id) {
+            out.push(o.id.clone());
+        }
     }
     out
 }
@@ -207,51 +231,184 @@ fn seen(q: &[[f64; 2]; 4], screen: Rect) -> bool {
     hi[0] > screen.x0 && lo[0] < screen.x1 && hi[1] > screen.y0 && lo[1] < screen.y1
 }
 
-/// The elements under a frame point, front to back: a shape by its outline, a box, text or picture by its box; one
-/// fully transparent is not hit. The innermost element drawn there comes first, then the containers holding it.
+/// One thing drawn under a frame point (core/preview-boxes.ts `Under`): the elements whose run holds it, innermost
+/// first (the element that drew it, then the groups and components holding it), and how opaque it is drawn there.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct Under {
+    pub ids: Vec<String>,
+    /// how many of `ids`, from the innermost, are inside a composition this one places (`<Intro id="intro" />`):
+    /// that composition's own elements, which a click picks only once it is opened; the placing element comes next
+    #[serde(skip_serializing_if = "is_zero")]
+    pub nested: usize,
+    /// its paint's alpha times every opacity on the way to the frame: how much of it a person sees at that point
+    pub alpha: f64,
+}
+
+/// What is drawn under a frame point, front to back, one entry per element that drew there (its frontmost item): a
+/// shape by its outline, a box with no fill by its stroke, text or a picture by its box; one fully transparent there,
+/// or left out by solo and hide (`shown`), is not under it. The Studio picks the topmost one a person can see, lists
+/// them all for 选择图层, and walks each one's groups for a click, a double click and Ctrl/⌘ (studio/features/pick-under.ts).
 pub fn hit(
     frame: &Frame,
     marks: &[Mark],
     x: f64,
     y: f64,
+    solo: &[&str],
+    hidden: &[&str],
+    nested: &std::collections::HashMap<String, String>,
     text: &dyn Fn(&Item) -> [f64; 2],
-) -> Vec<String> {
+) -> Vec<Under> {
     let space = spaces(&frame.items);
+    let keep = kept(frame, marks, solo, hidden);
+    let masks = mask_shapes(&frame.items);
     let p = Point::new(x, y);
+    // the innermost (shortest) run first, so each item's holders come innermost first
+    let mut runs: Vec<&Mark> = marks.iter().collect();
+    runs.sort_by_key(|m| m.end - m.start);
+    let mut out: Vec<Under> = vec![];
     // the last item drawn under the point is in front
-    let mut under = None;
     for (k, item) in frame.items.iter().enumerate().rev() {
+        if !keep[k] || masks[k] {
+            continue;
+        }
         let Some((place, r, outline)) = shape(item, text) else {
             continue;
         };
         let (at, _, opacity) = space[k];
-        if opacity * place.opacity <= 0.0 {
+        let alpha = opacity * place.opacity * paint(item);
+        if alpha <= 0.0 {
             continue;
         }
         let m = at * crate::placed(&place, r.width(), r.height());
         let Some(local) = (m.determinant().abs() > 1e-12).then(|| m.inverse() * p) else {
             continue;
         };
-        let inside = match &outline {
-            Some(path) => path.contains(local),
-            None => r.contains(local),
+        let inside = match (&outline, stroked_only(item)) {
+            // a shape with no fill shows only its stroke: inside a box's edge, centred on a path's outline
+            (Some(path), Some(w)) => on_outline(path, local, w / 2.0),
+            (Some(path), None) => path.contains(local),
+            (None, Some(w)) => r.contains(local) && !r.inset(-w).contains(local),
+            (None, None) => r.contains(local),
         };
-        if inside {
-            under = Some(k);
-            break;
+        if !inside {
+            continue;
         }
-    }
-    let Some(k) = under else { return vec![] };
-    // the elements whose run holds that item, innermost (shortest run) first
-    let mut holding: Vec<&Mark> = marks.iter().filter(|m| m.start <= k && k < m.end).collect();
-    holding.sort_by_key(|m| m.end - m.start);
-    let mut out: Vec<String> = vec![];
-    for m in holding {
-        if !out.contains(&m.id) {
-            out.push(m.id.clone());
+        let mut ids: Vec<String> = vec![];
+        for m in runs.iter().filter(|m| m.start <= k && k < m.end) {
+            if !ids.contains(&m.id) {
+                ids.push(m.id.clone());
+            }
         }
+        if ids.is_empty() || out.iter().any(|u| u.ids[0] == ids[0]) {
+            continue;
+        }
+        // inside the outermost composition placed here
+        let inside = ids
+            .iter()
+            .rposition(|id| nested.contains_key(id))
+            .unwrap_or(0);
+        out.push(Under {
+            ids,
+            alpha,
+            nested: inside,
+        });
     }
     out
+}
+
+fn is_zero(n: &usize) -> bool {
+    *n == 0
+}
+
+/// How opaque an item's own paint is: its fill's or stroke's alpha, whichever is more; a text's colour times its
+/// most opaque unit; a picture, clip, shader or page draws its own pixels, so 1.
+fn paint(item: &Item) -> f64 {
+    let a = |c: &Option<String>| {
+        c.as_deref()
+            .and_then(crate::color)
+            .map_or(0.0, |c| c[3] as f64)
+    };
+    let stroke = |c: &Option<String>, w: f64| if w > 0.0 { a(c) } else { 0.0 };
+    match item {
+        Item::Box {
+            fill,
+            stroke: s,
+            stroke_width,
+            ..
+        }
+        | Item::Path {
+            fill,
+            stroke: s,
+            stroke_width,
+            ..
+        }
+        | Item::Shape {
+            fill,
+            stroke: s,
+            stroke_width,
+            ..
+        }
+        | Item::Geometry {
+            fill,
+            stroke: s,
+            stroke_width,
+            ..
+        } => a(fill).max(stroke(s, *stroke_width)),
+        Item::Text { color, units, .. } => {
+            let c = crate::color(color).map_or(0.0, |c| c[3] as f64);
+            if units.is_empty() {
+                c
+            } else {
+                c * units.iter().map(|u| u.opacity).fold(0.0, f64::max)
+            }
+        }
+        _ => 1.0,
+    }
+}
+
+/// Which items draw a mask (between a masked push and its `MaskEnd`): they shape what is drawn, and are not seen.
+fn mask_shapes(items: &[Item]) -> Vec<bool> {
+    let mut open: Vec<bool> = vec![];
+    items
+        .iter()
+        .map(|item| {
+            let masking = open.iter().any(|&m| m);
+            match item {
+                Item::Push { mask, .. } => open.push(mask.is_some()),
+                Item::MaskEnd => {
+                    if let Some(top) = open.last_mut() {
+                        *top = false;
+                    }
+                }
+                Item::Pop => {
+                    open.pop();
+                }
+                _ => {}
+            }
+            masking
+        })
+        .collect()
+}
+
+/// A shape drawn with no fill: the width of its stroke, the only part of it that shows.
+fn stroked_only(item: &Item) -> Option<f64> {
+    let bare = |fill: &Option<String>| fill.as_deref().and_then(crate::color).is_none();
+    match item {
+        Item::Box {
+            fill, stroke_width, ..
+        }
+        | Item::Geometry {
+            fill, stroke_width, ..
+        } if bare(fill) => Some(*stroke_width),
+        _ => None,
+    }
+}
+
+/// Whether a point is within `half` of a path's outline.
+fn on_outline(path: &BezPath, p: Point, half: f64) -> bool {
+    use kurbo::ParamCurveNearest;
+    path.segments()
+        .any(|seg| seg.nearest(p, 1e-3).distance_sq <= half * half)
 }
 
 /// `frame` as the Studio's solo and hide show it (runtime/host.ts `applySolo`): what an element named in `hidden` drew
@@ -261,8 +418,24 @@ pub fn shown(frame: Frame, marks: &[Mark], solo: &[&str], hidden: &[&str]) -> Fr
     if solo.is_empty() && hidden.is_empty() {
         return frame;
     }
+    let mut kept = kept(&frame, marks, solo, hidden).into_iter();
+    Frame {
+        items: frame
+            .items
+            .into_iter()
+            .filter(|_| kept.next().unwrap_or(true))
+            .collect(),
+        ..frame
+    }
+}
+
+/// Which of `frame`'s items solo and hide keep (`shown`).
+fn kept(frame: &Frame, marks: &[Mark], solo: &[&str], hidden: &[&str]) -> Vec<bool> {
     let n = frame.items.len();
     let mut keep = vec![true; n];
+    if solo.is_empty() && hidden.is_empty() {
+        return keep;
+    }
     let mut soloed = vec![solo.is_empty(); n];
     for m in marks.iter().filter(|m| solo.contains(&m.id.as_str())) {
         soloed[m.start..m.end].iter_mut().for_each(|s| *s = true);
@@ -299,15 +472,7 @@ pub fn shown(frame: Frame, marks: &[Mark], solo: &[&str], hidden: &[&str]) -> Fr
             }
         }
     }
-    let mut kept = keep.into_iter();
-    Frame {
-        items: frame
-            .items
-            .into_iter()
-            .filter(|_| kept.next().unwrap_or(true))
-            .collect(),
-        ..frame
-    }
+    keep
 }
 
 #[cfg(test)]
@@ -343,6 +508,7 @@ mod tests {
         // turned a quarter by its group: its top left corner is at the group's centre + (10, -30)
         assert!(near(face.quad[0], [110.0, 70.0]), "{:?}", face.quad);
         assert!(face.flat && face.visible);
+        assert_eq!(face.within, ["card"]);
         // the group's box is around what it drew, in its own (turned) space
         let card = &got[0];
         assert_eq!((card.w, card.h), (60.0, 20.0));
@@ -350,16 +516,101 @@ mod tests {
         assert!(!got[3].visible);
     }
 
+    /// The elements holding each thing under a point, front to back.
+    fn under(comp: &crate::format::Comp, x: f64, y: f64, hidden: &[&str]) -> Vec<Vec<String>> {
+        comp.hit(0.0, x, y, &[], hidden, None)
+            .into_iter()
+            .map(|u| u.ids)
+            .collect()
+    }
+
     #[test]
-    fn a_point_hits_what_is_drawn_there_front_to_back() {
+    fn a_point_hits_everything_drawn_there_front_to_back() {
         let comp = compile(SRC).comp.unwrap();
-        // inside the turned card, not where it would be unturned
-        assert_eq!(comp.hit(0.0, 100.0, 125.0, None), ["face", "card"]);
-        assert_eq!(comp.hit(0.0, 125.0, 100.0, None), ["back"]);
+        // inside the turned card, not where it would be unturned; the ground beneath it is under the point too
+        assert_eq!(
+            under(&comp, 100.0, 125.0, &[]),
+            [vec!["face", "card"], vec!["back"]]
+        );
+        assert_eq!(under(&comp, 125.0, 100.0, &[]), [vec!["back"]]);
         // an ellipse by its outline: its box's corner misses it; a transparent element is not hit
-        assert_eq!(comp.hit(0.0, 300.0, 100.0, None), ["dot"]);
-        assert_eq!(comp.hit(0.0, 282.0, 82.0, None), ["back"]);
-        assert!(comp.hit(0.0, 500.0, 100.0, None).is_empty());
+        assert_eq!(under(&comp, 300.0, 100.0, &[]), [vec!["dot"], vec!["back"]]);
+        assert_eq!(under(&comp, 282.0, 82.0, &[]), [vec!["back"]]);
+        assert!(under(&comp, 500.0, 100.0, &[]).is_empty());
+        // what is hidden is not under the point: what it covered is
+        assert_eq!(under(&comp, 100.0, 125.0, &["card"]), [vec!["back"]]);
+    }
+
+    const VEIL: &str = r##"export default (
+  <Composition id="c" width={400} height={200} fps={30} duration={2}>
+    <Rect id="back" x={200} y={100} w={400} h={200} fill="#fff" />
+    <Text id="title" x={200} y={100} text="Hi" size={40} color="#000" />
+    <Rect id="frame" x={200} y={100} w={100} h={60} stroke="#000" strokeWidth={4} />
+    <Group id="grain" opacity={0.14}>
+      <Rect id="noise" x={200} y={100} w={400} h={200} fill="#888" />
+    </Group>
+    <Group id="cutout" mask="inverse">
+      <Rect id="hole" x={40} y={40} w={20} h={20} fill="#fff" />
+      <Rect id="plate" x={40} y={40} w={60} h={60} fill="#00f" />
+    </Group>
+  </Composition>
+);"##;
+
+    #[test]
+    fn each_thing_under_a_point_says_how_opaque_it_is_there() {
+        let comp = compile(VEIL).comp.unwrap();
+        let got = comp.hit(0.0, 200.0, 100.0, &[], &[], None);
+        let ids: Vec<&str> = got.iter().map(|u| u.ids[0].as_str()).collect();
+        // a grain over everything at 0.14 is in front, then the title, then the ground; the frame's empty middle is not
+        assert_eq!(ids, ["noise", "title", "back"]);
+        assert!((got[0].alpha - 0.14).abs() < 1e-9, "{got:?}");
+        assert_eq!(got[0].ids, ["noise", "grain"]);
+        assert_eq!(got[1].alpha, 1.0);
+        // a box with no fill is under a point only on its stroke
+        let edge = comp.hit(0.0, 151.0, 100.0, &[], &[], None);
+        assert!(edge.iter().any(|u| u.ids[0] == "frame"), "{edge:?}");
+        // a mask's own shape is not seen: what it masks is
+        let masked = comp.hit(0.0, 20.0, 20.0, &[], &[], None);
+        assert!(!masked.iter().any(|u| u.ids[0] == "hole"), "{masked:?}");
+        assert!(masked.iter().any(|u| u.ids[0] == "plate"), "{masked:?}");
+    }
+
+    #[test]
+    fn what_a_placed_composition_draws_is_inside_it() {
+        let files = std::collections::HashMap::from([
+            (
+                "shot.tsx",
+                r##"export default (
+  <Composition id="shot" width={400} height={200} fps={30} duration={2}>
+    <Group id="card">
+      <Rect id="face" x={200} y={100} w={100} h={50} fill="#000" />
+    </Group>
+  </Composition>
+);"##,
+            ),
+            (
+                "main.tsx",
+                r##"import Shot from "./shot.tsx";
+export default (
+  <Composition id="film" width={400} height={200} fps={30} duration={2}>
+    <Rect id="back" x={200} y={100} w={400} h={200} fill="#fff" />
+    <Group id="act">
+      <Shot id="s" />
+    </Group>
+  </Composition>
+);"##,
+            ),
+        ]);
+        let read = |p: &str| files.get(p).map(|s| s.to_string());
+        let out = crate::format::compile_files("main.tsx", &read);
+        let comp = out.comp.unwrap();
+        let got = comp.hit(0.0, 200.0, 100.0, &[], &[], None);
+        let face = got.iter().find(|u| u.ids[0] == "s/face").unwrap();
+        // face, card and the composition's own group are the shot's (by their paths); s places it, in act
+        assert_eq!(face.ids, ["s/face", "s/card", "s/shot", "s", "act"]);
+        assert_eq!(face.nested, 3);
+        let back = got.iter().find(|u| u.ids[0] == "back").unwrap();
+        assert_eq!(back.nested, 0);
     }
 
     #[test]

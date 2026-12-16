@@ -8,7 +8,9 @@
 // `values` and `solo`. A tune is set in the source the renderer loaded, as the engine page sets it. The
 // composition's sound plays from the renderer too (ext/moga-native/src/sound.rs), at the listening volume (`volume`).
 import { cleanup, gpuView, signal, untracked, type WebViewRef } from 'nsh';
-import { groundsLast, nearestOver } from '../../core/near.ts';
+import { nearestOver } from '../../core/near.ts';
+import { pickAnswer, type Under } from '../../core/pick-under.ts';
+import type { PreviewBox } from '../../core/preview-boxes.ts';
 import { onFrame, picks, type Box, type Outline } from '../../runtime/region.ts';
 import { base } from '../api';
 import { bind, here } from '../scope';
@@ -23,8 +25,8 @@ type Loaded = {
   pickable: Record<string, string>;
   tracks: boolean;
 };
-/** core/preview-boxes.ts `PreviewBox`, as the engine answers it: the local box's corners in frame pixels. */
-type EngineBox = { id: string; quad: [number, number][]; visible: boolean };
+/** core/preview-boxes.ts `PreviewBox`, as the engine answers it (engine/format/src/boxes.rs). */
+type EngineBox = PreviewBox;
 type Ask = { id: number; ask: object };
 type Answer = { id: number; answer?: unknown; error?: string };
 /** Values tuned by hand and not yet written, by element and prop (preview-stage.ts `Tuned`). */
@@ -90,6 +92,8 @@ type Msg = {
   region?: Box;
   path?: Outline;
   layers?: string[];
+  /** a `pick`'s: the elements the Studio has picked, whose groups it answers (core/pick-under.ts `clicked`) */
+  picked?: string[];
   layer?: string;
   hidden?: string[];
   max?: number;
@@ -131,9 +135,12 @@ const toBoxes = (got: EngineBox[]) =>
         ys = b.quad.map((q) => q[1]);
       const x = Math.min(...xs),
         y = Math.min(...ys);
+      // the box as drawn (turned, through a camera) goes along: the transform box's edge and handles are drawn from it
       return {
         id: b.id,
         box: { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y },
+        frame: b,
+        within: b.within ?? [],
       };
     });
 
@@ -206,10 +213,10 @@ export function EngineView(props: {
     rate: rate(),
   });
   const owners = () => meta?.pickable ?? {};
-  const withScenes = (got: { id: string; box: Box }[]) =>
-    got.flatMap(({ id, box }) => {
+  const withScenes = (got: { id: string; box: Box; frame: PreviewBox }[]) =>
+    got.flatMap(({ id, box, frame }) => {
       const p = follow.find((f) => f.layer === id);
-      return p ? [{ scene: p.scene, layer: id, box }] : [];
+      return p ? [{ scene: p.scene, layer: id, box, frame }] : [];
     });
   /** Where the elements named are drawn at `seconds`, in drawing order (back to front). */
   const boxesAt = async (seconds: number, ids: string[]) => (meta && ids.length ? toBoxes(await ask<EngineBox[]>({ op: 'boxes', at: at(seconds), ids })) : []);
@@ -242,20 +249,16 @@ export function EngineView(props: {
       return;
     }
     if (m.type === 'pick' && typeof m.x === 'number' && typeof m.y === 'number') {
-      // the element under the point and the groups holding it, innermost first, as far as the Studio can pick them
-      const under = (await ask<string[]>({ op: 'hit', at: at(now), x: m.x, y: m.y })).filter((id) => id in owners() && shownHere(id));
-      const found = (await boxesAt(now, under)).sort((a, b) => under.indexOf(a.id) - under.indexOf(b.id));
-      const ordered = groundsLast(
-        found.map(({ id, box }) => ({ layer: id, box })),
-        { w: width, h: height },
+      // what is drawn under the point, each with the elements holding it, as far as the Studio can pick them
+      const hit = await ask<Under[]>({ op: 'hit', at: at(now), x: m.x, y: m.y });
+      const picked = await pickAnswer(
+        hit,
+        (id) => id in owners() && shownHere(id),
+        (ids) => boxesAt(now, ids),
+        owners(),
+        m.picked ?? [],
       );
-      return say({
-        type: 'pick',
-        hover: !!m.hover,
-        seq: m.seq,
-        scene: owners()[ordered[0]?.layer ?? ''] ?? '',
-        layers: ordered,
-      });
+      return say({ type: 'pick', hover: !!m.hover, seq: m.seq, ...picked });
     }
     if (m.type === 'hit' && m.region) {
       const r = m.region;
