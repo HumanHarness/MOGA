@@ -302,32 +302,6 @@ export function MappingDetail(props: { reveal: (path: string[], attr: string) =>
   );
 }
 
-export function MappingReview() {
-  return (
-    <If when={validDraft()}>
-      {(d) => (
-        <View class="gap-(--space-2) rounded-(--radius-lg) bg-surface-container p-(--space-3)" testID="mapping-review">
-          <Text class={title}>
-            {driverName(d().map)} → {label(d())}
-          </Text>
-          <Text class={small + ' tabular-nums'}>
-            {asInput(d().map, d().map.min)} → {fmt(d().map.low)} · {asInput(d().map, d().map.max)} → {fmt(d().map.high)}
-            {d().map.clamp ? '  ·  clamp' : ''}
-          </Text>
-          <Text class={small + ' tabular-nums'}>
-            {tr('graph.upper')}　{d().expected && readMap(d().expected!) ? fmt(readMap(d().expected!)!.high) + ' → ' : ''}
-            {fmt(d().map.high)}
-          </Text>
-          <View class="flex-row items-center">
-            <IconButton size="sm" icon="workflow" label={tr('graph.source')} testID="review-source" onPress={() => setFocus(d())} />
-            <View class="flex-1" />
-            <Actions prefix="review" />
-          </View>
-        </View>
-      )}
-    </If>
-  );
-}
 export function Proposal(props: { input: unknown }) {
   const get = computed(() => {
     const file = tsxOpen();
