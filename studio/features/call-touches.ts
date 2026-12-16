@@ -35,7 +35,9 @@ const ADDS = new Set(['add_code', 'add_sound', 'add_adjustment', 'nest_compositi
 /** Operations that may change elements they do not name (a whole composition written, a script run, an element added
  * without an id given): what changed in their composition that no other call of the reply names is theirs. */
 const WHOLE = new Set(
-  'put_composition patch_composition edit_elements new_composition add_code add_sound add_adjustment nest_composition paste_elements add_camera add_null'.split(' '),
+  'put_composition patch_composition edit_elements new_composition add_code add_sound add_adjustment nest_composition paste_elements add_camera add_null'.split(
+    ' ',
+  ),
 );
 /** Of those, the ones that changed something only by what they name, once they name anything. */
 const NAMING = new Set(['edit_elements', 'patch_composition']);
