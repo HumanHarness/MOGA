@@ -77,20 +77,29 @@ for (const colorScheme of ['light', 'dark'] as const)
     // nothing in this composition plays sound: no row has a mute switch
     expect(app.shows('id:timeline-muted-title')).toBe(false);
     const on = (k: string) => app.accessibility(`id:timeline-${k}-title`)?.selected === true;
-    await app.press('id:timeline-solo-title');
-    await app.press('id:timeline-locked-title');
-    try {
-      await app.waitUntil(() => on('solo') && on('locked'), { timeout: 10000 });
+    const shown = () => app.accessibility('id:timeline-off-badge')?.label !== '显示';
+    // one switch at a time, each waited for: a press toggles the switch as the rows last read it
+    const turn = async (k: string, to: boolean) => {
+      if (on(k) === to) return;
+      await app.press(`id:timeline-${k}-title`);
+      await app.waitUntil(() => on(k) === to, { timeout: 10000 });
+    };
+    const show = async (to: boolean) => {
+      if (shown() === to) return;
       await app.press('id:timeline-off-badge');
-      await app.waitUntil(() => app.accessibility('id:timeline-off-badge')?.label === '显示', { timeout: 10000 });
+      await app.waitUntil(() => shown() === to, { timeout: 10000 });
+    };
+    try {
+      await turn('solo', true);
+      await turn('locked', true);
+      await show(false);
       if (app.shows('id:error-notice-close')) await app.press('id:error-notice-close');
       await app.wait(400);
       await app.screenshot(out(`timeline-tsx-switches-${colorScheme}`));
     } finally {
       // turned back, so the project shared with other runs ends as it began
-      await app.press('id:timeline-solo-title');
-      await app.press('id:timeline-locked-title');
-      if (app.accessibility('id:timeline-off-badge')?.label === '显示') await app.press('id:timeline-off-badge');
-      await app.waitUntil(() => !on('solo') && !on('locked'), { timeout: 10000 });
+      await turn('solo', false);
+      await turn('locked', false);
+      await show(true);
     }
   });
