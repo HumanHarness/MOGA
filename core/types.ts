@@ -353,7 +353,7 @@ export type WhereElement = {
   start: number;
   end: number;
   /** Feedback on a stretch: the part of the stretch the element is in, on the film's clock (none when it is not in it). */
-  inStretch?: { start: number; end: number };
+  inRange?: { start: number; end: number };
   /** The moment, or that part of the stretch, on the element's own clock, where its keyframes are (none when it is not
    * on screen then). */
   own?: { start: number; end?: number };

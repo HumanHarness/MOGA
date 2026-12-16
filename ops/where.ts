@@ -68,7 +68,7 @@ export function whereOf(p: Project, composition: string, at: WhereAt): Where {
         nesting: l ? nestingOf(c, l.group) : nested && nested.parent !== null ? nestingOf(c, nested.parent) : [],
         start: r3(span?.start ?? 0),
         end: r3(span?.end ?? 0),
-        ...(part && to !== undefined ? { inStretch: { start: r3(part.from), end: r3(part.to) } } : {}),
+        ...(part && to !== undefined ? { inRange: { start: r3(part.from), end: r3(part.to) } } : {}),
         ...(part ? { own: { start: r3(part.from - span!.start), ...(to !== undefined ? { end: r3(part.to - span!.start) } : {}) } } : {}),
       },
     ];
@@ -127,7 +127,7 @@ export function whereOfNote(
  * in on the film's clock and its own (or the moment on its own clock). */
 export const elementTimeAttrs = (e: WhereElement) =>
   ` time="${e.start}–${e.end}s"` +
-  (e.inStretch ? ` in-range="${e.inStretch.start.toFixed(3)}–${e.inStretch.end.toFixed(3)}s"` : '') +
+  (e.inRange ? ` in-range="${e.inRange.start.toFixed(3)}–${e.inRange.end.toFixed(3)}s"` : '') +
   (e.own ? ` own="${e.own.start.toFixed(3)}${e.own.end !== undefined ? `–${e.own.end.toFixed(3)}` : ''}s"` : '');
 
 /** A where as the agent's prompt says it on a <note> or <moment>: the nested composition and the time in it, the
