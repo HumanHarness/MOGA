@@ -52,7 +52,7 @@
 //! `--fresh`. It prints `{"n", "key"}` a line as each frame is kept, then `{"done", "drawn", "kept", "keys", "ms"}`.
 //! `--keys` prints only the frames' keys, `{"from", "keys"}`, drawing nothing and asking for no GPU.
 //!
-//!   moga-gpu --serve [--device-fonts]
+//!   moga-gpu --serve [--device-fonts] [--media <dir>]
 //!
 //!   moga-gpu --mix <spec.json> <out.f32>
 //!
@@ -64,7 +64,9 @@
 //! `--serve` keeps the engine running and answers the engine protocol (engine/src/protocol.rs) on its standard input
 //! and output, as the engine worker answers it in the browser: each message is a 4-byte little-endian length and that
 //! many bytes of JSON, then a 4-byte length and that many bytes beside it (0 for none: a face's file in, a frame's
-//! pixels out). It draws headless; `draw` draws into a texture of its own. It ends when its input does.
+//! pixels out). It draws headless; `draw` draws into a texture of its own. It ends when its input does. With
+//! `--media <dir>` (a project's folder) it reads pictures and clips from there, and a source it loads draws with the
+//! faces `--source` finds (the stage's, the packs', the project's), as the host keeping covers asks (ops/engine-session.ts).
 //!
 //! Pictures and video frames are read from `--media <dir>` (the project's folder; default the working folder), decoded by
 //! this platform's own decoders (engine/src/media: AVFoundation on macOS, ffmpeg elsewhere) or by
@@ -169,7 +171,16 @@ fn run() -> Result<(), String> {
         return Err("--observe requires --json with --source or --frames".into());
     }
     if mode.as_deref() == Some("--serve") {
-        return serve(std::env::args().any(|a| a == "--device-fonts"));
+        let args: Vec<String> = std::env::args().skip(2).collect();
+        let media = match args.iter().position(|a| a == "--media") {
+            Some(i) => Some(
+                args.get(i + 1)
+                    .ok_or("--media <the project's folder>")?
+                    .clone(),
+            ),
+            None => None,
+        };
+        return serve(args.iter().any(|a| a == "--device-fonts"), media);
     }
     if mode.as_deref() == Some("--pages") {
         let project = std::env::args()
@@ -373,23 +384,7 @@ fn run() -> Result<(), String> {
     if faces.is_none()
         && let Some(chars) = &chars
     {
-        let start = source
-            .as_deref()
-            .map(std::path::Path::new)
-            .and_then(|p| p.canonicalize().ok());
-        let runtime = start
-            .iter()
-            .flat_map(|p| p.ancestors())
-            .chain(
-                std::env::current_dir()
-                    .ok()
-                    .iter()
-                    .flat_map(|p| p.ancestors())
-                    .collect::<Vec<_>>(),
-            )
-            .map(|d| d.join("runtime"))
-            .find(|r| r.join("stage.html").exists());
-        if let Some(runtime) = runtime {
+        if let Some(runtime) = stage_runtime(source.as_deref().map(std::path::Path::new)) {
             let mut all = moga_gpu::fonts::stage_faces(&runtime)?;
             all.extend(moga_gpu::fonts::library_faces(&runtime));
             moga_gpu::fonts::add_used(&mut painter, &all, chars)?;
@@ -745,7 +740,7 @@ fn bake_frames(
     let mut drew = Ok(());
     for &i in todo {
         let line = &list[i];
-        let read = pollster::block_on(moga_gpu::protocol::read(painter, gpu, &line.frame));
+        let read = pollster::block_on(moga_gpu::protocol::read(painter, gpu, &line.frame, None));
         let (w, _, px) = match read {
             Ok(r) => r,
             Err(e) => {
@@ -1144,13 +1139,28 @@ fn put(
 }
 
 /// The engine protocol on standard input and output (`--serve`), headless.
-fn serve(device_fonts: bool) -> Result<(), String> {
+fn serve(device_fonts: bool, media: Option<String>) -> Result<(), String> {
     use moga_gpu::protocol::{self, Request, Session, Step};
     let instance =
         wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
     let (_, device, queue) = pollster::block_on(gpu::device(&instance, None))?;
     let mut gpu = Renderer::new(device, queue);
     let mut session = Session::new(device_fonts);
+    // with --media, a project's: its pictures and clips found in its folder, and the faces a source loaded draws with
+    // found as `--source` finds them (the stage's, the packs', the project's), each added the first time a source uses it
+    let mut faces = vec![];
+    if let Some(dir) = &media {
+        session.painter.media = Some(moga_gpu::media::Media::new(
+            moga_gpu::media::native(),
+            dir.clone(),
+        ));
+        if let Some(runtime) = stage_runtime(Some(std::path::Path::new(dir))) {
+            faces.extend(moga_gpu::fonts::stage_faces(&runtime)?);
+            faces.extend(moga_gpu::fonts::library_faces(&runtime));
+        }
+        faces.extend(moga_gpu::fonts::project_faces(std::path::Path::new(dir)));
+    }
+    let mut added = vec![false; faces.len()];
     // an `<Html>` page is drawn from the frames the host hands in (`outside`)
     session.attach(&mut gpu);
     let mut convert = None;
@@ -1158,7 +1168,22 @@ fn serve(device_fonts: bool) -> Result<(), String> {
     while let Some((json, bytes)) = take(&mut input)? {
         let answered = serde_json::from_slice::<Request>(&json)
             .map_err(|e| format!("request: {e}"))
-            .and_then(|req| session.answer(req, (!bytes.is_empty()).then_some(&bytes[..])))
+            .and_then(|req| {
+                let load = matches!(req, Request::Load { .. });
+                let step = session.answer(req, (!bytes.is_empty()).then_some(&bytes[..]))?;
+                if load && let Some(chars) = session.comp.as_ref().map(|c| c.chars()) {
+                    for (f, added) in faces.iter().zip(added.iter_mut()) {
+                        if !*added {
+                            *added = moga_gpu::fonts::add_used(
+                                &mut session.painter,
+                                std::slice::from_ref(f),
+                                &chars,
+                            )? > 0;
+                        }
+                    }
+                }
+                Ok(step)
+            })
             .and_then(|step| match step {
                 Step::Done(v) => Ok((v, vec![])),
                 Step::Data(v, bytes) => Ok((v, bytes)),
@@ -1171,9 +1196,13 @@ fn serve(device_fonts: bool) -> Result<(), String> {
                     );
                     Ok((session.drawn(tally), vec![]))
                 }
-                Step::Read(frame) => {
-                    let (w, h, px) =
-                        pollster::block_on(protocol::read(&mut session.painter, &mut gpu, &frame))?;
+                Step::Read(frame, width) => {
+                    let (w, h, px) = pollster::block_on(protocol::read(
+                        &mut session.painter,
+                        &mut gpu,
+                        &frame,
+                        width,
+                    ))?;
                     Ok((session.read_back(w, h), px))
                 }
                 Step::Planes(frame) => {
@@ -1194,6 +1223,19 @@ fn serve(device_fonts: bool) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// The stage's runtime folder (the one with stage.html), whose faces a source draws with: above `start` (a source, a
+/// project's folder) or the working folder.
+fn stage_runtime(start: Option<&std::path::Path>) -> Option<std::path::PathBuf> {
+    let start = start.and_then(|p| p.canonicalize().ok());
+    let cwd = std::env::current_dir().ok();
+    start
+        .iter()
+        .flat_map(|p| p.ancestors())
+        .chain(cwd.iter().flat_map(|p| p.ancestors()))
+        .map(|d| d.join("runtime"))
+        .find(|r| r.join("stage.html").exists())
 }
 
 /// `--pages <project>`: the desktop's page server. It draws the `<Html>` pages an engine that cannot run a browser
