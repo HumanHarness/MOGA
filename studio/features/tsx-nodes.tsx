@@ -40,6 +40,8 @@ import { howOf, nextSel } from './graph-gesture';
 import { LayersHeader } from './tsx-layers-header';
 import { pickTsx, tsxPick } from './tsx-picked';
 import { valuesAt } from './stage-values';
+import { ScaleRow, scaleRowFits } from './scale-row';
+import { SCALE_ATTRS } from '../../core/scale-lock.ts';
 
 const files = scoped<ReadonlyMap<string, ReadonlySet<string>>>(new Map());
 const empty = new Set<string>();
@@ -612,9 +614,15 @@ function NodeValues(props: { only?: boolean; layer: string; node: TsxEl; more?: 
     const own = transform().map(([name]) => name);
     return [...new Set([...own, ...attrs.filter((a) => !['start', 'duration', 'end', 'fps', 'src'].includes(a))])];
   };
-  const names = computed(() =>
-    visibleNames().filter((a) => !props.only || byName().get([props.layer, props.node.id, a].filter(Boolean).join('/'))?.stops?.length),
-  );
+  // scale, scaleX, scaleY and scaleZ as one row with a proportion lock (scale-row.tsx), where the first of them stands
+  const oneScale = computed(() => !props.layer && scaleRowFits(sources()));
+  const names = computed(() => {
+    const shown = visibleNames().filter((a) => !props.only || byName().get([props.layer, props.node.id, a].filter(Boolean).join('/'))?.stops?.length);
+    if (!oneScale()) return shown;
+    const first = shown.findIndex((a) => (SCALE_ATTRS as readonly string[]).includes(a));
+    return shown.filter((a, i) => i === first || !(SCALE_ATTRS as readonly string[]).includes(a)).map((a, i) => (i === first ? 'scale' : a));
+  });
+  const sourceOf = (name: string) => (name === 'scale' && oneScale() ? SCALE_ATTRS.map((a) => sources()[a] ?? '').join('|') : sources()[name]!);
   return (
     <View testID={`tsx-values-${props.node.id}`}>
       <If
@@ -628,16 +636,23 @@ function NodeValues(props: { only?: boolean; layer: string; node: TsxEl; more?: 
         }
       >
         {/* a row is made again when its source changes: its field is the kind the new source is */}
-        <Each of={names().map((name) => ({ name, src: sources()[name]! }))} key={(x: { name: string; src: string }) => `${x.name}=${x.src}`}>
+        <Each of={names().map((name) => ({ name, src: sourceOf(name) }))} key={(x: { name: string; src: string }) => `${x.name}=${x.src}`}>
           {(x: () => { name: string; src: string }) => (
-            <ValueRow
-              last={!props.more && names().at(-1) === x().name}
-              layer={props.layer}
-              tag={props.node.tag}
-              node={props.node.id}
-              name={x().name}
-              src={x().src}
-            />
+            <If
+              when={x().name === 'scale' && oneScale()}
+              else={
+                <ValueRow
+                  last={!props.more && names().at(-1) === x().name}
+                  layer={props.layer}
+                  tag={props.node.tag}
+                  node={props.node.id}
+                  name={x().name}
+                  src={x().src}
+                />
+              }
+            >
+              <ScaleRow last={!props.more && names().at(-1) === x().name} node={props.node} sources={sources()} />
+            </If>
           )}
         </Each>
       </If>

@@ -194,6 +194,21 @@ means writing `linear(time, 3, 3.6, a, b)` by hand. MOGA keeps the expression an
 - **Planes that cut through each other** are not split (each plane is sorted whole, as in After Effects' Advanced 3D
   without intersections). Lint notes two planes in depth that intersect on screen for more than a few frames.
 
+### 5a. Scale on each axis
+
+<a id="scale-z"></a>
+
+Scale is X, Y and Z, as position and rotation are. `scale` scales evenly; `scaleX`, `scaleY` and `scaleZ` stretch one
+axis of the layer's own on top of it (the three multiply, and each has its own keyframes, so a bouncing `scale` and a
+held stretch live together; nothing is joined as After Effects' Separate Dimensions does). A flat layer has no depth,
+so `scaleZ` changes nothing on it. It stretches depth where a layer has some: what follows it (`parent`) stands at its
+z times the parent's `scale × scaleZ`; a group with no place of its own (no x, y, z, rotate, scale, scaleX or scaleY,
+so its camera still sees each child in depth) puts what it holds at their z times its `scaleZ`, groups in groups
+multiplying; a line in depth (`<Path points>`) spreads its points' z by it; a page drawn outside gets it as the
+parameter `scaleZ` ([html-pages](html-pages.md)). The value panel shows scale as percentages with a proportion lock
+(UI state only, never written): locked, an edit changes `scale`; unlocked, it changes the stretch of that axis
+([timeline §7.19](timeline.md#transform-box)).
+
 ### 6. Parents and nulls
 
 - **`parent="id"`** links a layer's transform to another layer of the same container, as After Effects' parenting
