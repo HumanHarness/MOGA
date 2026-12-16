@@ -1,4 +1,5 @@
 import { rigControls } from '../../core/tsx-inputs.ts';
+import { isAnimatorAttr, UNIT_VALUES } from '../../core/text-animator.ts';
 import { reads } from '../../core/tsx-dependencies.ts';
 // The read operations on a TSX composition (compositions/<name>.tsx): what `timeline`, `elements_at` and `lint`
 // answer for one, from the engine's compiler (ops/tsx-compile.ts) instead of the JSON document's renderer. Same
@@ -243,6 +244,12 @@ function paramType(p: TsxProp | undefined): { type: ParamType; keyable: boolean 
   }
 }
 
+/** A text animator's unit value's step and unit, as the group's rows show them. */
+const unitLook = (name: string) => {
+  const u = UNIT_VALUES.find((x) => x.attr === name);
+  return u ? { step: u.step, ...(u.unit ? { unit: u.unit } : {}) } : {};
+};
+
 /** `element_params` for a TSX composition: each attribute written on the element, in the order written, with its type,
  * its value where it rests (as the compiler works it out; its source when it is not one value), and its numeric
  * keyframes ({ t, v }, as the file writes their times). With t (seconds from the element's start), now: each value
@@ -294,6 +301,8 @@ export async function tsxElementParams(
         label: name,
         ...(mapping ? { mapping, expected: src } : type === 'number' && available.length && v.kind === 'number' ? { expected: el.attrs[name] ?? null } : {}),
         ...(control ? { control, group: control.group, min: control.min, max: control.max, options: control.options } : {}),
+        // a text's animator is one group (docs/decisions/text-animators.md), its unit values with their steps and units
+        ...(!control && el.tag === 'Text' && isAnimatorAttr(name) ? { group: 'units', ...unitLook(name) } : {}),
         ...(reads(src).some((r) => r.call === 'prop')
           ? {
               expected: src,

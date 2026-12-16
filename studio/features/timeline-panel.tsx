@@ -69,6 +69,8 @@ import { AddButton } from './timeline-add';
 import { laneDrop } from './timeline-drop';
 import { DRAG_PX } from './param-looks';
 import { arrange, GroupHeader, GroupLane, type PanelRow } from './timeline-group';
+import { UnitsHeader, UnitsLane } from './timeline-units';
+import { isUnitsHead } from './unit-rows';
 import { TREE_STEP } from './timeline-tree';
 import { SourceSpans } from './timeline-source';
 import { lit } from './feedback-lit';
@@ -190,9 +192,7 @@ function TimelinePane() {
                     return (
                       <>
                         {r.band ? <GroupHeader band={r.band} height={LANE} /> : <RowHeader row={r} slots={slots} />}
-                        {keyRowsOf(r).map((k) => (
-                          <KeyHeader row={r} param={k} />
-                        ))}
+                        {keyRowsOf(r).map((k) => (isUnitsHead(k) ? <UnitsHeader row={r} /> : <KeyHeader row={r} param={k} />))}
                       </>
                     );
                   }}
@@ -217,9 +217,9 @@ function TimelinePane() {
                         ) : (
                           <Lane row={r} x={x} per={per} trackAt={trackAt} box={laneBoxGesture(r.id, lanes, per)} />
                         )}
-                        {keyRowsOf(r).map((k) => (
-                          <KeyLane row={r} param={k} x={x} per={per} lanes={lanes} />
-                        ))}
+                        {keyRowsOf(r).map((k) =>
+                          isUnitsHead(k) ? <UnitsLane row={r} x={x} per={per} /> : <KeyLane row={r} param={k} x={x} per={per} lanes={lanes} />,
+                        )}
                       </>
                     );
                   }}
