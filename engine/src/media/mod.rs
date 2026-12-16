@@ -45,6 +45,7 @@ pub mod ffmpeg;
     not(target_os = "android")
 ))]
 pub mod libav;
+pub mod places;
 mod proxy;
 #[cfg(target_arch = "wasm32")]
 mod web;

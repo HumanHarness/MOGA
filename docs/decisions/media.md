@@ -59,6 +59,22 @@ a whole NV12 texture makes a two-plane image in the driver's own layout: on an R
 shifted blocks with a green bottom third, a 4K frame came out blank, and multi-clip playback lost the device (#1403).
 Before this, Vulkan copied every frame back: in a 4K benchmark on BEAR-PC each copy waited 45–53 ms behind the
 decoders' queue and then took about 18 ms of row copies (#1587).
+
+**Places on the hardware decoder (#1656).** How many clips decode on the GPU follows the machine, not a fixed count
+(`media::places`). Video memory bounds the places: a clip gets one only while the adapter's budget holds the dozen
+frames it keeps (`QueryVideoMemoryInfo`). The decode engine's busy share caps them: on Windows a thread samples the
+system's GPU engine counters once a second (`\GPU Engine(*engtype_VideoDecode)\Utilization Percentage`, summed over
+processes, as Task Manager shows), and while the engine is under 85 % busy and a clip was turned away the cap rises by
+one; two samples at 97 % or more lower it by one, never below six. On BEAR-PC six 4K clips keep NVDEC at 98–100 %
+between cuts, so 4K plays as before, while eight 720p proxies keep it at 18–21 %, so every proxy decodes on the GPU.
+Throughput is no measure of room: 720p clips ask for fewer frames than the decoder gives, so their frames a second stop
+rising long before it is full, and timing each `ReadSample` measures the source reader's queue (0.05 ms for a frame
+decoded ahead). Both were tried first and capped the places at 1–3, 4K falling from about 115 to 45–85 fps. A place is
+taken before the clip's reader opens, so clips opening together never build more hardware decoders than there are
+places. A clip that opened in software for want of a place moves onto the GPU at its next seek once one frees, where
+before it stayed in software for its life. Before, the count was six plus three for cuts read ahead (`GPU_CLIPS`),
+whatever the clip's size: even 720p proxies went to software for 10–44 % of reads on BEAR-PC (#1634).
+
 Android needs an `AHardwareBuffer` imported into Vulkan through wgpu-hal, which wgpu 29 has no API for.
 
 ## 3. Preview: the engine decodes ahead; the stage keeps its own policy
