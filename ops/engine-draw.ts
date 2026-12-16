@@ -16,7 +16,8 @@ import { heardFor, type PlacedSound } from '../core/sound-track.ts';
 import { RATE, conformSound } from './sound-conform.ts';
 import { mixSounds } from './sound-mix.ts';
 import type { Target } from './project.ts';
-import { RenderError, Renderer, type Still, type Theme, type VideoOptions, type VideoResult } from './render.ts';
+import { RenderError, Renderer, type Still, type StillOptions, type Theme, type VideoOptions, type VideoResult } from './render.ts';
+import { componentPixels } from './engine-page.ts';
 import { sessionStills } from './engine-session.ts';
 import type { Progress } from './render-jobs.ts';
 import { tsxTarget } from './tsx-target.ts';
@@ -214,14 +215,36 @@ const attempt = <A>(f: () => Promise<A>) => Effect.tryPromise({ try: f, catch: (
 export class EngineRenderer extends Renderer {
   /** A TSX composition's stills drawn by the project's engine kept running (ops/engine-session.ts), at most `width`
    * wide; one with `<Html>` layers by the command line, whose process draws its pages, at its own size. */
-  override stillsE(
-    target: Target,
-    frames: number[],
-    o: { theme?: Theme; outDir: string; scale?: number; width?: number },
-  ): Effect.Effect<Still[], RenderError> {
+  override stillsE(target: Target, frames: number[], o: StillOptions): Effect.Effect<Still[], RenderError> {
     const rel = tsxTarget(this.project.dir, target);
     if (!rel) return super.stillsE(target, frames, o);
     const dir = this.project.dir;
+    if (o.componentPage) {
+      const src = o.componentPage;
+      return Effect.scoped(
+        Effect.gen({ self: this }, function* () {
+          const browser = yield* attempt(() => this.browser());
+          const base = yield* attempt(() => this.stage());
+          // The engine picks the page's pixel density after applying the composition's transforms.
+          let draw: Awaited<ReturnType<typeof componentPixels>> | undefined;
+          const files = yield* sessionStills(dir, rel, frames, o, (w) =>
+            Effect.gen(function* () {
+              if (!draw) {
+                const page = yield* Effect.acquireRelease(
+                  attempt(() => browser.newPage({ deviceScaleFactor: w.scale })),
+                  (p) => Effect.promise(() => p.close().catch(() => {})),
+                );
+                draw = yield* attempt(() => componentPixels(page, base, dir, src));
+              }
+              const paint = draw;
+              return yield* attempt(() => paint(w));
+            }),
+          ).pipe(Effect.mapError((e) => new RenderError({ message: e.message })));
+          if (!files) return yield* Effect.fail(new RenderError({ message: 'could not draw component page' }));
+          return files;
+        }),
+      );
+    }
     return sessionStills(dir, rel, frames, o).pipe(
       Effect.mapError((e) => new RenderError({ message: e.message })),
       Effect.flatMap((drawn) => (drawn ? Effect.succeed(drawn) : attempt(() => engineStills(dir, rel, frames, o)))),

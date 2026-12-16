@@ -55,7 +55,7 @@ import { PresenceStack } from './presence';
 import { FollowChip } from './follow';
 import { LASSO_STEP, Outline, outlineBox, pickTool } from './preview-pick';
 import { frameCursor, TransformBox, transformCancel, transformCursor, transformMove, transformPress, transformRelease } from './transform-box';
-import { cameraCancel, cameraMove, cameraPress, cameraRelease, cameraTool, hasCamera } from './camera-tool';
+import { cameraCancel, cameraMiddle, cameraMiddleUp, cameraMove, cameraPress, cameraRelease, cameraTool, cameraWheel, hasCamera } from './camera-tool';
 import { MotionPathView } from './motion-path';
 import { t as tr } from 'nsh/i18n';
 import { TokensPane } from './tokens';
@@ -296,20 +296,24 @@ function Canvas(props: { width: number; height: number; onDown?: () => void; zoo
     <RightMenu items={previewMenu} onOpenChange={(open) => open && pickUnderPointer()} class="absolute inset-0">
       <View
         class="absolute inset-0"
-        // a middle-button drag moves a zoomed-in picture, wherever on the frame it starts (preview-zoom.tsx)
+        // a middle-button drag pans the camera with a camera tool on (camera-tool.tsx), else moves a zoomed-in picture,
+        // wherever on the frame it starts (preview-zoom.tsx)
         onMouseMove={bind((e) => {
           if (layoutDragging()) return;
           frameCursor.set(transformCursor(e.position.x, e.position.y, k())); // over a handle, its shape (transform-box.tsx)
-          if (props.zoom?.middle(e) || e.pressedButton || playing() || from()) return;
+          if (cameraMiddle(e, k(), props.width) || props.zoom?.middle(e) || e.pressedButton || playing() || from()) return;
           noteFrame(e.pagePosition, e.position, k());
           hover.move(e.position.x, e.position.y);
         })}
+        onMouseUp={bind(cameraMiddleUp)}
         onMouseLeave={bind(() => (frameCursor.set(null), hover.leave()))}
         style={{ cursor: cameraTool() !== 'select' && hasCamera() ? dragCursor(false) : (frameCursor() ?? ARROW) }}
         onPinch={bind((e: PinchEvent) => props.zoom?.pinch(e))}
         // two fingers sideways, Shift + wheel or a mouse wheel scrub through time (a swipe across the frame's width is the
         // whole film); Alt + a mouse wheel steps a frame a notch (wheel-scrub.ts)
         onWheel={bind((e) => {
+          // with a camera tool on, the wheel up and down dollies (camera-tool.tsx)
+          if (cameraWheel(e, k(), props.width)) return;
           // a pinch's Ctrl/⌘ wheel zooms; zoomed in, two fingers move the picture (preview-view.ts)
           if (props.zoom?.wheel(e)) return;
           const t = wheelScrub(e, playhead(), duration(), props.width, timeline()?.fps ?? 30);

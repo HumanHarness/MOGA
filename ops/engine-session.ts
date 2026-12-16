@@ -13,13 +13,14 @@
 // - A source is loaded again only when it or a file it imports changed.
 // - A width asks the engine to shrink the frame on the GPU before reading it back (`pixels` with `width`): a 640-pixel
 //   cover of a 1080p composition reads 0.9 MB, not 7.9.
-// - A composition with `<Html>` layers is not drawn here: its pages are drawn by CEF in the command line's process
+// - Unless the caller supplies a page renderer, a composition with `<Html>` layers is not drawn here: its pages are drawn by CEF in the command line's process
 //   (`--outside cef`, ops/engine-render.ts engineCommand), which a session does not run. `stills` answers null for it.
 import { spawn, type ChildProcessByStdio } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Readable, Writable } from 'node:stream';
-import { Effect, Semaphore } from 'effect';
+import { Effect, Semaphore, type Scope } from 'effect';
+import type { PageWanted } from '../runtime/engine-pages.ts';
 import { PNG } from 'pngjs';
 import { engineBinary } from './engine-render.ts';
 import { sourceFiles } from './engine-preview.ts';
@@ -34,7 +35,7 @@ export type SessionStill = { frame: number; t: number; file: string; noGlyph?: s
 
 /** A running `moga-gpu --serve`: asked in order, answered in order. */
 type Engine = {
-  ask(req: object): Effect.Effect<Answer, Error>;
+  ask(req: object, bytes?: Buffer): Effect.Effect<Answer, Error>;
   permit: Semaphore.Semaphore;
   loaded: Loaded | null;
   /** why it ended, once it has */
@@ -72,12 +73,12 @@ function start(dir: string): Engine {
     loaded: null,
     ended: null,
     users: 0,
-    ask: (req) =>
+    ask: (req, bytes) =>
       Effect.callback<Answer, Error>((resume) => {
         if (engine.ended) return resume(Effect.fail(new Error(engine.ended)));
         if (!waiting.length) hold(true);
         waiting.push((a) => resume(a instanceof Error ? Effect.fail(a) : Effect.succeed(a)));
-        p.stdin.write(Buffer.concat([...frame(Buffer.from(JSON.stringify(req))), ...frame(Buffer.alloc(0))]));
+        p.stdin.write(Buffer.concat([...frame(Buffer.from(JSON.stringify(req))), ...frame(bytes ?? Buffer.alloc(0))]));
       }),
     close: () => p.stdin.end(),
   };
@@ -174,6 +175,7 @@ export const sessionStills = (
   rel: string,
   frames: number[],
   o: { theme?: string; outDir: string; width?: number },
+  drawPage?: (page: PageWanted) => Effect.Effect<Buffer, Error, Scope.Scope>,
 ): Effect.Effect<SessionStill[] | null, Error> =>
   Effect.scoped(
     Effect.gen(function* () {
@@ -181,12 +183,22 @@ export const sessionStills = (
       return yield* e.permit.withPermit(
         Effect.gen(function* () {
           const loaded = yield* load(e, dir, rel);
-          if (loaded.pages) return null;
+          if (loaded.pages && !drawPage) return null;
           fs.mkdirSync(o.outDir, { recursive: true });
           const out: SessionStill[] = [];
           for (const f of frames) {
             const at = { frame: f, rate: loaded.rate };
-            const a = yield* fail(`frame ${f}`, yield* e.ask({ op: 'pixels', at, ...(o.width ? { width: o.width } : {}) }));
+            const request = { op: 'pixels', at, ...(o.width ? { width: o.width } : {}) };
+            let a = yield* fail(`frame ${f}`, yield* e.ask(request));
+            if (drawPage && a.json.pages) {
+              for (const w of a.json.pages as PageWanted[]) {
+                if (!w.owed) continue;
+                const rgba = yield* drawPage(w);
+                yield* fail('outside', yield* e.ask({ op: 'outside', key: w.key, frame: w.frame, width: w.width, height: w.height }, rgba));
+              }
+              a = yield* fail(`frame ${f}`, yield* e.ask(request));
+              if ((a.json.pages as PageWanted[] | undefined)?.some((w) => w.owed)) return yield* Effect.fail(new Error(`frame ${f}: HTML page did not settle`));
+            }
             const { width, height, noGlyph } = a.json as { width: number; height: number; noGlyph?: string };
             if (a.bytes.length !== width * height * 4)
               return yield* Effect.fail(new Error(`moga-gpu read back ${a.bytes.length} bytes for ${width}×${height}`));

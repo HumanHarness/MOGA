@@ -145,8 +145,14 @@ function assetsAside(dir: string, write: (rel: string, data: Buffer) => void, be
 }
 
 /** The project's JSON compositions as TSX (see the top of this file). */
-export async function convertProject(ctx: Pick<Context, 'project'>, i: { theme?: 'light' | 'dark' }, previews?: Map<string, Doc>): Promise<Converted> {
+export async function convertProject(
+  ctx: Pick<Context, 'project'>,
+  i: { theme?: 'light' | 'dark' },
+  previews?: Map<string, Doc>,
+  previewSource?: Pick<Context, 'project' | 'previewStyles'>,
+): Promise<Converted> {
   const dir = ctx.project.dir;
+  const source = previewSource?.project ?? ctx.project;
   const out: Converted = { converted: [], skipped: [], packages: [], pages: [], notes: [] };
   // Opening a package only converts synthetic placements, never any compositions carried by a bundle.
   const names = previews
@@ -188,19 +194,20 @@ export async function convertProject(ctx: Pick<Context, 'project'>, i: { theme?:
       // written for the project's own folder, so the paths in it are project paths: its pages (pages/<composition>-<id>/)
       // and baked frames (out/baked/) where they are named; a component's page goes to pages/<tag>/
       const preview = previews?.get(name);
-      const host = nodeHost(dir, REPO);
+      const host = nodeHost(source.dir, REPO);
       // The converter also asks for the raw props when preserving a custom component as a page.
-      const raw = posix(path.resolve(dir, 'compositions', name + '.json'));
+      const raw = posix(path.resolve(source.dir, 'compositions', name + '.json'));
       const r = await convertComposition({
-        compiled: preview ? MG.compile(preview, ctx.project.tokens()) : ctx.project.compiled({ composition: name }),
+        compiled: preview ? MG.compile(preview, source.tokens()) : ctx.project.compiled({ composition: name }),
         composition: name,
-        dir: posix(dir),
+        dir: posix(source.dir),
         out: posix(dir),
         repo: posix(REPO),
         cwd: posix(dir),
         from: name,
         host: preview ? { ...host, read: (file) => (file === raw ? new TextEncoder().encode(JSON.stringify(preview)) : host.read(file)) } : host,
         live: true,
+        pageStyles: previewSource ? ((await previewSource.previewStyles?.()) ?? 'stage') : undefined,
         ...(i.theme ? { theme: i.theme } : {}),
       }).catch((e: unknown) => {
         throw new Error(`${name} could not be converted: ${e instanceof Error ? e.message : String(e)}`);
