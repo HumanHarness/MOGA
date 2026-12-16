@@ -436,6 +436,8 @@ export type NoteReply = {
   /** Who exactly: whose account, which device, which program (ops/inbox.ts). */
   by?: Who;
   text: string;
+  /** What else it points at, as a note's mentions (skill:<name>, media:<path>, …). */
+  mentions?: string[];
   at: string;
   commit?: string;
   /** A person's decision about a version, separate from the change that fixed the feedback. */

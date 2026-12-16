@@ -519,9 +519,15 @@ Decided 2026-12-13 by the owner: MOGA 1.0's official packs ship the engine's own
 not the 0.x stage components. A source package (kind `source`, `ops/source-packages.ts`) carries those `.tsx` files and
 what they read; a project keeps it whole in `packages/<name>/`, records it in `moga.json` `packages` under its name (a
 tag never starts with `@`, so the 0.x records by tag sit beside it) and its compositions import it by name, as
-[tsx-format](tsx-format.md#refs) says. Nothing converts the old packs: nobody depended on them yet, so each official
+[tsx-format](tsx-format.md#refs) says. The original archives remain available. Each official
 bundle's next version (2.0.0) is its source package, under the same name. The Hub lets a bundle become a source package
 and refuses every other change of kind. A MOGA from before 1.0 searches with no kind and so never lists a source
 package, as it never lists projects or media packages; `--stage` still packs a pack's 0.x bundle for projects the
-stage draws. They are published when 1.0 is released, not before ([gpu-engine](gpu-engine.md#moga-100-what-it-takes-desktop-and-web-phones-later)). Open: covers drawn by the engine (a source package has none yet), the Marketplace's live preview of one
-(the Hub builds only 0.x components), and trymoga.app's chip for the kind.
+stage draws. They are published when 1.0 is released, not before ([gpu-engine](gpu-engine.md#moga-100-what-it-takes-desktop-and-web-phones-later)). Opening a component package (`open_pack`) creates an editable TSX composition per component in a new project.
+A source package stays pinned. For a 0.x package the converter places matching library components, preserves custom
+code in HTML pages and keeps the original files. In a browser, comparison uses the example hashes from the Web
+build. Checking the package against its own hash would lose edits made before a component was repacked.
+Old TypeScript components still need a prebuilt module in the browser. A bundle's own compositions retain their names. The native Marketplace
+uses the same placement in its preview cache. The Hub's stage endpoint still serves 0.x clients.
+
+Enforced by [opening a package](../../test/open-package.test.ts) and [market previews](../../test/market-preview.test.ts).

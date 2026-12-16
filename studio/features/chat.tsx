@@ -45,7 +45,7 @@ import { ModelMenu } from './model-menu';
 import { noteSent, sendWait } from './send-throttle';
 import { sayLimit } from './model-limit';
 import { ContextRing } from './context-ring';
-import { chipOf, chipsIn, draftEditor, recallKeys, wordsOf, keyOf, lookOf, syncChips, type Draft } from './draft';
+import { chipOf, chipsIn, draftEditor, IMAGE, recallKeys, wordsOf, keyOf, lookOf, syncChips, type Draft } from './draft';
 import { importPaste, importFiles, importPaths, importPicked, refOfImport, type Imported } from './imports';
 import { imeGuard, sends } from '../ui/send-keys';
 import { sendKeyNow } from '../ui/keyboard';
@@ -60,6 +60,7 @@ import { bind, here, perScope, scoped } from '../scope';
 import { phone } from './phone-mode';
 import { AddFilesButton, Header, Sessions } from './chat-sessions';
 import { FADE, FADING_EDGES, Messages, type Pane } from './chat-list';
+import { PromptPeek } from './prompt-peek';
 import { codeHits, codebases, mentionRows, mentionOptions, rank, sites, tabTitle, type Option } from './chat-mentions';
 
 /** Below this composer width the model shows its maker's mark alone (Tobs' ICON_ONLY). */
@@ -551,17 +552,19 @@ function Composer() {
         <Previews drafts={drafts()} />
         <View class={`flex-row flex-wrap gap-(--space-2) ${hasChips() ? 'px-(--space-2) pt-(--space-2)' : ''}`} testID="draft-chips">
           <If when={focusRef()}>
-            <Chip
-              label={
-                withTab()
-                  ? tr('chat.looking_at', { name: tabTitle(focusRef()!.kind, focusRef()!.id) })
-                  : tr('chat.not_including', { name: tabTitle(focusRef()!.kind, focusRef()!.id) })
-              }
-              icon="app-window"
-              selected={withTab()}
-              onPress={() => withTab.set(!withTab())}
-              testID="tab-context"
-            />
+            <PromptPeek mention={focusRef()!} chat={chat()?.id} composition={focusRef()!.kind === 'composition' ? focusRef()!.id : undefined} off={!withTab()}>
+              <Chip
+                label={
+                  withTab()
+                    ? tr('chat.looking_at', { name: tabTitle(focusRef()!.kind, focusRef()!.id) })
+                    : tr('chat.not_including', { name: tabTitle(focusRef()!.kind, focusRef()!.id) })
+                }
+                icon="app-window"
+                selected={withTab()}
+                onPress={() => withTab.set(!withTab())}
+                testID="tab-context"
+              />
+            </PromptPeek>
           </If>
           {skill() ? <Chip label={`/${skill()}`} icon="slash" tone="primary" onRemove={() => skill.set('')} /> : null}
         </View>
@@ -642,12 +645,12 @@ function stillOf(composition: string, t: number): string | undefined {
   const file = signal<string | undefined>(undefined);
   cache.set(k, file);
   // perf: once per still (by project, composition, time and theme)
-  void rpc('still', { composition, theme, t: [t] }, here())
+  // a chip's picture: kept as a cover (ops/covers.ts), at a card's width
+  void rpc('still', { composition, theme, t: [t], cover: true, width: 640 }, here())
     .then(([f]) => file.set(f?.file))
     .catch(() => undefined);
   return file();
 }
-const IMAGE = /\.(png|jpe?g|gif|webp|svg|avif)$/i;
 /** What a draft looks like, when it is something to see (a picture's address, '' when it is not): a mark's frame, an
  * image, a frame of a reference video or of a composition. */
 function previewOf(d: Draft): string {

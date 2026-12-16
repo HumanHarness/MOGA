@@ -1,5 +1,6 @@
 // What a pointed moment or note brings beside its elements (agent/chat.ts pointed): the motion presets they use, and
 // the trail of the feedback on them.
+import { threadBrief } from './note-asks.ts';
 import type { Project } from '../ops/project.ts';
 import { trail } from '../ops/trail.ts';
 import { motionPresets } from '../ops/motion-presets.ts';
@@ -45,11 +46,7 @@ export function trailOf(project: Project, composition: string, ids: string[], se
     ...(n.review ? { review: n.review } : {}),
     ...(n.thread.length
       ? {
-          thread: n.thread.map((r) => ({
-            author: r.author,
-            text: r.text,
-            ...('change' in r && r.change ? { changed: r.change.fields.map((f) => ({ path: f.path, before: f.before, after: f.after })) } : {}),
-          })),
+          thread: n.thread.map(threadBrief),
         }
       : {}),
     ...(n.keep?.length ? { keep: n.keep } : {}),

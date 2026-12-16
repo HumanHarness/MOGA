@@ -61,6 +61,12 @@ on Windows, fontconfig on Linux, through Fontique), with the project's language 
 uses (简体, 繁體, 日本語). The browser build cannot reach device fonts, so there a device family falls back to the
 shipped faces.
 
+Every text's family list ends in Noto Sans SC and Noto Color Emoji, so a character the text's own face lacks (a
+Chinese character in a Japanese face) is shaped, character by character, in the first face after it that has it. A
+source drawn on its own finds the shipped faces above it, above the working folder, or above the engine's own binary.
+A character no face has is drawn as the first face's box and said: `moga-gpu` prints `no face has …: drawn as boxes`,
+a drawn or read-back frame answers `noGlyph`, and `still` returns it with the frame (#1735).
+
 Text is laid out by Parley with the stage's `.layer.text` rules (line height 1.15, letter spacing −0.01em, no wrap
 unless a width is set) and quantised as Blink lays text out: the first available font's ascent and descent are
 rounded to whole pixels and the half leading above the baseline is floored, so a line of Chinese and Latin sits on
@@ -215,8 +221,9 @@ preview and choose the page:
    `composition=…&version=`, converted from that version's files written out under `out/engine/versions/<id>/`,
    `ops/engine-history.ts` `versionProject`, its clips and pictures named by their absolute paths in the project, `convert.ts
    --files`, so the engine opens them as it opens the project's: through their preview copies), a Hub item before it is imported (`market-stage.tsx`:
-   `package=…&item=…`, the item converted in its throwaway copy under the cache, `ops/market-source.ts`; a component
-   that builds its own DOM comes as an `<Html>` page) and the phone layout's stage (the preview's own). The web version
+   `package=…&item=…`, the item in its throwaway copy under the cache, `ops/market-source.ts`. A component
+   opens as TSX once per theme, importing a pinned source package or using the same converter as `open_pack`.
+   A component that builds its own DOM comes as an `<Html>` page) and the phone layout's stage (the preview's own). The web version
    and the phone app keep their pages: there the Studio hands the stage its document. Not yet natively: a compare's
    sound in the version grid, and the before side of one element alone (`unit`/`on`) for a version still in JSON,
    which shows that version whole. An asset's change is seen in the compositions that use it, not alone: an asset

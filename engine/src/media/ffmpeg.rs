@@ -194,7 +194,12 @@ impl Backend for Ffmpeg {
             run: None,
             pool: Pool::default(),
             stop: super::Stop::default(),
+            _cpu: super::places::software().hold(),
         }))
+    }
+
+    fn has_room(&self, clip: u64, _software: bool) -> bool {
+        super::places::software().offer(clip)
     }
 }
 
@@ -228,6 +233,8 @@ struct Clip {
     pool: Pool,
     /// set once the reader decoding it went ([`Decoder::cancel_with`])
     stop: super::Stop,
+    /// its place among the software decoders ([`super::places::software`])
+    _cpu: super::places::Place,
 }
 
 impl Clip {

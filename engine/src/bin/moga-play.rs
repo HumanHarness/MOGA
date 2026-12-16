@@ -33,6 +33,8 @@
 //! With video clips the summary also counts the film's frames by how its clips kept to the clock, at the best draw
 //! while each was due (`media::Media::timeliness`): every clip drawn at its own frame (`videoFresh`), one drawn from a
 //! frame before it while its decoder catches up (`videoBehind`), or one not drawn yet in real time (`videoWaiting`).
+//! `clipDraws` counts each clip at each draw the same three ways, so one track in a cut does not make every other
+//! track's frames late (`clipFreshShare`).
 
 use std::sync::Arc;
 use std::time::Instant;
@@ -68,6 +70,9 @@ struct App {
     video: [usize; 3],
     /// the film frame due at the last draw, and the best of its draws so far (0 fresh, 1 behind, 2 waiting)
     video_due: Option<(usize, usize)>,
+    /// each clip at each draw, at its own frame, behind or waiting: one track in a cut does not count the others late,
+    /// as `video` does (staggered cuts leave a track in a cut at nearly every frame)
+    clip_draws: [u64; 3],
     /// whether each page of the frame due was fresh at some draw; and, by page, its frames fresh and stale
     due_pages: std::collections::BTreeMap<String, bool>,
     by_page: std::collections::BTreeMap<String, [usize; 2]>,
@@ -255,9 +260,9 @@ impl App {
         if self.start.is_none() && self.clips {
             let comp = &self.comp;
             let until = Instant::now() + std::time::Duration::from_secs(2);
-            let ready = self.painter.cue(0.0, PREROLL, until, |p, s| {
-                comp.frame_with(s, &mut |item, span| p.laid(item, span, None))
-            });
+            let ready = self
+                .painter
+                .cue(0.0, PREROLL, until, |p, s| comp.frame_lay(s, &mut *p));
             if !ready {
                 eprintln!("moga-play: the first half second was not decoded within 2 s");
             }
@@ -276,9 +281,7 @@ impl App {
             }
         }
         let painter = &mut self.painter;
-        let mut frame = self
-            .comp
-            .frame_with(t, &mut |item, span| painter.laid(item, span, None));
+        let mut frame = self.comp.frame_lay(t, &mut *painter);
         // drawn at the window's size: the composition scaled to fit
         let k = (r.config.width as f64 / frame.width).min(r.config.height as f64 / frame.height);
         frame.items.insert(
@@ -313,10 +316,8 @@ impl App {
                     break;
                 }
                 let at = (t + lead) % comp.duration;
-                let soon = comp.frame_with(at, &mut |item, span| painter.laid(item, span, None));
-                painter.preroll_from(t, at, &soon, |p, s| {
-                    comp.frame_with(s, &mut |item, span| p.laid(item, span, None))
-                });
+                let soon = comp.frame_lay(at, &mut *painter);
+                painter.preroll_from(t, at, &soon, |p, s| comp.frame_lay(s, &mut *p));
             }
         }
         let sample_ms = now.elapsed().as_secs_f64() * 1e3;
@@ -325,6 +326,13 @@ impl App {
         // a film frame counts as on time when, at some draw while it was due, every clip drawn showed its own frame
         if let Some(m) = &self.painter.media {
             let got = m.timeliness();
+            for (n, c) in self
+                .clip_draws
+                .iter_mut()
+                .zip([got.exact, got.behind, got.waiting])
+            {
+                *n += u64::from(c);
+            }
             if got.exact + got.behind + got.waiting > 0 {
                 let class = if got.on_time() {
                     0
@@ -681,6 +689,7 @@ fn run() -> Result<(), String> {
         due_fresh: false,
         video: [0; 3],
         video_due: None,
+        clip_draws: [0; 3],
         due_pages: Default::default(),
         by_page: Default::default(),
         page_reloads: None,
@@ -736,6 +745,8 @@ fn run() -> Result<(), String> {
         "videoBehind": app.video[1],
         "videoWaiting": app.video[2],
         "videoFreshShare": app.video[0] as f64 / app.video.iter().sum::<usize>().max(1) as f64,
+        "clipDraws": { "fresh": app.clip_draws[0], "behind": app.clip_draws[1], "waiting": app.clip_draws[2] },
+        "clipFreshShare": app.clip_draws[0] as f64 / app.clip_draws.iter().sum::<u64>().max(1) as f64,
         "pagesFresh": app.pages_fresh,
         "pagesStale": app.pages_stale,
         "pageFramesPerSecond": app.pages_fresh as f64 / seconds,

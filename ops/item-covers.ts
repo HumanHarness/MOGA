@@ -19,7 +19,7 @@ export type ItemCover = { kind: string; name: string; theme: 'light' | 'dark'; p
 /** A component's light and dark covers: the preview frame that shows the most of it (an entrance has
  * landed, an exit has not begun), so the card shows the component whole, cut to what it draws (a common trim: a
  * 16:9 box with a margin, drawn sharp), so a small one fills the card as it does the library's. A failure is a warning: it goes without one.
- * So is a component with no x-moga-preview, which the Hub shows over the whole frame with its defaults. */
+ * Both TSX imports and installed 0.x tags use the standalone TSX placement. */
 export async function coverOf(ctx: Context, tag: string, warnings: string[]): Promise<Record<string, Uint8Array> | undefined> {
   try {
     const covers: Record<string, Uint8Array> = {};
@@ -51,7 +51,8 @@ export async function compositionCover(ctx: Context, composition: string, warnin
     const t = [0.25, 0.5, 0.75, 0.95].map((f) => +(dur * f).toFixed(3));
     const shots = {} as Record<'light' | 'dark', Uint8Array[]>;
     for (const theme of ['light', 'dark'] as const) {
-      const stills = (await runOperation('still', { composition, t, theme }, ctx)) as { file: string }[];
+      // kept as covers (ops/covers.ts): publishing again draws only what changed
+      const stills = (await runOperation('still', { composition, t, theme, cover: true }, ctx)) as { file: string }[];
       shots[theme] = stills.map((s) => new Uint8Array(fs.readFileSync(path.resolve(ctx.project.dir, s.file))));
     }
     const ink = t.map((_, i) => inkOf(shots.light[i]).ink + inkOf(shots.dark[i]).ink);

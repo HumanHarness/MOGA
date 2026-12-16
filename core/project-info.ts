@@ -53,6 +53,8 @@ export type ProjectInfo = {
     openNotes: number;
     label?: string;
     icon?: string;
+    /** Written in TSX (compositions/<name>.tsx): drawn by the engine, rendered whole, opaque and as written. */
+    format?: 'tsx';
   }[];
   tokens: number;
   assets: string[];

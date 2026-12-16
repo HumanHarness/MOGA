@@ -69,6 +69,17 @@ one; two samples at 97 % or more lower it by one, never below six. On BEAR-PC si
 between cuts, so 4K plays as before, while eight 720p proxies keep it at 18–21 %, so every proxy decodes on the GPU.
 On Linux libav's NVDEC sessions take the same places (they were six, `HW_SESSIONS`), sampled through NVML's
 `nvmlDeviceGetDecoderUtilization` for CUDA's device; VA-API reports no such share, so its places stay at six.
+Clips decoding in software take places too (`media::places::software`), one for each clip on the CPU (a Media
+Foundation software reader, a libav software decoder, an ffmpeg process), capped by the computer's CPU busy share the
+same way (`GetSystemTimes`, `/proc/stat`). They start with no cap, as one clip costs a hundred times another (a 4K
+H.264 clip against a 720p ProRes proxy) and a cap starting low held cheap clips back: eight ProRes proxies on BEAR-PC
+fell from 0.97 of frames on time to 0.90. Once the CPU is saturated they fall to the places held, so no new clip comes
+in, and on towards as many as the cores hold software decoders at once (cores over `software_threads`, two on
+BEAR-PC). A clip coming into view that has no place on either is turned away as the 16
+reader seats turn one away (`Backend::has_room`): in real time its track holds until a place frees. Before, a clip past
+the hardware's places always opened in software. When the busy share has room and clips were turned away, the cap rises
+by as many places as the room holds at what each held place costs now, so eight 720p clips in software do not take a
+second each to come in.
 Throughput is no measure of room: 720p clips ask for fewer frames than the decoder gives, so their frames a second stop
 rising long before it is full, and timing each `ReadSample` measures the source reader's queue (0.05 ms for a frame
 decoded ahead). Both were tried first and capped the places at 1–3, 4K falling from about 115 to 45–85 fps. A place is

@@ -185,6 +185,14 @@ Where elements overlap, a click on the frame picks as After Effects and Figma do
   both picks at that level, as Figma keeps a selection's level. A **double click** goes one level in; on an element
   holding nothing there it opens it, as before. **Ctrl/⌘-click** picks the element drawn there directly (deep select);
   Shift adds and takes out as anywhere else.
+- **Text is edited where it is drawn**, as in After Effects (Vain, #1720): a double click whose element (the one it
+  picked or went into) is a `<Text>`, a layer whose text node drew there, or a placed component whose text comes from
+  a string input opens a field beside the text's box with its words. Each key is tuned on the stage, so the frame shows
+  the engine's own typesetting while typing; ⌘/Ctrl+Enter or a press elsewhere writes it once, as the tab column's field
+  does (a keyframed text sets the keyframe at the playhead), and Escape lets it go. A text worked out by an expression,
+  or written inside a component rather than by its input, is not edited there: the field says where to change it
+  (`core/tsx-text.ts`, `studio/features/text-edit.tsx`). The field sits beside the box rather than over it, so a turned,
+  scaled or per-unit animated text is always seen as the engine draws it.
 - **Nested compositions** are picked whole, as After Effects picks a precomp: nothing a composition placed in the one
   shown draws is picked on its frame, by a click, Ctrl/⌘ or 选择图层; the element placing it stands for it, and a
   double click on it opens it in its own tab. That is what nesting is for (Vain, #1668). The engine marks what is
@@ -351,12 +359,23 @@ which say who works rather than what the person does here.
 
 - The header holds the two sides as icons, their names in tooltips, and the agent the person works with as one more
   icon whose menu says what each choice means. No words sit in the header.
-- 批注 is the more exact feedback: a piece names what it is about and when. A row opens the piece in the panel: back to
-  the list, its words and when, one chip per target (a press moves the playhead to it and picks it; a gone one is
-  struck through and goes nowhere), then its thread with the agent, its tags, the verdict on a fix and a reply.
+- 批注 is the more exact feedback: a piece names what it is about and when. A row, folded, says its words, when and
+  what about, with its tags and the people in its thread (their pictures overlapping) at its foot and the split button
+  that settles it. Pressed, it unfolds in place, one at a time: its latest three replies, the verdict on a fix, a field
+  to answer and a press to the next piece, so most feedback is answered without leaving the list
+  ([below](#thread-people)). Its whole thread opens as a page of its own: the panel shows the piece as a
+  thread, as a group chat's thread reads: a line saying what it is about under a back button, then its messages, the
+  piece itself first (who said it, its words and pictures, one chip per target: a press moves the playhead to it and
+  picks it; a gone one is struck through and goes nowhere; its tags) and every reply after it, from people and agents.
+  The messages are nsh's virtualized list: it opens at the latest, at the bottom, with the last ten made, and more
+  come as it is scrolled to the top. What the person does with it (the verdict on a fix, 暂不处理, 标为已解决) sits
+  above the field at the panel's foot; a settled piece has no field, only 重新打开, until it is opened again.
+  标为已解决 and 暂不处理 are one M3 split button of icons, the same in a folded row and on the thread; more ways to
+  close a piece would go to a ⋯ menu on its second half.
 - The batch ([studio §17](studio.md#feedback-batch)) sits at 批注's foot, closed to one line while a piece is open.
 - Above it, a field takes a note with nothing picked: about what the tab shows at the playhead, naming what it is about
-  by @ as the selection toolbar's words do. It waits in the batch like any note.
+  by @, a skill by / and a look by a reference picture, as the selection toolbar's words do
+  ([below](#note-skill)). It waits in the batch like any note.
 - The header's controls look and act as the preview header's: small icon buttons, standard while off and tonal while on
   or open; the agent mode is a menu under its button, each choice with a line on what it means.
 - The rail's figure counts what waits for the person: open feedback, fixes waiting for their look among it.
@@ -373,10 +392,45 @@ The panel keeps the conversation's id (`chat`), so layouts, the rail's order and
 over. 批注's own place in a saved layout goes, as any retired panel's does; nothing else of the old panel is read
 (1.0 keeps compatibility only in the project and user-data migration).
 
-Enforced by: `studio/features/feedback-hub.tsx` (the panel, its header), `studio/features/hub-view.ts` (the side
+Enforced by: `studio/features/feedback-hub.tsx` (the panel, its header), `Detail` in `studio/features/feedback-panel.tsx` (a piece as a thread), `NoteActions` in `studio/features/note-detail.tsx`, `studio/features/hub-view.ts` (the side
 last turned to; quoting into the composer brings the conversation forward), `agentMode` and `hubShown` in
 `studio/features/agent-access.tsx` (the choice per person and project, and the side it leaves showing), `Batch` in `studio/features/hand-feedback.tsx`, `RETIRED` in `studio/panels.tsx`. `studio/test/feedback-hub.test.tsx`, `studio/test/feedback-panel.test.tsx`.
 Each person's choice is kept on the device for now; following it across their devices waits for account settings.
+
+<a id="note-skill"></a>
+
+**A note names a skill and brings reference pictures.** A note's words take what the composer's take: `/` opens the
+library's skills and puts one in as a chip (the note keeps `skill:<name>`, its words say `/name`), and a picture pasted
+into the words or picked with + comes into the library as the composer brings files in and goes into the note as a
+chip (`media:<path>`). Both are mentions, so the note keeps one list of what it points at and every reader gets them
+the same way: the built-in agent is handed the skill a note names when the message names none, with a line asking it
+to `look` at each picture before it changes anything; an agent over MCP or the CLI reads the same meaning in the
+mentions' description. A picture reaches an agent through `look`, as every picture does, since what a person says
+reaches each engine as text. The note's page shows its pictures under its words. A follow-up on an opened note is written in the
+same field, kept at the panel's foot where the new note's field is, and its reply keeps its own mentions, so a
+follow-up can ask for a skill or bring a picture as the note did.
+
+Enforced by: `NoteField` in `studio/features/note-field.tsx` (反馈's new note and follow-up), `mentionEditor` in
+`studio/features/say-mentions.tsx` (those and the selection toolbar's words), `Pictures` in
+`studio/features/thread-message.tsx`, `agent/note-asks.ts` (what the built-in agent is handed), `noteMentions` in
+`core/note-rpc.ts` (what an outside agent reads). `test/chat.test.ts`, `studio/test/feedback-hub.test.tsx`.
+
+<a id="thread-people"></a>
+
+**Who says what in a thread.** Each message reads as a chat's: the speaker's picture in a column of its own, then
+their name and how long ago, their words, what they point at as chips (a composition, an element, an asset, a picture
+or a clip, a `/skill`: pressed, it opens; gone, it is struck through and its tooltip says so) and the pictures they
+brought. A person shows their account's picture. An agent shows a shape of the M3 Expressive loading indicator, in a
+colour of its own, named by the program its MCP client reports (Claude Code, Codex, Cursor) or as MOGA Agent for the
+built-in one. The shape and colour follow from which agent it is, so it is the same one on every copy of a project
+and to every person on it with nothing stored; MCP does not say which model runs an agent, so a thread names the
+program. An agent's words are Markdown with `<mention/>`s in the line, as its chat replies are, whether it answered
+in MOGA's chat or over MCP: `reply_note` and `review_note` describe the form, and the Studio draws each as a chip.
+
+Enforced by: `ThreadMessage` in `studio/features/thread-message.tsx`, `studio/features/people.tsx`,
+`NoteMentions` in `studio/features/note-mentions.tsx`, `said` in `core/note-rpc.ts`, `Row` and `Unfolded` in
+`studio/features/feedback-panel.tsx`, `Settle` in `studio/features/note-detail.tsx`.
+`studio/test/feedback-hub.test.tsx`.
 
 ## Migration
 

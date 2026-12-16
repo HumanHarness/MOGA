@@ -202,6 +202,13 @@ pub enum Item {
         /// baseline
         #[serde(default, skip_serializing_if = "Option::is_none")]
         unit_origin_y: Option<f64>,
+        /// a path its line runs along, where its parent places things (its own place then only fades it): each glyph
+        /// on it at its distance along the line, turned to the path, its baseline on it
+        #[serde(skip)]
+        path: Option<std::sync::Arc<kurbo::BezPath>>,
+        /// where along the path its `align` point is, as a share of the path's length; a closed path loops
+        #[serde(default)]
+        path_offset: f64,
     },
     /// A w × h box drawn by its own fragment shader (`crate::shader`): `frag` at `resolution` of its pixels, seconds
     /// `time` into its element, each uniform it declares from `uniforms` (by name; a colour as straight sRGB 0–1)

@@ -34,7 +34,7 @@ export type CameraDrag = {
 function tunedOf(r: Rigged, m: Move): Record<string, unknown> {
   const mine = ownOf(r, moved(r, m));
   const eye = r.position ? { position: mine.eye } : { x: mine.eye[0], y: mine.eye[1], z: mine.eye[2] };
-  return { ...eye, rotateY: mine.rotateY, rotateX: mine.rotateX, ...(mine.target ? { target: mine.target } : {}) };
+  return { ...eye, rotateY: mine.rotateY, rotateX: mine.rotateX, roll: mine.roll, ...(mine.target ? { target: mine.target } : {}) };
 }
 
 function cameraHeld(d: CameraDrag): Adapter {

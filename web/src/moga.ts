@@ -2,8 +2,10 @@
 // over the in-memory file system. Every operation goes through op(), which mirrors what it wrote to OPFS.
 import path from 'node:path';
 import fs from './node/fs.ts';
+import { useComponentHost } from '../../engine/convert-host.ts';
 import { Project, REPO } from '../../ops/project.ts';
 // web/src/engine-draw.ts in the bundle (vite.config.ts tabModules)
+import { stageCss } from './engine-draw.ts';
 import { EngineRenderer } from '../../ops/engine-draw.ts';
 import { Chats } from '../../agent/chat.ts';
 import { registry } from '../../ops/registry.ts';
@@ -95,7 +97,11 @@ export function contextOf(dir: string): Context {
       surface: 'http',
       // a project still in JSON is converted to TSX before its first operation, as moga serve converts it
       opened: true,
-      convertReady: loadLibrary,
+      previewStyles: async () => (await stageCss()).map((s) => s.href),
+      convertReady: async () => {
+        const [, { host, examples }] = await Promise.all([loadLibrary(), import('virtual:moga-prebuilt')]);
+        useComponentHost(host, examples);
+      },
       htmlDeckStage: () => import('virtual:moga-deck-stage').then((m) => m.default),
       onChange: () => changed(),
     };

@@ -77,7 +77,6 @@ test('the converter bundles for the browser and writes what the CLI writes', asy
         out: fwd(cli),
         repo: fwd(REPO),
         from: fwd(path.relative(REPO, dir)),
-        config: project.config as Record<string, unknown>,
         host,
         live: true,
       });

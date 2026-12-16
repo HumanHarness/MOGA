@@ -39,6 +39,7 @@ import {
 import { TimeChips } from './time-chips';
 import { defaultRows, defaultW, kept as keptSize, ResizeCorners, rowsFor, sizing } from './toolbar-size';
 import { mentionEditor } from './say-mentions';
+import { importPaste } from './imports';
 import { PickRows } from './nearby';
 import { drawnOf, peek } from './peek';
 import { CropToggle } from './crop-trim';
@@ -305,6 +306,8 @@ export function SelectionToolbar() {
                         m.ime.change(e.composing);
                         m.composing.set(e.composing);
                       }}
+                      // a reference picture pasted in comes into the library and the note (say-mentions.tsx bring)
+                      onPasteFiles={(e) => void m.bring(importPaste(e.paste.files, e.paste.uris))}
                       class="max-h-40 min-h-11 rounded-(--radius) bg-muted px-(--space-4) py-(--space-4)"
                       classes={{ content: 'text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground' }}
                       testID="toolbar-draft"

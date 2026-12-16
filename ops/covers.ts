@@ -22,12 +22,11 @@ import { cacheFolder } from './cache-store.ts';
 import { coverBudget } from './disk-budget.ts';
 import { bakedStamp } from './engine-baked.ts';
 import { sourceFiles } from './engine-preview.ts';
-import { shrink, THUMB_QUALITY } from './thumb.ts';
+import { thumbOf } from './thumb.ts';
 import { tsxTarget } from './tsx-target.ts';
-import { encodeWebp } from './webp.ts';
 import type { Project, Target } from './project.ts';
 
-type Still = { frame: number; t: number; file: string };
+type Still = { frame: number; t: number; file: string; noGlyph?: string };
 
 /** The widths a cover is shrunk to: a card's picture at twice its pixels (a library tile, a Home card). Anything else
  * is the whole cover. */
@@ -75,7 +74,7 @@ export async function covers(
       for (const [i, s] of drawn.entries()) {
         const png = fs.readFileSync(s.file);
         // drawn at the width asked (the engine shrinks on the GPU): kept only at it; drawn whole: kept whole too
-        if (width && PNG.sync.read(png).width <= width) await store.put(sized(names[i]!), Buffer.from(await shrunk(png, width)));
+        if (width && PNG.sync.read(png).width <= width) await store.put(sized(names[i]!), Buffer.from(await thumbOf(png, width)));
         else await store.put(whole(names[i]!), png);
       }
       wrote = true;
@@ -86,7 +85,7 @@ export async function covers(
   if (width)
     for (const name of names)
       if (!store.has(sized(name))) {
-        await store.put(sized(name), Buffer.from(await shrunk(fs.readFileSync(store.file(whole(name))), width)));
+        await store.put(sized(name), Buffer.from(await thumbOf(fs.readFileSync(store.file(whole(name))), width)));
         wrote = true;
       }
   if (wrote) await store.settle();
@@ -102,18 +101,11 @@ export async function componentCards(project: Project, outDir: string, frames: S
     if (paths.has(file)) continue;
     const png = fs.readFileSync(file);
     const name = `${crypto.createHash('sha256').update(png).digest('hex')}@${width}.webp`;
-    if (!store.has(name)) await store.put(name, Buffer.from(await shrunk(png, width)));
+    if (!store.has(name)) await store.put(name, Buffer.from(await thumbOf(png, width)));
     paths.set(file, store.file(name));
   }
   await store.settle();
   return frames.map((f) => ({ ...f, file: paths.get(f.file)! }));
-}
-
-/** A PNG shrunk to `width` (never wider than it was) as a WebP. */
-export async function shrunk(png: Uint8Array, width: number): Promise<Uint8Array> {
-  const p = PNG.sync.read(Buffer.from(png));
-  const s = p.width > width ? shrink(p, width) : { ...p, data: new Uint8ClampedArray(p.data.buffer, p.data.byteOffset, p.data.length) };
-  return encodeWebp(s.data, s.width, s.height, THUMB_QUALITY);
 }
 
 /** What a cover's frame is kept under. A JSON composition or an asset keys each frame by what it shows
