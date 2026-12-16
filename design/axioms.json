@@ -344,6 +344,7 @@
         "ops/cef.ts",
         "ops/engine-history.ts",
         "ops/engine-preview.ts",
+        "ops/market-source.ts",
         "ops/tsx-compile.ts",
         "ops/frame-keys.ts",
         "ops/render-jobs.ts",

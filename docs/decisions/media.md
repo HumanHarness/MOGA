@@ -51,8 +51,14 @@ back, against copying each frame out and uploading it: 1080p 575 frames/s agains
 bit for bit, and every fixture still shows the right frame forward and shuffled. A seek still costs far more than the
 next frame (83 ms a frame for a 4K list that jumps, 0.1 ms in order), which is what decoding ahead (section 3) is for.
 
-Windows is next: Media Foundation's DXGI device manager already decodes into D3D11 textures (copied back to memory
-for now, backlog 7); sharing them into wgpu's D3D12 device, which serves the encoder too (section 4), is what is left.
+On Windows, Media Foundation's DXGI device manager decodes into D3D11 NV12 textures. Each frame is split there, by a
+compute shader, into a Y′ texture (R8) and a CbCr one (R8G8). Each plane is shared through an NT handle and opened once
+by the renderer's device, Vulkan (Windows' default; `VK_KHR_external_memory_win32`) or D3D12 (`OpenSharedHandle`), then
+turned into RGB by the same pass (`windows_surface`). The planes are shared as plain textures because Vulkan's import of
+a whole NV12 texture makes a two-plane image in the driver's own layout: on an RTX 3090 a 640×360 frame came out in
+shifted blocks with a green bottom third, a 4K frame came out blank, and multi-clip playback lost the device (#1403).
+Before this, Vulkan copied every frame back: in a 4K benchmark on BEAR-PC each copy waited 45–53 ms behind the
+decoders' queue and then took about 18 ms of row copies (#1587).
 Android needs an `AHardwareBuffer` imported into Vulkan through wgpu-hal, which wgpu 29 has no API for.
 
 ## 3. Preview: the engine decodes ahead; the stage keeps its own policy
