@@ -447,10 +447,19 @@ scopeEffect(() => {
   const key = picksKey(picks);
   if (key === untracked(followed)?.key) return;
   followed.set(null);
-  post({ type: 'follow', picks });
+  post({ type: 'follow', picks: picks.map((p) => ({ ...p, layer: drawnId(p.layer) })) });
 });
+/** The id the stage draws an element under. The timeline names an element inside groups by its path of ids under the
+ * composition (`intro/intro-look/headline`, core/tsx-attr.ts findElement); the engines name it by its own id. */
+const drawnId = (layer: string) => layer.slice(layer.lastIndexOf('/') + 1);
+/** The stage's boxes, under the names they were asked for: a nested element picked on the timeline keeps its path. */
 export function onBoxes(boxes: FollowedBox[]) {
-  followed.set({ key: picksKey(untracked(followList)), boxes });
+  const picks = untracked(followList);
+  const named = boxes.flatMap((b) => {
+    const asked = picks.filter((p) => drawnId(p.layer) === b.layer);
+    return asked.length ? asked.map((p) => ({ ...b, layer: p.layer })) : [b];
+  });
+  followed.set({ key: picksKey(picks), boxes: named });
 }
 
 // the stage page, loaded as HTML with the server as its base: NSH puts its message bridge into it on every platform
