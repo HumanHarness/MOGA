@@ -11,7 +11,7 @@ export type { Skill } from './skills.ts';
 import type { Project } from '../ops/project.ts';
 import { Library, type Example } from '../ops/library.ts';
 import { elementsAbout, keysTags, mentionAttrs, noteOnTag, notesOf, type Keys } from '../ops/feedback.ts';
-import { whereAttrs, whereOf } from '../ops/where.ts';
+import { elementTimeAttrs, whereAttrs, whereOf } from '../ops/where.ts';
 import { trail } from '../ops/trail.ts';
 import { motionPresets } from '../ops/motion-presets.ts';
 import * as versions from '../ops/history.ts';
@@ -409,7 +409,7 @@ export class Chats {
       where = whereAttrs(w);
       const { ids, picked } = elementsAbout(this.project, composition, about);
       const shown = ids.slice(0, POINTED_MAX);
-      const times = new Map(w.elements.map((e) => [e.id, `${e.start}–${e.end}s`]));
+      const times = new Map(w.elements.map((e) => [e.id, elementTimeAttrs(e)]));
       const nesting = new Map(w.elements.filter((e) => e.nesting.length).map((e) => [e.id, e.nesting.join('/')]));
       const found = this.layerBlocks(doc, shown, times, nesting);
       body = found.map((b) => '\n  ' + b).join('');
@@ -505,7 +505,7 @@ export class Chats {
         }
       const time = times?.get(id);
       const inside = nesting?.get(id);
-      return [`<element id="${id}" path="${f.path}"${inside ? ` nesting="${inside}"` : ''}${time ? ` time="${time}"` : ''}>${json}${asset}</element>`];
+      return [`<element id="${id}" path="${f.path}"${inside ? ` nesting="${inside}"` : ''}${time ?? ''}>${json}${asset}</element>`];
     });
   }
 
