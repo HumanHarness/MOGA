@@ -54,15 +54,19 @@ export const noteFrame = (page: { x: number; y: number }, at: { x: number; y: nu
 /** A rectangle in the window's points. */
 type Rect = { x: number; y: number; w: number; h: number };
 
+/** The frame's size in frame pixels, as the preview draws it (1920 × 1080 until the composition's timeline is read). */
+const frameSize = () => ({ w: timeline()?.width ?? 1920, h: timeline()?.height ?? 1080 });
+
 /** The frame in the window's points, as it was when the pointer was last over it (null: not yet). */
 export function frameRect(): Rect | null {
   const f = frameAt;
-  const tl = timeline();
-  return f && tl ? { x: f.x, y: f.y, w: tl.width * f.k, h: tl.height * f.k } : null;
+  const size = frameSize();
+  return f ? { x: f.x, y: f.y, w: size.w * f.k, h: size.h * f.k } : null;
 }
 
 /** What was picked on the frame, in the window's points: the picked elements' boxes as the stage draws them (their
- * bounds, however they are turned), else the circled region; null when the hand let go off the frame. */
+ * bounds, however they are turned), else the circled region or the pick's box; only the part on the frame, as an element
+ * can reach past its edges (the toolbar goes under what is seen); null when the hand let go off the frame. */
 function pickedOnFrame(): Rect | null {
   const f = frameAt;
   const at = frameRect();
@@ -81,7 +85,14 @@ function pickedOnFrame(): Rect | null {
     : r
       ? { x: r.x, y: r.y, w: r.w, h: r.h }
       : null;
-  return frame && { x: f.x + frame.x * f.k, y: f.y + frame.y * f.k, w: frame.w * f.k, h: frame.h * f.k };
+  if (!frame) return null;
+  const size = frameSize();
+  const x0 = Math.max(0, frame.x);
+  const y0 = Math.max(0, frame.y);
+  const x1 = Math.min(size.w, frame.x + frame.w);
+  const y1 = Math.min(size.h, frame.y + frame.h);
+  if (x1 < x0 || y1 < y0) return null;
+  return { x: f.x + x0 * f.k, y: f.y + y0 * f.k, w: (x1 - x0) * f.k, h: (y1 - y0) * f.k };
 }
 
 /** Room between what it sits by and the toolbar, and between it and the window's edge. */
