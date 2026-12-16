@@ -259,6 +259,16 @@ keymap.bind(
       void rpc('put_composition', { name: 'params-video-track', composition: VIDEO_TRACK })
         .then(() => loadProject())
         .then(() => openTab({ kind: 'doc', name: 'layer:params-video-track##talk' })),
+    'shift+f8': () =>
+      void rpc('put_composition', {
+        name: 'params-audio',
+        composition: {
+          ...VIDEO,
+          elements: [{ id: 'music', type: 'audio', start: 1, end: 3, props: { src: '/media/music.mp3', volume: 0.8 } }],
+        },
+      })
+        .then(() => loadProject())
+        .then(() => openTab({ kind: 'doc', name: 'layer:params-audio##music' })),
     'shift+f10': () =>
       void rpc('put_composition', { name: 'params-video', composition: VIDEO })
         .then(() => loadProject())
@@ -298,7 +308,7 @@ keymap.bind(
     // the project is shared with the other tests: the composition goes when the test is done
     f7: () =>
       void Promise.all(
-        ['params-demo', 'params-dense', 'params-jitter', 'params-graded', 'params-shapes', 'params-video', 'params-video-track'].map((name) =>
+        ['params-demo', 'params-dense', 'params-jitter', 'params-graded', 'params-shapes', 'params-video', 'params-video-track', 'params-audio'].map((name) =>
           rpc('delete_composition', { name }).catch(() => undefined),
         ),
       ).then(() => loadProject()),

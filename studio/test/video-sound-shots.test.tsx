@@ -22,12 +22,31 @@ for (const colorScheme of ['light', 'dark'] as const)
       await app.waitFor('id:param-row-muted', { timeout: 5000 });
       await app.wait(2500);
       await app.screenshot(`../out/studio-nsh/video-sound-${colorScheme}.png`);
-      expect(true).toBe(true);
+      expect(app.shows('id:audio-element-frame')).toBe(false);
     } finally {
       await app.keyboard.press('f7');
       await app.wait(1500);
     }
   }, 120000);
+
+test('an audio element keeps the stage and counts time within its placement', async () => {
+  const app = await open('./params-entry.tsx', { locale: 'zh-CN', width: 1440, height: 900, network: 'live', storage });
+  await app.waitFor('id:rail-chat', { timeout: 30000 });
+  try {
+    await app.keyboard.press('shift+f8');
+    await app.waitFor('id:audio-element-frame', { timeout: 15000 });
+    await app.waitFor('id:param-row-volume', { timeout: 15000 });
+    await app.waitFor('id:stage-ready', { timeout: 15000 });
+    expect(app.shows('id:sound-frame')).toBe(false);
+    await app.clear('id:clock');
+    await app.type('id:clock', '2');
+    await app.submit('id:clock');
+    await app.waitFor('text:0:01.00 / 0:02.00');
+  } finally {
+    await app.keyboard.press('f7');
+    await app.wait(1500);
+  }
+}, 90000);
 
 test('a source opens the exact placement inline and the focus button isolates it', async () => {
   const app = await open('./params-entry.tsx', { locale: 'zh-CN', width: 1600, height: 1000, network: 'live', storage });

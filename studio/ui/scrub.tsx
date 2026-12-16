@@ -3,6 +3,7 @@
 // Expressive, the preview's play bar), never a round thumb; a chip that picks a mode can hold a value too, dragged
 // sideways on the chip itself (the dimension chips' scores), so no bar of its own is needed. design-lint keeps nsh/base's
 // Slider out of the rest of the Studio.
+import { MAX_NUMBER_WIDTH, numberWidth } from './number-width';
 import { inContent } from './zoom';
 import { scrubCursor, VALUE_DRAG } from './cursors';
 import {
@@ -12,6 +13,7 @@ import {
   createAnimatedValue,
   Easing,
   effect,
+  keymap,
   signal,
   Text,
   untracked,
@@ -431,6 +433,8 @@ export function NumberField(
     label: string;
     changed?: boolean;
     displayDecimals?: number;
+    /** Preview properties have space to grow. Other callers have fixed slots. */
+    adaptive?: boolean;
     /** Words shown in place of the number while it is not held or typed in (混合 for values that differ). */
     shown?: string;
     /** A number typed in, as it is kept: given, typing draws nothing as it goes and the drag's onChange/onEnd are
@@ -468,7 +472,15 @@ export function NumberField(
       props.onEnd?.(n);
     } else props.onChange(before);
   };
-  const box = 'h-7 w-16 rounded-(--radius-xs) px-(--space-2)';
+  const cancel = () => {
+    if (!editing()) return;
+    editing.set(false);
+    if (!props.onSet) props.onChange(before);
+  };
+  // The Studio's clear-selection shortcut also handles Escape over a focused input.
+  if (props.adaptive) effect(() => (editing() ? keymap.bind('escape', cancel, { when: 'always', overFocused: true }) : undefined));
+  const width = () => (props.adaptive ? numberWidth(display()) : 64);
+  const box = 'h-7 shrink-0 rounded-(--radius-xs) px-(--space-2)';
   const words = `tabular-nums text-right text-(length:--type-label-large) leading-(--type-label-large-line) font-medium`;
   const field = (
     <View
@@ -480,10 +492,10 @@ export function NumberField(
       accessibilityValue={{ min: props.min, max: props.max, now: props.value, text: display() }}
       class={`${box} justify-center select-none ${drag.held() ? 'bg-primary' : 'bg-muted hover:bg-surface-container-highest focus-visible:bg-surface-container-highest'}`}
       // dragged across, it steps: the sideways arrows, as a scrubby field's
-      style={{ cursor: VALUE_DRAG }}
+      style={{ cursor: VALUE_DRAG, width: width() }}
       testID={props.testID}
     >
-      <Text class={`tabular-nums ${words} ${drag.held() ? 'text-primary-foreground' : props.changed ? 'text-primary' : 'text-foreground'}`}>{display()}</Text>
+      <Text class={`truncate ${words} ${drag.held() ? 'text-primary-foreground' : props.changed ? 'text-primary' : 'text-foreground'}`}>{display()}</Text>
     </View>
   );
   return (
@@ -495,12 +507,11 @@ export function NumberField(
         onBlur={done}
         autoFocus
         onKeyPress={({ key }) => {
-          if (key !== 'Escape') return;
-          editing.set(false);
-          props.onChange(before);
+          if (key === 'Escape') cancel();
         }}
         accessibilityLabel={props.label}
         testID={props.testID ? `${props.testID}-input` : undefined}
+        style={{ width: props.adaptive ? MAX_NUMBER_WIDTH : 64 }}
         class={`${box} ${words} bg-surface-container-highest text-foreground`}
       />
     </If>

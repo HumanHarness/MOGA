@@ -700,6 +700,7 @@ function Field(props: {
           )}
         </If>
         <NumberField
+          adaptive
           value={now()}
           min={props.control().declared?.min ?? -1e6}
           max={props.control().declared?.max ?? 1e6}

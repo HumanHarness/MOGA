@@ -19,7 +19,7 @@ import { CommentButton, StillPane } from './item-notes';
 import { ReadOnlyChip, viewOnlyNow } from './read-only';
 import { SourceButton } from './source-button';
 import { TsxCode } from './tsx-code-panel';
-import { layerFocus, layerSource } from './layer-focus';
+import { focusedAudio, layerFocus, layerSource } from './layer-focus';
 import { regionText } from './describe';
 import { Icon } from '../ui/icon';
 import { Panel, PanelHeader } from '../ui/panel';
@@ -28,7 +28,7 @@ import { pickUnderPointer, previewMenu } from './preview-menu';
 import { Empty } from '../ui/surface';
 import { PREVIEW } from '../panels';
 import { selectElement, pickedHere, pickLayer, openLayer, picksOf, soundTab } from './feedback';
-import { SoundFrame } from './sound-frame';
+import { AudioElementFrame, SoundFrame } from './sound-frame';
 import { DocStage } from './preview-document';
 import { TabSide } from './tab-column';
 import { ExportButton } from './export';
@@ -494,9 +494,9 @@ function Toolbar(props: { compactQuality: boolean }) {
       <ReadOnlyChip />
       <PresenceStack />
       {/* how a click and a drag on the frame pick, in the free space, or folded into a settings button when it is narrow */}
-      <PreviewTools on={!!composition() && !still() && !comparing()} />
+      <PreviewTools on={!!composition() && !still() && !focusedAudio() && !comparing()} />
       {/* how the preview draws while it plays (picked here, by the picture, and kept on this device); what the checks found */}
-      <If when={(composition() || tsxShown()) && !still()}>
+      <If when={(composition() || tsxShown()) && !still() && !focusedAudio()}>
         <PreviewQuality compact={props.compactQuality} />
         <If when={composition()}>
           <CheckCount />
@@ -620,7 +620,7 @@ export function PreviewPane() {
   // the frame fits the room it has, by width and by height, at the composition's aspect
   const room = signal({ width: 0, height: 0 });
   // zoomed in, the frame grows past its box up to the whole room and is cut to it (preview-zoom.tsx)
-  const zoom = previewZoom(room, () => comparing() || !showing());
+  const zoom = previewZoom(room, () => comparing() || !showing() || !!focusedAudio());
   const shown = zoom.shown;
   const bodyWheel = aroundWheel(
     () => frameWidth(),
@@ -668,12 +668,14 @@ export function PreviewPane() {
                     {/* a sound: its card where the frame would be, played here on the same bar (sound-frame.tsx) */}
                     <If when={!soundTab()} else={<SoundFrame room={room()} />}>
                       <ZoomedFrame zoom={zoom} stage={<StageFrame gliding={zoom.gliding} />}>
-                        <PickedRegion width={shown().image.width} />
-                        <Canvas width={shown().image.width} height={shown().image.height} onDown={takeKeys} zoom={zoom.onFrame} />
-                        <Outlines width={shown().image.width} />
-                        <MotionPathView width={shown().image.width} />
-                        <TransformBox width={shown().image.width} />
-                        <CropFrame k={shown().image.width / (timeline()?.width ?? 1920)} />
+                        <If when={!focusedAudio()} else={<AudioElementFrame />}>
+                          <PickedRegion width={shown().image.width} />
+                          <Canvas width={shown().image.width} height={shown().image.height} onDown={takeKeys} zoom={zoom.onFrame} />
+                          <Outlines width={shown().image.width} />
+                          <MotionPathView width={shown().image.width} />
+                          <TransformBox width={shown().image.width} />
+                          <CropFrame k={shown().image.width / (timeline()?.width ?? 1920)} />
+                        </If>
                         {/* until then, the frame at its own size: what is coming, and when it is slow or fails, why, with a retry
                     and the details to report; above the canvas so its buttons take presses */}
                         <If when={!ready()}>
@@ -720,7 +722,7 @@ export function PreviewPane() {
                         <TakeButton tool={take} />
                       </If>
                       {/* bake the seconds from here on, then play them at the film's rate (bake-play.tsx) */}
-                      <If when={!soundTab()}>
+                      <If when={!soundTab() && !focusedAudio()}>
                         <BakePlayButton />
                       </If>
                       {/* 批注 (item-notes.tsx); nothing to write on a project this device only views (a link's view, a reader) */}

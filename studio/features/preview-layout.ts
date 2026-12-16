@@ -1,3 +1,5 @@
+import { MAX_NUMBER_WIDTH } from '../ui/number-width.ts';
+
 // Keep the tab controls and content reachable even in a short window.
 export function columnSizes(height: number, needs: number, topShare: number | null, open: boolean) {
   const h = Math.max(0, height);
@@ -19,7 +21,7 @@ export function propertyFits(width: number, label: string, field: PropertyField,
   if (field === 'wide' || width < 156) return false;
   // At label-large size, allow a full em for wide glyphs and half for Latin.
   const text = Array.from(label).reduce((w, c) => w + (/^[a-z0-9 .]$/.test(c) ? 8 : 14), 0);
-  const editor = field === 'number' ? 64 : field === 'boolean' ? 52 : 128;
+  const editor = field === 'number' ? MAX_NUMBER_WIDTH : field === 'boolean' ? 52 : 128;
   const count = stops ? 36 + String(stops).length * 8 : 0;
   return text <= 84 && width >= text + count + editor + (keyable ? 36 : 0) + 8;
 }

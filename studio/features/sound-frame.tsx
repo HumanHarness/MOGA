@@ -4,8 +4,9 @@
 // as on a video.
 import { untracked, View } from 'nsh';
 import { Empty } from '../ui/surface';
-import { playhead, playing, timeline } from '../store';
+import { playhead, playing, stamp, timeline } from '../store';
 import { here } from '../scope';
+import { focusedAudio } from './layer-focus';
 import { soundTab } from './feedback';
 import { heard, held, playSound, sounding, stopSound } from './listen';
 
@@ -18,6 +19,23 @@ export function SoundFrame(props: { room: { width: number; height: number } }) {
   return (
     <View class="overflow-hidden rounded-(--radius-xl) bg-surface-container" style={{ width: w(), height: (w() * 9) / 16 }} testID="sound-frame">
       <Empty icon="music" title={name()} body={timeline() ? clockOf(timeline()!.duration) : undefined} />
+    </View>
+  );
+}
+
+/** Keep the stage playing the composition's trimmed, animated sound. Only its picture changes. */
+export function AudioElementFrame() {
+  const clock = () => {
+    const part = focusedAudio();
+    if (!part) return '';
+    const duration = Math.max(0, part.end - part.start);
+    return `${stamp(Math.min(duration, playhead() - part.start))} / ${stamp(duration)}`;
+  };
+  return (
+    <View class="absolute inset-0 bg-surface-container-low" testID="audio-element-frame">
+      <View class="flex-1 overflow-hidden rounded-(--radius-xl) bg-surface-container">
+        <Empty icon="music" title={focusedAudio()?.name || focusedAudio()?.layer || ''} body={clock()} />
+      </View>
     </View>
   );
 }

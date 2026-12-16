@@ -104,6 +104,14 @@ for (const colorScheme of ['light', 'dark'] as const)
       await app.screenshot(out(`params-attr-${colorScheme}`));
       const angle = () => Number(app.accessibility('id:param-angle-field')?.value);
       expect(angle()).toBe(90);
+      await app.press('id:param-angle-field');
+      await app.waitFor('id:param-angle-field-input');
+      await app.clear('id:param-angle-field-input');
+      await app.type('id:param-angle-field-input', '123456789012.3');
+      expect(app.value('id:param-angle-field-input')).toBe('123456789012.3');
+      await app.keyboard.press('escape');
+      await app.waitFor('id:param-angle-field');
+      expect(angle()).toBe(90);
       await app.drag('id:param-angle-field', { x: 20, y: 0 });
       await app.waitUntil(() => angle() > 90);
       await app.wait(700);

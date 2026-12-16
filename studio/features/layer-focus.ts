@@ -43,6 +43,20 @@ scopeEffect(() => {
   docItem();
   untracked(() => layerSource.set(false));
 });
+const focusedPart = scopedComputed(() => {
+  const f = layerFocus();
+  const tl = timeline();
+  if (!f || !tl || tl.composition !== f.composition) return null;
+  for (const track of tl.tracks) {
+    const part = track.parts.find((x) => x.layer === f.layer && (!f.scene || x.scene === f.scene));
+    if (part) return { type: track.type, part };
+  }
+  return null;
+});
+export const focusedAudio = scopedComputed(() => {
+  const item = focusedPart();
+  return item?.type === 'audio' ? item.part : null;
+});
 /** The stretch a layer's tab plays and its timeline covers: the element's own start to end, in composition time. */
 export const layerSpan = scopedComputed(
   () => {
@@ -50,11 +64,7 @@ export const layerSpan = scopedComputed(
     // a nested composition's tab plays its own stretch
     const scene = f && timeline()?.compositions?.find((s) => s.id === f.layer);
     if (scene) return { from: scene.start, to: scene.end };
-    const p =
-      f &&
-      timeline()
-        ?.tracks.flatMap((t) => t.parts)
-        .find((x) => x.layer === f.layer && (!f.scene || x.scene === f.scene));
+    const p = focusedPart()?.part;
     return p ? { from: p.start, to: p.end } : null;
   },
   { equals: (a, b) => a?.from === b?.from && a?.to === b?.to },

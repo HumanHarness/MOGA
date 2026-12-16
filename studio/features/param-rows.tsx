@@ -141,7 +141,9 @@ export function Control(props: { p: Params; x: Param; composition: string; id?: 
         </If>
         <If
           when={automaticAnchor(props.p, x())}
-          else={<NumberField value={num()} min={min()} max={max()} step={step()} onChange={moving} onEnd={set} label={label()} testID={`${id()}-field`} />}
+          else={
+            <NumberField adaptive value={num()} min={min()} max={max()} step={step()} onChange={moving} onEnd={set} label={label()} testID={`${id()}-field`} />
+          }
         >
           <AutoAnchorField label={label()} id={`${id()}-auto`} set={set} />
         </If>

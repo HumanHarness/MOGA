@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { MAX_NUMBER_WIDTH, numberWidth } from '../studio/ui/number-width.ts';
 import { propertyFits, columnSizes, trackContents, trackGroups } from '../studio/features/preview-layout.ts';
 
 test('the split leaves space for content even in a short window', () => {
@@ -53,7 +54,8 @@ test('an animated track filters its own visible elements and keeps the way back 
 
 test('property rows reserve both the count and the diamond after tree indentation', () => {
   assert.ok(propertyFits(246, '水平位置 px', 'number', true, 0));
-  assert.ok(propertyFits(220, 'opacity', 'number', true, 2));
+  assert.ok(propertyFits(250, 'opacity', 'number', true, 2));
+  assert.ok(!propertyFits(220, 'opacity', 'number', true, 2));
   assert.ok(!propertyFits(175, 'opacity', 'number', true, 2));
   assert.ok(!propertyFits(140, 'X', 'number', true, 0));
   assert.ok(propertyFits(208, '填充', 'color', false, 0));
@@ -61,4 +63,12 @@ test('property rows reserve both the count and the diamond after tree indentatio
   assert.ok(!propertyFits(340, '沿路径旋转角度', 'number', true, 0));
   assert.ok(!propertyFits(340, 'X', 'wide', true, 2));
   assert.ok(!propertyFits(216, '水平位置 px', 'number', true, 600));
+});
+
+test('preview numbers grow for the sign and fraction without taking the diamond slot', () => {
+  assert.equal(numberWidth('0.00'), 64);
+  assert.equal(numberWidth('12.00'), 64);
+  assert.ok(numberWidth('12480.0') > 64);
+  assert.ok(numberWidth('-12480.0') > numberWidth('12480.0'));
+  assert.equal(numberWidth('-123456789.012'), MAX_NUMBER_WIDTH);
 });

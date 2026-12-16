@@ -12,6 +12,8 @@ Use an isolated project with engine/fixture/source/layers.tsx in compositions/. 
 
 In the track example above, fold two tracks independently. Select a track by its name and check the switches stay closed. Open the switches with the sliders. Press the track's diamond count and check that only animated elements and their animated properties remain on that track. Focus a property and check the play bar. Clear the filter and check the element's time span opens its timing fields. Repeat the filter on one element and check its siblings remain visible. At narrow width check the property name, value and diamond remain reachable. Hide it with a time filter and widen the window again. Check that it keeps its fold state and the other tracks remain usable.
 
+In a 312 px tab column, open a component with a numeric value of 12480.0. Check the fraction stays on the same line, the full value opens for typing and the diamond stays reachable. Run `nsh test --target macos test/video-sound-shots.test.tsx` with media/music.mp3 and media/talk.mp4. A sound element shows its own elapsed time and duration alongside its volume controls. A video with sound keeps its picture.
+
 ## Component switches, keyframes and layout wires
 
 Run `node scripts/test-kiko.ts` from the repository root with the pinned nsh on PATH.
