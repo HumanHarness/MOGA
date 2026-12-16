@@ -1,15 +1,21 @@
 // What a message of a feedback thread points at besides its words (its mentions, docs/decisions/feedback.md#note-skill),
 // as chips under them: an element, a composition, an asset, a clip or a picture as a reply's mentions are drawn
 // (reply-mentions.tsx: pressed, it opens what it names; gone, it is struck through and says so), and a skill as /name,
-// opened as its text. Reference pictures show as pictures (feedback-panel.tsx Pictures), not as chips.
+// opened as its text; resting on one shows what the agent reads (prompt-peek.tsx). Reference pictures show as pictures (feedback-panel.tsx Pictures), not as chips.
 import { View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
-import { skills } from '../store';
+import type { Note, Quote } from '../api';
+import { noteComposition, skills } from '../store';
 import { Chip } from '../ui/chip';
 import { show } from './call-chips';
 import { IMAGE } from './draft';
 import { mentionOf } from './mention-refs';
 import { MentionChip } from './reply-mentions';
+import { PromptPeek } from './prompt-peek';
+
+/** A note as quoted to the agent: what it reads of the note, its references among it. */
+export const noteQuote = (n: Pick<Note, 'id' | 'on'>): Extract<Quote, { kind: 'note' }> =>
+  n.on ? { kind: 'note', composition: '', on: n.on, id: n.id } : { kind: 'note', composition: noteComposition(), id: n.id };
 
 /** The mentions drawn as chips: all but the pictures. */
 export const chipMentions = (keys: readonly string[] = []) => keys.filter((k) => !(k.startsWith('media:') && IMAGE.test(k)));
@@ -29,7 +35,9 @@ function SkillChip(props: { name: string }) {
   );
 }
 
-export function NoteMentions(props: { keys?: readonly string[] }) {
+/** A message's references as chips. Resting on one shows what the agent reads for them (prompt-peek.tsx): the note
+ * itself as it is handed over, since an agent gets a note's references with the note, not each on its own. */
+export function NoteMentions(props: { keys?: readonly string[]; note?: Pick<Note, 'id' | 'on'> }) {
   const keys = () => chipMentions(props.keys);
   return (
     <If when={keys().length}>
@@ -38,9 +46,16 @@ export function NoteMentions(props: { keys?: readonly string[] }) {
           const at = k.indexOf(':');
           const kind = k.slice(0, at);
           const id = k.slice(at + 1);
-          if (kind === 'skill') return <SkillChip name={id} />;
-          const m = mentionOf({ kind, id });
-          return m ? <MentionChip m={m} /> : null;
+          const m = kind === 'skill' ? null : mentionOf({ kind, id });
+          const chip = kind === 'skill' ? <SkillChip name={id} /> : m ? <MentionChip m={m} /> : null;
+          const q = props.note && noteQuote(props.note);
+          return chip && q ? (
+            <PromptPeek quote={q} composition={q.composition || undefined}>
+              {chip}
+            </PromptPeek>
+          ) : (
+            chip
+          );
         })}
       </View>
     </If>
