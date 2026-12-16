@@ -60,6 +60,7 @@ import { bind, here, perScope, scoped } from '../scope';
 import { phone } from './phone-mode';
 import { AddFilesButton, Header, Sessions } from './chat-sessions';
 import { FADE, FADING_EDGES, Messages, type Pane } from './chat-list';
+import { PromptPeek } from './prompt-peek';
 import { codeHits, codebases, mentionRows, mentionOptions, rank, sites, tabTitle, type Option } from './chat-mentions';
 
 /** Below this composer width the model shows its maker's mark alone (Tobs' ICON_ONLY). */
@@ -551,17 +552,19 @@ function Composer() {
         <Previews drafts={drafts()} />
         <View class={`flex-row flex-wrap gap-(--space-2) ${hasChips() ? 'px-(--space-2) pt-(--space-2)' : ''}`} testID="draft-chips">
           <If when={focusRef()}>
-            <Chip
-              label={
-                withTab()
-                  ? tr('chat.looking_at', { name: tabTitle(focusRef()!.kind, focusRef()!.id) })
-                  : tr('chat.not_including', { name: tabTitle(focusRef()!.kind, focusRef()!.id) })
-              }
-              icon="app-window"
-              selected={withTab()}
-              onPress={() => withTab.set(!withTab())}
-              testID="tab-context"
-            />
+            <PromptPeek mention={focusRef()!} chat={chat()?.id} composition={focusRef()!.kind === 'composition' ? focusRef()!.id : undefined} off={!withTab()}>
+              <Chip
+                label={
+                  withTab()
+                    ? tr('chat.looking_at', { name: tabTitle(focusRef()!.kind, focusRef()!.id) })
+                    : tr('chat.not_including', { name: tabTitle(focusRef()!.kind, focusRef()!.id) })
+                }
+                icon="app-window"
+                selected={withTab()}
+                onPress={() => withTab.set(!withTab())}
+                testID="tab-context"
+              />
+            </PromptPeek>
           </If>
           {skill() ? <Chip label={`/${skill()}`} icon="slash" tone="primary" onRemove={() => skill.set('')} /> : null}
         </View>
