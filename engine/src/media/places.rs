@@ -1,146 +1,83 @@
-//! The process's places on the hardware video decoder, sized from what it measures rather than a fixed count (#1656).
+//! The process's places on the hardware video decoder, sized from how busy the decoder is rather than a fixed count
+//! (#1656).
 //!
 //! A fixed count fits no machine and no footage: six 4K clips already saturate an RTX 3090's NVDEC (about 140 frames a
-//! second, #1565), while twenty 720p proxies decode on it with room to spare, and a clip turned away decodes in
-//! software, about 10 cores for one 4K clip. So the places follow two measurements, after EffectCraft's per-comp CPU or
-//! GPU choice (`storytold/effectcraft`, `crates/render/src/auto.rs`):
+//! second, #1565), while eight 720p proxies keep it about 20% busy, and a clip turned away decodes in software, about
+//! 10 cores for one 4K clip. So the places follow two measurements of the machine itself:
 //!
-//! - **Video memory** bounds them: a place keeps the frames its clip holds only while the adapter's budget has room for
-//!   them ([`Place::fit`]). That is the machine's own limit, not a setting.
-//! - **Throughput** caps them. Every frame the hardware decodes is timed ([`Places::decoding`]), and counted per frame
-//!   decoding on it at once, as EffectCraft counts a frame's time: `n` frames in flight that each take `ms` are `n /
-//!   ms` frames a millisecond. That rate is averaged by `n`, following a faster frame quickly and a slower one
-//!   gradually ([`UP`], [`DOWN`]), one frame counting at most twice the average (one stall does not flip the cap).
-//!   Places are added while one more frame in flight raised the rate by [`MARGIN`]; past where it stopped rising,
-//!   another place only spreads the same frames thinner (six 4K clips on 12 places: 33% of frames on time fell to 11%,
-//!   #1565). While places are refused, one more is tried every [`WINDOW`] drawn frames, so the cap follows the footage
-//!   and the machine as they change. Nothing is measured yet at the start, so the climb starts from [`START`].
+//! - **Video memory** bounds them: a clip takes a place only while the adapter's budget has room for the frames it
+//!   keeps ([`fits`]).
+//! - **The decoder's busy share** caps them: the backend samples the decode engine's utilization once a second
+//!   ([`Places::busy`], all processes on that engine). While it has room ([`ROOM`]) and a clip was turned away for want
+//!   of a place, the cap rises by one; while it is saturated ([`FULL`], [`FULL_FOR`] samples in a row) it falls by one,
+//!   never below [`START`]. Past saturation another place only spreads the same frames thinner (six 4K clips on 12
+//!   places: 33% of frames on time fell to 11%, #1565), and below it a clip turned away pays a software decode for
+//!   nothing.
+//!
+//! The busy share says how much of the decoder is used, whatever the footage asks for; throughput does not: 720p clips
+//! ask for fewer frames than the decoder gives, so their frames a second stop rising long before it is full. Timing
+//! each decode measures the source reader's queue, not the decoder: a frame decoded ahead comes out in 0.05 ms. Both
+//! were tried and capped the places at 1–3 on BEAR-PC (#1656).
 //!
 //! A place is taken before its clip's reader is opened, so clips opening at once never make more decoders than the
-//! places allow (the first version made readers first and dropped those it had no place for, #1656).
+//! places allow.
 
 use std::sync::Mutex;
-use std::time::Instant;
 
-/// Drawn frames between tries of one place past the cap, while places are refused (EffectCraft re-measures every 48).
-pub const WINDOW: u32 = 48;
-/// One more frame in flight is worth a place only if it raised the frames decoded a second by this much.
-pub const MARGIN: f64 = 1.05;
-/// Weight of a frame faster than the average, and of one slower (as EffectCraft's `ALPHA_DOWN` and `ALPHA`).
-pub const UP: f64 = 0.5;
-pub const DOWN: f64 = 0.3;
-/// Places given before anything is measured: the fixed count this replaces (six clips was what BEAR-PC's 4K films
-/// had), so a film starts no worse than before and the climb goes on from there.
+/// Places before anything is sampled, and the fewest a saturated decoder falls to: the fixed count this replaces (six
+/// clips was what BEAR-PC's 4K films had), so a film plays no worse than before.
 pub const START: usize = 6;
+/// Busy share under which the decoder has room for one more clip.
+pub const ROOM: f64 = 0.85;
+/// Busy share from which the decoder is saturated.
+pub const FULL: f64 = 0.97;
+/// Saturated samples in a row before the cap falls by one: a cut's seek leaves the engine idle for a moment, so one
+/// sample is not enough to tell.
+pub const FULL_FOR: u32 = 2;
+
+/// Whether the adapter's video memory has room for the `bytes` a clip keeps, given its usage and budget (None when it
+/// cannot say). Asked once the clip's reader is open and its size known.
+pub fn fits(bytes: u64, memory: Option<(u64, u64)>) -> bool {
+    memory.is_none_or(|(used, budget)| used.saturating_add(bytes) <= budget)
+}
 
 /// A clip's place on the hardware decoder, given back when dropped.
 pub struct Place {
     places: &'static Places,
-    bytes: u64,
-}
-
-impl Place {
-    /// Whether the adapter's video memory has room for the `bytes` the clip keeps, given its usage and budget (None
-    /// when it cannot say); if so, the place stands for them from now on. Asked once the clip's reader is open and
-    /// its size known.
-    pub fn fit(&mut self, bytes: u64, memory: Option<(u64, u64)>) -> bool {
-        let mut s = self.places.state.lock().unwrap();
-        if memory.is_some_and(|(used, budget)| used.saturating_add(bytes) > budget) {
-            s.refused = true;
-            return false;
-        }
-        s.bytes += bytes;
-        self.bytes += bytes;
-        true
-    }
 }
 
 impl Drop for Place {
     fn drop(&mut self) {
-        let mut s = self.places.state.lock().unwrap();
-        s.held -= 1;
-        s.bytes -= self.bytes;
-    }
-}
-
-/// A frame decoding on the hardware ([`Places::decoding`]): timed when done ([`Decoding::done`]).
-pub struct Decoding {
-    places: &'static Places,
-    /// frames decoding at once when it started, itself included
-    with: usize,
-    start: Instant,
-    done: bool,
-}
-
-impl Decoding {
-    /// It came out: its time counts.
-    pub fn done(mut self) {
-        self.done = true;
-        let ms = self.start.elapsed().as_secs_f64() * 1e3;
-        self.places.finished(self.with, Some(ms));
-    }
-}
-
-impl Drop for Decoding {
-    fn drop(&mut self) {
-        if !self.done {
-            self.places.finished(self.with, None);
-        }
+        self.places.state.lock().unwrap().held -= 1;
     }
 }
 
 /// The places of one hardware decoder (the process's: one GPU decodes every clip).
-#[derive(Default)]
 pub struct Places {
     state: Mutex<State>,
 }
 
-#[derive(Default)]
-struct State {
-    held: usize,
-    /// video memory the held places stand for, in bytes
-    bytes: u64,
-    /// frames decoding on the hardware now
-    running: usize,
-    /// frames decoded a millisecond, averaged, by frames decoding at once (index 0 unused)
-    rates: Vec<Option<f64>>,
-    /// a place was refused since the last window
-    refused: bool,
-    drawn: u32,
-    /// trying one place past the cap in this window
-    probing: bool,
+impl Default for Places {
+    fn default() -> Self {
+        Places {
+            state: Mutex::new(State {
+                held: 0,
+                cap: START,
+                refused: false,
+                full: 0,
+            }),
+        }
+    }
 }
 
-impl State {
-    /// The most places throughput supports: the fewest past which one more frame in flight did not raise it by
-    /// [`MARGIN`]. While it still rose with every count measured, one more than measured (still climbing), and at least
-    /// [`START`].
-    fn cap(&self) -> usize {
-        let rate = |n: usize| self.rates.get(n).copied().flatten();
-        let mut cap = 1;
-        loop {
-            match (rate(cap), rate(cap + 1)) {
-                (Some(r), Some(next)) if next < r * MARGIN => {
-                    return cap + usize::from(self.probing);
-                }
-                (_, Some(_)) => cap += 1,
-                // not measured past here: climb to it
-                (_, None) => return (cap + 1).max(START),
-            }
-        }
-    }
-
-    fn record(&mut self, n: usize, rate: f64) {
-        if self.rates.len() <= n {
-            self.rates.resize(n + 1, None);
-        }
-        let avg = &mut self.rates[n];
-        *avg = Some(match *avg {
-            None => rate,
-            Some(a) if rate > a => a + (rate.min(2.0 * a) - a) * UP,
-            Some(a) => a + (rate - a) * DOWN,
-        });
-    }
+struct State {
+    held: usize,
+    /// places the decoder's busy share allows now
+    cap: usize,
+    /// a clip was turned away at the cap since the last sample
+    refused: bool,
+    /// saturated samples in a row
+    full: u32,
 }
 
 static PLACES: std::sync::OnceLock<Places> = std::sync::OnceLock::new();
@@ -151,57 +88,41 @@ pub fn places() -> &'static Places {
 }
 
 impl Places {
-    /// A place, taken before the clip's reader is opened, when throughput allows one more ([`Place::fit`] then checks
-    /// its frames against video memory). `extra` places past the cap are given to clips read ahead for a coming cut, as
-    /// the clips they replace are about to let go of theirs.
+    /// A place, taken before the clip's reader is opened ([`fits`] then checks its frames against video memory).
+    /// `extra` places past the cap are given to clips read ahead for a coming cut, as the clips they replace are about
+    /// to let go of theirs.
     pub fn take(&'static self, extra: usize) -> Option<Place> {
         let mut s = self.state.lock().unwrap();
-        if s.held >= s.cap() + extra {
+        if s.held >= s.cap + extra {
             s.refused = true;
             return None;
         }
         s.held += 1;
-        Some(Place {
-            places: self,
-            bytes: 0,
-        })
+        Some(Place { places: self })
     }
 
     /// Whether a place would be given now (asked before anything is opened for one).
     pub fn room(&self, extra: usize) -> bool {
         let s = self.state.lock().unwrap();
-        s.held < s.cap() + extra
+        s.held < s.cap + extra
     }
 
-    /// A frame starts decoding on the hardware.
-    pub fn decoding(&'static self) -> Decoding {
+    /// A sample of the decode engine's busy share, 0 to 1, over the second before it.
+    pub fn busy(&self, share: f64) {
         let mut s = self.state.lock().unwrap();
-        s.running += 1;
-        Decoding {
-            places: self,
-            with: s.running,
-            start: Instant::now(),
-            done: false,
-        }
-    }
-
-    fn finished(&self, with: usize, ms: Option<f64>) {
-        let mut s = self.state.lock().unwrap();
-        s.running -= 1;
-        if let Some(ms) = ms.filter(|&ms| ms > 0.0) {
-            s.record(with, with as f64 / ms);
-        }
-    }
-
-    /// A frame drawn: every [`WINDOW`] of them, while places were refused, one more is tried for the next window.
-    pub fn drawn(&self) {
-        let mut s = self.state.lock().unwrap();
-        s.drawn += 1;
-        if s.drawn < WINDOW {
+        let refused = std::mem::take(&mut s.refused);
+        if share >= FULL {
+            s.full += 1;
+            if s.full >= FULL_FOR {
+                s.full = 0;
+                s.cap = (s.cap - 1).max(START);
+            }
             return;
         }
-        s.drawn = 0;
-        s.probing = std::mem::take(&mut s.refused);
+        s.full = 0;
+        if share < ROOM && refused {
+            s.cap += 1;
+        }
     }
 
     /// Places held now (for tests and reports).
@@ -209,9 +130,9 @@ impl Places {
         self.state.lock().unwrap().held
     }
 
-    /// The cap throughput sets now (for tests and reports).
+    /// The cap the decoder's busy share sets now (for tests and reports).
     pub fn cap(&self) -> usize {
-        self.state.lock().unwrap().cap()
+        self.state.lock().unwrap().cap
     }
 }
 
@@ -223,43 +144,8 @@ mod tests {
         Box::leak(Box::new(Places::default()))
     }
 
-    /// A decoder that gives each frame `ms(n)` with `n` decoding at once: frames timed so at every count up to `top`.
-    fn measured(p: &Places, top: usize, ms: impl Fn(usize) -> f64) {
-        let mut s = p.state.lock().unwrap();
-        for n in 1..=top {
-            for _ in 0..8 {
-                s.record(n, n as f64 / ms(n));
-            }
-        }
-    }
-
-    fn cap_without_probe(p: &Places) -> usize {
-        let mut s = p.state.lock().unwrap();
-        let probing = std::mem::take(&mut s.probing);
-        let cap = s.cap();
-        s.probing = probing;
-        cap
-    }
-
     #[test]
-    fn places_climb_while_throughput_rises_and_stop_where_it_saturates() {
-        // an RTX 3090's NVDEC on 4K: 30 frames a second a stream up to about 140 in all
-        let p = leaked();
-        measured(p, 8, |n| 1000.0 / (140.0 / n as f64).min(30.0));
-        // 4 give 120, 5 give 140 (+17%), 6 give 140 (no rise): the cap is 5
-        assert_eq!(cap_without_probe(p), 5);
-    }
-
-    #[test]
-    fn small_clips_keep_climbing_as_long_as_each_place_adds_frames() {
-        // 720p proxies: every stream keeps its 30 frames a second, far past six
-        let p = leaked();
-        measured(p, 12, |_| 1000.0 / 30.0);
-        assert_eq!(p.cap(), 13);
-    }
-
-    #[test]
-    fn before_anything_is_measured_the_places_are_the_old_count() {
+    fn before_anything_is_sampled_the_places_are_the_old_count() {
         let p = leaked();
         let held: Vec<_> = (0..START).map(|_| p.take(0).unwrap()).collect();
         assert!(p.take(0).is_none());
@@ -271,62 +157,67 @@ mod tests {
     }
 
     #[test]
-    fn one_slow_frame_moves_the_average_by_at_most_its_weight() {
-        let mut s = State::default();
-        s.record(3, 100.0);
-        // a stall
-        s.record(3, 0.0);
-        assert_eq!(s.rates[3], Some(70.0));
-        // a burst counts at most twice the average
-        s.record(3, 1000.0);
-        assert_eq!(s.rates[3], Some(70.0 + (140.0 - 70.0) * UP));
+    fn a_decoder_with_room_gives_a_place_to_each_clip_turned_away() {
+        // eight 720p proxies keep an RTX 3090's NVDEC about 20% busy
+        let p = leaked();
+        let mut held: Vec<_> = (0..START).map(|_| p.take(0).unwrap()).collect();
+        for _ in 0..2 {
+            assert!(p.take(0).is_none());
+            p.busy(0.2);
+            held.push(p.take(0).unwrap());
+        }
+        assert_eq!(p.cap(), START + 2);
+        // none turned away: the cap stays
+        p.busy(0.2);
+        assert_eq!(p.cap(), START + 2);
     }
 
     #[test]
-    fn a_frame_counts_per_frame_decoding_alongside_it() {
+    fn a_saturated_decoder_takes_no_more_and_falls_back_to_the_old_count() {
         let p = leaked();
-        let a = p.decoding();
-        let b = p.decoding();
-        assert_eq!((a.with, b.with), (1, 2));
-        drop(a);
-        b.done();
-        let s = p.state.lock().unwrap();
-        assert_eq!(s.running, 0);
-        // the one dropped unfinished is not counted; the other is, at two in flight
-        assert!(s.rates.get(1).copied().flatten().is_none());
-        assert!(s.rates[2].is_some());
+        let mut held: Vec<_> = (0..START).map(|_| p.take(0).unwrap()).collect();
+        for _ in 0..3 {
+            assert!(p.take(0).is_none());
+            p.busy(0.5);
+            held.push(p.take(0).unwrap());
+        }
+        assert_eq!(p.cap(), START + 3);
+        // six 4K clips: the engine at 98–100% between cuts
+        p.busy(0.99);
+        assert_eq!(p.cap(), START + 3);
+        p.busy(0.99);
+        assert_eq!(p.cap(), START + 2);
+        for _ in 0..10 {
+            p.busy(1.0);
+        }
+        assert_eq!(p.cap(), START);
     }
 
     #[test]
-    fn video_memory_bounds_the_places_whatever_throughput_allows() {
+    fn a_moment_idle_at_a_cut_does_not_count_as_room_without_a_clip_turned_away() {
         let p = leaked();
-        const GB: u64 = 1 << 30;
-        let mut a = p.take(0).unwrap();
-        assert!(a.fit(GB, Some((5 * GB, 6 * GB))));
-        let mut b = p.take(0).unwrap();
-        assert!(!b.fit(GB, Some((6 * GB, 6 * GB))));
-        drop((a, b));
-        let s = p.state.lock().unwrap();
-        assert_eq!((s.held, s.bytes), (0, 0));
+        p.busy(0.99);
+        // a seek leaves the engine idle for a moment: the run of saturated samples starts again
+        p.busy(0.6);
+        p.busy(0.99);
+        assert_eq!(p.cap(), START);
+        assert_eq!(p.state.lock().unwrap().full, 1);
     }
 
     #[test]
-    fn while_places_are_refused_one_more_is_tried_each_window() {
+    fn between_room_and_saturated_the_cap_holds() {
         let p = leaked();
-        // saturated at 2 frames in flight
-        measured(p, 3, |n| 1000.0 / (120.0 / n as f64).min(60.0));
-        assert_eq!(p.cap(), 2);
-        let held = [p.take(0).unwrap(), p.take(0).unwrap()];
+        let _held: Vec<_> = (0..START).map(|_| p.take(0).unwrap()).collect();
         assert!(p.take(0).is_none());
-        for _ in 0..WINDOW {
-            p.drawn();
-        }
-        assert_eq!(p.cap(), 3);
-        // a window with none refused stops trying
-        for _ in 0..WINDOW {
-            p.drawn();
-        }
-        assert_eq!(p.cap(), 2);
-        drop(held);
+        p.busy(0.9);
+        assert_eq!(p.cap(), START);
+    }
+
+    #[test]
+    fn video_memory_bounds_a_place_whatever_the_decoder_allows() {
+        const GB: u64 = 1 << 30;
+        assert!(fits(GB, Some((5 * GB, 6 * GB))));
+        assert!(!fits(GB, Some((6 * GB, 6 * GB))));
+        assert!(fits(GB, None));
     }
 }

@@ -1120,8 +1120,6 @@ impl Media {
         if self.pace != Pace::Live {
             return;
         }
-        // the hardware decoder's places are measured over windows of drawn frames
-        places::places().drawn();
         self.retiring.retain(|t| !t.is_finished());
         // The player samples half a second ahead every other draw. Keep both draws, even
         // when one takes a long time, so a reader opening for a cut cannot expire mid-open.

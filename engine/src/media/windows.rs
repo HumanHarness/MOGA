@@ -70,8 +70,12 @@ use windows::Win32::Media::MediaFoundation::{
 };
 use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
+use windows::Win32::System::Performance::{
+    PDH_FMT_COUNTERVALUE_ITEM_W, PDH_FMT_DOUBLE, PDH_HCOUNTER, PDH_HQUERY, PDH_MORE_DATA,
+    PdhAddEnglishCounterW, PdhCollectQueryData, PdhGetFormattedCounterArrayW, PdhOpenQueryW,
+};
 use windows::Win32::System::Threading::{CreateEventW, INFINITE, WaitForSingleObject};
-use windows::core::{GUID, HSTRING, Interface};
+use windows::core::{GUID, HSTRING, Interface, PCWSTR, w};
 
 /// Frames this far ahead of the last one are reached by decoding forward; farther, by seeking.
 const AHEAD: usize = 48;
@@ -173,6 +177,11 @@ fn gpu() -> Option<&'static Gpu> {
             MFCreateDXGIDeviceManager(&mut token, &mut manager).ok()?;
             let manager = manager?;
             manager.ResetDevice(&device, token).ok()?;
+            if let Some(luid) = adapter_luid(&device) {
+                let _ = std::thread::Builder::new()
+                    .name("moga-decoder-busy".into())
+                    .spawn(move || sample_decoder(luid));
+            }
             Some(Gpu { device, manager })
         }
     })
@@ -186,17 +195,21 @@ static SHARING: AtomicBool = AtomicBool::new(false);
 
 /// The LUID of the GPU clips decode on (its DXGI adapter's): a renderer on another GPU cannot open its textures.
 pub fn decoder_luid() -> Option<i64> {
-    let g = gpu()?;
+    let (low, high) = adapter_luid(&gpu()?.device)?;
+    Some((i64::from(high) << 32) | i64::from(low))
+}
+
+/// A device's adapter's LUID, low part and high part.
+fn adapter_luid(device: &ID3D11Device) -> Option<(u32, i32)> {
     unsafe {
-        let desc = g
-            .device
+        let desc = device
             .cast::<IDXGIDevice>()
             .ok()?
             .GetAdapter()
             .ok()?
             .GetDesc()
             .ok()?;
-        Some(((desc.AdapterLuid.HighPart as i64) << 32) | desc.AdapterLuid.LowPart as i64)
+        Some((desc.AdapterLuid.LowPart, desc.AdapterLuid.HighPart))
     }
 }
 
@@ -796,7 +809,7 @@ fn gpu_reading(path: &Path, extra: usize) -> OnGpu {
     };
     // the place is held before the reader opens, so clips opening together cannot all pass one free place and each
     // build a hardware decoder only to drop it
-    let Some(mut place) = places.take(extra) else {
+    let Some(place) = places.take(extra) else {
         return OnGpu::NoPlace;
     };
     match reading(path, Some(g)) {
@@ -807,7 +820,7 @@ fn gpu_reading(path: &Path, extra: usize) -> OnGpu {
                 .and_then(|t| shown_size(&t, true).ok())
                 .unwrap_or((3840, 2160));
             let bytes = u64::from(size.0) * u64::from(size.1) * 3 / 2 * KEPT;
-            if !place.fit(bytes, video_memory(g)) {
+            if !super::places::fits(bytes, video_memory(g)) {
                 return OnGpu::NoPlace;
             }
             OnGpu::Got(Reading {
@@ -1214,11 +1227,6 @@ impl Clip {
         }
         loop {
             self.stop.check()?;
-            // a hardware decode is timed against how many run alongside it ([`super::places`])
-            let decode = self
-                .seat
-                .is_some()
-                .then(|| super::places::places().decoding());
             let (mut flags, mut ts, mut sample) = (0u32, 0i64, None::<IMFSample>);
             unsafe {
                 self.reader
@@ -1250,9 +1258,6 @@ impl Clip {
                 if !on_video_engine(&sample) {
                     return Ok(None);
                 }
-            }
-            if let Some(d) = decode {
-                d.done();
             }
             let shown = index_of(&self.timing.times, ts as f64 / TICKS - self.start);
             self.next = Some(shown + 1);
@@ -1619,6 +1624,109 @@ impl Decoder for Clip {
         self.read(index)?
             .ok_or_else(|| err(format!("frame {index}: not decoded")))
     }
+}
+
+/// Samples the busy share of the decode engines on the decoders' adapter once a second for [`super::places`], from the
+/// system's GPU engine counters (the ones Task Manager shows), so every process decoding on them counts. Without the
+/// counters (PDH turned off) nothing is sampled and the places stay at [`super::places::START`], the count before
+/// #1656.
+fn sample_decoder(luid: (u32, i32)) {
+    // instance names read `pid_<pid>_luid_0x<high>_0x<low>_phys_0_eng_<n>_engtype_VideoDecode`; AMD's VCN decodes on
+    // engines named VideoCodec
+    let adapter = format!("luid_0x{:08X}_0x{:08X}", luid.1 as u32, luid.0);
+    let mut query = PDH_HQUERY::default();
+    let mut counter = PDH_HCOUNTER::default();
+    // SAFETY: the query and counter handles are written by PDH and used only on this thread; the query lives for the
+    // process
+    unsafe {
+        if PdhOpenQueryW(PCWSTR::null(), 0, &mut query) != 0
+            || PdhAddEnglishCounterW(
+                query,
+                w!("\\GPU Engine(*engtype_Video*)\\Utilization Percentage"),
+                0,
+                &mut counter,
+            ) != 0
+        {
+            return;
+        }
+        // a utilization is a rate between two collections
+        PdhCollectQueryData(query);
+    }
+    let mut items = Vec::<u64>::new();
+    loop {
+        std::thread::sleep(std::time::Duration::from_secs(1));
+        // SAFETY: as above
+        if unsafe { PdhCollectQueryData(query) } != 0 {
+            continue;
+        }
+        if let Some(share) = decoder_share(counter, &adapter, &mut items) {
+            super::places::places().busy(share);
+        }
+    }
+}
+
+/// The decode engines' busy share on one adapter, 0 to 1: each engine's utilization summed over the processes using
+/// it, averaged over the engines (a GPU with two decoders is half busy with one saturated).
+fn decoder_share(counter: PDH_HCOUNTER, adapter: &str, items: &mut Vec<u64>) -> Option<f64> {
+    let (mut size, mut count) = (0u32, 0u32);
+    // SAFETY: asked first for the size, then into a buffer of at least that many bytes, 8-byte aligned for the items;
+    // the names the items point to lie in the same buffer, read before it is reused
+    let entries = unsafe {
+        let first =
+            PdhGetFormattedCounterArrayW(counter, PDH_FMT_DOUBLE, &mut size, &mut count, None);
+        if first != PDH_MORE_DATA {
+            return None;
+        }
+        items.clear();
+        items.resize((size as usize).div_ceil(8), 0);
+        let buffer = items.as_mut_ptr().cast::<PDH_FMT_COUNTERVALUE_ITEM_W>();
+        if PdhGetFormattedCounterArrayW(
+            counter,
+            PDH_FMT_DOUBLE,
+            &mut size,
+            &mut count,
+            Some(buffer),
+        ) != 0
+        {
+            return None;
+        }
+        std::slice::from_raw_parts(buffer, count as usize)
+    };
+    let mut engines = Vec::<(u32, f64)>::new();
+    for item in entries {
+        // SAFETY: PDH wrote a terminated name for each item
+        let Ok(name) = (unsafe { item.szName.to_string() }) else {
+            continue;
+        };
+        if !name.contains(adapter)
+            || !(name.ends_with("engtype_VideoDecode") || name.ends_with("engtype_VideoCodec"))
+        {
+            continue;
+        }
+        // PDH_CSTATUS_VALID_DATA or PDH_CSTATUS_NEW_DATA
+        if item.FmtValue.CStatus > 1 {
+            continue;
+        }
+        let Some(engine) = name
+            .split("_eng_")
+            .nth(1)
+            .and_then(|rest| rest.split('_').next())
+            .and_then(|n| n.parse::<u32>().ok())
+        else {
+            continue;
+        };
+        // SAFETY: asked for as a double
+        let value = unsafe { item.FmtValue.Anonymous.doubleValue };
+        match engines.iter_mut().find(|(e, _)| *e == engine) {
+            Some((_, sum)) => *sum += value,
+            None => engines.push((engine, value)),
+        }
+    }
+    if engines.is_empty() {
+        return None;
+    }
+    let mean = engines.iter().map(|(_, v)| v.min(100.0)).sum::<f64>() / engines.len() as f64;
+    Some(mean / 100.0)
 }
 
 #[cfg(test)]
