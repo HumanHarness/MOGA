@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { legacyComponent, REPO, tmpProject } from './helpers.ts';
+import { seedComponent, legacyComponent, REPO, tmpProject } from './helpers.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { nodeHost } from '../engine/convert-host.ts';
@@ -21,7 +21,7 @@ const ls = (dir: string, sub: string) => (fs.existsSync(path.join(dir, sub)) ? f
 test('conversion reuses one native definition and isolates a project DOM component in an Html layer', async () => {
   const dir = tmpProject('components');
   const ctx = createContext(dir);
-  await registry.run('put_component', { ...legacyComponent, tag: 'local-caption' }, ctx);
+  seedComponent(dir, { ...legacyComponent, tag: 'local-caption' });
   const file = path.join(dir, 'compositions/reuse.json');
   const source = JSON.stringify({
     version: 2,
@@ -132,7 +132,7 @@ test('a directly translated tag also uses the edited project definition', async 
   const dir = tmpProject('tobs');
   const ctx = createContext(dir);
   const tag = 'm3e-button';
-  await registry.run('put_component', { tag, ...legacyComponent, file: 'component.js' }, ctx);
+  seedComponent(dir, { tag, ...legacyComponent, file: 'component.ts' });
   const { pages } = (await registry.run('convert_project', {}, ctx)) as Converted;
   assert.ok(pages.includes('pages/m3e-button/'));
   assert.match(fs.readFileSync(path.join(dir, 'pages/m3e-button/component.js'), 'utf8'), /this\.textContent = props.label/);

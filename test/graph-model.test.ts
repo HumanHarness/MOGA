@@ -9,6 +9,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseTsx } from '../ops/tsx-parse.ts';
+import { dependencies } from '../core/tsx-dependencies.ts';
+import { downstream, traceChain } from '../studio/features/trace-path.ts';
 import { refsOf } from '../core/node-edits.ts';
 import type { TsxEl } from '../core/tsx-tree.ts';
 import {
@@ -197,4 +199,37 @@ test('layout target choices omit ambiguous children, local nodes, self and downs
     ['line', 'line / seat', 'row', 'art'],
   );
   assert.deepEqual(layoutTargets(tree, 'kiko', 'parent'), []);
+});
+
+test('trace follows property paths in either file order and keeps every reader in a branch', () => {
+  const { edges } = dependencies(
+    parseTsx(`export default (
+ <Composition id="c" width={640} height={360} fps={30} duration={2}>
+  <Null id="wind" value={0}/>
+  <Null id="face" yaw={(t)=>prop("wind","value")} pitch={(t)=>prop("wind","value")}/>
+  <Null id="twin" yaw={(t)=>prop("face","yaw")} />
+  <Null id="other" value={1}/>
+  <Null id="extra" yaw={(t)=>prop("other","value")}/>
+ </Composition>);`),
+  );
+  const path = downstream(edges, 'c/wind/value');
+  assert.deepEqual(
+    path.map((e) => [e.to.layer, e.to.attr]),
+    [
+      ['face', 'yaw'],
+      ['face', 'pitch'],
+      ['twin', 'yaw'],
+    ],
+  );
+  assert.equal(traceChain(path), null);
+  const [first, branch, last] = path;
+  assert.deepEqual(traceChain([last!, first!]), [first, last]);
+  assert.equal(traceChain([branch!, last!]), null);
+  assert.equal(traceChain([first!, { ...last!, to: first!.to }]), null);
+  assert.equal(traceChain([{ ...first!, kind: 'layout' }]), null);
+  const cycle = [first!, last!, { ...last!, from: last!.to, to: first!.from }];
+  assert.equal(traceChain(cycle), null);
+  assert.deepEqual(downstream(cycle, 'c/wind/value'), cycle);
+  assert.deepEqual(downstream(edges, 'c/absent/value'), []);
+  assert.equal(traceChain([]), null);
 });

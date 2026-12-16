@@ -6,7 +6,7 @@ import { Text, untracked, View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { attributeOffset } from '../../core/tool-bindings.ts';
 import { percentOf, scaleEdit, SCALE_ATTRS, type Axis, type Scales } from '../../core/scale-lock.ts';
-import type { TsxEl, TsxTree } from '../../core/tsx-tree.ts';
+import type { TsxEl } from '../../core/tsx-tree.ts';
 import { valueAt, valueOf, type Value } from '../../core/tsx-values.ts';
 import { scoped } from '../scope';
 import { playhead } from '../store';
@@ -19,6 +19,7 @@ import { byName, focusParam, lookOf, params, shown, stopHere, toggleKey } from '
 import { Branch } from './preview-branch';
 import { numberAt } from './tsx-field';
 import { tsxState } from './tsx-open';
+import { inDepth } from './tsx-transform-3d';
 
 /** Elements whose proportion lock is open (unlocked); every other element's is locked. */
 const unlocked = scoped<ReadonlySet<string>>(new Set());
@@ -29,19 +30,6 @@ const numeric = (v: Value) => v.kind === 'number' || (v.kind === 'keys' && v.num
  * and scaleZ it writes is a number or numeric keyframes, not worked out in the file. */
 export const scaleRowFits = (sources: Record<string, string>) =>
   SCALE_ATTRS.some((a) => sources[a] !== undefined) && SCALE_ATTRS.every((a) => sources[a] === undefined || numeric(valueOf(sources[a]!)));
-
-/** Whether a camera beside `el` sees it in depth: then it has a Z to show. */
-function inDepth(tree: TsxTree | null | undefined, el: TsxEl): boolean {
-  const among = (els: TsxEl[]): TsxEl[] | null => {
-    if (els.includes(el)) return els;
-    for (const e of els) {
-      const found = among(e.children);
-      if (found) return found;
-    }
-    return null;
-  };
-  return !!(tree && among(tree.root)?.some((e) => e.tag === 'Camera'));
-}
 
 export function ScaleRow(props: { last: boolean; node: TsxEl; sources: Record<string, string> }) {
   const id = `tsx-value-${props.node.id}-scale`;

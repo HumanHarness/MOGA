@@ -22,6 +22,7 @@ import {
 } from '../store';
 import { isShown, onRail, open, panels, restoreLayout, snapshotLayout, type LayoutSnapshot } from '../panels';
 import { settingsOpen } from './settings-open';
+import { showChat } from './hub-view';
 import { spots } from '../ui/spot';
 import type { Chat } from '../api';
 import { batch } from 'nsh';
@@ -125,7 +126,9 @@ export const showFilm = () => {
 export const prepare = (n: Needs) =>
   batch(() => {
     if (settingsOpen() !== !!n.settings) settingsOpen.set(!!n.settings);
-    if (n.open) open(n.open);
+    // the conversation is a side of 反馈 (feedback-hub.tsx): asked for, that side comes forward
+    if (n.open === 'chat') showChat();
+    else if (n.open) open(n.open);
     if (n.film) showFilm();
   });
 const title = () => info()?.compositions.find((c) => c.name === kept().film)?.title ?? kept().film;

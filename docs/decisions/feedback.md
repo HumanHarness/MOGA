@@ -217,8 +217,9 @@ element, a frame-covering one last: `core/near.ts` `groundsLast`) until it is re
 - **Pressing one** moves the playhead to it and opens its card above it: the time and one chip per target (a gone one
   struck through, a rebuilt one marked), the thread, a reply field, resolve and 引用. A press on a chip picks that
   target.
-- **The panel** lists the feedback in time order, filtered by 未解决 / 已解决 / 已失效 / 全部, by author, and by "about
-  the pick" (feedback with a target in the pick, or whose time meets a picked stretch).
+- **The panel** (反馈's 批注 side, [§15](#feedback-panel)) lists the feedback in time order, filtered by 未解决 / 已解决 /
+  已失效 / 全部, by author, and by "about the pick" (feedback with a target in the pick, or whose time meets a picked
+  stretch). While it shows, a piece opens there instead of in a card over the frame.
 - Rows and keyframes carry at most a count of the open feedback about them, never a pin.
 
 Enforced by (F6): `Ticks` in `studio/features/playbar-ticks.tsx` (one row; `clusters` in
@@ -229,8 +230,8 @@ is lit: the frame's fill, the clips not lit dimmed, the keyframes in the primary
 ruler) and `studio/features/said-targets.tsx` (the card's chips). `studio/test/feedback-lit.test.tsx`,
 `studio/test/playbar-ticks.test.tsx`.
 
-Enforced by (F7): the 批注 panel beside the conversation, `studio/features/feedback-panel.tsx` (author chips once two
-people or agents have spoken; a row lights its targets and opens its card), its rules in
+Enforced by (F7): 反馈's 批注 side, `studio/features/feedback-panel.tsx` (author chips once two people or agents have
+spoken; a row lights its targets and opens the piece in the panel), its rules in
 `studio/features/feedback-filter.ts` (`test/feedback-filter.test.ts`), and `studio/test/feedback-panel.test.tsx`. A
 good or bad mark is listed with its note's worked-out targets, so a mark whose element is gone lapses as a comment does.
 
@@ -324,6 +325,44 @@ defaults stay hidden until explicitly restored. Removing a favorite never edits 
 wording in its own message. Ordinary CLI messages keep their agent attribution. The documented CLI
 `add-note --verdict` and `tag_note` are personal actions. MCP and chat callers cannot take them. Favorites stay
 private to the Studio.
+
+## 15. 反馈: one panel for 批注 and 对话
+
+<a id="feedback-panel"></a>
+
+批注 and the conversation do one job, telling the agent what to change, so they share one panel and one rail switch:
+反馈 (Feedback), its icon a speech bubble with lines (`message-square-text`), the sign of review comments in the tools
+people already know. It is not named 对话, since an agent outside MOGA has no conversation here, and not by a bot or ✨,
+which say who works rather than what the person does here.
+
+- The header holds the two sides as icons, their names in tooltips, and the agent the person works with as one more
+  icon whose menu says what each choice means. No words sit in the header.
+- 批注 is the more exact feedback: a piece names what it is about and when. A row opens the piece in the panel: back to
+  the list, its words and when, one chip per target (a press moves the playhead to it and picks it; a gone one is
+  struck through and goes nowhere), then its thread with the agent, its tags, the verdict on a fix and a reply.
+- The batch ([studio §17](studio.md#feedback-batch)) sits at 批注's foot, closed to one line while a piece is open.
+- Above it, a field takes a note with nothing picked: about what the tab shows at the playhead, naming what it is about
+  by @ as the selection toolbar's words do. It waits in the batch like any note.
+- The header's controls look and act as the preview header's: small icon buttons, standard while off and tonal while on
+  or open; the agent mode is a menu under its button, each choice with a line on what it means.
+- The rail's figure counts what waits for the person: open feedback, fixes waiting for their look among it.
+
+<a id="agent-mode"></a>
+
+**The agent mode.** A person works with the built-in agent (批注 and 对话; the conversation shows first, as a person
+working with it mostly talks) or with an agent outside MOGA over MCP or the CLI (批注 alone, its batch handed to the
+agent waiting in `wait_feedback`). The first run asks, and the header's menu changes it at any time. It is the person's
+own way of working, so it is kept per person and per project, never in the project: two people on one cloud project
+each keep theirs, and every piece of feedback still says who handed it and to which agent.
+
+The panel keeps the conversation's id (`chat`), so layouts, the rail's order and what a person took off the rail carry
+over. 批注's own place in a saved layout goes, as any retired panel's does; nothing else of the old panel is read
+(1.0 keeps compatibility only in the project and user-data migration).
+
+Enforced by: `studio/features/feedback-hub.tsx` (the panel, its header), `studio/features/hub-view.ts` (the side
+last turned to; quoting into the composer brings the conversation forward), `agentMode` and `hubShown` in
+`studio/features/agent-access.tsx` (the choice per person and project, and the side it leaves showing), `Batch` in `studio/features/hand-feedback.tsx`, `RETIRED` in `studio/panels.tsx`. `studio/test/feedback-hub.test.tsx`, `studio/test/feedback-panel.test.tsx`.
+Each person's choice is kept on the device for now; following it across their devices waits for account settings.
 
 ## Migration
 

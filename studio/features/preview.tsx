@@ -14,6 +14,7 @@ import { previewZoom, ZoomedFrame, type FrameZoom } from './preview-zoom';
 import { noteFrame, noteFrameAt } from './pick-toolbar';
 import type { Region } from '../api';
 import { Box } from '../ui/pick-box';
+import { pickLabels } from './pick-labels';
 import { rpc, WEB } from '../api';
 import { asset, composition, info, reference, mediaFile, docItem, noteOn, playhead, playing, quote, selection, timeline, duration, refresh } from '../store';
 import { CommentButton, StillPane } from './item-notes';
@@ -393,6 +394,7 @@ function Outlines(props: { width: number }) {
           k={k()}
           frame={frame()}
           label={elementLabel(hovered()!.layer)}
+          tab={pickLabels()}
           testID="hovered-box"
         />
       </If>
@@ -405,6 +407,7 @@ function Outlines(props: { width: number }) {
           k={k()}
           frame={frame()}
           label={elementLabel(b.layer)}
+          tab={pickLabels()}
           testID={`picked-box-${b.layer}`}
         />
       ))}
@@ -414,7 +417,17 @@ function Outlines(props: { width: number }) {
       <LitOnStage boxes={all()} k={k()} />
       {/* a circled region: what is in it on the frame shown, which changes as the playhead moves through its stretch */}
       {Object.entries(regionNow()).map(([name, b]) => (
-        <Box box={b} name={name} icon={elementIcon(name)} strong k={k()} frame={frame()} label={elementLabel(name)} testID={`region-now-${name}`} />
+        <Box
+          box={b}
+          name={name}
+          icon={elementIcon(name)}
+          strong
+          k={k()}
+          frame={frame()}
+          label={elementLabel(name)}
+          tab={pickLabels()}
+          testID={`region-now-${name}`}
+        />
       ))}
     </>
   );
@@ -493,7 +506,7 @@ function Toolbar(props: { compactQuality: boolean }) {
       <ReadOnlyChip />
       <PresenceStack />
       {/* how a click and a drag on the frame pick, in the free space, or folded into a settings button when it is narrow */}
-      <PreviewTools on={!!composition() && !still() && !comparing()} />
+      <PreviewTools on={!!(composition() || tsxShown()) && !still() && !comparing()} />
       {/* how the preview draws while it plays (picked here, by the picture, and kept on this device); what the checks found */}
       <If when={(composition() || tsxShown()) && !still()}>
         <PreviewQuality compact={props.compactQuality} />

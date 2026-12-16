@@ -39,8 +39,9 @@ test('every prop of every kind the monkey acts on has values or says why not yet
 
 // How often each operation ran, over every seed.
 const tally: Record<string, number> = {};
+// Seed 2 covers writing a composition back to its original after the component edits moved outside the registry.
 // More seeds by hand: MONKEY_SEEDS=4,5,6 node scripts/tests.ts fast test/monkey.test.ts
-const SEEDS = process.env.MONKEY_SEEDS ? process.env.MONKEY_SEEDS.split(',').map(Number) : [1, 3, 6];
+const SEEDS = process.env.MONKEY_SEEDS ? process.env.MONKEY_SEEDS.split(',').map(Number) : [1, 2, 3, 6];
 for (const seed of SEEDS) {
   test(`monkey ${seed}: after each of 400 random operations, frame keys equal a cold project's, and the same files give the same keys`, async () => {
     // Keys read a file's stamp, not its pixels: any bytes will do, two of a kind of the same size (a file replaced by

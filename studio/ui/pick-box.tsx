@@ -1,4 +1,4 @@
-// A picked component's box on a frame: an edge where the stage draws it, its icon and name on a tab above, and nothing
+// A picked component's box on a frame: an edge where the stage draws it, its icon and name on a tab, and nothing
 // over the element itself, so its colours stay as they are (#1650). The preview draws the hovered and picked ones; a tab
 // in compare mode draws the changed ones on both sides. The edge is four thin fills, not a border (dashed.tsx).
 import { Text, View } from 'nsh';
@@ -23,12 +23,18 @@ const TAB_H = 20;
 const TAB_MAX = 240;
 /** Narrower than this, the tab shows the icon alone: a name cut to a letter or two says nothing. */
 const ICON_ONLY = 56;
+/** How far a picked box's tab sits under its bottom edge: past the transform box's handles, which stand half out of the
+ * edge (transform-box.tsx HANDLE 8), so the tab never covers one. */
+const UNDER = 6;
 
 /** `box` in composition pixels, `k` the frame's pixels per composition pixel, `frame` the frame's size in composition
  * pixels; `strong` is picked, else hovered. In `label`'s colour when given (the element's kind, or its composition's),
  * as After Effects outlines a layer in its label colour, so elements on top of each other are told apart.
- * The box is the part of it on the frame. The tab, square-cornered, sits on its top edge, inside the box when there is no room above
- * it, on one line: as wide as its name up to TAB_MAX, moved left rather than past the frame's right edge. */
+ * The box is the part of it on the frame. The tab, square-cornered and on one line, is as wide as its name up to TAB_MAX, moved
+ * left rather than past the frame's right edge. A hovered box's tab sits on its top edge, as Figma names a layer. A picked
+ * box's sits under it, clear of the handles: the top edge's middle is where the transform box's scale and turn handles are
+ * grabbed (#1652). Where the frame has no room on that side the tab takes the other, and with room on neither it sits
+ * inside the box. `tab` false leaves the edge alone (the preview header's labels switch, pick-labels.tsx). */
 export function Box(p: {
   box: Region;
   name: string;
@@ -37,6 +43,8 @@ export function Box(p: {
   k: number;
   frame: { w: number; h: number };
   label?: Label;
+  /** Whether the name tab shows (default true). */
+  tab?: boolean;
   /** Where it was and is no more (compare mode's after side): a dashed outline in its colour over a faint tint (dashed.tsx). */
   ghost?: boolean;
   testID?: string;
@@ -51,7 +59,13 @@ export function Box(p: {
       y1 = Math.min(p.frame.h * p.k, (p.box.y + p.box.h) * p.k);
     return x1 > x0 && y1 > y0 ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : null;
   };
-  const above = () => shown()!.y >= TAB_H;
+  const tabTop = () => {
+    const b = shown()!,
+      fitsAbove = b.y >= TAB_H,
+      fitsUnder = b.y + b.h + UNDER + TAB_H <= p.frame.h * p.k;
+    if (p.strong && !p.ghost) return fitsUnder ? b.y + b.h + UNDER : fitsAbove ? b.y - TAB_H : b.y + b.h - TAB_H;
+    return fitsAbove ? b.y - TAB_H : b.y;
+  };
   const room = () => Math.min(TAB_MAX, W());
   return (
     <If when={shown()}>
@@ -69,23 +83,25 @@ export function Box(p: {
           <Edge at={shown()!} t={EDGE} fill={look().solid} testID={p.testID} />
         </If>
         {/* across the whole frame: the gap before the tab gives way first, so a tab near the right edge moves left */}
-        <View class="absolute left-0 flex-row" style={{ top: above() ? shown()!.y - TAB_H : shown()!.y, width: W(), pointerEvents: 'none' }}>
-          <View style={{ width: shown()!.x, flexShrink: 1, minWidth: 0 }} />
-          <View
-            class={`h-5 shrink-0 flex-row items-center gap-(--space-1) px-(--space-2) ${p.strong ? look().fill : look().fillSoft}`}
-            style={{ maxWidth: room() }}
-            testID={p.testID ? `${p.testID}-tab` : undefined}
-          >
-            <If when={p.icon}>
-              <Icon name={p.icon!} size={14} tone={look().onTone} />
-            </If>
-            <If when={!p.icon || room() >= ICON_ONLY}>
-              <Text class={`min-w-0 shrink truncate text-(length:--type-label-small) leading-(--type-label-small-line) font-medium ${look().on}`}>
-                {p.name}
-              </Text>
-            </If>
+        <If when={p.tab ?? true}>
+          <View class="absolute left-0 flex-row" style={{ top: tabTop(), width: W(), pointerEvents: 'none' }}>
+            <View style={{ width: shown()!.x, flexShrink: 1, minWidth: 0 }} />
+            <View
+              class={`h-5 shrink-0 flex-row items-center gap-(--space-1) px-(--space-2) ${p.strong ? look().fill : look().fillSoft}`}
+              style={{ maxWidth: room() }}
+              testID={p.testID ? `${p.testID}-tab` : undefined}
+            >
+              <If when={p.icon}>
+                <Icon name={p.icon!} size={14} tone={look().onTone} />
+              </If>
+              <If when={!p.icon || room() >= ICON_ONLY}>
+                <Text class={`min-w-0 shrink truncate text-(length:--type-label-small) leading-(--type-label-small-line) font-medium ${look().on}`}>
+                  {p.name}
+                </Text>
+              </If>
+            </View>
           </View>
-        </View>
+        </If>
       </>
     </If>
   );

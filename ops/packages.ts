@@ -206,7 +206,8 @@ export function importPackage(p: Project, bytes: Uint8Array, o: { as?: string; r
   const rec = records(p)[tag];
   const base = { tag, name: m.name, version: m.version, hash: m.hash, files: Object.keys(files).map((f) => `components/${tag}/${f}`) };
   let replaced: ImportResult['replaced'];
-  if (fs.existsSync(dir)) {
+  // Undo can leave the empty directory. Any remaining entry still gets the normal overwrite protection.
+  if (fs.existsSync(dir) && fs.readdirSync(dir).length) {
     const now = folderHash(p.dir, tag);
     if (rec && now === m.hash) {
       // the files are this package's: a record that says otherwise (another version, or a hash from before the files

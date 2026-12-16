@@ -8,8 +8,8 @@ export const sampleHash = createHash('sha256').update('{}').digest('hex');
 export const outputs = {
   'moga.json': 'rename_project project_settings set_cover e2ee_project link_codebase unlink_codebase cloud_pull',
   'tokens.json brand.tokens.json': 'put_token delete_token import_tokens',
-  'components/card/component.tsx components/card/schema.json components/card/badge.png components/card.tsx': 'put_component',
-  'packages/@moga/card/card.tsx packages/@moga/card/card.png': 'import_package hub_import import_item update_original',
+  'components/card/component.tsx components/card/schema.json components/card/badge.png components/card.tsx packages/@moga/card/card.tsx packages/@moga/card/card.png':
+    'import_package hub_import import_item update_original',
   'fonts/fonts.css fonts/card.woff2': 'add_font',
   'compositions/main.json compositions/main.tsx': [
     'separate_compositions put_composition new_composition set_format set_label nest_composition nest_elements add_adjustment add_sound move_element',
@@ -17,6 +17,7 @@ export const outputs = {
     'delete_keyframes ease_keyframes set_track add_track move_track delete_track group_elements ungroup_elements set_group paste_elements slip_elements',
     'separate_audio add_elements transform_elements delete_composition write_tsx_nodes set_tsx_attr set_tsx_attrs edit_tsx apply_preset apply_take',
     'apply_tool_console apply_tool_gesture bake_control edit_change review_change restore undo redo revert adopt_branch use_template',
+    'add_camera add_null set_parent',
   ].join(' '),
   'compositions/main.graph.json': 'place_nodes',
   'pages/card.html pages/card/style.css pages/card/data.json pages/card/icon.png': 'add_code convert_project',

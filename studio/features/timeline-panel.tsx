@@ -60,6 +60,7 @@ import { opened, rows } from './timeline-rows';
 import { panelMoments, snapLine } from './timeline-snapping';
 import { SNAP_PX, snapNear, stopAtNeighbours } from './timeline-snap';
 import { sweptRows, type Slot } from './switch-sweep';
+import { DepthSwitches } from './timeline-depth';
 import { setParamsView, snapping } from './params';
 import { LaneCurves } from './timeline-curves';
 import { clipMenu } from './timeline-clip-menu';
@@ -504,8 +505,8 @@ function RowHeader(props: { row: PanelRow; slots: () => Slot[] }) {
         <If when={labelling() !== r.id}>
           <KeyChip row={r} />
         </If>
-        {/* the switches are a layer's (set_layers): an element of a composition in TSX has none yet */}
-        <If when={labelling() !== r.id && !r.tsx} else={<View class="h-8" />}>
+        {/* the switches are a layer's (set_layers); an element of a composition in TSX has its 3D switch and parent */}
+        <If when={labelling() !== r.id && !r.tsx} else={<DepthSwitches row={r} hidden={labelling() === r.id} />}>
           <View class="flex-row">
             {val('off') ? sw('off', 'eye-off', tr('timeline.switch_show'), false) : sw('off', 'eye', tr('timeline.switch_hide'), false)}
             {sw('solo', 'circle-dot', tr('timeline.switch_solo'), val('solo'))}

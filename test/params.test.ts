@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
-import { tmpProject } from './helpers.ts';
+import { seedComponent, tmpProject } from './helpers.ts';
 import { keysOf, paramsOf, segmentsOf, splitBezier, splitStop, stopsOf, withStop, withoutStop, type Stop } from '../core/params.ts';
 import { bezier, keyedAt, mixValue } from '../core/core.ts';
 import type { CompiledSegment } from '../core/types.ts';
@@ -92,7 +92,7 @@ test('element_params answers each component param with its group', async () => {
     note: { type: 'string', default: '', 'x-moga-group': '注释' },
     scale: { type: 'number', default: 1, minimum: 0.5, maximum: 2, 'x-m3e-animatable': true },
   };
-  await run('put_component', { tag: 'x-title', code, schema: { title: 'Title', description: 'A title', properties } });
+  seedComponent(ctx.project.dir, { tag: 'x-title', code, schema: { title: 'Title', description: 'A title', properties } });
   await run('new_composition', { name: 'c' });
   await patchJson(run, {
     name: 'c',
