@@ -179,6 +179,7 @@ export const AREAS: [string, string[]][] = [
       'set_parent',
       'move_camera',
       'look_at',
+      'camera_rig',
       'use_template',
     ],
   ],

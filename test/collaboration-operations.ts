@@ -85,7 +85,7 @@ export const remaining = {
   'Project and library': [
     'info list_assets get_asset list_compositions get_composition list_fonts list_tokens list_components folder_bundle package_tags list_packages',
     'taste list_styles list_motion used_in element_params timeline_rows read_item timeline search read_tsx list_presets performance_keys',
-    'control_bake_target tool_console_target tool_panel tool_gesture_target browse list_templates get_template list_skills list_strings',
+    'control_bake_target tool_console_target tool_panel tool_gesture_target browse list_templates get_template list_skills list_strings camera_rig',
   ].join(' '),
   'Inspect and render': 'preview_component lint motion elements_at still look profile sheet preview compare bake_status',
   'Device and settings': 'list_engines list_providers memory usage activity logs analytics list_prices list_projects working_projects indexed_folders',

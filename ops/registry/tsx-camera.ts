@@ -15,6 +15,11 @@ import { readTsx, writeTsxTree } from '../tsx-nodes.ts';
 import { attrSource, ok } from './tsx-elements.ts';
 import { tsxOf } from './tsx-read.ts';
 import { checked } from './tsx-ops.ts';
+import { carry, uncarry, type Place } from '../../core/camera-moves.ts';
+
+const PLACED = ['x', 'y', 'z', 'rotate', 'scale'] as const;
+const DEFAULT: Place = { x: 0, y: 0, z: 0, rotate: 0, scale: 1 };
+
 import { S } from './inputs.ts';
 
 const tidy = (n: number) => +n.toFixed(4);
@@ -69,11 +74,6 @@ export function addNull(ctx: Context, i: { composition: string; id?: string; x?:
   return addLayer(ctx, rel, 'Null', 'null', i.id, at, i);
 }
 
-/** A layer's place as its parent carries it (the engine's Node::carry): x, y, z, its turn and its scale. */
-export type Place = { x: number; y: number; z: number; rotate: number; scale: number };
-const PLACED = ['x', 'y', 'z', 'rotate', 'scale'] as const;
-const DEFAULT: Place = { x: 0, y: 0, z: 0, rotate: 0, scale: 1 };
-
 /** Its place as plain numbers, or which value moves (keyframes, an expression) so it has no one place to keep. */
 function placeOf(el: TsxEl): Place | { moves: string } {
   if (el.attrs.position !== undefined) return { moves: 'position' };
@@ -85,21 +85,6 @@ function placeOf(el: TsxEl): Place | { moves: string } {
     out[a] = v.n;
   }
   return out;
-}
-
-/** A place in `p`'s space carried into its container's (one step of Node::carry). */
-export function carry(p: Place, q: Place): Place {
-  const [s, c] = [Math.sin((p.rotate * Math.PI) / 180), Math.cos((p.rotate * Math.PI) / 180)];
-  const [x, y] = [q.x * p.scale, q.y * p.scale];
-  return { x: p.x + x * c - y * s, y: p.y + x * s + y * c, z: p.z + q.z * p.scale, rotate: q.rotate + p.rotate, scale: q.scale * p.scale };
-}
-
-/** A place in the container's space taken into `p`'s: the inverse of carry. */
-export function uncarry(p: Place, q: Place): Place {
-  if (p.scale === 0) throw new Error('the parent is scaled to 0, so nothing can be kept in its space');
-  const [s, c] = [Math.sin((p.rotate * Math.PI) / 180), Math.cos((p.rotate * Math.PI) / 180)];
-  const [dx, dy] = [q.x - p.x, q.y - p.y];
-  return { x: (dx * c + dy * s) / p.scale, y: (-dx * s + dy * c) / p.scale, z: (q.z - p.z) / p.scale, rotate: q.rotate - p.rotate, scale: q.scale / p.scale };
 }
 
 /** The parent chain of `id` among `siblings`, nearest first; refused when it loops. */

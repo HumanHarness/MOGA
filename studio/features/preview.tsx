@@ -45,7 +45,7 @@ import { SnapToggle } from './param-keys';
 import { CurveArea, CurveToggle } from './curve-area';
 import { CropFrame } from './crop-trim';
 import { UsedIn } from './used-in';
-import { ARROW, scrubCursor } from '../ui/cursors';
+import { ARROW, dragCursor, scrubCursor } from '../ui/cursors';
 import { SaidCard } from './playbar-ticks';
 import { PlayOptions } from './play-options';
 import { Clock } from './preview-clock';
@@ -58,6 +58,7 @@ import { JustChanged, OthersOnStage } from './presence-stage';
 import { LitOnStage } from './feedback-lit';
 import { LASSO_STEP, Outline, outlineBox, pickTool } from './preview-pick';
 import { frameCursor, TransformBox, transformCancel, transformCursor, transformMove, transformPress, transformRelease } from './transform-box';
+import { cameraCancel, cameraMove, cameraPress, cameraRelease, cameraTool, hasCamera } from './camera-tool';
 import { MotionPathView } from './motion-path';
 import { t as tr } from 'nsh/i18n';
 import { TokensPane } from './tokens';
@@ -232,6 +233,8 @@ function Canvas(props: { width: number; height: number; onDown?: () => void; zoo
     if (!guided) props.onDown?.();
     began = Date.now();
     playing.set(false);
+    // a camera tool on (camera-tool.tsx): the drag moves the camera, nothing is picked
+    if (!guided && cameraPress(e, k())) return;
     lassoing = !guided && pickTool() === 'lasso';
     held = e.modifiers;
     // Ctrl/⌘ on the frame picks deep (core/pick-under.ts), so only Shift adds
@@ -243,6 +246,7 @@ function Canvas(props: { width: number; height: number; onDown?: () => void; zoo
     transforming = !guided && transformPress(e, k());
   };
   const move = (e: Point) => {
+    if (cameraMove(e)) return;
     if (transforming && transformMove(e, k())) return;
     to.set({ x: e.locationX, y: e.locationY });
     if (!lassoing) return;
@@ -251,6 +255,7 @@ function Canvas(props: { width: number; height: number; onDown?: () => void; zoo
     if (!last || Math.hypot(e.locationX - last[0], e.locationY - last[1]) >= LASSO_STEP) trail.set([...p, [e.locationX, e.locationY]]);
   };
   const release = () => {
+    if (cameraRelease()) return;
     const b = box(),
       a = from(),
       z = to(),
@@ -301,7 +306,7 @@ function Canvas(props: { width: number; height: number; onDown?: () => void; zoo
           hover.move(e.position.x, e.position.y);
         })}
         onMouseLeave={bind(() => (frameCursor.set(null), hover.leave()))}
-        style={{ cursor: frameCursor() ?? ARROW }}
+        style={{ cursor: cameraTool() !== 'select' && hasCamera() ? dragCursor(false) : (frameCursor() ?? ARROW) }}
         onPinch={bind((e: PinchEvent) => props.zoom?.pinch(e))}
         // two fingers sideways, Shift + wheel or a mouse wheel scrub through time (a swipe across the frame's width is the
         // whole film); Alt + a mouse wheel steps a frame a notch (wheel-scrub.ts)
@@ -320,6 +325,7 @@ function Canvas(props: { width: number; height: number; onDown?: () => void; zoo
         onResponderMove={move}
         onResponderRelease={release}
         onResponderTerminate={() => {
+          cameraCancel();
           transforming = false;
           transformCancel();
           from.set(null);

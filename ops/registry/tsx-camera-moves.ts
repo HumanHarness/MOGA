@@ -5,7 +5,7 @@
 // in its container's space through the layers it follows (parent), then written back in its own; its target is in its
 // container's space, as the engine reads it. The geometry is core/camera-moves.ts. Part of the operation registry
 // (DP6).
-import { ahead, dolly, lookAt, orbit, pan, type Pose, type Vec } from '../../core/camera-moves.ts';
+import { lookAt, moved, ownOf, toWorld, type Move as RigMove, type Place, type Pose, type Rig, type Vec } from '../../core/camera-moves.ts';
 import { findElement } from '../../core/tsx-attr.ts';
 import { editTree } from '../../core/tsx-edits.ts';
 import { windowOf } from '../../core/tsx-time.ts';
@@ -15,7 +15,7 @@ import type { Context } from '../context.ts';
 import type { Operation } from '../operation.ts';
 import { tsxProps } from '../tsx-compile.ts';
 import { readTsx, writeTsxTree } from '../tsx-nodes.ts';
-import { carry, chainOf, fileOf, uncarry, type Place } from './tsx-camera.ts';
+import { chainOf, fileOf } from './tsx-camera.ts';
 import { ok } from './tsx-elements.ts';
 import { checked } from './tsx-ops.ts';
 import { setAt } from './tsx-transform.ts';
@@ -77,18 +77,9 @@ async function chainAt(ctx: Context, rel: string, f: { el: TsxEl; siblings: TsxE
   );
 }
 
-const PLAIN = { rotate: 0, scale: 1 };
-const toWorld = (chain: Place[], p: Vec): Vec => {
-  const w = chain.reduce((q, up) => carry(up, q), { x: p[0], y: p[1], z: p[2], ...PLAIN });
-  return [w.x, w.y, w.z];
-};
-const toOwn = (chain: Place[], p: Vec): Vec => {
-  const o = [...chain].reverse().reduce((q, up) => uncarry(up, q), { x: p[0], y: p[1], z: p[2], ...PLAIN });
-  return [o.x, o.y, o.z];
-};
-
-/** The camera's pose at `at` in its container, and how to write a new one back. */
-async function poseOf(ctx: Context, rel: string, f: Found, at: number) {
+/** The camera's rig at `at` (its pose in its container, what it follows, its roll and lens), how its eye is written,
+ * and how to write a new pose back. */
+async function rigOf(ctx: Context, rel: string, f: Found, at: number) {
   const num = await propsAt(ctx, rel, f.el.id, at);
   const lens = num('lens', 0);
   const chain = await chainAt(ctx, rel, f, at);
@@ -97,13 +88,15 @@ async function poseOf(ctx: Context, rel: string, f: Found, at: number) {
   // turned as the frame shows it: its roll and every turn of what it follows (the engine's carry of roll)
   const roll = chain.reduce((sum, up) => sum + up.rotate, num('roll', 0));
   const pose: Pose = { eye: toWorld(chain, own), rotateY: num('rotateY', 0), rotateX: num('rotateX', 0), target: tripleOf(f.el, 'target') };
+  const rig: Rig = { pose, chain, roll, lens };
   const w = windowOf(f.tree, f.path);
   if ('why' in w) throw new Error(w.why);
   const local = at - w.start;
   const path = f.path.join('/');
   const write = (next: Pose): TsxTree => {
     let tree = f.tree;
-    const eye = toOwn(chain, next.eye).map(tidy) as Vec;
+    const mine = ownOf(rig, next);
+    const eye = mine.eye.map(tidy) as Vec;
     if (position) {
       if (eye.some((v, k) => v !== tidy(own[k]!))) tree = ok(editTree(tree, { edit: 'attr', element: path, attr: 'position', value: `{[${eye.join(', ')}]}` }));
     } else
@@ -116,7 +109,7 @@ async function poseOf(ctx: Context, rel: string, f: Found, at: number) {
       tree = ok(editTree(tree, { edit: 'attr', element: path, attr: 'target', value: `{[${next.target.map(tidy).join(', ')}]}` }));
     return tree;
   };
-  return { pose, lens, roll, write };
+  return { rig, position: !!position, write };
 }
 
 type Move = {
@@ -136,12 +129,8 @@ export async function moveCamera(ctx: Context, rel: string, i: Move) {
   if (i.about && !i.orbit) throw new Error('about is the point an orbit turns about: give it with orbit');
   if (i.about && i.about.length !== 3) throw new Error('about is a point [x, y, z]');
   const f = cameraOf(readTsx(ctx.project.dir, rel).tree, i.camera, at);
-  const { pose, lens, roll, write } = await poseOf(ctx, rel, f, at);
-  const next = i.orbit
-    ? orbit(pose, { yaw: i.orbit.x, pitch: i.orbit.y }, (i.about as Vec | undefined) ?? ahead(pose, lens))
-    : i.pan
-      ? pan(pose, i.pan.x, i.pan.y, roll)
-      : dolly(pose, i.dolly!);
+  const { rig, write } = await rigOf(ctx, rel, f, at);
+  const next = moved(rig, i as RigMove);
   writeTsxTree(ctx.project.dir, rel, write(next));
   return {
     camera: f.path.slice(1).join('/'),
@@ -165,8 +154,8 @@ export async function lookAtElements(ctx: Context, rel: string, i: { composition
     }),
   );
   const centre = points.reduce((s, p) => [s[0] + p[0] / points.length, s[1] + p[1] / points.length, s[2] + p[2] / points.length] as Vec, [0, 0, 0] as Vec);
-  const { pose, write } = await poseOf(ctx, rel, f, at);
-  const next = lookAt(pose, centre);
+  const { rig, write } = await rigOf(ctx, rel, f, at);
+  const next = lookAt(rig.pose, centre);
   writeTsxTree(ctx.project.dir, rel, write(next));
   return {
     camera: f.path.slice(1).join('/'),
@@ -177,6 +166,14 @@ export async function lookAtElements(ctx: Context, rel: string, i: { composition
   };
 }
 
+/** The camera's rig at `at`, for the preview's camera tool to move it as move_camera will (core/camera-moves.ts). */
+export async function cameraRig(ctx: Context, rel: string, i: { composition: string; camera?: string; at?: number }) {
+  const at = i.at ?? 0;
+  const f = cameraOf(readTsx(ctx.project.dir, rel).tree, i.camera, at);
+  const { rig, position } = await rigOf(ctx, rel, f, at);
+  return { camera: f.path.slice(1).join('/'), id: f.el.id, position, ...rig };
+}
+
 const COMMON = {
   composition: S.composition,
   camera: { type: 'string', description: 'The camera: its id (default: the one filming at `at`)' },
@@ -184,6 +181,16 @@ const COMMON = {
 };
 
 export const CAMERA_MOVE_OPERATIONS: Operation[] = [
+  {
+    name: 'camera_rig',
+    fr: 'FR1',
+    description:
+      "Where a camera stands at a moment, as move_camera works it out: its pose in its container (eye [x, y, z], rotateY, rotateX, target or null), the layers it follows nearest first (each x, y, z, rotate, scale), its roll as the frame shows it and its lens (px); position is true when it writes its eye as position. The preview's camera tool reads it once per drag (core/camera-moves.ts moves it).",
+    mutates: false,
+    input: { type: 'object', required: ['composition'], properties: { ...COMMON } },
+    positional: ['composition'],
+    run: (ctx, i) => cameraRig(ctx, fileOf(ctx, i.composition as string), i as Parameters<typeof cameraRig>[2]),
+  },
   {
     name: 'move_camera',
     fr: 'FR1',

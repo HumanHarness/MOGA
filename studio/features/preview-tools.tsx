@@ -11,10 +11,13 @@ import { Icon } from '../ui/icon';
 import { PickMode, pickMode } from './pick-mode';
 import { PickTool, pickTool } from './preview-pick';
 import { CompareScope } from './compare';
+import { CameraTools, cameraTool, hasCamera } from './camera-tool';
 
 /** How wide the two switches are in the header, side by side (two icon segments each, and the gap between), with a
  * little air: they show inline only when the header's free space holds them. */
 const INLINE_W = 200;
+/** And the camera tools' four segments beside them, when the composition has a camera. */
+const CAMERA_W = 150;
 
 function Section(props: { title: string; children: JSX.Element }) {
   return (
@@ -26,21 +29,26 @@ function Section(props: { title: string; children: JSX.Element }) {
 }
 
 /** The free space of the preview's header, between its title and its tools at the right end, with the switches in it
- * when they fit, else the settings button after it. `on`: the tab shows a frame to pick on. The button shown takes its
+ * when they fit, else the settings button after it. `on`: the tab shows a frame to pick on. The camera tools show on
+ * any composition with a camera (camera-tool.tsx). The button shown takes its
  * width from the free space, so it never makes room for the switches that would take its place: no flicker at the edge. */
 export function PreviewTools(props: { on: boolean }) {
   const free = signal(0);
   const open = signal(false);
-  const fits = () => free() >= INLINE_W;
+  const fits = () => free() >= (props.on ? INLINE_W : 0) + (hasCamera() ? CAMERA_W : 0);
+  const any = () => props.on || hasCamera();
   // the button is filled while a switch is not as it starts, so a lasso or click-picks-one is never out of sight
-  const lit = () => open() || pickMode() !== 'add' || pickTool() !== 'box';
+  const lit = () => open() || pickMode() !== 'add' || pickTool() !== 'box' || cameraTool() !== 'select';
   return (
     <>
       <View class="min-w-0 flex-1 flex-row items-center justify-end" onLayout={(e) => free.set(e.bounds.size.width)} testID="preview-tools-room">
-        <If when={props.on && fits()}>
+        <If when={any() && fits()}>
           <View class="flex-row items-center gap-(--space-2)" testID="preview-tools-inline">
-            <PickMode />
-            <PickTool />
+            <CameraTools />
+            <If when={props.on}>
+              <PickMode />
+              <PickTool />
+            </If>
           </View>
         </If>
         {/* in compare mode, in their place: what the frames show (the whole frame, the element alone, an asset alone), in a
@@ -49,7 +57,7 @@ export function PreviewTools(props: { on: boolean }) {
           <CompareScope />
         </View>
       </View>
-      <If when={props.on && !fits()}>
+      <If when={any() && !fits()}>
         <Popover
           open={open()}
           onOpenChange={({ open: o }) => open.set(o)}
@@ -69,12 +77,19 @@ export function PreviewTools(props: { on: boolean }) {
           }
         >
           <View class="gap-(--space-5)" testID="preview-tools-panel">
-            <Section title={tr('preview.tools_click')}>
-              <PickMode words />
-            </Section>
-            <Section title={tr('preview.tools_drag')}>
-              <PickTool words />
-            </Section>
+            <If when={hasCamera()}>
+              <Section title={tr('preview.camera_tools')}>
+                <CameraTools />
+              </Section>
+            </If>
+            <If when={props.on}>
+              <Section title={tr('preview.tools_click')}>
+                <PickMode words />
+              </Section>
+              <Section title={tr('preview.tools_drag')}>
+                <PickTool words />
+              </Section>
+            </If>
           </View>
         </Popover>
       </If>

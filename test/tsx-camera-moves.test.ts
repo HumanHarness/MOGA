@@ -6,7 +6,7 @@ import path from 'node:path';
 import { tmpProject } from './helpers.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
-import { ahead, anglesOf, axesOf, axesOfPose, dolly, lookAt, orbit, pan, type Pose, type Vec } from '../core/camera-moves.ts';
+import { ahead, anglesOf, axesOf, axesOfPose, dolly, lookAt, moved, orbit, ownOf, pan, type Pose, type Vec } from '../core/camera-moves.ts';
 
 const near = (a: number, b: number, eps = 1e-6) => assert.ok(Math.abs(a - b) < eps, `${a} is not ${b}`);
 const nearVec = (a: readonly number[], b: readonly number[], eps = 1e-6) => a.forEach((v, k) => near(v, b[k]!, eps));
@@ -134,4 +134,25 @@ test('look_at aims the camera at the centre of the layers, and refuses one that 
   await run('look_at', { composition: 'film', elements: ['card', 'ground'] });
   assert.match(text(), /target=\{\[470, 280, -50\]\}/);
   await assert.rejects(run('look_at', { composition: 'film', elements: ['nobody'] }), /not a layer beside the camera/);
+});
+
+test("camera_rig gives what the preview's camera tool needs to draw a move exactly as move_camera writes it", async () => {
+  const { run } = project();
+  await run('add_null', { composition: 'film', id: 'rig', x: 640, y: 360 });
+  await run('add_camera', { composition: 'film' });
+  await run('set_props', { composition: 'film', element: 'rig', props: { rotate: 30, scale: 1.5 } });
+  await run('set_parent', { composition: 'film', element: 'camera', parent: 'rig', keep: false });
+  const rig = await run('camera_rig', { composition: 'film', at: 1 });
+  assert.equal(rig.id, 'camera');
+  assert.equal(rig.chain.length, 1);
+  near(rig.roll, 30);
+  for (const m of [{ orbit: { x: 20, y: -10 } }, { pan: { x: 30, y: 40 } }, { dolly: 120 }]) {
+    const now = await run('camera_rig', { composition: 'film', at: 1 });
+    const drawn = moved(now, m);
+    const written = await run('move_camera', { composition: 'film', at: 1, ...m });
+    nearVec(written.eye, drawn.eye, 1e-3);
+    near(written.rotateY, drawn.rotateY, 1e-3);
+    // and the stage is tuned to the camera's own values, through the rig it follows
+    nearVec(ownOf(now, drawn).eye, ownOf(await run('camera_rig', { composition: 'film', at: 1 }), drawn).eye, 1e-3);
+  }
 });

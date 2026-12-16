@@ -326,10 +326,11 @@ three handle modes, named curves and springs as presets, and the source writes t
 
 ### 10. Camera tools on the preview
 
-- **Orbit, pan and dolly**, as After Effects' camera tools: orbit turns the active camera about its target (two-node)
-  or about the point under the cursor (one-node); pan moves it in its own x and y; dolly moves it along its view axis
-  towards the cursor. One key (C) cycles them; with the pointer, left drag orbits, middle drag pans, wheel or right
-  drag dollies.
+- **Orbit, pan and dolly**, as After Effects' camera tools: orbit turns the active camera about its target (two-node) or
+  about the point under the cursor (one-node; until that point is read from the stage, about the point on its view axis
+  at the plane drawn at life size); pan moves it in its own x and y; dolly moves it along its view axis towards the
+  cursor. One key cycles them (Shift+V; revised 2026-12-16: C stays 评论, the Studio's comment key); with the pointer,
+  left drag orbits, middle drag pans, wheel or right drag dollies.
 - **They edit the document.** Each drag is one operation (`move_camera { camera, at, orbit | pan | dolly }`), held and
   committed as the transform box (TB35) does through the held-value state machine; on a camera with keyframes it sets
   a keyframe at the playhead, as any value does.
@@ -403,11 +404,15 @@ As of 2026-12-16 (issues 1637 and 1639):
   (`studio/features/tsx-transform-3d.ts`). Task 7's `move_camera` (orbit about a point or the target, pan along the
   frame's own axes with its roll, dolly short of a target) and `look_at` (issue 1639), in
   `ops/registry/tsx-camera-moves.ts` with the geometry in `core/camera-moves.ts`, worked out through the parent chain
-  and keyed at the moment when a value has keyframes.
+  and keyed at the moment when a value has keyframes. Task 9's camera tools on the preview (`studio/features/camera-tool.tsx`):
+  选择 / 环绕 / 平移 / 推拉 in the preview's header on a composition with a camera, Shift+V stepping through them, a drag
+  drawn through the held value (`held-camera.ts`, the rig read once with `camera_rig`) and written as one
+  `move_camera`, and 摄像机对准所选 in the frame's menu.
 - **Not yet.** `orient="path"`; `controls` (6a) and `link_value`; a parent's own `rotateX` / `rotateY` carrying what
   follows it (`Node::carry` takes x, y, z, rotate and scale only, so a camera parented to a null turned on `rotateY`
-  does not orbit yet); a layer's `rotateX` / `rotateY` with no camera (flat, it is drawn unturned); the dimmed bars where a camera is not filming and the 变换 / 镜头 groups (task 8); the camera tools on the
-  preview (task 9); the shutter A/B (task 10).
+  does not orbit yet); a layer's `rotateX` / `rotateY` with no camera (flat, it is drawn unturned); the dimmed bars
+  where a camera is not filming and the 变换 / 镜头 groups (task 8); task 9's orbit about the point under the cursor,
+  middle-button pan and wheel dolly, the free view with the frustum and the 3D path; the shutter A/B (task 10).
 
 ## Sources
 
