@@ -167,7 +167,7 @@ function Strip(props: { p: Params }) {
   const titles = computed(() => chipTitles(props.p.params.filter((x) => x.keyable)));
   // Drop the clock subscription while playing. Scrubbing only changes views
   // when the membership actually changes, never for a distance swap.
-  const visible = computed<Param[]>((previous) => {
+  const visible = computed<Param[]>((previous: Param[] | undefined) => {
     const selected = focusedParam();
     const limit = chipLimit();
     const t = count() <= limit ? 0 : (playing() ? untracked(playhead) : playhead()) - props.p.start;
