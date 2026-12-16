@@ -412,6 +412,8 @@ pub struct Node {
     pub memo: Memo,
 }
 
+mod controls;
+
 impl Compiler<'_, '_> {
     /// A `<Draw>` or `<Output>`: its id and the nodes its `in` names, `ref("id")` each.
     fn wire(&mut self, el: &JSXElement, output: bool) {
@@ -3932,6 +3934,7 @@ fn compile_file(
         filter_instance: false,
         locals: vec![],
         controls: HashMap::new(),
+        typed: HashMap::new(),
         reading: None,
         own: None,
         clip: vec![],
@@ -4100,6 +4103,7 @@ struct Compiler<'s, 'r> {
     /// `loopOut`, `loopIn` and `valueAt` read
     own: Option<Arc<Vec<Key>>>,
     /// Numeric inputs already compiled on this composition clock, indexed by element and attribute.
+    typed: HashMap<String, HashMap<String, (Type, Param)>>,
     controls: HashMap<String, HashMap<&'static str, Expr>>,
     /// Only numeric arrows may read controls. Remember the source even when the expression folds to a constant.
     reading: Option<Vec<String>>,
@@ -5238,9 +5242,25 @@ impl Compiler<'_, '_> {
             );
             return None;
         };
-        let (id, mut props) = self.attrs(el, Some(kind), &[]);
+        let (rig, defaults) = if kind == Kind::Null {
+            self.rig(el)
+        } else {
+            Default::default()
+        };
+        let (id, mut props) = self.attrs(el, Some(kind), &rig);
+        for (key, value) in defaults {
+            props.entry(key).or_insert(value);
+        }
         let id = id.unwrap_or_default();
         self.remember_inputs(&id, &props, None);
+        if !rig.is_empty() && self.controls.contains_key(&id) {
+            self.typed.insert(
+                id.clone(),
+                rig.iter()
+                    .filter_map(|s| Some((s.name.to_owned(), (s.ty, props.get(s.name)?.clone()))))
+                    .collect(),
+            );
+        }
         if kind == Kind::Html {
             self.page_check(el, &id);
         }
@@ -5604,7 +5624,7 @@ impl Compiler<'_, '_> {
                 }
             }
         }
-        if !inputs.is_empty() {
+        {
             self.controls.insert(id.to_owned(), inputs);
         }
     }
@@ -5783,6 +5803,9 @@ impl Compiler<'_, '_> {
             let name = attr_name(a);
             // a path operation's inputs are references, read by the element itself (`inputs`)
             if name == "id"
+                || (kind == Some(Kind::Null)
+                    && (name == "controls"
+                        || extra.iter().any(|s| s.ty == Type::Points && s.name == name)))
                 || (name == "in" && self.filter_instance)
                 || (name == "map" && kind == Some(Kind::Displace))
                 || (name == "of" && kind == Some(Kind::Instances))
@@ -6327,6 +6350,22 @@ impl Compiler<'_, '_> {
     }
 
     fn expr(&mut self, x: &Expression, spec: &Spec, el: &str, path: &str) -> Option<Param> {
+        if let Expression::CallExpression(call) = x
+            && let Some((id, attr)) = controls::read(call)
+            && self.on_control_clock()
+            && let Some((ty, param)) = self.typed.get(id).and_then(|r| r.get(attr))
+            && (*ty == spec.ty
+                || (*ty == Type::String
+                    && matches!(spec.ty, Type::Fit | Type::Align | Type::Blend)))
+            && (spec.keys || matches!(param, Param::Fixed(_)))
+        {
+            if let Param::Fixed(Value::Str(v)) = param
+                && spec.ty != Type::Color
+            {
+                return self.string(&v.clone(), x.span(), spec, el, path);
+            }
+            return Some(param.clone());
+        }
         if let Some(n) = number(x) {
             if spec.ty != Type::Number {
                 self.type_error(x.span(), spec, el, &format!("the number {}", fmt_num(n)));
@@ -7411,12 +7450,12 @@ impl Compiler<'_, '_> {
                     if c.arguments.len() == 2
                         && let Some(attr) = literal(1)
                         && let Some(id) = literal(0)
-                        && let Some(value) = self.controls.get(id).and_then(|props| props.get(attr))
+                            .map(str::to_owned)
+                            .or_else(|| self.selected_element(c))
+                        && self.on_control_clock()
+                        && let Some(value) =
+                            self.controls.get(&id).and_then(|props| props.get(attr))
                         && let Some(reads) = self.reading.as_mut()
-                        && (self.clip.len() == 1
-                            || (self.clip.len() == 2
-                                && self.layer.is_some()
-                                && self.clip[1].0 == 0.0))
                     {
                         reads.push(if attr == "value" {
                             id.to_owned()
