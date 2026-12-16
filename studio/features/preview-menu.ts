@@ -31,6 +31,7 @@ import {
 import { hovered, underPointer } from './element-hover';
 import { elementIcon } from './labels';
 import { precomposable, precomposePicked } from './precompose';
+import { tsxShown } from './stage-page';
 
 /** As the menu opens: the element under the pointer joins nothing, it is picked alone, unless it is picked already. */
 export function pickUnderPointer() {
@@ -66,18 +67,22 @@ function selectLayerEntry(picks: { layer: string }[]): MenuEntries[number] {
 
 /** What the menu offers for what is picked now (or the frame, with nothing picked). */
 export function previewMenu(): MenuEntries {
-  if (!composition()) return [];
+  // a TSX tab sets no JSON composition: its frame picks, hides and comments the same way, while deleting, precomposing,
+  // exporting and the cover go through the JSON composition and are left out there
+  const json = !!composition();
+  if (!json && !tsxShown()) return [];
   const s = selection();
   const picks = picksOf(s);
   const under = selectLayerEntry(picks);
-  const remove = deletable(s).length > 0 && {
-    label: tr('menu.delete'),
-    icon: 'trash' as const,
-    shortcut: keysFor('delete'),
-    destructive: true,
-    onSelect: () => void deletePicked(),
-    testID: 'menu-delete',
-  };
+  const remove = json &&
+    deletable(s).length > 0 && {
+      label: tr('menu.delete'),
+      icon: 'trash' as const,
+      shortcut: keysFor('delete'),
+      destructive: true,
+      onSelect: () => void deletePicked(),
+      testID: 'menu-delete',
+    };
   // a nested composition picked as a whole: open it, or take it out
   if (!picks.length && s?.scope === 'scene' && s.scene) {
     const scene = s.scene;
@@ -106,9 +111,9 @@ export function previewMenu(): MenuEntries {
         onSelect: quotePreviewed,
         testID: 'menu-quote',
       },
-      { type: 'separator' },
+      json && { type: 'separator' as const },
       // the project's cover: this frame of this composition (a composition's own preview, not an element's)
-      frameCoverEntry(composition()!, info()?.compositions.find((c) => c.name === composition())?.title ?? composition()!, untracked(playhead)),
+      json && frameCoverEntry(composition()!, info()?.compositions.find((c) => c.name === composition())?.title ?? composition()!, untracked(playhead)),
     ];
   const one = picks.length === 1 ? picks[0]! : null;
   const tracks = pickedTracks().length > 0;
@@ -125,12 +130,13 @@ export function previewMenu(): MenuEntries {
         onSelect: () => openLayer(one.scene, one.layer),
         testID: 'menu-open',
       },
-    precomposable().length > 0 && {
-      label: tr('menu.preview.precompose'),
-      icon: 'combine',
-      onSelect: () => void precomposePicked(),
-      testID: 'menu-precompose',
-    },
+    json &&
+      precomposable().length > 0 && {
+        label: tr('menu.preview.precompose'),
+        icon: 'combine',
+        onSelect: () => void precomposePicked(),
+        testID: 'menu-precompose',
+      },
     {
       label: isFocused() ? tr('menu.preview.show_all') : tr('menu.preview.solo'),
       icon: isFocused() ? 'eye' : 'focus',
@@ -146,7 +152,7 @@ export function previewMenu(): MenuEntries {
       testID: 'menu-hide',
     },
     { type: 'separator' },
-    one && { label: tr('menu.preview.export'), icon: 'download', onSelect: openLayerExport, testID: 'menu-export' },
+    json && one && { label: tr('menu.preview.export'), icon: 'download', onSelect: openLayerExport, testID: 'menu-export' },
     one && { label: tr('menu.copy_id'), icon: 'hash', onSelect: () => void copy(one.layer, one.layer), testID: 'menu-copy-id' },
     { type: 'separator' },
     { label: tr('menu.preview.clear'), icon: 'x', shortcut: keysFor('clear'), onSelect: () => selection.set(null), testID: 'menu-clear' },
