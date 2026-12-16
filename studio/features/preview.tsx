@@ -72,6 +72,7 @@ import { tsxShown } from './stage-page';
 import { canvasHover, hovered } from './element-hover';
 import { SLOW_MS, copyDiagnosis, failed, hit, loadProgress, post, ready, retry, slow, st, stageHtml, trace, pickAt, stageOwner } from './preview-stage';
 import { followed, followList, picksKey } from './stage-follow';
+import { clickTarget, enterTarget, pickedNow } from './frame-pick';
 const regionNow = scoped<Record<string, Region>>({});
 scopeEffect(() => {
   const s = selection();
@@ -155,18 +156,18 @@ function PickedRegion(props: { width: number }) {
 }
 
 /**
- * The frame is a canvas, as in Figma: hover shows the component under the pointer; a click picks it (again: the one
- * beneath; a double click opens it in a tab); a drag draws a marquee, or with the lasso tool a freehand outline, and
- * picks every component it touches but one that covers all of it (a background filling the frame), with the region. A
- * click or a marquee adds to what is picked (docs/decisions/studio.md#selection-model): a click on a component already
- * picked takes it out, a click on nothing lets everything go. Option (Alt) picks the one component alone instead, and
- * again the one beneath it.
+ * The frame is a canvas, as in Figma and After Effects (docs/decisions/feedback.md#picking-on-the-frame): hover
+ * outlines what a click would pick: the topmost thing seen under the pointer (a veil lets it through), as its outermost
+ * group or at the level of what is picked; a double click goes a level in (or opens an element holding nothing there);
+ * Ctrl/⌘ picks the element drawn there; 选择图层 in the right-click menu lists the whole stack. A drag draws a marquee, or with the lasso tool a freehand outline, and picks every
+ * component it touches but one that covers all of it (a background filling the frame), with the region. Shift adds to
+ * what is picked (docs/decisions/studio.md#selection-model), a click on nothing lets everything go.
  */
 function Canvas(props: { width: number; height: number; onDown?: () => void; zoom?: FrameZoom }) {
   const w = here();
   const k = computed(() => props.width / (timeline()?.width ?? 1920));
   const from = signal<{ x: number; y: number } | null>(null);
-  const hover = canvasHover((x, y, seq) => post({ type: 'pick', x: x / k(), y: y / k(), hover: true, seq }));
+  const hover = canvasHover((x, y, seq) => post({ type: 'pick', x: x / k(), y: y / k(), hover: true, seq, picked: pickedNow() }));
   let mounted = true;
   cleanup(
     bind(() => {
@@ -177,8 +178,6 @@ function Canvas(props: { width: number; height: number; onDown?: () => void; zoo
   const to = signal<{ x: number; y: number } | null>(null);
   // the lasso's outline as it is drawn, in frame pixels
   const trail = signal<[number, number][]>([]);
-  // with Option (Alt) a click picks the one element alone, and again the one beneath it
-  let alone = false;
   let adding = false;
   let held: Point['modifiers'];
   let single = false; // 点击只选一个 with no key held: a click or a marquee picks anew (pick-mode.tsx)
@@ -192,19 +191,16 @@ function Canvas(props: { width: number; height: number; onDown?: () => void; zoo
   let lastClick: { press: CanvasPress; current: () => boolean; result: ReturnType<typeof click> } | undefined;
   const click = async (x: number, y: number, current: () => boolean) => {
     const keys = held,
-      only = single,
-      cycle = alone;
+      only = single;
     const r = await pickAt(x / k(), y / k());
     if (!r || !mounted || !current()) return null;
-    w.run(() => {
-      if (!r.layers.length) return selection.set(null);
-      const s = selection();
-      if (!cycle) return selectElement(r.scene, r.layers[0]!.layer, r.layers[0]!.box, keys, !only && !keys?.shift);
-      const at = s?.scope === 'layer' ? r.layers.findIndex((l) => l.layer === s.layer) : -1;
-      const next = r.layers[(at + 1) % r.layers.length]!;
-      pickLayer(r.scene, next.layer, next.box);
+    return w.run(() => {
+      // Ctrl/⌘ picks the element drawn there, past its groups; Shift adds it, as anywhere else
+      const target = clickTarget(r, !!(keys?.platform || keys?.control));
+      if (!target) return (selection.set(null), null);
+      selectElement(r.scene, target.layer, target.box, keys?.shift ? { shift: true } : undefined, !only && !keys?.shift);
+      return { scene: r.scene, layer: target.layer, answer: r };
     });
-    return r.layers[0] && { scene: r.scene, layer: r.layers[0].layer };
   };
   const marquee = async (b: Region, drawn: [number, number][]) => {
     const region = { x: b.x / k(), y: b.y / k(), w: b.w / k(), h: b.h / k() };
@@ -237,10 +233,10 @@ function Canvas(props: { width: number; height: number; onDown?: () => void; zoo
     began = Date.now();
     playing.set(false);
     lassoing = !guided && pickTool() === 'lasso';
-    alone = !!e.modifiers?.alt;
     held = e.modifiers;
-    single = !alone && picksAlone(e.modifiers);
-    adding = !alone && !single;
+    // Ctrl/⌘ on the frame picks deep (core/pick-under.ts), so only Shift adds
+    single = picksAlone({ shift: e.modifiers?.shift });
+    adding = !single;
     from.set({ x: e.locationX, y: e.locationY });
     to.set({ x: e.locationX, y: e.locationY });
     trail.set(lassoing ? [[e.locationX, e.locationY]] : []);
@@ -274,14 +270,19 @@ function Canvas(props: { width: number; height: number; onDown?: () => void; zoo
         [a.x, z.y],
       ]);
     if (!a) return;
-    // a double click opens the component the first click picked (once that pick is back) in a tab; a second click
-    // later picks the one beneath
+    // a double click goes one level into the group the first click picked (once that pick is back), or, on an element
+    // that holds nothing there, opens it in a tab
     const press = { ...a, at: began };
     const previous = lastClick;
     if (!held?.shift && !held?.control && !held?.platform && previous?.current() && secondPressAt(previous.press, press)) {
       lastClick = undefined;
       return void previous.result.then((item) => {
-        if (item && mounted && previous.current()) w.run(() => openLayer(item.scene, item.layer));
+        if (!item || !mounted || !previous.current()) return;
+        w.run(() => {
+          const inner = enterTarget(item.answer);
+          if (inner) pickLayer(item.answer.scene, inner.layer, inner.box);
+          else openLayer(item.scene, item.layer);
+        });
       });
     }
     const current = stageOwner();

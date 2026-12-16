@@ -16,6 +16,7 @@ import { openPhonePreview } from './phone-mode';
 import { Outlines, showing, StageSkeleton, still } from './preview';
 import { fileWaiting, MediaStage } from './preview-media';
 import { pickAt, ready, stageHtml } from './preview-stage';
+import { clickTarget } from './frame-pick';
 import { StageView } from './stage-view';
 import { docTitle } from './tabs';
 
@@ -72,8 +73,9 @@ export function PhoneStage(props: { picking: boolean; small?: boolean }) {
     const r = await pickAt((x - f.left) / k, (y - f.top) / k);
     if (!r || !mounted || !props.picking) return;
     w.run(() => {
-      if (!r.layers.length) return selection.set(null);
-      toggleLayer(r.scene, r.layers[0]!.layer, r.layers[0]!.box);
+      const target = clickTarget(r);
+      if (!target) return selection.set(null);
+      toggleLayer(r.scene, target.layer, target.box);
     });
   };
   const release = (e: { locationX: number; locationY: number }) => {
