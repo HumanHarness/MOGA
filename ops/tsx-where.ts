@@ -5,11 +5,18 @@
 // a code tool cites a selection (issue #1749).
 import { isClock, windowOf } from '../core/tsx-time.ts';
 import { findElement } from '../core/tsx-attr.ts';
-import type { TsxEl, TsxTree } from '../core/tsx-tree.ts';
+import type { TsxEl, TsxLines, TsxTree } from '../core/tsx-tree.ts';
 import { valueOf } from '../core/tsx-values.ts';
+import fs from 'node:fs';
+import path from 'node:path';
 import type { Project } from './project.ts';
-import { tsxSource } from './tsx-list.ts';
-import { parseTsx, tsxLines } from './tsx-parse.ts';
+
+/** The engine's reader of the format. It lives with live sync (ops/tsx-parse.ts), which this layer does not depend
+ * on, so that module hands it here when it loads, as it hands it to core/sync-patch.ts. */
+let reader: { tree: (text: string) => TsxTree; lines: (text: string) => TsxLines[] } | null = null;
+export function useTsxReader(r: typeof reader) {
+  reader = r;
+}
 
 /** Written in a composition but never drawn, so on no one's screen: notes, sections and markers, and a layer's wiring
  * (its Draw list and Output: core/node-edits.ts). */
@@ -36,12 +43,15 @@ export type TsxWhere = { file: string; source: string; tree: TsxTree; fps: numbe
 
 /** The composition as a TsxWhere, or null when the project holds none of that name in TSX. Throws when it does not parse. */
 export function tsxWhere(p: Project, composition: string): TsxWhere | null {
-  const source = tsxSource(p, composition);
-  if (source === null) return null;
-  const tree = parseTsx(source);
+  // a composition is written in TSX when the project lists no JSON one of that name and the file is there (ops/tsx-list.ts)
+  const file = path.join(p.dir, 'compositions', `${composition}.tsx`);
+  if (p.list('compositions').includes(composition) || !fs.existsSync(file)) return null;
+  if (!reader) throw new Error('the TSX reader is not loaded (ops/tsx-parse.ts)');
+  const source = fs.readFileSync(file, 'utf8');
+  const tree = reader.tree(source);
   const root = tree.root[0];
   if (!root) throw new Error(`compositions/${composition}.tsx holds no composition`);
-  const lines = new Map(tsxLines(source).map((l) => [l.path.join('/'), l]));
+  const lines = new Map(reader.lines(source).map((l) => [l.path.join('/'), l]));
   // what a tag places when it is imported (`import Intro from './intro.tsx'`): that file, from the project
   const imported = new Map<string, string>();
   for (const top of tree.tops) {

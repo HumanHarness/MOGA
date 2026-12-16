@@ -7,6 +7,7 @@ import { tree, print, check, lines } from '../engine/format/dist/moga_format.js'
 import { formatReady, loadFormat } from './format-load.ts';
 import type { TsxLines, TsxTree } from '../core/tsx-tree.ts';
 import { useTsxParser } from '../core/sync-patch.ts';
+import { useTsxReader } from './tsx-where.ts';
 
 export class TsxError extends Error {
   readonly code: string;
@@ -54,3 +55,4 @@ export function checkTsx(text: string): Why[] {
 }
 
 useTsxParser(parseTsx, loadFormat);
+useTsxReader({ tree: parseTsx, lines: tsxLines });
