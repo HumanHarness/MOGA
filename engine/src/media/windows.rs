@@ -794,9 +794,11 @@ fn gpu_reading(path: &Path, extra: usize) -> OnGpu {
     let Some(g) = gpu() else {
         return OnGpu::Refused;
     };
-    if !places.room(extra) {
+    // the place is held before the reader opens, so clips opening together cannot all pass one free place and each
+    // build a hardware decoder only to drop it
+    let Some(mut place) = places.take(extra) else {
         return OnGpu::NoPlace;
-    }
+    };
     match reading(path, Some(g)) {
         Ok(r) if r.out != Out::Rgb32 => {
             // its size is known once the reader is: the frames it keeps against the adapter's budget
@@ -805,13 +807,13 @@ fn gpu_reading(path: &Path, extra: usize) -> OnGpu {
                 .and_then(|t| shown_size(&t, true).ok())
                 .unwrap_or((3840, 2160));
             let bytes = u64::from(size.0) * u64::from(size.1) * 3 / 2 * KEPT;
-            match places.take(bytes, video_memory(g), extra) {
-                Some(seat) => OnGpu::Got(Reading {
-                    seat: Some(seat),
-                    ..r
-                }),
-                None => OnGpu::NoPlace,
+            if !place.fit(bytes, video_memory(g)) {
+                return OnGpu::NoPlace;
             }
+            OnGpu::Got(Reading {
+                seat: Some(place),
+                ..r
+            })
         }
         Err(Open::NoDecoder) => OnGpu::NoDecoder,
         Ok(_) | Err(Open::Failed(_)) => OnGpu::Refused,
@@ -1212,6 +1214,11 @@ impl Clip {
         }
         loop {
             self.stop.check()?;
+            // a hardware decode is timed against how many run alongside it ([`super::places`])
+            let decode = self
+                .seat
+                .is_some()
+                .then(|| super::places::places().decoding());
             let (mut flags, mut ts, mut sample) = (0u32, 0i64, None::<IMFSample>);
             unsafe {
                 self.reader
@@ -1243,7 +1250,9 @@ impl Clip {
                 if !on_video_engine(&sample) {
                     return Ok(None);
                 }
-                super::places::places().decoded();
+            }
+            if let Some(d) = decode {
+                d.done();
             }
             let shown = index_of(&self.timing.times, ts as f64 / TICKS - self.start);
             self.next = Some(shown + 1);
