@@ -12,8 +12,10 @@ import type { Project } from '../ops/project.ts';
 import { Library, type Example } from '../ops/library.ts';
 import { elementsAbout, keysTags, mentionAttrs, noteOnTag, notesOf, type Keys } from '../ops/feedback.ts';
 import { elementTimeAttrs, whereAttrs, whereOf } from '../ops/where.ts';
-import { trail } from '../ops/trail.ts';
-import { motionPresets } from '../ops/motion-presets.ts';
+import { tsxElementRef, tsxPointed, tsxShown, POINT_STYLE, type Shown } from './tsx-pointed.ts';
+import { tsxWhere } from '../ops/tsx-where.ts';
+import { tsxSource, tsxSummary } from '../ops/tsx-list.ts';
+import { motionOf, trailOf } from './pointed-context.ts';
 import * as versions from '../ops/history.ts';
 import { thisDevice, type Device } from '../ops/device.ts';
 import { readOr, throttled, writeWhole } from './chat-files.ts';
@@ -41,7 +43,7 @@ import { Assignments } from './assignments.ts';
 import { Held, type Later } from './held.ts';
 import { lateAnswer, questionMs, recommended } from './ask.ts';
 export { checkClaims } from './claims.ts';
-import { compositionNow, pickLists } from './composition-index.ts';
+import { compositionNow, pickLists, tsxShownLines } from './composition-index.ts';
 import { failure, type Failure } from './limits.ts';
 import { projectNow } from './project-now.ts';
 import { startWorking, stopWorking } from './working.ts';
@@ -342,10 +344,11 @@ export class Chats {
       if (s) parts.push(brief ? `<skill name="${s.name}"/>` : `<skill name="${s.name}">\n${s.body}\n</skill>`);
     }
     if (!brief) parts.push(...this.guide(c, m));
-    for (const q of m.quotes ?? []) parts.push(this.quotePart(c.messages, q, brief));
-    for (const r of m.refs ?? []) parts.push(this.refPart(r, c.composition, brief));
     // the composition the person is on, as it is now, so a turn starts editing instead of reading it; on none, the project
     const on = m.refs?.find((r) => r.kind === 'composition' && r.focus)?.id ?? c.composition;
+    const shown = !brief && now === undefined && on ? { composition: on, lines: tsxShownLines(this.project, on) } : undefined;
+    for (const q of m.quotes ?? []) parts.push(this.quotePart(c.messages, q, brief, shown));
+    for (const r of m.refs ?? []) parts.push(this.refPart(r, c.composition, brief));
     if (!brief)
       parts.push(
         on ? (now ?? this.current(on) + (APPEND_ONLY.has(c.engine) && !c.mode && !c.orchestrator ? '\n' + this.catalog() : '')) : projectNow(this.project),
@@ -358,19 +361,19 @@ export class Chats {
   }
 
   /** The words the engine gets for one quote of a message (compose), and what its chip shows on hover (prompt_preview). */
-  quotePart(messages: Message[], q: Quote, brief = false): string {
+  quotePart(messages: Message[], q: Quote, brief = false, shown?: Shown): string {
     const src = q.kind === 'message' ? messages.find((x) => x.id === q.message) : undefined;
     if (q.kind === 'message') return `<quote from="${src?.role ?? 'unknown'}">${q.excerpt ?? src?.text ?? ''}</quote>`;
     if (q.kind === 'moment') {
       const attrs = `composition="${q.composition}" t="${q.t.toFixed(3)}"${q.to !== undefined ? ` to="${q.to.toFixed(3)}"` : ''}${q.region ? ` region="x ${Math.round(q.region.x)}, y ${Math.round(q.region.y)}, w ${Math.round(q.region.w)}, h ${Math.round(q.region.h)} (composition pixels)"` : ''}`;
       const about = { t: q.t, to: q.to, layers: q.layers, track: q.track, region: q.region };
       const short = `<moment ${attrs}${q.layers?.length ? ` elements="${q.layers.join(', ')}"` : ''}${q.track ? ` track="${q.track}"` : ''}/>`;
-      return (brief ? short : this.pointed('moment', attrs, q.composition, about)) + keysTags(q.keys);
+      return (brief ? short : this.pointed('moment', attrs, q.composition, about, '', undefined, shown)) + keysTags(q.keys);
     }
     if (q.kind === 'note') {
       if (q.on) return noteOnTag(this.project, q.on, q.id);
       const n = notesOf(this.project, q.composition).find((x) => x.id === q.id);
-      return n ? this.noteRef('note', q.composition, n, brief) : `<note id="${q.id}" composition="${q.composition}"/>`;
+      return n ? this.noteRef('note', q.composition, n, brief, shown) : `<note id="${q.id}" composition="${q.composition}"/>`;
     }
     const e = new Library(this.project).examples().find((x) => x.id === q.id);
     return e ? `<example ${exampleAttrs(e)}>${e.note}</example>` : `<example id="${q.id}"/>`;
@@ -397,10 +400,21 @@ export class Chats {
     about: { t: number; to?: number; layer?: string; layers?: string[]; track?: string; region?: Region },
     text = '',
     self?: string,
+    inPrompt?: Shown,
   ): string {
     let where = '';
     let body = '';
     try {
+      const tsx = tsxWhere(this.project, composition);
+      if (tsx) {
+        // cited the way a code tool cites code: the file, each element's lines and times (agent/tsx-pointed.ts)
+        const got = tsxPointed(tsx, about, POINT_STYLE, inPrompt?.composition === composition ? inPrompt.lines : 0);
+        body = [got.body, ...tsxShown(this.project, tsx, got.els).map((l) => '\n  ' + l)].join('');
+        const story = trailOf(this.project, composition, [...new Set(got.els.flatMap((e) => [e.name, e.ref]))], self);
+        if (story) body += '\n  ' + story;
+        where = whereAttrs(whereOf(this.project, composition, about)) + got.attrs + (story ? '' : ' trail="none"');
+        return `<${tag} ${attrs}${where}>${text}${body}${body ? '\n' : ''}</${tag}>`;
+      }
       const doc = this.project.get('compositions', composition);
       const w = whereOf(this.project, composition, about); // as list_notes, inbox and trail give it (ops/where.ts)
       where = whereAttrs(w);
@@ -412,11 +426,11 @@ export class Chats {
       body = found.map((b) => '\n  ' + b).join('');
       if (!picked) where += ` elements-here="${[...ids].reverse().join(', ')}"`;
       else if (found.length < ids.length) where += ` elements="${ids.join(', ')}"`;
-      const motion = this.motionOf(found.join('\n'));
+      const motion = motionOf(this.project, found.join('\n'));
       if (motion) body += '\n  ' + motion;
       // what the pictures and clips about it show there, as described: no look needed to know
       for (const line of shownIn(this.project, composition, ids, about.t, about.to)) body += '\n  ' + line;
-      const story = this.trailOf(composition, ids, self);
+      const story = trailOf(this.project, composition, ids, self);
       if (story) body += '\n  ' + story;
       else where += ' trail="none"';
     } catch {
@@ -424,61 +438,6 @@ export class Chats {
       if (ls.length) where = ` elements="${ls.join(', ')}"`;
     }
     return body || text ? `<${tag} ${attrs}${where}>${text}${body}${body ? '\n' : ''}</${tag}>` : `<${tag} ${attrs}${where}/>`;
-  }
-
-  /** The motion presets the pointed elements use, each step measured (what list_motion says of them), so a change to
-   * their timing needs no listing first. Only those: every preset of their role by settle time made the model weigh
-   * them all and think longer than the read it saved (live A/B). '' when they use none. */
-  private motionOf(text: string): string {
-    const all = motionPresets(this.project);
-    const named = new Set([...text.matchAll(/"use":"([\w-]+)"/g)].map((m) => m[1]));
-    const used = all.filter((m) => named.has(m.name));
-    if (!used.length) return '';
-    const round = (x: unknown) => (typeof x === 'number' ? +x.toFixed(3) : x);
-    const lines = used.map(
-      (m) =>
-        `${m.name} (${m.role}): ${JSON.stringify(
-          m.steps.map((s) => {
-            const st = s as Record<string, unknown>;
-            return Object.fromEntries(
-              ['prop', 'from', 'to', 'by', 'ease', 'at', 'overshoot', 'settle'].filter((k) => st[k] !== undefined).map((k) => [k, round(st[k])]),
-            );
-          }),
-        )}`,
-    );
-    return `<motion-used>\n    ${lines.join('\n    ')}\n  </motion-used>`;
-  }
-
-  /** The trail of the feedback on some elements (and the note pointed at), what trail answers for them: each note
-   * with a thread, a verdict or kept values, compactly. '' when none has any. */
-  private trailOf(composition: string, ids: string[], self?: string): string {
-    const on = new Set(ids);
-    const notes = trail(this.project, composition).notes.filter(
-      (n) =>
-        (n.id === self || (n.layer && on.has(n.layer)) || n.layers?.some((l) => on.has(l))) &&
-        (n.thread.length || n.review || n.keep?.length || n.attempts?.length),
-    );
-    if (!notes.length) return '';
-    const brief = notes.map((n) => ({
-      id: n.id,
-      text: n.text,
-      status: n.status,
-      ...(n.layer ? { layer: n.layer } : {}),
-      ...(n.review ? { review: n.review } : {}),
-      ...(n.thread.length
-        ? {
-            thread: n.thread.map((r) => ({
-              author: r.author,
-              text: r.text,
-              ...('change' in r && r.change ? { changed: r.change.fields.map((f) => ({ path: f.path, before: f.before, after: f.after })) } : {}),
-            })),
-          }
-        : {}),
-      ...(n.keep?.length ? { keep: n.keep } : {}),
-    }));
-    let json = JSON.stringify(brief);
-    if (json.length > 3000) json = json.slice(0, 3000) + '…';
-    return `<trail>${json}</trail>`;
   }
 
   /** Each named layer of a composition as it is now: its scene, JSON Patch path and fields, and what it takes from its
@@ -506,10 +465,10 @@ export class Chats {
     });
   }
 
-  private noteRef(tag: 'note' | 'mention' | 'looking-at', composition: string, n: ReturnType<typeof notesOf>[number], brief = false): string {
+  private noteRef(tag: 'note' | 'mention' | 'looking-at', composition: string, n: ReturnType<typeof notesOf>[number], brief = false, shown?: Shown): string {
     const attrs = `id="${n.id}" composition="${composition}" t="${n.t}"${n.to !== undefined ? ` to="${n.to}"` : ''}${n.layer ? ` element="${n.layer}"` : ''}${n.layers?.length ? ` elements="${n.layers.join(', ')}"` : ''}${n.track ? ` track="${n.track}"` : ''}${n.region ? ` region="x ${Math.round(n.region.x)}, y ${Math.round(n.region.y)}, w ${Math.round(n.region.w)}, h ${Math.round(n.region.h)} (composition pixels)"` : ''}${mentionAttrs(n.mentions)} author="${n.author}" status="${n.status}"${n.review ? ` review="${n.review}"` : ''}${n.attempts?.length ? ` attempts="${n.attempts.length}"` : ''}`;
     const head = tag === 'note' ? attrs : `kind="note" ${attrs}`;
-    return (brief ? `<${tag} ${head}>${n.text}</${tag}>` : this.pointed(tag, head, composition, n, n.text, n.id)) + keysTags(n.targets);
+    return (brief ? `<${tag} ${head}>${n.text}</${tag}>` : this.pointed(tag, head, composition, n, n.text, n.id, shown)) + keysTags(n.targets);
   }
 
   /** One @-mention as the agent reads it (compose, and its chip's hover): what it is, and what is known about it (its
@@ -538,6 +497,9 @@ export class Chats {
         return `<${tag} kind="asset" name="${r.id}" type="${a.type ?? ''}" description="${esc(a.description ?? '')}">${verdicts(es)}\n</${tag}>`;
       }
       if (r.kind === 'composition') {
+        const tsx = tsxSource(this.project, r.id) !== null ? tsxSummary(this.project, r.id) : undefined;
+        if (tsx)
+          return `<${tag} kind="composition" name="${r.id}" file="compositions/${r.id}.tsx" title="${esc(tsx.title)}" size="${tsx.width}x${tsx.height}" duration="${tsx.duration}" elements="${tsx.elements}" open-notes="${tsx.openNotes}"/>`;
         const raw = this.project.get('compositions', r.id) as { meta?: { title?: string } };
         const open = notesOf(this.project, r.id).filter((n) => !n.mark && n.status === 'open').length;
         return `<${tag} kind="composition" name="${r.id}" title="${esc(raw.meta?.title ?? r.id)}" open-notes="${open}"/>`;
@@ -597,6 +559,8 @@ export class Chats {
       if (r.kind === 'layer' && (r.composition ?? composition)) {
         // a layer the person pointed at, as it is now, so it can be changed straight away
         const of = (r.composition ?? composition)!;
+        const tsx = tsxWhere(this.project, of);
+        if (tsx) return tsxElementRef(tsx, r.id, tag, of) ?? `<${tag} kind="element" composition="${of}" id="${esc(r.id)}" gone="true"/>`;
         const [block] = this.layerBlocks(this.project.get('compositions', of), [r.id]);
         if (block) return `<${tag} kind="element" composition="${of}">\n  ${block}\n</${tag}>`;
       }

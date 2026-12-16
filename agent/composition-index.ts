@@ -7,9 +7,18 @@ import { describedLine, descriptionOf, readDescriptions } from '../ops/descripti
 import { docLayers, flattenTokens, isGroup, layersOf, migrate, toFrames } from '../core/core.ts';
 import type { Layer, Time } from '../core/types.ts';
 import { tsxSource, tsxSummary } from '../ops/tsx-list.ts';
+import { POINT_STYLE } from './tsx-pointed.ts';
 
 /** How much of a TSX composition's source its index carries; past it, read_tsx reads the rest. */
-const TSX_SHOWN = 12_000;
+export const TSX_SHOWN = 12_000;
+
+/** How many of a TSX composition's lines its index carries whole: 0 when it is not TSX, or when a POINT_STYLE that
+ * repeats them (dedupe off) has what points into it give its lines anyway (agent/tsx-pointed.ts). */
+export function tsxShownLines(project: Project, name: string): number {
+  const src = tsxSource(project, name);
+  if (src === null || !POINT_STYLE.dedupe) return 0;
+  return src.length <= TSX_SHOWN ? src.split('\n').length : src.slice(0, TSX_SHOWN).split('\n').length - 1;
+}
 
 /** A TSX composition as it is now: its format, then its source, which is short enough to be its own index. */
 function tsxNow(project: Project, name: string, src: string): string {
