@@ -1254,10 +1254,8 @@ impl Clip {
                 }
                 continue;
             };
-            if self.seat.is_some() {
-                if !on_video_engine(&sample) {
-                    return Ok(None);
-                }
+            if self.seat.is_some() && !on_video_engine(&sample) {
+                return Ok(None);
             }
             let shown = index_of(&self.timing.times, ts as f64 / TICKS - self.start);
             self.next = Some(shown + 1);
@@ -1633,7 +1631,7 @@ impl Decoder for Clip {
 fn sample_decoder(luid: (u32, i32)) {
     // instance names read `pid_<pid>_luid_0x<high>_0x<low>_phys_0_eng_<n>_engtype_VideoDecode`; AMD's VCN decodes on
     // engines named VideoCodec
-    let adapter = format!("luid_0x{:08X}_0x{:08X}", luid.1 as u32, luid.0);
+    let adapter = format!("luid_0x{:08x}_0x{:08x}", luid.1 as u32, luid.0);
     let mut query = PDH_HQUERY::default();
     let mut counter = PDH_HCOUNTER::default();
     // SAFETY: the query and counter handles are written by PDH and used only on this thread; the query lives for the
@@ -1695,11 +1693,12 @@ fn decoder_share(counter: PDH_HCOUNTER, adapter: &str, items: &mut Vec<u64>) -> 
     let mut engines = Vec::<(u32, f64)>::new();
     for item in entries {
         // SAFETY: PDH wrote a terminated name for each item
-        let Ok(name) = (unsafe { item.szName.to_string() }) else {
+        // the LUID's hex digits are matched whatever their case
+        let Ok(name) = (unsafe { item.szName.to_string() }).map(|n| n.to_ascii_lowercase()) else {
             continue;
         };
         if !name.contains(adapter)
-            || !(name.ends_with("engtype_VideoDecode") || name.ends_with("engtype_VideoCodec"))
+            || !(name.ends_with("engtype_videodecode") || name.ends_with("engtype_videocodec"))
         {
             continue;
         }
