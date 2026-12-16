@@ -447,12 +447,21 @@ export function NumberField(
   const display = () => props.shown ?? number();
   const editing = signal(false);
   const draft = signal('');
+  let escape: (() => void) | undefined;
+  const finish = () => {
+    escape?.();
+    escape = undefined;
+    editing.set(false);
+  };
+  if (props.adaptive) cleanup(() => escape?.());
   let before = 0;
   const s = (): Scrub => props;
   const drag = scrubbing(s, () => {
     before = props.value;
     draft.set(props.shown === undefined ? number() : '');
     editing.set(true);
+    // Take priority over the Studio's clear-selection shortcut only while typing.
+    if (props.adaptive) escape = keymap.bind('escape', cancel, { when: 'always', overFocused: true });
   });
   const typed = (t: string) => {
     draft.set(t);
@@ -461,7 +470,7 @@ export function NumberField(
   };
   const done = () => {
     if (!editing()) return;
-    editing.set(false);
+    finish();
     const n = snap(Number(draft().trim()), props);
     if (props.onSet) {
       if (draft().trim() && Number.isFinite(Number(draft().trim()))) props.onSet(n);
@@ -474,11 +483,9 @@ export function NumberField(
   };
   const cancel = () => {
     if (!editing()) return;
-    editing.set(false);
+    finish();
     if (!props.onSet) props.onChange(before);
   };
-  // The Studio's clear-selection shortcut also handles Escape over a focused input.
-  if (props.adaptive) effect(() => (editing() ? keymap.bind('escape', cancel, { when: 'always', overFocused: true }) : undefined));
   const width = () => (props.adaptive ? numberWidth(display()) : 64);
   const box = 'h-7 shrink-0 rounded-(--radius-xs) px-(--space-2)';
   const words = `tabular-nums text-right text-(length:--type-label-large) leading-(--type-label-large-line) font-medium`;
