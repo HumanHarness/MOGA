@@ -24,7 +24,7 @@ import { runOperation } from '../ops/operation.ts';
 import type { PackageItem } from '../ops/package-format.ts';
 import { placeholderOf } from '../ops/placeholder.ts';
 import { thumbFile, thumbOf } from '../ops/thumb.ts';
-// the operations, which a cover runs (preview_component, import_package)
+// the operations, which a cover runs (still, import_package)
 import '../ops/registry.ts';
 
 type Row = {

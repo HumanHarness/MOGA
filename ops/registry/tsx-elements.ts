@@ -1,3 +1,4 @@
+import { rigControls } from '../../core/tsx-inputs.ts';
 // Element edits of a TSX composition (compositions/<name>.tsx), step 4 batch 2: set_param and set_props as tree edits of
 // the file. A value is an attribute: set where it rests (its source written), or at a moment, where its keyframe list
 // takes it (core/tsx-values.ts) and the list's keyframes move, ease or go (core/tsx-time.ts). Same inputs as on a JSON
@@ -79,7 +80,8 @@ export function tsxSetParam(ctx: Context, rel: string, i: SetParamInput) {
     const { element, attr, el } = where(names[0]!);
     const src = instanceAttrs(el, tree)[attr];
     const now = src === undefined ? null : valueOf(src);
-    if (now?.kind === 'source' || now?.kind === 'ref') throw new Error(`${attr} has a formula, path or binding. Edit its source to preserve the track.`);
+    if ((now?.kind === 'source' && !rigControls(el)[attr]?.type.startsWith('point')) || now?.kind === 'ref')
+      throw new Error(`${attr} has a formula, path or binding. Edit its source to preserve the track.`);
     if (i.t === undefined) {
       if (now?.kind === 'keys') throw new Error(`${attr} has keyframes: give t, the moment to set`);
       tree = ok(setAttr(tree, element, attr, attrSource(i.value)));

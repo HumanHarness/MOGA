@@ -21,5 +21,5 @@ times, including keyframes and holds. Use `undo` if the result differs. Keep the
 
 Use `search { kind: "component" }` to find definitions by tag, parameter or import path. Use the returned
 `ref` with `lookup` or the exact `name` with `read_item component <name>`. Old tags still expose their
-schema and package metadata. `preview_component` inspects old packages. For new work, define reusable TSX content
+schema and package metadata. `look { component: "../components/badge.tsx", t: [0, 1] }` previews the exact import returned in `from`. Use `still` with the same arguments for individual PNGs. Old packages use their tag. For new work, define reusable TSX content
 as above. A component's source lives in the project. A placement's values and keyframes live in its composition.

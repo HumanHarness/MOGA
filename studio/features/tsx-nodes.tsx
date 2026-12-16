@@ -28,6 +28,8 @@ import { iconsOnly } from './tab-layout';
 import { editTsx, tsxState, tsxOpen, tsxFormat } from './tsx-open';
 import { DrivenField } from './graph-focus';
 import { readMap } from '../../core/tsx-mapping.ts';
+import { rigControls } from '../../core/tsx-inputs.ts';
+import { RigField, showRig } from './rig-field';
 import { Field } from './tsx-field';
 import { valueOf } from '../../core/tsx-values.ts';
 import { byName, focusParam, lookOf, params, stopHere, toggleKey, type Param } from './params';
@@ -528,6 +530,26 @@ function LayerValues(props: { only?: boolean; layer: TsxEl; more: boolean }) {
           </View>
         </Branch>
       </If>
+      <If when={props.layer.tag === 'Null' && !props.only}>
+        <View class="ml-(--space-8)">
+          <Button
+            size="sm"
+            variant="text"
+            icon="workflow"
+            label={tr('graph.controls')}
+            testID={'rig-open-' + props.layer.id}
+            onPress={() => showRig(props.layer.id)}
+          />
+          <Each of={Object.entries(rigControls(props.layer))} key={(r) => r[0] + r[1].type}>
+            {(r) => (
+              <View class="flex-row h-10 items-center gap-(--space-1)">
+                <Text class={SMALL + ' text-foreground'}>{r()[0]}</Text>
+                <RigField el={props.layer} name={r()[0]} control={r()[1]} id={'control-' + props.layer.id + '-' + r()[0]} />
+              </View>
+            )}
+          </Each>
+        </View>
+      </If>
       <NodeValues only={props.only} layer="" node={props.layer} more={props.more} />
     </View>
   );
@@ -630,7 +652,7 @@ function NodeValues(props: { only?: boolean; layer: string; node: TsxEl; more?: 
   // its transform shown at the defaults it is drawn with where it does not write them (tsx-transform-3d.ts)
   const sources = computed(() => ({ ...Object.fromEntries(transform()), ...attributes(props.node, tsxState().tree ?? undefined) }));
   const visibleNames = () => {
-    const attrs = Object.keys(sources()).filter((a) => a !== 'id');
+    const attrs = Object.keys(sources()).filter((a) => a !== 'id' && (props.only || !Object.hasOwn(rigControls(props.node), a)));
     if (props.layer) return attrs;
     if (props.node.tag === 'Layer') return [...new Set([...TRANSFORM, ...attrs.filter((a) => !['start', 'duration', 'end', 'fps'].includes(a))])];
     // its transform first, 3D under a camera (tsx-transform-3d.ts), then what else it writes

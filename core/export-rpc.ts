@@ -42,7 +42,7 @@ export const exportInputs = {
       preview: {
         type: 'boolean',
         default: true,
-        description: 'Put light and dark covers in it (the frame of preview_component that shows the most of it, cut to what it draws), shown on its card',
+        description: 'Put light and dark covers in it (the standalone frame that shows the most of it, cut to what it draws), shown on its card',
       },
     },
   },

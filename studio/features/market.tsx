@@ -8,7 +8,7 @@
 // favorites), so it works signed out. A card's cover or title opens it over the list: a package's page
 // (market-detail.tsx: its items, each to open in turn) or an item's (market-item-detail.tsx: playing, large). Its rail
 // switch opens it straight away, where the library's 在线 section is a scope switch away.
-import { cleanup, effect, Scroll, signal, Text, untracked, View, type JSX } from 'nsh';
+import { cleanup, Scroll, signal, Text, View, type JSX } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { Button } from '../ui/button';
 import { Chip } from '../ui/chip';
@@ -36,8 +36,10 @@ export function MarketPane(props: { page?: boolean; head?: JSX.Element; enter?: 
   const typed = signal('');
   const query = signal('');
   const filter = signal<PackageFilter>('all');
-  /** the order, or 我的收藏 (mine) */
+  /** the order picked, or 我的收藏 (mine) */
   const sort = signal<HubSort | 'mine'>('hot');
+  /** the order the list is in: signed out, 我的收藏 has nobody's to list, so 热门 (picked again on signing in) */
+  const sorted = (): HubSort | 'mine' => (sort() === 'mine' && !account() ? 'hot' : sort());
   /** the hot tag the list is narrowed to ('' none) */
   const tag = signal('');
   // the package whose page covers the list (which keeps its scroll underneath), and the item over that
@@ -45,8 +47,8 @@ export function MarketPane(props: { page?: boolean; head?: JSX.Element; enter?: 
   const item = signal<HubItem | null>(null);
   /** the list an item was opened from: its 导入 there marks it here too */
   const itemFrom = signal<ReturnType<typeof useItems> | null>(null);
-  const favs = () => sort() === 'mine';
-  const order = (): HubSort => (favs() ? 'hot' : (sort() as HubSort));
+  const favs = () => sorted() === 'mine';
+  const order = (): HubSort => (favs() ? 'hot' : (sorted() as HubSort));
   const o = useOnline({ q: query, sort: order, favs, kind: filter, tag, open, enter: props.enter });
   const itemChip = () => isMediaFilter(filter()) || isItemFilter(filter());
   // one kind of item under its chip; under 全部, what a search finds of every kind after the packages
@@ -62,10 +64,6 @@ export function MarketPane(props: { page?: boolean; head?: JSX.Element; enter?: 
     tag.set('');
     stopSound();
   };
-  // signed out, 我的收藏 has nobody's to list
-  effect(() => {
-    if (!account() && untracked(favs)) sort.set('hot');
-  });
   // leaving the panel stops what plays in it
   cleanup(stopSound);
   // the end of the list about a screen away: the next page, of packages while there are more, then of items
@@ -100,7 +98,7 @@ export function MarketPane(props: { page?: boolean; head?: JSX.Element; enter?: 
           {props.page ? (
             <Segmented
               items={sorts().map((x) => ({ value: x.value, label: x.title }))}
-              value={sort() as string}
+              value={sorted() as string}
               onChange={(v) => sort.set(v as HubSort | 'mine')}
               size="md"
               testID="market-sort"
@@ -108,7 +106,7 @@ export function MarketPane(props: { page?: boolean; head?: JSX.Element; enter?: 
           ) : (
             <Picker
               items={sorts()}
-              value={sort()}
+              value={sorted()}
               onChange={(v) => sort.set(v as HubSort | 'mine')}
               label={tr('market.sort.label')}
               lead="arrow-down-wide-narrow"
@@ -158,7 +156,7 @@ export function MarketPane(props: { page?: boolean; head?: JSX.Element; enter?: 
       <Scroll class="flex-1" contentClass={props.page ? 'px-(--space-7) pb-(--space-7)' : 'px-(--space-4) pb-(--space-4)'} testID="market-list">
         <View class="gap-(--space-3)">
           {itemChip() ? (
-            <ItemList m={m} empty={{ title: tr(sort() === 'rising' && !query() ? 'market.empty_rising' : 'market.empty') }} onLoadMore={more} />
+            <ItemList m={m} empty={{ title: tr(sorted() === 'rising' && !query() ? 'market.empty_rising' : 'market.empty') }} onLoadMore={more} />
           ) : (
             <>
               <OnlineList o={o} page={props.page} quiet={() => listed() === 'any' && !!m.found()?.length} onLoadMore={more} />

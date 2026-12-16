@@ -16,8 +16,9 @@ const run = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-kiko-'));
 const dir = path.join(run, 'project');
 const file = 'compositions/acceptance.tsx';
 const fanout = process.argv.includes('--fanout');
+const rig = process.argv.includes('--controls');
 const trace = fanout || process.argv.includes('--trace');
-const check = trace ? 'checkTrace' : process.argv.includes('--mapping') ? 'checkMapping' : 'checkKiko';
+const check = rig ? 'checkControls' : trace ? 'checkTrace' : process.argv.includes('--mapping') ? 'checkMapping' : 'checkKiko';
 const mapping = process.argv.includes('--mapping');
 const theme = process.argv.includes('--dark') ? 'dark' : 'light';
 process.env.MOGA_HOME = path.join(run, 'home');
@@ -27,7 +28,7 @@ const entryFile = path.join(dir, file);
 const driver = `export const meta = {"controls":[{"id":"wind","element":"drift","attr":"value","type":"slider","scope":"composition","min":0,"max":1,"step":0.01}]};`;
 fs.writeFileSync(
   entryFile,
-  mapping || trace
+  rig || mapping || trace
     ? `import Kiko from '../components/kiko.tsx';
 ${driver.replace('"id":"wind"', '"id":"wind","label":"风力"')}
 export default (
@@ -45,6 +46,34 @@ export default (
         .replace('<Row id="line"', '<Kiko id="twin" yaw={0} slotOf={ref("end")} scale={0.32} y={102} x={540} />\n    <Row id="line"'),
 );
 const ctx = createContext(dir);
+if (rig) {
+  fs.writeFileSync(
+    entryFile,
+    fs
+      .readFileSync(entryFile, 'utf8')
+      .replace(/^export const meta.*$/m, '')
+      .replaceAll(' alive={0}', '')
+      .replace(/<Null.*\/>/, ''),
+  );
+  await registry.run(
+    'add_null',
+    {
+      composition: 'acceptance',
+      id: 'rig',
+      controls: {
+        turn: { type: 'number', default: 18, min: -60, max: 60 },
+        bias: { type: 'number', default: -12, min: -60, max: 60 },
+        autoBlink: { type: 'boolean', default: true },
+        accent: { type: 'color', default: '#ed7357' },
+        gaze: { type: 'point2', default: [4, 2] },
+        aim: { type: 'point3', default: [1, 2, 3] },
+        pose: { type: 'choice', options: ['Idle', 'Wave'], default: 'Idle' },
+        subject: { type: 'element', default: 'kiko' },
+      },
+    },
+    ctx,
+  );
+}
 if (trace) {
   const change = async (element: string, mapping: Record<string, unknown>) =>
     registry.run('edit_elements', { composition: 'acceptance', elements: [{ element, mapping }] }, ctx);
@@ -110,6 +139,20 @@ try {
       }
       const result = await compileTsx(dir, file);
       assert(result.composition, JSON.stringify(result.diagnostics));
+      if (rig) {
+        const read = async (element: string) => (await tsxElementParams(ctx, file, { element, t: 0 })).now!;
+        const a = await read('kiko'),
+          b = await read('twin');
+        assert.equal(a.yaw, 24);
+        assert.equal(b.yaw, theme === 'dark' ? 18 : 12);
+        const end = async (element: string) => (await tsxElementParams(ctx, file, { element, t: 1 })).now!;
+        assert.equal((await end('kiko')).yaw, 36);
+        assert.equal((await end('twin')).yaw, theme === 'dark' ? 30 : 24);
+        assert.equal(b.glassesColor, '#ed7357');
+        assert.equal(a.blink, false);
+        assert.ok((await tsxElementParams(ctx, file, { element: 'rig' })).params.find((p) => p.name === 'turn')?.stops?.length);
+        continue;
+      }
       if (trace) {
         for (const [t, wind] of [
           [0, 0],
@@ -166,7 +209,7 @@ try {
       assert.equal(get('parent')?.value, 'drift');
       assert.match(fs.readFileSync(path.join(dir, file), 'utf8'), /slotOf=\{ref\(['"]seat['"]\)\}/);
     }
-    const capture = path.join(out, trace ? (fanout ? 'fanout-kiko' : 'chain-kiko') : mapping ? 'mapped-kiko' : 'kiko');
+    const capture = path.join(out, rig ? 'controls-kiko' : trace ? (fanout ? 'fanout-kiko' : 'chain-kiko') : mapping ? 'mapped-kiko' : 'kiko');
     fs.cpSync(path.join(repo, 'engine/fixture/projects/kiko'), capture, { recursive: true });
     fs.cpSync(path.join(dir, 'components'), path.join(capture, 'components'), { recursive: true });
     fs.copyFileSync(path.join(dir, file), path.join(capture, file));

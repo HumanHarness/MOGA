@@ -19,8 +19,8 @@ try {
   const release: (() => void)[] = [];
   const gates = Array.from({ length: 4 }, () => new Promise<void>((ok) => release.push(ok)));
   let requests = 0;
-  await page.route('**/api/ops/preview_component', async (route) => {
-    await gates[requests++];
+  await page.route('**/api/ops/still', async (route) => {
+    if (route.request().postDataJSON()?.component) await gates[requests++];
     await route.continue();
   });
   await page.getByTestId('rail-library').click();

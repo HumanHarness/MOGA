@@ -23,7 +23,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.waitFor('id:stage-ready', { timeout: 20000 });
     await app.keyboard.press('mod+k');
     await app.waitFor('id:palette-grid', { timeout: 3000 });
-    // components: the kit's button, drawn on its own (preview_component)
+    // components: the kit's button, drawn on its own (look)
     await app.type('id:palette-input', 'button');
     await app.waitFor('id:cover-component-m3e-button', { timeout: 30000 });
     await app.waitFor('id:cover-component-m3e-icon-button', { timeout: 30000 });

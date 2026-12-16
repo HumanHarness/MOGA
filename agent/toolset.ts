@@ -17,7 +17,20 @@ const ASK_TOOL = 'ask_person';
 const REPORT_TOOL = 'report_to_orchestrator';
 
 /** What the agent reaches for on almost every turn: read, edit, check, look, find feedback. */
-export const CORE = ['get_composition', 'timeline', 'trail', 'element_params', 'edit_elements', 'edit_tsx', 'look', 'search', 'describe', 'inbox'];
+export const CORE = [
+  'get_composition',
+  'timeline',
+  'trail',
+  'element_params',
+  'edit_elements',
+  'add_null',
+  'link_value',
+  'edit_tsx',
+  'look',
+  'search',
+  'describe',
+  'inbox',
+];
 /** The app's own operations: a conversation inside MOGA has no use for them. */
 export const APP_ONLY = new Set(
   (
@@ -176,6 +189,7 @@ export const AREAS: [string, string[]][] = [
       'add_sound',
       'add_camera',
       'add_null',
+      'link_value',
       'set_parent',
       'move_camera',
       'look_at',
@@ -184,7 +198,6 @@ export const AREAS: [string, string[]][] = [
     ],
   ],
   ['Design tokens', ['put_token', 'delete_token', 'import_tokens', 'curve_presets']],
-  ['Components', ['preview_component']],
   [
     'Feedback and examples',
     ['note', 'list_feedback_tags', 'recall_feedback', 'mark_read', 'mark_example', 'promote_example', 'guard_example', 'check_examples'],

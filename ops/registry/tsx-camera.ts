@@ -5,6 +5,7 @@
 // filming where its time holds. Linking a layer to a parent keeps it where it is, as After Effects' parent pick whip
 // does: its own values are worked out again in the parent's space. Each one change, one undo. Part of the operation
 // registry (DP6).
+import { controlSchema, linkValue } from './tsx-link.ts';
 import { editTree } from '../../core/tsx-edits.ts';
 import { findElement } from '../../core/tsx-attr.ts';
 import { freeId, type TsxEl, type TsxTree } from '../../core/tsx-tree.ts';
@@ -51,7 +52,14 @@ function addLayer(ctx: Context, rel: string, tag: string, want: string, id: stri
   const own = { ...attrs, ...(time.at ? { start: tidy(time.at) } : {}), ...(time.dur !== undefined ? { duration: tidy(time.dur) } : {}) };
   const made = id ?? freeId(want, taken);
   const written = Object.fromEntries(Object.entries(own).map(([k, v]) => [k, attrSource(v)]));
-  tree = ok(editTree(tree, { edit: 'add', parent: root.id, element: { tag, id: made, attrs: written }, at: root.children.length }));
+  tree = ok(
+    editTree(tree, {
+      edit: 'add',
+      parent: root.id,
+      element: { tag, id: made, attrs: written },
+      at: tag === 'Null' && attrs.controls ? 0 : root.children.length,
+    }),
+  );
   writeTsxTree(ctx.project.dir, rel, tree);
   return { element: made };
 }
@@ -67,11 +75,12 @@ export function addCamera(ctx: Context, i: { composition: string; id?: string; l
   return addLayer(ctx, rel, 'Camera', 'camera', i.id, { x: tidy(w / 2), y: tidy(h / 2), lens: `${mm}mm` }, i);
 }
 
-export function addNull(ctx: Context, i: { composition: string; id?: string; x?: number; y?: number; z?: number } & Timed) {
+export function addNull(ctx: Context, i: { composition: string; id?: string; controls?: Record<string, unknown>; x?: number; y?: number; z?: number } & Timed) {
   const rel = fileOf(ctx, i.composition);
   const root = readTsx(ctx.project.dir, rel).tree.root[0]!;
   const at = { x: i.x ?? tidy(rootNumber(root, 'width', 1920) / 2), y: i.y ?? tidy(rootNumber(root, 'height', 1080) / 2), ...(i.z ? { z: i.z } : {}) };
-  return addLayer(ctx, rel, 'Null', 'null', i.id, at, i);
+  if (i.controls && (i.at || i.dur !== undefined)) throw Error('Controls need the composition clock');
+  return addLayer(ctx, rel, 'Null', 'null', i.id, i.controls ? { ...at, controls: i.controls } : at, i);
 }
 
 /** Its place as plain numbers, or which value moves (keyframes, an expression) so it has no one place to keep. */
@@ -154,6 +163,7 @@ const TIME = {
 };
 
 export const CAMERA_OPERATIONS: Operation[] = [
+  linkValue,
   {
     name: 'add_camera',
     fr: 'FR1',
@@ -188,6 +198,7 @@ export const CAMERA_OPERATIONS: Operation[] = [
       properties: {
         composition: S.composition,
         id: { type: 'string', description: 'Its id (default: "null", or the next free one)' },
+        controls: controlSchema,
         x: { type: 'number' },
         y: { type: 'number' },
         z: { type: 'number' },
