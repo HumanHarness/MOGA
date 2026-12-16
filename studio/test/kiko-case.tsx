@@ -45,6 +45,9 @@ export function checkKiko(server: string, colorScheme: 'dark' | 'light', reopen:
       if (app.shows('id:error-notice-close')) await app.press('id:error-notice-close');
       if (!reopen) await shot('start');
       await app.waitFor('id:graph-ref-line-kiko-slotOf');
+      // Collapse the composition controls so the instance row is in view on short displays.
+      await app.press('id:tsx-composition-properties');
+      await app.waitFor('id:tsx-layer-kiko-properties');
       await app.press('id:tsx-layer-kiko-properties');
       await app.wait(350);
       await app.scroll('id:tsx-rows', 300);
