@@ -7,7 +7,7 @@ import { context, signal, Text, untracked, View, type JSX } from 'nsh';
 import { TextView, type MarkdownExtension, type TextViewCustomNode } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
 import { chats, media, openChat, versions } from '../store';
-import { openSide } from '../panels';
+import { showChat } from './hub-view';
 import { Chip } from '../ui/chip';
 import { KIND_ICON } from './assets-library';
 import { elementChip, itemChip, show, type Shown } from './call-chips';
@@ -74,7 +74,7 @@ function drawn(m: Mention): Drawn {
         icon: 'message-square',
         gone: !c,
         open: () => {
-          openSide('chat');
+          showChat();
           void openChat(m.id);
         },
       });

@@ -1,29 +1,38 @@
-// 批注, a panel beside the conversation (docs/decisions/feedback.md#feedback-bar): every piece of feedback on the
-// composition in front, in time order, filtered by 未解决 / 已解决 / 已失效 / 全部, by who said it, and to what is
-// picked (feedback-filter.ts). A row opens it as its dot on the feedback bar does (its card over the frame); pointing at
-// a row lights what it is about (feedback-lit.tsx).
-import { computed, Scroll, Text, View } from 'nsh';
+// 批注, the feedback side of 反馈 (feedback-hub.tsx, docs/decisions/feedback.md#feedback-panel): every piece of
+// feedback on the composition in front, in time order, filtered by 未解决 / 已解决 / 已失效 / 全部, by who said it, and
+// to what is picked (feedback-filter.ts). Pointing at a row lights what it is about (feedback-lit.tsx); a row opens the
+// piece here, as its dot on the feedback bar does while this side shows: what it is about (a chip goes there on the
+// timeline), its thread with the agent, its tags and verdicts, and a reply. At its foot, the batch: notes kept to be
+// handed together (hand-feedback.tsx).
+import { computed, Scroll, signal, Text, untracked, View } from 'nsh';
+import { Button as Press, RichEditor } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
-import { onScope, scoped, scopedComputed } from '../scope';
-import { registerPanel } from '../panels';
+import { scoped, scopedComputed } from '../scope';
+import { Icon } from '../ui/icon';
 import { Segmented } from '../ui/tabs';
 import { Switch } from '../ui/switch';
 import { Chip } from '../ui/chip';
 import { ListRow } from '../ui/list';
-import { IconButton } from '../ui/button';
+import { Hint, IconButton } from '../ui/button';
+import { spot } from '../ui/spot';
 import { LOOK } from '../ui/labels';
 import type { Tone } from '../ui/icon';
-import { fmt, selection, timeline } from '../store';
+import { fmt, noteComposition, noteOn, playhead, selection, timeline } from '../store';
+import { tellError } from '../error-notice';
+import { mentionEditor } from './say-mentions';
 import { idOfPath } from '../../core/feedback-targets.ts';
 import { noteFocused, picksOf } from './feedback';
 import { keyPicked } from './key-picked';
 import { labelOf } from './presence';
 import { items, type Item } from './said';
 import { openSaid } from './said-menu';
-import { settleNote } from '../notes';
+import { addNote, settleNote } from '../notes';
 import { lit, litOf } from './feedback-lit';
 import { FILTERS, inFilter, listed, type Filter, type Pick } from './feedback-filter';
 import { KIND } from './playbar-ticks';
+import { TargetChips } from './said-targets';
+import { NoteDetail } from './note-detail';
+import { Batch, held, watchListeners } from './hand-feedback';
 
 const filter = scoped<Filter>('open');
 const who = scoped<string | null>(null);
@@ -91,14 +100,14 @@ function badge(it: Item): { box: string; ink: Tone } {
   return { box: KIND[it.kind].box, ink: KIND[it.kind].ink };
 }
 
-function FeedbackPane() {
+function List() {
   const fps = () => timeline()?.fps ?? 30;
   const count = (f: Filter) => all().filter((it) => inFilter(it, f)).length;
   const authors = computed(() => [...new Map(all().map((it) => [it.who ?? '', it.whoName ?? it.who ?? ''])).entries()].filter(([k]) => k));
   const shown = computed(() => listed(all(), { filter: filter(), who: who(), pick: aboutPicked() ? pickNow() : null, fps: fps() }));
   const focused = (it: Item) => !!noteFocused() && noteFocused() === (it.note?.id ?? it.example?.id);
   return (
-    <View class="flex-1 gap-(--space-3) p-(--space-3)" testID="feedback-panel">
+    <View class="flex-1 gap-(--space-3) p-(--space-3)" testID="feedback-list-view">
       <Segmented
         value={filter()}
         items={FILTERS.map((f) => ({ value: f, label: tr(`feedback.filter_${f}`, { n: count(f) }) }))}
@@ -147,17 +156,151 @@ function FeedbackPane() {
   );
 }
 
-onScope(() => {
-  registerPanel({
-    id: 'feedback',
-    get title() {
-      return tr('panel.feedback');
-    },
-    icon: 'sticky-note',
-    place: 'side',
-    order: 15,
-    render: () => <FeedbackPane />,
-    // what still waits, on its rail switch
-    badge: () => all().filter((it) => inFilter(it, 'open')).length,
-  });
+/** What waits for the person here: open feedback (fixes waiting for their look among it), on 反馈's rail switch. */
+export const waitingCount = () => all().filter((it) => inFilter(it, 'open')).length;
+
+/** The piece open now, when it is on this composition. */
+const focusedItem = scopedComputed(() => {
+  const id = noteFocused();
+  return id ? (all().find((it) => (it.note?.id ?? it.example?.id) === id) ?? null) : null;
 });
+
+/** One piece opened: back to the list, what was said and when, what it is about, then its thread (NoteDetail). */
+function Detail(props: { it: Item }) {
+  const it = () => props.it;
+  return (
+    <Scroll class="flex-1" contentClass="gap-(--space-3) p-(--space-3)" testID="feedback-detail">
+      <View class="flex-row items-start gap-(--space-2)">
+        <IconButton icon="arrow-left" label={tr('hub.back')} size="sm" onPress={() => noteFocused.set(null)} testID="feedback-back" />
+        <View class={`mt-(--space-1) h-6 w-6 items-center justify-center rounded-(--radius-full) ${badge(it()).box}`}>
+          <Icon name={KIND[it().kind].icon} size={14} tone={badge(it()).ink} />
+        </View>
+        <View class="min-w-0 flex-1 gap-(--space-1)">
+          <Text class="text-(length:--type-body-large) leading-(--type-body-large-line) text-foreground" testID="feedback-detail-text">
+            {it().text}
+          </Text>
+          <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{supporting(it())}</Text>
+        </View>
+        <Settle it={it()} />
+      </View>
+      <If when={it().targets?.length}>
+        <TargetChips id={it().note?.id} targets={it().targets!} t={it().t} to={it().to} />
+      </If>
+      <NoteDetail />
+    </Scroll>
+  );
+}
+
+/** Writes a note straight from the panel, with nothing picked: about what the tab shows at the playhead, the elements
+ * and items it names by @ (the palette's pick, as in the selection toolbar's words). It waits in the batch as the
+ * toolbar's notes do. */
+function Say() {
+  const text = signal('');
+  const sending = signal(false);
+  const can = () => !!text().trim() && !!(noteComposition() || noteOn()) && !sending();
+  const send = async () => {
+    if (!untracked(can)) return;
+    sending.set(true);
+    try {
+      await addNote({ t: playhead() }, text().trim(), { mentions: m.mentions(), quote: false, held: true });
+      m.clear();
+    } catch (e) {
+      tellError(tr('hub.say_failed'), e);
+    } finally {
+      sending.set(false);
+    }
+  };
+  const m = mentionEditor(text, () => void send());
+  // tests and the guide type into it the way a person does (as the toolbar's words: selection-toolbar.tsx)
+  const inputSpot = spot('feedback-say-input', undefined, { value: () => text(), type: m.type });
+  return (
+    // one rounded box is the field, as the conversation's composer is (chat.tsx): the words, then @ and send under them
+    <View class="gap-(--space-1) rounded-(--radius-lg) bg-muted p-(--space-2)" testID="feedback-say">
+      <View ref={inputSpot} tooltip={<Hint>{tr('hub.say_hint')}</Hint>}>
+        <RichEditor
+          editor={m.ed}
+          placeholder={tr('hub.say_placeholder')}
+          accessibilityLabel={tr('hub.say_placeholder')}
+          onChange={m.change}
+          onCompositionChange={(e) => {
+            m.ime.change(e.composing);
+            m.composing.set(e.composing);
+          }}
+          class="max-h-40 min-h-10 px-(--space-2) pt-(--space-3) pb-(--space-1)"
+          classes={{ content: 'text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground', placeholder: 'text-muted-foreground' }}
+          testID="feedback-say-input"
+        />
+      </View>
+      <View class="flex-row items-center gap-(--space-1)">
+        <IconButton
+          icon="at-sign"
+          label={tr('chat.mention')}
+          size="sm"
+          onPress={() => {
+            m.ed.focus();
+            m.ed.insertContent('@');
+            m.change();
+          }}
+          testID="feedback-say-at"
+        />
+        <View class="flex-1" />
+        <IconButton
+          icon="send"
+          label={tr('toolbar.send_note_button')}
+          variant="filled"
+          disabled={!can()}
+          onPress={() => void send()}
+          testID="feedback-say-send"
+        />
+      </View>
+    </View>
+  );
+}
+
+/** The batch at the foot: closed to one line saying how many are kept, open to the batch itself. Closed while a piece
+ * is open, so its thread has the room. Its mark, words and chevron share one centre line, however many lines it has. */
+function Foot() {
+  const open = signal(false);
+  watchListeners();
+  return (
+    <View class="gap-(--space-2) bg-surface-container-low px-(--space-3) py-(--space-2)" testID="feedback-foot">
+      <If when={!focusedItem()}>
+        <Say />
+      </If>
+      <Press
+        ref={spot('feedback-batch', () => () => open.set(!untracked(open)))}
+        onPress={() => open.set(!open())}
+        accessibilityLabel={held() ? tr('feedback.hand', { n: held() }) : tr('feedback.batch')}
+        class="flex-row items-center gap-(--space-4) rounded-(--radius) bg-surface-container-high py-(--space-2) pl-(--space-4) pr-(--space-3) hover:bg-accent"
+        testID="feedback-batch"
+      >
+        <View class="h-8 w-8 items-center justify-center rounded-(--radius-full) bg-secondary-container">
+          <Icon name="list" size={16} tone="on-secondary-container" />
+        </View>
+        <View class="min-w-0 flex-1">
+          <Text class="truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">
+            {held() ? tr('feedback.hand', { n: held() }) : tr('feedback.batch')}
+          </Text>
+          <If when={held()}>
+            <Text class="truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{tr('hub.batch_hint')}</Text>
+          </If>
+        </View>
+        <Icon name={open() ? 'chevron-down' : 'chevron-up'} size={18} tone="muted-foreground" />
+      </Press>
+      <If when={open() && !focusedItem()}>
+        <Batch done={() => open.set(false)} class="gap-(--space-2)" style={{ maxHeight: 360 }} testID="feedback-batch-list" />
+      </If>
+    </View>
+  );
+}
+
+export function FeedbackPane() {
+  return (
+    <View class="flex-1" testID="feedback-panel">
+      <If when={focusedItem()} else={<List />}>
+        <Detail it={focusedItem()!} />
+      </If>
+      <Foot />
+    </View>
+  );
+}
