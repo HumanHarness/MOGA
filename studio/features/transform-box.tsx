@@ -14,7 +14,8 @@ import type { Point } from '../ui/spot';
 import { picksOf } from './feedback';
 import { cancelTransform, dropTransform, holdTransform, transformShown, type TransformDrag } from './held-transform';
 import { DRAG_SLOP } from './double-press';
-import { drawn, followed, pickAt } from './preview-stage';
+import { drawn, pickAt } from './preview-stage';
+import { followed } from './stage-follow';
 import { rows } from './timeline-rows';
 import { pathCancel, pathMove, pathPress, pathRelease } from './motion-path';
 

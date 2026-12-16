@@ -9,6 +9,7 @@
 // composition's sound plays from the renderer too (ext/moga-native/src/sound.rs), at the listening volume (`volume`).
 import { cleanup, gpuView, signal, untracked, type WebViewRef } from 'nsh';
 import { groundsLast, nearestOver } from '../../core/near.ts';
+import type { PreviewBox } from '../../core/preview-boxes.ts';
 import { onFrame, picks, type Box, type Outline } from '../../runtime/region.ts';
 import { base } from '../api';
 import { bind, here } from '../scope';
@@ -23,8 +24,8 @@ type Loaded = {
   pickable: Record<string, string>;
   tracks: boolean;
 };
-/** core/preview-boxes.ts `PreviewBox`, as the engine answers it: the local box's corners in frame pixels. */
-type EngineBox = { id: string; quad: [number, number][]; visible: boolean };
+/** core/preview-boxes.ts `PreviewBox`, as the engine answers it (engine/format/src/boxes.rs). */
+type EngineBox = PreviewBox;
 type Ask = { id: number; ask: object };
 type Answer = { id: number; answer?: unknown; error?: string };
 /** Values tuned by hand and not yet written, by element and prop (preview-stage.ts `Tuned`). */
@@ -131,9 +132,11 @@ const toBoxes = (got: EngineBox[]) =>
         ys = b.quad.map((q) => q[1]);
       const x = Math.min(...xs),
         y = Math.min(...ys);
+      // the box as drawn (turned, through a camera) goes along: the transform box's edge and handles are drawn from it
       return {
         id: b.id,
         box: { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y },
+        frame: b,
       };
     });
 
@@ -206,10 +209,10 @@ export function EngineView(props: {
     rate: rate(),
   });
   const owners = () => meta?.pickable ?? {};
-  const withScenes = (got: { id: string; box: Box }[]) =>
-    got.flatMap(({ id, box }) => {
+  const withScenes = (got: { id: string; box: Box; frame: PreviewBox }[]) =>
+    got.flatMap(({ id, box, frame }) => {
       const p = follow.find((f) => f.layer === id);
-      return p ? [{ scene: p.scene, layer: id, box }] : [];
+      return p ? [{ scene: p.scene, layer: id, box, frame }] : [];
     });
   /** Where the elements named are drawn at `seconds`, in drawing order (back to front). */
   const boxesAt = async (seconds: number, ids: string[]) => (meta && ids.length ? toBoxes(await ask<EngineBox[]>({ op: 'boxes', at: at(seconds), ids })) : []);

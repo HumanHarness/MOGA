@@ -7,7 +7,7 @@ import { createMotion, reduceMotion, Text, View, type JSX } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import type { Region } from '../api';
 import { LOOK } from '../ui/labels';
-import type { FollowedBox } from './preview-stage';
+import type { FollowedBox } from './stage-follow';
 import { outlinesOf, placeTabs, TAB_MAX } from './presence-where';
 import { Face, labelOf, othersHere } from './presence';
 import { landedHere } from './presence-changed';
