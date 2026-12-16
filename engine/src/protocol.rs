@@ -735,7 +735,7 @@ impl Session {
         let comp = self.comp.as_ref().ok_or("no source loaded")?;
         if self.solo.is_empty() && self.hidden.is_empty() {
             let painter = &mut self.painter;
-            return Ok(comp.frame_with(t, &mut |item, span| painter.laid(item, span, None)));
+            return Ok(comp.frame_lay(t, &mut *painter));
         }
         let solo: Vec<&str> = self.solo.iter().map(String::as_str).collect();
         let hidden: Vec<&str> = self.hidden.iter().map(String::as_str).collect();

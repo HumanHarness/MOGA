@@ -311,6 +311,40 @@ pub fn trim(path: &BezPath, start: f64, end: f64) -> BezPath {
     out
 }
 
+/// `trim` with After Effects' offset, which turns the trimmed span round the path and wraps
+/// past its end; with `each`, every subpath (each contour of a glyph) is trimmed by the same
+/// fractions at once instead of the whole path along its length.
+fn trim_by(path: &BezPath, start: f64, end: f64, offset: f64, each: bool) -> BezPath {
+    if !each {
+        return trim_wrapped(path, start, end, offset);
+    }
+    let mut out = BezPath::new();
+    let mut sub = BezPath::new();
+    for el in path.elements() {
+        if matches!(el, kurbo::PathEl::MoveTo(_)) && !sub.elements().is_empty() {
+            out.extend(trim_wrapped(&sub, start, end, offset));
+            sub = BezPath::new();
+        }
+        sub.push(*el);
+    }
+    out.extend(trim_wrapped(&sub, start, end, offset));
+    out
+}
+
+fn trim_wrapped(path: &BezPath, start: f64, end: f64, offset: f64) -> BezPath {
+    if end - start >= 1.0 {
+        return path.clone();
+    }
+    let from = (start + offset).rem_euclid(1.0);
+    let to = from + (end - start).max(0.0);
+    if to <= 1.0 {
+        return trim(path, from, to);
+    }
+    let mut out = trim(path, from, 1.0);
+    out.extend(trim(path, 0.0, to - 1.0));
+    out
+}
+
 /// The standard library's path makers, each centred on (0, 0).
 fn build(kind: Kind, [a, b, c, d]: [f64; 4]) -> BezPath {
     use kurbo::Shape as _;
@@ -369,6 +403,12 @@ pub enum Kind {
     /// a text split into units, its other nodes drawn once for each: its first child (or the text its `of` names) is the
     /// text, laid out and not drawn itself; each of the rest is placed at a unit's centre and reads that unit as `p`
     Units,
+    /// a text's glyphs as a Path (its first child, or the text its `in` names): laid out as the text is drawn, centred
+    /// where the text is placed, each glyph's contours in reading order, so path operations, trims and morphs take it
+    Outline,
+    /// a Path drawn from `start` to `end` of its length (0 to 1), moved along it by `offset`; with `each`, every subpath
+    /// (a glyph's strokes) trimmed one after another in turn, as a hand writes them
+    Trim,
     Image,
     Video,
     Text,
@@ -1258,6 +1298,8 @@ fn takes_in(kind: Kind) -> bool {
     matches!(
         kind,
         Kind::Units
+            | Kind::Outline
+            | Kind::Trim
             | Kind::Union
             | Kind::Intersect
             | Kind::Subtract
@@ -1504,6 +1546,15 @@ impl Compiler<'_, '_> {
                     Some("in"),
                     None,
                 ),
+                Some(n) if kind == Kind::Outline && n.kind != Kind::Text => self.error(
+                    "node-type",
+                    &format!("<Outline> `{id}` takes a <Text>; `{r}` is not one"),
+                    *span,
+                    Some(id),
+                    Some("in"),
+                    None,
+                ),
+                Some(n) if kind == Kind::Outline => taken.push(n.clone()),
                 Some(n) if !takes_drawn(kind) && !particles && !n.is_path() => self.error(
                     "node-type",
                     &format!("<{tag}> `{id}` takes Paths; `{r}` is not one"),
@@ -1539,6 +1590,8 @@ impl Compiler<'_, '_> {
                 "one or more nodes: what it lays out, in order",
             ),
             Kind::Solver | Kind::Instances => (1, 1, "exactly one set of particles"),
+            Kind::Outline => (1, 1, "exactly one <Text>"),
+            Kind::Trim => (1, 1, "exactly one Path"),
             _ => (1, usize::MAX, "one or more Paths"),
         };
         if n < least || n > most {
@@ -2284,6 +2337,8 @@ thread_local! {
     static CX: std::cell::Cell<*const ()> = const { std::cell::Cell::new(std::ptr::null()) };
     /// a text split by line is being laid out to count its lines
     static PROBING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// while `Comp::frame_lay` draws a frame: what turns a text into its glyphs' outline
+    static OUTLINER: std::cell::Cell<Option<*const (dyn Fn(&Item) -> BezPath + 'static)>> = const { std::cell::Cell::new(None) };
 }
 
 /// An element's place and size as laid out this frame (`size("id")`). One not laid out yet (drawn after what reads
@@ -3583,6 +3638,15 @@ const REPEAT: &[Spec] = &[
 /// a text's units, each drawing what the node holds: split by character, word, `auto` (Chinese, Japanese and Korean by
 /// character, the rest by word) or line
 const UNITS: &[Spec] = &[p("split", Type::Split, false, None)];
+const TRIM: &[Spec] = &[
+    p("start", Type::Number, true, Some((0.0, 1.0))),
+    p("end", Type::Number, true, Some((0.0, 1.0))),
+    p("offset", Type::Number, true, None),
+    p("each", Type::Bool, false, None),
+    DRAW[0],
+    DRAW[1],
+    DRAW[2],
+];
 const TEXT: &[Spec] = &[
     p("text", Type::String, true, None),
     p("font", Type::String, false, None),
@@ -3827,6 +3891,8 @@ fn specs(kind: Option<Kind>) -> Vec<&'static Spec> {
         Some(Kind::Audio) => AUDIO,
         Some(Kind::Repeat) => REPEAT,
         Some(Kind::Units) => UNITS,
+        Some(Kind::Outline) => BOOLEAN,
+        Some(Kind::Trim) => TRIM,
         Some(Kind::Image) => IMAGE,
         Some(Kind::Shader) => SHADER,
         Some(Kind::Video) => VIDEO,
@@ -3885,6 +3951,8 @@ fn tag_kind(tag: &str) -> Option<Kind> {
         "Audio" => Some(Kind::Audio),
         "Repeat" => Some(Kind::Repeat),
         "Units" => Some(Kind::Units),
+        "Outline" => Some(Kind::Outline),
+        "Trim" => Some(Kind::Trim),
         "Image" => Some(Kind::Image),
         "Shader" => Some(Kind::Shader),
         "Video" => Some(Kind::Video),
@@ -5534,13 +5602,15 @@ impl Compiler<'_, '_> {
         }
         let boolean = matches!(
             kind,
-            Kind::Union | Kind::Intersect | Kind::Subtract | Kind::Xor | Kind::Morph
+            Kind::Union | Kind::Intersect | Kind::Subtract | Kind::Xor | Kind::Morph | Kind::Trim
         );
         let children = if matches!(
             kind,
             Kind::Group
                 | Kind::Repeat
                 | Kind::Units
+                | Kind::Outline
+                | Kind::Trim
                 | Kind::Row
                 | Kind::Column
                 | Kind::Grade
@@ -5622,13 +5692,25 @@ impl Compiler<'_, '_> {
             if timed {
                 self.clip.pop();
             }
+            if kind == Kind::Outline && !has_attr(el, "in") {
+                for ch in children.iter().filter(|c| c.kind != Kind::Text) {
+                    self.error(
+                        "node-type",
+                        &format!("<Outline> `{id}` takes a <Text>; `{}` is not one", ch.id),
+                        el.opening_element.span,
+                        Some(&id),
+                        None,
+                        None,
+                    );
+                }
+            }
             if boolean && !has_attr(el, "in") {
                 for ch in &children {
                     if !ch.is_path() {
                         self.error(
                                 "not-a-path",
                                 &format!(
-                                    "<{tag}> combines paths; `{}` is not one (Rect, Ellipse, Polygon, Star, Path, Morph, Union, Intersect, Subtract, Xor, and groups or components of them are)",
+                                    "<{tag}> combines paths; `{}` is not one (Rect, Ellipse, Polygon, Star, Path, Morph, Union, Intersect, Subtract, Xor, Outline, Trim, and groups or components of them are)",
                                     ch.id
                                 ),
                                 el.opening_element.span,
@@ -7083,7 +7165,7 @@ impl Compiler<'_, '_> {
         el: &str,
         path: &str,
     ) -> Option<ColorExpr> {
-        let mut num = |me: &mut Self, a: &oxc_ast::ast::Argument| -> Option<Program> {
+        let num = |me: &mut Self, a: &oxc_ast::ast::Argument| -> Option<Program> {
             let e = a.as_expression()?;
             Some(Program::new(&me.lower(unparen(e), spec, el)?))
         };
@@ -9213,13 +9295,11 @@ impl Comp {
     }
 
     /// The frame at time `t` (seconds): every value sampled, a pure function of `t`. Texts are measured by an estimate;
-    /// [`Comp::frame_with`] measures them as they are laid out.
+    /// [`Comp::frame_lay`] measures them as they are laid out.
     pub fn frame(&self, t: f64) -> Frame {
         self.sampled(t, None)
     }
 
-    /// The frame at time `t`, a text's size (for a `<Row>` and `size()`) measured by `measure`: the painter that will
-    /// draw it, so the layout is the one drawn ([`crate::Painter::measure`]).
     /// Whether any element is a video clip: a film with none has nothing to read ahead.
     pub fn has_clips(&self) -> bool {
         fn any(nodes: &[Node]) -> bool {
@@ -9230,15 +9310,26 @@ impl Comp {
         any(&self.nodes)
     }
 
-    pub fn frame_with(
-        &self,
-        t: f64,
-        measure: &mut dyn FnMut(&Item, Option<[usize; 2]>) -> [f64; 4],
-    ) -> Frame {
-        let cell = std::cell::RefCell::new(measure);
+    /// The frame at `t`, a text's size (for a `<Row>` and `size()`) and its glyphs (for an `<Outline>`) by `lay`: the
+    /// painter that will draw it, so the layout is the one drawn.
+    pub fn frame_lay(&self, t: f64, lay: &mut dyn Lay) -> Frame {
+        let cell = std::cell::RefCell::new(lay);
+        let outline = |item: &Item| cell.borrow_mut().outline(item);
+        let outline: &(dyn Fn(&Item) -> BezPath + '_) = &outline;
+        // SAFETY: the lifetime is erased only for the thread-local, which is cleared before `outline` goes out of scope
+        let erased: *const (dyn Fn(&Item) -> BezPath + 'static) =
+            unsafe { std::mem::transmute(outline as *const (dyn Fn(&Item) -> BezPath + '_)) };
+        // put back on the way out, an unwind included, so the pointer never outlives `outline`
+        struct Restore(Option<*const (dyn Fn(&Item) -> BezPath + 'static)>);
+        impl Drop for Restore {
+            fn drop(&mut self) {
+                OUTLINER.with(|o| o.set(self.0));
+            }
+        }
+        let _restore = Restore(OUTLINER.with(|o| o.replace(Some(erased))));
         self.sampled(
             t,
-            Some(&|item: &Item, run: Option<[usize; 2]>| (cell.borrow_mut())(item, run)),
+            Some(&|item: &Item, run: Option<[usize; 2]>| cell.borrow_mut().laid(item, run)),
         )
     }
 
@@ -9337,6 +9428,45 @@ impl Comp {
 /// With a run of its text (bytes from, to): that run's box on the line it starts on, [x, y, w, h] from the text box's
 /// top left; without, [w, h, 0, 0].
 pub type Measure<'a> = dyn Fn(&Item, Option<[usize; 2]>) -> [f64; 4] + 'a;
+
+/// What lays out a frame's texts as they will be drawn: their sizes and runs ([`Measure`]), and their glyphs as one
+/// outline, centred on the text's place (what an `<Outline>` of it is).
+pub trait Lay {
+    fn laid(&mut self, item: &Item, run: Option<[usize; 2]>) -> [f64; 4];
+    fn outline(&mut self, item: &Item) -> BezPath;
+}
+
+/// A text's glyphs as one outline, by the painter drawing this frame; without one (a check, a test) each character as
+/// its box, as `Cx::text_size` estimates it.
+fn text_outline(item: &Item) -> BezPath {
+    if let Some(f) = OUTLINER.with(|o| o.get()) {
+        // SAFETY: set only by `Comp::frame_lay` for as long as the closure it points at is borrowed by that call
+        let f = unsafe { &*f };
+        return f(item);
+    }
+    let Item::Text { text, size, .. } = item else {
+        return BezPath::new();
+    };
+    let lines: Vec<&str> = text.split('\n').collect();
+    let h = size * 1.15;
+    let mut out = BezPath::new();
+    for (row, line) in lines.iter().enumerate() {
+        let em = |c: char| if (c as u32) >= 0x2e80 { 1.0 } else { 0.55 } * size;
+        let width: f64 = line.chars().map(em).sum();
+        let mut x = -width / 2.0;
+        let y = row as f64 * h - lines.len() as f64 * h / 2.0;
+        for c in line.chars() {
+            if !c.is_whitespace() {
+                out.extend(kurbo::Shape::path_elements(
+                    &kurbo::Rect::new(x, y + h * 0.2, x + em(c) * 0.9, y + h * 0.9),
+                    0.1,
+                ));
+            }
+            x += em(c);
+        }
+    }
+    out
+}
 
 /// What sampling a frame reads besides time: the path cache, and how a text is measured.
 struct Cx<'a> {
@@ -10309,7 +10439,9 @@ impl Node {
             | Kind::Union
             | Kind::Intersect
             | Kind::Subtract
-            | Kind::Xor => true,
+            | Kind::Xor
+            | Kind::Outline
+            | Kind::Trim => true,
             Kind::Group => !self.children.is_empty() && self.children.iter().all(Node::is_path),
             _ => false,
         }
@@ -10689,7 +10821,9 @@ impl Node {
                 Param::Fixed(_) | Param::Colors(_) => true,
                 Param::Expr(p) => !p.uses_t && !p.uses_i && !p.uses_arg && !p.uses_u,
                 Param::PathOf(f) => f.still(),
-                Param::ColorIf(_) | Param::ColorFn(_) | Param::Pick(_) => true,
+                Param::ColorIf(_) | Param::ColorFn(_) => true,
+                // a picked font changes an outline of the text
+                Param::Pick(p) => !p.0.uses_t && !p.0.uses_i && !p.0.uses_arg && !p.0.uses_u,
                 Param::Keys(_) | Param::Steps(_) | Param::Path(_) | Param::Arg(_) => false,
             }
         }
@@ -10772,6 +10906,73 @@ impl Node {
                 let key = key_of(&[key, progress.to_bits()]);
                 // a morph held at one progress (most of a poster's) is blended once
                 (paths.get(key, || (*prepared.at(progress)).clone()), key)
+            }
+            Kind::Outline => {
+                let Some(src) = self.children.first().filter(|c| c.kind == Kind::Text) else {
+                    return (Arc::new(BezPath::new()), 0);
+                };
+                let place = src.place(At {
+                    dx: 0.0,
+                    dy: 0.0,
+                    cam: None,
+                    ..t
+                });
+                let item = src.text_item(place, t);
+                let Item::Text {
+                    text,
+                    family,
+                    size,
+                    weight,
+                    w,
+                    letter_spacing,
+                    stretch,
+                    ..
+                } = &item
+                else {
+                    unreachable!()
+                };
+                let m = crate::placed(&place, 0.0, 0.0);
+                let mut key = vec![
+                    Kind::Outline as u64,
+                    path_key(text),
+                    path_key(family),
+                    size.to_bits(),
+                    weight.to_bits(),
+                    w.unwrap_or(-1.0).to_bits(),
+                    letter_spacing.unwrap_or(0.0).to_bits(),
+                    stretch.unwrap_or(100.0).to_bits(),
+                    // the painter's glyphs and the estimate without one are different outlines
+                    OUTLINER.with(|o| o.get().is_some()) as u64,
+                ];
+                key.extend(m.as_coeffs().map(f64::to_bits));
+                let key = key_of(&key);
+                (paths.get(key, || m * text_outline(&item)), key)
+            }
+            Kind::Trim => {
+                let (parts, key) = self.placed_children(t, paths);
+                let (start, end, offset) = (
+                    self.num("start", t, 0.0).clamp(0.0, 1.0),
+                    self.num("end", t, 1.0).clamp(0.0, 1.0),
+                    self.num("offset", t, 0.0),
+                );
+                let each = self.bool("each");
+                let key = key_of(&[
+                    key_of(&key),
+                    start.to_bits(),
+                    end.to_bits(),
+                    offset.to_bits(),
+                    each as u64,
+                ]);
+                (
+                    paths.get(key, || {
+                        let mut whole = BezPath::new();
+                        for (p, m) in &parts {
+                            whole.extend(*m * (**p).clone());
+                        }
+                        trim_by(&whole, start, end, offset, each)
+                    }),
+                    key,
+                )
             }
             Kind::Union | Kind::Intersect | Kind::Subtract | Kind::Xor => {
                 let (parts, key) = self.placed_children(t, paths);
@@ -11103,7 +11304,9 @@ impl Node {
             | Kind::Union
             | Kind::Intersect
             | Kind::Subtract
-            | Kind::Xor => {
+            | Kind::Xor
+            | Kind::Outline
+            | Kind::Trim => {
                 let b = kurbo::Shape::bounding_box(&*self.geometry(t, cx.paths).0);
                 if b.area() <= 0.0 && b.width() <= 0.0 && b.height() <= 0.0 {
                     return ([0.0, 0.0], [0.0, 0.0]);
@@ -11325,6 +11528,8 @@ impl Node {
                                     | Kind::Subtract
                                     | Kind::Xor
                                     | Kind::Morph
+                                    | Kind::Outline
+                                    | Kind::Trim
                             ),
                     })
                 }
@@ -11408,7 +11613,9 @@ impl Node {
             | Kind::Union
             | Kind::Intersect
             | Kind::Subtract
-            | Kind::Xor => {
+            | Kind::Xor
+            | Kind::Outline
+            | Kind::Trim => {
                 items.push(Item::Geometry {
                     place,
                     path: self.geometry(t, cx.paths).0,
@@ -14545,6 +14752,94 @@ export default (
         let part = trim(&ring, 0.25, 0.75);
         assert!((len(&part) / len(&ring) - 0.5).abs() < 1e-3);
         assert!(trim(&ring, 0.5, 0.5).is_empty());
+    }
+
+    #[test]
+    fn trim_by_wraps_its_offset_and_trims_each_subpath_at_once() {
+        use kurbo::{ParamCurveArclen, Shape as _};
+        let len = |p: &BezPath| p.segments().map(|s| s.arclen(1e-6)).sum::<f64>();
+        let ring = kurbo::Circle::new((0.0, 0.0), 10.0).to_path(1e-3);
+        // 0.8..1.2 is 0.8..1 and 0..0.2: two pieces, 40% of the length
+        let wrapped = trim_by(&ring, 0.0, 0.4, 0.8, false);
+        assert!((len(&wrapped) / len(&ring) - 0.4).abs() < 1e-3);
+        assert_eq!(
+            wrapped
+                .elements()
+                .iter()
+                .filter(|e| matches!(e, kurbo::PathEl::MoveTo(_)))
+                .count(),
+            2
+        );
+        // a small ring and a big one: along the length the half ends inside the big one; each takes half of both
+        let mut two = kurbo::Circle::new((0.0, 0.0), 1.0).to_path(1e-3);
+        two.extend(kurbo::Circle::new((50.0, 0.0), 10.0).to_path(1e-3));
+        let along = trim_by(&two, 0.0, 0.5, 0.0, false);
+        let each = trim_by(&two, 0.0, 0.5, 0.0, true);
+        assert!((len(&along) / len(&two) - 0.5).abs() < 1e-3);
+        assert!((len(&each) / len(&two) - 0.5).abs() < 1e-3);
+        let starts = |p: &BezPath| {
+            p.elements()
+                .iter()
+                .filter(|e| matches!(e, kurbo::PathEl::MoveTo(_)))
+                .count()
+        };
+        assert_eq!((starts(&along), starts(&each)), (2, 2));
+        let small = |p: &BezPath| {
+            p.segments()
+                .filter(|s| s.bounding_box().max_x() < 2.0)
+                .map(|s| s.arclen(1e-6))
+                .sum::<f64>()
+        };
+        assert!(
+            (small(&along) - len(&kurbo::Circle::new((0.0, 0.0), 1.0).to_path(1e-3))).abs() < 1e-3
+        );
+        assert!(
+            (small(&each) * 2.0 - len(&kurbo::Circle::new((0.0, 0.0), 1.0).to_path(1e-3))).abs()
+                < 1e-3
+        );
+    }
+
+    #[test]
+    fn a_text_outline_is_a_path_that_trims_and_combines() {
+        let out = compile(
+            r##"export default (
+  <Composition id="t" width={400} height={400}>
+    <Subtract id="cut" fill="#fff">
+      <Outline id="o"><Text id="w" text="AB" x={200} y={200} size={40} /></Outline>
+      <Rect id="r" x={200} y={200} w={400} h={4} />
+    </Subtract>
+    <Trim id="tr" end={0.5} each={true} stroke="#fff" strokeWidth={2}>
+      <Outline id="o2"><Text id="w2" text="AB" x={200} y={300} size={40} /></Outline>
+    </Trim>
+  </Composition>
+);"##,
+        );
+        assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+        let items = out.comp.unwrap().frame(0.0).items;
+        let paths: Vec<_> = items
+            .iter()
+            .filter_map(|i| match i {
+                Item::Geometry { path, .. } => Some(kurbo::Shape::bounding_box(&**path)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(paths.len(), 2, "{items:#?}");
+        // the text's glyphs sit where it is drawn: about its centre
+        assert!(
+            (paths[0].center().x - 200.0).abs() < 10.0
+                && (paths[0].center().y - 200.0).abs() < 10.0,
+            "{:?}",
+            paths[0]
+        );
+        assert!((paths[1].center().y - 300.0).abs() < 25.0, "{:?}", paths[1]);
+        let bad = compile(
+            r##"export default (
+  <Composition id="t" width={400} height={400}>
+    <Outline id="o"><Rect id="r" w={4} h={4} /></Outline>
+  </Composition>
+);"##,
+        );
+        assert!(bad.errors() > 0, "{:#?}", bad.diagnostics);
     }
 
     #[test]

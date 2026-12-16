@@ -312,6 +312,16 @@ pub struct Painter {
     held: [HashMap<String, Arc<media::Picture>>; 2],
 }
 
+impl format::Lay for Painter {
+    fn laid(&mut self, item: &Item, run: Option<[usize; 2]>) -> [f64; 4] {
+        Painter::laid(self, item, run, None)
+    }
+
+    fn outline(&mut self, item: &Item) -> BezPath {
+        self.text_outline(item, None)
+    }
+}
+
 impl Painter {
     /// A painter with the faces it is given and, when `device_fonts`, the device's own (the web has none to offer).
     pub fn new(device_fonts: bool) -> Self {
@@ -1382,7 +1392,7 @@ impl Painter {
     }
 
     /// A text's size as [`Painter::paint`] would lay it out: what a `<Row>` and `size()` place by
-    /// ([`crate::format::Comp::frame_with`]). Zero for anything else.
+    /// ([`crate::format::Comp::frame_lay`]). Zero for anything else.
     pub fn measure(&mut self, item: &Item, locale: Option<&str>) -> [f64; 2] {
         let [w, h, ..] = self.laid(item, None, locale);
         [w, h]
@@ -1506,6 +1516,110 @@ impl Painter {
             }
         }
         [0.0; 4]
+    }
+
+    /// A text's glyphs as one outline, laid out as it is drawn and centred on its place (a text is placed by its box's
+    /// centre): what an `<Outline>` of it is, for path operations. Each glyph's contours are subpaths in reading order.
+    pub fn text_outline(&mut self, item: &Item, locale: Option<&str>) -> BezPath {
+        let Item::Text {
+            text,
+            family,
+            size,
+            weight,
+            align,
+            w,
+            wrap,
+            letter_spacing,
+            line_height,
+            balance,
+            hug,
+            stretch,
+            tabular,
+            ..
+        } = item
+        else {
+            return BezPath::new();
+        };
+        let s = TextStyle {
+            text,
+            family,
+            size: *size as f32,
+            weight: *weight as f32,
+            brush: [0.0; 4],
+            align: align.as_deref(),
+            w: *w,
+            wrap: *wrap,
+            letter_spacing: *letter_spacing,
+            locale,
+            units: &[],
+            words: false,
+            cjk_alone: false,
+            lines: false,
+            typed: None,
+            hold: false,
+            caret: 0.0,
+            line_height: *line_height,
+            unit_mask: false,
+            balance: *balance,
+            hug: *hug,
+            mark: None,
+            stretch: *stretch,
+            tabular: *tabular,
+            stroke: None,
+            glyphs: None,
+            mark_line: 1.0,
+            unit_origin_y: None,
+            mark_fill: false,
+            mark_text: None,
+        };
+        let (layout, box_w, box_h, alignment) = self.lay_out(&s, text, &[]);
+        let mut out = BezPath::new();
+        for line in layout.lines() {
+            let lw = (line.metrics().advance - line.metrics().hanging_advance) as f64;
+            let first = line.items().find_map(|i| match i {
+                PositionedLayoutItem::GlyphRun(g) => Some(g.offset() as f64),
+                _ => None,
+            });
+            let dx = match alignment {
+                Alignment::Left => 0.0,
+                Alignment::Right => box_w - lw,
+                _ => (box_w - lw) / 2.0,
+            } - first.unwrap_or(0.0)
+                - box_w / 2.0;
+            for item in line.items() {
+                let PositionedLayoutItem::GlyphRun(run) = item else {
+                    continue;
+                };
+                let r = run.run();
+                let font = r.font();
+                let coords: Vec<i16> = r.normalized_coords().iter().map(|c| c.to_bits()).collect();
+                for g in run.positioned_glyphs() {
+                    let key = GlyphKey {
+                        font: font.data.id(),
+                        index: font.index,
+                        glyph: g.id,
+                        size: r.font_size().to_bits(),
+                        coords: coords.clone(),
+                    };
+                    let glyph = self
+                        .outlines
+                        .entry(key)
+                        .or_insert_with(|| {
+                            Arc::new(outline(
+                                font.data.as_ref(),
+                                font.index,
+                                g.id,
+                                r.font_size(),
+                                &coords,
+                            ))
+                        })
+                        .clone();
+                    let at = Affine::translate((g.x as f64 + dx, g.y as f64 - box_h / 2.0));
+                    out.extend(at * &*glyph);
+                }
+            }
+        }
+        out
     }
 
     /// Lays out a text as the stage's `.layer.text` lays it out and adds each glyph as a filled outline.
@@ -2674,6 +2788,40 @@ mod span_tests {
             "{a:?} {h}"
         );
         assert!((b[0] + b[2] - w).abs() < 1.0, "{b:?} {w}");
+    }
+}
+
+#[cfg(test)]
+mod outline_tests {
+    use super::*;
+
+    /// #1728: an `<Outline>` sampled with the painter is the glyphs it draws, a ring's hole and all, where the text is.
+    #[test]
+    fn an_outline_is_the_text_s_glyphs_where_it_is_drawn() {
+        let src = r##"export default (<Composition id="t" width={400} height={400} fps={10} duration={1}><Outline id="o" fill="#fff"><Text id="w" text="O" x={300} y={100} size={120} /></Outline></Composition>);"##;
+        let comp = crate::format::compile(src).comp.unwrap();
+        // the machine's own faces: the repository carries none
+        let mut p = Painter::new(true);
+        let frame = comp.frame_lay(0.0, &mut p);
+        let Some(Item::Geometry { path, .. }) = frame.items.first() else {
+            panic!("{:#?}", frame.items)
+        };
+        if path.elements().is_empty() {
+            eprintln!("no font on this machine to lay a text out with");
+            return;
+        }
+        let rings = path
+            .elements()
+            .iter()
+            .filter(|e| matches!(e, kurbo::PathEl::MoveTo(_)))
+            .count();
+        assert_eq!(rings, 2, "an O is two contours");
+        let b = kurbo::Shape::bounding_box(&**path);
+        assert!(
+            (b.center().x - 300.0).abs() < 15.0 && (b.center().y - 100.0).abs() < 30.0,
+            "{b:?}"
+        );
+        assert!((40.0..130.0).contains(&b.height()), "{b:?}");
     }
 }
 

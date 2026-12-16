@@ -416,9 +416,7 @@ fn run() -> Result<(), String> {
             .step_by(step)
             .map(|n| Line {
                 n,
-                frame: comp.frame_with(comp.time_of(n as i64), &mut |item, span| {
-                    painter.laid(item, span, None)
-                }),
+                frame: comp.frame_lay(comp.time_of(n as i64), &mut painter),
             })
             .collect();
         sample_ms = Some(t.elapsed().as_secs_f64() * 1e3 / list.len().max(1) as f64);
