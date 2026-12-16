@@ -10,7 +10,9 @@ import { Icon } from '../ui/icon';
 import { Picture } from '../ui/surface';
 import { LinearProgress } from '../ui/progress';
 import { menuOpener, RightMenu } from '../ui/menu';
-import { server, type ProjectEntry } from '../api';
+import { rpcIn, server, type ProjectEntry } from '../api';
+import { later } from '../background';
+import { note } from '../log';
 import { outPath } from '../file-url';
 import { info, mode } from '../store';
 import { here } from '../scope';
@@ -54,6 +56,23 @@ function freshFor(id: string) {
   return picture;
 }
 export const freshCover = (id: string, cover: NonNullable<ProjectEntry['cover']>) => freshFor(id).set({ cover, at: Date.now() });
+
+/** The projects whose missing cover was asked for in this run: each once. */
+const asked = new Set<string>();
+/** A project on this computer with compositions and no cover (never made: a project only ever closed, never left for
+ * the Home, or converted elsewhere): made in the background, one piece at a time while the Studio is quiet
+ * (studio/background.ts), and shown in place. */
+function coverLater(p: Pick<ProjectEntry, 'id' | 'cover' | 'compositions' | 'missing'>) {
+  if (p.cover || p.missing || !p.compositions || asked.has(p.id)) return;
+  asked.add(p.id);
+  later({
+    run: () =>
+      rpcIn(p.id, 'project_cover', {}).then(
+        (r) => freshCover(p.id, r.cover),
+        (e) => note('warn', 'studio.cover', { msg: (e as Error).message, data: { project: p.id } }),
+      ),
+  });
+}
 
 /** The project's cover in the theme on screen (the other theme's when it has only that one), from the server. */
 /** A cloud project's picture on the Hub (sent with its saves: ops/cloud.ts sendCover): a folder in the cloud that has
@@ -111,6 +130,7 @@ export function ProjectCard(props: { p: Row<ProjectEntry>; width: number }) {
 
 function LocalCard(props: { p: LocalProject; width: number }) {
   const p = () => props.p;
+  coverLater(props.p);
   const busy = () => workingIds().includes(p().id);
   const done = () => !busy() && doneIds().includes(p().id);
   const open = () => info()?.id === p().id;

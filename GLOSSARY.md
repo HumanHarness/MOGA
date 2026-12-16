@@ -267,6 +267,10 @@ _Avoid_: asset (for files), resource
 A lighter copy of a video for preview. A device can prepare local copies at several sizes or in different formats. The cloud copy stays 720p H.264 so another device can look, trim and keyframe before the original arrives. Stills and exports use the original.
 _Avoid_: preview file, low-res, thumbnail (a still)
 
+**Cover** (封面):
+The picture a card shows of a project, composition, asset or package: a frame drawn whole once, named by what it shows, and shrunk to the width the card asks for. A changed frame is a new cover; the old one is let go of with the rest of the cache. A package's cover is the one it carries.
+_Avoid_: thumbnail (for the cover itself; the shrunk file is its thumbnail), poster, preview image
+
 **Only on A** (只在 A 上):
 A media file whose bytes are on one device only and named by the project everywhere, with the reason on its entry: still uploading, the device offline, the space full, or kept off the cloud on purpose. Every copy shows it so; it is never a missing file.
 _Avoid_: half-synced, partial sync, missing (for this)

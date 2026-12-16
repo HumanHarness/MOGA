@@ -167,6 +167,8 @@ function coverFrame(r: Row): CoverFrame | undefined {
                 theme,
                 t: [t],
                 cover: true,
+                // a card's picture, shrunk where it is kept (an asset stays whole: it may be cut and enlarged)
+                width: 640,
               },
               w,
             ).then((x) => x[0])
