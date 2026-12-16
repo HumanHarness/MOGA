@@ -311,6 +311,123 @@ pub fn trim(path: &BezPath, start: f64, end: f64) -> BezPath {
     out
 }
 
+/// A path flattened to lines, each with its length so far along it: where on it a particle is born and where a text
+/// running along it puts each glyph.
+pub struct Flat {
+    lines: Vec<kurbo::Line>,
+    along: Vec<f64>,
+    bounds: kurbo::Rect,
+    closed: bool,
+}
+
+impl Flat {
+    pub fn new(path: &BezPath) -> Self {
+        let mut lines = vec![];
+        let (mut start, mut last) = (kurbo::Point::ZERO, kurbo::Point::ZERO);
+        let mut closed = false;
+        kurbo::flatten(path.iter(), 0.25, |el| match el {
+            kurbo::PathEl::MoveTo(p) => (start, last) = (p, p),
+            kurbo::PathEl::LineTo(p) => {
+                lines.push(kurbo::Line::new(last, p));
+                last = p;
+            }
+            kurbo::PathEl::ClosePath => {
+                if last != start {
+                    lines.push(kurbo::Line::new(last, start));
+                }
+                last = start;
+                closed = true;
+            }
+            _ => {}
+        });
+        // one that ends where it starts goes round as a closed one does
+        closed |= !lines.is_empty() && last.distance(start) < 1e-6;
+        let mut total = 0.0;
+        let along = lines
+            .iter()
+            .map(|l| {
+                total += l.length();
+                total
+            })
+            .collect();
+        Self {
+            lines,
+            along,
+            bounds: kurbo::Shape::bounding_box(path),
+            closed,
+        }
+    }
+
+    pub fn length(&self) -> f64 {
+        self.along.last().copied().unwrap_or(0.0)
+    }
+
+    /// The point `d` along it and the way it runs there (radians); a closed path goes round again, an open one has
+    /// none before its start or past its end.
+    pub fn at_length(&self, d: f64) -> Option<(kurbo::Point, f64)> {
+        let total = self.length();
+        if total <= 0.0 {
+            return None;
+        }
+        let d = if self.closed {
+            d.rem_euclid(total)
+        } else if (0.0..=total).contains(&d) {
+            d
+        } else {
+            return None;
+        };
+        let k = self
+            .along
+            .partition_point(|&a| a < d)
+            .min(self.lines.len() - 1);
+        let before = if k == 0 { 0.0 } else { self.along[k - 1] };
+        let l = self.lines[k];
+        let p = kurbo::ParamCurve::eval(&l, ((d - before) / l.length().max(1e-12)).clamp(0.0, 1.0));
+        let v = l.p1 - l.p0;
+        Some((p, v.y.atan2(v.x)))
+    }
+
+    fn winding(&self, p: kurbo::Point) -> i32 {
+        self.lines
+            .iter()
+            .map(|l| {
+                let (a, b) = (l.p0, l.p1);
+                let side = (b.x - a.x) * (p.y - a.y) - (p.x - a.x) * (b.y - a.y);
+                match (a.y <= p.y, b.y <= p.y) {
+                    (true, false) if side > 0.0 => 1,
+                    (false, true) if side < 0.0 => -1,
+                    _ => 0,
+                }
+            })
+            .sum()
+    }
+
+    /// Where a particle is born, from its own random numbers: a point of the area drawn from the box until one falls
+    /// inside (the nonzero rule, as it is filled), or of the edge by length. A path with no area, a line, gives birth
+    /// along itself.
+    fn birth(&self, on_edge: bool, pick: impl Fn(u64) -> f64) -> [f64; 2] {
+        if self.lines.is_empty() {
+            return [self.bounds.center().x, self.bounds.center().y];
+        }
+        if !on_edge {
+            for j in 0..64 {
+                let p = kurbo::Point::new(
+                    self.bounds.x0 + pick(2 * j) * self.bounds.width(),
+                    self.bounds.y0 + pick(2 * j + 1) * self.bounds.height(),
+                );
+                if self.winding(p) != 0 {
+                    return [p.x, p.y];
+                }
+            }
+        }
+        let d = pick(128) * self.length();
+        let (p, _) = self
+            .at_length(d.min(self.length()))
+            .unwrap_or((self.bounds.center(), 0.0));
+        [p.x, p.y]
+    }
+}
+
 /// `trim` with After Effects' offset, which turns the trimmed span round the path and wraps
 /// past its end; with `each`, every subpath (each contour of a glyph) is trimmed by the same
 /// fractions at once instead of the whole path along its length.
@@ -1183,7 +1300,7 @@ impl Compiler<'_, '_> {
         let taken: std::collections::HashSet<String> = self
             .read
             .iter()
-            .filter(|n| takes_in(n.kind) || n.kind == Kind::Emitter)
+            .filter(|n| takes_in(n.kind) || matches!(n.kind, Kind::Emitter | Kind::Text))
             .flat_map(|n| n.children.iter().map(|c| c.id.clone()))
             .chain(
                 effects
@@ -3754,6 +3871,7 @@ const TEXT: &[Spec] = &[
     p("unitRotateX", Type::Number, true, None),
     // where each unit scales and turns about, down its line's box: 0 its top, 1 its foot
     p("unitOriginY", Type::Number, false, Some((-2.0, 3.0))),
+    p("pathOffset", Type::Number, true, None),
 ];
 const COMP: &[Spec] = &[
     p("width", Type::Number, false, Some((1.0, 16384.0))),
@@ -5789,7 +5907,17 @@ impl Compiler<'_, '_> {
                         }),
                     );
             }
-            vec![]
+            let mut children = vec![];
+            if kind == Kind::Text {
+                self.named_source(
+                    el,
+                    &id,
+                    &mut children,
+                    ("Text", "path", "runs along a path", "a Path"),
+                    Node::is_path,
+                );
+            }
+            children
         };
         if kind == Kind::Shader
             && let Some(Param::Fixed(Value::Str(frag))) = props.get("frag")
@@ -6210,6 +6338,7 @@ impl Compiler<'_, '_> {
                 || (name == "map" && kind == Some(Kind::Displace))
                 || (name == "of" && matches!(kind, Some(Kind::Instances | Kind::Units)))
                 || (name == "from" && kind == Some(Kind::Emitter))
+                || (name == "path" && kind == Some(Kind::Text))
                 || (name == "in"
                     && kind.is_some_and(|k| {
                         takes_in(k)
@@ -9496,11 +9625,24 @@ fn text_outline(item: &Item) -> BezPath {
         let f = unsafe { &*f };
         return f(item);
     }
-    let Item::Text { text, size, .. } = item else {
+    let Item::Text {
+        text,
+        size,
+        path,
+        path_offset,
+        ..
+    } = item
+    else {
         return BezPath::new();
     };
     let lines: Vec<&str> = text.split('\n').collect();
     let h = size * 1.15;
+    // on a path: each character's middle along it from the offset, the first line's foot on it
+    let along = path.as_deref().map(|p| {
+        let flat = Flat::new(p);
+        (path_offset * flat.length(), flat)
+    });
+    let foot = lines.len() as f64 * h / 2.0 - h * 0.9;
     let mut out = BezPath::new();
     for (row, line) in lines.iter().enumerate() {
         let em = |c: char| if (c as u32) >= 0x2e80 { 1.0 } else { 0.55 } * size;
@@ -9508,13 +9650,23 @@ fn text_outline(item: &Item) -> BezPath {
         let mut x = -width / 2.0;
         let y = row as f64 * h - lines.len() as f64 * h / 2.0;
         for c in line.chars() {
-            if !c.is_whitespace() {
-                out.extend(kurbo::Shape::path_elements(
-                    &kurbo::Rect::new(x, y + h * 0.2, x + em(c) * 0.9, y + h * 0.9),
-                    0.1,
-                ));
-            }
+            let rect = kurbo::Rect::new(x, y + h * 0.2, x + em(c) * 0.9, y + h * 0.9);
             x += em(c);
+            if c.is_whitespace() {
+                continue;
+            }
+            let at = match &along {
+                Some((from, flat)) => match flat.at_length(from + rect.center().x) {
+                    Some((p, turn)) => {
+                        kurbo::Affine::translate(p.to_vec2())
+                            * kurbo::Affine::rotate(turn)
+                            * kurbo::Affine::translate((-rect.center().x, foot))
+                    }
+                    None => continue,
+                },
+                None => kurbo::Affine::IDENTITY,
+            };
+            out.extend(at * kurbo::Shape::to_path(&rect, 0.1));
         }
     }
     out
@@ -10969,7 +11121,12 @@ impl Node {
                     cam: None,
                     ..t
                 });
-                let item = src.text_item(place, t);
+                let mut item = src.text_item(place, t);
+                // on a path its glyphs are placed by the path, not by the text's own place
+                let on = src.text_path(t, paths);
+                if let Item::Text { path, .. } = &mut item {
+                    *path = on.as_ref().map(|(p, _)| p.clone());
+                }
                 let Item::Text {
                     text,
                     family,
@@ -10978,12 +11135,17 @@ impl Node {
                     w,
                     letter_spacing,
                     stretch,
+                    align,
+                    path_offset,
                     ..
                 } = &item
                 else {
                     unreachable!()
                 };
-                let m = crate::placed(&place, 0.0, 0.0);
+                let m = match on {
+                    Some(_) => kurbo::Affine::IDENTITY,
+                    None => crate::placed(&place, 0.0, 0.0),
+                };
                 let mut key = vec![
                     Kind::Outline as u64,
                     path_key(text),
@@ -10995,6 +11157,9 @@ impl Node {
                     stretch.unwrap_or(100.0).to_bits(),
                     // the painter's glyphs and the estimate without one are different outlines
                     OUTLINER.with(|o| o.get().is_some()) as u64,
+                    path_key(align.as_deref().unwrap_or("")),
+                    on.as_ref().map_or(0, |(_, k)| *k),
+                    path_offset.to_bits(),
                 ];
                 key.extend(m.as_coeffs().map(f64::to_bits));
                 let key = key_of(&key);
@@ -11272,6 +11437,8 @@ impl Node {
                 unit_origin_y: None,
                 mark_fill: false,
                 mark_text: None,
+                path: None,
+                path_offset: 0.0,
             }
         })
     }
@@ -11321,7 +11488,26 @@ impl Node {
                 .map(|_| self.num("unitOriginY", t, 0.5)),
             mark_fill: self.str("markStyle").as_deref() == Some("fill"),
             mark_text: self.color("markText", t),
+            path: None,
+            path_offset: self.num("pathOffset", t, 0.0),
         }
+    }
+
+    /// The path a `<Text>` runs along (its child, from its `path` in a `<Layer>`), where the text's parent places it.
+    fn text_path(&self, t: At, paths: &PathCache) -> Option<(Arc<BezPath>, u64)> {
+        let shape = self.children.first()?;
+        let t = At {
+            dx: 0.0,
+            dy: 0.0,
+            cam: None,
+            ..t
+        };
+        let (path, key) = shape.geometry(t, paths);
+        let m = crate::placed(&shape.place(t), 0.0, 0.0);
+        let mut k = vec![key];
+        k.extend(m.as_coeffs().map(f64::to_bits));
+        let key = key_of(&k);
+        Some((paths.get(key, || m * (*path).clone()), key))
     }
 
     /// How large it is laid out in a `<Row>` or `<Column>` (its box, before its own scale and turn, as CSS lays out
@@ -11582,6 +11768,8 @@ impl Node {
                                     | Kind::Morph
                                     | Kind::Outline
                                     | Kind::Trim
+                                    | Kind::Text
+                                    | Kind::Emitter
                             ),
                     })
                 }
@@ -11751,7 +11939,13 @@ impl Node {
             | Kind::Displace
             | Kind::Emitter
             | Kind::Solver => {}
-            Kind::Text => items.push(self.text_item(place, t)),
+            Kind::Text => {
+                let mut item = self.text_item(place, t);
+                if let Item::Text { path, .. } = &mut item {
+                    *path = self.text_path(t, cx.paths).map(|(p, _)| p);
+                }
+                items.push(item)
+            }
             Kind::Shader => items.push(Item::Shader {
                 place,
                 w: self.num("w", t, 100.0),
@@ -12010,7 +12204,12 @@ impl Node {
                 };
                 let item = std::rc::Rc::new(src.text_item(src.place(inner), inner));
                 let Item::Text {
-                    text, place: tp, ..
+                    text,
+                    place: tp,
+                    align,
+                    size,
+                    path_offset,
+                    ..
                 } = &*item
                 else {
                     unreachable!()
@@ -12024,11 +12223,35 @@ impl Node {
                 let split = self.str("split").unwrap_or_else(|| "auto".into());
                 let runs = unit_runs(text, &split, |r| cx.span_box(&item, r));
                 let n = runs.len();
+                // a text on a path: each unit's middle at its distance along the line, turned to the path, as the
+                // painter puts its glyphs (a unit's middle about 0.35 em above the baseline the path carries)
+                let along = src.text_path(inner, cx.paths).map(|(p, _)| {
+                    let flat = Flat::new(&p);
+                    let anchor = match align.as_deref() {
+                        Some("left" | "start") => 0.0,
+                        Some("right" | "end") => bw,
+                        _ => bw / 2.0,
+                    };
+                    let first = runs.first().map_or(0.0, |u| u.at[1] + u.at[3] / 2.0);
+                    (path_offset * flat.length() - anchor, first, flat)
+                });
                 for (k, u) in runs.into_iter().enumerate() {
                     let [x, y, w, h] = u.at;
+                    let unit_at = match &along {
+                        Some((from, first, flat)) => {
+                            let Some((p, turn)) = flat.at_length(from + x + w / 2.0) else {
+                                continue;
+                            };
+                            kurbo::Affine::translate(p.to_vec2())
+                                * kurbo::Affine::rotate(turn)
+                                * kurbo::Affine::translate((0.0, y + h / 2.0 - first - 0.35 * size))
+                        }
+                        None => kurbo::Affine::translate((ox + x + w / 2.0, oy + y + h / 2.0)),
+                    };
+                    let centre = unit_at * kurbo::Point::ZERO;
                     let info = [
-                        ox + x + w / 2.0,
-                        oy + y + h / 2.0,
+                        centre.x,
+                        centre.y,
                         w,
                         h,
                         u.word as f64,
@@ -12052,7 +12275,7 @@ impl Node {
                         ..t
                     };
                     items.push(Item::Push {
-                        matrix: [1.0, 0.0, 0.0, 1.0, info[0], info[1]],
+                        matrix: unit_at.as_coeffs(),
                         opacity: 1.0,
                         clip: None,
                         corners: None,
@@ -12132,91 +12355,6 @@ pub struct Particle {
     pub life: f64,
 }
 
-/// Where on a path particles are born: its outline flattened to lines, each with its length so far along the edge,
-/// and its box, which a point of its area is drawn from until one falls inside (the nonzero rule, as it is filled).
-struct Births {
-    lines: Vec<kurbo::Line>,
-    along: Vec<f64>,
-    bounds: kurbo::Rect,
-}
-
-impl Births {
-    fn new(path: &BezPath) -> Self {
-        let mut lines = vec![];
-        let (mut start, mut last) = (kurbo::Point::ZERO, kurbo::Point::ZERO);
-        kurbo::flatten(path.iter(), 0.25, |el| match el {
-            kurbo::PathEl::MoveTo(p) => (start, last) = (p, p),
-            kurbo::PathEl::LineTo(p) => {
-                lines.push(kurbo::Line::new(last, p));
-                last = p;
-            }
-            kurbo::PathEl::ClosePath => {
-                if last != start {
-                    lines.push(kurbo::Line::new(last, start));
-                }
-                last = start;
-            }
-            _ => {}
-        });
-        let mut total = 0.0;
-        let along = lines
-            .iter()
-            .map(|l| {
-                total += l.length();
-                total
-            })
-            .collect();
-        Self {
-            lines,
-            along,
-            bounds: kurbo::Shape::bounding_box(path),
-        }
-    }
-
-    fn winding(&self, p: kurbo::Point) -> i32 {
-        self.lines
-            .iter()
-            .map(|l| {
-                let (a, b) = (l.p0, l.p1);
-                let side = (b.x - a.x) * (p.y - a.y) - (p.x - a.x) * (b.y - a.y);
-                match (a.y <= p.y, b.y <= p.y) {
-                    (true, false) if side > 0.0 => 1,
-                    (false, true) if side < 0.0 => -1,
-                    _ => 0,
-                }
-            })
-            .sum()
-    }
-
-    /// A point of the area, or of the edge, from the particle's own random numbers; a path with no area, a line,
-    /// gives birth along itself.
-    fn at(&self, on_edge: bool, pick: impl Fn(u64) -> f64) -> [f64; 2] {
-        let Some(&total) = self.along.last() else {
-            return [self.bounds.center().x, self.bounds.center().y];
-        };
-        if !on_edge {
-            for j in 0..64 {
-                let p = kurbo::Point::new(
-                    self.bounds.x0 + pick(2 * j) * self.bounds.width(),
-                    self.bounds.y0 + pick(2 * j + 1) * self.bounds.height(),
-                );
-                if self.winding(p) != 0 {
-                    return [p.x, p.y];
-                }
-            }
-        }
-        let d = pick(128) * total;
-        let k = self
-            .along
-            .partition_point(|&a| a < d)
-            .min(self.lines.len() - 1);
-        let before = if k == 0 { 0.0 } else { self.along[k - 1] };
-        let l = self.lines[k];
-        let p = kurbo::ParamCurve::eval(&l, ((d - before) / l.length().max(1e-12)).clamp(0.0, 1.0));
-        [p.x, p.y]
-    }
-}
-
 /// At most this many particles live at once: the oldest are let go first.
 const PARTICLES: usize = 10_000;
 
@@ -12246,7 +12384,7 @@ pub fn particles(points: &Node, t: At, paths: &PathCache) -> Vec<Particle> {
     // with a path, each is born on its area or its edge as the path is at that birth
     let from = emitter.children.first().map(|shape| {
         let on_edge = emitter.str("on").as_deref() == Some("edge");
-        (shape, on_edge, HashMap::<u64, Births>::new())
+        (shape, on_edge, HashMap::<u64, Flat>::new())
     });
     let mut from = from;
     let newest = (t.t * rate).floor() as usize;
@@ -12281,7 +12419,7 @@ pub fn particles(points: &Node, t: At, paths: &PathCache) -> Vec<Particle> {
                     k.extend(m.as_coeffs().map(f64::to_bits));
                     let births = births
                         .entry(key_of(&k))
-                        .or_insert_with(|| Births::new(&(m * (*path).clone())));
+                        .or_insert_with(|| Flat::new(&(m * (*path).clone())));
                     let pick = |j: u64| {
                         mix64(
                             seed.wrapping_mul(0x1000_0001)
@@ -12289,7 +12427,7 @@ pub fn particles(points: &Node, t: At, paths: &PathCache) -> Vec<Particle> {
                                 ^ j.wrapping_mul(0x9e37_79b9_7f4a_7c15),
                         )
                     };
-                    let [x, y] = births.at(*on_edge, pick);
+                    let [x, y] = births.birth(*on_edge, pick);
                     [ex + x, ey + y]
                 }
                 None => [ex, ey],
@@ -14977,8 +15115,7 @@ export default (
                 ..At::default()
             };
             let (path, _) = shape.geometry(at, &paths);
-            let births =
-                Births::new(&(crate::placed(&shape.place(at), 0.0, 0.0) * (*path).clone()));
+            let births = Flat::new(&(crate::placed(&shape.place(at), 0.0, 0.0) * (*path).clone()));
             let living = particles(e, at, &paths);
             assert!(living.len() > 500, "{}", living.len());
             for p in &living {
@@ -15007,6 +15144,72 @@ export default (
             })
             .collect();
         assert!(fills.len() > 20, "{fills:?}");
+    }
+
+    #[test]
+    fn a_text_runs_along_a_path_and_its_units_follow_it() {
+        let src = std::fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../fixture/source/text-on-path.tsx"
+        ))
+        .unwrap();
+        let out = compile(&src);
+        assert!(out.diagnostics.is_empty(), "{:?}", out.diagnostics);
+        let comp = out.comp.unwrap();
+        let items = comp.frame(1.0).items;
+        // the ring's text carries the ring, where its layer places it
+        let ring = items
+            .iter()
+            .find_map(|i| match i {
+                Item::Text {
+                    text,
+                    path: Some(p),
+                    ..
+                } if text.starts_with("AROUND") => Some(p.clone()),
+                _ => None,
+            })
+            .expect("the ring's text and its path");
+        let b = kurbo::Shape::bounding_box(&*ring);
+        assert!(
+            (b.center().x - 330.0).abs() < 1.0 && (b.width() - 420.0).abs() < 1.0,
+            "{b:?}"
+        );
+        // each character of the arc's units is turned to the arc and sits on it
+        let turns: Vec<[f64; 6]> = items
+            .iter()
+            .filter_map(|i| match i {
+                Item::Push { matrix, .. } if matrix[1].abs() > 1e-3 => Some(*matrix),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(turns.len(), "onebyone".len(), "{turns:?}");
+        let arc = Flat::new(&BezPath::from_svg("M 700 600 Q 930 380 1160 600").unwrap());
+        for m in &turns {
+            let near = arc
+                .lines
+                .iter()
+                .map(|l| {
+                    kurbo::ParamCurveNearest::nearest(l, kurbo::Point::new(m[4], m[5]), 1e-6)
+                        .distance_sq
+                        .sqrt()
+                })
+                .fold(f64::MAX, f64::min);
+            assert!(near < 0.5 * 56.0, "{m:?} is {near} from the arc");
+        }
+        // the first is turned up the arc's rising side, the last down its falling side
+        assert!(
+            turns[0][1] < 0.0 && turns[turns.len() - 1][1] > 0.0,
+            "{turns:?}"
+        );
+        // an open path has nothing past its ends; a closed one goes round
+        assert!(arc.at_length(-1.0).is_none() && arc.at_length(arc.length() + 1.0).is_none());
+        let circle = Flat::new(&kurbo::Shape::to_path(
+            &kurbo::Circle::new((0.0, 0.0), 10.0),
+            1e-3,
+        ));
+        assert!(
+            circle.at_length(-1.0).is_some() && circle.at_length(circle.length() * 3.5).is_some()
+        );
     }
 
     #[test]

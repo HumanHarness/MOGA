@@ -1230,6 +1230,8 @@ impl Painter {
                     unit_origin_y,
                     mark_fill,
                     mark_text,
+                    path,
+                    path_offset,
                 } => {
                     tally.items += 1;
                     let outlined = stroke
@@ -1281,7 +1283,8 @@ impl Painter {
                         mark_fill: *mark_fill,
                         mark_text: mark_text.as_deref().and_then(color),
                     };
-                    self.text(&mut out, &mut tally, parent, place, style);
+                    let along = path.as_deref().map(|p| (p, *path_offset));
+                    self.text(&mut out, &mut tally, parent, place, style, along);
                 }
             }
         }
@@ -1535,6 +1538,8 @@ impl Painter {
             hug,
             stretch,
             tabular,
+            path,
+            path_offset,
             ..
         } = item
         else {
@@ -1573,6 +1578,9 @@ impl Painter {
             mark_text: None,
         };
         let (layout, box_w, box_h, alignment) = self.lay_out(&s, text, &[]);
+        let along = path
+            .as_deref()
+            .map(|p| Along::new(p, *path_offset, alignment, box_w, &layout));
         let mut out = BezPath::new();
         for line in layout.lines() {
             let lw = (line.metrics().advance - line.metrics().hanging_advance) as f64;
@@ -1614,7 +1622,16 @@ impl Painter {
                             ))
                         })
                         .clone();
-                    let at = Affine::translate((g.x as f64 + dx, g.y as f64 - box_h / 2.0));
+                    let at = match &along {
+                        Some(a) => {
+                            let adv = g.advance as f64;
+                            match a.at(g.x as f64 + dx + box_w / 2.0 + adv / 2.0, adv, g.y as f64) {
+                                Some(k) => k,
+                                None => continue,
+                            }
+                        }
+                        None => Affine::translate((g.x as f64 + dx, g.y as f64 - box_h / 2.0)),
+                    };
                     out.extend(at * &*glyph);
                 }
             }
@@ -1630,6 +1647,7 @@ impl Painter {
         parent: Affine,
         place: &Place,
         s: TextStyle,
+        along: Option<(&BezPath, f64)>,
     ) {
         // typed out: the characters not yet typed take no room (unless held), so a centred line grows from its centre
         let typed = s.typed.map(|n| n.max(0.0));
@@ -1706,6 +1724,7 @@ impl Painter {
         };
         let (layout, box_w, box_h, alignment) = self.lay_out(&s, text, &unit_of);
         let m = parent * placed(place, box_w, box_h);
+        let along = along.map(|(path, offset)| Along::new(path, offset, alignment, box_w, &layout));
         // the blur of the layer the glyphs are going into now (0: none open)
         let mut soft = 0.0f32;
         for line in layout.lines() {
@@ -1724,6 +1743,7 @@ impl Painter {
             if let Some((range, mark, k)) = &s.mark
                 && *k > 0.0
                 && s.mark_line > 0.0
+                && along.is_none()
             {
                 let (mut x0, mut x1, mut foot, mut head) = (f64::MAX, f64::MIN, 0.0f64, f64::MAX);
                 let mut seen = None;
@@ -1900,7 +1920,16 @@ impl Painter {
                     if outline.elements().is_empty() && colour.is_none() {
                         continue;
                     }
-                    let mut at = m * Affine::translate((g.x as f64 + dx + swap_dx, g.y as f64));
+                    let mut at = match &along {
+                        Some(a) => {
+                            let adv = g.advance as f64;
+                            let Some(k) = a.at(g.x as f64 + dx + adv / 2.0, adv, g.y as f64) else {
+                                continue;
+                            };
+                            parent * k * Affine::translate((swap_dx, 0.0))
+                        }
+                        None => m * Affine::translate((g.x as f64 + dx + swap_dx, g.y as f64)),
+                    };
                     let mut opacity = place.opacity.min(1.0);
                     if let (Some(n), Some(&(byte, _))) = (typed, starts.get(gi)) {
                         let ci = char_at.get(byte).copied().unwrap_or(0) as f64;
@@ -2449,6 +2478,52 @@ struct TextStyle<'a> {
     mark_text: Option<Rgba>,
 }
 
+/// Where each glyph of a text running along a path goes: its middle at its distance along the line, from the point
+/// `offset` (a share of the path's length) where the text's `align` point sits, turned to the path, its baseline on it
+/// (a later line's that much further out).
+struct Along {
+    flat: format::Flat,
+    from: f64,
+    base: f64,
+}
+
+impl Along {
+    fn new(
+        path: &BezPath,
+        offset: f64,
+        alignment: Alignment,
+        box_w: f64,
+        layout: &parley::Layout<Rgba>,
+    ) -> Self {
+        let flat = format::Flat::new(path);
+        let anchor = match alignment {
+            Alignment::Left => 0.0,
+            Alignment::Right => box_w,
+            _ => box_w / 2.0,
+        };
+        let base = layout
+            .lines()
+            .next()
+            .map_or(0.0, |l| l.metrics().baseline as f64);
+        Self {
+            from: offset * flat.length() - anchor,
+            flat,
+            base,
+        }
+    }
+
+    /// For a glyph `adv` wide whose middle is `x` along its line and whose baseline is at `y` in the text's box:
+    /// from its origin to the path's space. None past an open path's ends.
+    fn at(&self, x: f64, adv: f64, y: f64) -> Option<Affine> {
+        let (p, turn) = self.flat.at_length(self.from + x)?;
+        Some(
+            Affine::translate(p.to_vec2())
+                * Affine::rotate(turn)
+                * Affine::translate((-adv / 2.0, y - self.base)),
+        )
+    }
+}
+
 /// A path turned `a` radians about the horizontal line through (cx, cy) and seen from `p` in front of that point (CSS
 /// `perspective(p) rotateX(a)` with its origin there): each point moved, its curves kept as curves.
 fn turned(path: &BezPath, cx: f64, cy: f64, a: f64, p: f64) -> BezPath {
@@ -2822,6 +2897,46 @@ mod outline_tests {
             "{b:?}"
         );
         assert!((40.0..130.0).contains(&b.height()), "{b:?}");
+    }
+
+    /// #1731: a text along a ring has its glyphs on the ring, their feet on it and their tops outside it.
+    #[test]
+    fn a_text_on_a_ring_sits_on_the_ring() {
+        let src = r##"export default (<Composition id="t" width={400} height={400} fps={10} duration={1}><Layer id="l"><Ellipse id="ring" x={200} y={200} w={200} h={200} /><Text id="w" path={ref('ring')} text="ROUND AND ROUND AND ROUND AND" size={20} /><Outline id="o" in={ref('w')} fill="#fff" /><Draw id="d" in={[ref('o')]} /><Output id="out" in={ref('d')} /></Layer></Composition>);"##;
+        let out = crate::format::compile(src);
+        assert!(out.diagnostics.is_empty(), "{:?}", out.diagnostics);
+        let comp = out.comp.unwrap();
+        let mut p = Painter::new(true);
+        let frame = comp.frame_lay(0.0, &mut p);
+        let Some(path) = frame.items.iter().find_map(|i| match i {
+            Item::Geometry { path, .. } => Some(path.clone()),
+            _ => None,
+        }) else {
+            panic!("{:#?}", frame.items)
+        };
+        if path.elements().is_empty() {
+            eprintln!("no font on this machine to lay a text out with");
+            return;
+        }
+        let r: Vec<f64> = path
+            .elements()
+            .iter()
+            .filter_map(|e| e.end_point())
+            .map(|q| q.distance(Point::new(200.0, 200.0)))
+            .collect();
+        let (lo, hi) = r
+            .iter()
+            .fold((f64::MAX, f64::MIN), |(a, b), &v| (a.min(v), b.max(v)));
+        // its descenders and its caps: from a little inside the ring to about a cap height outside it
+        assert!(lo > 100.0 - 8.0 && hi < 100.0 + 20.0, "{lo}..{hi}");
+        // centred on the ring's start (its right) and going round both ways from it, past the top and the foot
+        let ends: Vec<Point> = path
+            .elements()
+            .iter()
+            .filter_map(|e| e.end_point())
+            .collect();
+        assert!(ends.iter().any(|q| q.x > 290.0));
+        assert!(ends.iter().any(|q| q.y < 110.0) && ends.iter().any(|q| q.y > 290.0));
     }
 }
 
