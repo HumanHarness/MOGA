@@ -186,10 +186,15 @@ test("only a pack's own component is drawn by the engine's port of it; someone's
   const own = path.join(dir, 'components/arrow-note/component.ts');
   fs.appendFileSync(own, '\n// mine\n');
   assert.doesNotMatch(convert(), /engine\/library\/callouts\/arrow-note\.tsx/);
-  // changed, yet imported from @moga/callouts as the bundle's item: the pack's
+  // A stale bundle record cannot switch a local edit back to the stock translation.
   const config = JSON.parse(fs.readFileSync(path.join(dir, 'moga.json'), 'utf8'));
   config.bundles = { '@moga/callouts': { name: '@moga/callouts', version: '1.0.0', hash: 'sha256-x', items: { 'component:arrow-note': 'sha256-y' } } };
   fs.writeFileSync(path.join(dir, 'moga.json'), JSON.stringify(config));
+  const edited = convert();
+  assert.doesNotMatch(edited, /engine\/library\/callouts\/arrow-note\.tsx/);
+  assert.match(edited, /<Html id="arrow-el"[^>]*src="components\/arrow-note"/);
+  // Restoring the exact example source makes it eligible for the native translation again.
+  fs.copyFileSync(path.join(import.meta.dirname, '../examples/callouts/components/arrow-note/component.ts'), own);
   assert.match(convert(), /engine\/library\/callouts\/arrow-note\.tsx/);
 });
 
