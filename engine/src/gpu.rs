@@ -191,8 +191,16 @@ struct FilterJob {
 }
 
 /// A picture's texture on the GPU, kept while frames draw it.
-/// Spare picture textures kept for reuse ([`Renderer::uploaded`]).
+/// Spare picture textures kept for reuse ([`Renderer::uploaded`]), at the least.
 const SPARE: usize = 4;
+
+/// Lets a texture the renderer made go now. wgpu frees a dropped texture's memory natively, but its WebGPU backend does
+/// nothing on drop: the browser holds the memory until its garbage collector finds the texture, and with four 1080p
+/// clips the preview let go of about 37 MiB a frame, so the GPU process climbed to several GB between collections
+/// (#1495's follow-up, measured in WebView2). The work already submitted that reads it still completes.
+fn discard(texture: wgpu::Texture) {
+    texture.destroy();
+}
 
 struct Texture {
     texture: wgpu::Texture,
@@ -1380,17 +1388,29 @@ impl Renderer {
         let spare = &mut self.spare;
         self.textures.retain(|_, t| {
             let keep = t.used + 2 > frame;
-            if !keep && let Some((m, _)) = &t.mips {
-                spare.push(m.clone());
-            }
-            if !keep && t.copied {
-                spare.push(t.texture.clone());
+            if !keep {
+                if let Some((m, _)) = &t.mips {
+                    spare.push(m.clone());
+                }
+                if t.copied {
+                    spare.push(t.texture.clone());
+                } else if t._source.is_none() {
+                    // a shader's or a page's own texture (not one on a decoder's buffer, which the decoder owns)
+                    t.texture.destroy();
+                }
             }
             keep
         });
-        // a few, the newest: sizes not seen again soon are let go
-        let over = self.spare.len().saturating_sub(SPARE);
-        self.spare.drain(..over);
+        // As many as the pictures copied this frame give back when they are let go, a copy and its mip chain each (at
+        // least SPARE), so a video's next frames are copied into them rather than into new textures: with four clips,
+        // eight a frame. The rest, the oldest, sizes not seen again soon, are destroyed at once (`discard`).
+        let copied = self
+            .textures
+            .values()
+            .filter(|t| t.copied && t.used == frame)
+            .count();
+        let over = self.spare.len().saturating_sub(SPARE.max(2 * copied));
+        self.spare.drain(..over).for_each(discard);
     }
 
     /// Asks the outside renderer for each `<Html>` page of the frame, into its texture (kept from the frame before when
@@ -2568,6 +2588,79 @@ mod tests {
         }
         drop(clip);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Four clips playing, each a new picture every frame drawn at a quarter size (a copy and its mip chain each): once
+    /// playing, every frame's textures come from the spare ones the frame two before let go, so no new texture is made
+    /// and none waits for a collector to be freed (on WebGPU a dropped one held its memory until then).
+    #[test]
+    fn four_clips_playing_copy_into_the_textures_they_let_go() {
+        let instance = wgpu::Instance::default();
+        let (_, device, queue) = pollster::block_on(device(&instance, None)).unwrap();
+        let mut r = Renderer::new(device, queue);
+        let size = 64;
+        let target = r.target(size, size);
+        let view = target.create_view(&Default::default());
+        let mut seen: Vec<wgpu::Texture> = Vec::new();
+        for frame in 0..16 {
+            let pictures: Vec<std::sync::Arc<crate::media::Picture>> = (0..4)
+                .map(|clip| {
+                    let px = vec![(frame * 16 + clip) as u8; 128 * 128 * 4];
+                    crate::media::Picture::new(128, 128, crate::media::Layout::Rgba8, px, 0).into()
+                })
+                .collect();
+            let ops = (0..4)
+                .map(|i| {
+                    Op::Picture(PicturePrim {
+                        transform: Affine::translate((16.0 * i as f64, 0.0)) * Affine::scale(0.125),
+                        size: [128.0, 128.0],
+                        radius: 0.0,
+                        border: 0.0,
+                        fill: [0.0; 4],
+                        stroke: [0.0; 4],
+                        opacity: 1.0,
+                        picture: i,
+                        uv: [1.0 / 128.0, 0.0, 0.0, 1.0 / 128.0, 0.0, 0.0],
+                        dest: [0.0, 0.0, 128.0, 128.0],
+                    })
+                })
+                .collect();
+            let prims = Prims {
+                width: size,
+                height: size,
+                ground: [0.0, 0.0, 0.0, 1.0],
+                ops,
+                pictures,
+                ..Default::default()
+            };
+            r.draw_target(&prims, &view);
+            let live = r.textures.values().flat_map(|t| {
+                [
+                    Some(t.texture.clone()),
+                    t.mips.as_ref().map(|m| m.0.clone()),
+                ]
+            });
+            let all: Vec<_> = live.flatten().chain(r.spare.iter().cloned()).collect();
+            assert!(
+                all.iter()
+                    .all(|t| t.mip_level_count() > 1 || t.width() == 128),
+                "frame {frame}: another texture"
+            );
+            if frame >= 4 {
+                assert!(r.spare.len() <= 8, "frame {frame}: {} spare", r.spare.len());
+                for t in all {
+                    if !seen.contains(&t) {
+                        seen.push(t);
+                    }
+                }
+            }
+        }
+        // two frames of four pictures live, a copy and a mip chain each, and the eight let go two frames before
+        assert!(
+            seen.len() <= 24,
+            "{} textures made while playing",
+            seen.len()
+        );
     }
 
     #[test]

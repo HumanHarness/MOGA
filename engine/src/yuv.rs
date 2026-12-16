@@ -367,8 +367,7 @@ impl Yuv {
         write(&uv, &pixels[luma..], cw * 2 * b, cw, ch);
         self.convert_planes(device, queue, &y, &uv, planes, target);
         // the planes are free again once that is submitted: a later write to them is ordered after it
-        self.planes.push((y, uv));
-        self.planes.truncate(4);
+        self.keep_planes(y, uv);
     }
 
     /// Converts an NV12 frame of `w`×`h` held in a GPU buffer (`rows` says where its planes are) into `target`, as
@@ -405,9 +404,21 @@ impl Yuv {
         }
         let read = queue.submit([enc.finish()]);
         self.convert_planes(device, queue, &y, &uv, Planes::nv12(matrix), target);
-        self.planes.push((y, uv));
-        self.planes.truncate(4);
+        self.keep_planes(y, uv);
         read
+    }
+
+    /// Keeps a frame's planes, submitted, for the next frame of their size: a few, the oldest. One let go is destroyed
+    /// at once rather than dropped: on WebGPU a dropped texture holds its memory until the page's garbage collector
+    /// finds it (wgpu's web backend does nothing on drop), which at 1080p planes a frame piled up hundreds of MB.
+    fn keep_planes(&mut self, y: wgpu::Texture, uv: wgpu::Texture) {
+        self.planes.push((y, uv));
+        if self.planes.len() > 4 {
+            for (y, uv) in self.planes.drain(4..) {
+                y.destroy();
+                uv.destroy();
+            }
+        }
     }
 
     /// Spare Y′ and CbCr textures for a `w`×`h` frame (R8, and RG8 at half size; R16 and RG16 when `sixteen`), or new
