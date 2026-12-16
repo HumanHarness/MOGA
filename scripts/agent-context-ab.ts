@@ -139,12 +139,14 @@ globalThis.fetch = (async (url: Parameters<typeof fetch>[0], init?: RequestInit)
 let requests: { input: number; cached: number; output: number }[] = [];
 let tools: string[] = [];
 ENGINES.deepseek.turn = (i, on) => {
+  if (process.env.BENCH_CALLS) console.log('  prompt', i.prompt.slice(0, 600).replace(/\n/g, '\n  '), '…', i.prompt.slice(-300).replace(/\n/g, '\n  '));
   const all = desktopTools(i);
   const measured: Tools = {
     ...all,
     async call(name, input) {
       const r = await all.call(name, input);
       tools.push((name === 'run' ? `run:${(input as { name?: string })?.name}` : name) + (r.ok ? '' : '!'));
+      if (process.env.BENCH_CALLS) console.log('  call', name, JSON.stringify(input).slice(0, 400), r.ok ? '' : `→ ${r.text.slice(0, 300)}`);
       return r;
     },
   };

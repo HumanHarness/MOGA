@@ -256,6 +256,44 @@ test('a conversation grown past the limit is compacted: earlier turns as a summa
   assert.ok(msgs.length < kept.transcript.messages.length);
 });
 
+test('with the index by message, a conversation keeps the form its first message got: no source sent later as a change', async () => {
+  const { ENGINES } = await import('../agent/engines.ts');
+  const { POINT_STYLE } = await import('../agent/tsx-pointed.ts');
+  const real = ENGINES.claude;
+  const was = POINT_STYLE.index;
+  const prompts: string[] = [];
+  ENGINES.claude = {
+    ...real,
+    available: () => ({ ok: true, detail: 'stub' }),
+    async turn(i, on) {
+      prompts.push(i.prompt);
+      on({ kind: 'text', text: 'ok' });
+      return { text: 'ok', tools: [], session: 's1' };
+    },
+  };
+  POINT_STYLE.index = 'auto';
+  const { createContext } = await import('../ops/context.ts');
+  const { registry } = await import('../ops/registry.ts');
+  const tsx = createContext(tmpProject());
+  await registry.run('convert_project', {}, tsx);
+  const go = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, tsx);
+  try {
+    const chat = await go('new_chat', { engine: 'claude', composition: 'teaser' });
+    await go('chat_send', { chat: chat.id, text: '看看这个', refs: [{ kind: 'layer', composition: 'teaser', id: 'url' }] });
+    // pointed at something: the composition's header, no source
+    assert.match(prompts[0], /<composition-now name="teaser" format="tsx" [^>]*\/>/);
+    await go('chat_send', { chat: chat.id, text: '再改大一点' });
+    assert.doesNotMatch(prompts[1], /<composition-now |<composition-changed /);
+    // a conversation that starts with nothing pointed at gets the source
+    const other = await go('new_chat', { engine: 'claude', composition: 'teaser' });
+    await go('chat_send', { chat: other.id, text: '做个结尾' });
+    assert.match(prompts[2], /<composition-now name="teaser" format="tsx" [^>]*">\nexport const meta/);
+  } finally {
+    ENGINES.claude = real;
+    POINT_STYLE.index = was;
+  }
+});
+
 test('a session engine reads the composition once, then only what changed, and all of it again on a new session', async () => {
   const { ENGINES } = await import('../agent/engines.ts');
   const real = ENGINES.claude;
