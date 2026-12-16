@@ -4,10 +4,10 @@
 // element by element).
 //
 //   node engine/convert.ts <project> <composition> [--out dir] [--theme light] [--tune '{"<element>":{"<prop>":value}}']
-//   [--live-components]
+//   [--live-components] [--files <folder>]
 //   (--tune: values the Studio tuned and has not written, drawn in place of the element's own at every time, as the
 //   stage's runtime/props.ts propsOf draws them; --live-components: a project's own components drawn live by the
-//   outside renderer rather than baked)
+//   outside renderer rather than baked; --files: where the clips and pictures it names are, when not in <project>)
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -19,7 +19,7 @@ import { nodeHost } from './convert-host.ts';
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
-  options: { out: { type: 'string' }, theme: { type: 'string' }, tune: { type: 'string' }, 'live-components': { type: 'boolean' } },
+  options: { out: { type: 'string' }, theme: { type: 'string' }, tune: { type: 'string' }, 'live-components': { type: 'boolean' }, files: { type: 'string' } },
 });
 const [dir, composition] = positionals;
 if (!dir || !composition) throw new Error('usage: node engine/convert.ts <project> <composition> [--out dir]');
@@ -49,6 +49,7 @@ const r = await convertComposition({
   ...(values.theme ? { theme: values.theme } : {}),
   ...(values.tune ? { tune: JSON.parse(values.tune) as Record<string, Record<string, unknown>> } : {}),
   live: !!values['live-components'],
+  ...(values.files ? { files: fwd(path.resolve(values.files)) } : {}),
   groups: !!process.env.MOGA_CONVERT_GROUPS,
 });
 fs.mkdirSync(out, { recursive: true });

@@ -75,7 +75,6 @@ type Msg = {
   seq?: number;
   composition?: string;
   tsx?: string;
-  asset?: string;
   /** a Hub package and one of its items (`component:<tag>`, `composition:<name>`), played before it is imported */
   package?: string;
   item?: string;
@@ -99,7 +98,7 @@ type Msg = {
 };
 
 /** What `/api/engine-source` is asked for a load, as the engine page asks it (runtime/engine-stage.ts `source`): a
- * composition (in TSX, or converted), an asset, or a Hub package's item, each at a version or on a branch when named. */
+ * composition (in TSX, or converted) or a Hub package's item, each at a version or on a branch when named. */
 function sourceUrl(m: Msg): string {
   const what: Record<string, string> = m.package
     ? {
@@ -109,12 +108,7 @@ function sourceUrl(m: Msg): string {
       }
     : m.tsx
       ? { tsx: m.tsx }
-      : m.asset
-        ? { asset: m.asset }
-        : {
-            composition: m.composition ?? '',
-            ...(m.theme ? { theme: m.theme } : {}),
-          };
+      : { composition: m.composition ?? '', ...(m.theme ? { theme: m.theme } : {}) };
   const q = new URLSearchParams({
     ...what,
     ...(m.version !== undefined ? { version: m.version } : {}),

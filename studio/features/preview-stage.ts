@@ -23,6 +23,7 @@ import {
 } from '../store';
 import { directElements, layerSpan, openGroup } from './layer-focus';
 import { bakeScale, previewMotion, previewScale } from './preview-quality';
+import { previewMapping } from './held-mapping';
 import { loadRevision, loadWhat, nativeStageShown, refusedByEngine, stagePage, tsxShown, unplayable } from './stage-page';
 import { drawFrame, frameReset, shown } from './frame-owed';
 import { looking, picksOf, playFrom } from './feedback';
@@ -618,7 +619,7 @@ export function load() {
   /** Hands the load to the stage's frame, once it is still the newest. */
   const send = (m: object) => {
     if (seq !== own.loadSeq) return;
-    post({ ...m, bakeScale: untracked(bakeScale), tune: tuneForLoad(), group: untracked(openGroup) ?? '' });
+    post({ ...m, bakeScale: untracked(bakeScale), tune: (tsxShown() && untracked(previewMapping)) || tuneForLoad(), group: untracked(openGroup) ?? '' });
     own.sentSeq = seq;
     own.sentAt = now();
     mark(seq, 'sent');
@@ -662,7 +663,10 @@ export function load() {
 }
 // keep the stage on the composition or asset, theme and time the app shows
 scopeEffect(() => {
-  const inputs = comparing() ? null : JSON.stringify([composition(), asset(), reference(), lang(), previewMotion(), previewScale(), mode(), loadRevision()]);
+  const overlay = tsxShown() && previewMapping();
+  const inputs = comparing()
+    ? null
+    : JSON.stringify([composition(), asset(), reference(), lang(), previewMotion(), previewScale(), mode(), loadRevision(), overlay]);
   const own = st();
   const tab = activeTab();
   const key = tab ? JSON.stringify([tab.kind, tab.name, !!tab.compare]) : '';
@@ -677,9 +681,7 @@ scopeEffect(() => {
   if (inputs !== null) untracked(reload);
 });
 scopeEffect(() => post({ type: 'theme', theme: mode() }));
-scopeEffect(() => {
-  if (ready()) sendView();
-});
+scopeEffect(() => (ready() ? sendView() : undefined));
 // how loud it is heard: the listening volume, told again to each new page once it has loaded
 scopeEffect(() => {
   if (ready()) post({ type: 'volume', volume: heardVolume() });

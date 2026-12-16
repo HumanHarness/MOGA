@@ -28,3 +28,31 @@ for (const colorScheme of ['light', 'dark'] as const)
       await app.wait(1500);
     }
   }, 120000);
+
+test('a source opens the exact placement inline and the focus button isolates it', async () => {
+  const app = await open('./params-entry.tsx', { locale: 'zh-CN', width: 1600, height: 1000, network: 'live', storage });
+  await app.waitFor('id:stage-ready', { timeout: 30000 });
+  try {
+    await app.keyboard.press('shift+f2');
+    await app.waitFor('id:source-use-params-video-talk', { timeout: 15000 });
+    expect(app.shows('id:param-list')).toBe(false);
+    await app.wait(2200);
+    await app.screenshot('../out/studio-nsh/params-placements.png');
+    await app.press('id:source-use-params-video-talk');
+    await app.waitFor('id:element-values-talk', { timeout: 10000 });
+    await app.wait(1200);
+    await app.screenshot('../out/studio-nsh/params-inline-video.png');
+    await app.press('id:inspect-element-talk');
+    await app.waitFor('id:param-list', { timeout: 10000 });
+    await app.waitFor('id:param-row-volume');
+    expect(app.shows('id:source-uses')).toBe(false);
+    await app.wait(1200);
+    await app.screenshot('../out/studio-nsh/params-alone-video.png');
+    await app.press('id:tab-handle-composition-params-video');
+    await app.waitFor('id:element-values-talk', { timeout: 10000 });
+    expect(app.shows('id:param-list')).toBe(false);
+  } finally {
+    await app.keyboard.press('f7');
+    await app.wait(500);
+  }
+}, 90000);

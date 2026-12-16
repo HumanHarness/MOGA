@@ -78,6 +78,26 @@ test('a JSON project becomes TSX: the library as packages, the JSON kept aside, 
   assert.deepEqual(((await registry.run('convert_project', {}, ctx)) as Converted).packages, ['@moga/launch']);
 });
 
+test('the JSON assets go aside with the compositions, and undo puts them back', async () => {
+  const dir = tmpProject('tobs');
+  const ctx = createContext(dir);
+  const assets = ls(dir, 'assets');
+  assert.ok(assets.length);
+  await registry.run('convert_project', {}, ctx);
+  assert.deepEqual(ls(dir, 'assets'), []);
+  assert.deepEqual(ls(dir, 'archive/json/assets'), assets);
+  assert.deepEqual(ctx.project.list('assets'), []);
+  await registry.run('undo', {}, ctx);
+  assert.deepEqual(ls(dir, 'assets'), assets);
+  // a project converted before the assets went aside: converting again sets only them aside
+  await registry.run('convert_project', {}, ctx);
+  for (const f of assets) fs.renameSync(path.join(dir, 'archive/json/assets', f), path.join(dir, 'assets', f));
+  const r = (await registry.run('convert_project', {}, ctx)) as Converted;
+  assert.deepEqual(r.converted, []);
+  assert.deepEqual(ls(dir, 'assets'), []);
+  assert.deepEqual(ls(dir, 'archive/json/assets'), assets);
+});
+
 test('a composition with a TSX file of its name stays in JSON; one that would not compile changes nothing', async () => {
   const dir = tmpProject('launch');
   const ctx = createContext(dir);

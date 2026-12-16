@@ -21,6 +21,7 @@ import {
 import { setAttr } from '../core/tsx-attr.ts';
 import { editTree, type TsxEdit } from '../core/tsx-edits.ts';
 import { editFrame, emptyFile, keepPlaces, placeNodes, type FrameEdit, type GraphFile } from '../core/node-places.ts';
+import { definitions } from './tsx-definitions.ts';
 import { parseTsx, tsxLines } from './tsx-parse.ts';
 import { writeFileAtomic } from './write-atomic.ts';
 
@@ -81,7 +82,7 @@ export function readTsx(
 ): { path: string; tree: TsxTree; text: string; lines: TsxLines[]; places: GraphFile | null; placesWhy?: string } {
   const p = checked(dir, rel);
   const text = fs.readFileSync(path.join(dir, p), 'utf8');
-  return { path: p, tree: parseTsx(text), text, lines: tsxLines(text), ...readPlaces(dir, p) };
+  return { path: p, tree: definitions(dir, p, parseTsx(text)), text, lines: tsxLines(text), ...readPlaces(dir, p) };
 }
 
 /** The layer of this id anywhere in the tree, and a way to put a changed one in its place. */

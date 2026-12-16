@@ -16,4 +16,13 @@ const EXPECT = {
   Disk: 'Settled violated',
 };
 
-check(here, 'Agent', EXPECT);
+// Chat asks are delivered to one running home copy. The room's remote MCP edit fence is separate.
+const HANDOFF = {
+  Handoff: 'pass',
+  RetryTurn: 'Once violated', // A lost done starts an already completed turn again.
+  QueuedAfterCancel: 'Withdrawn violated', // A queued callback outlives the ask the sender took back.
+  LostDone: 'Settled violated', // The home saw a replay but did not acknowledge it.
+  EarlyDone: 'Visible violated', // The room forgets the ask before it has the chat.
+};
+
+check(here, 'Agent', EXPECT, [{ module: 'Handoff', expect: HANDOFF }]);

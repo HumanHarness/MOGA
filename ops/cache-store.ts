@@ -6,7 +6,7 @@
 //   other processes (the Studio, each agent's MCP server, the CLI) are kept safe by time instead: a file used in the last
 //   IN_USE_MS is never swept, and a temporary file only once its writer is gone (leftBehind);
 // - a file asked for again is touched, so a sweep lets go of the ones used longest ago first.
-// out/baked/ (ops/bake-store.ts) and the frames renders paint (out/cache/frames/, ops/render.ts) are written through it.
+// The frames renders paint (out/cache/frames/, ops/render.ts) are written through it.
 import fs from 'node:fs';
 import path from 'node:path';
 import { Effect, Semaphore } from 'effect';

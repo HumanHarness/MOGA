@@ -13,13 +13,18 @@
 // picked deleted, a node added from the node search (graph-search.tsx). Frames are drawn around boxes, moved with what they hold, resized,
 // renamed and deleted (place_nodes frame). Ctrl/⌘ + the wheel zooms, the wheel scrolls, and a held drag near an edge
 // scrolls on. Where the view was moved and zoomed to is the Studio's, never the file's.
-import { Canvas, computed, Text, token, View, type CanvasRenderingContext2D, type KeyEvent } from 'nsh';
+import { MappingDetail, focusedMap } from './graph-focus';
+import { InstanceGraph, Trace } from './graph-inputs';
+import { MappingEditor, canMap, graphMapping } from './graph-mapping';
+import { type LinkDraft, curveOf, pointOn, ghostOf, drawWires, isWire, mid, nearestWire } from './graph-wires';
+export { nearestWire } from './graph-wires';
+import { Canvas, signal, computed, Text, View, type KeyEvent } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
 import type { Frame } from '../../core/node-places.ts';
 import type { TsxEl } from '../../core/tsx-tree.ts';
 import { scoped } from '../scope';
-import { COMP, controls, cutLine, drag, gestureNow, graphSaid, Surface, viewCtl, ZOOM_MAX, ZOOM_MIN, type ViewCtl, type XY } from './graph-surface';
+import { COMP, cutLine, drag, gestureNow, graphSaid, Surface, viewCtl, ZOOM_MAX, ZOOM_MIN, type ViewCtl, type XY } from './graph-surface';
 import { addNote, aboutLines, boxAt, noteLink, NoteView, notePicked } from './graph-note';
 import { crossed, cutWires, fitView, graphHere, graphTool, nearView, relayout, toggleCut, viewRect, type GraphHere } from './graph-tools';
 import { FRAME_HEAD, FrameView, frameDrafts, framePicked } from './graph-frame';
@@ -52,7 +57,7 @@ import { cancelPlace, commitPlace, graphHeld, graphHeldMany, holdPlace, placeDra
 import { CompView, compWire, compWireHint, cutCompWire } from './graph-comp';
 import { CompTools } from './graph-comp-extras';
 import { PresetsButton, PresetsRow, presetsOpen } from './graph-presets';
-import { reveal } from './tsx-nodes';
+import { reveal, revealMapping } from './tsx-nodes';
 import { editTsx, placeTsx, tsxOpen, tsxState } from './tsx-open';
 import { findLayer, pickedLayer, pickedNode, type TsxPick } from './tsx-pick';
 import { pickTsx, tsxPick } from './tsx-picked';
@@ -67,12 +72,9 @@ const COMING = 'absolute rounded-(--radius-sm) bg-surface-container-highest';
 const DOT = 12;
 /** How big an output's dot is to a hand: bigger than drawn, so it is easy to take. */
 const DOT_HIT = 22;
-/** How near (points) a press must come to a wire to pick it. */
-const WIRE_HIT = 7;
 
 /** A wire being drawn from an output: where the hand is (the content's points), what it is over, and what letting it go
  * there would write. */
-type LinkDraft = { layer: string; from: string; at: XY; target: Target; ask: ReturnType<typeof linkAsk> };
 const linkDraft = scoped<LinkDraft | null>(null);
 
 /** The places the file open in front keeps beside it, once read_tsx answers them; none until then (laid out by what
@@ -80,12 +82,21 @@ const linkDraft = scoped<LinkDraft | null>(null);
 const placesNow = () => tsxState().places;
 
 export function GraphPane() {
+  return (
+    <If when={focusedMap()} else={<GraphOverview />}>
+      <MappingDetail reveal={revealMapping} />
+    </If>
+  );
+}
+function GraphOverview() {
   const open = () => tsxOpen();
   const pick = () => tsxPick();
   const layer = (): TsxEl | null => {
     const id = pickedLayer(pick());
     return id ? findLayer(open()?.tree, id) : null;
   };
+  const trace = signal(false);
+  const definition = () => open()?.tree.definitions?.[layer()?.tag ?? ''];
   const ctl = viewCtl(() => layer()?.id ?? COMP);
   return (
     <View class="flex-1" testID="graph-pane">
@@ -99,9 +110,37 @@ export function GraphPane() {
           </View>
         }
       >
-        <Crumbs layer={layer()} ctl={ctl} />
-        <If when={layer()} else={<CompView ctl={ctl} />}>
-          <LayerView layer={layer()!} ctl={ctl} />
+        <If
+          when={definition()}
+          else={
+            <View class="flex-1">
+              <If when={open()?.tree.importErrors}>
+                <Text class="text-destructive">{Object.values(open()?.tree.importErrors ?? {}).join(' · ')}</Text>
+              </If>
+              <Crumbs layer={layer()} ctl={ctl} trace={() => trace.set(!trace())} />
+              <If when={canMap() && graphMapping() !== null}>
+                <MappingEditor />
+              </If>
+              <If when={trace() || (!layer() && compWire()) || layer()?.tag === 'Layer'}>
+                <Trace wire={trace() ? null : compWire()} layer={layer()?.id} />
+              </If>
+              <If when={layer()} else={<CompView ctl={ctl} />}>
+                <LayerView layer={layer()!} ctl={ctl} />
+              </If>
+            </View>
+          }
+        >
+          {(d) => (
+            <InstanceGraph
+              def={d()}
+              el={layer()!}
+              back={() => {
+                const id = layer()!.id;
+                pickTsx({ kind: 'layers', layers: [id] });
+                compWire.set(null);
+              }}
+            />
+          )}
         </If>
       </If>
     </View>
@@ -110,7 +149,7 @@ export function GraphPane() {
 
 /** Where the view is (the composition, and the layer when one is picked; a press on the composition goes back to it),
  * what can be done to what is picked, and the zoom. A write the file refused says why here. */
-function Crumbs(props: { layer: TsxEl | null; ctl: ViewCtl }) {
+function Crumbs(props: { trace: () => void; layer: TsxEl | null; ctl: ViewCtl }) {
   const name = () => tsxOpen()?.tree.root[0]?.id ?? '';
   const pick = () => tsxPick();
   const node = () => (props.layer ? props.layer.children.find((c) => c.id === pickedNode(pick())) : undefined);
@@ -140,6 +179,16 @@ function Crumbs(props: { layer: TsxEl | null; ctl: ViewCtl }) {
         >
           {said() ? tr('graph.refused', { why: said()! }) : !props.layer && compWire() ? compWireHint() : hintOf(pick())}
         </Text>
+        <Button variant="text" size="sm" label={tr('graph.trace')} testID="graph-show-trace" onPress={props.trace} />
+        <If when={canMap()}>
+          <Button
+            variant="text"
+            size="sm"
+            label={tr('graph.mapping')}
+            testID="graph-show-map"
+            onPress={() => graphMapping.set(graphMapping() === null ? '' : null)}
+          />
+        </If>
         <If when={props.layer}>
           <Button
             size="sm"
@@ -496,7 +545,6 @@ function linkSaid(l: LinkDraft) {
 }
 
 const keyOf = (w: Wire) => `${w.from}-${w.to}-${w.port}`;
-const isWire = (p: TsxPick, w: Wire) => p.kind === 'wire' && p.from === w.from && p.to === w.to && p.port === w.port;
 
 function NodeBox(props: {
   box: Box;
@@ -706,95 +754,4 @@ function PortDot(props: { type: PortType | null; side: 'in' | 'out'; y: number; 
       testID={props.id}
     />
   );
-}
-
-// ---------------------------------------------------------------- wires
-
-type Curve = { wire: Wire; a: { x: number; y: number }; b: { x: number; y: number }; type: PortType | null };
-function curveOf(w: Wire, boxes: Map<string, Box>): Curve[] {
-  const from = boxes.get(w.from);
-  const to = boxes.get(w.to);
-  if (!from || !to) return [];
-  return [{ wire: w, a: portAt(from, null), b: portAt(to, w.port, w.from), type: from.out }];
-}
-function pointOn(c: Curve, t: number) {
-  const [p0, p1, p2, p3] = controls(c);
-  const u = 1 - t;
-  return {
-    x: u * u * u * p0.x + 3 * u * u * t * p1.x + 3 * u * t * t * p2.x + t * t * t * p3.x,
-    y: u * u * u * p0.y + 3 * u * u * t * p1.y + 3 * u * t * t * p2.y + t * t * t * p3.y,
-  };
-}
-const mid = (c: Curve) => pointOn(c, 0.5);
-/** The wire nearest a point, when it passes within WIRE_HIT of it. */
-export function nearestWire(curves: Curve[], x: number, y: number): Curve | null {
-  let best: Curve | null = null;
-  let d = WIRE_HIT;
-  for (const c of curves)
-    for (let i = 0; i <= 32; i++) {
-      const p = pointOn(c, i / 32);
-      const e = Math.hypot(p.x - x, p.y - y);
-      if (e < d) {
-        d = e;
-        best = c;
-      }
-    }
-  return best;
-}
-
-/** The wire held from an output, to where the hand is: primary over an input that takes it, the error colour over one
- * that does not. */
-type Ghost = { a: XY; b: XY; ok: boolean | null };
-function ghostOf(l: LinkDraft | null, boxes: Map<string, Box>): Ghost | null {
-  const from = l && boxes.get(l.from);
-  if (!l || !from) return null;
-  return { a: portAt(from, null), b: l.at, ok: l.ask ? 'edit' in l.ask : null };
-}
-
-function drawWires(cx: CanvasRenderingContext2D, curves: Curve[], pick: TsxPick, ghost: Ghost | null, stroke: XY[] | null, about: [XY, XY, XY, XY][]) {
-  // each note's dashed line to the boxes it is about
-  cx.strokeStyle = token('label-amber') as string;
-  cx.lineWidth = 1.5;
-  cx.setLineDash([4, 4]);
-  for (const [p0, p1, p2, p3] of about) {
-    cx.beginPath();
-    cx.moveTo(p0.x, p0.y);
-    cx.bezierCurveTo(p1.x, p1.y, p2.x, p2.y, p3.x, p3.y);
-    cx.stroke();
-  }
-  cx.setLineDash([]);
-  for (const c of curves) {
-    const on = isWire(pick, c.wire) || (pick.kind === 'node' && (pick.node === c.wire.from || pick.node === c.wire.to));
-    const [p0, p1, p2, p3] = controls(c);
-    cx.strokeStyle = (on ? token('primary') : c.type ? token(`label-${TYPE_LABEL[c.type]}`) : token('muted-foreground')) as string;
-    cx.globalAlpha = on ? 1 : 0.75;
-    cx.lineWidth = isWire(pick, c.wire) ? 3.5 : on ? 2.5 : 1.75;
-    cx.setLineDash(c.wire.through ? [6, 4] : []);
-    cx.beginPath();
-    cx.moveTo(p0.x, p0.y);
-    cx.bezierCurveTo(p1.x, p1.y, p2.x, p2.y, p3.x, p3.y);
-    cx.stroke();
-  }
-  cx.globalAlpha = 1;
-  if (ghost) {
-    const [p0, p1, p2, p3] = controls(ghost);
-    cx.strokeStyle = (ghost.ok === false ? token('destructive') : token('primary')) as string;
-    cx.lineWidth = 2.5;
-    cx.setLineDash(ghost.ok ? [] : [4, 4]);
-    cx.beginPath();
-    cx.moveTo(p0.x, p0.y);
-    cx.bezierCurveTo(p1.x, p1.y, p2.x, p2.y, p3.x, p3.y);
-    cx.stroke();
-  }
-  // the cut tool's stroke, as it is drawn
-  if (stroke && stroke.length > 1) {
-    cx.strokeStyle = token('destructive') as string;
-    cx.lineWidth = 2;
-    cx.setLineDash([6, 4]);
-    cx.beginPath();
-    cx.moveTo(stroke[0]!.x, stroke[0]!.y);
-    for (const p of stroke.slice(1)) cx.lineTo(p.x, p.y);
-    cx.stroke();
-  }
-  cx.setLineDash([]);
 }

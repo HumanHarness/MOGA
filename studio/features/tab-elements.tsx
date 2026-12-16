@@ -5,8 +5,8 @@ import { Branch, NODE_HEIGHT, TREE_SELECTION } from './preview-branch';
 // press picks one as a click on the preview does. On a track it opens the element's properties inline;
 // resting the mouse on one outlines it on the preview without picking it, as a nearby chip does, and a finger held on
 // one sweeps the outline along the rows it slides over (row-sweep.ts); its main colours are dots after its name. A double
-// click on a nested composition's row opens it in a tab (only a composition opens: feedback.ts opensLayer), as the
-// menu's 打开 does, and so does a nested composition's open button at the row's end: switched to when it is open, added when not.
+// click isolates an element or opens its nested composition. A nested composition also opens from the
+// menu's 打开 and the open button at the row's end.
 // A right click (a finger held, on a touch screen) on a row picks it, unless it is picked already, and offers the
 // preview's menu for what is picked (preview-menu.ts), 删除 last. Folded, only its
 // heading shows. An element hidden or shown alone on the preview has an icon at its row's end that shows it again
@@ -27,7 +27,7 @@ import { animatedTrack, animatedElement, isCollapsed, toggleAnimated, toggleAnim
 import { trackGroups, trackContents, type TrackGroup } from './preview-layout';
 import { nearbyRows, RangeHeader } from './tab-range-header';
 import { rows as timelineRows, rowsOf as timelineName } from './timeline-rows';
-import { activeTab, composition, playhead, playing, selection, stamp, timeline } from '../store';
+import { activeTab, openTab, composition, playhead, playing, selection, stamp, timeline } from '../store';
 import { scoped } from '../scope';
 import { changeStart } from './change-ranges';
 import { DIFF_LOOK, diffStatus, diffUnits, insideUnits, removedElements, type DiffStatus } from './diff-status';
@@ -230,19 +230,28 @@ export function ElementList() {
       stress(id);
     },
   });
+  const canInspect = (r: Row) => !r.nested && !r.removed && !!composition() && !activeTab()?.compare && !diffing();
+  const inspect = (r: Row) => {
+    clearHover();
+    const t = playhead();
+    openTab({ kind: 'doc', name: 'layer:' + composition() + '#' + r.scene + '#' + r.id });
+    seek(t >= r.start && t < r.end ? t : r.start);
+  };
   const open = (r: Row) => {
     clearHover();
     openLayer(r.scene, r.id);
   };
-  // A plain press selects this row. A double press enters a composition.
+  // A plain press selects this row. A double press enters the nested composition or isolates this placement.
   const press = (r: Row, held?: Held) => {
     // the lift that ends a sweep picks nothing
     if (sweep.swallow()) return;
     landOn(r);
     // a removed one is not in the composition shown: going to where it played is all a press does
     if (r.removed) return;
-    // only a composition opens; a second press on any other row leaves its pick as it is
-    if (!held?.shift && !togglesOne(held) && secondPress(`element-row:${r.id}`) && r.nested) return open(r);
+    if (!held?.shift && !togglesOne(held) && secondPress(JSON.stringify([composition(), r.scene, r.id]))) {
+      if (r.nested) return open(r);
+      if (canInspect(r)) return inspect(r);
+    }
     if (tracks() && (playhead() < r.start || playhead() >= r.end) && !held?.shift && !togglesOne(held))
       seek(onFrame(r.start, previewTime.length(), previewTime.fps()));
     if (tracks() && !iconsOnly() && !held?.shift && !togglesOne(held) && !expanded(r))
@@ -378,6 +387,15 @@ export function ElementList() {
                           };
                           const tools = (
                             <>
+                              <If when={details() && !iconsOnly() && canInspect(read())}>
+                                <IconButton
+                                  size="sm"
+                                  icon="focus"
+                                  label={tr('preview.inspect_element')}
+                                  onPress={() => inspect(read())}
+                                  testID={'inspect-element-' + read().id}
+                                />
+                              </If>
                               {/* the others who picked it or are changing it (presence-rows.tsx) */}
                               <If when={!read().removed && !iconsOnly() && composition()}>
                                 <RowFaces

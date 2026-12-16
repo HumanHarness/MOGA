@@ -152,14 +152,6 @@ export async function buildEngine(os: string, arch: string, o: { sign?: string; 
     if (os === 'macos' && o.sign) run('codesign', ['--force', '--options', 'runtime', '--timestamp', '--sign', o.sign, dest]);
   }
 
-  // on a Mac, moga-capture: WebKit's frames for baking the preview (ops/capture-mac.ts), built by the Xcode tools
-  if (os === 'macos') {
-    const dest = path.join(out, 'bin', 'moga-capture');
-    const target = `${a === 'arm64' ? 'arm64' : 'x86_64'}-apple-macos12`;
-    run('swiftc', ['-O', '-swift-version', '5', '-target', target, path.join(ROOT, 'native', 'moga-capture', 'main.swift'), '-o', dest]);
-    if (o.sign) run('codesign', ['--force', '--options', 'runtime', '--timestamp', '--sign', o.sign, dest]);
-  }
-
   // moga-gpu, MOGA's own engine (engine/, issue #1341): it draws TSX compositions (ops/engine-draw.ts). Built with CEF
   // it also draws live <Html> pages. macOS loads CEF by its path, so one build does both; Linux and Windows link
   // libcef, and a build with CEF cannot start without it, so the app carries a build without (moga-gpu) and one with

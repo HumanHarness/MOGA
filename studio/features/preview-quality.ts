@@ -2,8 +2,8 @@
 // are always full.
 // - Motion blur (runtime/depth.ts): full, as an export draws it; fast, no streak on a layer that fills much of the
 //   frame (WebKit draws that filter on the CPU: about 5 times a frame's cost in the sample's heaviest stretch); off.
-//   Fast unless picked otherwise on a Mac, where the preview's seconds bake as it is drawn (moga-capture), so they
-//   play and bake lighter, and in WebKit on the web (Safari, an iPad), where the stage shares the UI's thread; elsewhere full.
+//   Fast unless picked otherwise on a Mac and in WebKit on the web (Safari, an iPad), where the stage shares the UI's
+//   thread, so they play lighter; elsewhere full.
 // - Resolution: the seconds the preview plays baked (studio/features/bake-preview.ts) are made at the largest size this
 //   window could show the composition at, fitted whole in its device pixels and rounded up to one of core/bake-scale.ts's
 //   sizes, measured once when a composition of that size opens in the tab: a 4K film in a 1920 × 1080 window at 2x

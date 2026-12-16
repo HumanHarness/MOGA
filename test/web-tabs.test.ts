@@ -191,3 +191,180 @@ test('two tabs keep first replies, tags and translations across a reload', { tim
   );
   assert.deepEqual(translated, { first: 'first', second: 'second' });
 });
+
+for (const fallback of [false, true])
+  test(
+    'OPFS retries a parked edit on foreground, without a second edit (' + (fallback ? 'sync handle' : 'createWritable') + ')',
+    { timeout: 90000 },
+    async (t) => {
+      const page = await browser.newPage();
+      t.after(() => page.close());
+      if (fallback)
+        await page.addInitScript(() => {
+          delete (FileSystemFileHandle.prototype as { createWritable?: unknown }).createWritable;
+        });
+      await page.goto(fallback ? base + '?engine=page' : base);
+      await started(page);
+      assert.ok((await op(page, 'put_composition', { name: 'tabs', tsx: SOURCE })).ok);
+      const worker = page.workers().find((w) => w.url().includes(fallback ? 'opfs-writer' : 'engine-worker'))!;
+      assert.ok(worker);
+      const stored = () =>
+        page.evaluate(async () =>
+          navigator.locks.request('moga-opfs', async () => {
+            const root = await navigator.storage.getDirectory();
+            const dir = await (await (await root.getDirectoryHandle('moga')).getDirectoryHandle('project')).getDirectoryHandle('compositions');
+            return (await (await dir.getFileHandle('tabs.tsx')).getFile()).text();
+          }),
+        );
+      assert.match(await stored(), /id="one" text=""/);
+      await worker.evaluate(
+        (key) => {
+          const state = { full: true, failures: 0 };
+          Object.assign(globalThis, { quota: state });
+          const proto = FileSystemFileHandle.prototype as unknown as Record<string, (this: FileSystemFileHandle, ...args: unknown[]) => Promise<unknown>>;
+          const write = proto[key]!;
+          proto[key] = async function (...args) {
+            if (state.full && this.name.startsWith('tabs.tsx')) {
+              state.failures++;
+              throw new DOMException('No space', 'QuotaExceededError');
+            }
+            return write.apply(this, args);
+          };
+        },
+        fallback ? 'createSyncAccessHandle' : 'createWritable',
+      );
+      assert.ok((await say(page, 'one', 'unsaved')).ok);
+      const failures = () => worker.evaluate(() => (globalThis as { quota?: { failures: number } }).quota!.failures);
+      for (let i = 0; i < 20 && (await failures()) < 3; i++) await source(page);
+      assert.equal(await failures(), 3);
+      assert.match((await source(page))!, /unsaved/);
+      assert.doesNotMatch(await stored(), /unsaved/);
+      await worker.evaluate(() => {
+        (globalThis as { quota?: { full: boolean } }).quota!.full = false;
+      });
+      // Headless Chromium keeps tabs visible, so deliver the foreground event explicitly.
+      await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+      for (let i = 0; i < 25 && !(await stored()).includes('unsaved'); i++) await page.waitForTimeout(100);
+      assert.match(await stored(), /unsaved/);
+      await page.reload();
+      await started(page);
+      assert.match((await source(page))!, /unsaved/);
+    },
+  );
+
+test('OPFS never combines a new account with the previous tab’s profile', { timeout: 90000 }, async (t) => {
+  const context = await browser.newContext();
+  t.after(() => context.close());
+  await context.addInitScript(() => {
+    // No request can leave this browser. This room only acknowledges the initial join.
+    class Room extends EventTarget {
+      onopen?: () => void;
+      onmessage?: (e: { data: string }) => void;
+      constructor() {
+        super();
+        queueMicrotask(() => this.onopen?.());
+      }
+      send(text: string) {
+        if (JSON.parse(text).t === 'hello')
+          this.onmessage?.({ data: JSON.stringify({ t: 'state', you: 'a', rev: 1, last: 0, keys: true, files: { 'moga.json': { name: 'Test' } } }) });
+      }
+      close() {
+        this.dispatchEvent(new Event('close'));
+      }
+    }
+    Object.assign(globalThis, { WebSocket: Room });
+    const fetch = globalThis.fetch;
+    globalThis.fetch = async (input, init) => {
+      const url = new URL(input instanceof Request ? input.url : String(input), location.href);
+      if (url.origin === location.origin) return fetch(input, init);
+      if (url.pathname === '/v1/auth/token') {
+        const id = JSON.parse(String(init?.body)).device_code;
+        return Response.json({ token: 'fake-' + id, user: { id, name: id } });
+      }
+      if (url.pathname === '/v1/me') {
+        const id = new Headers(init?.headers).get('authorization')?.split('fake-')[1];
+        return Response.json({ id, name: id + ' refreshed' });
+      }
+      return new Response(null, { status: 404 });
+    };
+  });
+  const a = await context.newPage();
+  await a.goto(base + '?engine=page');
+  await started(a);
+  const sign = async (p: Page, id: string) => {
+    const r = await op(p, 'hub_sign_in_check', { device_code: id });
+    assert.equal(r.result?.user?.id, id, r.error);
+  };
+  const stored = () =>
+    a.evaluate(() =>
+      navigator.locks.request('moga-opfs', async () => {
+        const root = await navigator.storage.getDirectory();
+        const home = await (await root.getDirectoryHandle('moga')).getDirectoryHandle('home');
+        const file = await home.getFileHandle('hub.json').catch(async () => (await home.getDirectoryHandle('.moga')).getFileHandle('hub.json'));
+        return JSON.parse(await (await file.getFile()).text()).user;
+      }),
+    );
+  await sign(a, 'first');
+  assert.equal((await stored()).id, 'first');
+  const b = await context.newPage();
+  await b.goto(base + '?engine=page');
+  await started(b);
+  assert.ok((await op(a, 'live_sync', { on: true, room: 'team-room' })).ok);
+  const status = async () => (await op(a, 'live_sync_status', {})).result;
+  for (let i = 0; i < 50 && (await status()).state !== 'live'; i++) await a.waitForTimeout(50);
+  assert.equal((await status()).state, 'live');
+  const lock = await a.evaluateHandle(
+    () =>
+      new Promise<() => void>((ready) => {
+        void navigator.locks.request('moga-opfs', () => new Promise<void>((release) => ready(release)));
+      }),
+  );
+  try {
+    await sign(b, 'second');
+    assert.equal((await op(a, 'hub_me', {})).result?.user?.name, 'first refreshed');
+  } finally {
+    await lock.evaluate((release) => release());
+  }
+  assert.deepEqual(await stored(), { id: 'second', name: 'second' });
+  for (let i = 0; i < 20 && !(await status()).read; i++) await a.waitForTimeout(50);
+  assert.ok((await status()).read, 'the new account cannot edit through the previous socket');
+  assert.equal((await op(a, 'put_strings', { lang: 'en', strings: { phrase: 'wrong actor' } })).ok, false);
+  await sign(b, 'first');
+  for (let i = 0; i < 50 && (await status()).state !== 'live'; i++) await a.waitForTimeout(50);
+  assert.equal((await status()).state, 'live');
+  assert.equal((await status()).read, undefined);
+});
+
+test('OPFS full during the first launch keeps a usable project until space returns', { timeout: 90000 }, async (t) => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  await page.addInitScript(() => {
+    const write = FileSystemFileHandle.prototype.createWritable;
+    FileSystemFileHandle.prototype.createWritable = async function (...args) {
+      if (this.name === 'moga.json' && !sessionStorage.getItem('space')) throw new DOMException('No space', 'QuotaExceededError');
+      return write.apply(this, args);
+    };
+  });
+  await page.goto(base + '?engine=page');
+  await started(page);
+  const made = await op(page, 'put_composition', { name: 'tabs', tsx: SOURCE });
+  assert.ok(made.ok, made.error);
+  await page.evaluate(() => {
+    sessionStorage.setItem('space', 'ok');
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await page.waitForFunction(
+    async () =>
+      navigator.locks.request('moga-opfs', async () => {
+        const root = await navigator.storage.getDirectory();
+        const project = await (await root.getDirectoryHandle('moga')).getDirectoryHandle('project');
+        const file = await project.getFileHandle('moga.json');
+        return (await file.getFile()).size > 0;
+      }),
+    null,
+    { timeout: 10000 },
+  );
+  await page.reload();
+  await started(page);
+  assert.match((await source(page))!, /id="one"/);
+});

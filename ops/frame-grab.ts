@@ -100,19 +100,22 @@ export async function openGrabber(url: string, width: number, height: number, al
     const settle = Number(await evaluate('window.SETTLE | 0')) || 0;
     // and under begin-frame control its first drawing shows blank: let it draw before the first frame is asked for
     for (let k = 0; k < settle * 3; k++) await call('HeadlessExperimental.beginFrame', { interval: 1000 / 60 });
-    let last: Buffer | null = null;
     return {
       errors,
       async frame(n, quality) {
         await diag.span('render.paint', () => evaluate(`window.renderFrameIndex(${Math.floor(n)})`));
-        // a frame that changed nothing on screen comes back without a picture: it is the picture before it. With
-        // settle frames, the last picture among them is the frame (a frame given no picture would take its damage)
+        // A begin-frame that asks for a screenshot comes back with one whenever the display drew, unchanged page or
+        // not: on Linux, every begin-frame of 15 example compositions (2,700, JPEG and PNG) brought its picture at the
+        // first try (#1536). One without a picture means the display drew nothing, so the picture before it is not
+        // this frame: the frame is asked for until the display draws it, and fails, saying so, if it never does. With
+        // settle frames, the last picture among them is the frame.
         let pic: Buffer | null = null;
         // what each begin-frame answered, for the error when none brings a picture
         const answers: string[] = [];
+        const until = Date.now() + ANSWER_MS;
         // a PNG is compressed for speed (lossless either way: the same pixels in about twice the bytes, and transparent
         // renders 8-16 % faster, pnpm bench:export)
-        for (let k = 0; k < 5 + settle; k++) {
+        for (let k = 0; ; k++) {
           const r = await diag.span('render.grab', () =>
             call('HeadlessExperimental.beginFrame', {
               interval: 1000 / 60,
@@ -122,12 +125,12 @@ export async function openGrabber(url: string, width: number, height: number, al
           answers.push(`${r.hasDamage ? 'damage' : 'no damage'}${r.screenshotData ? ' + picture' : ''}`);
           if (r.screenshotData) pic = Buffer.from(r.screenshotData, 'base64');
           if (k < settle) continue;
-          if (pic) return (last = pic);
-          if (last) return last;
+          if (pic) return pic;
+          if (Date.now() > until) break;
         }
-        // the first frame asked for changed nothing the page had drawn while it loaded: there is no picture before it
+        const told = answers.length > 8 ? [...answers.slice(0, 4), `… ${answers.length - 8} more …`, ...answers.slice(-4)] : answers;
         throw new Error(
-          `no picture for frame ${n} (begin-frames: ${answers.join(', ')}${errors.length ? `; page errors: ${errors.slice(-3).join(' | ')}` : ''})`,
+          `no picture for frame ${n}: the display drew nothing in ${ANSWER_MS / 1000} s (begin-frames: ${told.join(', ')}${errors.length ? `; page errors: ${errors.slice(-3).join(' | ')}` : ''})`,
         );
       },
       async close() {

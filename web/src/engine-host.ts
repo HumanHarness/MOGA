@@ -47,6 +47,9 @@ export async function startEngineWorker({ app = false, starting }: { app?: boole
   // the Studio's language, picked in Settings (its frame writes localStorage; this page hears it)
   addEventListener('storage', () => worker.postMessage({ moga: 'settings', settings: settingsText() }));
   await started;
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) worker.postMessage({ moga: 'resume' });
+  });
   navigator.serviceWorker?.addEventListener('message', (e: MessageEvent) => {
     const d = e.data as EngineAsk;
     if (d?.moga !== 'request') return;

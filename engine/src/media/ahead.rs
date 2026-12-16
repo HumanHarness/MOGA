@@ -529,7 +529,11 @@ impl Reader {
         self.drain();
         let (due, mut first) = self.live.unwrap_or((held.0, held.0));
         if index < due || index > due + FORWARD {
+            // a jump: the decoder's forward run is elsewhere in the clip now. Without this, a jump back onto
+            // pictures still held (the cued opening) asked on from the old run, and the picture stayed put
+            // until the clock reached it (#1632)
             first = index;
+            self.forward = index;
         }
         let ready = self
             .ready

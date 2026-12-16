@@ -160,6 +160,12 @@ test('a composition still in JSON at an older version is converted from that ver
   });
   const port = (server.address() as { port: number }).port;
   const file = path.join(dir, 'compositions/depth.json');
+  // a picture from the project's media/, which history does not keep
+  fs.mkdirSync(path.join(dir, 'media'), { recursive: true });
+  fs.copyFileSync(path.join(REPO, 'studio/art/app-icon.png'), path.join(dir, 'media/logo.png'));
+  const json = JSON.parse(fs.readFileSync(file, 'utf8'));
+  json.elements.push({ id: 'logo', type: 'image', start: 0, end: 2, props: { src: '/media/logo.png', x: 960, y: 540, w: 200, h: 200 } });
+  fs.writeFileSync(file, JSON.stringify(json, null, 2));
   const before = fs.readFileSync(file, 'utf8');
   const old = checkpoint(ctx.project);
   // the composition changes after the version: its title says something else now
@@ -173,8 +179,14 @@ test('a composition still in JSON at an older version is converted from that ver
   assert.equal(then.status, 200, then.error);
   assert.equal(then.version, old);
   assert.match(then.files![then.entry!]!, /text="Depth, not layers"/);
-  // clips and pictures still open from the project itself
+  // clips and pictures open from the project itself, at the paths a conversion of it now names: not through the
+  // version's folder under out/, where the engine takes no preview copy of a clip
   assert.equal(then.dir, path.resolve(dir));
+  const picture = /src="([^"]*logo\.png)"/.exec(then.files![then.entry!]!)?.[1];
+  assert.ok(picture, 'the picture is in the source');
+  // as the engine opens it (engine/src/media/mod.rs Media::path): a path that is absolute and there, else from `dir`
+  const at = path.isAbsolute(picture) && fs.existsSync(picture) ? picture : path.join(then.dir!, picture.replace(/^\//, ''));
+  assert.equal(path.resolve(at), path.join(path.resolve(dir), 'media', 'logo.png'));
   const now = await get({ composition: 'depth' });
   assert.match(now.files![now.entry!]!, /text="Depth, changed since"/);
   assert.equal((await get({ composition: 'depth', version: 'not-a-commit' })).status, 404);

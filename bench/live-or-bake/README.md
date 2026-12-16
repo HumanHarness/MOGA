@@ -1,5 +1,7 @@
 # Live or bake: measured on the Mac mini
 
+> **Recorded, no longer runnable as a whole.** The scripts that drove the WebKit capture helper (moga-capture) were removed with it when the engine took over baking (#1501, docs/decisions/studio.md#baked-frames). The numbers below stay as measured; the remaining scripts still run.
+
 All five runs play live within budget in the desktop stage. In 100 of 100 seconds, the p95 frame time was at most 19 ms, against the light limit of 20 ms (0.6 × 33.3 ms at 30 fps). The design's rule "bake only the heavy seconds" would bake nothing here. Today these films bake 12.6 GiB of lossless frames. Reading one baked frame costs about 18 ms at 1080p and 73 ms at 4K before it reaches the screen. Most of that is zstd and the row restore in the server's one thread, and HTTP carries about a fifth. The 3-frame trial in the bake helper and the `profile` operation both overstate the live cost 4–46×, so neither can classify a second with the live thresholds.
 
 Apple M2 Pro (10 cores, 32 GB), macOS 27.2.1, Node 26.15.0, NSH 0.9.0, 2560 × 1440 display at 1x. The stage's animation frames came every 14 ms. Branch base: `feature/live-or-bake` at e3a3d6d4. Footage: the Jellyfish clip of [compression.md](../preview-frames/compression.md), and the scenario documents of [scenarios.mjs](../preview-frames/scenarios.mjs) unedited (edit 0). Heavy commands ran through `heavy` (niced, one of two machine slots). The 1-minute load was 1–3 during the live runs and 4–10 during the off-screen runs, from other work on this shared machine.
