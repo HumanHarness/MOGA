@@ -20,6 +20,11 @@ import type { Tone } from '../ui/icon';
 import { fmt, noteComposition, noteOn, playhead, selection, timeline } from '../store';
 import { tellError } from '../error-notice';
 import { mentionEditor } from './say-mentions';
+import { AddFilesButton } from './chat-sessions';
+import { importPaste } from './imports';
+import { IMAGE } from './draft';
+import { Picture } from '../ui/surface';
+import { fileUrl } from '../api';
 import { idOfPath } from '../../core/feedback-targets.ts';
 import { noteFocused, picksOf } from './feedback';
 import { keyPicked } from './key-picked';
@@ -186,8 +191,28 @@ function Detail(props: { it: Item }) {
       <If when={it().targets?.length}>
         <TargetChips id={it().note?.id} targets={it().targets!} t={it().t} to={it().to} />
       </If>
+      <Pictures it={it()} />
       <NoteDetail />
     </Scroll>
+  );
+}
+
+/** The reference pictures a note came with (pasted or picked into its words, media:<path>), as the agent will see
+ * them: what the note asks to look like. */
+function Pictures(props: { it: Item }) {
+  const paths = computed(() => (props.it.note?.mentions ?? []).filter((k) => k.startsWith('media:') && IMAGE.test(k)).map((k) => k.slice(6)));
+  return (
+    <If when={paths().length}>
+      <Scroll horizontal contentClass="flex-row gap-(--space-2)" testID="feedback-detail-pictures">
+        <Each of={paths()} key={(p) => p}>
+          {(p) => (
+            <View class="w-32 overflow-hidden rounded-(--radius) bg-surface-container-high" style={{ aspectRatio: 16 / 9 }} tooltip={p()}>
+              <Picture src={fileUrl(p())} class="absolute inset-0 h-full w-full object-cover" testID="feedback-detail-picture" />
+            </View>
+          )}
+        </Each>
+      </Scroll>
+    </If>
   );
 }
 
@@ -226,23 +251,17 @@ function Say() {
             m.ime.change(e.composing);
             m.composing.set(e.composing);
           }}
+          onPasteFiles={(e) => void m.bring(importPaste(e.paste.files, e.paste.uris))}
           class="max-h-40 min-h-10 px-(--space-2) pt-(--space-3) pb-(--space-1)"
           classes={{ content: 'text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground', placeholder: 'text-muted-foreground' }}
           testID="feedback-say-input"
         />
       </View>
       <View class="flex-row items-center gap-(--space-1)">
-        <IconButton
-          icon="at-sign"
-          label={tr('chat.mention')}
-          size="sm"
-          onPress={() => {
-            m.ed.focus();
-            m.ed.insertContent('@');
-            m.change();
-          }}
-          testID="feedback-say-at"
-        />
+        {/* as the composer's row: files (a reference picture) into the library and the note, @ to name, / for a skill */}
+        <AddFilesButton onPick={(got) => void m.bring(got)} />
+        <IconButton icon="at-sign" label={tr('chat.mention')} size="sm" onPress={() => m.sign('@')} testID="feedback-say-at" />
+        <IconButton icon="slash" label={tr('chat.use_skill')} size="sm" onPress={() => m.sign('/')} testID="feedback-say-slash" />
         <View class="flex-1" />
         <IconButton
           icon="send"

@@ -7,6 +7,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { skillsFor, type Skill } from './skills.ts';
+import { noteAsks } from './note-asks.ts';
 export type { Skill } from './skills.ts';
 import type { Project } from '../ops/project.ts';
 import { Library, type Example } from '../ops/library.ts';
@@ -327,21 +328,20 @@ export class Chats {
     return skillsFor(this.project.dir, this.repo);
   }
 
-  /** The words the engine gets for one message: the skill it invokes, what was quoted and mentioned, then the text.
+  /** The words the engine gets for one message: the skill it invokes (agent/note-asks.ts), what was quoted and mentioned, then the text.
    * brief: an earlier message replayed as history, where a skill, a site or a layer's fields once said are only named
    * (they were for that turn; the model reads what is current from the latest message and its tools).
    * now: what to say of the composition the person is on instead of its whole index (an api conversation that has
    * the index already gets only what changed since; '' says nothing). */
   compose(c: Chat, m: Message, brief = false, now?: string): string {
     const parts: string[] = [];
-    const skill = m.skill ?? (m.refs?.some((r) => r.kind === 'site') ? 'site-promo' : undefined);
-    if (skill) {
+    const asks = noteAsks(this.project, m.quotes);
+    for (const skill of m.skill ? [m.skill] : asks.skills.length ? asks.skills : m.refs?.some((r) => r.kind === 'site') ? ['site-promo'] : []) {
       const s = this.skills().find((x) => x.name === skill);
       if (!s && m.skill) throw new Error(`unknown skill "/${m.skill}"`);
-      // a website @-mentioned with no skill asks for its promo
       if (s) parts.push(brief ? `<skill name="${s.name}"/>` : `<skill name="${s.name}">\n${s.body}\n</skill>`);
     }
-    if (!brief) parts.push(...this.guide(c, m));
+    if (!brief) parts.push(...asks.look, ...this.guide(c, m));
     for (const q of m.quotes ?? []) {
       if (q.kind === 'message') {
         const src = c.messages.find((x) => x.id === q.message);

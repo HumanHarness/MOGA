@@ -167,7 +167,7 @@ export const noteInputs = {
         type: 'array',
         items: { type: 'string' },
         description:
-          "What else the note points at (a person's @ in the Studio), each kind:id: element:<composition>/<id>, composition:<name>, note:<id>, example:<id>, reference:<path>, media:<path>, asset:<name>",
+          "What else the note points at (a person's @ in the Studio), each kind:id: element:<composition>/<id>, composition:<name>, note:<id>, example:<id>, reference:<path>, media:<path> (a picture is a reference the person attached: look { media } at it and match it), asset:<name>; and skill:<name>, the skill the person asked to work with (a / in the Studio): read it (lookup skill:<name>) and follow it",
       },
     },
   },

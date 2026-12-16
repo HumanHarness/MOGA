@@ -527,6 +527,33 @@ test('a reply keeps its thoughts and tool calls where they came in the text, str
   }
 });
 
+test('a note that names a skill hands the agent that skill, and its pictures as references to look at', async () => {
+  const c = ctxRef.chats.create('deepseek', 'teaser');
+  const n = await run('add_note', {
+    composition: 'teaser',
+    t: 1,
+    text: '照这张图的感觉 /brief',
+    mentions: ['skill:brief', 'media:media/look.png', 'media:media/hum.mp3'],
+  });
+  const said = (skill?: string) =>
+    ctxRef.chats.compose(c, {
+      id: 'm',
+      role: 'user',
+      text: '改',
+      at: new Date().toISOString(),
+      skill,
+      quotes: [{ kind: 'note', composition: 'teaser', id: n.id }],
+    });
+  const words = said();
+  assert.match(words, /^<skill name="brief">\n/);
+  // a picture is a reference to look at; a sound is not one
+  assert.match(words, /Reference pictures the person attached to the notes \(media:media\/look\.png\): look \{ media \}/);
+  assert.doesNotMatch(words, /attached to the notes \([^)]*hum\.mp3/);
+  // the message's own skill wins over the note's
+  assert.match(said('mark'), /^<skill name="mark">/);
+  assert.doesNotMatch(said('mark'), /<skill name="brief">/);
+});
+
 test('a note brings everything it is about as it is now: several picked elements, a track, or what is on screen over its stretch, and their trail', async () => {
   const c = ctxRef.chats.create('deepseek', 'teaser');
   const prompt = async (note: Record<string, unknown>) => {

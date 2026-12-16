@@ -39,6 +39,21 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.waitUntil(() => app.texts().find((x) => x.startsWith('交给 Agent · ')) !== before, { timeout: 5000 });
     await app.wait(300);
     await app.screenshot(out(`feedback-hub-say-${colorScheme}`));
+    // / names a skill: the pick offers the library's skills alone, and it goes in as a chip (docs/decisions/feedback.md#note-skill)
+    await app.type('id:feedback-say-input', '照这个思路 ');
+    await app.press('id:feedback-say-slash');
+    await app.waitFor('id:pick-head', { timeout: 3000 });
+    expect(app.shows('id:palette-group-now')).toBe(false);
+    await app.type('id:palette-input', 'brief');
+    await app.waitFor('id:palette-row-skill:brief', { timeout: 5000 });
+    await app.press('id:palette-row-skill:brief');
+    await app.press('id:pick-confirm');
+    await app.waitUntil(() => app.shows('id:feedback-say-input >> text:brief'), { timeout: 3000 });
+    expect(app.shows('id:palette')).toBe(false);
+    await app.wait(300);
+    await app.screenshot(out(`feedback-hub-skill-${colorScheme}`));
+    await app.press('id:feedback-say-send');
+    await app.waitUntil(() => app.value('id:feedback-say-input') === '', { timeout: 5000 });
     // and back to the conversation
     await app.press('id:hub-chat');
     await app.waitFor('id:chat-pane', { timeout: 3000 });

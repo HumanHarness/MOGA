@@ -332,7 +332,8 @@ which say who works rather than what the person does here.
   struck through and goes nowhere), then its thread with the agent, its tags, the verdict on a fix and a reply.
 - The batch ([studio §17](studio.md#feedback-batch)) sits at 批注's foot, closed to one line while a piece is open.
 - Above it, a field takes a note with nothing picked: about what the tab shows at the playhead, naming what it is about
-  by @ as the selection toolbar's words do. It waits in the batch like any note.
+  by @, a skill by / and a look by a reference picture, as the selection toolbar's words do
+  ([below](#note-skill)). It waits in the batch like any note.
 - The header's controls look and act as the preview header's: small icon buttons, standard while off and tonal while on
   or open; the agent mode is a menu under its button, each choice with a line on what it means.
 - The rail's figure counts what waits for the person: open feedback, fixes waiting for their look among it.
@@ -353,6 +354,21 @@ Enforced by: `studio/features/feedback-hub.tsx` (the panel, its header), `studio
 last turned to; quoting into the composer brings the conversation forward), `agentMode` and `hubShown` in
 `studio/features/agent-access.tsx` (the choice per person and project, and the side it leaves showing), `Batch` in `studio/features/hand-feedback.tsx`, `RETIRED` in `studio/panels.tsx`. `studio/test/feedback-hub.test.tsx`, `studio/test/feedback-panel.test.tsx`.
 Each person's choice is kept on the device for now; following it across their devices waits for account settings.
+
+<a id="note-skill"></a>
+
+**A note names a skill and brings reference pictures.** A note's words take what the composer's take: `/` opens the
+library's skills and puts one in as a chip (the note keeps `skill:<name>`, its words say `/name`), and a picture pasted
+into the words or picked with + comes into the library as the composer brings files in and goes into the note as a
+chip (`media:<path>`). Both are mentions, so the note keeps one list of what it points at and every reader gets them
+the same way: the built-in agent is handed the skill a note names when the message names none, with a line asking it
+to `look` at each picture before it changes anything; an agent over MCP or the CLI reads the same meaning in the
+mentions' description. A picture reaches an agent through `look`, as every picture does, since what a person says
+reaches each engine as text. The note's page shows its pictures under its words.
+
+Enforced by: `mentionEditor` in `studio/features/say-mentions.tsx` (both note fields: 反馈's and the selection
+toolbar's), `Pictures` in `studio/features/feedback-panel.tsx`, `compose` in `agent/chat.ts`, the mentions description
+in `core/note-rpc.ts`. `test/chat.test.ts`, `studio/test/feedback-hub.test.tsx`.
 
 ## Migration
 

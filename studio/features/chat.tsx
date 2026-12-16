@@ -45,7 +45,7 @@ import { ModelMenu } from './model-menu';
 import { noteSent, sendWait } from './send-throttle';
 import { sayLimit } from './model-limit';
 import { ContextRing } from './context-ring';
-import { chipOf, chipsIn, draftEditor, recallKeys, wordsOf, keyOf, lookOf, syncChips, type Draft } from './draft';
+import { chipOf, chipsIn, draftEditor, IMAGE, recallKeys, wordsOf, keyOf, lookOf, syncChips, type Draft } from './draft';
 import { importPaste, importFiles, importPaths, importPicked, refOfImport, type Imported } from './imports';
 import { imeGuard, sends } from '../ui/send-keys';
 import { sendKeyNow } from '../ui/keyboard';
@@ -647,7 +647,6 @@ function stillOf(composition: string, t: number): string | undefined {
     .catch(() => undefined);
   return file();
 }
-const IMAGE = /\.(png|jpe?g|gif|webp|svg|avif)$/i;
 /** What a draft looks like, when it is something to see (a picture's address, '' when it is not): a mark's frame, an
  * image, a frame of a reference video or of a composition. */
 function previewOf(d: Draft): string {
