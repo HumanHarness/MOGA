@@ -40,16 +40,19 @@ export const noteHand = (p: { x: number; y: number }) => {
   if (pickNow().some((v, i) => v !== pickAtDown[i])) dragLetGo.set(untracked(dragLetGo) + 1);
 };
 
-/** Where the frame was when the pointer was last on it: its top-left in the window's points and its points per frame
- * pixel. */
+/** Where the frame is, as last laid out or under the pointer: its top-left in the window's points and its points per
+ * frame pixel. */
 let frameAt: { x: number; y: number; k: number } | null = null;
-/** The pointer on the frame, pressed or passing over it: `page` where it is in the window (as the event has it, before
- * the UI's zoom), `at` where on the frame, `k` the frame's points per frame pixel. */
-export const noteFrame = (page: { x: number; y: number }, at: { x: number; y: number }, k: number) => {
+/** The frame laid out (preview.tsx measures it): `page` its top-left in the window (as the view's measure has it, before
+ * the UI's zoom), `k` its points per frame pixel. */
+export const noteFrameAt = (page: { x: number; y: number }, k: number) => {
   const p = unzoom(page);
-  const origin = { x: p.x - at.x, y: p.y - at.y };
-  if (Number.isFinite(origin.x) && Number.isFinite(origin.y) && k > 0) frameAt = { ...origin, k };
+  if (Number.isFinite(p.x) && Number.isFinite(p.y) && k > 0) frameAt = { ...p, k };
 };
+/** The pointer on the frame, pressed or passing over it: `page` where it is in the window (as the event has it, before
+ * the UI's zoom), `at` where on the frame, `k` the frame's points per frame pixel. A zoomed-in picture moves under the
+ * pointer without a new layout, so the pointer keeps it current. */
+export const noteFrame = (page: { x: number; y: number }, at: { x: number; y: number }, k: number) => noteFrameAt({ x: page.x - at.x, y: page.y - at.y }, k);
 
 /** A rectangle in the window's points. */
 type Rect = { x: number; y: number; w: number; h: number };
@@ -57,7 +60,7 @@ type Rect = { x: number; y: number; w: number; h: number };
 /** The frame's size in frame pixels, as the preview draws it (1920 × 1080 until the composition's timeline is read). */
 const frameSize = () => ({ w: timeline()?.width ?? 1920, h: timeline()?.height ?? 1080 });
 
-/** The frame in the window's points, as it was when the pointer was last over it (null: not yet). */
+/** The frame in the window's points (null: not laid out yet). */
 export function frameRect(): Rect | null {
   const f = frameAt;
   const size = frameSize();
