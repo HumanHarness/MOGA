@@ -19,16 +19,20 @@ const CLOSE_MS = 120;
 const CARD_PAD = 'space-3';
 const PICTURE_RADIUS = concentric('radius-lg', CARD_PAD);
 
-/** The library row a tab's picture is the card's of: a composition, an asset or a video. */
+/** The library row a tab's picture is the card's of: a composition (a TSX one opens as its file,
+ * compositions/<name>.tsx), an asset or a video. */
 function rowOf(t: Pick<Tab, 'kind' | 'name'>): Row | null {
-  if (t.kind !== 'composition' && t.kind !== 'asset' && t.kind !== 'reference') return null;
+  const written = t.kind === 'tsx' ? /^compositions\/(.+)\.tsx$/.exec(t.name)?.[1] : undefined;
+  const kind = written ? 'composition' : t.kind;
+  const name = written ?? t.name;
+  if (kind !== 'composition' && kind !== 'asset' && kind !== 'reference') return null;
   const duration =
-    t.kind === 'composition'
-      ? info()?.compositions.find((c) => c.name === t.name)?.duration
-      : t.kind === 'reference'
-        ? references().find((r) => r.path === t.name)?.duration
+    kind === 'composition'
+      ? info()?.compositions.find((c) => c.name === name)?.duration
+      : kind === 'reference'
+        ? references().find((r) => r.path === name)?.duration
         : undefined;
-  return { kind: t.kind, name: t.name, title: '', detail: '', folder: '', tags: [], duration };
+  return { kind, name, title: '', detail: '', folder: '', tags: [], duration, ...(written ? { tsx: t.name } : {}) };
 }
 
 /** A tab's picture: the library card's own (library-cover.tsx frameOf): a frame 40% of the way in (where something is
