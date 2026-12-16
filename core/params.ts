@@ -47,6 +47,8 @@ export type Param = {
   value: unknown;
   mapping?: import('./mapping-input.ts').Mapping;
   expected?: string | null;
+  control?: import('./tsx-inputs.ts').RigControl;
+  sources?: { element: string; attr: string }[];
   drives?: { element: string; attr: string }[];
   keyable: boolean;
 };

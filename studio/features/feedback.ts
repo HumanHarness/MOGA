@@ -42,6 +42,7 @@ import { hiddenLayers, hiddenTracks, solo, soloLayers, soloTracks } from './visi
 export { hiddenTracks, solo, soloTracks };
 import { t as tr } from 'nsh/i18n';
 import { here, scoped, scopedComputed, scopedLinked, scopeEffect } from '../scope';
+import { layerName } from './labels';
 
 /** The note open on the timeline, under its lane. */
 export const noteFocused = scoped<string | null>(null);
@@ -269,7 +270,7 @@ export function previewed(): Subject | null {
   const f = untracked(layerFocus);
   if (!f) return { t, label: untracked(timeline)?.composition ?? c, detail: tr('scope.composition') };
   const group = !!untracked(timeline)?.scenes.some((x) => x.id === f.layer);
-  return { t, element: f.layer, scene: f.scene || undefined, group, label: f.layer, detail: group ? tr('scope.scene') : tr('pick.component') };
+  return { t, element: f.layer, scene: f.scene || undefined, group, label: layerName(f.layer), detail: group ? tr('scope.scene') : tr('pick.component') };
 }
 /** What kind of thing an item is, in the words the library uses for it. */
 function detailOf(kind: string, name: string): string {
@@ -387,7 +388,7 @@ export const levels = scopedComputed((): Level[] => {
   if ((many || s.scope === 'range' || (s.scope === 'frame' && !s.region)) && s.layers?.length)
     out.push({
       key: 'layers',
-      label: s.layers.join(tr('common.list_sep')),
+      label: s.layers.map(layerName).join(tr('common.list_sep')),
       detail: s.layers.length > 1 ? tr('pick.n_components', { n: s.layers.length }) : tr('pick.component'),
       active: !!many,
       go: () => {},
@@ -397,7 +398,7 @@ export const levels = scopedComputed((): Level[] => {
   if (layer && s.scene)
     out.push({
       key: 'layer',
-      label: layer,
+      label: layerName(layer),
       detail: tr('pick.component'),
       active: s.scope === 'layer',
       go: () => pickLayer(s.scene!, layer, s.box),
