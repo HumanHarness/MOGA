@@ -4,7 +4,7 @@
 // and MCP run too) and lists them in the Exports panel: waiting, exporting, done, failed or stopped; as each renders its pin, the composition stays editable.
 // Once done, the desktop shows the saved path with an action to reveal it; the web version downloads each video. 上传到云端: export-cloud.tsx.
 import { DEFAULT_ICON, LOOK } from '../ui/labels';
-import { compositionIcon, compositionLabel } from './labels';
+import { compositionIcon, compositionLabel, layerName } from './labels';
 import { Scroll, Text, View } from 'nsh';
 import { Dialog } from 'nsh/base';
 import { Button, IconButton } from '../ui/button';
@@ -555,7 +555,7 @@ export const picked = scopedComputed(() => {
   if (!one || !tl) return null;
   const t = tl.tracks.find((x) => x.parts.some((p) => p.layer === one.layer && (!one.scene || p.scene === one.scene)));
   if (!t || (!t.asset && !t.component)) return null;
-  return { name: one.layer, asset: t.asset, component: t.component };
+  return { name: layerName(one.layer), asset: t.asset, component: t.component };
 });
 
 /** On the web a bundle goes out as one .moga.zip file: the menu says so. */
