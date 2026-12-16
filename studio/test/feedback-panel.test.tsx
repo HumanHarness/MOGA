@@ -51,6 +51,8 @@ for (const colorScheme of ['light', 'dark'] as const)
     // a row opens it in the panel, not over the frame: what it is about and its thread; back to the list
     await app.waitUntil(() => app.texts().some((t) => t.startsWith('标题出现太慢')), { timeout: 3000 });
     await app.press('id:feedback-list >> label:标题出现太慢');
+    await app.waitFor('id:feedback-unfolded', { timeout: 5000 });
+    await app.press('id:feedback-open-thread');
     await app.waitFor('id:feedback-detail', { timeout: 5000 });
     expect(app.shows('id:said-card')).toBe(false);
     await app.wait(300);

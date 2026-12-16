@@ -11,7 +11,7 @@ import { SplitButton } from '../ui/select';
 import { spot } from '../ui/spot';
 import { Empty } from '../ui/surface';
 import { scoped } from '../scope';
-import { composition, info, timeline } from '../store';
+import { info, shownComposition } from '../store';
 import { reveal } from './export-delivery';
 import type { Row as LibraryRow } from './assets-library';
 import { frameOf, Wanted } from './library-cover';
@@ -22,6 +22,8 @@ import {
   exportFile,
   exportVia,
   files,
+  formatOf,
+  isTsx,
   KIND,
   moreItems,
   openExport,
@@ -66,7 +68,7 @@ export function ExportsPane() {
           size="sm"
           label={tr('export.render_this')}
           icon="film"
-          disabled={!composition()}
+          disabled={!shownComposition()}
           onPress={() => openExport()}
           items={moreItems()}
           value=""
@@ -124,8 +126,11 @@ const stillOf = (name: string) => frameOf(rowOf(name));
 
 /** The empty panel: the composition on screen, and the element picked, each with what it can become. */
 function Offers() {
-  const tl = () => (composition() ? timeline() : null);
-  const ls = () => info()?.langs?.length ?? 1;
+  // the composition on screen, a TSX tab's too
+  const shown = shownComposition;
+  const tl = () => (shown() ? formatOf(shown()) : undefined);
+  // a TSX composition renders as written, in its source language
+  const ls = () => (isTsx(shown()) ? 1 : (info()?.langs?.length ?? 1));
   const p = () => picked();
   return (
     <Scroll class="flex-1">
@@ -135,15 +140,15 @@ function Offers() {
             {/* a frame of it, letterboxed into 16:9 so a vertical video does not make the card tall */}
             <View class="overflow-hidden rounded-(--radius-xs) bg-surface-container-lowest" style={{ aspectRatio: 16 / 9 }}>
               {/* on screen: its picture is drawn first (one per composition shown) */}
-              <Each of={[composition()]} key={(c) => c}>
+              <Each of={[shown()]} key={(c) => c}>
                 {(c) => <Wanted r={untracked(() => rowOf(c()))} />}
               </Each>
-              <If when={stillOf(composition())}>
-                <Image src={viewable(stillOf(composition()))} class="h-full w-full object-contain" />
+              <If when={stillOf(shown())}>
+                <Image src={viewable(stillOf(shown()))} class="h-full w-full object-contain" />
               </If>
             </View>
             <View class="gap-(--space-1)">
-              <Text class="text-(length:--type-title-small) leading-(--type-title-small-line) font-semibold text-foreground">{titleOf(composition())}</Text>
+              <Text class="text-(length:--type-title-small) leading-(--type-title-small-line) font-semibold text-foreground">{titleOf(shown())}</Text>
               <Text class="tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground" testID="export-offer-specs">
                 {[
                   aspect(tl()!.width, tl()!.height),
@@ -160,7 +165,7 @@ function Offers() {
             </View>
           </View>
         </If>
-        <If when={tl() && pickedLayer()}>
+        <If when={tl() && !isTsx(shown()) && pickedLayer()}>
           <Text class="px-(--space-1) text-(length:--type-body-small) leading-(--type-body-small-line) font-medium text-muted-foreground">
             {tr('export.picked', { name: pickedLayer() })}
           </Text>

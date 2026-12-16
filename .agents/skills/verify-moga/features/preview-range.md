@@ -79,3 +79,13 @@ and switch. In dark mode type a factor of 0.5 on the second input so the
 right instance reads 18 then 30. Cycle the axis of aim and add tempo. Look at out/studio-nsh/kiko-rig-*.
 Run test/tsx-mapping.test.ts for the same operation through stdio MCP and
 the default, compose and edit toolsets.
+
+### Kiko camera orbit
+
+Run `node scripts/test-kiko.ts --orbit` and repeat with `--dark`. In the real Studio,
+seek from 0 to 1 s. The Null turns in Y while its depth scale changes the radius.
+Drag the orbit tool, reopen, compare the saved frame, then seek to 2 s for the other
+camera. Inspect the captures in out/studio-nsh/kiko-orbit-*. Verify at 3 s that the
+original camera films again. For a manual parent edit, use the timeline parent menu
+to preserve framing on a static rig. Choose Keep local values to retain animated keys.
+Compare projected corners and world poses with test/tsx-camera-moves.test.ts.

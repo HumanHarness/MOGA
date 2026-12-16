@@ -83,7 +83,7 @@ function drawn(m: Mention): Drawn {
 }
 
 /** One mention of a reply, as a chip in its line. */
-function MentionChip(props: { m: Mention }): JSX.Element {
+export function MentionChip(props: { m: Mention }): JSX.Element {
   // an element's name and kind come from its composition, read once per version of the project
   if (props.m.kind === 'element') {
     const c = props.m.composition;
