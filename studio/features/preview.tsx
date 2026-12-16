@@ -3,7 +3,7 @@
 // second click at the same place picks the one beneath), and a card by it takes a comment or a judgement on it over
 // a stretch of time. Circling a region stays for what is not one component.
 import { DEFAULT_ICON } from '../ui/labels';
-import { elementIcon, elementLabel } from './labels';
+import { elementIcon, elementLabel, layerName } from './labels';
 import { cleanup, computed, createMotion, signal, Text, untracked, View, type PinchEvent, type ViewRef, type WheelEvent } from 'nsh';
 import { Button, IconButton } from '../ui/button';
 import { keyLabel, step } from '../shortcuts';
@@ -375,7 +375,7 @@ function Outlines(props: { width: number }) {
       <If when={hovered() && !picks().some((p) => p.layer === hovered()!.layer)}>
         <Box
           box={hovered()!.box}
-          name={hovered()!.layer}
+          name={layerName(hovered()!.layer)}
           icon={elementIcon(hovered()!.layer)}
           strong={false}
           k={k()}
@@ -387,7 +387,7 @@ function Outlines(props: { width: number }) {
       {shown().map((b) => (
         <Box
           box={b.box}
-          name={b.layer}
+          name={layerName(b.layer)}
           icon={elementIcon(b.layer)}
           strong
           k={k()}
