@@ -1,3 +1,4 @@
+import { mappingInput } from './mapping-input.ts';
 import {
   elementsAtInput,
   timelineInput,
@@ -359,6 +360,10 @@ export const rpcInputs = {
     type: 'object',
     required: ['composition', 'element'],
     properties: {
+      proposeMapping: {
+        ...mappingInput,
+        description: 'Preview a TSX mapping without writing. Include expected for a reviewable Studio proposal. ' + mappingInput.description,
+      },
       composition,
       element: { type: 'string', description: 'The element id or name' },
       t: { type: 'number', minimum: 0, description: "A moment, seconds from the element's start: answer each value there too (now)" },

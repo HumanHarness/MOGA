@@ -5,6 +5,7 @@
 // that lists the components, so a turn reads a few thousand tokens instead of tens of thousands and has fewer ways to
 // go wrong. Everything else (look, search, files, presets, taste, feedback) is out of reach. Compositions are TSX
 // files (issue #1375).
+import { mappingInput } from '../core/mapping-input.ts';
 import { tsxComponents, type TsxComponent } from '../ops/tsx-components.ts';
 
 /** compose: build from the project's motion components; edit: cut it from its footage, pictures and sound (no code,
@@ -25,7 +26,13 @@ const SCHEMAS: Record<string, { description: string; parameters: unknown }> = {
     parameters: {
       type: 'object',
       required: ['composition', 'element'],
-      properties: { composition: { type: 'string' }, element: { type: 'string' }, t: { type: 'number', minimum: 0 }, stops: { type: 'boolean' } },
+      properties: {
+        proposeMapping: mappingInput,
+        composition: { type: 'string' },
+        element: { type: 'string' },
+        t: { type: 'number', minimum: 0 },
+        stops: { type: 'boolean' },
+      },
     },
   },
   edit_elements: {
@@ -42,6 +49,7 @@ const SCHEMAS: Record<string, { description: string; parameters: unknown }> = {
             required: ['element'],
             properties: {
               element: { type: 'string', description: 'Element id' },
+              mapping: mappingInput,
               props: { type: 'object', description: 'Attributes by name, e.g. { "title": "Hi", "side": "right" }' },
               start: time,
               end: time,
@@ -109,6 +117,7 @@ ${CLOSING}`;
 }
 
 const TOOLS = `- A composition is a TSX file: export default (<Composition id width height fps duration background>…</Composition>), each element a tag with an id and attributes. The message has <composition-now> with the file as it is: trust it.
+- For TSX control mappings read element_params first. Apply requested edits directly with edit_elements. Use proposeMapping only when the user asks for a preview. To change the output range preserve the control and its keys: pass mapping with attr, high and expected in edit_elements (or proposeMapping in element_params for a preview). Never replace a driven attribute with props or keyframes.
 - Use element_params to find an element's values and keys. Use edit_elements to change, time or key existing elements, every change in one call.
 - To add or remove elements, write the file again with put_composition (name, tsx: the whole file), keeping every element you do not change as it is.`;
 const CLOSING = `Do the whole request in as few calls as you can. Pass your reply (a line or two, in the person's language: what you made or changed) as reply on the last call. When the turn ends, lint checks what changed and sends back errors: fix them.`;

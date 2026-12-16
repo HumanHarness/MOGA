@@ -1,6 +1,7 @@
 // What the Studio's preview through the engine loads (docs/decisions/gpu-engine.md, "The Studio's preview through the
 // engine"): a composition converted to the engine's source, as an engine export converts it (ops/engine-render.ts), with
 // every file it imports, by path, as the Wasm engine's `loadFiles` reads them.
+import { mapSource, type Mapping } from '../core/mapping-input.ts';
 import { findElement } from '../core/tsx-attr.ts';
 import { projectSheet } from './project-fonts.ts';
 import fs from 'node:fs';
@@ -67,7 +68,11 @@ export function tsxPreview(
       const found = id.includes('/') ? findElement(tree, id) : null;
       const el = found ? ('why' in found ? null : found.el) : findEl(tree.root, id);
       if (!el) continue;
-      for (const [prop, value] of Object.entries(props)) if (value !== undefined) el.attrs[prop] = attrSource(value);
+      for (const [prop, value] of Object.entries(props)) {
+        if (value && typeof value === 'object' && '$mapping' in value && 'expected' in value) {
+          if ((el.attrs[prop] ?? null) === value.expected) el.attrs[prop] = mapSource(value.$mapping as Mapping);
+        } else if (value !== undefined) el.attrs[prop] = attrSource(value);
+      }
     }
     got.files[got.entry] = printTree(tree);
   }

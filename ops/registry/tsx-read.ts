@@ -10,6 +10,11 @@ import { findElement } from '../../core/tsx-attr.ts';
 import type { Context } from '../context.ts';
 import * as history from '../history.ts';
 import { isTsxPath, printTree, type TsxEl } from '../../core/tsx-tree.ts';
+import { readTsx } from '../tsx-nodes.ts';
+import { instanceAttrs, trackKind, resting } from '../../core/tsx-inputs.ts';
+import { dependencies } from '../../core/tsx-dependencies.ts';
+import type { MappingInput } from '../../core/mapping-input.ts';
+import { drivers, earlier, planMapping, readMap } from '../../core/tsx-mapping.ts';
 import { valueOf } from '../../core/tsx-values.ts';
 import { isClock } from '../../core/tsx-time.ts';
 import { videoPath } from '../media-ids.ts';
@@ -155,7 +160,8 @@ export async function tsxTimeline(ctx: Context, rel: string, i: TsxReadInput): P
   const by = index(c.elements, c.duration);
   let whole: { path: string; tsx: TsxElementInfo } | undefined;
   if (i.element) {
-    const found = findElement(parseTsx(fs.readFileSync(path.join(ctx.project.dir, rel), 'utf8')), i.element);
+    const tree = readTsx(ctx.project.dir, rel).tree;
+    const found = findElement(tree, i.element);
     if ('why' in found) throw new Error(found.why);
     whole = { path: found.path.join('/'), tsx: { id: found.el.id, tag: found.el.tag, attrs: found.el.attrs, ...by.get(found.el.id) } };
   }
@@ -229,9 +235,14 @@ function paramType(p: TsxProp | undefined): { type: ParamType; keyable: boolean 
  * its value where it rests (as the compiler works it out; its source when it is not one value), and its numeric
  * keyframes ({ t, v }, as the file writes their times). With t (seconds from the element's start), now: each value
  * then. */
-export async function tsxElementParams(ctx: Context, rel: string, i: { element: string; t?: number; stops?: boolean }): Promise<ElementParams> {
+export async function tsxElementParams(
+  ctx: Context,
+  rel: string,
+  i: { element: string; t?: number; stops?: boolean; proposeMapping?: MappingInput },
+): Promise<ElementParams> {
   const c = (await compiled(ctx, rel)).composition;
-  const found = findElement(parseTsx(fs.readFileSync(path.join(ctx.project.dir, rel), 'utf8')), i.element);
+  const tree = readTsx(ctx.project.dir, rel).tree;
+  const found = findElement(tree, i.element);
   if ('why' in found) throw new Error(found.why);
   const el = found.el;
   const known = index(c.elements, c.duration).get(el.id);
@@ -242,12 +253,38 @@ export async function tsxElementParams(ctx: Context, rel: string, i: { element: 
     return new Map((got ?? []).map((p) => [p.name, p]));
   };
   const rest = await read(start);
-  const params = Object.entries(el.attrs)
+  const path = found.path.slice(1).join('/');
+  const available = drivers(tree).filter((d) => earlier(tree, d.element, path));
+  const edges = dependencies(tree).edges.filter((e) => e.from.path === found.path.join('/') && e.kind === 'prop');
+  const proposal = i.proposeMapping ? planMapping(tree, path, i.proposeMapping) : undefined;
+  const params = Object.entries(instanceAttrs(el, tree))
     .filter(([name]) => name !== 'id')
     .map(([name, src]) => {
       const p = rest.get(name);
-      const stops = i.stops !== false && p?.keys?.length ? { stops: p.keys.map(([t, v]) => ({ t, v })) } : {};
-      return { name, prop: name, label: name, ...paramType(p), value: p?.value ?? src, ...stops };
+      const v = valueOf(src);
+      const type = trackKind(tree, el, name, src);
+      const keys = p?.stops ?? p?.keys;
+      const stops =
+        i.stops === false
+          ? {}
+          : v.kind === 'keys'
+            ? { stops: v.stops.map((s) => ({ t: s.at, v: s.value, ...(s.ease !== undefined ? { ease: s.ease } : {}) })) }
+            : keys?.length
+              ? { stops: keys.map(([t, v]) => ({ t, v })) }
+              : {};
+      const mapping = v.kind === 'source' ? readMap(src) : null;
+      const drives = edges.filter((e) => e.from.attr === name).map((e) => ({ element: e.to.path.split('/').slice(1).join('/'), attr: e.to.attr }));
+      return {
+        name,
+        prop: name,
+        label: name,
+        ...(mapping ? { mapping, expected: src } : type === 'number' && available.length && v.kind === 'number' ? { expected: el.attrs[name] ?? null } : {}),
+        ...(drives.length ? { drives } : {}),
+        type: type ?? paramType(p).type,
+        keyable: !!type,
+        value: p?.value ?? resting(v) ?? src,
+        ...stops,
+      };
     });
   const now = i.t === undefined ? undefined : await read(start + i.t);
   return {
@@ -258,6 +295,8 @@ export async function tsxElementParams(ctx: Context, rel: string, i: { element: 
     end: known?.end ?? c.duration,
     fps: c.fps,
     params,
+    ...(available.length ? { drivers: available } : {}),
+    ...(proposal ? { proposal } : {}),
     ...(now ? { now: Object.fromEntries(params.map((p) => [p.name, now.get(p.name)?.value ?? p.value])) } : {}),
   };
 }
