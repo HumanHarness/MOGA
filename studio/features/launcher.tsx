@@ -15,6 +15,7 @@ import { Chip } from '../ui/chip';
 import { TextField } from '../ui/field';
 import { askName } from '../ui/ask';
 import { rpc, SERVED, WEB } from '../api';
+import { note } from '../log';
 import { info, launching, leftProject } from '../store';
 import { openPackFile } from './projects';
 import { pickProjectFolder } from './folder';
@@ -57,7 +58,8 @@ function coverLeft() {
   // a menu open on one)
   void rpc('project_cover', {}, here()).then(
     (r) => freshCover(id, r.cover),
-    () => {},
+    // the card keeps the cover it had (a project with no composition yet has none); the log says why
+    (e) => note('warn', 'studio.cover', { msg: (e as Error).message }),
   );
 }
 

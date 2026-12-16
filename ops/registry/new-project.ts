@@ -14,6 +14,8 @@ import { stillOf } from '../media-read.ts';
 import * as projects from '../projects.ts';
 import { toTrash } from '../trash.ts';
 import { exclusive } from '../history.ts';
+import { compositionNames } from '../tsx-list.ts';
+import { range } from './inputs.ts';
 import { writeFileAtomic } from '../write-atomic.ts';
 import { sendCover } from '../cloud.ts';
 import { stopTurnsIn, workingIn } from '../../agent/working.ts';
@@ -37,15 +39,6 @@ async function closing(ctx: Context, id: string, close: boolean | undefined, del
 }
 
 /** The compositions of a project, by name. */
-const compositionsOf = (dir: string) =>
-  fs.existsSync(path.join(dir, 'compositions'))
-    ? fs
-        .readdirSync(path.join(dir, 'compositions'))
-        .filter((f) => f.endsWith('.json'))
-        .map((f) => f.slice(0, -5))
-        .sort()
-    : [];
-
 /** A picture, or a video's frame at t seconds, as a cover: 1280 wide at most, its own shape (the card crops it). */
 async function fileCover(file: string, t: number, to: string) {
   let png: Uint8Array;
@@ -67,7 +60,7 @@ export const project_cover = rpcOperation('project_cover', {
     "Make this project's cover, the picture its card on the Home shows (list_projects gives its files as cover): a still of composition at t, in light and dark, or only theme. Without composition, what set_cover picked (a composition's frame, or a picture or a video's frame kept with the project), else main (or the first composition) at 40% of the way through. Kept as a library cover is, so asking again draws nothing until what that frame shows changes. Returns what it shows (composition and t, or media), the files, and cloud: true when the project is in the cloud and its card there took the new light picture.",
   run: async (ctx, i) => {
     const dir = ctx.project.dir;
-    const names = compositionsOf(dir);
+    const names = compositionNames(ctx.project);
     // picked by hand, while what it names is still there
     const picked = i.composition === undefined ? ctx.project.config.cover : undefined;
     const themes = i.theme ? [i.theme] : (['light', 'dark'] as const);
@@ -86,7 +79,7 @@ export const project_cover = rpcOperation('project_cover', {
     const chosen = picked && 'composition' in picked && names.includes(picked.composition) ? picked : undefined;
     const composition = i.composition ?? chosen?.composition ?? (names.includes('main') ? 'main' : names[0]);
     if (!composition) throw new Error('this project has no composition yet: nothing to make a cover of');
-    const t = i.t ?? chosen?.t ?? `${Math.floor(ctx.project.compiled({ composition }).frames * 0.4)}f`;
+    const t = i.t ?? chosen?.t ?? `${Math.floor(range(ctx, { composition }).frames * 0.4)}f`;
     for (const theme of themes) {
       const [still] = (await runOperation('still', { composition, t: [t], theme, cover: true }, ctx)) as { file: string; t: number }[];
       const to = projects.COVER_FILE(theme);
@@ -112,7 +105,7 @@ export const set_cover = rpcOperation('set_cover', {
     if (!i.clear) {
       if (i.composition && i.media) throw new Error('a cover shows a composition or a file, not both');
       if (i.composition) {
-        if (!compositionsOf(dir).includes(i.composition)) throw new Error(`there is no composition "${i.composition}"`);
+        if (!compositionNames(ctx.project).includes(i.composition)) throw new Error(`there is no composition "${i.composition}"`);
         choice = { composition: i.composition, ...(i.t !== undefined ? { t: i.t } : {}) };
       } else if (i.media) {
         const file = path.resolve(dir, i.media);

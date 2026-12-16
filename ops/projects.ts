@@ -127,7 +127,12 @@ function placeOf(dir: string, folders: string[]): Pick<ProjectEntry, 'folder' | 
   for (const t of ['light', 'dark'] as const) if (fs.existsSync(path.join(dir, COVER_FILE(t)))) cover[t] = COVER_FILE(t);
   let compositions = 0;
   try {
-    compositions = fs.readdirSync(path.join(dir, 'compositions')).filter((f) => f.endsWith('.json') && !f.endsWith('.graph.json')).length;
+    // a composition is compositions/<name>.json or <name>.tsx (one name counted once: a TSX file beside its JSON is the same)
+    const names = fs
+      .readdirSync(path.join(dir, 'compositions'))
+      .filter((f) => (f.endsWith('.json') && !f.endsWith('.graph.json')) || f.endsWith('.tsx'))
+      .map((f) => f.replace(/\.(json|tsx)$/, ''));
+    compositions = new Set(names).size;
   } catch {
     /* none yet */
   }
