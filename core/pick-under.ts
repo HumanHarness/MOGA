@@ -4,10 +4,14 @@
 // `hit`). A click lands on the topmost thing a person can see there: a grain or grading veil over the whole frame,
 // drawn nearly transparent, lets the click through to what it covers. Of the elements holding what the click landed on,
 // a plain click picks the outermost (a group whole), or, while something inside a group is picked, the one at that
-// level; a double click goes one level in; Ctrl/⌘ picks the innermost directly. 选择图层 lists everything there.
+// level; a double click goes one level in; Ctrl/⌘ picks the innermost directly. 选择图层 lists everything there. A
+// composition nested in the one shown is picked whole, as After Effects picks a precomp: nothing inside it is picked
+// on the frame, by a click, Ctrl/⌘ or 选择图层; a double click on it opens it.
 
-/** One thing drawn under the point: the elements holding it, innermost first, and how opaque it is drawn there. */
-export type Under = { ids: string[]; alpha: number };
+/** One thing drawn under the point: the elements holding it, innermost first, and how opaque it is drawn there.
+ * `nested`: how many of `ids`, from the innermost, are inside a composition placed in the one shown (its own
+ * elements); the element placing it comes next. */
+export type Under = { ids: string[]; alpha: number; nested?: number };
 
 /** Below this opacity a thing is a veil: a click passes through it to what is drawn clearer beneath. */
 export const SEEN = 0.25;
@@ -55,10 +59,11 @@ export function stacked(under: Under[]): string[] {
   return out;
 }
 
-/** The stage's answer kept to what the Studio can pick (`pickable`, as solo and hide show it): ids it cannot pick are
- * dropped from each chain, and a thing none of whose holders it can pick is left out. */
+/** The stage's answer kept to what the Studio can pick on this composition's frame: what is inside a nested
+ * composition is left out (the element placing it stands for it), then ids it cannot pick (`pickable`, as solo and
+ * hide show it); a thing none of whose holders it can pick is left out. */
 export function pickableUnder(under: Under[], pickable: (id: string) => boolean): Under[] {
-  return under.map((u) => ({ ids: u.ids.filter(pickable), alpha: u.alpha })).filter((u) => u.ids.length > 0);
+  return under.map((u) => ({ ids: u.ids.slice(u.nested ?? 0).filter(pickable), alpha: u.alpha })).filter((u) => u.ids.length > 0);
 }
 
 type Box = { x: number; y: number; w: number; h: number };

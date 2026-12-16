@@ -236,6 +236,10 @@ fn seen(q: &[[f64; 2]; 4], screen: Rect) -> bool {
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Under {
     pub ids: Vec<String>,
+    /// how many of `ids`, from the innermost, are inside a composition this one places (`<Intro id="intro" />`):
+    /// that composition's own elements, which a click picks only once it is opened; the placing element comes next
+    #[serde(skip_serializing_if = "is_zero")]
+    pub nested: usize,
     /// its paint's alpha times every opacity on the way to the frame: how much of it a person sees at that point
     pub alpha: f64,
 }
@@ -251,6 +255,7 @@ pub fn hit(
     y: f64,
     solo: &[&str],
     hidden: &[&str],
+    nested: &std::collections::HashMap<String, String>,
     text: &dyn Fn(&Item) -> [f64; 2],
 ) -> Vec<Under> {
     let space = spaces(&frame.items);
@@ -297,9 +302,22 @@ pub fn hit(
         if ids.is_empty() || out.iter().any(|u| u.ids[0] == ids[0]) {
             continue;
         }
-        out.push(Under { ids, alpha });
+        // inside the outermost composition placed here
+        let inside = ids
+            .iter()
+            .rposition(|id| nested.contains_key(id))
+            .unwrap_or(0);
+        out.push(Under {
+            ids,
+            alpha,
+            nested: inside,
+        });
     }
     out
+}
+
+fn is_zero(n: &usize) -> bool {
+    *n == 0
 }
 
 /// How opaque an item's own paint is: its fill's or stroke's alpha, whichever is more; a text's colour times its
@@ -555,6 +573,44 @@ mod tests {
         let masked = comp.hit(0.0, 20.0, 20.0, &[], &[], None);
         assert!(!masked.iter().any(|u| u.ids[0] == "hole"), "{masked:?}");
         assert!(masked.iter().any(|u| u.ids[0] == "plate"), "{masked:?}");
+    }
+
+    #[test]
+    fn what_a_placed_composition_draws_is_inside_it() {
+        let files = std::collections::HashMap::from([
+            (
+                "shot.tsx",
+                r##"export default (
+  <Composition id="shot" width={400} height={200} fps={30} duration={2}>
+    <Group id="card">
+      <Rect id="face" x={200} y={100} w={100} h={50} fill="#000" />
+    </Group>
+  </Composition>
+);"##,
+            ),
+            (
+                "main.tsx",
+                r##"import Shot from "./shot.tsx";
+export default (
+  <Composition id="film" width={400} height={200} fps={30} duration={2}>
+    <Rect id="back" x={200} y={100} w={400} h={200} fill="#fff" />
+    <Group id="act">
+      <Shot id="s" />
+    </Group>
+  </Composition>
+);"##,
+            ),
+        ]);
+        let read = |p: &str| files.get(p).map(|s| s.to_string());
+        let out = crate::format::compile_files("main.tsx", &read);
+        let comp = out.comp.unwrap();
+        let got = comp.hit(0.0, 200.0, 100.0, &[], &[], None);
+        let face = got.iter().find(|u| u.ids[0] == "s/face").unwrap();
+        // face, card and the composition's own group are the shot's (by their paths); s places it, in act
+        assert_eq!(face.ids, ["s/face", "s/card", "s/shot", "s", "act"]);
+        assert_eq!(face.nested, 3);
+        let back = got.iter().find(|u| u.ids[0] == "back").unwrap();
+        assert_eq!(back.nested, 0);
     }
 
     #[test]

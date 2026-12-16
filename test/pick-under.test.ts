@@ -66,6 +66,23 @@ test('what the Studio cannot pick is left out of each chain, and a thing none of
   );
 });
 
+test('a nested composition is picked whole: by a click, by Ctrl/⌘, in 选择图层; a double click on it enters nothing', () => {
+  const shot: Under[] = pickableUnder(
+    [
+      { ids: ['s/face', 's/card', 's/shot', 's', 'act'], alpha: 1, nested: 3 },
+      { ids: ['back'], alpha: 1 },
+    ],
+    () => true,
+  );
+  assert.deepEqual(shot[0]!.ids, ['s', 'act']);
+  assert.equal(clicked(shot, [], true), 's');
+  assert.equal(clicked(shot, [{ id: 'act', within: [] }]), 'act');
+  assert.equal(entered(shot, ['act']), 's');
+  // on the nested composition itself there is no level further in here: the Studio opens it
+  assert.equal(entered(shot, ['s']), undefined);
+  assert.deepEqual(stacked(shot), ['s', 'back', 'act']);
+});
+
 test('a stage answers a pick with the stack, its boxes and what holds each element picked', async () => {
   const box = { x: 0, y: 0, w: 10, h: 10 };
   const owners = Object.fromEntries(['intro-grain', 'headline', 'intro-ground', ...chain].map((id) => [id, 'teaser']));

@@ -89,6 +89,9 @@ pub struct Comp {
     pub nodes: Vec<Node>,
     /// Component inputs retained for inspection, separate from the enclosing group's attributes.
     pub instance_inputs: HashMap<String, Props>,
+    /// the elements that place a composition this one imports (`<Intro id="intro" />`), with its file: what is inside
+    /// one is that composition's, picked on the frame only once it is opened (`crate::boxes::Under::nested`)
+    pub nested: HashMap<String, String>,
     /// standard library paths, keyed by their element and parameter values (not by any text), so a thousand stars of
     /// three sizes are built three times
     pub paths: PathCache,
@@ -1833,6 +1836,8 @@ pub struct Component {
     /// a shader file: its one element is a `<Shader>` that reads `uIn`, so each instance is a filter of its layer
     /// (`<Vignette id="v" in={ref("draw")} amount={0.4} />`), the shader's node itself rather than a group around it
     pub filter: bool,
+    /// a composition file placed as one (`Comp::as_component`): its path; none for a component's
+    pub composition: Option<String>,
 }
 
 /// A name that lives as long as the program: parameter names are keys of a node's props, as built-in names are.
@@ -3940,6 +3945,7 @@ fn compile_file(
         parents: HashMap::new(),
         measures: vec![],
         instance_inputs: HashMap::new(),
+        nested: Default::default(),
     };
     for d in parsed.diagnostics.errors() {
         let at = d.labels.first().map(|l| l.offset() as u32).unwrap_or(0);
@@ -4101,6 +4107,7 @@ struct Compiler<'s, 'r> {
     /// every `depthOf` and `positionOf` written, checked once the composition's ids are all known (`check_measures`)
     measures: Vec<Measured>,
     instance_inputs: HashMap<String, Props>,
+    nested: HashMap<String, String>,
     /// the `<Layer>` being read, when inside one: what a layer may hold is checked against it (`layer-holds`)
     layer: Option<String>,
     /// the `<Draw>` and `<Output>` read in the layer being read, in source order
@@ -4458,7 +4465,10 @@ impl Compiler<'_, '_> {
                     // a composition placed in another is a component of no parameters: a group the composition's size,
                     // its ground and its elements kept inside it
                     let c = match out.comp {
-                        Some(comp) => Some(Arc::new(comp.as_component())),
+                        Some(comp) => Some(Arc::new(Component {
+                            composition: Some(path.clone()),
+                            ..comp.as_component()
+                        })),
                         None => out.component.map(Arc::new),
                     };
                     self.out.diagnostics.extend(out.diagnostics);
@@ -4526,6 +4536,7 @@ impl Compiler<'_, '_> {
             params: self.scope.clone(),
             body,
             filter,
+            composition: None,
         });
     }
 
@@ -4863,6 +4874,7 @@ impl Compiler<'_, '_> {
             theme,
             nodes,
             instance_inputs: std::mem::take(&mut self.instance_inputs),
+            nested: std::mem::take(&mut self.nested),
             paths: PathCache::default(),
         })
     }
@@ -5566,6 +5578,9 @@ impl Compiler<'_, '_> {
         let (id, props) = self.attrs(el, Some(Kind::Group), &extra);
         self.filter_instance = false;
         let id = id.unwrap_or_default();
+        if let Some(path) = c.composition.as_ref().filter(|_| !self.in_component) {
+            self.nested.insert(id.clone(), path.clone());
+        }
         if el
             .children
             .iter()
@@ -8640,9 +8655,16 @@ impl Comp {
             paths: &self.paths,
             measure,
         };
-        crate::boxes::hit(&frame, &marks, x, y, solo, hidden, &|i: &Item| {
-            cx.text_size(i)
-        })
+        crate::boxes::hit(
+            &frame,
+            &marks,
+            x,
+            y,
+            solo,
+            hidden,
+            &self.nested,
+            &|i: &Item| cx.text_size(i),
+        )
     }
 
     /// The frame at `t` and the run of items each element drew in it.
@@ -9015,6 +9037,7 @@ impl Comp {
         Component {
             params: vec![],
             filter: false,
+            composition: None,
             body: vec![Node {
                 parent: None,
                 memo: Memo::default(),

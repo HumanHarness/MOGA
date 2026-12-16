@@ -175,6 +175,11 @@ Where elements overlap, a click on the frame picks as After Effects and Figma do
   both picks at that level, as Figma keeps a selection's level. A **double click** goes one level in; on an element
   holding nothing there it opens it, as before. **Ctrl/⌘-click** picks the element drawn there directly (deep select);
   Shift adds and takes out as anywhere else.
+- **Nested compositions** are picked whole, as After Effects picks a precomp: nothing a composition placed in the one
+  shown draws is picked on its frame, by a click, Ctrl/⌘ or 选择图层; the element placing it stands for it, and a
+  double click on it opens it in its own tab. That is what nesting is for (Vain, #1668). The engine marks what is
+  inside one (`Under.nested`, from the compiler's `Comp::nested`), and a TSX timeline names the composition on its
+  track (`ops/registry/tsx-read.ts`).
 - **Right-click → 选择图层** lists everything stacked under the pointer, top first (what drew each thing, then the
   groups holding them), each with its icon; a row picks it. Hide (H) is offered for any element picked on the frame,
   the timeline's tracks or not, so a veil can be hidden and clicked through.
