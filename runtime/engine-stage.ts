@@ -10,7 +10,8 @@ import type { Sound } from '../core/types.ts';
 import { setVolume } from './sound.ts';
 import { comparisonSound } from './compare-sound.ts';
 import { onFrame, picks, type Box, type Outline } from './region.ts';
-import { groundsLast, nearestOver } from '../core/near.ts';
+import { nearestOver } from '../core/near.ts';
+import { pickAnswer, type Under } from '../core/pick-under.ts';
 import { tunedSource, type Editable } from './engine-tune.ts';
 import { frameOf, openEngine, secondsOf, type At, type EngineClient, type Meta, type PlayEvent, type Rate } from './engine-client.ts';
 
@@ -35,6 +36,8 @@ type Msg = {
   region?: Box;
   path?: Outline;
   layers?: string[];
+  /** a `pick`'s: the elements the Studio has picked, whose groups it answers (core/pick-under.ts `clicked`) */
+  picked?: string[];
   layer?: string;
   hidden?: string[];
   max?: number;
@@ -43,7 +46,7 @@ type Msg = {
 };
 type Tune = Record<string, Record<string, unknown>>;
 /** core/preview-boxes.ts `PreviewBox`, as the engine answers it: the local box's corners in frame pixels. */
-type EngineBox = { id: string; quad: [number, number][]; visible: boolean };
+type EngineBox = { id: string; quad: [number, number][]; visible: boolean; within?: string[] };
 type Face = {
   family: string;
   weight: number | null;
@@ -95,11 +98,12 @@ const toBoxes = (got: EngineBox[]) =>
       return {
         id: b.id,
         box: { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y },
+        within: b.within ?? [],
       };
     });
 
 /** Where the elements named are drawn at `seconds`, in drawing order (back to front). */
-async function boxesAt(seconds: number, ids: string[]): Promise<{ id: string; box: Box }[]> {
+async function boxesAt(seconds: number, ids: string[]): Promise<{ id: string; box: Box; within: string[] }[]> {
   if (!ready || !ids.length) return [];
   return toBoxes((await ready.ask<EngineBox[]>({ op: 'boxes', at: at(seconds), ids })).answer);
 }
@@ -371,20 +375,16 @@ async function handle(m: Msg) {
     return;
   }
   if (m.type === 'pick' && typeof m.x === 'number' && typeof m.y === 'number') {
-    // the element under the point and the groups holding it, innermost first, as far as the Studio can pick them
-    const under = (await e.ask<string[]>({ op: 'hit', at: at(t), x: m.x, y: m.y })).answer.filter((id) => id in owners && shownHere(id));
-    const found = (await boxesAt(t, under)).sort((a, b) => under.indexOf(a.id) - under.indexOf(b.id));
-    const ordered = groundsLast(
-      found.map(({ id, box }) => ({ layer: id, box })),
-      { w: width, h: height },
+    // what is drawn under the point, each with the elements holding it, as far as the Studio can pick them
+    const hit = (await e.ask<Under[]>({ op: 'hit', at: at(t), x: m.x, y: m.y })).answer;
+    const picked = await pickAnswer(
+      hit,
+      (id) => id in owners && shownHere(id),
+      (ids) => boxesAt(t, ids),
+      owners,
+      m.picked ?? [],
     );
-    return reply({
-      type: 'pick',
-      hover: !!m.hover,
-      seq: m.seq,
-      scene: owners[ordered[0]?.layer ?? ''] ?? '',
-      layers: ordered,
-    });
+    return reply({ type: 'pick', hover: !!m.hover, seq: m.seq, ...picked });
   }
   if (m.type === 'hit' && m.region) {
     const r = m.region;

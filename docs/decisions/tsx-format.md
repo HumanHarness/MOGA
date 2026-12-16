@@ -368,7 +368,10 @@ migrating it.
 1. **Convert a copy.** Run `convert_project` on the old project. The converter translates known elements directly
    or imports a TSX definition such as `@moga/components/stat-tile.tsx`. For a local DOM component without a
    translation it can generate a page under `pages/<tag>/` and place it with `<Html>`. Keep this page with the
-   project. Check the conversion report for missing sources and unsupported behavior before accepting the result.
+   project. A package name alone cannot identify a definition. Compare the component folder with the shipped
+   example, or check the original import hash when the example is unavailable. An edited copy uses its own
+   source and schema. If that source cannot build, stop the conversion and name the affected placement.
+   Check the conversion report for missing sources and unsupported behavior before accepting the result.
 2. **Verify each placement.** Compare ids, default and overridden values, timing, animated values and frames
    before and after conversion. The original JSON is kept in `archive/json/`. Undo the conversion as one change
    if the result differs. Keep the original source and package files until the converted copy works on its own.

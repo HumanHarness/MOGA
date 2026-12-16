@@ -4,6 +4,8 @@
 
 - `look`: what an agent sees, one JPEG: a frame at `t`, a grid of the frames at a list of times (`t: [0.5, 11]`; a list sent as its JSON text, `"[0.5, 11]"`, is read as the list), or a grid over a stretch (`from`/`to`, `element`), each tile with its time and frame in a band under it. The same grid on the desktop (ffmpeg) and in the web version (a canvas, `web/src/sheet.ts`), with every element kind: code elements (their page sends its own picture in the tab), site parts, components, pictures and videos under `media/`. In the tab a model that calls `look` is sent the picture, as MCP sends it on the desktop.
 - `still <composition> <t…>`: PNG frames at given times (seconds, `"80f"`, `"4b"`), `--theme light|dark`, `--lang`.
+- Open a fresh copy of `examples/tobs` through MCP with `moga-gpu` built. Check `still`, `look` and a `run`
+  containing `look` on the converted `teaser` composition. Its 0.x JSON assets stay in `archive/json/assets`.
 - `sheet`: a contact sheet of the whole composition.
 - `preview --from --to`: a small MP4 of a stretch plus a strip of frames.
 - `render`: the full frame-exact MP4; `background: true` over HTTP/MCP, then `jobs` / `cancel`.

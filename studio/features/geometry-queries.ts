@@ -1,10 +1,13 @@
+import type { Under } from '../../core/pick-under.ts';
 import type { Box as Region } from '../../runtime/region.ts';
 
 export type Hit = { scene: string; layers: string[]; boxes: Record<string, Region> };
 /** An element drawn near what is picked, on the frame shown (core/near.ts): gap is edge to edge, composition pixels. */
 /** text: the words a text draws; size: the picture an image shows, in its own pixels (what its card says of it). */
 export type Near = { element: string; scene: string; box: Region; gap: number; text?: string; size?: [number, number]; t?: number };
-export type Picked = { scene: string; layers: { layer: string; box: Region }[] };
+/** A stage's `pick` (core/pick-under.ts `PickAnswer`): every element under the point, top first, with its box; what the
+ * engine's stages say is drawn there and what holds each picked element (the DOM stage answers `layers` only). */
+export type Picked = { scene: string; layers: { layer: string; box: Region }[]; under?: Under[]; within?: Record<string, string[]> };
 export type GeometryReply = Partial<Hit> & { type: string; seq?: number; near?: Near[]; drawn?: Near[]; picked?: Picked; values?: Record<string, unknown> };
 
 // The Studio measures hit regions, nearby elements and drawn boxes one at a time on each stage.
