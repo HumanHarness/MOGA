@@ -14,6 +14,7 @@ import { t as tr } from 'nsh/i18n';
 import { NoteDetail } from './note-detail';
 import { fmt, stamp, timeline } from '../store';
 import { noteFocused } from './feedback';
+import { feedbackShowing } from './agent-access';
 import { RightMenu } from '../ui/menu';
 import { openSaid, saidMenu } from './said-menu';
 import { inTime, items, type Item, type Kind } from './said';
@@ -63,9 +64,10 @@ export function SaidCard() {
   });
   // its own surface moves it (any part no control takes), raised while hovered or pressed
   const lift = surface(float);
+  // with 反馈's 批注 side showing, the piece opens there instead (feedback-panel.tsx), not twice
   const it = computed(() => {
     const id = noteFocused();
-    return id ? (items().find((x) => x.note?.id === id || x.example?.id === id) ?? null) : null;
+    return id && !feedbackShowing() ? (items().find((x) => x.note?.id === id || x.example?.id === id) ?? null) : null;
   });
   const fps = () => timeline()?.fps ?? 30;
   return (

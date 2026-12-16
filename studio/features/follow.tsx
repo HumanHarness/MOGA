@@ -184,15 +184,15 @@ watch('scrub', playhead, () => {
 // play pressed, or stopped before its end (the end of the film stops by itself)
 watch('play', playing, () => (playing() ? {} : { kind: 'stop', atEnd: playhead() >= (timeline()?.duration ?? 0) - SCRUB_S }));
 
-/** The toggle at the right of the conversation's header: following the chat's agent on (filled) or off on this device;
- * unfilled while paused, and a press takes following up again. Whom the preview follows shows on the preview itself
+/** The toggle at the right of the conversation's header: following the chat's agent on (tonal, as the preview header's
+ * toggles are) or off on this device; standard while paused, and a press takes following up again. Whom the preview follows shows on the preview itself
  * (FollowChip). */
 export function FollowToggle() {
   return (
     <IconButton
       icon="scan-eye"
       size="sm"
-      selected={followOn() && !followPaused()}
+      variant={followOn() && !followPaused() ? 'tonal' : 'standard'}
       label={followOn() ? (followPaused() ? tr('follow.paused_hint') : tr('follow.on')) : tr('follow.off')}
       onPress={() => (followOn() && followPaused() ? followPaused.set(false) : setOn(!followOn()))}
       testID="follow-toggle"

@@ -218,6 +218,9 @@ export default function Card() {return <Rect id="box" w={size} h={120} fill="#ff
       };
       const a = await read(imports[0]!);
       const b = await read(imports[1]!);
+      const card = await read(imports[0]!, { cover: true, width: 320 });
+      assert.equal(card.subarray(8, 12).toString(), 'WEBP');
+      await assert.rejects(read(imports[0]!, { width: 320 }), /width is for a cover/);
       const { PNG } = await import('pngjs');
       const px = PNG.sync.read(a);
       const centre = ((px.height / 2) * px.width + px.width / 2) * 4;

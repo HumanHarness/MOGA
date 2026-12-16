@@ -39,10 +39,10 @@ import { normaliseTag } from './tags.ts';
 import { DOCUMENT_EXTS, importDocument, listDocuments } from './documents.ts';
 import { LOOK, referenceStill } from './registry/look.ts';
 import { clipTimeline } from './registry/clip-timeline.ts';
-import { coverStill, stillsDir } from './registry/cover-still.ts';
+import { componentCards, covers } from './covers.ts';
 import { typeHint, unquoteJson, type Schema } from './registry/coerce.ts';
 export { unquoteJson };
-import { S, background, langSuffix, needTarget, range, rel, stretch, target, toFrame } from './registry/inputs.ts';
+import { S, background, fpsOf, langSuffix, needTarget, stillsDir, range, rel, stretch, target, toFrame } from './registry/inputs.ts';
 import { dropMade, dropMarks } from './registry/made.ts';
 import { MG, Project as ProjectDir, type Target } from './project.ts';
 import { timelineTracks } from './registry/timeline-tracks.ts';
@@ -2257,15 +2257,17 @@ export const OPERATIONS: Operation[] = tsxRouted([
     positional: ['composition', 't'],
     image: true,
     run: async (ctx, i) => {
+      if (i.width && !i.cover) throw new Error('width is for a cover: ask with cover: true');
       if (i.component !== undefined) {
         if (i.composition || i.asset || i.lang) throw new Error('give component alone');
-        const files = await componentStills(ctx, i.component, { t: i.t, theme: i.theme, cover: i.cover, attrs: i.attrs, dur: i.dur });
+        const frames = await componentStills(ctx, i.component, { t: i.t, theme: i.theme, cover: i.cover, attrs: i.attrs, dur: i.dur });
+        const files = i.width ? await componentCards(ctx.project, ctx.outDir, frames, i.width) : frames;
         return files.map((f) => ({ frame: f.frame, t: +f.t.toFixed(3), file: rel(ctx, f.file) }));
       }
       needTarget(i);
       const frames = i.t.map((t: number | string) => toFrame(ctx, i, t));
       const draw = (outDir: string, requested = frames) => ctx.renderer.stills(target(i), requested, { theme: i.theme, outDir });
-      const files = i.cover ? await coverStill(ctx.project, ctx.outDir, target(i), frames, i.theme, draw) : await draw(stillsDir(ctx, i));
+      const files = i.cover ? await covers(ctx.project, ctx.outDir, target(i), frames, fpsOf(ctx, i), i.theme, draw, i.width) : await draw(stillsDir(ctx, i));
       return files.map((f) => ({ frame: f.frame, t: +f.t.toFixed(3), file: rel(ctx, f.file) }));
     },
   }),

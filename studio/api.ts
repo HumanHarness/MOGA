@@ -166,6 +166,14 @@ async function observeOp<T>(
   }
 }
 
+/** An operation run in a project by its id, whichever project this window is in (a Home card's cover). Its failure
+ * is the caller's to note. */
+export async function rpcIn<N extends RpcName>(id: string, name: N, input: RpcInput<N>, signal?: AbortSignal): Promise<RpcResults[N]> {
+  const body = await (await requestOperation(`${server()}/p/${id}`, name, input, signal)).json();
+  if (!body.ok) throw Object.assign(new Error(body.error), body.ref ? { ref: body.ref } : {});
+  return body.result;
+}
+
 // ---- what the operations return (see ops/registry.ts)
 export type Region = { x: number; y: number; w: number; h: number };
 export type { Scope, Example } from '../core/timeline-rpc.ts';

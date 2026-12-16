@@ -19,13 +19,12 @@ import { Head } from 'nsh/web';
 import { besideMark, follow, H_HANDLE, nearPoint, Panel, PanelBody, PanelHeader, refs, V_HANDLE, windowSize } from './ui/panel';
 import { Icon } from './ui/icon';
 import { IconButton } from './ui/button';
-import { ChatPane } from './features/chat';
 import { AssetsPane, LibraryViewSwitch } from './features/assets';
 import { ProjectMenu } from './features/cloud';
 import { ProjectSettingsDialog } from './features/project-settings';
 import './features/inbox';
 import './features/timeline-panel';
-import './features/feedback-panel';
+import './features/feedback-hub';
 import { PreviewPane } from './features/preview';
 import { installAppIcon } from './features/app-icon';
 import { SettingsScreen } from './features/settings';
@@ -86,7 +85,6 @@ import './features/panel-guides';
 // the Marketplace: its own panel and rail switch
 import './features/market';
 import { Palette } from './features/palette';
-import { FollowToggle } from './features/follow';
 import { Snackbar } from './features/snackbar';
 import { aiWorking, Launcher } from './features/launcher';
 import { noteActive } from './features/home';
@@ -104,18 +102,6 @@ import { t as tr } from 'nsh/i18n';
 
 // every window has MOGA's own panels
 onScope(() => {
-  registerPanel({
-    id: 'chat',
-    get title() {
-      return tr('panel.chat');
-    },
-    icon: 'message-square',
-    place: 'side',
-    order: 10,
-    render: () => <ChatPane />,
-    // the preview follows the agent while it works (follow.tsx)
-    actions: () => <FollowToggle />,
-  });
   registerPanel({
     id: 'library',
     get title() {

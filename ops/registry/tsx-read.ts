@@ -23,7 +23,7 @@ import { parseTsx } from '../tsx-parse.ts';
 import { geometry } from './place.ts';
 import type { Lint } from '../../core/chat-rpc.ts';
 import type { ItemText } from '../../core/edit-rpc.ts';
-import type { TimelineRow, TimelineRows } from '../../core/timeline-edit-rpc.ts';
+import type { LayerSwitches, TimelineRow, TimelineRows } from '../../core/timeline-edit-rpc.ts';
 import type { ElementParams, ParamType } from '../../core/params.ts';
 import type { CompositionUse, PlacedFrame, PlacedStretch, TimelineOverview, TimelineResult, TsxElementInfo } from '../../core/timeline-rpc.ts';
 
@@ -386,6 +386,10 @@ export async function tsxUsedIn(ctx: Context, rel: string): Promise<CompositionU
 
 /** Tags written in a composition that are not drawn, so not rows of its timeline. */
 const UNDRAWN = new Set(['Note', 'Section', 'Marker']);
+/** The layer row switches written as attributes, only when on. */
+const SWITCHES = ['off', 'solo', 'muted', 'locked'] as const;
+/** Tags that play sound. */
+const HEARD = new Set(['Audio', 'Video']);
 /** Layers a camera does not see as planes: cameras, nulls and sounds have no 3D switch. */
 const UNFILMED = new Set(['Camera', 'Null', 'Audio']);
 
@@ -400,6 +404,27 @@ export async function tsxTimelineRows(ctx: Context, rel: string): Promise<Timeli
   const rows: TimelineRow[] = [];
   const groups: NonNullable<TimelineRows['groups']> = [];
   const keyed = (el: TsxEl) => Object.values(el.attrs).some((src) => valueOf(src).kind === 'keys');
+  // the layer row switches and label, as set_layers writes them (docs/decisions/tsx-format.md#switches)
+  const switches = (el: TsxEl): LayerSwitches => {
+    const out: LayerSwitches = {};
+    for (const k of SWITCHES) {
+      const v = el.attrs[k] === undefined ? null : valueOf(el.attrs[k]);
+      if (v?.kind === 'switch' && v.on) out[k] = true;
+    }
+    const label = el.attrs.label === undefined ? null : valueOf(el.attrs.label);
+    if (label?.kind === 'text') out.label = label.text;
+    return out;
+  };
+  // whether it plays sound, so its row has a mute switch: a video or sound, a composition it places, or one it holds
+  const heard = (el: TsxEl, e: TsxElement | undefined): boolean =>
+    HEARD.has(el.tag) ||
+    !!e?.composition ||
+    el.children.some((k) =>
+      heard(
+        k,
+        e?.children?.find((x) => x.id === k.id),
+      ),
+    );
   const walk = (written: TsxEl[], timed: TsxElement[], up: string[], from: number, until: number) => {
     const drawn = written.filter((el) => !UNDRAWN.has(el.tag));
     for (const clockOrEl of [...drawn].reverse()) {
@@ -422,7 +447,7 @@ export async function tsxTimelineRows(ctx: Context, rel: string): Promise<Timeli
       rows.push({
         id,
         label: el.id,
-        layer: { type: clip.type, ...(parent ? { group: parent } : {}) },
+        layer: { type: clip.type, ...(parent ? { group: parent } : {}), ...switches(el), ...(heard(el, clock ? e?.children?.[0] : e) ? { sound: true } : {}) },
         tsx: {
           path: at.join('/'),
           tag: el.tag,

@@ -130,7 +130,7 @@ function coverFrame(r: Row): CoverFrame | undefined {
       ? rpc('reference_frame', { reference: r.name, t }, w)
       : r.kind === 'component'
         ? // perf: background (ask queues one card at a time, three frames share one crop)
-          rpc('still', { component: r.name, theme, t: [0, (r.duration ?? 2) / 2, r.duration ?? 2], cover: true }, w).then((x) => x[1] ?? x[0])
+          rpc('still', { component: r.name, theme, t: [0, (r.duration ?? 2) / 2, r.duration ?? 2], cover: true, width: 640 }, w).then((x) => x[1] ?? x[0])
         : r.kind === 'asset'
           ? // what it draws then, to cut it out when it is small on its frame
             Promise.all([
@@ -157,6 +157,8 @@ function coverFrame(r: Row): CoverFrame | undefined {
                 theme,
                 t: [t],
                 cover: true,
+                // a card's picture, shrunk where it is kept (an asset stays whole: it may be cut and enlarged)
+                width: 640,
               },
               w,
             ).then((x) => x[0])
