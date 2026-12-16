@@ -43,7 +43,7 @@ import { Assignments } from './assignments.ts';
 import { Held, type Later } from './held.ts';
 import { lateAnswer, questionMs, recommended } from './ask.ts';
 export { checkClaims } from './claims.ts';
-import { compositionNow, pickLists, tsxShownLines } from './composition-index.ts';
+import { compositionNow, isPointed, pickLists, tsxShownLines } from './composition-index.ts';
 import { failure, type Failure } from './limits.ts';
 import { projectNow } from './project-now.ts';
 import { startWorking, stopWorking } from './working.ts';
@@ -160,15 +160,12 @@ export const APPEND_ONLY = new Set<EngineId>(['deepseek', 'api']);
 export const COMPACT_AT = Number(process.env.MOGA_COMPACT_AT) || 48_000;
 /** How many elements a pointed moment or note brings in full; the rest are named. */
 const POINTED_MAX = 10;
-/** An api conversation as the model last read it, how big it was, and the composition's index the agent last had.
- * A session engine keeps its own transcript, so its file holds only what it has seen. */
+/** An api conversation as the model last read it, how big it was, and the composition's index the agent last had (a
+ * session engine's file holds only that). The index keeps the form (indexFor) the first message on the composition
+ * asked for, so each later change is a diff of like with like. */
 type Context = { transcript: Transcript; tokens: number; seen?: Seen };
-/** The index the agent last had, and the form it came in (composition-index indexFor): the form the conversation's
- * first message on the composition asked for stays, so each later change is a diff of like with like. */
 type Seen = { composition: string; index: string; pointed?: boolean };
 const now = () => new Date().toISOString();
-/** Whether a message quotes or mentions something beyond the composition the person is on (composition-index indexFor). */
-const isPointed = (m: Pick<Message, 'quotes' | 'refs'>) => !!(m.quotes?.length || m.refs?.some((r) => !r.focus));
 const newId = (p: string) => p + Date.now().toString(36) + crypto.randomBytes(2).toString('hex');
 
 export class Chats {
@@ -831,8 +828,7 @@ export class Chats {
           if (r.model) reply.model = r.model;
           const seen = on ? { composition: on, index: this.current(on, form), ...(form ? { pointed: true } : {}) } : undefined;
           if (api && r.transcript) this.keep(c.id, { transcript: r.transcript, tokens: used.read, ...(seen ? { seen } : {}) });
-          // a session that read this turn's message read the whole index, or a change on one it had; a session the
-          // engine started over has only that change, so the next message brings the whole index again
+          // a session the engine started over read only this turn's change: the next message brings the whole index
           if (!api && r.session)
             if (seen && (!c.session || r.session === c.session)) this.keep(c.id, { seen });
             else fs.rmSync(this.file(c.id).replace(/\.json$/, '.context'), { force: true });

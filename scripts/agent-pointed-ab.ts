@@ -47,11 +47,6 @@ const STYLES: Record<string, Partial<PointStyle>> = {
   'whole+v': { source: 'picked', index: 'whole', values: true },
   'bare+v': { source: 'picked', index: 'none', values: true },
   'outline+v': { source: 'picked', index: 'outline', values: true },
-  // hill climbing from bare: with nothing picked, the few elements that draw something bring their lines
-  'bare+leaves': { source: 'picked', index: 'none', leaves: 12 },
-  'whole+leaves': { source: 'picked', index: 'whole', leaves: 12 },
-  'bare+tree': { source: 'picked', index: 'none', tree: true },
-  'bare+leaves+tree': { source: 'picked', index: 'none', leaves: 12, tree: true },
 };
 
 // ---------------------------------------------------------------- reading the result

@@ -250,6 +250,20 @@ a target naming nothing, a path outside the composition, or a time.from that is 
 (`quoteSelection` in `studio/features/feedback.ts`). `test/feedback-carry.test.ts`, `test/chat.test.ts`,
 `studio/test/key-note.test.tsx`.
 
+<a id="agent-tsx-cite"></a>
+
+In a composition written in TSX, the prompt cites what was pointed at the way a code tool cites a selection: the file
+and the lines that write each picked element (`compositions/teaser.tsx#L47-57`), with what the source does not say
+(its time on the film's clock, the part of it inside the picked range, its own time). Only picked elements bring their
+lines; the others on screen are listed one line each (name, tag, label, lines, time), folded to id and label when many.
+The composition's source itself comes once per conversation: in full when the first message points at nothing (the
+agent will build or edit from it), as its header alone when the first message points at something (the agent reads
+more on demand); later turns get only what changed since the agent's last turn, so the prompt prefix stays cached.
+
+Enforced by: `ops/tsx-where.ts`, `agent/tsx-pointed.ts`, `agent/composition-index.ts` (`indexFor`), the conversation's
+`seen` index in `agent/chat.ts`. `test/note-where.test.ts`, `test/chat.test.ts`; measured with
+`scripts/agent-pointed-ab.ts` and `scripts/agent-context-ab.ts` (issue #1749).
+
 ## 12. Every piece of feedback belongs to one composition, on that composition's own clock
 
 <a id="home-composition"></a>

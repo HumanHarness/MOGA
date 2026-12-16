@@ -56,6 +56,9 @@ function tsxNow(project: Project, name: string, src: string, pointed: boolean): 
   ].join('\n');
 }
 
+/** Whether a message quotes or mentions something beyond the composition the person is on (indexFor). */
+export const isPointed = (m: { quotes?: unknown[]; refs?: { focus?: boolean }[] }) => !!(m.quotes?.length || m.refs?.some((r) => !r.focus));
+
 /** The composition the person is on, as it is at this message: an index, not the document. Each nested
  * composition with its time and transition, and each element on one line (id, what it uses, its JSON Patch path, its text, its own props
  * in brief, motion presets, keyed props, open feedback); then the assets they use and the values of the tokens they
