@@ -547,7 +547,7 @@ export const moreItems = () => {
     { value: 'tabs', title: tr('export.render_tabs', { n }), icon: 'film' as const, disabled: n < 2 },
     { value: 'dialog', title: tr('export.render_settings'), icon: 'sliders-horizontal' as const, disabled: !shownComposition() },
     { value: 'layer', title: tr('export.offer_layer'), icon: 'layers' as const, disabled: !composition() || isTsx(composition()) || !pickedLayer() },
-    { value: 'composition', title: zipped(tr('export.file_composition')), icon: DEFAULT_ICON, disabled: !composition() },
+    { value: 'composition', title: zipped(tr('export.file_composition')), icon: DEFAULT_ICON, disabled: !shownComposition() },
     { value: 'asset', title: zipped(tr('export.file_asset')), icon: 'shapes' as const, disabled: !p?.asset },
     { value: 'component', title: tr('export.file_component'), icon: 'file-code' as const, disabled: !p?.component },
     { value: 'project', title: tr('export.file_project'), icon: 'box' as const },
@@ -557,7 +557,7 @@ export function exportVia(v: string) {
   if (v === 'tabs') return renderNow(true);
   if (v === 'dialog') return openExport();
   if (v === 'layer') return openLayerExport();
-  if (v === 'composition') return void exportFile('composition', composition());
+  if (v === 'composition') return void exportFile('composition', shownComposition());
   if (v === 'asset' && picked()?.asset) return void exportFile('asset', picked()!.asset!);
   if (v === 'component' && picked()?.component) return void exportFile('component', picked()!.component!);
   if (v === 'project') return void exportFile('project');
