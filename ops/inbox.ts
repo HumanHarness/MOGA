@@ -134,13 +134,14 @@ export function markRead(p: Project, me: Who, ids: string[], o: { unread?: boole
 }
 
 /** A reply as it is kept: with its own id and who wrote it. */
-export function reply(me: Who, text: string, o: { commit?: string; status?: NoteReply['status'] } = {}): NoteReply {
+export function reply(me: Who, text: string, o: { commit?: string; status?: NoteReply['status']; mentions?: string[] } = {}): NoteReply {
   const at = new Date().toISOString();
   return {
     id: 'r' + Date.now().toString(36) + crypto.randomBytes(2).toString('hex'),
     author: me.kind,
     by: me,
     text,
+    ...(o.mentions?.length ? { mentions: [...new Set(o.mentions)] } : {}),
     at,
     ...(o.commit ? { commit: o.commit } : {}),
     ...(o.status ? { status: o.status } : {}),

@@ -180,8 +180,9 @@ function enterKeys(onEnter: (key: EnterKey) => void) {
   return enter;
 }
 
-/** The words of a note (the selection toolbar's): text and the chips of what it @-mentions, undo, and the @ that opens
- * the palette to pick (say-mentions.tsx; no list of its own, so it takes no keys); `onEnter` hears its Enter keys. */
+/** The words of a note (the selection toolbar's, 反馈's field): text and the chips of what it @-mentions and the skill
+ * it /-names, undo, and the @ and / that open the palette to pick (say-mentions.tsx; no list of its own, so it takes no
+ * keys); `onEnter` hears its Enter keys. */
 export function noteEditor(onEnter: (key: EnterKey) => void): RichEditorSession {
   const enter = enterKeys(onEnter);
   // Escape is the app's (shortcuts.ts clear: 批注's toolbar closes first, then the pick goes), as it was in a plain
@@ -197,18 +198,22 @@ export function noteEditor(onEnter: (key: EnterKey) => void): RichEditorSession 
       defineExtension({
         name: 'note-keys',
         priority: 10000,
-        addProseMirrorPlugins: () => [escape, suggestion({ key: 'at', char: '@' }), enter],
+        addProseMirrorPlugins: () => [escape, suggestion({ key: 'at', char: '@' }), suggestion({ key: 'slash', char: '/' }), enter],
       }),
     ],
     plugins: [history()],
   });
 }
 
-/** A note's words as text, each chip its @label (what the note says, and what a person reads back). */
+/** A file that is a picture, by its name. */
+export const IMAGE = /\.(png|jpe?g|gif|webp|svg|avif)$/i;
+
+/** How a chip reads in a note's words: a skill as /name, as the composer writes it; anything else as @name. */
+const chipWord = (n: RichNodeJSON) => `${String(n.attrs?.key ?? '').startsWith('skill:') ? '/' : '@'}${String(n.attrs?.label ?? '')}`;
+
+/** A note's words as text, each chip its @label or /skill (what the note says, and what a person reads back). */
 export const textOf = (doc: RichNodeJSON) =>
-  (doc.content ?? [])
-    .map((b) => (b.content ?? []).map((n) => (n.type === 'text' ? (n.text ?? '') : n.type === 'chip' ? `@${String(n.attrs?.label ?? '')}` : '')).join(''))
-    .join('\n');
+  (doc.content ?? []).map((b) => (b.content ?? []).map((n) => (n.type === 'text' ? (n.text ?? '') : n.type === 'chip' ? chipWord(n) : '')).join('')).join('\n');
 
 /** The composer's editor: paragraphs of text and chips, undo, and the @ and / lists' triggers; `onEnter` hears its Enter keys. */
 export function draftEditor(onEnter: (key: EnterKey) => void, recall?: RichEditorPlugin): RichEditorSession {

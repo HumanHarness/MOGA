@@ -74,7 +74,7 @@ export const remaining = {
     'hub_update hub_cover hub_unlist hub_relist hub_delete',
   ].join(' '),
   'Other services and model discovery': 'list_models list_agent_models beta beta_tags beta_related_tags curve_presets',
-  'Chats and assignments': 'list_chats get_chat chat_context wait_assignments orchestration list_assignments read_assignment',
+  'Chats and assignments': 'list_chats get_chat chat_context prompt_preview wait_assignments orchestration list_assignments read_assignment',
   'Project history and branches': 'list_branches read_branch history diff changes lookup pending_changes show undo_state',
   Review:
     'list_feedback_tags list_notes feedback_state features list_features cases distill check_lint_rule recall_feedback trail list_examples get_example check_examples',

@@ -17,7 +17,7 @@ import { instanceAttrs, trackKind, resting } from '../../core/tsx-inputs.ts';
 import { dependencies } from '../../core/tsx-dependencies.ts';
 import type { MappingInput } from '../../core/mapping-input.ts';
 import { drivers, earlier, planMapping, readMap } from '../../core/tsx-mapping.ts';
-import { valueOf } from '../../core/tsx-values.ts';
+import { layerRef, valueOf } from '../../core/tsx-values.ts';
 import { isClock } from '../../core/tsx-time.ts';
 import { videoPath } from '../media-ids.ts';
 import { compileTsx, tsxBoxesAt, tsxProps, type TsxProp, type TsxBox, type TsxDiagnostic, type TsxElement } from '../tsx-compile.ts';
@@ -458,7 +458,7 @@ export async function tsxTimelineRows(ctx: Context, rel: string): Promise<Timeli
       const kids = el.children.filter((k) => !UNDRAWN.has(k.tag));
       const filmed = written.some((x) => x.tag === 'Camera') && !UNFILMED.has(el.tag);
       const fixed = el.attrs.fixed === undefined ? null : valueOf(el.attrs.fixed);
-      const follows = el.attrs.parent === undefined ? null : valueOf(el.attrs.parent);
+      const follows = layerRef(el.attrs.parent);
       rows.push({
         id,
         label: el.id,
@@ -469,7 +469,7 @@ export async function tsxTimelineRows(ctx: Context, rel: string): Promise<Timeli
           children: kids.map((k) => k.id),
           keyed: keyed(el),
           ...(filmed ? { depth: fixed?.kind === 'switch' && fixed.on ? ('flat' as const) : ('in' as const) } : {}),
-          ...(follows?.kind === 'text' ? { parent: follows.text } : {}),
+          ...(follows ? { parent: follows } : {}),
         },
         clips: [clip],
       });

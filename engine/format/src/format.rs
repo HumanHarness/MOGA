@@ -8942,8 +8942,22 @@ thread_local! {
     pub static FACING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-/// Right, down and forward of a camera looking along `forward` (no roll: right stays level), then panned by `pan` and
-/// tilted by `tilt` degrees.
+fn spin([x, y, z]: [f64; 3], degrees: f64) -> [f64; 3] {
+    let (s, c) = degrees.to_radians().sin_cos();
+    [x * c - y * s, x * s + y * c, z]
+}
+
+fn tilt_plane([x, y, z]: [f64; 3], rx: f64, ry: f64) -> [f64; 3] {
+    if rx == 0. && ry == 0. {
+        return [x, y, z];
+    }
+    let (sy, cy) = ry.to_radians().sin_cos();
+    let (sx, cx) = rx.to_radians().sin_cos();
+    let (x, z) = (x * cy + z * sy, z * cy - x * sy);
+    [x, y * cx - z * sx, y * sx + z * cx]
+}
+
+/// Right, down and forward of a camera looking along forward, then panned and tilted.
 fn aim(forward: [f64; 3], pan: f64, tilt: f64) -> [[f64; 3]; 3] {
     let n = (forward[0].powi(2) + forward[1].powi(2) + forward[2].powi(2)).sqrt();
     let f = if n > 1e-9 {
@@ -9692,6 +9706,9 @@ impl Node {
 
     /// whether it has a place of its own, rather than its container's
     fn placed(&self) -> bool {
+        if self.parent.is_some() {
+            return true;
+        }
         // scaleZ alone leaves a group seen through: it stretches the depth of what it holds (`stretched`)
         ["x", "y", "z", "rotate", "scale", "scaleX", "scaleY"]
             .iter()
@@ -9915,8 +9932,41 @@ impl Node {
         matches!(self.prop(k), Some(Param::Fixed(Value::Bool(true))))
     }
 
-    /// A place in this layer's space (x, y, z, its turn and scale) carried into its container's, through each layer it
-    /// follows in turn.
+    /// Rotate directions without stretching them. Parent space uses the same Rx · Ry · Rz as a plane.
+    fn turn_vector(&self, t: At, v: [f64; 3]) -> [f64; 3] {
+        let v = spin(v, self.num("rotate", t, 0.0));
+        tilt_plane(v, self.num("rotateX", t, 0.0), self.num("rotateY", t, 0.0))
+    }
+
+    fn parent_vector(&self, t: At, mut v: [f64; 3]) -> [f64; 3] {
+        let mut parent = self.parent.as_deref();
+        while let Some(up) = parent {
+            v = up.turn_vector(t, v);
+            parent = up.parent.as_deref();
+        }
+        v
+    }
+
+    fn inherit_axes(&self, t: At) -> bool {
+        self.parent.is_some()
+            && !self.props.contains_key("target")
+            && (self.parent_turn(t).1
+                || self.num("rotateY", t, 0.) != 0.
+                || self.num("rotateX", t, 0.) != 0.)
+    }
+
+    fn parent_turn(&self, t: At) -> (f64, bool) {
+        let (mut roll, mut tilted) = (0., false);
+        let mut parent = self.parent.as_deref();
+        while let Some(up) = parent {
+            roll += up.num("rotate", t, 0.);
+            tilted |= up.num("rotateX", t, 0.) != 0. || up.num("rotateY", t, 0.) != 0.;
+            parent = up.parent.as_deref();
+        }
+        (roll, tilted)
+    }
+
+    /// Depth stretch acts on the local offset before rotation, never on a camera's axes.
     fn carry(
         &self,
         t: At,
@@ -9927,12 +9977,11 @@ impl Node {
         scale: f64,
     ) -> (f64, f64, f64, f64, f64) {
         let (r, s) = (self.num("rotate", t, 0.0), self.num("scale", t, 1.0));
-        let (sn, cs) = r.to_radians().sin_cos();
-        let (x, y) = (x * s, y * s);
+        let [x, y, z] = self.turn_vector(t, [x * s, y * s, z * s * self.num("scaleZ", t, 1.0)]);
         let out = (
-            self.num("x", t, 0.0) + x * cs - y * sn,
-            self.num("y", t, 0.0) + x * sn + y * cs,
-            t.deep(self.num("z", t, 0.0)) + z * s * self.num("scaleZ", t, 1.0),
+            self.num("x", t, 0.0) + x,
+            self.num("y", t, 0.0) + y,
+            t.deep(self.num("z", t, 0.0)) + z,
             rotate + r,
             scale * s,
         );
@@ -9960,10 +10009,10 @@ impl Node {
 
     /// Its depth in its container: its own z, carried by the layers it follows.
     fn world_z(&self, t: At) -> f64 {
-        let z = t.deep(self.num("z", t, 0.0));
-        match &self.parent {
-            Some(up) => up.carry(t, 0.0, 0.0, z, 0.0, 1.0).2,
-            None => z,
+        if self.parent.is_some() {
+            self.world(t)[2]
+        } else {
+            t.deep(self.num("z", t, 0.))
         }
     }
 
@@ -10457,8 +10506,12 @@ impl Node {
     }
 
     fn paint(&self, t: At, cx: &Cx, items: &mut Vec<Item>) {
+        self.paint_plane(t, cx, items, false);
+    }
+
+    fn paint_plane(&self, t: At, cx: &Cx, items: &mut Vec<Item>, projected: bool) {
         let start = items.len();
-        self.draw(t, cx, items);
+        self.draw(t, cx, items, projected);
         if items.len() > start && !self.id.is_empty() {
             MARKS.with(|m| {
                 if let Some(m) = m.borrow_mut().as_mut() {
@@ -10481,7 +10534,7 @@ impl Node {
         }
     }
 
-    fn draw(&self, t: At, cx: &Cx, items: &mut Vec<Item>) {
+    fn draw(&self, t: At, cx: &Cx, items: &mut Vec<Item>, projected: bool) {
         let place = self.place(t);
         match self.kind {
             // a plain rounded rectangle is drawn by its distance field, not as a path
@@ -10765,12 +10818,16 @@ impl Node {
                 } else {
                     [c * kx, s * kx, -s * ky, c * ky, place.x, place.y]
                 };
-                let warp = turned(
-                    self.num("rotateX", t, 0.0),
-                    self.num("rotateY", t, 0.0),
-                    self.num("perspective", t, 0.0),
-                    self.num("originZ", t, 0.0),
-                );
+                let warp = if projected {
+                    None
+                } else {
+                    turned(
+                        self.num("rotateX", t, 0.0),
+                        self.num("rotateY", t, 0.0),
+                        self.num("perspective", t, 0.0),
+                        self.num("originZ", t, 0.0),
+                    )
+                };
                 items.push(Item::Push {
                     matrix,
                     opacity: if through.is_some() {
@@ -11362,12 +11419,20 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
         }
         // under a turned camera an element is a plane at its depth, seen at an angle: drawn flat around its centre and
         // laid down through the plane's projective map (camera.md, point 5)
-        // an element turned in depth itself (not a group, which turns its own way) is such a plane under any camera
-        let own = (ch.kind != Kind::Group)
-            .then(|| (ch.num("rotateX", inner, 0.0), ch.num("rotateY", inner, 0.0)))
-            .filter(|&(x, y)| x != 0.0 || y != 0.0);
+        // A group with a custom perspective/pivot still supplies its own local warp.
+        let own_plane = ch.kind != Kind::Group
+            || (ch.placed()
+                && !ch.props.contains_key("perspective")
+                && !ch.props.contains_key("originZ"));
+        let (rx, ry) = if own_plane && inner.cam.is_some() {
+            (ch.num("rotateX", inner, 0.), ch.num("rotateY", inner, 0.))
+        } else {
+            (0., 0.)
+        };
+        let (roll, tilted) = ch.parent_turn(inner);
+        let angled = tilted || rx != 0. || ry != 0.;
         let plane = inner.cam.filter(|c| {
-            (c.turned() || own.is_some())
+            (c.turned() || angled)
                 && !FACING.with(|f| f.get())
                 && piece.is_none()
                 && !ch.bool("fixed")
@@ -11384,17 +11449,15 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
                     let m = kurbo::Affine::translate((sx, sy))
                         * kurbo::Affine::scale(s)
                         * kurbo::Affine::translate((-x, -y));
-                    let h = match own {
-                        // its x and y axes turned as CSS's rotateX · rotateY turns them (y down, z nearer), about its
-                        // centre: a point (px, py) of the flat layer is at centre + (px − x)·u + (py − y)·v
-                        Some((rx, ry)) => {
-                            let (sx, cx) = rx.to_radians().sin_cos();
-                            let (sy, cy) = ry.to_radians().sin_cos();
-                            let (u, v) = ([cy, sx * sy, -cx * sy], [0.0, cx, sx]);
-                            let origin = [0, 1, 2].map(|i| [x, y, z][i] - x * u[i] - y * v[i]);
-                            cam.plane_through(origin, u, v, inner.size)
-                        }
-                        None => cam.plane(z, inner.size),
+                    let h = if angled {
+                        // place() already applies the parents' in-plane turns. Remove those
+                        // before applying the actual (noncommuting) chain to the two axes.
+                        let axis = |v| ch.parent_vector(inner, tilt_plane(spin(v, -roll), rx, ry));
+                        let (u, v) = (axis([1., 0., 0.]), axis([0., 1., 0.]));
+                        let origin = [0, 1, 2].map(|i| [x, y, z][i] - x * u[i] - y * v[i]);
+                        cam.plane_through(origin, u, v, inner.size)
+                    } else {
+                        cam.plane(z, inner.size)
                     };
                     let mi = m.inverse().as_coeffs();
                     let mi = [mi[0], mi[2], mi[4], mi[1], mi[3], mi[5], 0.0, 0.0, 1.0];
@@ -11423,7 +11486,7 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
                         cam_prev: None,
                         ..inner
                     };
-                    ch.paint(flat, cx, items);
+                    ch.paint_plane(flat, cx, items, own_plane);
                     items.push(Item::Pop);
                 }
             }
@@ -11560,6 +11623,13 @@ fn pose(c: &Node, _siblings: &[Node], t: At) -> ([f64; 3], [[f64; 3]; 3]) {
         None if pan == 0.0 && tilt == 0.0 => AHEAD,
         None => aim([0.0, 0.0, -1.0], pan, tilt),
     };
+    // A two-node camera aims at a container-space target after its eye moves.
+    // For a free camera carry the full basis. Keep a pure roll on the flat fast path.
+    let axes = if c.inherit_axes(t) {
+        axes.map(|v| c.parent_vector(t, v))
+    } else {
+        axes
+    };
     (eye, axes)
 }
 
@@ -11567,8 +11637,8 @@ fn pose(c: &Node, _siblings: &[Node], t: At) -> ([f64; 3], [[f64; 3]; 3]) {
 fn camera(c: &Node, siblings: &[Node], t: At) -> Cam {
     let (eye, axes) = pose(c, siblings, t);
     let mut roll = c.num("roll", t, 0.0);
-    if let Some(up) = &c.parent {
-        roll = up.carry(t, 0.0, 0.0, 0.0, roll, 1.0).3;
+    if !c.inherit_axes(t) {
+        roll += c.parent_turn(t).0;
     }
     let lens = c.num("lens", t, 0.0);
     Cam {
@@ -13926,6 +13996,41 @@ export default (
         // 50 mm on 36 mm film over 720 px is 1000 px; in focus 1000 px from the eye is the plane at z 0
         assert_eq!(cam.focus, 0.0);
         assert_eq!(cam.lens_blur(0.0), 0.0);
+    }
+
+    #[test]
+    fn a_parent_turns_the_eye_and_the_view_after_scaling_the_local_depth() {
+        let out = compile(
+            r##"export default (
+  <Composition id="c" width={720} height={400} fps={30} duration={4}>
+    <Null id="pivot" x={360} y={200} rotateY={t => t * 90} scaleZ={2} />
+    <Camera id="cam" parent="pivot" z={300} lens={600} />
+    <Rect id="child" parent="pivot" x={40} z={15} w={40} h={40} fill="#abc" />
+  </Composition>
+);"##,
+        );
+        assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+        let comp = out.comp.unwrap();
+        for t in [1., 0., 0.5, 1.] {
+            let at = At {
+                fps: 30.,
+                size: [720., 400.],
+                ..t.into()
+            };
+            let (eye, axes) = super::pose(&comp.nodes[1], &comp.nodes, at);
+            let (s, c) = (t * std::f64::consts::FRAC_PI_2).sin_cos();
+            let child = comp.nodes[2].world(at);
+            for (got, want) in [
+                (eye, [360. + 600. * s, 200., 600. * c]),
+                (axes[2], [-s, 0., -c]),
+                (child, [360. + 40. * c + 30. * s, 200., 30. * c - 40. * s]),
+            ] {
+                assert!(
+                    got.iter().zip(want).all(|(a, b)| (a - b).abs() < 1e-8),
+                    "{got:?} vs {want:?}"
+                );
+            }
+        }
     }
 
     #[test]

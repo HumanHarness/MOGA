@@ -750,6 +750,8 @@ struct Reading {
     colour: Source,
     turn: u8,
     seat: Option<Seat>,
+    /// its place among the software decoders ([`super::places::software`]) when it decodes in software
+    cpu: Option<super::places::Place>,
 }
 
 /// A decoding reader on `gpu` when given: a clip in its own colour, or of more than 8 bits, read as the decoder's own
@@ -775,6 +777,7 @@ fn reading(path: &Path, gpu: Option<&Gpu>) -> Result<Reading, Open> {
                 colour: with_light(colour, &now),
                 turn: turn as u8,
                 seat: None,
+                cpu: gpu.is_none().then(|| super::places::software().hold()),
             });
         }
     }
@@ -786,6 +789,7 @@ fn reading(path: &Path, gpu: Option<&Gpu>) -> Result<Reading, Open> {
         colour: Source::SRGB,
         turn: 0,
         seat: None,
+        cpu: gpu.is_none().then(|| super::places::software().hold()),
     })
 }
 
@@ -1011,6 +1015,11 @@ impl Backend for MediaFoundation {
         super::places::places().room(super::PREROLL_STEPS)
     }
 
+    fn has_room(&self, clip: u64, software: bool) -> bool {
+        !software && gpu().is_some() && super::places::places().offer(clip)
+            || super::places::software().offer(clip)
+    }
+
     fn open_preroll(&self, path: &Path) -> Result<Box<dyn Decoder>, Error> {
         open_video(path, true, true)
     }
@@ -1076,6 +1085,7 @@ fn open_video(path: &Path, on_gpu: bool, overlap: bool) -> Result<Box<dyn Decode
         colour: decode.colour,
         wants_gpu,
         seat: decode.seat,
+        cpu: decode.cpu,
         staging: None,
         ring: Vec::new(),
         split: None,
@@ -1102,6 +1112,8 @@ struct Clip {
     colour: Source,
     /// held while the clip decodes on the GPU
     seat: Option<Seat>,
+    /// held while it decodes in software
+    cpu: Option<super::places::Place>,
     /// it may decode on the GPU: asked to, coming out as Y′CbCr, and the GPU has not failed on it. One decoding in
     /// software while the GPU had no place for it moves there at its next seek once one frees ([`Clip::enter_gpu`]).
     wants_gpu: bool,
@@ -1187,6 +1199,7 @@ impl Clip {
         self.colour = r.colour;
         self.turn = r.turn;
         self.seat = None;
+        self.cpu = r.cpu;
         self.wants_gpu = false;
         self.staging = None;
         self.next = None;
@@ -1212,6 +1225,7 @@ impl Clip {
         self.colour = r.colour;
         self.turn = r.turn;
         self.seat = r.seat;
+        self.cpu = None;
         self.next = None;
         Ok(())
     }

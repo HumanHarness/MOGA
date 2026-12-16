@@ -41,6 +41,7 @@ import { clock } from './compare-words';
 import { showTurn, TurnFrames } from './turn-compare';
 import { isOpen, PREVIEW } from '../panels';
 import { refIcon } from './draft';
+import { PromptPeek } from './prompt-peek';
 import { t as tr } from 'nsh/i18n';
 import { here, scoped } from '../scope';
 import { tabTitle } from './chat-mentions';
@@ -613,17 +614,21 @@ export function Bubble(props: { m: Message }) {
       <View class={`gap-(--space-2) ${mine ? 'items-end pl-(--space-9)' : 'items-stretch'}`} testID={`message-${m().role}`}>
         <View class={mine ? 'max-w-full gap-(--space-3) rounded-(--radius-lg) bg-primary-container px-(--space-4) py-(--space-3)' : 'gap-(--space-3)'}>
           {(m().quotes ?? []).map((q) => (
-            <QuoteCard q={q} mine={mine} />
+            <PromptPeek quote={q} chat={chat()?.id}>
+              <QuoteCard q={q} mine={mine} />
+            </PromptPeek>
           ))}
           <If when={m().skill || m().refs?.length}>
             <View class="flex-row flex-wrap gap-(--space-2)">
               {m().skill ? <Chip label={`/${m().skill}`} icon="slash" tone="primary" /> : null}
               {(m().refs ?? []).map((r) => (
-                <Chip
-                  label={r.focus ? tr('chat.looking_at', { name: tabTitle(r.kind, r.id) }) : (r.label ?? r.id)}
-                  icon={r.focus ? 'app-window' : refIcon(r)}
-                  ink={r.focus ? undefined : refLook(r).ink}
-                />
+                <PromptPeek mention={r} chat={chat()?.id}>
+                  <Chip
+                    label={r.focus ? tr('chat.looking_at', { name: tabTitle(r.kind, r.id) }) : (r.label ?? r.id)}
+                    icon={r.focus ? 'app-window' : refIcon(r)}
+                    ink={r.focus ? undefined : refLook(r).ink}
+                  />
+                </PromptPeek>
               ))}
             </View>
           </If>

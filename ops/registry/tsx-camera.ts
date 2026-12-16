@@ -9,19 +9,18 @@ import { controlSchema, linkValue } from './tsx-link.ts';
 import { editTree } from '../../core/tsx-edits.ts';
 import { findElement } from '../../core/tsx-attr.ts';
 import { freeId, type TsxEl, type TsxTree } from '../../core/tsx-tree.ts';
-import { sourceOf, valueOf } from '../../core/tsx-values.ts';
+import { layerRef, sourceOf, valueOf } from '../../core/tsx-values.ts';
 import type { Context } from '../context.ts';
 import type { Operation } from '../operation.ts';
 import { readTsx, writeTsxTree } from '../tsx-nodes.ts';
 import { attrSource, ok } from './tsx-elements.ts';
 import { tsxOf } from './tsx-read.ts';
 import { checked } from './tsx-ops.ts';
-import { carry, uncarry, type Place } from '../../core/camera-moves.ts';
-
-const PLACED = ['x', 'y', 'z', 'rotate', 'scale'] as const;
-const DEFAULT: Place = { x: 0, y: 0, z: 0, rotate: 0, scale: 1 };
-
+import { reparent, type Place, type Vec } from '../../core/parent-space.ts';
 import { S } from './inputs.ts';
+
+const PLACED = ['x', 'y', 'z', 'rotate', 'scale', 'rotateX', 'rotateY', 'scaleZ'] as const;
+const DEFAULT: Place = { x: 0, y: 0, z: 0, rotate: 0, scale: 1, rotateX: 0, rotateY: 0, scaleZ: 1 };
 
 const tidy = (n: number) => +n.toFixed(4);
 
@@ -83,13 +82,42 @@ export function addNull(ctx: Context, i: { composition: string; id?: string; con
   return addLayer(ctx, rel, 'Null', 'null', i.id, i.controls ? { ...at, controls: i.controls } : at, i);
 }
 
-/** Its place as plain numbers, or which value moves (keyframes, an expression) so it has no one place to keep. */
-function placeOf(el: TsxEl): Place | { moves: string } {
-  if (el.attrs.position !== undefined) return { moves: 'position' };
+const TRIPLE = /^\{\s*\[\s*(-?[\d.]+(?:e-?\d+)?)\s*,\s*(-?[\d.]+(?:e-?\d+)?)\s*,\s*(-?[\d.]+(?:e-?\d+)?)\s*\]\s*\}$/i;
+
+/** A point written as `{[x, y, z]}`, null when not written, or why it cannot be moved here. */
+export function tripleOf(el: TsxEl, attr: string): Vec | null {
+  const src = el.attrs[attr];
+  if (src === undefined) return null;
+  const m = TRIPLE.exec(src.trim());
+  if (!m) throw new Error(`"${el.id}"'s ${attr} moves (keyframes, a path or an expression): change it in the file or on its keys`);
+  return [Number(m[1]), Number(m[2]), Number(m[3])];
+}
+
+export function parentId(el: TsxEl) {
+  const id = layerRef(el.attrs.parent);
+  if (!id && el.attrs.parent !== undefined) throw Error('Expected a single parent for ' + el.id);
+  return id;
+}
+
+/** Its place as plain numbers, or which value moves so it has no one place to keep. */
+function placeOf(el: TsxEl, width: number): Place | { moves: string } {
   const out = { ...DEFAULT };
+  const position = tripleOf(el, 'position');
+  if (position) [out.x, out.y, out.z] = position;
   for (const a of PLACED) {
-    if (el.attrs[a] === undefined) continue;
-    const v = valueOf(el.attrs[a]);
+    if (position && (a === 'x' || a === 'y' || a === 'z')) continue;
+    const attr = el.tag === 'Camera' && a === 'rotate' ? 'roll' : a;
+    const src = el.attrs[attr];
+    if (src === undefined) {
+      if (a === 'z' && el.tag === 'Camera' && el.attrs.lens !== undefined) {
+        const lens = valueOf(el.attrs.lens);
+        if (lens.kind === 'number') out.z = lens.n;
+        else if (lens.kind === 'text' && /^[0-9.]+mm$/.test(lens.text)) out.z = (Number(lens.text.slice(0, -2)) * width) / 36;
+        else return { moves: 'lens' };
+      }
+      continue;
+    }
+    const v = valueOf(src);
     if (v.kind !== 'number') return { moves: a };
     out[a] = v.n;
   }
@@ -105,18 +133,10 @@ export function chainOf(siblings: TsxEl[], first: string | undefined, child: str
     const el = siblings.find((e) => e.id === id);
     if (!el) throw new Error(`"${id}" is not a layer beside "${child}": a parent is a layer of the same container`);
     out.push(el);
-    const up = el.attrs.parent === undefined ? null : valueOf(el.attrs.parent);
-    id = up?.kind === 'text' ? up.text : undefined;
+    id = parentId(el);
   }
   return out;
 }
-
-const worldThrough = (chain: TsxEl[], own: Place, who: string): Place =>
-  chain.reduce((q, p) => {
-    const place = placeOf(p);
-    if ('moves' in place) throw new Error(`"${p.id}" moves (its ${place.moves} is not one number), so "${who}" has no one place to keep: give keep false`);
-    return carry(place, q);
-  }, own);
 
 export function setParent(ctx: Context, i: { composition: string; element: string; parent: string | null; keep?: boolean }) {
   const rel = fileOf(ctx, i.composition);
@@ -128,28 +148,37 @@ export function setParent(ctx: Context, i: { composition: string; element: strin
   let siblings = tree.root;
   for (const id of found.path.slice(0, -1)) siblings = siblings.find((e) => e.id === id)!.children;
   const name = found.path.slice(1).join('/');
-  const was = el.attrs.parent === undefined ? null : valueOf(el.attrs.parent);
-  const before = was?.kind === 'text' ? was.text : null;
+  const before = parentId(el) ?? null;
   if (before === i.parent) return { element: name, parent: i.parent, kept: [] as string[] };
   const next = chainOf(siblings, i.parent ?? undefined, el.id);
   const kept: string[] = [];
   if (i.keep !== false) {
-    const own = placeOf(el);
-    if ('moves' in own) throw new Error(`"${el.id}"'s ${own.moves} is not one number, so it has no one place to keep: give keep false`);
-    const world = worldThrough(chainOf(siblings, before ?? undefined, el.id), own, el.id);
-    // into the new chain's space, from its top down
-    const local = [...next].reverse().reduce((q, p) => {
-      const place = placeOf(p);
+    const width = rootNumber(tree.root[0]!, 'width', 1920);
+    const read = (p: TsxEl) => {
+      const place = placeOf(p, width);
       if ('moves' in place) throw new Error(`"${p.id}" moves (its ${place.moves} is not one number), so "${el.id}" has no one place to keep: give keep false`);
-      return uncarry(place, q);
-    }, world);
+      return place;
+    };
+    const own = read(el);
+    const camera = el.tag === 'Camera';
+    const local = reparent(own, chainOf(siblings, before ?? undefined, el.id).map(read), next.map(read), camera, el.attrs.target !== undefined);
+    if (el.attrs.position !== undefined) {
+      const eye = [local.x, local.y, local.z].map(tidy);
+      if (eye.some((v, k) => v !== tidy([own.x, own.y, own.z][k]!))) {
+        tree = ok(editTree(tree, { edit: 'attr', element: found.path.join('/'), attr: 'position', value: `{[${eye.join(', ')}]}` }));
+        kept.push('position');
+      }
+    }
     for (const a of PLACED) {
+      if (el.attrs.position !== undefined && (a === 'x' || a === 'y' || a === 'z')) continue;
+      if (camera && (a === 'scaleZ' || a === 'scale')) continue;
+      const attr = camera && a === 'rotate' ? 'roll' : a;
       const n = tidy(local[a]);
       if (tidy(own[a]) === n) continue;
-      // back at its default it is taken away, as the file would write it
-      const src = n === DEFAULT[a] ? null : sourceOf({ kind: 'number', n });
-      tree = ok(editTree(tree, { edit: 'attr', element: found.path.join('/'), attr: a, value: src }));
-      kept.push(a);
+      // A camera's missing z stands at lens, so an explicit zero must survive.
+      const value = n === DEFAULT[a] && !(camera && a === 'z') ? null : sourceOf({ kind: 'number', n });
+      tree = ok(editTree(tree, { edit: 'attr', element: found.path.join('/'), attr, value }));
+      kept.push(attr);
     }
   }
   tree = ok(editTree(tree, { edit: 'attr', element: found.path.join('/'), attr: 'parent', value: i.parent === null ? null : attrSource(i.parent) }));
@@ -190,7 +219,7 @@ export const CAMERA_OPERATIONS: Operation[] = [
     name: 'add_null',
     fr: 'FR1',
     description:
-      "Add a null layer (<Null>) to a TSX composition, as After Effects' null object: never drawn, a place other layers follow through set_parent (a camera parented to a null turned on rotate orbits with it), and where a rig keeps its controls. At the frame's centre unless x, y, z are given. Answers its id.",
+      "Add a null layer (<Null>) to a TSX composition, as After Effects' null object: never drawn, a place other layers follow through set_parent (parent a camera first, then key rotateY or rotateX on the null to orbit), and where a rig keeps its controls. At the frame's centre unless x, y, z are given. Answers its id.",
     mutates: true,
     input: {
       type: 'object',
@@ -215,7 +244,7 @@ export const CAMERA_OPERATIONS: Operation[] = [
     name: 'set_parent',
     fr: 'FR1',
     description:
-      "Link a layer of a TSX composition to a parent, or unlink it (parent null), as After Effects' parent pick whip: it then moves, turns and scales with that layer of the same container (never its opacity or time). By default it stays where it is: its x, y, z, rotate and scale are worked out again in the parent's space (kept lists those written); that needs them, and the parents', as plain numbers, else give keep false to link it as written. A link that would go round is refused with its chain.",
+      "Link a layer of a TSX composition to a parent, or unlink it (parent null), as After Effects' parent pick whip: it then moves, turns and scales with that layer of the same container (never its opacity or time). By default it stays where it is: its position, 3D rotation (roll for cameras) and scale are worked out again in the parent's space (kept lists those written); that needs them, and the parents', as plain numbers, else give keep false to link it as written. A link that would go round is refused with its chain.",
     mutates: true,
     input: {
       type: 'object',

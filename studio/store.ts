@@ -98,8 +98,10 @@ export const noteOn = scopedComputed(() =>
             ? docItem()
             : '',
 );
-/** A TSX tab addresses feedback by composition name, while its timeline edits use the file path. */
-export const noteComposition = () => composition() || tabComposition(activeTab()) || '';
+/** The composition on screen by its name: the one open, or a TSX tab's (its timeline edits use the file path). */
+export const shownComposition = () => composition() || tabComposition(activeTab()) || '';
+/** Feedback addresses the composition on screen by its name. */
+export const noteComposition = shownComposition;
 /** What feedback operations in the tab in front name: its composition, or the library item it is on; null for none. */
 export function noteAt() {
   const name = noteComposition();

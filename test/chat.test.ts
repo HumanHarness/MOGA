@@ -187,7 +187,10 @@ test('a message with a circled moment, a mention and /mark reaches the model as 
     prompt,
     /<moment composition="teaser" t="6.200" region="x 760, y 620, w 400, h 160 \(composition pixels\)" in="action" time-in-it="0.867" frame="186" trail="none">/,
   );
-  assert.match(prompt, /<element id="cta" path="\/elements\/2\/elements\/1" nesting="action" time="5\.333–8s">\{"use":"ctaButton","props":\{"y":620\}/);
+  assert.match(
+    prompt,
+    /<element id="cta" path="\/elements\/2\/elements\/1" nesting="action" time="5\.333–8s" own="0\.867s">\{"use":"ctaButton","props":\{"y":620\}/,
+  );
   assert.match(prompt, /<asset name="ctaButton" type="component">\{"props":\{"tag":"m3e-button"/);
   // the open tab and each mention arrive with what is known about them
   assert.match(prompt, /<looking-at kind="composition" name="teaser" title="[^"]+" open-notes="\d+"\/>/);
@@ -527,6 +530,37 @@ test('a reply keeps its thoughts and tool calls where they came in the text, str
   }
 });
 
+test('a note that names a skill hands the agent that skill, and its pictures as references to look at', async () => {
+  const c = ctxRef.chats.create('deepseek', 'teaser');
+  const n = await run('add_note', {
+    composition: 'teaser',
+    t: 1,
+    text: '照这张图的感觉 /brief',
+    mentions: ['skill:brief', 'media:media/look.png', 'media:media/hum.mp3'],
+  });
+  const said = (skill?: string) =>
+    ctxRef.chats.compose(c, {
+      id: 'm',
+      role: 'user',
+      text: '改',
+      at: new Date().toISOString(),
+      skill,
+      quotes: [{ kind: 'note', composition: 'teaser', id: n.id }],
+    });
+  const words = said();
+  assert.match(words, /^<skill name="brief">\n/);
+  // a picture is a reference to look at; a sound is not one
+  assert.match(words, /Reference pictures the person attached to the notes \(media:media\/look\.png\): look \{ media \}/);
+  assert.doesNotMatch(words, /attached to the notes \([^)]*hum\.mp3/);
+  // a follow-up names a picture the same way, and keeps it on its reply
+  await run('reply_note', { composition: 'teaser', id: n.id, text: '再参考这张', mentions: ['media:media/more.webp'] });
+  assert.deepEqual((await run('list_notes', { composition: 'teaser' })).find((x: any) => x.id === n.id).thread.at(-1).mentions, ['media:media/more.webp']);
+  assert.match(said(), /\(media:media\/look\.png, media:media\/more\.webp\)/);
+  // the message's own skill wins over the note's
+  assert.match(said('mark'), /^<skill name="mark">/);
+  assert.doesNotMatch(said('mark'), /<skill name="brief">/);
+});
+
 test('a note brings everything it is about as it is now: several picked elements, a track, or what is on screen over its stretch, and their trail', async () => {
   const c = ctxRef.chats.create('deepseek', 'teaser');
   const prompt = async (note: Record<string, unknown>) => {
@@ -540,7 +574,10 @@ test('a note brings everything it is about as it is now: several picked elements
     });
   };
   // each with its JSON Pointer, the nested compositions it sits in, and its time in the film (ops/where.ts, as list_notes gives it)
-  const block = (id: string) => new RegExp(`<element id="${id}" path="/elements/\\d+/elements/\\d+" nesting="\\w+" time="[\\d.]+–[\\d.]+s">`);
+  const block = (id: string) =>
+    new RegExp(
+      `<element id="${id}" path="/elements/\\d+/elements/\\d+" nesting="\\w+" time="[\\d.]+–[\\d.]+s"( in-range="[\\d.]+–[\\d.]+s" own="[\\d.]+–[\\d.]+s")?>`,
+    );
   // several elements picked together: each in full, not only the first
   const many = await prompt({ t: 2.667, to: 5.333, element: 'card1', elements: ['card1', 'card2', 'card3'], mentions: ['component:m3e-button'] });
   assert.match(many, /mentions="component:m3e-button"/);
@@ -558,6 +595,8 @@ test('a note brings everything it is about as it is now: several picked elements
   assert.match(range, /<note [^>]*in="action" time-in-it="0.000" frame="160" to-frame="240" elements-here="cta, ask" trail="none">/);
   assert.match(range, block('ask'));
   assert.match(range, block('cta'));
+  // each with its part of the stretch, on the film's clock and on its own (cta starts at 5.333 too)
+  assert.match(range, /<element id="cta" [^>]*time="5\.333–8s" in-range="5\.333–8\.000s" own="0\.000–2\.667s">/);
   // 批注 in a nested composition's tab: about it whole, and where the moment falls on its own clock (team starts at 2.667)
   const nested = await prompt({ t: 4, element: 'team' });
   assert.match(nested, /<note [^>]*element="team"[^>]*time-in-element="1.333"/);
@@ -578,6 +617,22 @@ test('a note brings everything it is about as it is now: several picked elements
   );
   await assert.rejects(run('add_note', { composition: 'teaser', t: 1, text: 'x', elements: ['nope'] }), /element "nope" is not in teaser/);
   await assert.rejects(run('add_note', { composition: 'teaser', t: 1, text: 'x', track: 'nope' }), /no element in teaser is on track "nope"/);
+});
+
+test('prompt_preview gives each quote and mention of an unsent message the words chat_send puts in its prompt', async () => {
+  const c = ctxRef.chats.create('deepseek', 'teaser');
+  const quotes = [{ kind: 'moment', composition: 'teaser', t: 5.333, to: 8 }];
+  const refs = [{ kind: 'composition', id: 'teaser' }];
+  const shown = await run('prompt_preview', { chat: c.id, quotes, refs });
+  assert.equal(shown.quotes.length, 1);
+  assert.equal(shown.refs.length, 1);
+  assert.match(shown.quotes[0], /^<moment composition="teaser" t="5\.333" to="8\.000"[^>]*>/);
+  assert.match(shown.quotes[0], /<element id="cta" /);
+  const prompt = ctxRef.chats.compose(c, { id: 'm', role: 'user', text: '看看', at: new Date().toISOString(), quotes, refs } as never);
+  for (const part of [...shown.quotes, ...shown.refs]) assert.ok(prompt.includes(part), part.slice(0, 80));
+  // with no conversation yet: the composition the message is about
+  const fresh = await run('prompt_preview', { composition: 'teaser', refs });
+  assert.deepEqual(fresh, { quotes: [], refs: shown.refs });
 });
 
 test('while a turn runs, list_projects and working_projects mark its project; once it ends, no longer', async () => {

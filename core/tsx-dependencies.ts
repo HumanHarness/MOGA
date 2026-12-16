@@ -1,3 +1,4 @@
+import { layerRef } from './tsx-values.ts';
 import { importedTags } from './tsx-tree.ts';
 import { refsOf, isNote } from './node-edits.ts';
 import type { TsxTree, TsxEl } from './tsx-tree.ts';
@@ -42,7 +43,8 @@ export function dependencies(tree: TsxTree) {
   const diagnostics = new Set<string>();
   for (const [node, to] of all)
     for (const [attr, src] of Object.entries(node.attrs)) {
-      const direct = ['parent', 'matte', 'to'].includes(attr) ? refsOf(src) : undefined;
+      const parent = attr === 'parent' ? layerRef(src) : undefined;
+      const direct = parent ? [parent] : ['matte', 'to'].includes(attr) ? refsOf(src) : undefined;
       const draw = ['in', 'of', 'map'].includes(attr);
       for (const r of direct ? direct.map((id) => ({ id, call: 'link', attr })) : reads(src)) {
         const candidates = index.get(r.id) ?? [];
