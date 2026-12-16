@@ -17,17 +17,32 @@ import type { Project } from '../ops/project.ts';
  * source line opens with its number; lines: the most lines one element brings; dedupe: give no element's lines when the
  * same message carries them (agent/composition-index.ts); fold: past this many elements on screen and not picked, each
  * is its id and label alone; index: what <composition-now> carries of a TSX composition (its source, an outline of its
- * elements, or only its format); values: each keyed attribute of a picked element at the moment, with the keys around it. */
+ * elements, or only its format); values: each keyed attribute of a picked element at the moment, with the keys around it;
+ * leaves: with nothing picked, the elements on screen that draw something themselves (no children) bring their lines as
+ * picked ones do, when there are at most this many; tree: the folded list is indented as the elements nest, each by its
+ * id alone (its path is the ids above it). */
 export type PointStyle = {
   source: 'picked' | 'all' | 'none';
   fold: number;
   numbered: boolean;
   lines: number;
   dedupe: boolean;
-  index: 'whole' | 'outline' | 'none';
+  index: 'whole' | 'outline' | 'none' | 'auto';
   values: boolean;
+  leaves: number;
+  tree: boolean;
 };
-export const POINT_STYLE: PointStyle = { source: 'picked', fold: 30, numbered: true, lines: 40, dedupe: true, index: 'whole', values: false };
+export const POINT_STYLE: PointStyle = {
+  source: 'picked',
+  fold: 30,
+  numbered: true,
+  lines: 40,
+  dedupe: true,
+  index: 'whole',
+  values: false,
+  leaves: 0,
+  tree: false,
+};
 
 /** Each keyed attribute of an element at a moment, as the compiler gives it (ops/tsx-compile.ts tsxProps): filled before
  * the prompt is composed (the compiler is async, composing is not), read when style.values is on. */
@@ -101,9 +116,15 @@ export function tsxPointed(
 ): { attrs: string; body: string; els: TsxPlace[] } {
   const to = about.to !== undefined && about.to > about.t ? about.to : undefined;
   const named = [...new Set([...(about.layer ? [about.layer] : []), ...(about.layers ?? [])])];
-  const picked = named.flatMap((n) => tsxPlaceOf(w, n) ?? []);
+  const namedEls = named.flatMap((n) => tsxPlaceOf(w, n) ?? []);
   const gone = named.filter((n) => !tsxPlaceOf(w, n));
-  const live = tsxLive(w, about.t, to).filter((e) => !picked.includes(e));
+  const onScreen = tsxLive(w, about.t, to);
+  // nothing picked: the elements that draw something themselves stand for what the person means, when they are few
+  const drawn = onScreen.filter(
+    (e) => !onScreen.some((o) => o !== e && o.path.length > e.path.length && o.path.slice(0, e.path.length).join('/') === e.path.join('/')),
+  );
+  const picked = namedEls.length || !style.leaves || drawn.length > style.leaves ? namedEls : drawn;
+  const live = onScreen.filter((e) => !picked.includes(e));
   const wanted = (isPicked: boolean) => style.source === 'all' || (style.source === 'picked' && isPicked);
   const now = (e: TsxPlace) => {
     const got = style.values && valuesAt(w, e, about.t);
@@ -116,14 +137,15 @@ export function tsxPointed(
   let body = picked.map((e) => '\n  ' + block(e, true)).join('');
   if (live.length) {
     const folded = live.length > style.fold;
+    const depth = (e: TsxPlace) => (style.tree ? '  '.repeat(e.ref.split('/').length - 1) : '');
     const one = (e: TsxPlace) =>
       folded
-        ? `${e.name}${labelOf(w, e) ? ` "${labelOf(w, e)}"` : ''}`
+        ? `${depth(e)}${style.tree ? e.path.at(-1) : e.name}${labelOf(w, e) ? ` "${labelOf(w, e)}"` : ''}`
         : `${e.name} ${e.tag}${e.src ? ` from=${e.src}` : ''}${labelOf(w, e) ? ` "${labelOf(w, e)}"` : ''} lines=${linesAttr(e)}${timeAttrs(e, about.t, to).replace(/ ([\w-]+)="([^"]*)"/g, ' $1=$2')}`;
     body +=
       style.source === 'all'
         ? live.map((e) => '\n  ' + block(e, false)).join('')
-        : `\n  <${picked.length ? 'also-here' : 'here'}>\n    ${live.map(one).join('\n    ')}\n  </${picked.length ? 'also-here' : 'here'}>`;
+        : `\n  <${named.length ? 'also-here' : 'here'}>\n    ${live.map(one).join('\n    ')}\n  </${named.length ? 'also-here' : 'here'}>`;
   }
   const attrs = ` file="${w.file}"${gone.length ? ` gone="${gone.join(', ')}"` : ''}`;
   return { attrs, body, els: [...picked, ...live] };

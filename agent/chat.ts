@@ -163,6 +163,8 @@ const POINTED_MAX = 10;
 /** An api conversation as the model last read it, how big it was, and the composition's index the agent last had. */
 type Context = { transcript: Transcript; tokens: number; seen?: { composition: string; index: string } };
 const now = () => new Date().toISOString();
+/** Whether a message quotes or mentions something beyond the composition the person is on (composition-index indexFor). */
+const isPointed = (m: Pick<Message, 'quotes' | 'refs'>) => !!(m.quotes?.length || m.refs?.some((r) => !r.focus));
 const newId = (p: string) => p + Date.now().toString(36) + crypto.randomBytes(2).toString('hex');
 
 export class Chats {
@@ -241,8 +243,8 @@ export class Chats {
   }
   /** What changed in a composition's index since the agent last had it: each line gone (-) and new (+), a changed
    * layer's two lines together. '' when nothing did. */
-  private changed(name: string, before: string): string {
-    const now = this.current(name);
+  private changed(name: string, before: string, pointed = false): string {
+    const now = this.current(name, pointed);
     if (now === before) return '';
     const a = before.split('\n');
     const b = now.split('\n');
@@ -346,12 +348,15 @@ export class Chats {
     if (!brief) parts.push(...this.guide(c, m));
     // the composition the person is on, as it is now, so a turn starts editing instead of reading it; on none, the project
     const on = m.refs?.find((r) => r.kind === 'composition' && r.focus)?.id ?? c.composition;
-    const shown = !brief && now === undefined && on ? { composition: on, lines: tsxShownLines(this.project, on) } : undefined;
+    const pointed = isPointed(m);
+    const shown = !brief && now === undefined && on ? { composition: on, lines: tsxShownLines(this.project, on, pointed) } : undefined;
     for (const q of m.quotes ?? []) parts.push(this.quotePart(c.messages, q, brief, shown));
     for (const r of m.refs ?? []) parts.push(this.refPart(r, c.composition, brief));
     if (!brief)
       parts.push(
-        on ? (now ?? this.current(on) + (APPEND_ONLY.has(c.engine) && !c.mode && !c.orchestrator ? '\n' + this.catalog() : '')) : projectNow(this.project),
+        on
+          ? (now ?? this.current(on, pointed) + (APPEND_ONLY.has(c.engine) && !c.mode && !c.orchestrator ? '\n' + this.catalog() : ''))
+          : projectNow(this.project),
       );
     // an orchestrator sees its open assignments on every message, to send a follow-up to the one it follows, and what
     // the person said to any of them directly since its last turn (told then, never waking it by itself)
@@ -379,8 +384,8 @@ export class Chats {
     return e ? `<example ${exampleAttrs(e)}>${e.note}</example>` : `<example id="${q.id}"/>`;
   }
 
-  private current(name: string): string {
-    return compositionNow(this.project, name);
+  private current(name: string, pointed = false): string {
+    return compositionNow(this.project, name, pointed);
   }
 
   private catalog(): string {
@@ -705,7 +710,7 @@ export class Chats {
     let context = api ? this.context(c.id) : undefined;
     if (context && context.tokens > COMPACT_AT) context = this.compact(c, context);
     const seen = context?.seen;
-    const prompt = this.compose(c, user, false, on && seen?.composition === on ? this.changed(on, seen.index) : undefined);
+    const prompt = this.compose(c, user, false, on && seen?.composition === on ? this.changed(on, seen.index, isPointed(user)) : undefined);
     // an engine without a session of this conversation (DeepSeek before this, any engine switched to mid-conversation,
     // whose session cannot carry over) gets the conversation so far, so a switch keeps the thread
     const history =
@@ -819,7 +824,11 @@ export class Chats {
           if (r.model) reply.model = r.model;
           if (r.session) c.session = r.session;
           if (api && r.transcript)
-            this.keep(c.id, { transcript: r.transcript, tokens: used.read, ...(on ? { seen: { composition: on, index: this.current(on) } } : {}) });
+            this.keep(c.id, {
+              transcript: r.transcript,
+              tokens: used.read,
+              ...(on ? { seen: { composition: on, index: this.current(on, isPointed(user)) } } : {}),
+            });
           log('info', 'agent.turn_end', { ...scope, ok: true, ms: reply.usage.ms, data: { ...used.totals(r.model), tools: r.tools.length, ...reply.usage } });
         })
         .catch((e: Error) => {

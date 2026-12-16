@@ -47,6 +47,11 @@ const STYLES: Record<string, Partial<PointStyle>> = {
   'whole+v': { source: 'picked', index: 'whole', values: true },
   'bare+v': { source: 'picked', index: 'none', values: true },
   'outline+v': { source: 'picked', index: 'outline', values: true },
+  // hill climbing from bare: with nothing picked, the few elements that draw something bring their lines
+  'bare+leaves': { source: 'picked', index: 'none', leaves: 12 },
+  'whole+leaves': { source: 'picked', index: 'whole', leaves: 12 },
+  'bare+tree': { source: 'picked', index: 'none', tree: true },
+  'bare+leaves+tree': { source: 'picked', index: 'none', leaves: 12, tree: true },
 };
 
 // ---------------------------------------------------------------- reading the result
@@ -132,7 +137,8 @@ const TASKS: Task[] = [
       const from = k.find((x) => x.value === 0);
       const to = k.find((x) => x.value === 1);
       if (!from || !to) return `scale keys ${JSON.stringify(k)}`;
-      if (!near(to.at - from.at, 1, 0.05) || !near(from.at, 0.5, 0.05)) return `pops ${from.at}–${to.at}`;
+      // "整个弹出用 1 秒": 1 s from 0 to 1, from where it started or around the same middle
+      if (!near(to.at - from.at, 1, 0.05) || from.at < 0.35 || from.at > 0.55) return `pops ${from.at}–${to.at}`;
       return others(doc, was, ['cta']);
     },
   },
@@ -170,7 +176,8 @@ const TASKS: Task[] = [
       const k = keys(el(doc, 'cta'), 'scale');
       const from = k.find((x) => x.value === 0);
       const to = k.find((x) => x.value === 1);
-      if (!from || !to || !near(from.at, 0.5, 0.05) || !near(to.at, 1.5, 0.05)) return `scale keys ${JSON.stringify(k)}`;
+      // the stretch between the two keys made 1 s long, from either end
+      if (!from || !to || !near(to.at - from.at, 1, 0.05) || !(near(from.at, 0.5, 0.05) || near(to.at, 1.1, 0.05))) return `scale keys ${JSON.stringify(k)}`;
       return others(doc, was, ['cta']);
     },
   },
