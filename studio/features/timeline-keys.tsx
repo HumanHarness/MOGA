@@ -30,18 +30,7 @@ import { Picker } from '../ui/select';
 import { togglesOne } from '../ui/held';
 import { inContent } from '../ui/zoom';
 import { clampMove, keyId, keyOf, keysInBox, pressed, type LaneSlot } from './key-pick';
-import {
-  cancelPicked,
-  deletePickedKeys,
-  dropPicked,
-  easePicked,
-  holdPicked,
-  keyBox,
-  keyCopying,
-  keyPicked,
-  keyShift,
-  type PickedDrag,
-} from './held-picked';
+import { cancelPicked, deletePickedKeys, dropPicked, easePicked, holdPicked, keyBox, keyCopying, keyPicked, keyShift, type PickedDrag } from './held-picked';
 import { DRAG_PX } from './param-looks';
 import { keyLit, lit } from './feedback-lit';
 
