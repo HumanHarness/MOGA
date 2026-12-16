@@ -6,7 +6,7 @@
 // (`beta_invites`). A build from source (`nsh run`, `pnpm web`) never asks; its operations still work. The desktop
 // app is the Studio only: while nothing answers at the server's address the lock shows how to start MOGA instead, and
 // it stays locked (no answer is no pass).
-import { cleanup, Clipboard, effect, openUrl, platform, Scroll, signal, Storage, Text, View, type JSX } from 'nsh';
+import { cleanup, Clipboard, computed, openUrl, platform, Scroll, signal, Storage, Text, View, type JSX } from 'nsh';
 import { shellInfo } from 'nsh/updater';
 import { t as tr } from 'nsh/i18n';
 import { Button } from '../ui/button';
@@ -608,8 +608,6 @@ export function BetaLock() {
 }
 
 // ---- Settings › Beta
-const invites = signal<{ quota: number; codes: Invite[] } | null>(null);
-const pageProblem = signal('');
 const copied = signal('');
 
 function Card(props: { title: string; body: string; action?: JSX.Element; children?: JSX.Element; testID?: string }) {
@@ -663,9 +661,9 @@ function InviteRow(props: { invite: Invite }) {
 }
 
 export function BetaPage() {
-  effect(() => {
-    if (beta()?.unlocked) void rpc('beta_invites', {}).then(invites.set, (e) => pageProblem.set(problemOf(e)));
-  });
+  // the invite codes, once the beta is unlocked (asked again if it is unlocked again)
+  const invites = computed(async () => (beta()?.unlocked ? rpc('beta_invites', {}) : null));
+  const pageProblem = () => (invites.error() ? problemOf(invites.error()) : '');
   void loadBeta();
   const left = () => invites()?.codes.filter((c) => c.state === 'available').length ?? 0;
   return (

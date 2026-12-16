@@ -426,3 +426,191 @@ export function checkTrace(server: string, colorScheme: 'light' | 'dark', reopen
     150000,
   );
 }
+
+export function checkControls(server: string, colorScheme: 'dark' | 'light', reopen: boolean) {
+  const kind = 'rig';
+  test(
+    'Kiko controls ' + (reopen ? 'reopen' : 'edit'),
+    async () => {
+      const app = await open('./kiko-entry.tsx', {
+        platform: 'macos',
+        locale: 'zh-CN',
+        colorScheme,
+        network: 'live',
+        width: 1320,
+        height: 1100,
+        storage: {
+          'moga.server': server,
+          'moga.native-preview': 'true',
+          'moga.launcher': 'off',
+          'moga.ask-analytics': 'off',
+          'moga.settings': JSON.stringify({ ui: 'zh-CN' }),
+          'moga.layout.v2': JSON.stringify({
+            layout: { t: 'split', id: 'root', axis: 'col', kids: [stack('preview'), stack('graph')] },
+            fronts: {},
+            sizes: { root: [532, 542] },
+            homes: {},
+            floating: [],
+          }),
+        },
+      });
+      const press = async (id: string) => {
+        await app.waitFor('id:' + id, { timeout: 10000 });
+        await app.press('id:' + id);
+        await app.wait(350);
+      };
+      const shot = async (s: string) => {
+        await app.wait(600);
+        await app.screenshot('../out/studio-nsh/kiko-' + kind + '-' + colorScheme + '-' + s + '.png');
+      };
+      await app.waitFor('id:rail-preview', { timeout: 50000 });
+      await app.keyboard.press('f6');
+      await app.waitFor('id:tsx-layer-kiko', { timeout: 30000 });
+      await app.wait(1300);
+      if (app.shows('id:error-notice-close')) await press('error-notice-close');
+
+      await press('graph-controls');
+      await shot(reopen ? 'reopen' : 'before');
+      if (reopen) {
+        await app.waitFor('id:rig-edge-twin.yaw');
+        await press('rig-edge-twin.yaw');
+        await shot('saved');
+        await press('rig-cancel');
+        await press('rig-field-aim-axis');
+        await app.waitFor('id:rig-field-aim1');
+        await press('rig-add');
+        await app.type('id:rig-name', 'tempo');
+        await press('rig-create');
+        await app.waitFor('id:rig-field-tempo');
+        await shot('created');
+        return;
+      }
+      const drag = async (from: string, to: string) => {
+        await app.waitFor('id:tsx-phase-ready');
+        await app.drag('id:rig-port-' + from, 'id:rig-target-' + to);
+        await app.wait(850);
+      };
+      await drag('accent', 'kiko.yaw');
+      expect(app.shows('id:rig-edge-kiko.yaw')).toBe(false);
+      await drag('turn', 'kiko.yaw');
+      await shot('first');
+      await app.waitFor('id:rig-edge-kiko.yaw');
+      await drag('turn', 'twin.yaw');
+      await app.waitFor('id:rig-edge-twin.yaw', { timeout: 12000 });
+      await drag('accent', 'twin.glassesColor');
+      await app.waitFor('id:rig-edge-twin.glassesColor', { timeout: 12000 });
+      await drag('autoBlink', 'kiko.blink');
+      await app.waitFor('id:rig-edge-kiko.blink', { timeout: 12000 });
+      await shot('fanout');
+      await press('rig-edge-kiko.yaw');
+      await press('rig-range');
+      await app.waitFor('id:mapping-detail');
+      await shot('range');
+      await press('mapping-close');
+      await app.wait(650);
+      await drag('bias', 'twin.yaw');
+      await app.waitFor('id:rig-editor');
+      await shot('sum');
+      if (colorScheme === 'dark') {
+        await app.type('id:rig-expression', ' * 0.5');
+        await shot('formula');
+      }
+      await press('rig-apply');
+      await app.wait(800);
+      await press('rig-field-turn');
+      await app.waitFor('id:rig-field-turn-input');
+      for (let i = 0; i < 6; i++) await app.keyboard.press('backspace');
+      await app.type('id:rig-field-turn-input', '24');
+      await app.submit('id:rig-field-turn-input');
+      await app.wait(800);
+      await app.waitUntil(() => app.texts().includes('24.0'));
+      await press('rig-field-autoBlink');
+      await press('rig-field-turn-key');
+      await app.wait(850);
+      await shot('key');
+      await app.keyboard.press('f7');
+      await app.wait(550);
+      await press('rig-field-turn');
+      await app.waitFor('id:rig-field-turn-input');
+      for (let i = 0; i < 6; i++) await app.keyboard.press('backspace');
+      await app.type('id:rig-field-turn-input', '36');
+      await app.submit('id:rig-field-turn-input');
+      await app.wait(950);
+      await shot('second');
+      await app.keyboard.press('f8');
+      await app.wait(600);
+      await press('rig-edge-kiko.blink');
+      await press('rig-cut');
+      await app.wait(700);
+      expect(app.shows('id:rig-edge-kiko.blink')).toBe(false);
+      await press('rig-edge-twin.yaw');
+      await shot('after');
+      expect(app.shows('id:tsx-refused')).toBe(false);
+    },
+    120000,
+  );
+}
+
+export function checkOrbit(server: string, colorScheme: 'dark' | 'light', reopen: boolean) {
+  const kind = 'orbit';
+  test(
+    'Kiko camera orbit ' + (reopen ? 'reopen' : 'edit'),
+    async () => {
+      const app = await open('./kiko-entry.tsx', {
+        platform: 'macos',
+        locale: 'zh-CN',
+        colorScheme,
+        network: 'live',
+        width: 1500,
+        height: 1100,
+        storage: {
+          'moga.server': server,
+          'moga.native-preview': 'true',
+          'moga.launcher': 'off',
+          'moga.ask-analytics': 'off',
+          'moga.settings': JSON.stringify({ ui: 'zh-CN' }),
+          'moga.layout.v2': JSON.stringify({
+            layout: { t: 'split', id: 'root', axis: 'col', kids: [stack('preview'), stack('timeline')] },
+            fronts: {},
+            sizes: { root: [664, 410] },
+            homes: {},
+            floating: [],
+          }),
+        },
+      });
+      const press = async (id: string) => {
+        await app.waitFor('id:' + id, { timeout: 10000 });
+        await app.press('id:' + id);
+        await app.wait(350);
+      };
+      const shot = async (s: string) => {
+        await app.wait(600);
+        await app.screenshot('../out/studio-nsh/kiko-' + kind + '-' + colorScheme + '-' + s + '.png');
+      };
+      await app.waitFor('id:rail-preview', { timeout: 50000 });
+      await app.keyboard.press('f6');
+      await app.waitFor('id:tsx-layer-kiko', { timeout: 30000 });
+      await app.wait(1300);
+      if (app.shows('id:error-notice-close')) await press('error-notice-close');
+
+      await app.waitFor('id:timeline-head-row-orbit', { timeout: 10000 });
+      await shot(reopen ? 'reopened' : 'start');
+      await app.keyboard.press('f7');
+      await app.wait(800);
+      await shot(reopen ? 'saved' : 'turn');
+      if (reopen) {
+        await app.keyboard.press('f10');
+        await app.wait(700);
+        await shot('detail');
+        return;
+      }
+      if (!app.shows('id:camera-tool-bar')) await press('preview-tools');
+      await press('camera-tool-orbit');
+      await app.drag('id:inspector', { x: 32, y: -16 });
+      await app.wait(1200);
+      await shot('drag');
+      expect(app.shows('id:tsx-refused')).toBe(false);
+    },
+    120000,
+  );
+}

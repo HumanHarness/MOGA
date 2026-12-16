@@ -17,7 +17,7 @@ export type LayerEdit = { layer: string | null; edit: NodeEdit };
  * it away. */
 export type AttrEdit = {
   set: {
-    guard?: 'layout' | 'mapping' | 'definition' | 'independent';
+    guard?: 'layout' | 'mapping' | 'definition' | 'independent' | 'control';
     expected?: string | null;
     instance?: string;
     element: string;
@@ -30,6 +30,8 @@ export type AttrsEdit = { sets: AttrEdit['set'][] };
 export type TakeEdit = Pick<RpcInput<'apply_take'>, 'expected' | 'take' | 'targets'>;
 /** What the queue sends, in order: a node edit, an attribute, or several attributes. */
 export type TsxEdit =
+  | { parent: { element: string; parent: string | null } }
+  | { link: { element: string; attr: string; expected: string | null; source?: { element: string; attr: string }; expression?: string; detachAt?: number } }
   | TakeEdit
   | LayerEdit
   | AttrEdit

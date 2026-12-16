@@ -7,6 +7,7 @@ import { listedAsNote, shownNotes, timeline } from '../store';
 import { waiting } from './note-detail';
 import { isSound } from './tab-look';
 import { t as tr } from 'nsh/i18n';
+import { layerName } from './labels';
 
 export type Kind = 'comment' | 'good' | 'bad';
 export type Item = {
@@ -38,9 +39,9 @@ const nameOf = (n: Note) => n.by?.user?.name ?? (n.by?.kind === 'agent' || n.aut
 const untimed = (n: Note) => !!n.on && !/^(reference|asset):/.test(n.on) && !isSound(n.on);
 const whereOf = (x: { scene?: string; layer?: string; layers?: string[]; track?: string; scope?: string }) =>
   x.layers && x.layers.length > 1
-    ? tr('comments.at_layer', { name: x.layers.join(tr('common.list_sep')) })
+    ? tr('comments.at_layer', { name: x.layers.map(layerName).join(tr('common.list_sep')) })
     : x.layer
-      ? tr('comments.at_layer', { name: x.layer })
+      ? tr('comments.at_layer', { name: layerName(x.layer) })
       : x.track
         ? tr('comments.at_track', { name: x.track })
         : x.scene

@@ -267,6 +267,10 @@ _Avoid_: asset (for files), resource
 A lighter copy of a video for preview. A device can prepare local copies at several sizes or in different formats. The cloud copy stays 720p H.264 so another device can look, trim and keyframe before the original arrives. Stills and exports use the original.
 _Avoid_: preview file, low-res, thumbnail (a still)
 
+**Cover** (封面):
+The picture a card shows of a project, composition, asset or package: a frame drawn whole once, named by what it shows, and shrunk to the width the card asks for. A changed frame is a new cover; the old one is let go of with the rest of the cache. A package's cover is the one it carries.
+_Avoid_: thumbnail (for the cover itself; the shrunk file is its thumbnail), poster, preview image
+
 **Only on A** (只在 A 上):
 A media file whose bytes are on one device only and named by the project everywhere, with the reason on its entry: still uploading, the device offline, the space full, or kept off the cloud on purpose. Every copy shows it so; it is never a missing file.
 _Avoid_: half-synced, partial sync, missing (for this)
@@ -389,6 +393,14 @@ _Avoid_: layer colour, type colour
 **Time ruler** (时间标尺):
 The strip of times along the top of the timeline's lanes: a press puts the playhead at the frame under the pointer, and held it scrubs. Carries the playhead's head and the work area.
 _Avoid_: timebar, scrubber, time header
+
+**Work area** (工作区):
+The stretch of time picked on the timeline: by I and O, a drag on the range bar under the time ruler, or a box drawn on the lanes. It is the pick's stretch, the same value as the start and end feedback is about; playing loops it when loop is on, and export can take only it. It belongs to this device.
+_Avoid_: in/out range, loop region, selection range
+
+**Range bar** (范围条):
+The strip under the time ruler where a drag picks the work area, its ends dragged to move them.
+_Avoid_: work area bar, in/out bar
 
 **Cache bar** (缓存条):
 The strip under the timeline's time ruler that shows, frame by frame, whether a frame's picture is in memory, baked to disk, being baked, made before an edit that changed it (no longer valid), or not made, so a person sees what will play smoothly.

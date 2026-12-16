@@ -35,7 +35,7 @@ const ADDS = new Set(['add_code', 'add_sound', 'add_adjustment', 'nest_compositi
 /** Operations that may change elements they do not name (a whole composition written, a script run, an element added
  * without an id given): what changed in their composition that no other call of the reply names is theirs. */
 const WHOLE = new Set(
-  'put_composition patch_composition edit_elements new_composition add_code add_sound add_adjustment nest_composition paste_elements add_camera add_null'.split(
+  'put_composition patch_composition edit_elements new_composition add_code add_sound add_adjustment nest_composition paste_elements add_camera add_null move_camera look_at'.split(
     ' ',
   ),
 );
@@ -208,7 +208,7 @@ export type Item = { kind: ItemKind; name: string; change: TouchKind; t?: number
 const MAKES = new Set(['new_composition']);
 const DROPS = new Set(['delete_composition']);
 const CHANGES = new Set(
-  'set_props set_motion set_keyframe set_param stagger_layers move_element edit_elements patch_composition put_composition set_format nest_composition add_code add_sound add_adjustment paste_elements set_label add_camera add_null set_parent'.split(
+  'set_props set_motion set_keyframe set_param stagger_layers move_element edit_elements patch_composition put_composition set_format nest_composition add_code add_sound add_adjustment paste_elements set_label add_camera add_null link_value set_parent move_camera look_at'.split(
     ' ',
   ),
 );

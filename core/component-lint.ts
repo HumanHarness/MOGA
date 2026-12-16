@@ -47,7 +47,7 @@ export function paramGroupFinding(tag: string, schema: Pick<ComponentSchema, 'pr
   };
 }
 
-/** The component rules that stop a component from drawing as asked (preview_component refuses on them). */
+/** The component rules that stop a component from drawing as asked (look refuses on them). */
 export const COMPONENT_ERRORS = new Set(Object.keys(COMPONENT_RULES).filter((r) => COMPONENT_RULES[r]!.sev === 'error'));
 
 // A position or a move of a part, by name: x, y, left, top, offsetX, posX, translateY, shiftX… Not a size (width,
@@ -93,7 +93,7 @@ export function componentIssues(l: CompiledLayer, components: Components, said: 
         message: `<${tag}> is not one of the project's components`,
         fix: FORMER_KIT.has(tag)
           ? `<${tag}> was one of the M3 Expressive elements MOGA shipped; it ships none now, and this project is older than that. Bring it back from MOGA Hub: hub_import @m3e/${tag.slice(4)} (or import_item from a project that has it).`
-          : `Use one of ${Object.keys(components).slice(0, 6).join(', ')}… (list_components).`,
+          : `Use one of ${Object.keys(components).slice(0, 6).join(', ')}… (search kind component).`,
       },
     ];
   const out: ComponentFinding[] = [];
@@ -107,7 +107,7 @@ export function componentIssues(l: CompiledLayer, components: Components, said: 
         out.push({
           rule: 'component/prop',
           message: `${where}: ${JSON.stringify(v)} ${why}`,
-          fix: s.description ? `${name}: ${s.description}.` : `Check ${name} in list_components.`,
+          fix: s.description ? `${name}: ${s.description}.` : `Check ${name} in search kind component.`,
         });
     }
   }

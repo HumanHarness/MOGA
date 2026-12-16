@@ -30,13 +30,13 @@ test('two keyframes picked float a toolbar, move together and go together', asyn
   await app.press('id:timeline-key-toggle-intro-x');
   await app.waitFor('id:timeline-key-intro-x-0', { timeout: 10000 });
   await app.wait(600);
-  expect(app.layout('id:timeline-key-toolbar')).toBeNull();
+  expect(app.layout('id:timeline-key-delete')).toBeNull();
   // a press picks Scale's; Shift adds X's
   await app.drag('id:timeline-key-intro-scale-0', { x: 1 });
   await app.keyboard.down('Shift');
   await app.drag('id:timeline-key-intro-x-0', { x: 1 });
   await app.keyboard.up('Shift');
-  await app.waitFor('id:timeline-key-toolbar', { timeout: 3000 });
+  await app.waitFor('id:timeline-key-delete', { timeout: 3000 });
   // a drag of one moves both, one change
   const s0 = app.layout('id:timeline-key-intro-scale-0')!;
   const x0 = app.layout('id:timeline-key-intro-x-0')!;
@@ -63,7 +63,7 @@ test('two keyframes picked float a toolbar, move together and go together', asyn
   await app.keyboard.down('Shift');
   await app.drag('id:timeline-key-intro-x-0', { x: 1 });
   await app.keyboard.up('Shift');
-  await app.waitFor('id:timeline-key-toolbar', { timeout: 3000 });
+  await app.waitFor('id:timeline-key-delete', { timeout: 3000 });
   await app.press('id:timeline-key-delete');
   await app.wait(2000);
   expect(app.layout('id:timeline-key-intro-scale-0')).toBeNull();

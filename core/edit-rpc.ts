@@ -5,7 +5,8 @@
 import { mappingInput } from './mapping-input.ts';
 import { timeFields } from './timeline-rpc.ts';
 import { formatFields } from './composition-rpc.ts';
-import type { Layer, Props } from './types.ts';
+import type { ComponentPackage } from './export-rpc.ts';
+import type { ComponentSchema, Layer, Props } from './types.ts';
 
 /** One element id, or a list of them that moves as one. */
 export const UNIT = { anyOf: [{ type: 'string' }, { type: 'array', items: { type: 'string' }, minItems: 1 }] } as const;
@@ -145,6 +146,9 @@ export type ItemText = {
   name: string;
   title: string;
   format: 'markdown' | 'code';
+  schema?: ComponentSchema;
+  package?: ComponentPackage;
+  files?: string[];
   language?: string;
   text: string;
   path?: string;

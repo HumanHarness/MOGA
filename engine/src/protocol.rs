@@ -12,7 +12,9 @@
 //!                                              `mix` takes it; null when none is loaded
 //!   { op: "shown", solo: [id], hidden: [id] }  → {}: what later frames draw, as the Studio's solo and hide ask
 //!   { op: "draw", at }                         → { items, glyphs }: drawn and shown on the host's surface
-//!   { op: "pixels", at }                       → { width, height } + RGBA bytes, premultiplied, row by row
+//!   { op: "pixels", at, width? }               → { width, height } + RGBA bytes, premultiplied, row by row; with
+//!                                              `width` (less than the frame's), shrunk on the GPU to that width and
+//!                                              its height in proportion before it is read (a cover, ops/covers.ts)
 //!   { op: "planes", at }                       → { width, height, layout: "nv12" } + the frame as an export encodes it:
 //!                                              BT.709 Y′CbCr, limited range, Y then CbCr interleaved at half size, rows
 //!                                              packed (crate::encode::Convert); what the browser's export hands WebCodecs
@@ -171,6 +173,8 @@ pub enum Request {
     },
     Pixels {
         at: At,
+        #[serde(default)]
+        width: Option<u32>,
     },
     Planes {
         at: At,
@@ -296,7 +300,8 @@ pub enum Step {
     /// answered, with bytes beside the answer (a mix's samples)
     Data(Value, Vec<u8>),
     Show(Frame),
-    Read(Frame),
+    /// read back, at the width asked when it is smaller than the frame's
+    Read(Frame, Option<u32>),
     Planes(Frame),
 }
 
@@ -419,10 +424,10 @@ impl Session {
                 json!({})
             }
             Request::Draw { at, .. } => return Ok(Step::Show(self.frame_at(at)?)),
-            Request::Pixels { at } => return Ok(Step::Read(self.frame_at(at)?)),
+            Request::Pixels { at, width } => return Ok(Step::Read(self.frame_at(at)?, width)),
             Request::Planes { at } => return Ok(Step::Planes(self.frame_at(at)?)),
             Request::DrawList { frame } => return Ok(Step::Show(frame)),
-            Request::PixelsList { frame } => return Ok(Step::Read(frame)),
+            Request::PixelsList { frame } => return Ok(Step::Read(frame, None)),
             Request::Boxes { at, ids } => {
                 let t = at.seconds()?;
                 let comp = self.comp.as_ref().ok_or("no source loaded")?;
@@ -741,11 +746,14 @@ impl Session {
 }
 
 /// Draws `frame` into a texture of its own and reads its pixels back: RGBA, premultiplied, row by row, at the
-/// frame's size. Natively the device is polled until the copy lands; on the web the browser maps the buffer later.
+/// frame's size, or shrunk on the GPU to `width` (its height in proportion, at least 1) when that is smaller, so a
+/// cover reads a ninth of a 1080p frame's bytes. Natively the device is polled until the copy lands; on the web the
+/// browser maps the buffer later.
 pub async fn read(
     painter: &mut Painter,
     gpu: &mut Renderer,
     frame: &Frame,
+    width: Option<u32>,
 ) -> Result<(u32, u32, Vec<u8>), String> {
     let (prims, _) = painter.paint(frame);
     let (w, h) = (prims.width, prims.height);
@@ -757,7 +765,15 @@ pub async fn read(
     let mut enc = gpu
         .device
         .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-    let copy = Copy::new(&gpu.device, &mut enc, &[(&target, 4)]);
+    let (w, h, read) = match width.filter(|&to| to > 0 && to < w) {
+        Some(to) => {
+            let th =
+                ((u64::from(h) * u64::from(to) + u64::from(w) / 2) / u64::from(w)).max(1) as u32;
+            (to, th, gpu.shrunk(&mut enc, &target, to, th))
+        }
+        None => (w, h, target),
+    };
+    let copy = Copy::new(&gpu.device, &mut enc, &[(&read, 4)]);
     gpu.queue.submit([enc.finish()]);
     Ok((w, h, copy.take(&gpu.device).await?))
 }

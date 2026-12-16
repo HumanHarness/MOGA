@@ -44,7 +44,7 @@ impl Engine {
                     .draw_target(&prims, &target.create_view(&Default::default()));
                 self.session.drawn(tally)
             }
-            Step::Read(_) | Step::Planes(_) | Step::Data(..) => unreachable!(),
+            Step::Read(..) | Step::Planes(_) | Step::Data(..) => unreachable!(),
         }
     }
 
@@ -63,13 +63,14 @@ impl Engine {
         let shown = self.ask(json!({ "op": "draw", "at": at }), None);
         let pages = shown["pages"].as_array().cloned().unwrap_or_default();
         let req: Request = serde_json::from_value(json!({ "op": "pixels", "at": at })).unwrap();
-        let Ok(Step::Read(frame)) = self.session.answer(req, None) else {
+        let Ok(Step::Read(frame, None)) = self.session.answer(req, None) else {
             panic!("pixels")
         };
         let (w, h, px) = pollster::block_on(protocol::read(
             &mut self.session.painter,
             &mut self.gpu,
             &frame,
+            None,
         ))
         .unwrap();
         let i = ((h / 2 * w + w / 2) * 4) as usize;

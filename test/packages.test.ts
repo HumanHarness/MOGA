@@ -55,10 +55,26 @@ test('import_package copies it in, records it, and leaves the same content alone
   assert.ok(cfg.name, 'the rest of moga.json is kept');
   const s = (await run(to, 'list_packages', {})).find((x: any) => x.tag === 'score-tile');
   assert.equal(s.modified, false);
-  const listed = (await run(to, 'list_components', {})).find((c: any) => c.tag === 'score-tile');
+  const listed = (await run(to, 'search', { kind: 'component' })).find((c: any) => c.tag === 'score-tile');
   assert.deepEqual(listed.package, { name: '@acme/score-tile', version: '1.0.0', modified: false });
   const again = await run(to, 'import_package', { path: file });
   assert.equal(again.already, true);
+});
+
+test('packing without a version follows the imported version and advances only a modified copy', async () => {
+  const tag = 'score-tile';
+  const ctx = createContext(tmpProject());
+  writeSource(ctx.project.dir, 'Local');
+  const pack = (version?: string) => run(ctx, 'pack_component', { tag, preview: false, ...(version ? { version } : {}) });
+  assert.equal((await pack()).version, '1.0.0');
+  const other = createContext(tmpProject());
+  const { file } = await pack('1.2.3');
+  await run(other, 'import_package', { path: file });
+  const again = () => run(other, 'pack_component', { tag, preview: false });
+  assert.equal((await again()).version, '1.2.3');
+  writeSource(other.project.dir, 'Local edit');
+  assert.equal((await again()).version, '1.2.4');
+  assert.equal((await run(other, 'read_item', { kind: 'component', name: tag })).package.modified, true);
 });
 
 test('importing the package a copy already holds puts a stale record right', async () => {

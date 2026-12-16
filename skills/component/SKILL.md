@@ -19,5 +19,7 @@ Run `convert_project` on a copy. A verified original can use a native translatio
 travels with its schema as an HTML page. Inspect the report and compare each placement with `look` at the same
 times, including keyframes and holds. Use `undo` if the result differs. Keep the old package for recovery.
 
-`list_components` and `preview_component` inspect old packages. For new work, define reusable TSX content
+Use `search { kind: "component" }` to find definitions by tag, parameter or import path. Use the returned
+`ref` with `lookup` or the exact `name` with `read_item component <name>`. Old tags still expose their
+schema and package metadata. `look { component: "../components/badge.tsx", t: [0, 1] }` previews the exact import returned in `from`. Use `still` with the same arguments for individual PNGs. Old packages use their tag. For new work, define reusable TSX content
 as above. A component's source lives in the project. A placement's values and keyframes live in its composition.

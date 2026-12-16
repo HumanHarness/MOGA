@@ -100,7 +100,7 @@ export type PackOptions = {
   tags?: string[];
   /** What it shows, as describe said it. */
   described?: Described;
-  /** Contact sheets of it, light.png and dark.png (preview_component): shown on its card, outside the hash. */
+  /** Standalone covers, light.png and dark.png: shown on its card, outside the hash. */
   previews?: Record<string, Uint8Array>;
 };
 
@@ -108,7 +108,7 @@ export type PackOptions = {
  * it builds without the project around it. */
 export function packComponent(projectDir: string, tag: string, o: PackOptions): { bytes: Uint8Array; manifest: Manifest } {
   const f = componentFiles(projectDir, tag);
-  if (!fs.existsSync(f.dir)) throw new Error(`component "${tag}" does not exist (list_components lists them)`);
+  if (!fs.existsSync(f.dir)) throw new Error(`component "${tag}" does not exist (search kind component lists them)`);
   if (!f.name) throw new Error(`${tag}: no ${SOURCES.join(', ')}`);
   if (!fs.existsSync(f.schema)) throw new Error(`${tag}: no schema.json`);
   const schema = checkSchema(tag, JSON.parse(fs.readFileSync(f.schema, 'utf8')));

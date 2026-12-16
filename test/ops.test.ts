@@ -67,9 +67,9 @@ test('set_props with a raw colour is flagged by the data rules, a token is not',
 });
 
 test('component layers are checked against the schemas of their components', async () => {
-  const comps = await run('list_components', {});
+  const comps = await run('search', { kind: 'component' });
   assert.ok(comps.find((c: any) => c.tag === 'm3e-button').animatable.includes('pressed'));
-  assert.ok((await run('list_components', { tag: 'm3e-chip' })).properties.selected);
+  assert.ok((await run('read_item', { kind: 'component', name: 'm3e-chip' })).schema.properties.selected);
   const rules = async () => (await run('lint', { composition: 'teaser', render: false })).issues.map((x: any) => `${x.rule} ${x.message}`);
   await run('set_props', { composition: 'teaser', layer: 'cta', props: { attrs: { label: 'Go', variant: 'glossy', colour: 'red' } } });
   const bad = await rules();

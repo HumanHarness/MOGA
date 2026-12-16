@@ -481,3 +481,13 @@ shortcut.ungroup:
   de: 'Gruppe der gewählten Ebenen auflösen'
   fr: 'Dégrouper le groupe des calques choisis'
   pt: 'Desagrupar o grupo das camadas escolhidas'
+shortcut.camera_tool:
+  en: 'Next camera tool'
+  zh: '切换摄像机工具'
+  zh-Hant: '切換攝影機工具'
+  ja: '次のカメラツール'
+  ko: '다음 카메라 도구'
+  es: 'Siguiente herramienta de cámara'
+  de: 'Nächstes Kamerawerkzeug'
+  fr: 'Outil caméra suivant'
+  pt: 'Próxima ferramenta de câmera'

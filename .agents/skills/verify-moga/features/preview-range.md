@@ -63,3 +63,29 @@ at that time and four explicitly pinned branches. Check that both sides
 of the diff keep the requested time after loading and that later branch
 edits do not change the linked versions. Run test/tsx-mapping.test.ts,
 test/place-link.test.ts, test/call-touches.test.ts and test/engine-history.test.ts.
+
+## Named controls on a Null
+
+Run `node scripts/test-kiko.ts --controls` with the pinned nsh on PATH.
+Use `--dark` for the second theme. In the composition graph open 控件.
+Drag accent to yaw and check that neither the value nor the source changed.
+Drag turn to both yaw inputs, accent to twin.glassesColor and autoBlink to
+kiko.blink. Inspect the range on the first wire. Drag bias to the occupied
+twin.yaw, inspect the sum and apply. Set turn to 24 and key it, toggle
+autoBlink, set turn to 36 at one second, return to zero and disconnect the blink input.
+Reopen the same project. Inspect both inputs on the expression and check
+the compiled values (24 and 12 at zero, 36 and 24 at one second), colour
+and switch. In dark mode type a factor of 0.5 on the second input so the
+right instance reads 18 then 30. Cycle the axis of aim and add tempo. Look at out/studio-nsh/kiko-rig-*.
+Run test/tsx-mapping.test.ts for the same operation through stdio MCP and
+the default, compose and edit toolsets.
+
+### Kiko camera orbit
+
+Run `node scripts/test-kiko.ts --orbit` and repeat with `--dark`. In the real Studio,
+seek from 0 to 1 s. The Null turns in Y while its depth scale changes the radius.
+Drag the orbit tool, reopen, compare the saved frame, then seek to 2 s for the other
+camera. Inspect the captures in out/studio-nsh/kiko-orbit-*. Verify at 3 s that the
+original camera films again. For a manual parent edit, use the timeline parent menu
+to preserve framing on a static rig. Choose Keep local values to retain animated keys.
+Compare projected corners and world poses with test/tsx-camera-moves.test.ts.

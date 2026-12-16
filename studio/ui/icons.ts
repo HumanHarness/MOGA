@@ -210,10 +210,29 @@ import minus from '../icons/minus.svg';
 import crown from '../icons/crown.svg';
 import receipt from '../icons/receipt.svg';
 import lock from '../icons/lock.svg';
+import mousePointer2 from '../icons/mouse-pointer-2.svg';
+import rotate3d from '../icons/rotate-3d.svg';
+import move3d from '../icons/move-3d.svg';
 import trackComposition from '../icons/track-composition.svg';
 import trackRow from '../icons/track-row.svg';
 import starFilled from '../icons/star-filled.svg';
 import diamondFilled from '../icons/diamond-filled.svg';
+import keyLinearLinear from '../icons/key-linear-linear.svg';
+import keyLinearEased from '../icons/key-linear-eased.svg';
+import keyLinearHold from '../icons/key-linear-hold.svg';
+import keyLinearSmooth from '../icons/key-linear-smooth.svg';
+import keyEasedLinear from '../icons/key-eased-linear.svg';
+import keyEasedEased from '../icons/key-eased-eased.svg';
+import keyEasedHold from '../icons/key-eased-hold.svg';
+import keyEasedSmooth from '../icons/key-eased-smooth.svg';
+import keyHoldLinear from '../icons/key-hold-linear.svg';
+import keyHoldEased from '../icons/key-hold-eased.svg';
+import keyHoldHold from '../icons/key-hold-hold.svg';
+import keyHoldSmooth from '../icons/key-hold-smooth.svg';
+import keySmoothLinear from '../icons/key-smooth-linear.svg';
+import keySmoothEased from '../icons/key-smooth-eased.svg';
+import keySmoothHold from '../icons/key-smooth-hold.svg';
+import keySmoothSmooth from '../icons/key-smooth-smooth.svg';
 
 export const ICONS = {
   rocket: rocket,
@@ -427,9 +446,28 @@ export const ICONS = {
   crown: crown,
   receipt: receipt,
   lock: lock,
+  'mouse-pointer-2': mousePointer2,
+  'rotate-3d': rotate3d,
+  'move-3d': move3d,
   'track-composition': trackComposition,
   'track-row': trackRow,
   'star-filled': starFilled,
   'diamond-filled': diamondFilled,
+  'key-linear-linear': keyLinearLinear,
+  'key-linear-eased': keyLinearEased,
+  'key-linear-hold': keyLinearHold,
+  'key-linear-smooth': keyLinearSmooth,
+  'key-eased-linear': keyEasedLinear,
+  'key-eased-eased': keyEasedEased,
+  'key-eased-hold': keyEasedHold,
+  'key-eased-smooth': keyEasedSmooth,
+  'key-hold-linear': keyHoldLinear,
+  'key-hold-eased': keyHoldEased,
+  'key-hold-hold': keyHoldHold,
+  'key-hold-smooth': keyHoldSmooth,
+  'key-smooth-linear': keySmoothLinear,
+  'key-smooth-eased': keySmoothEased,
+  'key-smooth-hold': keySmoothHold,
+  'key-smooth-smooth': keySmoothSmooth,
 };
 export type IconName = keyof typeof ICONS;

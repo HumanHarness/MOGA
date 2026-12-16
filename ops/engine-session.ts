@@ -1,0 +1,201 @@
+// One moga-gpu kept running per project to draw a TSX composition's stills (covers, ops/covers.ts; the still, look and
+// sheet tools), instead of starting the engine for every call (#1675). Starting it, finding a GPU and compiling the
+// source took most of a cover's time; kept, a 1080p cover costs its draw and its read back.
+//
+// - Speaks the engine protocol (engine/src/protocol.rs) to `moga-gpu --serve --media <project>`, which reads the
+//   project's pictures and clips and finds the faces a source draws with as `--source` does, so a still drawn here is
+//   the one the command line draws.
+// - Kept while it is used and let go of IDLE_MS after the last still: its input closed, it ends. A project not drawn
+//   for a while holds no GPU memory, and one that is drawn again starts it once. Neither an engine waiting nor its
+//   timer keeps this process running (a command line ends once its still is drawn): only a request asked does.
+// - One request at a time (the engine is borrowed for the whole of each). A still that is stopped (its fiber
+//   interrupted) asks nothing more; an answer already asked for is read and dropped, so the next one reads its own.
+// - A source is loaded again only when it or a file it imports changed.
+// - A width asks the engine to shrink the frame on the GPU before reading it back (`pixels` with `width`): a 640-pixel
+//   cover of a 1080p composition reads 0.9 MB, not 7.9.
+// - A composition with `<Html>` layers is not drawn here: its pages are drawn by CEF in the command line's process
+//   (`--outside cef`, ops/engine-render.ts engineCommand), which a session does not run. `stills` answers null for it.
+import { spawn, type ChildProcessByStdio } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import type { Readable, Writable } from 'node:stream';
+import { Effect, Semaphore } from 'effect';
+import { PNG } from 'pngjs';
+import { engineBinary } from './engine-render.ts';
+import { sourceFiles } from './engine-preview.ts';
+
+/** How long a project's engine is kept after its last still. */
+export const IDLE_MS = 30_000;
+
+type Rate = { num: number; den: number };
+type Answer = { json: Record<string, unknown> & { error?: string }; bytes: Buffer };
+type Loaded = { key: string; rate: Rate; pages: boolean };
+export type SessionStill = { frame: number; t: number; file: string };
+
+/** A running `moga-gpu --serve`: asked in order, answered in order. */
+type Engine = {
+  ask(req: object): Effect.Effect<Answer, Error>;
+  permit: Semaphore.Semaphore;
+  loaded: Loaded | null;
+  /** why it ended, once it has */
+  ended: string | null;
+  close(): void;
+  /** the stills drawing with it now, and the timer letting go of it once none is */
+  users: number;
+  idle?: NodeJS.Timeout;
+};
+
+const frame = (b: Buffer) => {
+  const len = Buffer.alloc(4);
+  len.writeUInt32LE(b.length);
+  return [len, b];
+};
+
+function start(dir: string): Engine {
+  const p: ChildProcessByStdio<Writable, Readable, Readable> = spawn(engineBinary(), ['--serve', '--media', dir], {
+    stdio: ['pipe', 'pipe', 'pipe'],
+  });
+  const waiting: ((a: Answer | Error) => void)[] = [];
+  let err = '';
+  let buf: Buffer = Buffer.alloc(0);
+  let json: Buffer | null = null;
+  // held (keeping this process running) only while an answer is owed
+  const hold = (on: boolean) => {
+    for (const h of [p, p.stdin, p.stdout, p.stderr] as unknown as { ref(): void; unref(): void }[]) {
+      if (on) h.ref();
+      else h.unref();
+    }
+  };
+  hold(false);
+  const engine: Engine = {
+    permit: Semaphore.makeUnsafe(1),
+    loaded: null,
+    ended: null,
+    users: 0,
+    ask: (req) =>
+      Effect.callback<Answer, Error>((resume) => {
+        if (engine.ended) return resume(Effect.fail(new Error(engine.ended)));
+        if (!waiting.length) hold(true);
+        waiting.push((a) => resume(a instanceof Error ? Effect.fail(a) : Effect.succeed(a)));
+        p.stdin.write(Buffer.concat([...frame(Buffer.from(JSON.stringify(req))), ...frame(Buffer.alloc(0))]));
+      }),
+    close: () => p.stdin.end(),
+  };
+  p.stdout.on('data', (d: Buffer) => {
+    buf = buf.length ? Buffer.concat([buf, d]) : d;
+    for (;;) {
+      if (buf.length < 4) return;
+      const len = buf.readUInt32LE(0);
+      if (buf.length < 4 + len) return;
+      const part = buf.subarray(4, 4 + len);
+      buf = buf.subarray(4 + len);
+      if (!json) json = Buffer.from(part);
+      else {
+        const said = JSON.parse(json.toString()) as Answer['json'];
+        json = null;
+        waiting.shift()?.({ json: said, bytes: Buffer.from(part) });
+        if (!waiting.length) hold(false);
+      }
+    }
+  });
+  p.stderr.on('data', (d: Buffer) => (err = (err + d).slice(-4000)));
+  const end = (why: string) => {
+    if (engine.ended) return;
+    engine.ended = why;
+    for (const w of waiting.splice(0)) w(new Error(why));
+    hold(false);
+  };
+  p.on('error', (e) => end(`moga-gpu (${engineBinary()}): ${e.message}`));
+  p.on('close', (code) => end(`moga-gpu ended (${code}): ${err.trim().split('\n').at(-1) ?? ''}`));
+  // a closed input is how it is told to end; writing to it then is not an error of the still asked
+  p.stdin.on('error', (e) => end(`moga-gpu: ${e.message}`));
+  return engine;
+}
+
+const kept = new Map<string, Engine>();
+/** The engine of the project in `dir` while the still asking draws: the one kept, or a new one when there is none or
+ * it has ended. Let go of IDLE_MS after the last still using it. */
+const engineOf = (dir: string) =>
+  Effect.acquireRelease(
+    Effect.sync(() => {
+      let e = kept.get(dir);
+      if (!e || e.ended) kept.set(dir, (e = start(dir)));
+      clearTimeout(e.idle);
+      e.users++;
+      return e;
+    }),
+    (e) =>
+      Effect.sync(() => {
+        if (--e.users) return;
+        e.idle = setTimeout(() => {
+          if (kept.get(dir) === e) kept.delete(dir);
+          e.close();
+        }, IDLE_MS).unref();
+      }),
+  );
+
+const fail = (what: string, a: Answer) => (a.json.error ? Effect.fail(new Error(`${what}: ${a.json.error}`)) : Effect.succeed(a));
+
+/** `rel` loaded into `e`, unless it is already and nothing it imports changed. */
+const load = (e: Engine, dir: string, rel: string) =>
+  Effect.gen(function* () {
+    const src = sourceFiles(path.join(dir, rel));
+    const key = JSON.stringify([src.entry, Object.entries(src.files).sort(([a], [b]) => a.localeCompare(b))]);
+    if (e.loaded?.key === key) return e.loaded;
+    e.loaded = null;
+    const checked = yield* fail(`load ${rel}`, yield* e.ask({ op: 'load', entry: src.entry, files: src.files }));
+    const diagnostics = (checked.json.diagnostics ?? []) as { severity: string; line: number; column: number; message: string }[];
+    const errors = diagnostics.filter((d) => d.severity === 'error');
+    if (errors.length)
+      return yield* Effect.fail(new Error(`the engine cannot draw ${rel}: ${errors.map((d) => `${d.line}:${d.column} ${d.message}`).join('; ')}`));
+    const meta = (yield* e.ask({ op: 'meta' })).json as { rate?: Rate } | null;
+    if (!meta?.rate) return yield* Effect.fail(new Error(`the engine cannot draw ${rel}`));
+    const paged = yield* fail('pageBake', yield* e.ask({ op: 'pageBake', at: { frame: 0, rate: meta.rate }, count: 1 }));
+    e.loaded = { key, rate: meta.rate, pages: paged.json.none !== true };
+    return e.loaded;
+  });
+
+/** RGBA as the engine reads it back (premultiplied) as a PNG. */
+function png(rgba: Buffer, width: number, height: number): Buffer {
+  const out = new PNG({ width, height });
+  for (let i = 0; i < rgba.length; i += 4) {
+    const a = rgba[i + 3]!;
+    for (let c = 0; c < 3; c++) out.data[i + c] = a === 0 || a === 255 ? rgba[i + c]! : Math.min(255, Math.round((rgba[i + c]! * 255) / a));
+    out.data[i + 3] = a;
+  }
+  return PNG.sync.write(out);
+}
+
+/** PNGs of these frames of the TSX composition `rel` of the project in `dir`, named as the renderer names stills
+ * (f00012.png), at most `width` wide (in proportion; the composition's own size when it is narrower or none is
+ * asked). Null for a composition with `<Html>` layers, which the command line draws. */
+export const sessionStills = (
+  dir: string,
+  rel: string,
+  frames: number[],
+  o: { theme?: string; outDir: string; width?: number },
+): Effect.Effect<SessionStill[] | null, Error> =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const e = yield* engineOf(path.resolve(dir));
+      return yield* e.permit.withPermit(
+        Effect.gen(function* () {
+          const loaded = yield* load(e, dir, rel);
+          if (loaded.pages) return null;
+          fs.mkdirSync(o.outDir, { recursive: true });
+          const out: SessionStill[] = [];
+          for (const f of frames) {
+            const at = { frame: f, rate: loaded.rate };
+            const a = yield* fail(`frame ${f}`, yield* e.ask({ op: 'pixels', at, ...(o.width ? { width: o.width } : {}) }));
+            const { width, height } = a.json as { width: number; height: number };
+            if (a.bytes.length !== width * height * 4)
+              return yield* Effect.fail(new Error(`moga-gpu read back ${a.bytes.length} bytes for ${width}×${height}`));
+            const file = path.join(o.outDir, `f${String(f).padStart(5, '0')}${o.theme ? '-' + o.theme : ''}.png`);
+            fs.writeFileSync(file, png(a.bytes, width, height));
+            out.push({ frame: f, t: (f * loaded.rate.den) / loaded.rate.num, file });
+          }
+          return out;
+        }),
+      );
+    }),
+  );

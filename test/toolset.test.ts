@@ -352,7 +352,7 @@ test('edit_elements is an edit: the end lint names its elements and keeps errors
 
 test('a lite conversation can discover and edit element properties through its compact schemas', () => {
   const s = toolset(all, '', undefined, 'compose');
-  assert.deepEqual(names(s).sort(), ['edit_elements', 'element_params', 'get_composition', 'link', 'put_composition']);
+  assert.deepEqual(names(s).sort(), ['add_null', 'edit_elements', 'element_params', 'get_composition', 'link', 'link_value', 'put_composition']);
   assert.ok(!s.has('look') && !s.has(LOAD) && s.has('edit_elements'));
   const edit = s.functions().find((f) => f.function.name === 'edit_elements')!.function.parameters as { properties: Record<string, unknown> };
   assert.ok(!('script' in edit.properties) && 'reply' in edit.properties);
@@ -360,10 +360,12 @@ test('a lite conversation can discover and edit element properties through its c
   assert.deepEqual(s.input('get_composition', { name: 'a' }), { name: 'a' });
   // a later turn keeps lite whatever it was sent before
   assert.deepEqual(names(toolset(all, '', ['look', 'edit_elements'], 'compose')).sort(), [
+    'add_null',
     'edit_elements',
     'element_params',
     'get_composition',
     'link',
+    'link_value',
     'put_composition',
   ]);
 });

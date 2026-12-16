@@ -9,7 +9,7 @@
 //   components/<tag>/schema.json    { title, description, properties }: the props, as JSON Schema
 //                                   (title: the name a person sees in the Studio's params; x-m3e-animatable: may be
 //                                   keyframed as "attr:<prop>"; x-m3e-text: words to translate; core/params.ts reads them)
-// A layer uses one by its tag: "type": "component", props.tag = <tag>. list_components lists them,
+// A layer uses one by its tag: "type": "component", props.tag = <tag>. search kind component lists them,
 // lint checks props against its schema, and the stage loads the module from the stage doc (doc.components), so a
 // render, a pinned export and the browser trial all draw the same code.
 import crypto from 'node:crypto';
@@ -67,7 +67,7 @@ export function checkSchema(tag: string, raw: unknown): ComponentSchema {
 
 /**
  * The source is checked before it is kept: it must say renderAt and export its element by default, and it must build
- * (a plain module parse; anything else bundle). What it draws is only known on a stage (preview_component; a script
+ * (a plain module parse; anything else bundle). What it draws is only known on a stage (look; a script
  * error is a runtime/error in lint).
  */
 export function checkSource(tag: string, name: SourceName, code: string): void {
@@ -268,7 +268,7 @@ export function readProjectComponents(projectDir: string): { components: Project
   return { components, problems };
 }
 
-/** The project's component schemas, by tag, marked as the project's own (list_components, lint, translation). */
+/** The project's component schemas, by tag, marked as the project's own (search kind component, lint, translation). */
 export function projectSchemas(projectDir: string): Components {
   return Object.fromEntries(readProjectComponents(projectDir).components.map((c) => [c.tag, { ...c.schema, 'x-moga-source': 'project' as const }]));
 }

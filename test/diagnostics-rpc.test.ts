@@ -32,7 +32,7 @@ test('Settings › Diagnostics reads and packs the log, packs feedback and check
   const to = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-diagnostics-rpc-'));
   try {
     // a failed call leaves an error with its reference; logs finds it by that reference, through each client
-    const failed = await (await plain(base, 'list_components', { tag: 'nope-tag' })).json();
+    const failed = await (await plain(base, 'read_item', { kind: 'component', name: 'nope-tag' })).json();
     assert.match(failed.ref, /^E-[0-9A-F]{4}$/);
     const found = await (await requestOperation(base, 'logs', { ref: failed.ref, level: 'error', hours: 1 })).json();
     assert.ok(found.ok);

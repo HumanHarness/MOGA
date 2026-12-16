@@ -397,7 +397,7 @@ mod tests {
             let frame: Frame =
                 serde_json::from_value(json!({"width":320,"height":192,"items":list})).unwrap();
             let (_, _, rgba) =
-                pollster::block_on(protocol::read(&mut painter, &mut gpu, &frame)).unwrap();
+                pollster::block_on(protocol::read(&mut painter, &mut gpu, &frame, None)).unwrap();
             let small = gpu.stack.keys().any(|k| k.size != [320, 192]);
             assert_eq!(small, !full);
             assert!(rgba.chunks_exact(4).any(|p| p[3] > 0));

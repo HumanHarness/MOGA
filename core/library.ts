@@ -296,6 +296,9 @@ export type Description = {
 
 export type DescribeResult = { ref: string; description: Description } | { ref: string; removed: true };
 
+// Source definitions are previewed and cited by import. The 0.x package and folder operations expect tags.
+export const isSourceComponent = (r: { kind: string; name?: string }) => r.kind === 'component' && !!r.name?.endsWith('.tsx');
+
 export type LibraryRow = {
   label?: Label;
   icon?: string;

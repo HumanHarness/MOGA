@@ -41,7 +41,7 @@ export async function stageOf(bytes: Uint8Array, es: Builder): Promise<Stage> {
     const item: StageItem = { tag, title: schema.title || tag, description: schema.description || '', ...componentLook(schema, items.length) };
     try {
       const code = await buildComponent(es, own);
-      // framed as preview_component frames it (its x-moga-preview, else the whole 16:9 frame), playing on its own clock
+      // framed as look frames it (its x-moga-preview, else the whole 16:9 frame), playing on its own clock
       const doc = previewDoc(tag, schema, { dur: previewHint(schema).dur ?? PREVIEW_SECONDS });
       item.doc = { ...doc, components: { [tag]: stageComponent(code, schema, m.hash.slice(7, 17)) } };
     } catch (e) {

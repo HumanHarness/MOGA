@@ -12,7 +12,18 @@ import type { ConvertHost } from './convert-core.ts';
 /** runtime/component-host.ts bundled for a page, once a process. */
 let hostJs: string | undefined;
 
-export function nodeHost(dir: string, repo: string): ConvertHost {
+/** In the tab the trusted host is bundled at build time. Component code stays in its own page. */
+let references: Record<string, string> = {};
+export function useComponentHost(source: string, examples: Record<string, string>) {
+  hostJs = source;
+  references = examples;
+}
+
+export function exampleHash(files: Record<string, Uint8Array>) {
+  return contentHash(Object.fromEntries(Object.entries(files).map(([name, bytes]) => [name, sha(bytes)])));
+}
+
+export function nodeHost(dir: string, repo: string, examples = references): ConvertHost {
   return {
     read(file) {
       const st = fs.statSync(file, { throwIfNoEntry: false });
@@ -22,7 +33,7 @@ export function nodeHost(dir: string, repo: string): ConvertHost {
       const st = fs.statSync(folder, { throwIfNoEntry: false });
       return st?.isDirectory() ? fs.readdirSync(folder, { withFileTypes: true }).map((e) => ({ name: e.name, dir: e.isDirectory() })) : null;
     },
-    packageHash: (files) => contentHash(Object.fromEntries(Object.entries(files).map(([name, bytes]) => [name, sha(bytes)]))),
+    matchesExample: (pack, tag, files) => examples[pack + '/' + tag] === exampleHash(files),
     moduleCode(tag) {
       const project = path.resolve(dir);
       const { name, source } = componentFiles(project, tag);

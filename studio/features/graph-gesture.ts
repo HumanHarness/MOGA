@@ -7,7 +7,8 @@
 // (place_nodes frame). A wire over an input that does not take it is refused before it is let go, said beside the
 // pointer, and writes nothing. Pure: graph-view.tsx draws and sends.
 import { machine } from '../../core/machine.ts';
-import { linkNodes, refsOf, setDrawn, type NodeEdit } from '../../core/node-edits.ts';
+import { layerRef as refOf } from '../../core/tsx-values.ts';
+import { linkNodes, setDrawn, type NodeEdit } from '../../core/node-edits.ts';
 import type { TsxEl } from '../../core/tsx-tree.ts';
 import { BOX_W, boxHeight, type Box } from './graph-model.ts';
 
@@ -93,8 +94,6 @@ export function newId(kind: string, taken: Iterable<string>) {
  * where `from` is (matte). */
 export const COMP_ATTRS = ['parent', 'matte'] as const;
 export type CompAttr = (typeof COMP_ATTRS)[number];
-
-const refOf = (src: string | undefined) => (src === undefined ? undefined : (refsOf(src)?.[0] ?? undefined));
 
 /** What a wire let go from layer `from` onto layer `to` as `attr` writes (set_tsx_attr on `to`), or why not. A parent
  * that would follow itself round (a loop of parents) is refused; a matte replaces the one `to` had, said. */

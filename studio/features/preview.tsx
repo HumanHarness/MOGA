@@ -3,7 +3,6 @@
 // second click at the same place picks the one beneath), and a card by it takes a comment or a judgement on it over
 // a stretch of time. Circling a region stays for what is not one component.
 import { DEFAULT_ICON } from '../ui/labels';
-import { elementIcon, elementLabel } from './labels';
 import { cleanup, computed, createMotion, signal, Text, untracked, View, type PinchEvent, type ViewRef, type WheelEvent } from 'nsh';
 import { Button, IconButton } from '../ui/button';
 import { keyLabel, step } from '../shortcuts';
@@ -11,9 +10,8 @@ import { spot, type Point } from '../ui/spot';
 import { wheelScrub } from './wheel-scrub';
 import { aroundWheel } from './preview-wheel';
 import { previewZoom, ZoomedFrame, type FrameZoom } from './preview-zoom';
+import { frameLayout, noteFrame } from './pick-toolbar';
 import type { Region } from '../api';
-import { Box } from '../ui/pick-box';
-import { pickLabels } from './pick-labels';
 import { rpc, WEB } from '../api';
 import { asset, composition, info, reference, mediaFile, docItem, noteOn, playhead, playing, quote, selection, timeline, duration, refresh } from '../store';
 import { CommentButton, StillPane } from './item-notes';
@@ -28,7 +26,7 @@ import { RightMenu } from '../ui/menu';
 import { pickUnderPointer, previewMenu } from './preview-menu';
 import { Empty } from '../ui/surface';
 import { PREVIEW } from '../panels';
-import { selectElement, pickedHere, pickLayer, openLayer, picksOf, soundTab } from './feedback';
+import { selectElement, pickedHere, pickLayer, openLayer, soundTab } from './feedback';
 import { SoundFrame } from './sound-frame';
 import { DocStage } from './preview-document';
 import { TabSide } from './tab-column';
@@ -46,7 +44,7 @@ import { SnapToggle } from './param-keys';
 import { CurveArea, CurveToggle } from './curve-area';
 import { CropFrame } from './crop-trim';
 import { UsedIn } from './used-in';
-import { ARROW, scrubCursor } from '../ui/cursors';
+import { ARROW, dragCursor, scrubCursor } from '../ui/cursors';
 import { SaidCard } from './playbar-ticks';
 import { PlayOptions } from './play-options';
 import { Clock } from './preview-clock';
@@ -55,10 +53,9 @@ import { picksAlone } from './pick-mode';
 import { PreviewTools } from './preview-tools';
 import { PresenceStack } from './presence';
 import { FollowChip } from './follow';
-import { JustChanged, OthersOnStage } from './presence-stage';
-import { LitOnStage } from './feedback-lit';
 import { LASSO_STEP, Outline, outlineBox, pickTool } from './preview-pick';
 import { frameCursor, TransformBox, transformCancel, transformCursor, transformMove, transformPress, transformRelease } from './transform-box';
+import { cameraCancel, cameraMove, cameraPress, cameraRelease, cameraTool, hasCamera } from './camera-tool';
 import { MotionPathView } from './motion-path';
 import { t as tr } from 'nsh/i18n';
 import { TokensPane } from './tokens';
@@ -70,11 +67,10 @@ import { layoutDragging } from '../ui/collapse';
 import { StageFrame } from './stage-frame';
 import { pointerTake, TakeBar, TakeButton, TakePad } from './take-pad';
 import { tsxShown } from './stage-page';
-import { canvasHover, hovered } from './element-hover';
+import { canvasHover } from './element-hover';
 import { SLOW_MS, copyDiagnosis, failed, hit, loadProgress, post, ready, retry, slow, st, stageHtml, trace, pickAt, stageOwner } from './preview-stage';
-import { followed, followList, picksKey } from './stage-follow';
 import { clickTarget, enterTarget, pickedNow } from './frame-pick';
-const regionNow = scoped<Record<string, Region>>({});
+import { Outlines, regionNow } from './preview-outlines';
 scopeEffect(() => {
   const s = selection();
   if (!s?.region || s.scope !== 'frame') return;
@@ -231,8 +227,11 @@ function Canvas(props: { width: number; height: number; onDown?: () => void; zoo
   let transforming = false;
   const grant = (e: Point, guided = false) => {
     if (!guided) props.onDown?.();
+    if (!guided) noteFrame({ x: e.pageX, y: e.pageY }, { x: e.locationX, y: e.locationY }, k());
     began = Date.now();
     playing.set(false);
+    // a camera tool on (camera-tool.tsx): the drag moves the camera, nothing is picked
+    if (!guided && cameraPress(e, k(), props.width)) return;
     lassoing = !guided && pickTool() === 'lasso';
     held = e.modifiers;
     // Ctrl/⌘ on the frame picks deep (core/pick-under.ts), so only Shift adds
@@ -244,6 +243,7 @@ function Canvas(props: { width: number; height: number; onDown?: () => void; zoo
     transforming = !guided && transformPress(e, k());
   };
   const move = (e: Point) => {
+    if (cameraMove(e)) return;
     if (transforming && transformMove(e, k())) return;
     to.set({ x: e.locationX, y: e.locationY });
     if (!lassoing) return;
@@ -252,6 +252,7 @@ function Canvas(props: { width: number; height: number; onDown?: () => void; zoo
     if (!last || Math.hypot(e.locationX - last[0], e.locationY - last[1]) >= LASSO_STEP) trail.set([...p, [e.locationX, e.locationY]]);
   };
   const release = () => {
+    if (cameraRelease()) return;
     const b = box(),
       a = from(),
       z = to(),
@@ -290,6 +291,7 @@ function Canvas(props: { width: number; height: number; onDown?: () => void; zoo
     const result = click(a.x, a.y, current);
     lastClick = held?.shift || held?.control || held?.platform ? undefined : { press, current, result };
   };
+  const frameAt = frameLayout(spot('inspector', undefined, { drag: { grant: (e: Point) => grant(e, true), move, release } }), () => untracked(k)); // the guide's pointer drags a box (or clicks) here through these same handlers
   return (
     <RightMenu items={previewMenu} onOpenChange={(open) => open && pickUnderPointer()} class="absolute inset-0">
       <View
@@ -299,10 +301,11 @@ function Canvas(props: { width: number; height: number; onDown?: () => void; zoo
           if (layoutDragging()) return;
           frameCursor.set(transformCursor(e.position.x, e.position.y, k())); // over a handle, its shape (transform-box.tsx)
           if (props.zoom?.middle(e) || e.pressedButton || playing() || from()) return;
+          noteFrame(e.pagePosition, e.position, k());
           hover.move(e.position.x, e.position.y);
         })}
         onMouseLeave={bind(() => (frameCursor.set(null), hover.leave()))}
-        style={{ cursor: frameCursor() ?? ARROW }}
+        style={{ cursor: cameraTool() !== 'select' && hasCamera() ? dragCursor(false) : (frameCursor() ?? ARROW) }}
         onPinch={bind((e: PinchEvent) => props.zoom?.pinch(e))}
         // two fingers sideways, Shift + wheel or a mouse wheel scrub through time (a swipe across the frame's width is the
         // whole film); Alt + a mouse wheel steps a frame a notch (wheel-scrub.ts)
@@ -314,13 +317,13 @@ function Canvas(props: { width: number; height: number; onDown?: () => void; zoo
           playing.set(false);
           playhead.set(t);
         })}
-        // the guide's pointer drags a box (or clicks) here through these same handlers
-        ref={spot('inspector', undefined, { drag: { grant: (e: Point) => grant(e, true), move, release } })}
+        {...frameAt}
         onStartShouldSetResponder={() => true}
         onResponderGrant={(e: Point) => grant(e)}
         onResponderMove={move}
         onResponderRelease={release}
         onResponderTerminate={() => {
+          cameraCancel();
           transforming = false;
           transformCancel();
           from.set(null);
@@ -348,76 +351,6 @@ function Canvas(props: { width: number; height: number; onDown?: () => void; zoo
         </If>
       </View>
     </RightMenu>
-  );
-}
-
-/** The component under the pointer (dashed) and the picked ones (solid), each with its name on a tab. A picked
- * element's outline is where the stage draws it on the frame shown, so it follows the element as the playhead moves
- * and is gone while the element is off screen; until the stage answers, it is where it was picked. */
-function Outlines(props: { width: number }) {
-  const k = computed(() => props.width / (timeline()?.width ?? 1920));
-  const frame = computed(() => ({ w: timeline()?.width ?? 1920, h: timeline()?.height ?? 1080 }));
-  const picks = computed(() => picksOf(selection()));
-  // what the stage says it draws now, for this window's picks and the others' (presence-stage.tsx)
-  const all = computed(() => {
-    const f = followed();
-    return f && f.key === picksKey(followList()) ? f.boxes : null;
-  });
-  const live = computed(() => all()?.filter((b) => picks().some((p) => p.layer === b.layer)) ?? null);
-  const still = computed(() => {
-    const s = selection();
-    if (!s) return [];
-    if (s.boxes) return Object.entries(s.boxes).map(([layer, box]) => ({ layer, box }));
-    return s.box && s.layer ? [{ layer: s.layer, box: s.box }] : [];
-  });
-  const shown = computed(() => (picks().length ? (live() ?? still()) : still()));
-  return (
-    <>
-      <If when={hovered() && !picks().some((p) => p.layer === hovered()!.layer)}>
-        <Box
-          box={hovered()!.box}
-          name={hovered()!.layer}
-          icon={elementIcon(hovered()!.layer)}
-          strong={false}
-          k={k()}
-          frame={frame()}
-          label={elementLabel(hovered()!.layer)}
-          tab={pickLabels()}
-          testID="hovered-box"
-        />
-      </If>
-      {shown().map((b) => (
-        <Box
-          box={b.box}
-          name={b.layer}
-          icon={elementIcon(b.layer)}
-          strong
-          k={k()}
-          frame={frame()}
-          label={elementLabel(b.layer)}
-          tab={pickLabels()}
-          testID={`picked-box-${b.layer}`}
-        />
-      ))}
-      {/* where the others on this composition are: their picks outlined in their colour (presence-stage.tsx) */}
-      <OthersOnStage boxes={all()} k={k()} frame={frame()} />
-      <JustChanged boxes={all()} k={k()} frame={frame()} />
-      <LitOnStage boxes={all()} k={k()} />
-      {/* a circled region: what is in it on the frame shown, which changes as the playhead moves through its stretch */}
-      {Object.entries(regionNow()).map(([name, b]) => (
-        <Box
-          box={b}
-          name={name}
-          icon={elementIcon(name)}
-          strong
-          k={k()}
-          frame={frame()}
-          label={elementLabel(name)}
-          tab={pickLabels()}
-          testID={`region-now-${name}`}
-        />
-      ))}
-    </>
   );
 }
 

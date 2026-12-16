@@ -64,7 +64,7 @@ test/convert-project.test.ts
 test/convert-space.test.ts
 test/convert-track.test.ts
 test/cost-lint.test.ts
-test/cover-still.test.ts
+test/covers.test.ts
 test/crop-fit.test.ts
 test/curve-maths.test.ts
 test/curve-presets.test.ts
@@ -95,6 +95,7 @@ test/engine-history.test.ts
 test/engine-media.test.ts
 test/engine-preview.test.ts
 test/engine-render.test.ts
+test/engine-session.test.ts
 test/engine-tune.test.ts
 test/engines.test.ts
 test/events.test.ts
@@ -360,6 +361,7 @@ test/transitions.test.ts
 test/tsx-add-more.test.ts
 test/tsx-add.test.ts
 test/tsx-attr.test.ts
+test/tsx-camera-moves.test.ts
 test/tsx-camera.test.ts
 test/tsx-code.test.ts
 test/tsx-compositions.test.ts
