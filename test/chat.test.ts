@@ -588,6 +588,22 @@ test('a note brings everything it is about as it is now: several picked elements
   await assert.rejects(run('add_note', { composition: 'teaser', t: 1, text: 'x', track: 'nope' }), /no element in teaser is on track "nope"/);
 });
 
+test('prompt_preview gives each quote and mention of an unsent message the words chat_send puts in its prompt', async () => {
+  const c = ctxRef.chats.create('deepseek', 'teaser');
+  const quotes = [{ kind: 'moment', composition: 'teaser', t: 5.333, to: 8 }];
+  const refs = [{ kind: 'composition', id: 'teaser' }];
+  const shown = await run('prompt_preview', { chat: c.id, quotes, refs });
+  assert.equal(shown.quotes.length, 1);
+  assert.equal(shown.refs.length, 1);
+  assert.match(shown.quotes[0], /^<moment composition="teaser" t="5\.333" to="8\.000"[^>]*>/);
+  assert.match(shown.quotes[0], /<element id="cta" /);
+  const prompt = ctxRef.chats.compose(c, { id: 'm', role: 'user', text: '看看', at: new Date().toISOString(), quotes, refs } as never);
+  for (const part of [...shown.quotes, ...shown.refs]) assert.ok(prompt.includes(part), part.slice(0, 80));
+  // with no conversation yet: the composition the message is about
+  const fresh = await run('prompt_preview', { composition: 'teaser', refs });
+  assert.deepEqual(fresh, { quotes: [], refs: shown.refs });
+});
+
 test('while a turn runs, list_projects and working_projects mark its project; once it ends, no longer', async () => {
   const { ENGINES } = await import('../agent/engines.ts');
   const real = ENGINES.claude;
