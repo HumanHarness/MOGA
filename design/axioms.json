@@ -298,6 +298,7 @@
         "runtime/box-frame.ts",
         "core/preview-boxes.ts",
         "core/transform-gesture.ts",
+        "core/scale-lock.ts",
         "runtime/reference.ts",
         "runtime/quiet-menu.ts",
         "runtime/region.ts",
