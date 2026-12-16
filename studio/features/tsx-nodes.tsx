@@ -33,6 +33,7 @@ import { valueOf } from '../../core/tsx-values.ts';
 import { byName, focusParam, lookOf, params, stopHere, toggleKey, type Param } from './params';
 import { PARAM_LOOK } from '../ui/param-look';
 import { attributes, keyCounts, layersOf, propertyControl } from './tsx-keys';
+import { transformOf } from './tsx-transform-3d';
 import { shownPhase } from './tsx-phase';
 import { layersPick, pickedLayer, pickedLayers, pickedNode } from './tsx-pick';
 import { howOf, nextSel } from './graph-gesture';
@@ -625,12 +626,16 @@ function LayerRow(props: { layer: TsxEl }) {
 }
 
 function NodeValues(props: { only?: boolean; layer: string; node: TsxEl; more?: boolean }) {
-  const sources = computed(() => attributes(props.node, tsxState().tree ?? undefined));
+  const transform = computed(() => (props.layer ? [] : transformOf(tsxState().tree, props.node)));
+  // its transform shown at the defaults it is drawn with where it does not write them (tsx-transform-3d.ts)
+  const sources = computed(() => ({ ...Object.fromEntries(transform()), ...attributes(props.node, tsxState().tree ?? undefined) }));
   const visibleNames = () => {
     const attrs = Object.keys(sources()).filter((a) => a !== 'id');
     if (props.layer) return attrs;
     if (props.node.tag === 'Layer') return [...new Set([...TRANSFORM, ...attrs.filter((a) => !['start', 'duration', 'end', 'fps'].includes(a))])];
-    return attrs.filter((a) => !['start', 'duration', 'end', 'fps', 'src'].includes(a));
+    // its transform first, 3D under a camera (tsx-transform-3d.ts), then what else it writes
+    const own = transform().map(([name]) => name);
+    return [...new Set([...own, ...attrs.filter((a) => !['start', 'duration', 'end', 'fps', 'src'].includes(a))])];
   };
   // scale, scaleX, scaleY and scaleZ as one row with a proportion lock (scale-row.tsx), where the first of them stands
   const oneScale = computed(() => !props.layer && scaleRowFits(sources()));
