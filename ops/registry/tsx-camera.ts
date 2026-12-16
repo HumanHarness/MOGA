@@ -20,7 +20,7 @@ import { S } from './inputs.ts';
 const tidy = (n: number) => +n.toFixed(4);
 
 /** The composition's TSX file, or why there is none. */
-function fileOf(ctx: Context, composition: string): string {
+export function fileOf(ctx: Context, composition: string): string {
   const rel = tsxOf(ctx, { composition });
   if (!rel) throw new Error(`no TSX composition "${composition}": cameras and nulls are layers of a composition written in TSX`);
   return rel;
@@ -70,7 +70,7 @@ export function addNull(ctx: Context, i: { composition: string; id?: string; x?:
 }
 
 /** A layer's place as its parent carries it (the engine's Node::carry): x, y, z, its turn and its scale. */
-type Place = { x: number; y: number; z: number; rotate: number; scale: number };
+export type Place = { x: number; y: number; z: number; rotate: number; scale: number };
 const PLACED = ['x', 'y', 'z', 'rotate', 'scale'] as const;
 const DEFAULT: Place = { x: 0, y: 0, z: 0, rotate: 0, scale: 1 };
 
@@ -88,14 +88,14 @@ function placeOf(el: TsxEl): Place | { moves: string } {
 }
 
 /** A place in `p`'s space carried into its container's (one step of Node::carry). */
-function carry(p: Place, q: Place): Place {
+export function carry(p: Place, q: Place): Place {
   const [s, c] = [Math.sin((p.rotate * Math.PI) / 180), Math.cos((p.rotate * Math.PI) / 180)];
   const [x, y] = [q.x * p.scale, q.y * p.scale];
   return { x: p.x + x * c - y * s, y: p.y + x * s + y * c, z: p.z + q.z * p.scale, rotate: q.rotate + p.rotate, scale: q.scale * p.scale };
 }
 
 /** A place in the container's space taken into `p`'s: the inverse of carry. */
-function uncarry(p: Place, q: Place): Place {
+export function uncarry(p: Place, q: Place): Place {
   if (p.scale === 0) throw new Error('the parent is scaled to 0, so nothing can be kept in its space');
   const [s, c] = [Math.sin((p.rotate * Math.PI) / 180), Math.cos((p.rotate * Math.PI) / 180)];
   const [dx, dy] = [q.x - p.x, q.y - p.y];
@@ -103,7 +103,7 @@ function uncarry(p: Place, q: Place): Place {
 }
 
 /** The parent chain of `id` among `siblings`, nearest first; refused when it loops. */
-function chainOf(siblings: TsxEl[], first: string | undefined, child: string): TsxEl[] {
+export function chainOf(siblings: TsxEl[], first: string | undefined, child: string): TsxEl[] {
   const out: TsxEl[] = [];
   for (let id = first; id !== undefined;) {
     if (id === child || out.some((e) => e.id === id))

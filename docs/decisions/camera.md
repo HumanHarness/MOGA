@@ -391,7 +391,7 @@ depth (lint first, then `meta.render`).
 
 ## Progress
 
-As of 2026-12-16 (issue 1637):
+As of 2026-12-16 (issues 1637 and 1639):
 
 - **Built.** Tasks 1, 3 (`<Null>`, `parent`, `lens="…mm"`, `focusDistance`), 4, 5 and 6 (PRs 1114, 1116, 1118, 1129,
   1130); task 2's turned and aimed camera (PR 1122) and **any layer's own `rotateX` / `rotateY`** in depth (PLACE: under
@@ -400,11 +400,13 @@ As of 2026-12-16 (issue 1637):
   parents are plain numbers) in `ops/registry/tsx-camera.ts`; task 8's camera and null rows with their icons, the 3D
   switch (writing `fixed`) and the parent picker (`studio/features/timeline-depth.tsx`); a layer's tab shows its
   transform in 3D under a camera (x, y, z, rotation X, Y and Z) and a camera's lens values
-  (`studio/features/tsx-transform-3d.ts`).
+  (`studio/features/tsx-transform-3d.ts`). Task 7's `move_camera` (orbit about a point or the target, pan along the
+  frame's own axes with its roll, dolly short of a target) and `look_at` (issue 1639), in
+  `ops/registry/tsx-camera-moves.ts` with the geometry in `core/camera-moves.ts`, worked out through the parent chain
+  and keyed at the moment when a value has keyframes.
 - **Not yet.** `orient="path"`; `controls` (6a) and `link_value`; a parent's own `rotateX` / `rotateY` carrying what
   follows it (`Node::carry` takes x, y, z, rotate and scale only, so a camera parented to a null turned on `rotateY`
-  does not orbit yet); a layer's `rotateX` / `rotateY` with no camera (flat, it is drawn unturned); `move_camera` and
-  `look_at`; the dimmed bars where a camera is not filming and the 变换 / 镜头 groups (task 8); the camera tools on the
+  does not orbit yet); a layer's `rotateX` / `rotateY` with no camera (flat, it is drawn unturned); the dimmed bars where a camera is not filming and the 变换 / 镜头 groups (task 8); the camera tools on the
   preview (task 9); the shutter A/B (task 10).
 
 ## Sources

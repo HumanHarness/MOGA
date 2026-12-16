@@ -136,6 +136,19 @@ function pickStep(r: () => number, text: string): Step {
       const beside = top.filter((x) => x !== e && x.path.split('/').length === e?.path.split('/').length);
       return { op: 'set_parent', input: { element: e?.path ?? name, parent: pick([...beside.map((x) => x.el.id), null]) ?? null, keep: r() < 0.7 } };
     },
+    // the camera tools (issue 1639): the filming camera orbited, panned or dollied, or aimed at a layer
+    () => ({
+      op: 'move_camera',
+      input: {
+        ...pick([
+          { orbit: { x: Math.round(r() * 60 - 30), y: Math.round(r() * 30 - 15) } },
+          { pan: { x: Math.round(r() * 200 - 100), y: Math.round(r() * 200 - 100) } },
+          { dolly: Math.round(r() * 400 - 200) },
+        ]),
+        at: +(r() * 4).toFixed(2),
+      },
+    }),
+    () => ({ op: 'look_at', input: { elements: [pick(top)?.el.id ?? name], at: +(r() * 4).toFixed(2) } }),
     () => ({
       op: 'set_props',
       input: {
