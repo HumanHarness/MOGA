@@ -1,16 +1,16 @@
-// The preview drawn natively by MOGA's engine (#1499, prototype on macOS): a GPU view whose renderer (`moga/stage`,
-// ext/moga-native/src/stage.rs) draws on the Studio's own device, in place of the engine page in a web view. It takes
-// the stage's messages (preview-stage.ts `post`) through the same ref a web view gives, turned into the renderer's
-// props, and answers in the page's words (runtime/engine-stage.ts), so the rest of the preview does not know which
-// drew it. Picking and following are asked of the engine's protocol session the renderer holds (`asks`, answered with
-// `answer`), as the engine page asks its worker: `follow`, `pick`, `hit`, `drawn`, `near`, `values` and `solo`.
-// Not yet: `tune`, sound.
+// MOGA's engine drawn natively (#1499, #1500): a GPU view whose renderer (`moga/stage`, ext/moga-native/src/stage.rs)
+// draws on the Studio's own device, in place of the engine page in a web view. It takes a stage's messages (as
+// preview-stage.ts `post` sends them) through the same ref a web view gives, turned into the renderer's props, and
+// answers in the page's words (runtime/engine-stage.ts), so what speaks to it does not know which drew it: the preview
+// (stage-view.tsx), each version of a compare (compare.tsx) and a Hub item before it is imported (market-stage.tsx),
+// each with a renderer of its own. Picking and following are asked of the engine's protocol session the renderer holds
+// (`asks`, answered with `answer`), as the engine page asks its worker: `follow`, `pick`, `hit`, `drawn`, `near`,
+// `values` and `solo`. Not yet: `tune`, sound.
 import { cleanup, gpuView, signal, untracked, type WebViewRef } from 'nsh';
 import { groundsLast, nearestOver } from '../../core/near.ts';
 import { onFrame, picks, type Box, type Outline } from '../../runtime/region.ts';
 import { base } from '../api';
 import { bind, here } from '../scope';
-import { attachStage, onMessage, releaseStage } from './preview-stage';
 
 type Rate = { num: number; den: number };
 type Loaded = { width: number; height: number; fps: number; rate: Rate; duration: number; pickable: Record<string, string>; tracks: boolean };
@@ -51,6 +51,10 @@ type Msg = {
   seq?: number;
   composition?: string;
   tsx?: string;
+  tune?: unknown;
+  /** a Hub package and one of its items (`component:<tag>`, `composition:<name>`), played before it is imported */
+  package?: string;
+  item?: string;
   theme?: string;
   version?: string;
   branch?: string;
@@ -67,10 +71,19 @@ type Msg = {
   wants?: { id: string; attr: string }[];
 };
 
-/** What `/api/engine-source` is asked for a load, as the engine page asks it (runtime/engine-stage.ts `source`). */
+/** What `/api/engine-source` is asked for a load, as the engine page asks it (runtime/engine-stage.ts `source`): a
+ * composition (in TSX, or converted), a reference video, or a Hub package's item, each at a version or on a branch when named. */
 function sourceUrl(m: Msg): string {
+  const what: Record<string, string> = m.reference
+    ? { reference: m.reference }
+    : m.package
+      ? { package: m.package, item: m.item ?? '', ...(m.theme ? { theme: m.theme } : {}) }
+      : m.tsx
+        ? { tsx: m.tsx }
+        : { composition: m.composition ?? '', ...(m.theme ? { theme: m.theme } : {}) };
   const q = new URLSearchParams({
-    ...(m.reference ? { reference: m.reference } : m.tsx ? { tsx: m.tsx } : { composition: m.composition ?? '', ...(m.theme ? { theme: m.theme } : {}) }),
+    ...(m.tsx && m.tune ? { tune: JSON.stringify(m.tune) } : {}),
+    ...what,
     ...(m.version !== undefined ? { version: m.version } : {}),
     ...(m.branch !== undefined ? { branch: m.branch } : {}),
   });
@@ -93,7 +106,16 @@ const toBoxes = (got: EngineBox[]) =>
       return { id: b.id, box: { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y } };
     });
 
-export function NativeStageView() {
+/** One engine stage, spoken to as a stage page is: `attach` gets what takes its messages (as a web view's ref takes
+ * them, `postMessage` of a JSON string), `release` gets it back when the view goes, and each answer comes to `onMessage`
+ * as the page's would. The preview's stage is one; the compare's versions and the Hub's preview are others, each with
+ * a renderer of its own on the Studio's device. */
+export function EngineView(props: {
+  attach: (ref: WebViewRef) => void;
+  release?: (ref: WebViewRef) => void;
+  onMessage: (data: string) => void;
+  testID?: string;
+}) {
   const w = here();
   const load = signal<string | null>(null);
   const t = signal(0);
@@ -107,6 +129,9 @@ export function NativeStageView() {
   /** how it plays, as the person chose (preview-stage.ts `realTimeChoice`), or null for the composition's own */
   const realTime = signal<boolean | null>(null);
   let seq: number | undefined;
+  /** the version and branch the last load named, said again when it has loaded (as the engine page says what the
+   * server answered: compare.tsx checks a version's side shows that version) */
+  let pinned: { version?: string; branch?: string } = {};
   /** the time shown: the paused time, or the film frame last drawn while playing (not the `t` prop, which would
    * start the renderer's clock again) */
   let now = 0;
@@ -116,7 +141,7 @@ export function NativeStageView() {
   let hidden: string[] = [];
   const shownHere = (id: string) => (!solo.length || solo.includes(id)) && !hidden.includes(id);
   // in the window's scope, after an await too
-  const say = (m: object) => w.run(() => onMessage(JSON.stringify(m)));
+  const say = (m: object) => w.run(() => props.onMessage(JSON.stringify(m)));
 
   // requests of the renderer's protocol session, each answered once by its id
   let nextAsk = 0;
@@ -248,6 +273,7 @@ export function NativeStageView() {
       }
       if (m.type === 'load') {
         seq = m.seq;
+        pinned = { ...(m.version !== undefined ? { version: m.version } : {}), ...(m.branch !== undefined ? { branch: m.branch } : {}) };
         playing.set(false);
         // its number first: each load is answered, the same source again too
         load.set(`${m.seq ?? 0} ${sourceUrl(m)}`);
@@ -273,12 +299,12 @@ export function NativeStageView() {
       }
     },
   } as unknown as WebViewRef;
-  attachStage(ref);
+  props.attach(ref);
   // a page says hello once it runs; the renderer is there as soon as the view is
   queueMicrotask(() => say({ type: 'hello', engine: true }));
   cleanup(() =>
     w.run(() => {
-      releaseStage(ref);
+      props.release?.(ref);
       for (const [, p] of waiting) p.fail(new Error('stage closed'));
       waiting.clear();
     }),
@@ -295,7 +321,18 @@ export function NativeStageView() {
       realTime={realTime()}
       onLoaded={bind((d: Loaded) => {
         meta = d;
-        say({ type: 'loaded', engine: true, seq, componentTags: [], width: d.width, height: d.height, fps: d.fps, duration: d.duration, tracks: d.tracks });
+        say({
+          type: 'loaded',
+          engine: true,
+          seq,
+          ...pinned,
+          componentTags: [],
+          width: d.width,
+          height: d.height,
+          fps: d.fps,
+          duration: d.duration,
+          tracks: d.tracks,
+        });
       })}
       onError={bind((d: { message: string }) => say({ type: 'error', seq, message: d.message }))}
       onShown={bind(async (d: { request: number; t: number }) => {
@@ -315,7 +352,7 @@ export function NativeStageView() {
         say({ type: 'ended' });
       })}
       class="absolute inset-0"
-      testID="stage"
+      testID={props.testID}
     />
   );
 }

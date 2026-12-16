@@ -29,8 +29,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await app.wait(1500);
       const before = asked(app);
       expect(before >= 1).toBe(true);
-      // what the rows show (the values at the playhead, among the other words)
-      const shown = () => app.texts().join('|');
+      const shown = () => Number(app.accessibility('id:param-angle-field')?.value);
       const start = shown();
       // across the play bar in a run of short drags: each lands on another frame
       for (let i = 0; i < 8; i++) {
@@ -39,9 +38,14 @@ for (const colorScheme of ['light', 'dark'] as const) {
       }
       await app.wait(800);
       expect(asked(app)).toBe(before);
-      // the values moved with the playhead, worked out here: between keyframes, 220 of the angle's 90 → 225
-      expect(shown() !== start).toBe(true);
-      expect(app.texts()).toContain('220');
+      expect(shown() > start).toBe(true);
+      // A drag in points ends on different frames at different window widths.
+      // Sample frame 76 of the 90° → 225° curve on the same clock everywhere.
+      await app.clear('id:clock');
+      await app.type('id:clock', '2.53');
+      await app.submit('id:clock');
+      await app.waitUntil(() => Math.round(shown()) === 220);
+      expect(asked(app)).toBe(before);
       await app.screenshot(out(`params-scrub-${colorScheme}`));
     } finally {
       await app.keyboard.press('f7');

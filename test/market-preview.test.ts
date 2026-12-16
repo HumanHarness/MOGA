@@ -11,6 +11,7 @@ import { d1, r2, serve } from '../hub/local.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { cacheRoot, KEEP } from '../ops/market-preview.ts';
+import { marketSource } from '../ops/market-source.ts';
 import { tmpProject } from './helpers.ts';
 
 process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
@@ -77,4 +78,44 @@ test("a bundle's composition and a component are previewed from the Hub, nothing
   await assert.rejects(run(b, 'market_preview', { name: 'score-reel', item: 'component:nope' }), /no component "nope"/);
   await assert.rejects(run(b, 'market_preview', { name: 'score-reel', item: 'skill:x' }), /component:<tag> or composition:<name>/);
   assert.ok(KEEP >= 1);
+});
+
+test('the engine draws a Hub item from its source, converted in the throwaway copy as an older project is', async () => {
+  const a = createContext(tmpProject());
+  const c = path.join(a.project.dir, 'components', 'flag-tile');
+  fs.mkdirSync(c, { recursive: true });
+  fs.writeFileSync(path.join(c, 'component.js'), `export default class extends HTMLElement { renderAt(t, p) { this.textContent = 'F ' + p.value; } }\n`);
+  fs.writeFileSync(path.join(c, 'schema.json'), JSON.stringify({ ...SCHEMA, title: 'Flag tile' }));
+  const doc = (title: string, elements: unknown[]) => ({ version: 2, meta: { title, width: 1280, height: 720, fps: 30 }, elements });
+  fs.writeFileSync(
+    path.join(a.project.dir, 'compositions', 'plain-card.json'),
+    JSON.stringify(doc('Plain card', [{ id: 'card', type: 'rect', start: 0, end: 2, props: { x: 640, y: 360, w: 400, h: 200, fill: '#3366ff' } }])),
+  );
+  await run(a, 'hub_publish', {
+    items: [
+      { kind: 'composition', name: 'plain-card' },
+      { kind: 'component', name: 'flag-tile' },
+    ],
+    version: '1.0.0',
+    name: 'plain-card',
+    preview: false,
+  });
+  const before = fs.readdirSync(a.project.dir).sort();
+  const card = await marketSource('plain-card', 'composition:plain-card', 'dark');
+  assert.ok(!('skipped' in card.source), JSON.stringify(card.source));
+  const files = (card.source as { entry: string; files: Record<string, string> }).files;
+  const entry = files[(card.source as { entry: string }).entry]!;
+  assert.match(entry, /<Composition[^>]*width=\{1280\}/);
+  assert.match(entry, /<Rect id="card"/);
+  assert.match(entry, /theme="dark"/);
+  // in the cache's copy, never the open project
+  assert.ok(card.dir.startsWith(cacheRoot()));
+  assert.deepEqual(fs.readdirSync(a.project.dir).sort(), before);
+  // a component, framed as preview_component frames it; one that builds its own DOM is a page the engine shows (<Html>)
+  const tile = await marketSource('plain-card', 'component:flag-tile');
+  assert.ok(!('skipped' in tile.source), JSON.stringify(tile.source));
+  const t = tile.source as { entry: string; files: Record<string, string> };
+  assert.match(t.files[t.entry]!, /<Html id="flag-tile"[^>]*src="components\/flag-tile"/);
+  await assert.rejects(marketSource('plain-card', 'component:nope'), /no item component:nope/);
+  await assert.rejects(marketSource('plain-card', 'skill:x'), /component:<tag> or composition:<name>/);
 });

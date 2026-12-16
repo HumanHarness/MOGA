@@ -58,6 +58,10 @@ Assumed and not modeled:
 - `removeEntry(…, { recursive: true })` removes a folder whole or not at all.
 - The model only requires a gone folder to be removed before the paths in it. The code also removes every gone path before it writes, which is a stricter order.
 - Projects other than the starter, and the lazy read of a project's files (`ensureProject`), which reads the same files that boot would.
-- A storage-full write failure (`failed`, `TRIES`).
+- Storage exhaustion is checked separately by `formal/opfs/TabRecovery.tla` in the same runner.
+
+## A full disk and an account change
+
+`TabRecovery.cfg` models one open copy, two edits of a file, a second tab changing sign-in and the room changing edit access. Pending writes must be retriable, a session must belong to one account, and only the editor may send. `DropFull`, `MergeAccount`, `ReuseSocket` and `IgnoreReader` must each find a counterexample. Check the actual browser paths with `test/web-tabs.test.ts` and replay role changes with `test/live-read.test.ts`. The model starts enforcing the new identity at session delivery. Closing a tab can still lose bytes OPFS refused.
 
 Sync commit: the commit that last changed this line (`git log -1 --format=%H -S"Sync commit" -- .agents/skills/verify-opfs-mirror/SKILL.md`). The model describes the code above at that commit. Move this commit forward only after you have confirmed that the model still describes the code at the new commit.

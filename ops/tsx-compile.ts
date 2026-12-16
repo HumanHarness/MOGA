@@ -88,7 +88,7 @@ export async function tsxBoxesAt(dir: string, rel: string, times: number[]): Pro
 
 /** An attribute as the compiler read it: its kind (number, text, switch, keys, expression, colour keys…), its value at
  * the time asked where it is one number, string or switch, and its numeric keyframes ([time, value]). */
-export type TsxProp = { name: string; kind: string; value?: number | string | boolean; keys?: [number, number][] };
+export type TsxProp = { name: string; kind: string; value?: number | string | boolean; keys?: [number, number][]; stops?: [number, string | boolean][] };
 
 /** Element `id`'s attributes as the compiler read them, with their values at composition time `t`; null when there is
  * no such element, the diagnostics when the composition does not compile. */

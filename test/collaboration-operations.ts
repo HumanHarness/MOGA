@@ -78,7 +78,7 @@ export const remaining = {
   Review:
     'list_feedback_tags list_notes feedback_state features list_features cases distill check_lint_rule recall_feedback trail list_examples get_example check_examples',
   'Media, files and staging': [
-    'read_picture media_credits list_references list_media find_media media_state upload_part missing_references missing_media',
+    'read_picture media_credits list_references list_media find_media source_uses media_state upload_part missing_references missing_media',
     'list_codebases list_sites read_document reference_frame',
   ].join(' '),
   'Project and library': [
@@ -93,10 +93,10 @@ export const remaining = {
 // Relayed tags have the same meaning in both directions, although the payloads can differ.
 const relay = {
   progress: 'Announce upload progress. MediaQuota covers storage. Progress notices are unmodeled.',
-  ask: 'Keep a request for the home device and report whether that device is online. No queue model.',
+  ask: 'Keep a request for the home device and report whether that device is online. See agent/Handoff and access/InFlight.',
   turn: 'Relay a chat update. No streaming model.',
-  done: 'Remove a queued request by id. No queue model.',
-  stop: 'Request a chat stop. No cancellation model.',
+  done: 'Remove a queued request by id. See agent/Handoff and access/InFlight.',
+  stop: 'Request a chat stop. See agent/Handoff for pending work, excluding running tool effects.',
   presence: 'Relay current participants, send a fresh list on join and clear on departure. See presence/Remote.',
 } satisfies Record<ToRoom['t'] & FromRoom['t'], string>;
 

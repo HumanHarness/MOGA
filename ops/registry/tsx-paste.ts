@@ -2,6 +2,7 @@
 // their own, keeping their times to each other, from this composition or another TSX one), paste_keyframes (stops
 // copied, the earliest at the playhead, onto the elements they came from or others) and slip_elements (a video or a
 // sound shown from further in or earlier, its place on the timeline kept). Part of the operation registry (DP6).
+import { protectDriven } from '../../core/tsx-mapping.ts';
 import { findElement } from '../../core/tsx-attr.ts';
 import { clocked, isClock, windowOf } from '../../core/tsx-time.ts';
 import { freeId, type TsxEl, type TsxTree } from '../../core/tsx-tree.ts';
@@ -96,6 +97,7 @@ export function tsxPasteKeyframes(ctx: Context, rel: string, i: { keys: CopiedKe
     const f = findElement(tree, l.element);
     if ('why' in f) throw new Error(f.why);
     const src = f.el.attrs[l.attr];
+    protectDriven(src, l.attr);
     const now = src === undefined ? null : valueOf(src);
     const kept = now?.kind === 'keys' ? now.stops.filter((s) => !l.stops.some((p) => Math.abs(p.at - s.at) < 1e-4)) : [];
     const stops = [...kept, ...l.stops].sort((a, b) => a.at - b.at);

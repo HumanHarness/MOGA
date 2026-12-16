@@ -69,6 +69,14 @@ Use `tag_note { composition, id, tag }` over HTTP. Read the same words with `lis
 with `status: "open"`. The earlier reason stays on the thread and no fix was accepted. See
 `test/feedback-state.test.ts` for older projects and library items.
 
+## Shared work through the built-in tools and MCP
+
+Run `node --test test/collaboration-agent.test.ts` for desktop chat tools and a separate stdio client on a temporary project. Reproduce one participant schedule with `SCHEDULE_SEED=2`. The test uses an in-memory room and the actual tool processes. No model or Hub account is needed.
+
+1. Have another member edit a TSX element and leave a note. In an unrestricted chat or external MCP client, find `presence` in `load_tools` and run it. The response excludes the caller, chat titles, device names and private paths. The Studio and CLI keep their own participant list.
+2. Ask `history` for that composition, then for its element. Use the returned commit to inspect the field before and after, and include `path` to read the saved file. Check that `search` with kind `note` finds the other member's note and `trail` names its author. Reading leaves the current version unchanged.
+3. Close Studio and read presence over stdio again. Expect `scope: local-agents`. The room's remote list is unavailable in this scope. The agent still cannot call `presence_set` or `get_chat`.
+
 ## Gotchas
 
 - Notes are anchored to a version (`anchor.version`); after an edit the trail says whether kept values still hold.

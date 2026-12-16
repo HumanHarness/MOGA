@@ -191,8 +191,16 @@ struct FilterJob {
 }
 
 /// A picture's texture on the GPU, kept while frames draw it.
-/// Spare picture textures kept for reuse ([`Renderer::uploaded`]).
+/// Spare picture textures kept for reuse ([`Renderer::uploaded`]), at the least.
 const SPARE: usize = 4;
+
+/// Lets a texture the renderer made go now. wgpu frees a dropped texture's memory natively, but its WebGPU backend does
+/// nothing on drop: the browser holds the memory until its garbage collector finds the texture, and with four 1080p
+/// clips the preview let go of about 37 MiB a frame, so the GPU process climbed to several GB between collections
+/// (#1495's follow-up, measured in WebView2). The work already submitted that reads it still completes.
+fn discard(texture: wgpu::Texture) {
+    texture.destroy();
+}
 
 struct Texture {
     texture: wgpu::Texture,
@@ -234,6 +242,13 @@ impl Pass {
     }
 }
 
+/// A frame Media Foundation shared, and its planes opened on the renderer's device (`windows_surface`).
+#[cfg(windows)]
+type Opened = (
+    std::sync::Weak<crate::media::windows::Shared>,
+    [wgpu::Texture; 2],
+);
+
 pub struct Renderer {
     layer_batching: bool,
     pub device: wgpu::Device,
@@ -270,15 +285,7 @@ pub struct Renderer {
     /// decoded frames shared by Media Foundation, opened on this device, by their key; None when this device cannot
     /// open them (`windows_surface::enable`)
     #[cfg(windows)]
-    opened: Option<
-        HashMap<
-            u64,
-            (
-                std::sync::Weak<crate::media::windows::Shared>,
-                wgpu::Texture,
-            ),
-        >,
-    >,
+    opened: Option<HashMap<u64, Opened>>,
     shader: wgpu::ShaderModule,
     with_layer: wgpu::PipelineLayout,
     /// the colour space frames leave in (`crate::colour`); 8-bit sRGB unless set. [`Renderer::target`] makes
@@ -1381,17 +1388,29 @@ impl Renderer {
         let spare = &mut self.spare;
         self.textures.retain(|_, t| {
             let keep = t.used + 2 > frame;
-            if !keep && let Some((m, _)) = &t.mips {
-                spare.push(m.clone());
-            }
-            if !keep && t.copied {
-                spare.push(t.texture.clone());
+            if !keep {
+                if let Some((m, _)) = &t.mips {
+                    spare.push(m.clone());
+                }
+                if t.copied {
+                    spare.push(t.texture.clone());
+                } else if t._source.is_none() {
+                    // a shader's or a page's own texture (not one on a decoder's buffer, which the decoder owns)
+                    t.texture.destroy();
+                }
             }
             keep
         });
-        // a few, the newest: sizes not seen again soon are let go
-        let over = self.spare.len().saturating_sub(SPARE);
-        self.spare.drain(..over);
+        // As many as the pictures copied this frame give back when they are let go, a copy and its mip chain each (at
+        // least SPARE), so a video's next frames are copied into them rather than into new textures: with four clips,
+        // eight a frame. The rest, the oldest, sizes not seen again soon, are destroyed at once (`discard`).
+        let copied = self
+            .textures
+            .values()
+            .filter(|t| t.copied && t.used == frame)
+            .count();
+        let over = self.spare.len().saturating_sub(SPARE.max(2 * copied));
+        self.spare.drain(..over).for_each(discard);
     }
 
     /// Asks the outside renderer for each `<Html>` page of the frame, into its texture (kept from the frame before when
@@ -1829,7 +1848,7 @@ impl Renderer {
         (mips, group)
     }
 
-    /// A frame Media Foundation left on the GPU (`windows_surface`): its shared NV12 texture opened once, its planes
+    /// A frame Media Foundation left on the GPU (`windows_surface`): its shared planes opened once, and
     /// turned into RGB in a spare texture of its size. None for any other picture, or when this device cannot open
     /// it (then it is copied back and uploaded as before; one refusal stops trying).
     #[cfg(windows)]
@@ -1841,7 +1860,7 @@ impl Renderer {
         let opened = self.opened.as_mut()?;
         // a clip closed lets go of its textures: so are their imports
         opened.retain(|_, (keep, _)| keep.strong_count() > 0);
-        let texture = match opened.get(&s.key) {
+        let textures = match opened.get(&s.key) {
             Some((_, t)) => t.clone(),
             None => match crate::windows_surface::import(&self.device, s) {
                 Some(t) => {
@@ -1854,7 +1873,7 @@ impl Renderer {
                 }
             },
         };
-        let (y, uv) = crate::windows_surface::planes(&texture);
+        let (y, uv) = crate::windows_surface::planes(&textures);
         let target = self.yuv_target(pic);
         let yuv = self
             .yuv
@@ -2415,79 +2434,87 @@ mod tests {
     }
 
     /// A frame Media Foundation decoded on the GPU and handed over where it lies draws exactly as its planes copied
-    /// back into memory and uploaded: the shared texture is opened, and its two planes read, as the bytes say.
+    /// back into memory and uploaded, on Vulkan (Windows' default) and on D3D12: the shared planes are opened, and
+    /// read, as the bytes say. 4K too: Vulkan's import of the whole NV12 texture came out blank there (#1403).
     #[cfg(windows)]
     #[test]
     fn a_shared_frame_draws_as_its_copy_back() {
         use crate::media::Backend;
-        // D3D12, the backend that opens them (windows_surface::enable)
-        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
-            backends: wgpu::Backends::DX12,
-            ..wgpu::InstanceDescriptor::new_without_display_handle()
-        });
-        let (_, device, queue) = pollster::block_on(device(&instance, None)).unwrap();
-        let mut r = Renderer::new(device, queue);
-        if r.opened.is_none() {
-            eprintln!(
-                "skipped: this GPU cannot open the decoder's shared frames (no hardware decoder, or another GPU)"
-            );
-            return;
-        }
         let dir = std::env::temp_dir().join(format!("moga-shared-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("bars.mp4");
-        // colour everywhere, moving: a plane read at the wrong place or size shows
-        let made =
-            std::process::Command::new(std::env::var("FFMPEG").unwrap_or_else(|_| "ffmpeg".into()))
-                .args([
-                    "-v",
-                    "error",
-                    "-y",
-                    "-f",
-                    "lavfi",
-                    "-i",
-                    "testsrc2=s=640x360:r=30:d=1",
-                ])
-                .args([
-                    "-c:v",
-                    "libx264",
-                    "-pix_fmt",
-                    "yuv420p",
-                    "-colorspace",
-                    "bt709",
-                ])
-                .arg(&path)
-                .status()
-                .expect("ffmpeg makes the test clip");
-        assert!(made.success());
-        let mut clip = crate::media::windows::MediaFoundation
-            .open_clip(&path)
-            .unwrap();
-        let shared = clip.frame(10).unwrap();
-        assert!(
-            shared.shared.is_some(),
-            "frame 10 was copied back, not shared"
-        );
-        let copied = crate::media::Picture::new(
-            shared.width,
-            shared.height,
-            shared.layout,
-            shared.packed().into_owned(),
-            0,
-        );
-        let black = [0.0, 0.0, 0.0, 1.0];
-        let a = drawn_by(&mut r, shared, 1.0, 640, black);
-        assert!(
-            r.opened.as_ref().is_some_and(|o| !o.is_empty()),
-            "the frame was not opened"
-        );
-        let b = drawn_by(&mut r, copied, 1.0, 640, black);
-        let worst = a.iter().zip(&b).map(|(x, y)| x.abs_diff(*y)).max().unwrap();
-        assert!(
-            worst <= 1,
-            "the shared frame differs from its copy by {worst}"
-        );
-        drop(clip);
+        for (w, h) in [(640, 360), (3840, 2160)] {
+            let path = dir.join(format!("bars-{w}.mp4"));
+            // colour everywhere, moving: a plane read at the wrong place or size shows
+            let made = std::process::Command::new(
+                std::env::var("FFMPEG").unwrap_or_else(|_| "ffmpeg".into()),
+            )
+            .args(["-v", "error", "-y", "-f", "lavfi", "-i"])
+            .arg(format!("testsrc2=s={w}x{h}:r=30:d=1"))
+            .args([
+                "-c:v",
+                "libx264",
+                "-preset",
+                "ultrafast",
+                "-pix_fmt",
+                "yuv420p",
+            ])
+            .args(["-colorspace", "bt709"])
+            .arg(&path)
+            .status()
+            .expect("ffmpeg makes the test clip");
+            assert!(made.success());
+            for backends in [wgpu::Backends::VULKAN, wgpu::Backends::DX12] {
+                let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+                    backends,
+                    ..wgpu::InstanceDescriptor::new_without_display_handle()
+                });
+                let Ok((_, device, queue)) = pollster::block_on(device(&instance, None)) else {
+                    eprintln!("skipped {backends:?}: no device");
+                    continue;
+                };
+                let mut r = Renderer::new(device, queue);
+                if r.opened.is_none() {
+                    eprintln!(
+                        "skipped {backends:?}: this GPU cannot open the decoder's shared frames (no hardware \
+                         decoder, or another GPU)"
+                    );
+                    continue;
+                }
+                let mut clip = crate::media::windows::MediaFoundation
+                    .open_clip(&path)
+                    .unwrap();
+                for i in [10, 11, 25] {
+                    let shared = clip.frame(i).unwrap();
+                    assert!(
+                        shared.shared.is_some(),
+                        "{backends:?} {w}x{h}: frame {i} was copied back, not shared"
+                    );
+                    let copied = crate::media::Picture::new(
+                        shared.width,
+                        shared.height,
+                        shared.layout,
+                        shared.packed().into_owned(),
+                        0,
+                    );
+                    let black = [0.0, 0.0, 0.0, 1.0];
+                    let a = drawn_by(&mut r, shared, 1.0, 640, black);
+                    assert!(
+                        r.opened.as_ref().is_some_and(|o| !o.is_empty()),
+                        "{backends:?} {w}x{h}: the frame was not opened"
+                    );
+                    let b = drawn_by(&mut r, copied, 1.0, 640, black);
+                    assert!(
+                        b.iter().any(|&v| v > 32),
+                        "{w}x{h}: frame {i} came back blank"
+                    );
+                    let worst = a.iter().zip(&b).map(|(x, y)| x.abs_diff(*y)).max().unwrap();
+                    assert!(
+                        worst <= 1,
+                        "{backends:?} {w}x{h}: shared frame {i} differs from its copy by {worst}"
+                    );
+                }
+            }
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -2561,6 +2588,79 @@ mod tests {
         }
         drop(clip);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Four clips playing, each a new picture every frame drawn at a quarter size (a copy and its mip chain each): once
+    /// playing, every frame's textures come from the spare ones the frame two before let go, so no new texture is made
+    /// and none waits for a collector to be freed (on WebGPU a dropped one held its memory until then).
+    #[test]
+    fn four_clips_playing_copy_into_the_textures_they_let_go() {
+        let instance = wgpu::Instance::default();
+        let (_, device, queue) = pollster::block_on(device(&instance, None)).unwrap();
+        let mut r = Renderer::new(device, queue);
+        let size = 64;
+        let target = r.target(size, size);
+        let view = target.create_view(&Default::default());
+        let mut seen: Vec<wgpu::Texture> = Vec::new();
+        for frame in 0..16 {
+            let pictures: Vec<std::sync::Arc<crate::media::Picture>> = (0..4)
+                .map(|clip| {
+                    let px = vec![(frame * 16 + clip) as u8; 128 * 128 * 4];
+                    crate::media::Picture::new(128, 128, crate::media::Layout::Rgba8, px, 0).into()
+                })
+                .collect();
+            let ops = (0..4)
+                .map(|i| {
+                    Op::Picture(PicturePrim {
+                        transform: Affine::translate((16.0 * i as f64, 0.0)) * Affine::scale(0.125),
+                        size: [128.0, 128.0],
+                        radius: 0.0,
+                        border: 0.0,
+                        fill: [0.0; 4],
+                        stroke: [0.0; 4],
+                        opacity: 1.0,
+                        picture: i,
+                        uv: [1.0 / 128.0, 0.0, 0.0, 1.0 / 128.0, 0.0, 0.0],
+                        dest: [0.0, 0.0, 128.0, 128.0],
+                    })
+                })
+                .collect();
+            let prims = Prims {
+                width: size,
+                height: size,
+                ground: [0.0, 0.0, 0.0, 1.0],
+                ops,
+                pictures,
+                ..Default::default()
+            };
+            r.draw_target(&prims, &view);
+            let live = r.textures.values().flat_map(|t| {
+                [
+                    Some(t.texture.clone()),
+                    t.mips.as_ref().map(|m| m.0.clone()),
+                ]
+            });
+            let all: Vec<_> = live.flatten().chain(r.spare.iter().cloned()).collect();
+            assert!(
+                all.iter()
+                    .all(|t| t.mip_level_count() > 1 || t.width() == 128),
+                "frame {frame}: another texture"
+            );
+            if frame >= 4 {
+                assert!(r.spare.len() <= 8, "frame {frame}: {} spare", r.spare.len());
+                for t in all {
+                    if !seen.contains(&t) {
+                        seen.push(t);
+                    }
+                }
+            }
+        }
+        // two frames of four pictures live, a copy and a mip chain each, and the eight let go two frames before
+        assert!(
+            seen.len() <= 24,
+            "{} textures made while playing",
+            seen.len()
+        );
     }
 
     #[test]

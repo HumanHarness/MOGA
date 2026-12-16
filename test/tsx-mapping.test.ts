@@ -1,0 +1,139 @@
+import { parseTsx } from '../ops/tsx-parse.ts';
+import { tsxPreview } from '../ops/engine-preview.ts';
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { REPO } from './helpers.ts';
+import { toolset } from '../agent/toolset.ts';
+import { registry } from '../ops/registry.ts';
+import { createContext } from '../ops/context.ts';
+import type { ElementParams } from '../core/params.ts';
+import { tsxProps } from '../ops/tsx-compile.ts';
+import { planMapping } from '../core/tsx-mapping.ts';
+import { readTsx } from '../ops/tsx-nodes.ts';
+
+const file = 'compositions/acceptance.tsx';
+const target = { composition: 'acceptance', element: 'twin' };
+const bind = { attr: 'yaw', driver: 'drift', high: 28 };
+function project() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-control-'));
+  fs.cpSync(path.join(REPO, 'engine/fixture/projects/kiko'), dir, { recursive: true });
+  const f = path.join(dir, file);
+  fs.writeFileSync(
+    f,
+    fs
+      .readFileSync(f, 'utf8')
+      .replace(
+        'export default',
+        'export const meta={"controls":[{"id":"wind","element":"drift","attr":"value","type":"slider","scope":"composition","min":0,"max":1,"step":0.01}]};\nexport default',
+      )
+      .replace('<Null id="drift"', '<Null id="drift" value={[{at:0,value:0},{at:1,value:1}]}')
+      .replace('<Row id="line"', '<Kiko id="twin" yaw={0} scale={0.71} x={830} y={290} /><Row id="line"'),
+  );
+  return { dir, source: () => fs.readFileSync(f, 'utf8') };
+}
+test('Kiko on the real MCP server and built-in toolsets: propose, guard, apply to two instances, bake one and seek', async (t) => {
+  const { dir, source } = project();
+  const c = new Client({ name: 'moga-mapping', version: '1' });
+  t.after(async () => {
+    await c.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  await c.connect(
+    new StdioClientTransport({
+      command: process.execPath,
+      args: [path.join(REPO, 'cli/moga.ts'), 'mcp', '--project', dir],
+      env: { PATH: process.env.PATH!, HOME: os.homedir(), MOGA_HOME: path.join(dir, 'home'), MOGA_ANALYTICS: '0' },
+    }),
+  );
+  const { tools } = await c.listTools();
+  for (const mode of [undefined, 'compose', 'edit'] as const) {
+    const list = toolset(tools, '', undefined, mode).functions();
+    for (const [name, key] of [
+      ['edit_elements', '"mapping"'],
+      ['element_params', '"proposeMapping"'],
+    ] as const) {
+      assert.ok(JSON.stringify(list.find((x) => x.function.name === name)?.function.parameters).includes(key));
+    }
+  }
+  async function call(name: string, args: Record<string, unknown>) {
+    const r = await c.callTool({ name, arguments: args });
+    const s = (r.content as { text: string }[])[0]!.text;
+    if (r.isError) throw Error(s);
+    return JSON.parse(s);
+  }
+  const change = (...elements: object[]) => call('edit_elements', { composition: target.composition, elements });
+  const read = (args: object = {}) => call('element_params', { ...target, ...args }) as Promise<ElementParams>;
+  const info = await read();
+  assert.equal(info.drivers?.[0]?.element, 'drift');
+  await change({ element: 'twin', mapping: bind }, { element: 'kiko', mapping: { ...bind, high: 12 } });
+  const before = source();
+  const yaw = (await read()).params.find((p) => p.name === 'yaw')!;
+  assert.equal(yaw.mapping?.high, 28);
+  assert.equal(yaw.keyable, false);
+  const proposed = { attr: 'yaw', high: 31, expected: yaw.expected };
+  const plan = (await read({ proposeMapping: proposed })).proposal!;
+  assert.equal(plan.after?.high, 31);
+  const preview = (expected: string | null) => {
+    const result = tsxPreview(dir, file, parseTsx, { twin: { yaw: { $mapping: plan.after, expected } } });
+    assert('files' in result);
+    return result.files[result.entry]!;
+  };
+  assert(preview(plan.expected).includes(plan.value));
+  assert(!preview(null).includes(plan.value));
+  assert.equal(source(), before);
+  const driver = (await read({ element: 'drift' })).params.find((p) => p.name === 'value');
+  assert.deepEqual(driver?.drives?.map((d) => d.element).sort(), ['kiko', 'twin']);
+  for (const refuse of [{ props: { yaw: 7 } }, { keyframes: { yaw: [{ t: 1, v: 16 }] } }, { mapping: { ...bind, driver: 'kiko' } }]) {
+    await assert.rejects(change({ element: 'kiko', props: { x: 0 } }, { element: 'twin', ...refuse }), /driven|slider/);
+    assert.equal(source(), before);
+  }
+  await change({ element: 'twin', mapping: proposed });
+  await assert.rejects(change({ element: 'twin', mapping: proposed }), /changed/);
+  for (const t of [0, 0.5, 1]) {
+    assert.equal((await read({ t })).now?.yaw, t * 31);
+    assert.equal((await read({ t, element: 'kiko' })).now?.yaw, t * 12);
+  }
+  await change({ element: 'twin', mapping: { attr: 'yaw', action: 'keys' } });
+  assert.deepEqual((await read()).params.find((p) => p.name === 'yaw')?.stops, [
+    { t: 0, v: 0 },
+    { t: 1, v: 31 },
+  ]);
+  await assert.rejects(change({ element: 'twin', mapping: bind }), /keys/);
+  const sampled = await tsxProps(dir, file, 'twin', 0.5);
+  assert(Array.isArray(sampled));
+  assert.equal(sampled.find((p) => p.name === 'yaw')?.value, 15.5);
+});
+test('Kiko guarded conversion rejects stale source keys and clipping without losing a formula', async (t) => {
+  const { dir, source } = project();
+  const ctx = createContext(dir);
+  t.after(async () => {
+    await ctx.renderer.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  const write = (element: string, args: object) => registry.run('edit_elements', { composition: 'acceptance', elements: [{ element, ...args }] }, ctx);
+  await write('twin', { mapping: bind });
+  const make = () => planMapping(readTsx(dir, file).tree, 'twin', { attr: 'yaw', action: 'keys' });
+  const plan = make();
+  await write('drift', {
+    keyframes: {
+      value: [
+        { t: 0, v: 0 },
+        { t: 1, v: 0.5 },
+      ],
+    },
+  });
+  const before = source();
+  await assert.rejects(
+    registry.run('set_tsx_attr', { path: file, element: 'twin', attr: 'yaw', guard: 'independent', expected: plan.expected, value: plan.value }, ctx),
+    /changed/,
+  );
+  assert.equal(source(), before);
+  await write('twin', { mapping: { attr: 'yaw', max: 0.25 } });
+  assert.throws(make, /clipping/);
+  await assert.rejects(write('twin', { mapping: { attr: 'yaw', max: 0 } }), /Invalid range/);
+});

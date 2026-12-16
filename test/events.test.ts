@@ -4,6 +4,8 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { EventEmitter } from 'node:events';
+import { remoteWrites } from '../ops/live-sync.ts';
 import http from 'node:http';
 import { spawn } from 'node:child_process';
 import path from 'node:path';
@@ -94,4 +96,40 @@ test('a request that fails after its answer began is cut off, not answered twice
   assert.equal((await get('/early')).code, 500);
   srv.closeAllConnections();
   srv.close();
+});
+
+test('a TSX composition reported by another device reaches Studio even without native notifications', async (t) => {
+  const ctx = createContext(tmpProject());
+  t.mock.method(fs, 'watch', () => Object.assign(new EventEmitter(), { close() {} }));
+  const srv = await listen(createHandler(ctx.project, { ctx }));
+  const port = (srv.address() as { port: number }).port;
+  const req = http.get(`http://127.0.0.1:${port}/api/events`);
+  let events = '';
+  t.after(async () => {
+    req.destroy();
+    await ctx.renderer.close();
+    srv.close();
+  });
+  await new Promise<void>((resolve, reject) => {
+    req.once('error', reject);
+    req.once('response', (res) => {
+      res.on('data', (d) => (events += d));
+      resolve();
+    });
+  });
+  for (const send of remoteWrites) send(ctx.project.dir, ['compositions/edited.tsx', 'out/unused.tsx']);
+  await t.waitFor(() => assert.match(events, /compositions[\\/]+edited\.tsx/), { timeout: 5000 });
+  assert.doesNotMatch(events, /unused\.tsx/);
+  if (process.platform !== 'darwin') return;
+
+  const file = path.join(ctx.project.dir, 'compositions', 'outside.tsx');
+  const heard = () => (events.match(/compositions[\\/]+outside\.tsx/g) ?? []).length;
+  fs.writeFileSync(file, 'a');
+  await t.waitFor(() => assert.ok(heard()), { timeout: 10000 });
+  const created = heard();
+  fs.writeFileSync(file, 'another change');
+  await t.waitFor(() => assert.ok(heard() > created), { timeout: 10000 });
+  const edited = heard();
+  fs.unlinkSync(file);
+  await t.waitFor(() => assert.ok(heard() > edited), { timeout: 10000 });
 });
