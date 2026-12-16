@@ -10,6 +10,8 @@ import { t as tr } from 'nsh/i18n';
 import { gesturePath, canPull, easeTo, preview, type PadTarget, type Sample } from '../../core/tool-panel.ts';
 import { here, bind } from '../scope';
 import { PadHandle } from './control-surface';
+import { ControlProperty, type RecordingOptions } from './control-property';
+import { controlSample } from './mapping-value';
 import { Slider } from '../ui/scrub';
 import { Button, IconButton } from '../ui/button';
 import { Segmented } from '../ui/tabs';
@@ -25,7 +27,7 @@ type ControlPick = { title?: string; path?: string; at: PadTarget; element: stri
 const metric = 'tabular-nums text-foreground text-(length:--type-body-medium) leading-(--type-body-medium-line)';
 const hint = 'text-muted-foreground text-(length:--type-body-small) leading-(--type-body-small-line)';
 
-export function ParameterControl(props: { read: () => ControlPick | null }) {
+export function ParameterControl(props: { read: () => ControlPick | null; options?: RecordingOptions }) {
   const w = here(),
     hand = held(w);
   const home = () => ({ ...HOME, x: props.read()?.at.binding?.home ?? 0.5 });
@@ -84,7 +86,13 @@ export function ParameterControl(props: { read: () => ControlPick | null }) {
   let pin: ControlPick | null = null;
   let drag: { origin: Sample; x: number; y: number } | null = null;
   const live = () => !viewOnlyNow() && !tsxState().flight && !tsxState().queue.length;
+  const owner = {};
+  function sample(v: Sample) {
+    pos.set(v);
+    if (props.options && pin?.path) controlSample.set({ file: pin.path, element: pin.element, value: preview(pin.at, v).value!, owner });
+  }
   function reset() {
+    if (controlSample()?.owner === owner) controlSample.set(null);
     dragging.set(false);
     input.cancel();
     sampled.set(false);
@@ -152,10 +160,7 @@ export function ParameterControl(props: { read: () => ControlPick | null }) {
   }
   function show(p: Sample) {
     if (!pin) return;
-    hand.hold(
-      toolHeld(key, pin.element, pin.at, (v) => pos.set(v), reset, write),
-      p,
-    );
+    hand.hold(toolHeld(key, pin.element, pin.at, sample, reset, write), p);
   }
   function keyHere() {
     if (!canKey() || take() || recording()) return;
@@ -365,206 +370,238 @@ export function ParameterControl(props: { read: () => ControlPick | null }) {
     );
   }
   return (
-    <View class={at()?.binding ? 'flex-1 gap-(--space-2)' : 'flex-1 gap-(--space-3)'}>
-      <View class={at()?.binding ? 'gap-(--space-1)' : 'flex-row items-center justify-between'}>
-        <If when={!at()?.binding}>
-          <Text class={metric}>{props.read()?.element}</Text>
-        </If>
-        <Text class={at()?.binding?.linked ? hint : metric} testID="camera-values">
-          {readout()}
-        </Text>
-      </View>
-      <If when={input.sources()}>
-        {(sources) => (
-          <Text class={hint} testID="input-source">
-            {sourceLabel(sources())}
-          </Text>
-        )}
-      </If>
+    <View class={props.options ? 'gap-(--space-1)' : at()?.binding ? 'flex-1 gap-(--space-2)' : 'flex-1 gap-(--space-3)'}>
       <If
-        when={simple()}
+        when={props.options}
         else={
           <>
-            <If when={!input.sources()}>
-              <Text class={hint}>{orbit() ? tr('toolpad.orbit') : tr('toolpad.camera')}</Text>
-            </If>
-            <View
-              class="flex-1 overflow-hidden bg-surface-container-high rounded-(--radius-lg)"
-              testID="camera-pad"
-              ref={(r) => (view = r)}
-              focusable
-              captureKeys={['w', 'a', 's', 'd', 'escape']}
-              onKeyDown={(e) => hardware(e, true)}
-              onKeyUp={(e) => hardware(e, false)}
-              onBlur={blur}
-              style={{ cursor: PRECISE }}
-              onLayout={(e) => {
-                width.set(e.bounds.size.width);
-                height.set(e.bounds.size.height);
-              }}
-              onWheel={bind((e: WheelEvent) => {
-                if (!e.modifiers.control && !e.modifiers.platform) input.manual('trackpad', cameraWheel(pos(), e, width(), height()));
-              })}
-              onStartShouldSetResponder={() => !saving()}
-              onResponderGrant={(e) => {
-                view?.focus();
-                const p = inContent(e);
-                if (!input.accepts('mouse')) return;
-                dragging.set(true);
-                drag = { origin: pos(), x: p.pageX, y: p.pageY };
-              }}
-              onResponderMove={move}
-              onResponderRelease={(e) => {
-                move(e);
-                dragging.set(false);
-                drag = null;
-              }}
-              onResponderTerminate={cancel}
-              onTouchCancel={cancel}
-            >
-              <If when={!!orbit()} else={<PadHandle width={width()} height={height()} x={pos().x} y={pos().y} active={dragging() || recording()} />}>
-                <View class="absolute left-0 right-0 h-px bg-outline opacity-30" style={{ pointerEvents: 'none', top: height() / 2 }} />
-                <View class="absolute top-0 bottom-0 w-px bg-outline opacity-30" style={{ pointerEvents: 'none', left: width() / 2 }} />
-                <View class="absolute inset-0 items-center justify-center" style={{ pointerEvents: 'none' }}>
-                  {[1, 0.5, 0.25].map((r) => (
-                    <View
-                      class="absolute rounded-(--radius-full) bg-primary/10"
-                      style={{ width: 2 * r * radius(), height: 2 * r * radius(), left: width() / 2 - r * radius(), top: height() / 2 - r * radius() }}
-                    />
-                  ))}
-                  <View class="size-(--space-4) rounded-(--radius-full) bg-foreground" />
-                </View>
-                <View
-                  class="absolute rounded-(--radius-full) size-(--space-8) bg-primary"
-                  style={{
-                    pointerEvents: 'none',
-                    left: width() / 2 + distance() * Math.sin(angle()) - 16,
-                    top: height() / 2 + distance() * Math.cos(angle()) - 16,
-                  }}
-                />
+            <View class={at()?.binding ? 'gap-(--space-1)' : 'flex-row items-center justify-between'}>
+              <If when={!at()?.binding}>
+                <Text class={metric}>{props.read()?.element}</Text>
               </If>
+              <Text class={at()?.binding?.linked ? hint : metric} testID="camera-values">
+                {readout()}
+              </Text>
             </View>
-            <If when={input.accepts('wasd')}>
-              <View class="items-center gap-(--space-1)">
-                <If when={!at()?.binding}>{direction('w')}</If>
-                <View class="flex-row gap-(--space-1)">
-                  {direction('a')}
-                  <If when={!!at()?.binding}>{direction('w')}</If>
-                  {direction('s')}
-                  {direction('d')}
+            <If when={input.sources()}>
+              {(sources) => (
+                <Text class={hint} testID="input-source">
+                  {sourceLabel(sources())}
+                </Text>
+              )}
+            </If>
+            <If
+              when={simple()}
+              else={
+                <>
+                  <If when={!input.sources()}>
+                    <Text class={hint}>{orbit() ? tr('toolpad.orbit') : tr('toolpad.camera')}</Text>
+                  </If>
+                  <View
+                    class="flex-1 overflow-hidden bg-surface-container-high rounded-(--radius-lg)"
+                    testID="camera-pad"
+                    ref={(r) => (view = r)}
+                    focusable
+                    captureKeys={['w', 'a', 's', 'd', 'escape']}
+                    onKeyDown={(e) => hardware(e, true)}
+                    onKeyUp={(e) => hardware(e, false)}
+                    onBlur={blur}
+                    style={{ cursor: PRECISE }}
+                    onLayout={(e) => {
+                      width.set(e.bounds.size.width);
+                      height.set(e.bounds.size.height);
+                    }}
+                    onWheel={bind((e: WheelEvent) => {
+                      if (!e.modifiers.control && !e.modifiers.platform) input.manual('trackpad', cameraWheel(pos(), e, width(), height()));
+                    })}
+                    onStartShouldSetResponder={() => !saving()}
+                    onResponderGrant={(e) => {
+                      view?.focus();
+                      const p = inContent(e);
+                      if (!input.accepts('mouse')) return;
+                      dragging.set(true);
+                      drag = { origin: pos(), x: p.pageX, y: p.pageY };
+                    }}
+                    onResponderMove={move}
+                    onResponderRelease={(e) => {
+                      move(e);
+                      dragging.set(false);
+                      drag = null;
+                    }}
+                    onResponderTerminate={cancel}
+                    onTouchCancel={cancel}
+                  >
+                    <If when={!!orbit()} else={<PadHandle width={width()} height={height()} x={pos().x} y={pos().y} active={dragging() || recording()} />}>
+                      <View class="absolute left-0 right-0 h-px bg-outline opacity-30" style={{ pointerEvents: 'none', top: height() / 2 }} />
+                      <View class="absolute top-0 bottom-0 w-px bg-outline opacity-30" style={{ pointerEvents: 'none', left: width() / 2 }} />
+                      <View class="absolute inset-0 items-center justify-center" style={{ pointerEvents: 'none' }}>
+                        {[1, 0.5, 0.25].map((r) => (
+                          <View
+                            class="absolute rounded-(--radius-full) bg-primary/10"
+                            style={{ width: 2 * r * radius(), height: 2 * r * radius(), left: width() / 2 - r * radius(), top: height() / 2 - r * radius() }}
+                          />
+                        ))}
+                        <View class="size-(--space-4) rounded-(--radius-full) bg-foreground" />
+                      </View>
+                      <View
+                        class="absolute rounded-(--radius-full) size-(--space-8) bg-primary"
+                        style={{
+                          pointerEvents: 'none',
+                          left: width() / 2 + distance() * Math.sin(angle()) - 16,
+                          top: height() / 2 + distance() * Math.cos(angle()) - 16,
+                        }}
+                      />
+                    </If>
+                  </View>
+                  <If when={input.accepts('wasd')}>
+                    <View class="items-center gap-(--space-1)">
+                      <If when={!at()?.binding}>{direction('w')}</If>
+                      <View class="flex-row gap-(--space-1)">
+                        {direction('a')}
+                        <If when={!!at()?.binding}>{direction('w')}</If>
+                        {direction('s')}
+                        {direction('d')}
+                      </View>
+                    </View>
+                  </If>
+                </>
+              }
+            >
+              <View
+                class="flex-1 justify-center"
+                ref={(r) => (view = r)}
+                focusable={!!input.sources() && input.accepts('wasd')}
+                captureKeys={['a', 'd', 'escape']}
+                onKeyDown={(e) => hardware(e, true)}
+                onKeyUp={(e) => hardware(e, false)}
+                onBlur={blur}
+                onLayout={(e) => width.set(e.bounds.size.width)}
+                onWheel={bind((e: WheelEvent) => {
+                  if (!e.modifiers.control && !e.modifiers.platform && input.sources() && input.accepts('trackpad'))
+                    input.manual('trackpad', cameraWheel(pos(), e, width(), width()));
+                })}
+              >
+                <View class="flex-row items-center">
+                  <Slider
+                    readOnly={!input.accepts('mouse')}
+                    label={props.read()?.element ?? ''}
+                    min={0}
+                    max={1}
+                    value={displayPosition().x}
+                    step={at()?.binding?.step ?? 0.001}
+                    onChange={(x) => input.manual('mouse', { ...HOME, x })}
+                    onEnd={(x) => input.manual('mouse', { ...HOME, x })}
+                    testID="parameter-slider"
+                  />
                 </View>
+                <If when={!!input.sources() && input.accepts('wasd')}>
+                  <View class="flex-row justify-center gap-(--space-1)">
+                    {direction('a')}
+                    {direction('d')}
+                  </View>
+                </If>
               </View>
             </If>
           </>
         }
       >
-        <View
-          class="flex-1 justify-center"
-          ref={(r) => (view = r)}
-          focusable={!!input.sources() && input.accepts('wasd')}
-          captureKeys={['a', 'd', 'escape']}
-          onKeyDown={(e) => hardware(e, true)}
-          onKeyUp={(e) => hardware(e, false)}
-          onBlur={blur}
-          onLayout={(e) => width.set(e.bounds.size.width)}
-          onWheel={bind((e: WheelEvent) => {
-            if (!e.modifiers.control && !e.modifiers.platform && input.sources() && input.accepts('trackpad'))
-              input.manual('trackpad', cameraWheel(pos(), e, width(), width()));
-          })}
-        >
-          <View class="flex-row items-center">
-            <Slider
-              readOnly={!input.accepts('mouse')}
-              label={props.read()?.element ?? ''}
-              min={0}
-              max={1}
-              value={displayPosition().x}
-              step={at()?.binding?.step ?? 0.001}
-              onChange={(x) => input.manual('mouse', { ...HOME, x })}
-              onEnd={(x) => input.manual('mouse', { ...HOME, x })}
-              testID="parameter-slider"
-            />
-          </View>
-          <If when={!!input.sources() && input.accepts('wasd')}>
-            <View class="flex-row justify-center gap-(--space-1)">
-              {direction('a')}
-              {direction('d')}
-            </View>
-          </If>
-        </View>
+        {(options) => (
+          <ControlProperty
+            options={options()}
+            element={props.read()!.element}
+            title={props.read()?.title}
+            at={at()!}
+            position={displayPosition().x}
+            canKey={canKey()}
+            busy={recording() || !!take()}
+            keyHere={keyHere}
+            move={(x) => input.manual('mouse', { ...HOME, x })}
+          />
+        )}
       </If>
-      <View class="flex-row items-center justify-between">
-        <If when={!recording() && !take() && input.needsMidi()}>
-          <Button
-            testID="input-midi"
-            size="sm"
-            variant="tonal"
-            onPress={input.connect}
-            disabled={pending()}
-            label={input.midi() === 'ready' ? 'MIDI ✓' : input.midi() === 'opening' ? 'MIDI …' : '+ MIDI'}
-          />
-        </If>
-        <If when={!recording() && !take() && input.clock()}>
-          <Button
-            testID="input-preview"
-            size="sm"
-            variant="tonal"
-            onPress={() => record(true)}
-            disabled={pending() || !ready() || playing() || saving() || (input.needsMidi() && input.midi() !== 'ready')}
-            label={pending() ? '…' : tr('panel.preview')}
-          />
-        </If>
-        <If when={!recording() && !take() && !active()}>
-          <Segmented
-            value={seconds()}
-            items={['1', '2', '3'].map((value) => ({ value, label: value + ' s' }))}
-            onChange={(v) => seconds.set(v)}
-            testID="camera-duration"
-          />
-        </If>
-      </View>
-      <View class="flex-row items-center gap-(--space-2)">
-        <If when={!active() && !recording() && !take() && !!at() && canPull(at()!)}>
-          <Button size="sm" variant="outlined" label={tr('toolpad.pull')} testID="camera-pull" onPress={() => adjust({ ...HOME, y: 1 })} />
-        </If>
-        <Button
-          size="sm"
-          testID={recording() ? 'camera-stop' : take() ? 'camera-replay' : 'camera-record'}
-          label={recording() ? tr('toolpad.stop') : take() ? tr('toolpad.replay') : tr('toolpad.record')}
-          variant={recording() ? 'danger' : 'tonal'}
-          onPress={() => record()}
-          disabled={
-            !recording() &&
-            (!ready() || playing() || pending() || (!take() && input.needsMidi() && input.midi() !== 'ready') || (moved() && !take() && !active()) || saving())
-          }
-        />
-        <If when={!recording() && !take() && !!at()?.binding}>
-          <View class="flex-1" />
-          <IconButton icon="diamond-plus" label={tr('preview.tsx_key_here')} size="sm" disabled={!canKey()} onPress={keyHere} testID="parameter-key" />
-        </If>
-      </View>
+      <If when={!props.options || props.options.expanded || recording() || !!take()}>
+        <>
+          <View class="flex-row items-center justify-between">
+            <If when={!recording() && !take() && input.needsMidi()}>
+              <Button
+                testID="input-midi"
+                size="sm"
+                variant="tonal"
+                onPress={input.connect}
+                disabled={pending()}
+                label={input.midi() === 'ready' ? 'MIDI ✓' : input.midi() === 'opening' ? 'MIDI …' : '+ MIDI'}
+              />
+            </If>
+            <If when={!recording() && !take() && input.clock()}>
+              <Button
+                testID="input-preview"
+                size="sm"
+                variant="tonal"
+                onPress={() => record(true)}
+                disabled={pending() || !ready() || playing() || saving() || (input.needsMidi() && input.midi() !== 'ready')}
+                label={pending() ? '…' : tr('panel.preview')}
+              />
+            </If>
+            <If when={!recording() && !take() && !active()}>
+              <Segmented
+                value={seconds()}
+                items={['1', '2', '3'].map((value) => ({ value, label: value + ' s' }))}
+                onChange={(v) => seconds.set(v)}
+                testID="camera-duration"
+              />
+            </If>
+          </View>
+          <View class="flex-row items-center gap-(--space-2)">
+            <If when={!active() && !recording() && !take() && !!at() && canPull(at()!)}>
+              <Button size="sm" variant="outlined" label={tr('toolpad.pull')} testID="camera-pull" onPress={() => adjust({ ...HOME, y: 1 })} />
+            </If>
+            <Button
+              size="sm"
+              testID={recording() ? 'camera-stop' : take() ? 'camera-replay' : 'camera-record'}
+              label={recording() ? tr('toolpad.stop') : take() ? tr('toolpad.replay') : tr('toolpad.record')}
+              variant={recording() ? 'danger' : 'tonal'}
+              onPress={() => record()}
+              disabled={
+                !recording() &&
+                (!ready() ||
+                  playing() ||
+                  pending() ||
+                  (!take() && input.needsMidi() && input.midi() !== 'ready') ||
+                  (moved() && !take() && !active()) ||
+                  saving())
+              }
+            />
+            <If when={!props.options && !recording() && !take() && !!at()?.binding}>
+              <View class="flex-1" />
+              <IconButton icon="diamond-plus" label={tr('preview.tsx_key_here')} size="sm" disabled={!canKey()} onPress={keyHere} testID="parameter-key" />
+            </If>
+          </View>
+        </>
+      </If>
       <If when={musicFailed()}>
         <Text class={hint}>{tr('toolpad.audio')}</Text>
       </If>
-      <Text
-        testID={
-          recording()
-            ? 'camera-recording'
-            : take()
-              ? 'camera-take'
-              : status() === tr('toolpad.saved')
-                ? 'camera-saved'
-                : moved()
-                  ? 'camera-draft'
-                  : 'camera-status'
-        }
-        class={`tabular-nums ${hint}`}
-      >
-        {recording()
-          ? (take() ? '▶  ' : '●  ') + (elapsed() / 1000).toFixed(2) + ' s'
-          : (status() === tr('toolpad.saved') ? '' : status()) ||
-            (independent() ? tr('toolpad.inputOnly') : active() ? (at()?.recordMs ?? 0) / 1000 + ' s' : span() / 1000 + ' s · ' + tr('toolpad.replace'))}
-      </Text>
+      <If when={!props.options || recording() || !!take() || (!!status() && status() !== tr('toolpad.saved'))}>
+        <Text
+          testID={
+            recording()
+              ? 'camera-recording'
+              : take()
+                ? 'camera-take'
+                : status() === tr('toolpad.saved')
+                  ? 'camera-saved'
+                  : moved()
+                    ? 'camera-draft'
+                    : 'camera-status'
+          }
+          class={`tabular-nums ${hint}`}
+        >
+          {recording()
+            ? (take() ? '▶  ' : '●  ') + (elapsed() / 1000).toFixed(2) + ' s'
+            : (status() === tr('toolpad.saved') ? '' : status()) ||
+              (independent() ? tr('toolpad.inputOnly') : active() ? (at()?.recordMs ?? 0) / 1000 + ' s' : span() / 1000 + ' s · ' + tr('toolpad.replace'))}
+        </Text>
+      </If>
       <If when={take() && !recording() && at()?.binding}>
         <Text class={hint} testID="camera-destinations">
           {Array.from(at()!.binding!.tracks.values(), (t) => t.element + '/' + t.attr).join(' · ')}

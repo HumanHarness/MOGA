@@ -300,7 +300,9 @@ export function inlineControls(path: string, tree: TsxTree) {
     if (typeof element !== 'string') return [];
     const at = resolve(path, tree, element, index, c);
     if (!at) return [];
-    const title = typeof c.title === 'string' && c.title.trim() && c.title.length <= 48 && !/[\p{Cc}\p{Cf}]/u.test(c.title) ? c.title.trim() : undefined;
+    const title = [at.binding?.owner !== undefined ? c.label : undefined, c.title]
+      .find((s): s is string => typeof s === 'string' && !!s.trim() && s.length <= 48 && !/[\p{Cc}\p{Cf}]/u.test(s))
+      ?.trim();
     return [{ element, at, index, path, title, panel: { revision: 'inline' } }];
   });
 }

@@ -41,11 +41,22 @@ tool contracts are covered separately by `node --test test/tsx-mapping.test.ts`.
 For a numeric input on another instance, use two Kiko instances in the same
 composition. Map drift.value (0 to 1) to kiko.yaw (0 to 28), then kiko.yaw
 (0 to 28) to twin.yaw (0 to -32) with a quadratic curve. At 0.5 s check 14
-and -8 degrees. Open the graph, press the composition name, then Trace and
-View source on the kiko.yaw → twin.yaw row. The middle node's curve menu
+and -8 degrees. Press Trace beside the control or in the composition graph.
+Switch the chain to List and back. Press Quadratic on the connection from
+kiko.yaw to twin.yaw. The middle node's curve menu
 changes the response. Drag a Bézier handle and compare before applying.
 Its sliders button edits the source instance, attribute and ranges in place.
 For a new mapping use Map control in the graph toolbar.
+
+Run `node scripts/test-kiko.ts --trace` and `node scripts/test-kiko.ts --fanout`
+in both themes (add `--dark`). Check the control row, expand recording and
+keyframes, drag the slider and cancel. At 0.5 s enter 0.75 and add a key.
+The first case follows the chain above. The second automatically lists
+three mappings from the same control, to kiko.yaw, kiko.pitch and twin.yaw.
+Check 21, 9 and -18, then change just twin.yaw to Linear. Back in Trace
+and after reopening, check 21, 9 and -24. Read back the saved composition
+and check source keys at 0, 0.5 and 1 s. Inspect kiko-chain and kiko-fanout
+captures in out/studio-nsh.
 
 From a completed chat replay a link to twin.yaw at 0.5 s, a version diff
 at that time and four explicitly pinned branches. Check that both sides

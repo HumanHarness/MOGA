@@ -165,6 +165,8 @@ export function checkKiko(server: string, colorScheme: 'dark' | 'light', reopen:
       await app.waitFor('id:graph-ref-drift-twin-yaw');
       await app.press('id:graph-show-trace');
       await shot('trace');
+      await app.press('id:graph-show-trace');
+      await app.waitFor('id:graph-ref-drift-twin-yaw');
       await app.press('id:playbar-undo');
       await app.wait(2500);
       expect(app.shows('id:graph-ref-drift-twin-yaw')).toBe(false);
@@ -172,6 +174,8 @@ export function checkKiko(server: string, colorScheme: 'dark' | 'light', reopen:
       await app.press('id:playbar-redo');
       await app.waitFor('id:graph-ref-drift-twin-yaw', { timeout: 15000 });
       await shot('redo');
+      await app.press('id:graph-show-trace');
+      await app.waitFor('id:graph-to-twin.yaw');
       await app.press('id:graph-to-twin.yaw');
       await app.waitFor('id:graph-instance');
       await app.press('id:graph-crumb-comp');
@@ -303,5 +307,122 @@ export function checkMapping(server: string, colorScheme: 'dark' | 'light', reop
       await shot('flow-driver');
     },
     120000,
+  );
+}
+
+// The same public control feeds either a chain or three independent mappings.
+export function checkTrace(server: string, colorScheme: 'light' | 'dark', reopen: boolean, fanout: boolean) {
+  const kind = fanout ? 'fanout' : 'chain';
+  test(
+    'Kiko · ' + kind + (reopen ? ' · reopen' : ' · edit'),
+    async () => {
+      const app = await open('./kiko-entry.tsx', {
+        platform: 'macos',
+        locale: 'zh-CN',
+        colorScheme,
+        network: 'live',
+        width: 1320,
+        height: 950,
+        storage: {
+          'moga.server': server,
+          'moga.native-preview': 'true',
+          'moga.launcher': 'off',
+          'moga.ask-analytics': 'off',
+          'moga.settings': JSON.stringify({ ui: 'zh-CN' }),
+          'moga.layout.v2': JSON.stringify({
+            layout: { t: 'split', id: 'root', axis: 'col', kids: [stack('preview'), stack('graph')] },
+            fronts: {},
+            sizes: { root: [566, 367] },
+            homes: {},
+            floating: [],
+          }),
+        },
+      });
+      const press = async (id: string) => {
+        await app.waitFor('id:' + id, { timeout: 10000 });
+        await app.press('id:' + id);
+        await app.wait(350);
+      };
+      const shot = async (s: string) => {
+        await app.wait(600);
+        await app.screenshot('../out/studio-nsh/kiko-' + kind + '-' + colorScheme + '-' + s + '.png');
+      };
+      const has = (n: number) => expect(app.texts()).toContain(String(n));
+      await app.waitFor('id:rail-preview', { timeout: 50000 });
+      await app.keyboard.press('f6');
+      await app.waitFor('id:tsx-layer-kiko', { timeout: 30000 });
+      await app.wait(1300);
+      if (app.shows('id:error-notice-close')) await press('error-notice-close');
+      await app.keyboard.press('f9');
+      await app.wait(1100);
+      await press('control-trace-drift');
+      await app.waitFor(fanout ? 'id:trace-list' : 'id:trace-chain');
+      await shot(reopen ? 'reopened' : 'start');
+      expect(app.texts()).toContain('风力');
+      if (reopen) {
+        has(21);
+        has(-24);
+        if (fanout) has(9);
+        return;
+      }
+      has(14);
+      has(-8);
+      if (fanout) {
+        has(6);
+        await app.waitFor('id:graph-source-kiko.pitch');
+      } else {
+        await press('trace-toggle');
+        await app.waitFor('id:trace-list');
+        await shot('list');
+        await press('trace-toggle');
+        await app.waitFor('id:trace-chain');
+        await press('control-options-drift');
+        await app.waitFor('id:camera-record');
+        await shot('record');
+        await press('control-options-drift');
+      }
+      await app.drag('id:control-slider-drift', { x: 25, y: 0 });
+      await app.waitFor('id:camera-cancel');
+      await shot('drag');
+      await press('camera-cancel');
+      has(14);
+      has(-8);
+      await press('control-number-drift');
+      await app.waitFor('id:control-number-drift-input');
+      for (let i = 0; i < 6; i++) await app.keyboard.press('backspace');
+      await app.type('id:control-number-drift-input', '0.75');
+      await app.submit('id:control-number-drift-input');
+      await shot('draft');
+      has(21);
+      has(-18);
+      if (fanout) has(9);
+      await press('control-key-drift');
+      await app.wait(1400);
+      await shot('key');
+      has(21);
+      has(-18);
+      await press('param-stops-toggle-drift/value');
+      await shot('stops');
+      await press('param-stops-toggle-drift/value');
+      await press('graph-source-twin.yaw');
+      await app.waitFor('id:mapping-detail');
+      await shot('detail');
+      await press('mapping-curve');
+      await app.press('text:线性');
+      await app.waitFor('id:mapping-apply');
+      await shot('proposal');
+      has(-24);
+      await press('mapping-apply');
+      await app.wait(1500);
+      await press('mapping-close');
+      await app.waitFor(fanout ? 'id:trace-list' : 'id:trace-chain');
+      await shot('saved');
+      has(21);
+      has(-24);
+      if (fanout) has(9);
+      await press('graph-show-trace');
+      await app.waitFor('id:graph-layer-kiko');
+    },
+    150000,
   );
 }

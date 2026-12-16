@@ -1502,16 +1502,6 @@ tool.list_features:
   de: 'Merkmale auflisten'
   fr: 'Lister les traits'
   pt: 'Listar traços'
-tool.put_component:
-  en: 'Write component'
-  zh: '写组件'
-  zh-Hant: '寫元件'
-  ja: 'コンポーネントを書く'
-  ko: '컴포넌트 작성'
-  es: 'Escribir componente'
-  de: 'Komponente schreiben'
-  fr: 'Écrire le composant'
-  pt: 'Escrever componente'
 tool.preview_component:
   en: 'Preview component'
   zh: '预览组件'

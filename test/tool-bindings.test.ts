@@ -614,3 +614,16 @@ test('fractional frame rates do not leak a threshold jump into the previous fram
   await registry.run('bake_control', { ...spec, before: plan.before }, ctx);
   assert.deepEqual(await read(), before);
 });
+
+test('the control row and keyframe track share the public label and fall back to the title', () => {
+  const control = { scope: 'composition', type: 'slider', element: 'wind', attr: 'value', min: -2, max: 4, step: 0.25, title: 'Strength' };
+  for (const [label, expected] of [
+    [' 风力 ', '风力'],
+    ['  ', 'Strength'],
+    ['a'.repeat(49), 'Strength'],
+  ] as const) {
+    const tree = parseTsx(composition([{ ...control, label }], '<Null id="wind" value={[{at:0,value:0},{at:1,value:1}]}/>'));
+    assert.equal(controlSections(rel, tree).groups.get('')?.[0]?.title, expected);
+    assert.equal(tsxParams(rel, tree).params.find((p) => p.name === 'wind/value')?.label, expected);
+  }
+});

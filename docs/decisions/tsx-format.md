@@ -350,7 +350,7 @@ writes (`engine/format/src/format.rs` `Diagnostic`):
 ## Only what checks may come in
 
 Every way a file enters a project compiles it first, and refuses the whole import with its diagnostics when anything
-is an error: `import_package`, `hub_import`, `open_pack`, `put_component`, a project package, and the converter. The
+is an error: `import_package`, `hub_import`, `open_pack`, a project package, and the converter. The
 Hub runs the same check on publish (the engine's Wasm in the Worker), so nothing that does not compile is ever listed,
 and its listing says the format version it needs. A component written for 0.x (a custom element drawing DOM) is not
 the 1.0 format: it comes in only through the converter, or as a code element of its own.
@@ -368,11 +368,14 @@ migrating it.
 1. **Convert a copy.** Run `convert_project` on the old project. The converter translates known elements directly
    or imports a TSX definition such as `@moga/components/stat-tile.tsx`. For a local DOM component without a
    translation it can generate a page under `pages/<tag>/` and place it with `<Html>`. Keep this page with the
-   project. Check the conversion report for missing sources and unsupported behavior before accepting the result.
+   project. A package name alone cannot identify a definition. Compare the component folder with the shipped
+   example, or check the original import hash when the example is unavailable. An edited copy uses its own
+   source and schema. If that source cannot build, stop the conversion and name the affected placement.
+   Check the conversion report for missing sources and unsupported behavior before accepting the result.
 2. **Verify each placement.** Compare ids, default and overridden values, timing, animated values and frames
    before and after conversion. The original JSON is kept in `archive/json/`. Undo the conversion as one change
    if the result differs. Keep the original source and package files until the converted copy works on its own.
-3. **Move the remaining callers.** Move component writes, listing, preview and parameter inspection to TSX
+3. **Move the remaining callers.** The 0.x DOM writer has been removed. Move listing, preview and parameter inspection to TSX
    definitions and instances. Move package import, export, Hub previews and sample projects off the DOM folder
    contract. Verify old packages can still be converted on import, including on a clean machine.
 4. **Delete the old path.** Once those callers have moved, remove the 0.x operations, schema reader, bundling

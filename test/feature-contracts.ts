@@ -212,7 +212,7 @@ export const reviewed = {
   },
   media: {
     both: [
-      'put_component import_package hub_import import_item update_original set_media_info link_reference',
+      'import_package hub_import import_item update_original set_media_info link_reference',
       'move_media fetch_media relink_reference relink_media refetch_media import_file delete_reference',
     ].join(' '),
     external: 'add_font',
@@ -222,7 +222,7 @@ export const reviewed = {
   structure: {
     both: [
       'separate_compositions put_composition new_composition set_format set_label nest_composition nest_elements',
-      'add_adjustment add_sound set_props edit_elements trim_elements move_elements delete_elements',
+      'add_adjustment add_sound add_camera add_null set_parent set_props edit_elements trim_elements move_elements delete_elements',
       'split_element set_layers set_track add_track move_track delete_track group_elements ungroup_elements set_group',
       'paste_elements slip_elements separate_audio add_elements transform_elements delete_composition write_tsx_nodes',
       'set_tsx_attr set_tsx_attrs apply_preset apply_tool_console apply_tool_gesture bake_control use_template',

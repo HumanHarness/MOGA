@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
-import { tmpProject } from './helpers.ts';
+import { seedComponent, tmpProject } from './helpers.ts';
 
 const ctx = createContext(tmpProject());
 const { PNG } = await import('pngjs');
@@ -45,7 +45,7 @@ export const RING_SCHEMA = {
   },
 };
 
-await run('put_component', { tag: 'progress-ring', code: RING, schema: RING_SCHEMA });
+seedComponent(ctx.project.dir, { tag: 'progress-ring', code: RING, schema: RING_SCHEMA });
 await run('put_asset', {
   name: 'ring',
   asset: {
@@ -104,7 +104,7 @@ test('any frame draws the same in any order, and light and dark differ', async (
 test('a new version of the code replaces the old one on an open page', async () => {
   const p = await ctx.renderer.page({ asset: 'ring' });
   try {
-    await run('put_component', { tag: 'progress-ring', code: RING.replace("+ '%'", "+ ' pct'") });
+    seedComponent(ctx.project.dir, { tag: 'progress-ring', code: RING.replace("+ '%'", "+ ' pct'") });
     const doc = ctx.project.assetDoc('ring');
     await p.evaluate(([d, tk]) => window.MOGA.load(d as never, tk as never), [doc, ctx.project.tokens()] as const);
     await p.evaluate(() => window.renderFrame(1.9));
@@ -112,13 +112,13 @@ test('a new version of the code replaces the old one on an open page', async () 
     assert.equal(text, '75 pct');
     assert.deepEqual(p.errors, []);
   } finally {
-    await run('put_component', { tag: 'progress-ring', code: RING });
+    seedComponent(ctx.project.dir, { tag: 'progress-ring', code: RING });
     await p.close();
   }
 });
 
 test('a component that throws is a page error, and the frame still renders', async () => {
-  await run('put_component', {
+  seedComponent(ctx.project.dir, {
     tag: 'bad-thing',
     code: 'export default class extends HTMLElement { renderAt(t) { throw new Error("boom at " + t) } }',
     schema: { properties: {} },
@@ -158,7 +158,7 @@ test('a TSX component draws on the stage like a plain one', async () => {
   }
 }
 `;
-  await run('put_component', { tag: 'tsx-bar', file: 'component.tsx', code: tsx, schema: RING_SCHEMA });
+  seedComponent(ctx.project.dir, { tag: 'tsx-bar', file: 'component.tsx', code: tsx, schema: RING_SCHEMA });
   const r = await run('preview_component', { tag: 'tsx-bar', w: 600, h: 80, frames: 3, theme: 'light' });
   assert.deepEqual(r.errors, []);
   const a = fs.readFileSync(path.join(ctx.project.dir, r.frames[0].file));
@@ -182,7 +182,7 @@ test('ctx gives a component M3E motion and tokens: ease, tween, token and a seed
     });
   }
 }`;
-  await run('put_component', { tag: 'ctx-probe', code: probe, schema: { properties: {} } });
+  seedComponent(ctx.project.dir, { tag: 'ctx-probe', code: probe, schema: { properties: {} } });
   await run('put_asset', { name: 'probe', asset: { description: 'p', type: 'component', props: { tag: 'ctx-probe', w: 100, h: 100 } } });
   const p = await ctx.renderer.page({ asset: 'probe' });
   try {
@@ -214,7 +214,7 @@ test('ctx.wait holds the frame until what the component loads has settled; ctx.s
     ctx.wait(new Promise((r) => setTimeout(() => { this.dataset.done = '1'; r(); }, 300)));
   }
 }`;
-  await run('put_component', { tag: 'wait-probe', code: probe, schema: { properties: {} } });
+  seedComponent(ctx.project.dir, { tag: 'wait-probe', code: probe, schema: { properties: {} } });
   await run('put_asset', { name: 'waiter', asset: { description: 'w', type: 'component', props: { tag: 'wait-probe', w: 100, h: 100 } } });
   const p = await ctx.renderer.page({ asset: 'waiter' });
   try {
@@ -229,7 +229,7 @@ test('ctx.wait holds the frame until what the component loads has settled; ctx.s
 
 test('text cut off or hanging out inside a component is layout/overflow; text that wraps, or is still moving, is not', async () => {
   // a card that clips (overflow: hidden) with one label, and a word that rises into view through a mask by `rise`
-  await run('put_component', {
+  seedComponent(ctx.project.dir, {
     tag: 'clip-card',
     code: `export default class extends HTMLElement {
   renderAt(t, p) {
@@ -282,7 +282,7 @@ test('text cut off or hanging out inside a component is layout/overflow; text th
 
 test("a component's Hub cover is cut to what it draws, as the library's card is, and drawn again sharp, so a small one fills the market's card", async () => {
   const { coverOf } = await import('../ops/item-covers.ts');
-  await run('put_component', { tag: 'small-ring', code: RING, schema: { ...RING_SCHEMA, 'x-moga-preview': { w: 240, h: 240 } } });
+  seedComponent(ctx.project.dir, { tag: 'small-ring', code: RING, schema: { ...RING_SCHEMA, 'x-moga-preview': { w: 240, h: 240 } } });
   const warnings: string[] = [];
   const covers = await coverOf(ctx, 'small-ring', warnings);
   assert.deepEqual(warnings, []);
