@@ -7,40 +7,21 @@ import { TextField } from '../ui/field';
 import type { TsxEl } from '../../core/tsx-tree.ts';
 import { type Definition, instanceAttrs } from '../../core/tsx-inputs.ts';
 import { valueOf, sourceOf } from '../../core/tsx-values.ts';
-import { dependencies, layoutTargets, type Dependency } from '../../core/tsx-dependencies.ts';
+import { layoutTargets, type Dependency } from '../../core/tsx-dependencies.ts';
 import { findElement } from '../../core/tsx-attr.ts';
-import { layerGraph, type CompWire } from './graph-model';
+import { layerGraph } from './graph-model';
 import { editTsx, tsxOpen, tsxState } from './tsx-open';
 import { pickTsx } from './tsx-picked';
 import { reveal, revealAttribute } from './tsx-nodes';
 import { byName, focusParam, params, shown } from './params';
 import { mappedValue, readMap } from '../../core/tsx-mapping.ts';
 import { mappingInputValue } from './mapping-value';
-import { showMapping } from './graph-focus';
-import { graphMapping } from './graph-mapping';
 
 const label = 'text-(length:--type-label-medium) text-foreground';
 const tree = () => tsxOpen()!.tree;
 const leaf = (path: string) => path.split('/').at(-1)!;
-const name = (e: Dependency['to']) => e.path.split('/').slice(1).join('/') + '.' + e.attr;
-function editable(e: Dependency['to']) {
-  const at = findElement(tree(), e.path);
-  return 'el' in at && !!readMap(at.el.attrs[e.attr] ?? '');
-}
-function endpoint(e: Dependency['to']) {
-  const x = byName().get(name(e).replace(/\.(?=[^.]+$)/, '/'));
-  const at = findElement(tree(), e.path);
-  const src = 'el' in at ? at.el.attrs[e.attr] : undefined;
-  const m = src && readMap(src);
-  if (m) {
-    const n = mappedValue(m, mappingInputValue(m));
-    if (Number.isFinite(n)) return name(e) + ' = ' + Number(n.toFixed(3));
-  }
-  const v = x && params() ? shown(params()!, x) : 'el' in at ? at.el.attrs[e.attr] : undefined;
-  return name(e) + (v === undefined ? '' : ' = ' + String(v).slice(0, 65));
-}
 const traced = scoped<{ file: string; layer: string; attr: string } | null>(null);
-function locate(e: Dependency['to']) {
+export function locateEndpoint(e: Dependency['to']) {
   traced.set({ file: tsxOpen()!.path, layer: e.layer, attr: e.attr });
   const node = leaf(e.path);
   const parent = findElement(tree(), e.layer);
@@ -51,50 +32,8 @@ function locate(e: Dependency['to']) {
     pickTsx({ kind: 'layer', layer: e.layer });
     revealAttribute(e.layer);
   }
-  focusParam(name(e).replace(/\.(?=[^.]+$)/, '/'));
+  focusParam(e.path.split('/').slice(1).join('/') + '/' + e.attr);
 }
-export function Trace(props: { wire: CompWire | null; layer?: string }) {
-  const data = computed(() => dependencies(tree()));
-  const edges = () =>
-    data().edges.filter((e) =>
-      props.layer
-        ? (e.from.layer === props.layer || e.to.layer === props.layer) && e.from.layer !== e.to.layer
-        : !props.wire || (e.from.layer === props.wire.from && e.to.layer === props.wire.to && e.to.attr === props.wire.attr),
-    );
-  return (
-    <If when={edges().length || data().diagnostics.length}>
-      <Scroll class="max-h-24" testID="graph-trace">
-        <Each of={edges()} key={(e) => JSON.stringify(e)}>
-          {(e) => (
-            <View class="flex-row items-center gap-(--space-1)">
-              <Button size="sm" variant="text" testID={'graph-from-' + name(e().to)} label={endpoint(e().from)} onPress={() => locate(e().from)} />
-              <Text class={label}>→</Text>
-              <Button size="sm" variant="text" testID={'graph-to-' + name(e().to)} label={endpoint(e().to)} onPress={() => locate(e().to)} />
-              <If when={e().kind === 'prop'}>
-                <If
-                  when={editable(e().to)}
-                  else={<Button size="sm" variant="tonal" label={tr('graph.mapping')} onPress={() => graphMapping.set(name(e().to))} />}
-                >
-                  <Button
-                    size="sm"
-                    variant="tonal"
-                    testID={'graph-source-' + name(e().to)}
-                    label={tr('graph.source')}
-                    onPress={() => showMapping(e().to.path.split('/').slice(1).join('/'), e().to.attr)}
-                  />
-                </If>
-              </If>
-            </View>
-          )}
-        </Each>
-        <If when={data().diagnostics.length}>
-          <Text class={label}>{data().diagnostics.join(' · ')}</Text>
-        </If>
-      </Scroll>
-    </If>
-  );
-}
-
 export function LayoutInputs(props: { el: TsxEl; from?: string; close?: () => void }) {
   const inputs = () =>
     Object.entries(tree().definitions?.[props.el.tag]?.inputs ?? {})
@@ -191,10 +130,11 @@ export function InstanceGraph(props: { el: TsxEl; def: Definition; back: () => v
   const val = () => {
     const x = byName().get(props.el.id + '/' + current());
     const src = attrs()[current()];
-    if (src && readMap(src))
-      return endpoint({ layer: props.el.id, path: tree().root[0]!.id + '/' + props.el.id, attr: current() })
-        .split(' = ')
-        .at(-1);
+    const map = src && readMap(src);
+    if (map) {
+      const n = mappedValue(map, mappingInputValue(map));
+      if (Number.isFinite(n)) return String(Number(n.toFixed(3)));
+    }
     return x && params() ? String(shown(params()!, x)) : (attrs()[current()] ?? '—');
   };
   const boxes = () => graph().boxes;

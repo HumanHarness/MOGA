@@ -62,3 +62,10 @@ test('property rows reserve both the count and the diamond after tree indentatio
   assert.ok(!propertyFits(340, 'X', 'wide', true, 2));
   assert.ok(!propertyFits(216, '水平位置 px', 'number', true, 600));
 });
+
+test('a control with its diamond below the field fits the narrow tab, but long labels still wrap', () => {
+  assert.equal(propertyFits(136, '风力', 'number', true, 2, true), true);
+  assert.equal(propertyFits(136, '风力', 'number', true, 2), false);
+  assert.equal(propertyFits(136, 'Wind strength', 'number', true, 2, true), false);
+  assert.equal(propertyFits(106, '风力', 'number', true, 2, true), false);
+});

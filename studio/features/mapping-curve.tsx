@@ -4,14 +4,17 @@ import { Picker } from '../ui/select';
 import type { MappingCurve, Mapping } from '../../core/mapping-input.ts';
 import { mappedValue } from '../../core/tsx-mapping.ts';
 
+const items = () => [
+  { value: 'linear', title: tr('graph.linear') },
+  { value: 'quad', title: tr('graph.quad') },
+  { value: 'smooth', title: tr('graph.smooth') },
+  { value: 'step', title: tr('graph.threshold') },
+  { value: 'bezier', title: tr('graph.bezier') },
+];
+export function curveTitle(curve?: MappingCurve) {
+  return items().find((item) => item.value === (Array.isArray(curve) ? 'bezier' : curve))?.title ?? tr('graph.linear');
+}
 export function CurveChoice(props: { curve?: MappingCurve; onChange: (value: MappingCurve) => void; id: string }) {
-  const items = () => [
-    { value: 'linear', title: tr('graph.linear') },
-    { value: 'quad', title: tr('graph.quad') },
-    { value: 'smooth', title: tr('graph.smooth') },
-    { value: 'step', title: tr('graph.threshold') },
-    { value: 'bezier', title: tr('graph.bezier') },
-  ];
   return (
     <Picker
       label={tr('graph.mapping')}
