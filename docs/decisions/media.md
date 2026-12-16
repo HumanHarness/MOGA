@@ -67,6 +67,8 @@ system's GPU engine counters once a second (`\GPU Engine(*engtype_VideoDecode)\U
 processes, as Task Manager shows), and while the engine is under 85 % busy and a clip was turned away the cap rises by
 one; two samples at 97 % or more lower it by one, never below six. On BEAR-PC six 4K clips keep NVDEC at 98–100 %
 between cuts, so 4K plays as before, while eight 720p proxies keep it at 18–21 %, so every proxy decodes on the GPU.
+On Linux libav's NVDEC sessions take the same places (they were six, `HW_SESSIONS`), sampled through NVML's
+`nvmlDeviceGetDecoderUtilization` for CUDA's device; VA-API reports no such share, so its places stay at six.
 Throughput is no measure of room: 720p clips ask for fewer frames than the decoder gives, so their frames a second stop
 rising long before it is full, and timing each `ReadSample` measures the source reader's queue (0.05 ms for a frame
 decoded ahead). Both were tried first and capped the places at 1–3, 4K falling from about 115 to 45–85 fps. A place is
