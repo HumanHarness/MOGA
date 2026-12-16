@@ -505,8 +505,8 @@ function RowHeader(props: { row: PanelRow; slots: () => Slot[] }) {
         <If when={labelling() !== r.id}>
           <KeyChip row={r} />
         </If>
-        {/* the switches are a layer's (set_layers): an element of a composition in TSX has none yet */}
-        <If when={labelling() !== r.id && !r.tsx} else={<View class="h-8" />}>
+        {/* the switches are a layer's (set_layers), written in TSX as attributes of its element */}
+        <If when={labelling() !== r.id} else={<View class="h-8" />}>
           <View class="flex-row">
             {val('off') ? sw('off', 'eye-off', tr('timeline.switch_show'), false) : sw('off', 'eye', tr('timeline.switch_hide'), false)}
             {sw('solo', 'circle-dot', tr('timeline.switch_solo'), val('solo'))}
