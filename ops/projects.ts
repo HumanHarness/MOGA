@@ -117,14 +117,19 @@ export function listProjects(): ProjectEntry[] {
   return [...opened, ...foundProjects().filter((f) => !opened.some((o) => o.id === f.id))].map((e) => (e.missing ? e : { ...e, ...placeOf(e.dir, folders) }));
 }
 
-/** Where the cover of a project is kept, in each theme (project_cover makes it), relative to its folder. */
+/** Where the cover of a project is kept whole, in each theme (project_cover makes it), relative to its folder: what its
+ * cloud project takes. */
 export const COVER_FILE = (theme: 'light' | 'dark') => `out/cover/${theme}.png`;
+/** How wide the picture a Home card shows is: a card's width at twice its pixels, with room to spare. */
+export const COVER_CARD_WIDTH = 640;
+/** The cover shrunk to a card (a WebP of about 20 KB): what the Home shows, so it never decodes the whole picture. */
+export const COVER_CARD = (theme: 'light' | 'dark') => `out/cover/${theme}.webp`;
 /** What the Home shows of a project besides its name: the indexed folder it is in, its cover and how many compositions
  * it has. */
 function placeOf(dir: string, folders: string[]): Pick<ProjectEntry, 'folder' | 'cover' | 'compositions'> {
   const folder = folders.filter((f) => dir.startsWith(f + path.sep)).sort((a, b) => b.length - a.length)[0];
   const cover: NonNullable<ProjectEntry['cover']> = {};
-  for (const t of ['light', 'dark'] as const) if (fs.existsSync(path.join(dir, COVER_FILE(t)))) cover[t] = COVER_FILE(t);
+  for (const t of ['light', 'dark'] as const) if (fs.existsSync(path.join(dir, COVER_CARD(t)))) cover[t] = COVER_CARD(t);
   let compositions = 0;
   try {
     // a composition is compositions/<name>.json or <name>.tsx (one name counted once: a TSX file beside its JSON is the same)

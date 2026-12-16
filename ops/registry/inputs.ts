@@ -95,9 +95,15 @@ export const range = (ctx: Context, i: In): Range => {
   b = Math.max(a + 1, Math.min(b, frames));
   return { fromFrame: a, toFrame: b, from: a / fps, to: b / fps, frames: b - a };
 };
+/** The frame rate a composition or asset counts its frames at. */
+export const fpsOf = (ctx: Context, i: In) => tsxClock(ctx, i)?.fps ?? ctx.project.compiled(target(i)).meta.fps;
 export const toFrame = (ctx: Context, i: In, t: number | string) => {
   const tsx = tsxClock(ctx, i);
   if (tsx) return Math.min(tsx.frames - 1, Math.round(MG.toFrames(t, tsx.fps)));
   const c = ctx.project.compiled(target(i));
   return Math.min(c.frames - 1, Math.round(MG.toFrames(t, c.meta.fps, c.meta.bpm)));
 };
+
+/** Where plain stills of a target go. */
+export const stillsDir = (ctx: { outDir: string }, i: { asset?: string; composition?: string; lang?: string }) =>
+  path.join(ctx.outDir, 'stills', (i.asset || i.composition) + langSuffix(i));
