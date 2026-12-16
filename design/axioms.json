@@ -305,6 +305,7 @@
         "runtime/region.ts",
         "core/near.ts",
         "core/pick-under.ts",
+        "core/tsx-text.ts",
         "core/place-link.ts",
         "core/element-colors.ts",
         "ops/stage-server.ts",
