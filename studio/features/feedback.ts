@@ -6,7 +6,7 @@ import { keyPicked } from './key-picked';
 import { keyParams, rows } from './timeline-rows';
 import { track } from './consent';
 import { askShare } from './feedback-share';
-import { batch, effect, untracked } from 'nsh';
+import { batch, untracked } from 'nsh';
 import { togglesOne, type Held } from '../ui/held';
 import type { RpcInput } from '../../core/operation-rpc.ts';
 import { rpc, type Ref, type Region, type Timeline } from '../api';
@@ -41,7 +41,7 @@ import { isSound } from './tab-look';
 import { hiddenLayers, hiddenTracks, solo, soloLayers, soloTracks } from './visibility';
 export { hiddenTracks, solo, soloTracks };
 import { t as tr } from 'nsh/i18n';
-import { here, onScope, scoped, scopedComputed, scopeEffect } from '../scope';
+import { here, scoped, scopedComputed, scopedLinked, scopeEffect } from '../scope';
 
 /** The note open on the timeline, under its lane. */
 export const noteFocused = scoped<string | null>(null);
@@ -257,7 +257,9 @@ export type Subject = {
   /** What has no time of its own (a picture, a text): the note is on it whole, with no moment or stretch. */
   untimed?: boolean;
 };
-export const subject = scoped<Subject | null>(null);
+/** What the toolbar is about when not the pick ('批注' on what the tab shows, a tick's note, …): set, it holds until the
+ * pick changes, which takes the toolbar back to what is picked. */
+export const subject = scopedLinked<Subject | null>(() => (selection(), null));
 /** The object the tab in front previews, at the playhead. */
 export function previewed(): Subject | null {
   // a composition in TSX is its tab's, by the name its notes go to (store.ts noteComposition)
@@ -326,15 +328,6 @@ function markedOf(p: Subject): Selection {
   if (p.group) return { scope: 'scene', scene: p.element, from: p.t, to: to ?? p.t, label: p.label };
   return { scope: 'layer', scene: p.scene, layer: p.element, from: p.t, to: to ?? p.t, label: p.label };
 }
-// a pick made while it is open takes the toolbar back: from then on it is about what is picked
-onScope(() => {
-  let seen = untracked(selection);
-  effect(() => {
-    const s = selection();
-    if (s !== seen) untracked(() => subject.set(null));
-    seen = s;
-  });
-});
 
 /** The levels around a selection, from the component out to the whole video: the breadcrumb a person climbs. */
 /** One level of what the toolbar is about: a moment or stretch, an element, a nested composition, the film, an item. */
