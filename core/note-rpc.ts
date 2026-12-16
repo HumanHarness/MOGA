@@ -15,6 +15,20 @@ export const feedbackTags = {
   items: { type: 'string', minLength: 1 },
   description: 'Free text or symbols. No verdict, choice or taste rule is implied.',
 } as const;
+/** What a note or a reply points at besides its words (a person's @ and / in the Studio). */
+const noteMentions = {
+  type: 'array',
+  items: { type: 'string' },
+  description:
+    "What else it points at (a person's @ in the Studio), each kind:id: element:<composition>/<id>, composition:<name>, note:<id>, example:<id>, reference:<path>, media:<path> (a picture is a reference the person attached: look { media } at it and match it), asset:<name>; and skill:<name>, the skill the person asked to work with (a / in the Studio): read it (lookup skill:<name>) and follow it",
+} as const;
+/** An agent's words on a note: Markdown that cites what it means as the chat's replies do (agent/ref-material.ts
+ * CITING), which the Studio draws as chips in the line (studio/features/thread-message.tsx). */
+const said = (what: string) =>
+  ({
+    type: 'string',
+    description: `${what}. Markdown; point at what you changed or mean in the words with a mention, which the Studio shows as a chip that opens it (do not write its name again beside it): <mention kind="element" composition="<composition>" id="<element id>"/>, <mention kind="composition" id="<name>"/>, <mention kind="asset" id="<name>"/>, <mention kind="media" id="<path>"/>, <mention kind="reference" id="<path>"/>, <mention kind="commit" id="<commit>"/>. Use only ids a tool answer gave you.`,
+  }) as const;
 const threadInputs = {
   judge_feedback: {
     type: 'object',
@@ -34,7 +48,8 @@ const threadInputs = {
     properties: {
       ...subject,
       id: { type: 'string', description: 'Note id' },
-      text: { type: 'string', minLength: 1, description: 'The reply' },
+      text: { ...said('The reply'), minLength: 1 },
+      mentions: noteMentions,
     },
   },
   resolve_note: {
@@ -60,7 +75,13 @@ const threadInputs = {
   review_note: {
     type: 'object',
     required: ['id', 'verdict'],
-    properties: { ...subject, id: { type: 'string' }, verdict: { enum: ['accepted', 'not_fixed'] }, text: { type: 'string' } },
+    properties: {
+      ...subject,
+      id: { type: 'string' },
+      verdict: { enum: ['accepted', 'not_fixed'] },
+      text: said('What is still wrong, or why it is fixed'),
+      mentions: noteMentions,
+    },
   },
 } as const;
 
@@ -163,12 +184,7 @@ export const noteInputs = {
       about: { type: 'string', description: 'The id of the change (commit) this feedback is about: a person writing on a step of the history' },
       tags: feedbackTags,
       verdict: { enum: ['good', 'bad'], description: 'good: keep doing this; bad: never again' },
-      mentions: {
-        type: 'array',
-        items: { type: 'string' },
-        description:
-          "What else the note points at (a person's @ in the Studio), each kind:id: element:<composition>/<id>, composition:<name>, note:<id>, example:<id>, reference:<path>, media:<path>, asset:<name>",
-      },
+      mentions: noteMentions,
     },
   },
 } as const;
