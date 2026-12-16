@@ -3,11 +3,12 @@
 // 评论). With one of the three on, a drag on the frame moves the camera filming at the playhead: left and right turns it
 // round the plane drawn at life size (or round its target), up and down over it; a pan drags the scene under the
 // pointer; a dolly moves it forward as the pointer goes up or right, by a share of how far it stands from what it frames,
-// so it never passes through. The camera's rig is read once per drag
+// so it never passes through. With any of them on, a middle-button drag pans and the wheel dollies, as After Effects'
+// unified camera tool (a right press keeps the preview's menu). The camera's rig is read once per drag
 // (camera_rig); while the drag is held the stage draws the camera moved (tuned, not written), and letting go writes one
 // move_camera, one undo, through the held-value state machine as the transform box does (held-camera.ts). The
 // geometry is core/camera-moves.ts, the same the operation uses, so what is drawn is what is written.
-import { signal, untracked } from 'nsh';
+import { signal, untracked, type MouseEvent, type WheelEvent } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { dollyBy, type Move } from '../../core/camera-moves.ts';
 import { op } from '../api';
@@ -16,6 +17,7 @@ import { playhead, refresh, tell, timelineComposition } from '../store';
 import type { Point } from '../ui/spot';
 import { Segmented } from '../ui/tabs';
 import { DRAG_SLOP } from './double-press';
+import { LINE } from './wheel-scrub';
 import { cancelCamera, dropCamera, holdCamera, type CameraDrag, type Rigged } from './held-camera';
 import { rows } from './timeline-rows';
 
@@ -77,14 +79,11 @@ function draw(d: CameraDrag) {
   holdCamera(d, d.move);
 }
 
-/** A press on the frame (k: screen points per frame pixel; width: the frame's on screen): whether a camera tool takes
- * it. */
-export function cameraPress(e: Point, k: number, width: number): boolean {
-  const tool = untracked(cameraTool);
+/** A camera tool's drag begun at `from` (screen points), with `tool`; null when no camera tool is on. */
+function begin(tool: CameraDrag['tool'], from: [number, number], k: number, width: number): CameraDrag | null {
   const name = untracked(timelineComposition);
-  if (tool === 'select' || !name || !untracked(hasCamera)) return false;
+  if (untracked(cameraTool) === 'select' || !name || !untracked(hasCamera)) return null;
   const at = +Math.max(0, untracked(playhead)).toFixed(4);
-  const from: [number, number] = [e.locationX, e.locationY];
   const d: CameraDrag = { composition: name, at, from, k, width, to: null, tool, rig: null, move: null };
   drag = d;
   const w = here();
@@ -99,6 +98,58 @@ export function cameraPress(e: Point, k: number, width: number): boolean {
       }),
     (err: unknown) => w.run(() => (drag === d && (drag = null), tell(String((err as Error)?.message ?? err)))),
   );
+  return d;
+}
+
+/** A press on the frame (k: screen points per frame pixel; width: the frame's on screen): whether a camera tool takes
+ * it. */
+export function cameraPress(e: Point, k: number, width: number): boolean {
+  wheelDone();
+  return !!begin(untracked(cameraTool), [e.locationX, e.locationY], k, width);
+}
+
+/** The mouse moved over the frame: with a camera tool on, a middle-button drag pans, whichever tool it is, as After
+ * Effects' unified camera tool. Whether it took the move (then the frame's zoom does not). */
+export function cameraMiddle(e: MouseEvent, k: number, width: number): boolean {
+  if (e.pressedButton !== 'middle') return false;
+  if (!drag) {
+    wheelDone();
+    return !!begin('pan', [e.position.x, e.position.y], k, width);
+  }
+  if (drag.tool !== 'pan') return false;
+  drag.to = [e.position.x, e.position.y];
+  draw(drag);
+  return true;
+}
+
+/** A button let go over the frame: a middle-button pan written. */
+export const cameraMiddleUp = (e: MouseEvent) => e.button === 'middle' && drag?.tool === 'pan' && cameraRelease();
+
+/** How long the wheel rests before its dolly is written, ms. */
+const WHEEL_REST_MS = 300;
+let wheelRest: ReturnType<typeof setTimeout> | undefined;
+/** The wheel's dolly written now, if one is held. */
+function wheelDone() {
+  if (wheelRest === undefined) return;
+  clearTimeout(wheelRest);
+  wheelRest = undefined;
+  cameraRelease();
+}
+
+/** A wheel over the frame: with a camera tool on, turned up or down (no modifier) it dollies, up going in, by as much
+ * as a drag up the frame by as many points, as After Effects' wheel does with its camera tools. The wheel's notches
+ * are one move, written once the wheel rests. Whether it took the wheel. */
+export function cameraWheel(e: WheelEvent, k: number, width: number): boolean {
+  const m = e.modifiers;
+  if (m.shift || m.alt || m.control || m.platform || Math.abs(e.delta.x) > Math.abs(e.delta.y)) return false;
+  const points = e.delta.y * (e.deltaMode === 'lines' ? LINE : 1);
+  if (wheelRest === undefined && (drag || !begin('dolly', [0, 0], k, width))) return false;
+  clearTimeout(wheelRest);
+  wheelRest = setTimeout(wheelDone, WHEEL_REST_MS);
+  const d = drag!;
+  // a wheel turned down is a drag down: the camera backs away
+  d.to = [0, (d.to?.[1] ?? 0) + points];
+  draw(d);
   return true;
 }
 

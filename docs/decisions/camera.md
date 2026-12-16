@@ -332,7 +332,9 @@ three handle modes, named curves and springs as presets, and the source writes t
   cursor, by a share of its distance to what it frames (a drag across the whole frame quarters it), so a drag feels
   the same near or far and never passes through (revised 2026-12-16, after a check on a real GPU: a fixed pixels per
   point went through the scene on a small preview). One key cycles them (Shift+V; revised 2026-12-16: C stays 评论, the Studio's comment key); with the pointer,
-  left drag orbits, middle drag pans, wheel or right drag dollies.
+  left drag orbits, middle drag pans, wheel or right drag dollies. In the Studio (revised 2026-12-16), with any camera
+  tool on, a left drag does that tool, a middle drag pans and the wheel up or down dollies (its notches are one move,
+  written when it rests); a right press keeps the preview's menu, so there is no right-drag dolly.
 - **They edit the document.** Each drag is one operation (`move_camera { camera, at, orbit | pan | dolly }`), held and
   committed as the transform box (TB35) does through the held-value state machine; on a camera with keyframes it sets
   a keyframe at the playhead, as any value does.
@@ -409,12 +411,13 @@ As of 2026-12-16 (issues 1637 and 1639):
   and keyed at the moment when a value has keyframes. Task 9's camera tools on the preview (`studio/features/camera-tool.tsx`):
   选择 / 环绕 / 平移 / 推拉 in the preview's header on a composition with a camera, Shift+V stepping through them, a drag
   drawn through the held value (`held-camera.ts`, the rig read once with `camera_rig`) and written as one
-  `move_camera`, and 摄像机对准所选 in the frame's menu.
+  `move_camera`, and 摄像机对准所选 in the frame's menu; with a tool on, a middle-button drag pans and the wheel
+  dollies, held and written once.
 - **Not yet.** `orient="path"`; `controls` (6a) and `link_value`; a parent's own `rotateX` / `rotateY` carrying what
   follows it (`Node::carry` takes x, y, z, rotate and scale only, so a camera parented to a null turned on `rotateY`
   does not orbit yet); a layer's `rotateX` / `rotateY` with no camera (flat, it is drawn unturned); the dimmed bars
-  where a camera is not filming and the 变换 / 镜头 groups (task 8); task 9's orbit about the point under the cursor,
-  middle-button pan and wheel dolly, the free view with the frustum and the 3D path; the shutter A/B (task 10).
+  where a camera is not filming and the 变换 / 镜头 groups (task 8); task 9's orbit about the point under the cursor
+  (it needs the stage to report the depth under the pointer), the free view with the frustum and the 3D path; the shutter A/B (task 10).
 
 ## Sources
 
