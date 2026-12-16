@@ -5,8 +5,8 @@
 //! take, no longer cost an ffprobe scan, an ffmpeg process a clip, a conversion to RGB on the CPU and a pipe (#1669).
 //!
 //! Every frame of these codecs decodes on its own, so any frame is read and decoded straight from its sample: no
-//! seeking, no decoding forward. ProRes decodes its slices on the process's rayon threads, which every clip shares,
-//! into buffers it keeps; the frame's planes are handed over as they are (`Layout::Yuv`: 4:2:2 or 4:4:4, 16 bits a
+//! seeking, no decoding forward. A frame decodes on the decoding pool ([`pool`]), ProRes's slices spread over it,
+//! into buffers its clip keeps; the frame's planes are handed over as they are (`Layout::Yuv`: 4:2:2 or 4:4:4, 16 bits a
 //! sample, an alpha plane where ProRes 4444 has one) and turned into RGB on the GPU (`crate::yuv`), chroma spread as
 //! ffmpeg's conversion to RGB spread it, so a clip looks as it did when the ffmpeg process decoded it.
 
@@ -27,6 +27,45 @@ pub(super) fn open(path: &Path) -> Option<Result<Box<dyn Decoder>, Error>> {
         _ => return None,
     };
     Some(Clip::new(path, src, file, track, codec).map(|c| Box::new(c) as Box<dyn Decoder>))
+}
+
+/// The threads every clip's frames decode on, a slice of a ProRes frame each: one fewer than the computer has, and below
+/// the priority of the thread that draws. On BEAR-PC (16 threads) four 4K ProRes HQ clips decoding on rayon's global
+/// pool, 16 threads at the drawing thread's own priority, took it off the CPU for a time slice at each of its calls:
+/// the player drew 10.7 frames a second, 248 ms at p95; held to 2 threads it drew 59 (#1669). Decoding at a lower
+/// priority takes every core the drawing leaves, and the drawing never waits on it.
+fn pool() -> &'static rayon::ThreadPool {
+    static POOL: std::sync::OnceLock<rayon::ThreadPool> = std::sync::OnceLock::new();
+    POOL.get_or_init(|| {
+        rayon::ThreadPoolBuilder::new()
+            .num_threads(crate::parallel::available().saturating_sub(1).max(1))
+            .thread_name(|i| format!("moga-decode-{i}"))
+            .start_handler(|_| below_drawing())
+            .build()
+            .expect("the decoding threads start")
+    })
+}
+
+/// Lowers the calling thread's scheduling priority below the drawing thread's (which stays at the default).
+fn below_drawing() {
+    #[cfg(windows)]
+    // SAFETY: the pseudo handle of the calling thread, always valid for it.
+    unsafe {
+        use windows::Win32::System::Threading::{
+            GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL,
+        };
+        let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+    }
+    #[cfg(target_os = "linux")]
+    // SAFETY: plain system calls on the calling thread's own id; on Linux a thread's nice value is its own.
+    unsafe {
+        libc::setpriority(libc::PRIO_PROCESS, libc::gettid() as libc::id_t, 10);
+    }
+    #[cfg(target_os = "macos")]
+    // SAFETY: sets the calling thread's own quality of service.
+    unsafe {
+        libc::pthread_set_qos_class_self_np(libc::qos_class_t::QOS_CLASS_UTILITY, 0);
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -257,6 +296,14 @@ impl Decoder for Clip {
         self.stop.check()?;
         let index = index.min(self.order.len() - 1);
         self.read(self.order[index])?;
+        // decoded and packed on the decoding threads, below the drawing thread
+        pool().install(|| self.decode(index))
+    }
+}
+
+impl Clip {
+    /// The frame whose sample was just read ([`Clip::read`]), decoded and packed.
+    fn decode(&mut self, index: usize) -> Result<Picture, Error> {
         let failed =
             |e: &dyn std::fmt::Display| err(format!("{}: frame {index}: {e}", self.path.display()));
         match self.codec {
