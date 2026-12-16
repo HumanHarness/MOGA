@@ -3,8 +3,9 @@
 // 评论). With one of the three on, a drag on the frame moves the camera filming at the playhead: left and right turns it
 // round the plane drawn at life size (or round its target), up and down over it; a pan drags the scene under the
 // pointer; a dolly moves it forward as the pointer goes up or right, by a share of how far it stands from what it frames,
-// so it never passes through. With any of them on, a middle-button drag pans and the wheel dollies, as After Effects'
-// unified camera tool (a right press keeps the preview's menu). The camera's rig is read once per drag
+// so it never passes through. With any of them on and Alt held, a middle-button drag pans and the wheel dollies, as
+// After Effects' unified camera tool; without Alt the wheel and the middle button stay the preview's canvas (a right
+// press keeps the preview's menu). The camera's rig is read once per drag
 // (camera_rig); while the drag is held the stage draws the camera moved (tuned, not written), and letting go writes one
 // move_camera, one undo, through the held-value state machine as the transform box does (held-camera.ts). The
 // geometry is core/camera-moves.ts, the same the operation uses, so what is drawn is what is written.
@@ -108,11 +109,13 @@ export function cameraPress(e: Point, k: number, width: number): boolean {
   return !!begin(untracked(cameraTool), [e.locationX, e.locationY], k, width);
 }
 
-/** The mouse moved over the frame: with a camera tool on, a middle-button drag pans, whichever tool it is, as After
- * Effects' unified camera tool. Whether it took the move (then the frame's zoom does not). */
+/** The mouse moved over the frame: with a camera tool on, a middle-button drag begun with Alt held pans, whichever
+ * tool it is; without Alt the middle button stays the preview's canvas. Whether it took the move (then the frame's
+ * zoom does not). */
 export function cameraMiddle(e: MouseEvent, k: number, width: number): boolean {
   if (e.pressedButton !== 'middle') return false;
   if (!drag) {
+    if (!e.modifiers.alt) return false;
     wheelDone();
     return !!begin('pan', [e.position.x, e.position.y], k, width);
   }
@@ -136,12 +139,12 @@ function wheelDone() {
   cameraRelease();
 }
 
-/** A wheel over the frame: with a camera tool on, turned up or down (no modifier) it dollies, up going in, by as much
- * as a drag up the frame by as many points, as After Effects' wheel does with its camera tools. The wheel's notches
+/** A wheel over the frame: with a camera tool on and Alt held, turned up or down it dollies, up going in, by as much
+ * as a drag up the frame by as many points. Without Alt the wheel stays the preview's (time, zoom). The wheel's notches
  * are one move, written once the wheel rests. Whether it took the wheel. */
 export function cameraWheel(e: WheelEvent, k: number, width: number): boolean {
   const m = e.modifiers;
-  if (m.shift || m.alt || m.control || m.platform || Math.abs(e.delta.x) > Math.abs(e.delta.y)) return false;
+  if (!m.alt || m.shift || m.control || m.platform || Math.abs(e.delta.x) > Math.abs(e.delta.y)) return false;
   const points = e.delta.y * (e.deltaMode === 'lines' ? LINE : 1);
   if (wheelRest === undefined && (drag || !begin('dolly', [0, 0], k, width))) return false;
   clearTimeout(wheelRest);
