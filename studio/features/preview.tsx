@@ -11,6 +11,7 @@ import { spot, type Point } from '../ui/spot';
 import { wheelScrub } from './wheel-scrub';
 import { aroundWheel } from './preview-wheel';
 import { previewZoom, ZoomedFrame, type FrameZoom } from './preview-zoom';
+import { noteFrame } from './pick-toolbar';
 import type { Region } from '../api';
 import { Box } from '../ui/pick-box';
 import { rpc, WEB } from '../api';
@@ -251,6 +252,7 @@ function Canvas(props: { width: number; height: number; onDown?: () => void; zoo
   let transforming = false;
   const grant = (e: Point, guided = false) => {
     if (!guided) props.onDown?.();
+    if (!guided) noteFrame({ x: e.pageX, y: e.pageY }, { x: e.locationX, y: e.locationY }, k());
     began = Date.now();
     playing.set(false);
     lassoing = !guided && pickTool() === 'lasso';
@@ -312,6 +314,7 @@ function Canvas(props: { width: number; height: number; onDown?: () => void; zoo
         // a middle-button drag moves a zoomed-in picture, wherever on the frame it starts (preview-zoom.tsx)
         onMouseMove={bind((e) => {
           if (layoutDragging() || props.zoom?.middle(e) || e.pressedButton || playing() || from()) return;
+          noteFrame(e.pagePosition, e.position, k());
           hover.move(e.position.x, e.position.y);
         })}
         onMouseLeave={bind(hover.leave)}

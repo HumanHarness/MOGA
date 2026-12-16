@@ -1,4 +1,5 @@
-// A pick shows a small toolbar next to where the hand let go, and nothing else (docs/decisions/feedback.md#pick-toolbar):
+// A pick shows a small toolbar, and nothing else (docs/decisions/feedback.md#pick-toolbar): picked on the timeline it
+// sits by where the hand let go, picked on the frame under the picked box, which it follows when the box is dragged;
 // its 批注 (C) opens the words on what is picked, Esc closes them and leaves the pick, Esc again lets the pick go.
 // nsh test --target web test/pick-toolbar.test.tsx, against a freshly seeded demo (node scripts/studio-seed.ts).
 import { expect, open, test } from 'nsh/test';
@@ -54,4 +55,45 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.keyboard.press('escape');
     await app.waitUntil(() => !app.shows('id:pick-toolbar'), { timeout: 3000 });
     expect(app.shows('id:selection-toolbar')).toBe(false);
+  });
+
+for (const colorScheme of ['light', 'dark'] as const)
+  test(`picked on the frame, the toolbar sits under the picked box and keeps out of the way of a drag (${colorScheme})`, async () => {
+    const app = await open('../App.tsx', {
+      locale: 'zh-CN',
+      width: 1600,
+      height: 1000,
+      colorScheme,
+      network: 'live',
+      storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
+    });
+    await app.waitFor('id:stage-ready', { timeout: 30000 });
+    await app.keyboard.press('mod+k');
+    await app.type('id:palette-input', 'intro');
+    await app.waitFor('id:palette-row-composition:intro', { timeout: 5000 });
+    await app.press('id:palette-row-composition:intro');
+    await app.waitFor('id:tab-composition-intro', { timeout: 5000 });
+    await app.press('id:rail-timeline');
+    await app.waitFor('id:timeline-clip-headline', { timeout: 10000 });
+    await app.press('id:element-row-headline');
+    await app.waitFor('id:picked-box-headline', { timeout: 10000 });
+    await app.wait(800);
+    // pressed on the frame, on the headline: the toolbar under its box (over it when there is no room), not on it
+    await app.press('id:picked-box-headline');
+    await app.waitFor('id:pick-toolbar', { timeout: 5000 });
+    await app.wait(600);
+    const box = app.layout('id:picked-box-headline')!;
+    const bar = app.layout('id:pick-toolbar')!;
+    expect(bar.y >= box.y + box.height || bar.y + bar.height <= box.y).toBe(true);
+    expect(Math.abs(bar.x + bar.width / 2 - (box.x + box.width / 2))).toBeLessThan(bar.width / 2 + 8);
+    await app.screenshot(out(`pick-toolbar-frame-${colorScheme}`));
+    // dragged, the box moves (the toolbar keeps out of the way meanwhile); let go, the toolbar is back under it
+    await app.drag('id:picked-box-headline', { x: 120, y: 0 });
+    await app.waitUntil(() => Math.abs(app.layout('id:picked-box-headline')!.x - box.x - 120) < 10, { timeout: 15000 });
+    await app.waitFor('id:pick-toolbar', { timeout: 5000 });
+    await app.wait(400);
+    const moved = app.layout('id:picked-box-headline')!;
+    const again = app.layout('id:pick-toolbar')!;
+    expect(Math.abs(again.x + again.width / 2 - (moved.x + moved.width / 2))).toBeLessThan(again.width / 2 + 8);
+    await app.keyboard.press('mod+z');
   });

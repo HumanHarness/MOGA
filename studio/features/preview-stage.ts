@@ -26,7 +26,7 @@ import { bakeScale, previewMotion, previewScale } from './preview-quality';
 import { previewMapping } from './held-mapping';
 import { loadRevision, loadWhat, nativeStageShown, refusedByEngine, stagePage, tsxShown, unplayable } from './stage-page';
 import { drawFrame, frameReset, shown } from './frame-owed';
-import { looking, picksOf, playFrom } from './feedback';
+import { looking, picksOf, playFrom, workArea } from './feedback';
 import { othersPicks } from './presence';
 import { landedPicks } from './presence-changed';
 import { litPicks } from './feedback-lit';
@@ -545,8 +545,8 @@ export function onMessage(data: string) {
     }
     const t = (m as unknown as { t: number }).t;
     if (own.record?.(t, false)) return;
-    // a layer's tab plays its element's stretch over and over
-    const span = layerSpan();
+    // a layer's tab plays its element's stretch over and over, and with loop on the work area (timeline.md §7.5)
+    const span = layerSpan() ?? (looping() ? workArea() : null);
     if (span && t >= span.to - 1e-6) {
       playhead.set(span.from);
       post({ type: 'play', t: span.from });
@@ -578,7 +578,7 @@ export function onMessage(data: string) {
   } else if (m.type === 'boxes') onBoxes((m as { boxes?: FollowedBox[] }).boxes ?? []);
   else if (m.type === 'ended') {
     if (st().record?.(duration(), true)) return;
-    const from = layerSpan()?.from ?? (looping() ? 0 : null);
+    const from = layerSpan()?.from ?? (looping() ? (workArea()?.from ?? 0) : null);
     if (from === null) {
       // it stops on the last frame, where the next play starts it again from the beginning
       playhead.set(lastFrame());

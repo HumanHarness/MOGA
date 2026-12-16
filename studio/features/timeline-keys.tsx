@@ -3,8 +3,8 @@
 // keyframe before), its value at the playhead as a number field (held-key.ts), the keyframe toggle (filled when a keyframe sits at the playhead: a press takes it out, hollow: a
 // press puts one in with the value there) and › (the next); its lane draws the value's keyframes as diamonds on the
 // composition's clock, a faint line between two. The values come from element_params, read again with the rows.
-// Picked keyframes (key-pick.ts, held-picked.ts) are drawn larger; a value's name pressed picks all its keyframes; with
-// two or more picked, a toolbar floats over them with their ease and delete. Resting on a keyframe opens a popover under
+// Picked keyframes (key-pick.ts, held-picked.ts) are drawn larger; a value's name pressed picks all its keyframes; the
+// pick toolbar then carries their ease, curves, copy and delete (KeyActions). Resting on a keyframe opens a popover under
 // it with its own value, ease and delete.
 // Design: docs/decisions/timeline.md#keyframe-rows.
 import { keyShape, type KeyShape } from '../../core/key-shape.ts';
@@ -70,8 +70,6 @@ const leavePop = () => {
   const w = here();
   leaving = setTimeout(() => w.run(() => !untracked(keyPop)?.pinned && keyPop.set(null)), LEAVE_MS);
 };
-/** About how wide the picked keyframes' toolbar is, to centre it over them (px). */
-const TOOLBAR = 180;
 
 /** Opens a layer (or, open the same way already, closes it). */
 export function toggleOpen(id: string, how: Opened, w = here()) {
@@ -413,48 +411,40 @@ const pickedTimes = () => {
   });
 };
 
-/** With two or more keyframes picked, a toolbar floats over the lanes above them: their ease (the one they share, else
- * 自定义), the curves (the curve area under the lanes, a panel per value they are on), copy (⌘V pastes them at the
- * playhead) and delete. `left` places it on the panel from a moment on the composition's clock. */
-export function KeyToolbar(props: { left: (t: number) => number }) {
+/** The picked keyframes' own actions, on the pick toolbar before 批注 (docs/decisions/feedback.md#pick-toolbar): their
+ * ease (the one they share, else 自定义), the curves (the curve area under the lanes, a panel per value they are on),
+ * copy (⌘V pastes them at the playhead) and delete. */
+export function KeyActions(props: { size: 'sm' | 'lg' }) {
   const w = here();
-  const ks = () => pickedTimes();
-  const mid = () => (Math.min(...ks().map((x) => x.t)) + Math.max(...ks().map((x) => x.t))) / 2;
   const shared = () => {
-    const names = new Set(ks().flatMap((x) => (x.stop ? [easeName(x.stop.ease)] : [])));
+    const names = new Set(pickedTimes().flatMap((x) => (x.stop ? [easeName(x.stop.ease)] : [])));
     return names.size === 1 ? [...names][0]! : names.size ? 'custom' : null;
   };
   return (
-    <If when={ks().length >= 2}>
-      <View
-        class="absolute flex-row items-center gap-(--space-1) rounded-(--radius-full) bg-secondary-container p-(--space-1) shadow-lg"
-        style={{ top: 4, left: Math.max(0, props.left(mid()) - TOOLBAR / 2) }}
-        testID="timeline-key-toolbar"
-      >
-        <Picker
-          items={[...EASES.map((e) => ({ value: e.value, title: tr(`preview.ease_${e.value}`) })), { value: 'custom', title: tr('preview.ease_custom') }]}
-          value={shared()}
-          placeholder={tr('preview.params_ease')}
-          onChange={(v) => {
-            const e = EASES.find((x) => x.value === v);
-            if (e) easePicked(e.ease, w);
-          }}
-          label={tr('preview.params_ease')}
-          size="sm"
-          testID="timeline-key-ease"
-        />
-        <IconButton
-          icon="spline"
-          label={curvesOfPicked().length ? tr('timeline.keys_curve') : tr('timeline.keys_curve_off')}
-          size="sm"
-          disabled={!curvesOfPicked().length}
-          onPress={() => laneCurves.set(curvesOfPicked())}
-          testID="timeline-key-curve"
-        />
-        <IconButton icon="copy" label={tr('timeline.keys_copy')} size="sm" onPress={() => void copyPickedKeys()} testID="timeline-key-copy" />
-        <IconButton icon="trash" label={tr('timeline.keys_delete')} size="sm" onPress={() => void deletePickedKeys(w)} testID="timeline-key-delete" />
-      </View>
-    </If>
+    <>
+      <Picker
+        items={[...EASES.map((e) => ({ value: e.value, title: tr(`preview.ease_${e.value}`) })), { value: 'custom', title: tr('preview.ease_custom') }]}
+        value={shared()}
+        placeholder={tr('preview.params_ease')}
+        onChange={(v) => {
+          const e = EASES.find((x) => x.value === v);
+          if (e) easePicked(e.ease, w);
+        }}
+        label={tr('preview.params_ease')}
+        size={props.size}
+        testID="timeline-key-ease"
+      />
+      <IconButton
+        icon="spline"
+        label={curvesOfPicked().length ? tr('timeline.keys_curve') : tr('timeline.keys_curve_off')}
+        size={props.size}
+        disabled={!curvesOfPicked().length}
+        onPress={() => laneCurves.set(curvesOfPicked())}
+        testID="timeline-key-curve"
+      />
+      <IconButton icon="copy" label={tr('timeline.keys_copy')} size={props.size} onPress={() => void copyPickedKeys()} testID="timeline-key-copy" />
+      <IconButton icon="trash" label={tr('timeline.keys_delete')} size={props.size} onPress={() => void deletePickedKeys(w)} testID="timeline-key-delete" />
+    </>
   );
 }
 

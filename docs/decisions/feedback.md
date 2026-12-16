@@ -138,9 +138,17 @@ source does not churn the feedback.
 
 <a id="pick-toolbar"></a>
 
-A pick (elements on the frame or the timeline, clips, keyframes, a stretch of the ruler) shows a small floating toolbar
-next to where the hand let go, with the actions of that pick (调整, hide, crop; for keyframes the ease, 曲线, copy and
-delete; for a stretch, loop) and then 批注 (C) and 引用 (⇧C). Nothing else opens on a pick.
+A pick (elements on the frame or the timeline, clips, keyframes, a stretch of time) shows a small floating toolbar with
+the actions of that pick (调整, hide, crop; for keyframes the ease, 曲线, copy and delete; for a stretch alone, loop) and
+then 批注 (C) and 引用 (⇧C). Nothing else opens on a pick.
+
+- **Where it sits** (_changed 2026-12-16_, #1653). Picked on the frame, it sits under the picked box (over it when there
+  is no room below), never where the pointer let go, so it never covers a handle; it follows the box as the stage draws
+  it, and hides while the box is moved, scaled or turned, coming back when the hand lets go. Picked anywhere else (the
+  timeline, a keyframe row, the range bar), it sits under where the hand let go (over it when there is no room).
+- **Keyframes** carry their ease, 曲线, copy and delete on this toolbar; there is no second toolbar over the lanes.
+- **The words** (批注) open beside the frame they are about (at its right, else at its left, else under it), never
+  over it, until the person moves them.
 
 - 批注 opens a small composer by the pick; sending keeps the feedback with the pick as its targets (held for the batch,
   [studio §17](studio.md#feedback-batch)).
@@ -152,11 +160,13 @@ The selection toolbar's card rows ([studio §5](studio.md#selection-model)) no l
 Why: a pick now moves things (the transform box, the motion path, dragging clips and keys), so opening a writing panel
 on every pick got in the way of editing.
 
-Enforced by: `PickToolbar` in `studio/features/pick-toolbar.tsx` (placed where the hand let go when the pick changed,
-so a press on the toolbar itself never moves it); the words (`studio/features/selection-toolbar.tsx`) show only once
-批注 or C opens them; Esc closes the words and keeps the pick. `studio/test/pick-toolbar.test.tsx`; other Studio tests
-open the words with `openWords` (`studio/test/words.ts`). The words open over the hand until the person moves them (`handNow`); keyframes picked when
-they open are kept as their targets (`add_note { keys }`, a keys target first so the time follows them).
+Enforced by: `PickToolbar` in `studio/features/pick-toolbar.tsx` (placed by the picked box on the frame,
+`pickedOnFrame`, else where the hand let go when the pick changed, so a press on the toolbar itself never moves it;
+hidden while `transforming`); the keyframes' actions are `KeyActions` in `studio/features/timeline-keys.tsx`; the
+words (`studio/features/selection-toolbar.tsx`) show only once 批注 or C opens them; Esc closes the words and keeps the
+pick. `studio/test/pick-toolbar.test.tsx`; other Studio tests open the words with `openWords` (`studio/test/words.ts`).
+The words open beside the frame until the person moves them (`besideFrame`); keyframes picked when they open are kept
+as their targets (`add_note { keys }`, a keys target first so the time follows them).
 `studio/test/key-note.test.tsx`, and `add_note` with keys in `test/feedback-carry.test.ts`.
 
 ## 10. The feedback bar, its cards and the panel

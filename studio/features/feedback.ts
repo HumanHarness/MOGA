@@ -490,6 +490,30 @@ export function dropEnd() {
   const { from } = span();
   setSpan(from, from);
 }
+/** The work area (docs/decisions/timeline.md §7.5): the pick's stretch when it has one, null when it is a moment. The same
+ * value as the words' start and end, the band on the time ruler and the lanes, what playing loops and what export can
+ * take; set by I/O, the range bar under the ruler or a box drawn on the lanes. */
+export const workArea = scopedComputed(() => (hasEnd() ? span() : null));
+/** The work area given up: a stretch picked alone goes, a pick with one is about the moment it was picked at again. */
+export function dropWorkArea() {
+  const s = selection();
+  if (subject()) return dropEnd();
+  if (!s || s.to === undefined || s.to <= (s.from ?? 0)) return;
+  if (s.scope === 'range') return selection.set(null);
+  const t = +untracked(playhead).toFixed(3);
+  selection.set({ ...s, from: t, to: t });
+}
+/** Elements picked with a stretch of time (a box drawn over the lanes): the elements, from–to their stretch. */
+export function pickWithStretch(picks: ElementPick[], from: number, to: number) {
+  pickMany(picks);
+  if (picks.length) setSpan(from, to, untracked(playhead));
+}
+/** Only a stretch of time picked, whatever was picked before (the range bar, or Alt and a box on the lanes). */
+export function pickStretch(from: number, to: number) {
+  if (subject()) return setSpan(from, to, untracked(playhead));
+  selection.set(null);
+  setSpan(from, to, untracked(playhead));
+}
 /** When what is picked is on screen: its elements' (or its scene's) time in the film, the band a stretch is chosen in. */
 export const life = scopedComputed<{ start: number; end: number } | null>(() => {
   const s = selection();

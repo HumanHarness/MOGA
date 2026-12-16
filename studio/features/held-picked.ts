@@ -2,7 +2,7 @@
 // adapter of held-value.ts. While it is dragged only the rows move (the picked diamonds drawn that many frames over);
 // letting go writes one move_keyframes (with Alt, copy: they stay where they were too), against the version the rows were read at, so a change made meanwhile elsewhere
 // is refused and said, never written over. Delete (the delete shortcut) writes one delete_keyframes, an ease from the
-// floating toolbar one ease_keyframes.
+// pick toolbar one ease_keyframes.
 // Design: docs/decisions/timeline.md#keyframe-rows, §6 held gestures.
 import { untracked } from 'nsh';
 import { t as tr } from 'nsh/i18n';
