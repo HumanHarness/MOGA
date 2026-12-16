@@ -31,7 +31,7 @@ function current(t: Target) {
   const d = validDraft();
   if (d && label(d) === label(t)) return d.map;
   const raw = original(t);
-  return raw ? readMap(raw) : null;
+  return raw ? readMap(raw, tsxOpen()?.tree) : null;
 }
 export const focusedMap = scopedComputed(() => {
   const t = focus();
