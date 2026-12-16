@@ -25,8 +25,8 @@
 
 use std::sync::Mutex;
 
-/// Places before anything is sampled, and the fewest a saturated decoder falls to: the fixed count this replaces (six
-/// clips was what BEAR-PC's 4K films had), so a film plays no worse than before.
+/// Hardware places before anything is sampled, and the fewest a saturated decoder falls to: the fixed count this
+/// replaces (six clips was what BEAR-PC's 4K films had), so a film plays no worse than before.
 pub const START: usize = 6;
 /// Busy share under which the decoder has room for one more clip.
 pub const ROOM: f64 = 0.85;
@@ -60,46 +60,82 @@ pub struct Places {
 
 impl Default for Places {
     fn default() -> Self {
-        Places {
-            state: Mutex::new(State {
-                held: 0,
-                cap: START,
-                refused: false,
-                full: 0,
-            }),
-        }
+        Places::new(START)
     }
 }
 
 struct State {
     held: usize,
-    /// places the decoder's busy share allows now
+    /// places the busy share allows now
     cap: usize,
-    /// a clip was turned away at the cap since the last sample
-    refused: bool,
+    /// the fewest it falls to
+    floor: usize,
+    /// clips turned away at the cap since the last sample
+    refused: usize,
     /// saturated samples in a row
     full: u32,
 }
 
 static PLACES: std::sync::OnceLock<Places> = std::sync::OnceLock::new();
+static SOFTWARE: std::sync::OnceLock<Places> = std::sync::OnceLock::new();
 
-/// The process's places.
+/// The process's places on the hardware decoder.
 pub fn places() -> &'static Places {
     PLACES.get_or_init(Places::default)
 }
 
+/// Threads a software decoder splits a frame over: enough to keep up with one clip, leaving the rest to the other
+/// clips and the encoder (libav's `thread_count`).
+pub fn software_threads() -> usize {
+    (crate::parallel::available() / 2).clamp(1, 8)
+}
+
+/// The process's places for decoding in software (#1656): one for each clip decoding on the CPU, capped by the
+/// computer's CPU busy share as the hardware places are by the decoder's ([`sample_cpu`]). At the least as many as the
+/// cores hold software decoders at once ([`software_threads`]), so a computer that is busy anyway still plays.
+pub fn software() -> &'static Places {
+    SOFTWARE.get_or_init(|| {
+        if crate::parallel::threads() {
+            let _ = std::thread::Builder::new()
+                .name("moga-cpu-busy".into())
+                .spawn(sample_cpu);
+        }
+        Places::new((crate::parallel::available() / software_threads()).max(1))
+    })
+}
+
 impl Places {
+    /// Places that start at, and never fall below, `floor`.
+    pub fn new(floor: usize) -> Self {
+        Places {
+            state: Mutex::new(State {
+                held: 0,
+                cap: floor,
+                floor,
+                refused: 0,
+                full: 0,
+            }),
+        }
+    }
+
     /// A place, taken before the clip's reader is opened ([`fits`] then checks its frames against video memory).
     /// `extra` places past the cap are given to clips read ahead for a coming cut, as the clips they replace are about
     /// to let go of theirs.
     pub fn take(&'static self, extra: usize) -> Option<Place> {
         let mut s = self.state.lock().unwrap();
         if s.held >= s.cap + extra {
-            s.refused = true;
+            s.refused += 1;
             return None;
         }
         s.held += 1;
         Some(Place { places: self })
+    }
+
+    /// A place whatever the cap: for a clip let in by [`Places::offer`] a moment before, which a clip opening at the
+    /// same time may have filled.
+    pub fn hold(&'static self) -> Place {
+        self.state.lock().unwrap().held += 1;
+        Place { places: self }
     }
 
     /// Whether a place would be given now (asked before anything is opened for one).
@@ -108,7 +144,19 @@ impl Places {
         s.held < s.cap + extra
     }
 
-    /// A sample of the decode engine's busy share, 0 to 1, over the second before it.
+    /// Whether a clip about to open would get a place now; if not, it counts as turned away, so the cap may rise.
+    pub fn offer(&self) -> bool {
+        let mut s = self.state.lock().unwrap();
+        if s.held < s.cap {
+            return true;
+        }
+        s.refused += 1;
+        false
+    }
+
+    /// A sample of the busy share, 0 to 1, over the second before it. With room and clips turned away, the cap rises by
+    /// as many places as the room holds at what each held place costs now (one when none is held), at most one per
+    /// clip turned away; saturated for [`FULL_FOR`] samples, it falls by one.
     pub fn busy(&self, share: f64) {
         let mut s = self.state.lock().unwrap();
         let refused = std::mem::take(&mut s.refused);
@@ -116,13 +164,19 @@ impl Places {
             s.full += 1;
             if s.full >= FULL_FOR {
                 s.full = 0;
-                s.cap = (s.cap - 1).max(START);
+                s.cap = (s.cap - 1).max(s.floor);
             }
             return;
         }
         s.full = 0;
-        if share < ROOM && refused {
-            s.cap += 1;
+        if share < ROOM && refused > 0 {
+            let each = share / s.held.max(1) as f64;
+            let fit = if s.held > 0 && each > 0.0 {
+                ((ROOM - share) / each) as usize
+            } else {
+                1
+            };
+            s.cap += fit.clamp(1, refused);
         }
     }
 
@@ -131,10 +185,76 @@ impl Places {
         self.state.lock().unwrap().held
     }
 
-    /// The cap the decoder's busy share sets now (for tests and reports).
+    /// The cap the busy share sets now (for tests and reports).
     pub fn cap(&self) -> usize {
         self.state.lock().unwrap().cap
     }
+}
+
+/// Samples the computer's CPU busy share once a second for [`software`]: all processes, as a software decoder competes
+/// with every one of them. Where the system gives no such times nothing is sampled and the software places stay at
+/// their floor.
+fn sample_cpu() {
+    let Some(mut last) = cpu_times() else {
+        return;
+    };
+    loop {
+        std::thread::sleep(std::time::Duration::from_secs(1));
+        let Some(now) = cpu_times() else {
+            continue;
+        };
+        let (busy, total) = (now.0.saturating_sub(last.0), now.1.saturating_sub(last.1));
+        last = now;
+        if total > 0 {
+            software().busy(busy as f64 / total as f64);
+        }
+    }
+}
+
+/// The CPU time spent busy and in all since boot, in the system's own units, summed over cores.
+#[cfg(target_os = "linux")]
+fn cpu_times() -> Option<(u64, u64)> {
+    // the first line of /proc/stat: cpu user nice system idle iowait irq softirq steal guest guest_nice, in ticks
+    let stat = std::fs::read_to_string("/proc/stat").ok()?;
+    let ticks: Vec<u64> = stat
+        .lines()
+        .next()?
+        .split_whitespace()
+        .skip(1)
+        .take(8)
+        .map(|n| n.parse().ok())
+        .collect::<Option<_>>()?;
+    let total: u64 = ticks.iter().sum();
+    let idle = ticks[3] + ticks.get(4).copied().unwrap_or(0);
+    Some((total - idle, total))
+}
+
+#[cfg(windows)]
+fn cpu_times() -> Option<(u64, u64)> {
+    use windows::Win32::Foundation::FILETIME;
+    let (mut idle, mut kernel, mut user) = (
+        FILETIME::default(),
+        FILETIME::default(),
+        FILETIME::default(),
+    );
+    // SAFETY: three FILETIMEs the call writes
+    unsafe {
+        windows::Win32::System::Threading::GetSystemTimes(
+            Some(&mut idle),
+            Some(&mut kernel),
+            Some(&mut user),
+        )
+    }
+    .ok()?;
+    let t = |f: FILETIME| (u64::from(f.dwHighDateTime) << 32) | u64::from(f.dwLowDateTime);
+    // kernel time includes the idle time
+    let total = t(kernel) + t(user);
+    Some((total - t(idle), total))
+}
+
+#[cfg(not(any(target_os = "linux", windows)))]
+fn cpu_times() -> Option<(u64, u64)> {
+    None
 }
 
 #[cfg(test)]
@@ -212,6 +332,49 @@ mod tests {
         assert!(p.take(0).is_none());
         p.busy(0.9);
         assert_eq!(p.cap(), START);
+    }
+
+    #[test]
+    fn a_decoder_with_room_takes_as_many_as_its_room_holds_at_once() {
+        // eight 720p proxies software-decoding: two held at 20% of the CPU, six turned away
+        let p: &'static Places = Box::leak(Box::new(Places::new(2)));
+        let _held = [p.take(0).unwrap(), p.take(0).unwrap()];
+        for _ in 0..6 {
+            assert!(!p.offer());
+        }
+        // each held one costs 10%: the room to 85% holds six more, as many as were turned away
+        p.busy(0.2);
+        assert_eq!(p.cap(), 8);
+        // with less room, fewer
+        let q: &'static Places = Box::leak(Box::new(Places::new(2)));
+        let _held = [q.take(0).unwrap(), q.take(0).unwrap()];
+        for _ in 0..6 {
+            assert!(!q.offer());
+        }
+        q.busy(0.6);
+        assert_eq!(q.cap(), 2 + 1);
+    }
+
+    #[test]
+    fn a_clip_let_in_holds_its_place_whatever_the_cap() {
+        let p: &'static Places = Box::leak(Box::new(Places::new(1)));
+        assert!(p.offer());
+        let a = p.hold();
+        // a clip opening at the same moment was let in too
+        let b = p.hold();
+        assert_eq!(p.held(), 2);
+        assert!(!p.offer());
+        drop((a, b));
+        assert!(p.offer());
+    }
+
+    #[test]
+    fn a_saturated_computer_keeps_the_software_floor() {
+        let p: &'static Places = Box::leak(Box::new(Places::new(2)));
+        for _ in 0..10 {
+            p.busy(1.0);
+        }
+        assert_eq!(p.cap(), 2);
     }
 
     #[test]

@@ -222,6 +222,11 @@ impl Backend for Libav {
         super::places::places().room(super::PREROLL_STEPS)
     }
 
+    fn has_room(&self) -> bool {
+        self.hardware != Hardware::Off && !devices().is_empty() && super::places::places().offer()
+            || super::places::software().offer()
+    }
+
     fn open_preroll(&self, path: &Path) -> Result<Box<dyn Decoder>, Error> {
         Clip::open(path, self.hardware, true).map(|c| Box::new(c) as Box<dyn Decoder>)
     }
@@ -238,6 +243,8 @@ struct Clip {
     ctx: *mut ff::AVCodecContext,
     /// on a hardware device, with its pixel format there and its place among the sessions
     hw: Option<(ff::AVPixelFormat, Session)>,
+    /// its place among the software decoders ([`super::places::software`]) while it decodes in software
+    cpu: Option<super::places::Place>,
     packet: *mut ff::AVPacket,
     frame: *mut ff::AVFrame,
     soft: *mut ff::AVFrame,
@@ -292,6 +299,7 @@ impl Clip {
             codec: ptr::null(),
             ctx: ptr::null_mut(),
             hw: None,
+            cpu: None,
             packet: unsafe { ff::av_packet_alloc() },
             frame: unsafe { ff::av_frame_alloc() },
             soft: unsafe { ff::av_frame_alloc() },
@@ -463,8 +471,10 @@ impl Clip {
                     (*self.ctx).opaque = format as c_int as usize as *mut std::ffi::c_void;
                     (*self.ctx).get_format = Some(get_format);
                     self.hw = Some((format, session));
+                    self.cpu = None;
                 }
                 None => {
+                    self.cpu = Some(super::places::software().hold());
                     // threads enough to keep up, leaving the rest to the encoder and the other clips
                     let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
                     (*self.ctx).thread_count = (cores / 2).clamp(1, 8) as c_int;
