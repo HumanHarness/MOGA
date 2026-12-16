@@ -196,7 +196,10 @@ if (command === 'keys') {
   for (const [k, { arch, file }] of builds.entries()) {
     // the MOGA the app carries, for this OS and architecture (scripts/engine-build.ts); emptied again below
     await buildEngine(target, arch ?? process.arch, { sign, npm: k === 0 });
-    run('nsh', ['package', '--target', target, '-o', OUT, ...(arch ? ['--arch', arch] : []), ...(sign ? ['--sign', sign] : [])], STUDIO);
+    // without --sign, nsh (0.10, longbridge/nsh#6154) leaves the Mac app unsigned and writes no update archive: `-` signs
+    // it ad hoc, as a test build has always been
+    const signAs = sign ?? (target === 'macos' ? '-' : undefined);
+    run('nsh', ['package', '--target', target, '-o', OUT, ...(arch ? ['--arch', arch] : []), ...(signAs ? ['--sign', signAs] : [])], STUDIO);
     const archive = archives(a.version).find((f) => f.includes(`-${target}-${file}`));
     if (!archive) fail(`nsh package wrote no update archive for ${target}${arch ? ` ${arch}` : ''} in ${OUT}`);
     if (target === 'windows') {
