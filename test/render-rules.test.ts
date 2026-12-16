@@ -249,12 +249,12 @@ test('look: one time is that frame; a stretch is a grid with a caption band unde
   const sheet = probe(picked.file);
   assert.ok(sheet.w > sheet.h, `3 across, 2 down: ${sheet.w}x${sheet.h}`);
   await assert.rejects(run('look', { composition: 'teaser', t: [1, 2], from: 0, to: 3 }), /one of the two/);
-  // through MCP the answer carries the picture (a project of its own: MOGA converts the one it opens to TSX)
+  // through MCP the answer carries the picture (a project of its own: MOGA converts the one it opens to TSX and sets its JSON assets aside, so it looks at a composition)
   const client = new Client({ name: 't', version: '1' });
   const env = Object.fromEntries(Object.entries(process.env).filter((e): e is [string, string] => e[1] !== undefined));
   await client.connect(new StdioClientTransport({ command: process.execPath, args: [path.join(REPO, 'cli/moga.ts'), 'mcp', '--project', tmpProject()], env }));
   try {
-    const r = (await client.callTool({ name: 'look', arguments: { asset: 'botCard', t: 2 } })) as { content: { type: string; mimeType?: string }[] };
+    const r = (await client.callTool({ name: 'look', arguments: { composition: 'teaser', t: 2 } })) as { content: { type: string; mimeType?: string }[] };
     assert.deepEqual(
       r.content.map((c) => c.mimeType ?? c.type),
       ['text', 'image/jpeg'],
@@ -264,7 +264,7 @@ test('look: one time is that frame; a stretch is a grid with a caption band unde
       name: 'run',
       arguments: {
         calls: [
-          { name: 'look', input: { asset: 'botCard', t: [1, 2] } },
+          { name: 'look', input: { composition: 'teaser', t: [1, 2] } },
           { name: 'info', input: {} },
         ],
       },

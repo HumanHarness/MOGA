@@ -4,16 +4,17 @@ import { computed, Scroll, signal, Text, View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { here, scoped, scopedComputed } from '../scope';
 import { open } from '../panels';
-import { playhead } from '../store';
+import { mappingInputValue as input } from './mapping-value';
+import { CurveChoice, MappingPlot } from './mapping-curve';
 import { Button, IconButton } from '../ui/button';
 import { Slider, NumberField } from '../ui/scrub';
 import { MappingEditor, canMap } from './graph-mapping';
 import { controls } from '../../core/tool-bindings.ts';
 import { mappedValue, mapSource, readMap, planMapping, type Mapping } from '../../core/tsx-mapping.ts';
-import { valueOf, valueAt } from '../../core/tsx-values.ts';
+import { valueOf } from '../../core/tsx-values.ts';
 import type { MappingInput } from '../../core/mapping-input.ts';
 import { editTsx, tsxOpen, tsxState } from './tsx-open';
-import { focusParam, byName, params, shown } from './params';
+import { focusParam } from './params';
 import { pickTsx } from './tsx-picked';
 import { draft, validDraft, original } from './held-mapping';
 import { viewOnlyNow } from './read-only';
@@ -50,19 +51,14 @@ function stops(m: Mapping) {
 function asInput(m: Mapping, n: number) {
   return m.min === 0 && m.max === 1 ? fmt(n * 100) + '%' : fmt(n);
 }
-function input(m: Mapping) {
-  const x = byName().get(m.element + '/' + m.attr),
-    p = params();
-  if (x && p) return Number(shown(p, x));
-  const raw = original(m),
-    v = raw ? valueOf(raw) : null;
-  return v?.kind === 'number' ? v.n : v?.kind === 'keys' && v.numeric ? valueAt(v.stops, playhead()) : NaN;
-}
 function setFocus(t: Target) {
   const file = tsxOpen();
   if (!file) return;
   focus.set({ element: t.element, attr: t.attr, path: file.path });
   open('graph');
+}
+export function clearMappingFocus() {
+  focus.set(null);
 }
 export function showMapping(element: string, attr: string) {
   setFocus({ element, attr });
@@ -235,7 +231,7 @@ export function MappingDetail(props: { reveal: (path: string[], attr: string) =>
   const preview = (map: Mapping | null) => {
     const file = tsxOpen(),
       expected = original(t());
-    if (file && expected !== undefined && map) draft.set({ ...t(), path: file.path, expected, map, compare: false });
+    if (file && expected !== undefined && map && !viewOnlyNow()) draft.set({ ...t(), path: file.path, expected, map, compare: false });
     advanced.set(false);
   };
   const source = () => {
@@ -259,43 +255,50 @@ export function MappingDetail(props: { reveal: (path: string[], attr: string) =>
         <Text class="text-destructive">{tsxState().refused}</Text>
       </If>
       <Scroll class="flex-1" contentClass="grow justify-center py-(--space-2)">
-        <View class={narrow() ? '' : 'flex-row items-center'}>
-          <View class={node()}>
-            <Button size="sm" variant="text" icon="sliders-horizontal" label={driverName(m())} testID="mapping-driver" onPress={source} />
-            <Text class={number + ' tabular-nums'} testID="mapping-input">
-              {asInput(m(), input(m()))}
-            </Text>
-            <Text class={small + ' truncate tabular-nums'}>
-              {label(m())}
-              {stops(m()) ? '    ◆ ' + stops(m()) : ''}
-            </Text>
-          </View>
-          <Wire narrow={narrow()} />
-          <View class={node().replace('bg-surface-container', 'bg-secondary-container')}>
-            <View class="flex-row items-center">
-              <Text class={title + ' flex-1 truncate'}>{tr('graph.upper')}</Text>
-              <If when={canMap()}>
-                <IconButton size="sm" icon="sliders-horizontal" label={tr('graph.mapping')} testID="mapping-more" onPress={() => advanced.set(!advanced())} />
-              </If>
+        <If
+          when={!advanced()}
+          else={
+            <Scroll horizontal>
+              <MappingEditor detail={{ ...t(), map: m(), preview }} />
+            </Scroll>
+          }
+        >
+          <View class={narrow() ? '' : 'flex-row items-center'}>
+            <View class={node()}>
+              <Button size="sm" variant="text" icon="sliders-horizontal" label={driverName(m())} testID="mapping-driver" onPress={source} />
+              <Text class={number + ' tabular-nums'} testID="mapping-input">
+                {asInput(m(), input(m()))}
+              </Text>
+              <Text class={small + ' truncate tabular-nums'}>
+                {label(m())}
+                {stops(m()) ? '    ◆ ' + stops(m()) : ''}
+              </Text>
             </View>
-            <High target={t()} prefix="mapping" />
-            <Text class={small + ' tabular-nums'}>
-              {asInput(m(), m().min)} → {fmt(m().low)} · {asInput(m(), m().max)} → {fmt(m().high)}
-            </Text>
+            <Wire narrow={narrow()} />
+            <View class={node().replace('bg-surface-container', 'bg-secondary-container')}>
+              <View class="flex-row items-center">
+                <View class="flex-1">
+                  <CurveChoice id="mapping-curve" curve={m().curve} onChange={(curve) => preview({ ...m(), curve, clamp: curve !== 'linear' || m().clamp })} />
+                </View>
+                <If when={canMap()}>
+                  <IconButton size="sm" icon="sliders-horizontal" label={tr('graph.mapping')} testID="mapping-more" onPress={() => advanced.set(!advanced())} />
+                </If>
+              </View>
+              <MappingPlot map={m()} input={input(m())} change={preview} />
+              <High target={t()} prefix="mapping" />
+              <Text class={small + ' tabular-nums'}>
+                {asInput(m(), m().min)} → {fmt(m().low)} · {asInput(m(), m().max)} → {fmt(m().high)}
+              </Text>
+            </View>
+            <Wire narrow={narrow()} />
+            <View class={node()}>
+              <Button variant="text" size="sm" icon="layers" testID="mapping-output" label={label(t())} onPress={() => show(t())} />
+              <Text class={number + ' tabular-nums'} testID="mapping-result">
+                {fmt(mappedValue(m(), input(m())))}
+              </Text>
+              <Convert target={t()} prefix="mapping" />
+            </View>
           </View>
-          <Wire narrow={narrow()} />
-          <View class={node()}>
-            <Button variant="text" size="sm" icon="layers" testID="mapping-output" label={label(t())} onPress={() => show(t())} />
-            <Text class={number + ' tabular-nums'} testID="mapping-result">
-              {fmt(mappedValue(m(), input(m())))}
-            </Text>
-            <Convert target={t()} prefix="mapping" />
-          </View>
-        </View>
-        <If when={advanced()}>
-          <Scroll horizontal>
-            <MappingEditor detail={{ ...t(), map: m(), preview }} />
-          </Scroll>
         </If>
       </Scroll>
     </View>

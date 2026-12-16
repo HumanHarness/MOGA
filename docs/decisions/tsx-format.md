@@ -355,6 +355,31 @@ Hub runs the same check on publish (the engine's Wasm in the Worker), so nothing
 and its listing says the format version it needs. A component written for 0.x (a custom element drawing DOM) is not
 the 1.0 format: it comes in only through the converter, or as a code element of its own.
 
+## Retiring the 0.x component format
+
+A definition is shared. A placement owns its id, timing, parameter overrides and keyframes. Preview Tabs should
+show the same property controls for a placement regardless of how its picture is drawn. Editing one placement
+leaves the definition and every other placement alone.
+
+The 0.x starter generated a class with `renderAt` and a separate `schema.json`. We removed that operation and its
+template without an alias. A file named `component.tsx` can still contain this DOM class. Inspect the export when
+migrating it.
+
+1. **Convert a copy.** Run `convert_project` on the old project. The converter translates known elements directly
+   or imports a TSX definition such as `@moga/components/stat-tile.tsx`. For a local DOM component without a
+   translation it can generate a page under `pages/<tag>/` and place it with `<Html>`. Keep this page with the
+   project. Check the conversion report for missing sources and unsupported behavior before accepting the result.
+2. **Verify each placement.** Compare ids, default and overridden values, timing, animated values and frames
+   before and after conversion. The original JSON is kept in `archive/json/`. Undo the conversion as one change
+   if the result differs. Keep the original source and package files until the converted copy works on its own.
+3. **Move the remaining callers.** Move component writes, listing, preview and parameter inspection to TSX
+   definitions and instances. Move package import, export, Hub previews and sample projects off the DOM folder
+   contract. Verify old packages can still be converted on import, including on a clean machine.
+4. **Delete the old path.** Once those callers have moved, remove the 0.x operations, schema reader, bundling
+   and stage code specific to project components from normal authoring and playback. Keep any required 0.x reader
+   in the migration tool only. Test opening a converted project with that tool absent. The `Html` element remains
+   available to authors who need a browser.
+
 <a id="outside"></a>
 
 ## How someone outside MOGA starts

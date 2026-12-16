@@ -4093,8 +4093,8 @@ struct Compiler<'s, 'r> {
     /// the keyframes under the expression being compiled (`{ keys, expr: (value, t) => … }`): `value`, and what
     /// `loopOut`, `loopIn` and `valueAt` read
     own: Option<Arc<Vec<Key>>>,
-    /// Earlier literal controls on the composition clock. Sharing their keys keeps each read constant in size.
-    controls: HashMap<String, Expr>,
+    /// Numeric inputs already compiled on this composition clock, indexed by element and attribute.
+    controls: HashMap<String, HashMap<&'static str, Expr>>,
     /// Only numeric arrows may read controls. Remember the source even when the expression folds to a constant.
     reading: Option<Vec<String>>,
     /// the clips elements are in, innermost last: (start, duration) in seconds, which an expression reads as `start`
@@ -5228,24 +5228,7 @@ impl Compiler<'_, '_> {
         };
         let (id, mut props) = self.attrs(el, Some(kind), &[]);
         let id = id.unwrap_or_default();
-        if kind == Kind::Null
-            && !self.in_component
-            && self.clip.len() == 1
-            && !props.contains_key("start")
-            && !props.contains_key("duration")
-            && let Some(param) = props.get("value")
-        {
-            let value = match param {
-                Param::Fixed(Value::Num(n)) => Some(Expr::Num(*n)),
-                Param::Keys(keys) if keys.iter().all(|k| k.live.is_none()) => {
-                    Some(Expr::Keys(Arc::new(keys.clone())))
-                }
-                _ => None,
-            };
-            if let Some(value) = value {
-                self.controls.insert(id.clone(), value);
-            }
-        }
+        self.remember_inputs(&id, &props, None);
         if kind == Kind::Html {
             self.page_check(el, &id);
         }
@@ -5562,6 +5545,58 @@ impl Compiler<'_, '_> {
         }
     }
 
+    // Called only after every argument was checked. A forward or self reference
+    // cannot resolve. Keep layout, per-copy values and retimed sources local.
+    fn remember_inputs(&mut self, id: &str, props: &Props, component: Option<&Component>) {
+        if self.in_component
+            || self.clip.len() != 1
+            || self.layer.is_some()
+            || [
+                "start", "duration", "time", "speed", "offset", "loop", "inPoint",
+            ]
+            .iter()
+            .any(|k| props.contains_key(k))
+        {
+            return;
+        }
+        let mut inputs = HashMap::new();
+        for (&name, param) in props {
+            let expr = match param {
+                Param::Fixed(Value::Num(n)) => Expr::Num(*n),
+                Param::Keys(keys) if keys.iter().all(|k| k.live.is_none()) => {
+                    Expr::Keys(Arc::new(keys.clone()))
+                }
+                // Bound substitution while allowing chains of simple numeric mappings.
+                Param::Expr(p)
+                    if !p.uses_arg
+                        && !p.uses_i
+                        && !p.uses_u
+                        && !p.reads_layout
+                        && p.code.len() <= 256
+                        && p.keys
+                            .iter()
+                            .flat_map(|keys| keys.iter())
+                            .all(|k| k.live.is_none()) =>
+                {
+                    let Some(expr) = p.written() else { continue };
+                    expr.clone()
+                }
+                _ => continue,
+            };
+            inputs.insert(name, expr);
+        }
+        if let Some(c) = component {
+            for d in &c.params {
+                if d.ty == Type::Number && !props.contains_key(d.name) {
+                    inputs.insert(d.name, Expr::Num(d.default.unwrap_or(0.)));
+                }
+            }
+        }
+        if !inputs.is_empty() {
+            self.controls.insert(id.to_owned(), inputs);
+        }
+    }
+
     /// A component placed: a group (with a group's own attributes) holding the component's elements, each value that
     /// names a parameter filled in with what this instance gives it.
     fn instance(&mut self, el: &JSXElement, tag: &str, c: &Component) -> Option<Node> {
@@ -5570,6 +5605,7 @@ impl Compiler<'_, '_> {
         let (id, props) = self.attrs(el, Some(Kind::Group), &extra);
         self.filter_instance = false;
         let id = id.unwrap_or_default();
+        self.remember_inputs(&id, &props, Some(c));
         if el
             .children
             .iter()
@@ -6824,6 +6860,30 @@ impl Compiler<'_, '_> {
             );
         }
         if name == "ease" {
+            if let [Expression::ArrayExpression(a), progress] = args.as_slice() {
+                let mut points = [0.; 4];
+                let valid = a.elements.len() == 4
+                    && a.elements.iter().enumerate().all(|(i, item)| {
+                        let Some(n) = item.as_expression().and_then(number) else {
+                            return false;
+                        };
+                        points[i] = n;
+                        n.is_finite() && (i % 2 == 1 || (0.0..=1.0).contains(&n))
+                    });
+                if !valid {
+                    return bad(
+                        self,
+                        "ease([x1,y1,x2,y2], progress) needs four finite numbers with x in 0..1"
+                            .into(),
+                        c.span,
+                        None,
+                    );
+                }
+                return Some(Expr::Ease(
+                    Arc::new(Ease::CubicBezier(points)),
+                    Box::new(self.lower(progress, spec, el)?),
+                ));
+            }
             let (Some(Expression::StringLiteral(n)), Some(s), 2 | 3) =
                 (args.first(), args.get(1), args.len())
             else {
@@ -7334,21 +7394,25 @@ impl Compiler<'_, '_> {
                         _ => None,
                     };
                     if c.arguments.len() == 2
-                        && literal(1) == Some("value")
+                        && let Some(attr) = literal(1)
                         && let Some(id) = literal(0)
-                        && let Some(value) = self.controls.get(id)
+                        && let Some(value) = self.controls.get(id).and_then(|props| props.get(attr))
                         && let Some(reads) = self.reading.as_mut()
                         && (self.clip.len() == 1
                             || (self.clip.len() == 2
                                 && self.layer.is_some()
                                 && self.clip[1].0 == 0.0))
                     {
-                        reads.push(id.to_owned());
+                        reads.push(if attr == "value" {
+                            id.to_owned()
+                        } else {
+                            format!("{id}.{attr}")
+                        });
                         return Some(value.clone());
                     }
                     return bad(
                         self,
-                        "prop needs an earlier top-level Null with a numeric value or keys, in a numeric expression on the composition clock",
+                        "prop needs an earlier top-level numeric attribute on the composition clock, without layout, retiming or a cycle",
                         c.span,
                         Some(r#"t => prop("wind", "value")"#.into()),
                     );
@@ -12794,6 +12858,29 @@ export default (
         assert_eq!(c.value_at("r", "w", 0.5), Some(serde_json::json!(20.0)));
         assert!(compile(&source.replace(r#"prop("wind""#, r#"prop("r""#)).errors() > 0);
         assert!(compile(&source.replace(r#""value""#, r#""x""#)).errors() > 0);
+    }
+
+    #[test]
+    fn numeric_input_chain_uses_the_same_clock_and_rejects_forward_reads() {
+        let src = r#"export default (
+          <Composition id="chain" width={100} height={100} fps={4} duration={2}>
+            <Rect id="one" w={[{at:0,value:0},{at:1,value:1}]} h={12} fill="red" />
+            <Rect id="two" w={t => 32 * ease([0,0,1,1], prop("one","w"))} h={12} fill="red" />
+            <Rect id="three" w={t => prop("two","w") / 2} h={12} fill="red" />
+          </Composition>
+        );"#;
+        let out = compile(src);
+        assert_eq!(out.errors(), 0, "{:?}", out.diagnostics);
+        let comp = out.comp.unwrap();
+        let w = comp.value_at("three", "w", 0.5).unwrap().as_f64().unwrap();
+        assert!((w - 8.0).abs() < 1e-8);
+        for bad in [
+            src.replace("prop(\"one\"", "prop(\"three\""),
+            src.replace("[0,0,1,1]", "[-1,0,1,1]"),
+            src.replace("id=\"one\"", "id=\"one\" start={1}"),
+        ] {
+            assert!(compile(&bad).errors() > 0);
+        }
     }
 
     #[test]

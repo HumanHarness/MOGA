@@ -33,32 +33,37 @@ const RING_SCHEMA = {
   },
 };
 
-test('new_component starts a working component that list_components lists beside the packages the project imported', async () => {
-  const made = await run('new_component', { tag: 'hello-card', description: 'A greeting' });
+test('the retired DOM starter has no operation or alias', async () => {
+  assert.ok(!registry.describe().some((op) => op.name === 'new_component'));
+  await assert.rejects(run('new_component', { tag: 'hello-card' }), /unknown operation/);
+  assert.ok(!fs.existsSync(path.join(ctx.project.dir, 'components/hello-card')));
+});
+
+test('list_components lists a 0.x component beside the packages the project imported', async () => {
+  const made = await run('put_component', { tag: 'hello-card', code: RING, schema: RING_SCHEMA });
   assert.deepEqual(made.files, ['components/hello-card/component.js', 'components/hello-card/schema.json']);
   assert.ok(fs.existsSync(path.join(ctx.project.dir, 'components/hello-card/component.js')));
   const all = await run('list_components', {});
   const mine = all.find((c: any) => c.tag === 'hello-card');
   assert.equal(mine.source, 'project');
-  assert.deepEqual(mine.animatable, ['progress']);
+  assert.deepEqual(mine.animatable, ['value']);
   assert.equal(all.find((c: any) => c.tag === 'm3e-button').source, 'project');
   const one = await run('list_components', { tag: 'hello-card' });
-  assert.match(one.code, /renderAt\(t, props, ctx\)/);
-  assert.equal(one.properties.label.default, 'Hello');
-  await assert.rejects(run('new_component', { tag: 'hello-card' }), /exists already/);
+  assert.equal(one.code, RING);
+  assert.equal(one.properties.label.default, 'Done');
 });
 
 test('a component started and undone can be started again, and is not listed meanwhile', async () => {
-  await run('new_component', { tag: 'undo-card' });
+  await run('put_component', { tag: 'undo-card', code: RING, schema: RING_SCHEMA });
   await run('undo', {});
   assert.ok(!(await run('list_components', {})).some((c: any) => c.tag === 'undo-card'));
-  const again = await run('new_component', { tag: 'undo-card' });
+  const again = await run('put_component', { tag: 'undo-card', code: RING, schema: RING_SCHEMA });
   assert.equal(again.tag, 'undo-card');
 });
 
 test('names, schemas and code are checked before they are written', async () => {
-  await assert.rejects(run('new_component', { tag: 'card' }), /hyphen/);
-  await assert.rejects(run('new_component', { tag: 'moga-mine' }), /reserved/);
+  await assert.rejects(run('put_component', { tag: 'card', code: RING, schema: RING_SCHEMA }), /hyphen/);
+  await assert.rejects(run('put_component', { tag: 'moga-mine', code: RING, schema: RING_SCHEMA }), /reserved/);
   await assert.rejects(run('put_component', { tag: 'x-y', code: RING }), /does not exist/);
   await assert.rejects(run('put_component', { tag: 'x-y', code: RING, schema: { properties: { a: { type: 'colour' } } } }), /type "colour"/);
   await assert.rejects(
@@ -78,10 +83,10 @@ test('put_component check: true checks and builds but writes nothing; a source t
   const broken = 'export default class extends HTMLElement {\n  renderAt(t) {\n    return (1 + ;\n  }\n}';
   await assert.rejects(run('put_component', { tag: 'x-check', code: broken, schema: RING_SCHEMA, check: true }), /does not parse: component\.js:3:\d+ /);
   // an existing component is left exactly as it was
-  await run('new_component', { tag: 'x-kept' });
+  await run('put_component', { tag: 'x-kept', code: RING, schema: RING_SCHEMA });
   const file = path.join(ctx.project.dir, 'components/x-kept/component.js');
   const was = fs.readFileSync(file, 'utf8');
-  await run('put_component', { tag: 'x-kept', code: RING, check: true });
+  await run('put_component', { tag: 'x-kept', code: RING.replace('100', '200'), check: true });
   assert.equal(fs.readFileSync(file, 'utf8'), was);
 });
 

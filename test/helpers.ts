@@ -9,3 +9,9 @@ export function tmpProject(example = 'tobs') {
   fs.cpSync(path.join(REPO, 'examples', example), dir, { recursive: true, filter: (s) => !s.includes(`${path.sep}out`) });
   return dir;
 }
+
+/** A complete 0.x definition for exercising package metadata before conversion. */
+export const legacyComponent = {
+  code: 'export default class extends HTMLElement { renderAt(t, props) { this.textContent = props.label; } }',
+  schema: { properties: { label: { type: 'string', default: 'Hello' } } },
+};

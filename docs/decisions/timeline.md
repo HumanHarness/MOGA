@@ -594,6 +594,10 @@ Every shape comes from `studio/ui/cursors.ts`, by its rule there; the timeline a
 
 Grips win over the body, the playhead's line wins over a bar, and a keyframe wins over the bar it lies on.
 
+On the frame the pointer keeps the arrow, except over a picked element's transform box ([§7.19](#transform-box)): a
+scale handle shows the resize arrows the way it pulls as the box is turned (`resizeCursor`), and the turn handle or the
+ring just outside a corner shows the open hand, closed while turning (`turnCursor`), until NSH has a turning shape.
+
 ### 7.10 Playhead and time ruler
 
 <a id="playhead"></a>
@@ -793,7 +797,8 @@ share one box around them all, with their own boxes drawn thin inside. A drag on
 edges and middle to the frame's and to the other elements' (a dashed line shows each), Shift keeping to one axis; a
 corner handle scales evenly from the one across from it (`scale`; Alt: from the middle), Shift on it freely (both
 stretches, `scaleX` and `scaleY`), and a side handle stretches that one axis (`scaleX` or `scaleY`), along the element's
-own axes (several picked: each along its own); just
+own axes (several picked: each along its own); the turn handle (a ring on a stem 24 pt above the middle of the top edge,
+square to it, as Figma and Keynote draw it) or just
 outside a corner turns it around its anchor, several around their box's middle (Shift: steps of 15°); ⌘ or Ctrl on the
 anchor moves the anchor alone (Pan Behind), so nothing moves on the frame. A thin box (a line of text) drops the handles
 too near its middle, so a drag on it still moves it. While dragging, the stage draws the change tuned, not written

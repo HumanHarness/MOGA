@@ -207,15 +207,12 @@ and every later turn holds it without reading the canvas again:
   description, steps with the measured curve and duration), so layers move with `motion: [{ "use": … }]`
   instead of hand keys. If the M3 scheme stays, set `seed`/`variant` to the nearest one. `taste`
   must list no diagnostics.
-- **Signature and element pieces → project components.** Each piece a film will show (the
-  Signature, a card, a pill, a device, a character) becomes `components/<tag>/` with `new_component`
-  and `put_component`: the template's markup and CSS, colours through `ctx.token('taste.ink')` or
-  the CSS variables, words as `x-m3e-text` props, what moves as `x-m3e-animatable` props drawn from
-  `t` (the canvas's loops become props a composition keys; no timers). `preview_component <tag>` in
-  light and dark, beside the piece in the canvas, until they match. The Palette, Fonts, Type scale
+- **Signature and element pieces → TSX components.** Give each reusable piece a file in `components/`.
+  Declare its text, colours and motion as parameters. Import it into a composition and key each placement
+  independently. Use `look` in light and dark and compare with the canvas. The Palette, Fonts, Type scale
   and Application pieces stay in the canvas.
-- **Check it.** `list_tokens`, `taste`, `list_components`; then build a first shot with
-  them and `look` at it beside the source. Name what still differs.
+- **Check it.** `list_tokens`, `taste`, then build a first shot and `look` at it beside the source.
+  Name what still differs.
 
 The source's pictures, names and logos never enter the project: not as media, tokens, components
 or `forbiddenNames` exceptions. Its words go into `forbiddenNames`.

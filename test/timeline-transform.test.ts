@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { createContext } from '../ops/context.ts';
 import { registry } from '../ops/registry.ts';
 import { apply, inQuad, invert, multiply, placementMatrix, quadOf, type PreviewBox } from '../core/preview-boxes.ts';
-import { changed, dragTo, grab, handleBox, handles, placementOf } from '../core/transform-gesture.ts';
+import { changed, dragTo, grab, handleBox, handles, placementOf, turnHandle } from '../core/transform-gesture.ts';
 import type { Doc } from '../core/types.ts';
 import { tmpProject } from './helpers.ts';
 
@@ -133,6 +133,16 @@ test('transform box gestures: what a press takes hold of, and what a drag change
   assert.deepEqual(grab([a], [90, 45], 4), { kind: 'move' });
   assert.deepEqual(grab([a], [125, 64], 4), { kind: 'rotate' });
   assert.equal(grab([a], [10, 10], 4), null);
+  // the turn handle: 24 px out from the top edge's middle, square to it, and turning with the box
+  assert.deepEqual(turnHandle(a, 24).at, [100, 16]);
+  assert.deepEqual(grab([a], [100, 17], 4, false, 24), { kind: 'rotate' });
+  assert.equal(grab([a], [100, 17], 4), null);
+  const turned = (() => {
+    const matrix = placementMatrix({ x: 100, y: 50, scale: 1, rotate: 90, anchorX: 20, anchorY: 10 });
+    return { ...a, matrix, quad: quadOf(matrix, 40, 20) };
+  })();
+  const out = turnHandle(turned, 24).at;
+  assert.ok(Math.abs(out[0] - 134) < 1e-9 && Math.abs(out[1] - 50) < 1e-9, `turned a quarter, the handle is to the right: ${out}`);
   // a move snaps its left edge (80) to the frame's centre (100) when it comes within reach
   const m = dragTo([a], { kind: 'move' }, [100, 50], [117, 50], {}, [], frame, 4);
   assert.deepEqual(m.change.move, { x: 20, y: 0 });
@@ -166,8 +176,8 @@ test('transform box gestures: what a press takes hold of, and what a drag change
   });
   // turned a quarter, its own x runs down the frame: a stretch of it makes it taller on the frame
   const turnedM = placementMatrix({ x: 100, y: 50, scale: 1, rotate: 90, anchorX: 20, anchorY: 10 });
-  const turned: PreviewBox = { ...a, matrix: turnedM, quad: quadOf(turnedM, 40, 20) };
-  const tall = changed([turned], { stretch: { x: 2 }, pivot: { x: 100, y: 50 } })[0]!;
+  const quarter: PreviewBox = { ...a, matrix: turnedM, quad: quadOf(turnedM, 40, 20) };
+  const tall = changed([quarter], { stretch: { x: 2 }, pivot: { x: 100, y: 50 } })[0]!;
   assert.deepEqual(
     tall.quad.map((p) => p.map((v) => Math.round(v))),
     [
