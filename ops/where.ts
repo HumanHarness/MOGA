@@ -30,6 +30,15 @@ function nestingOf(c: Compiled, group: string): string[] {
   return out;
 }
 
+/** The part of t..to (or the moment t) an element on screen from start to end is in, on the film's clock; none when it
+ * is not on screen then. A moment at its end is past it, as the frame there no longer draws it. */
+function partOf(span: { start: number; end: number }, t: number, to?: number): { from: number; to: number } | undefined {
+  if (to === undefined) return t >= span.start && t < span.end ? { from: t, to: t } : undefined;
+  const from = Math.max(t, span.start);
+  const end = Math.min(to, span.end);
+  return end > from ? { from, to: end } : undefined;
+}
+
 /** Where feedback at `at` on `composition` points, as the composition is now. */
 export function whereOf(p: Project, composition: string, at: WhereAt): Where {
   const c = p.compiled({ composition });
@@ -49,6 +58,7 @@ export function whereOf(p: Project, composition: string, at: WhereAt): Where {
     const l = compiled.get(id);
     const nested = groups.get(id);
     const span = l ?? nested;
+    const part = span && partOf(span, at.t, to);
     return [
       {
         id,
@@ -58,6 +68,8 @@ export function whereOf(p: Project, composition: string, at: WhereAt): Where {
         nesting: l ? nestingOf(c, l.group) : nested && nested.parent !== null ? nestingOf(c, nested.parent) : [],
         start: r3(span?.start ?? 0),
         end: r3(span?.end ?? 0),
+        ...(part && to !== undefined ? { inStretch: { start: r3(part.from), end: r3(part.to) } } : {}),
+        ...(part ? { own: { start: r3(part.from - span!.start), ...(to !== undefined ? { end: r3(part.to - span!.start) } : {}) } } : {}),
       },
     ];
   });
@@ -110,6 +122,13 @@ export function whereOfNote(
     return undefined;
   }
 }
+
+/** An element's times as the agent's prompt says them: its stretch on the film's clock, and the part of the stretch it is
+ * in on the film's clock and its own (or the moment on its own clock). */
+export const elementTimeAttrs = (e: WhereElement) =>
+  ` time="${e.start}–${e.end}s"` +
+  (e.inStretch ? ` in-range="${e.inStretch.start.toFixed(3)}–${e.inStretch.end.toFixed(3)}s"` : '') +
+  (e.own ? ` own="${e.own.start.toFixed(3)}${e.own.end !== undefined ? `–${e.own.end.toFixed(3)}` : ''}s"` : '');
 
 /** A where as the agent's prompt says it on a <note> or <moment>: the nested composition and the time in it, the
  * element's own clock, and the frames. */

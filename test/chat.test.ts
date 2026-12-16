@@ -187,7 +187,10 @@ test('a message with a circled moment, a mention and /mark reaches the model as 
     prompt,
     /<moment composition="teaser" t="6.200" region="x 760, y 620, w 400, h 160 \(composition pixels\)" in="action" time-in-it="0.867" frame="186" trail="none">/,
   );
-  assert.match(prompt, /<element id="cta" path="\/elements\/2\/elements\/1" nesting="action" time="5\.333–8s">\{"use":"ctaButton","props":\{"y":620\}/);
+  assert.match(
+    prompt,
+    /<element id="cta" path="\/elements\/2\/elements\/1" nesting="action" time="5\.333–8s" own="0\.867s">\{"use":"ctaButton","props":\{"y":620\}/,
+  );
   assert.match(prompt, /<asset name="ctaButton" type="component">\{"props":\{"tag":"m3e-button"/);
   // the open tab and each mention arrive with what is known about them
   assert.match(prompt, /<looking-at kind="composition" name="teaser" title="[^"]+" open-notes="\d+"\/>/);
@@ -540,7 +543,10 @@ test('a note brings everything it is about as it is now: several picked elements
     });
   };
   // each with its JSON Pointer, the nested compositions it sits in, and its time in the film (ops/where.ts, as list_notes gives it)
-  const block = (id: string) => new RegExp(`<element id="${id}" path="/elements/\\d+/elements/\\d+" nesting="\\w+" time="[\\d.]+–[\\d.]+s">`);
+  const block = (id: string) =>
+    new RegExp(
+      `<element id="${id}" path="/elements/\\d+/elements/\\d+" nesting="\\w+" time="[\\d.]+–[\\d.]+s"( in-range="[\\d.]+–[\\d.]+s" own="[\\d.]+–[\\d.]+s")?>`,
+    );
   // several elements picked together: each in full, not only the first
   const many = await prompt({ t: 2.667, to: 5.333, element: 'card1', elements: ['card1', 'card2', 'card3'], mentions: ['component:m3e-button'] });
   assert.match(many, /mentions="component:m3e-button"/);
@@ -558,6 +564,8 @@ test('a note brings everything it is about as it is now: several picked elements
   assert.match(range, /<note [^>]*in="action" time-in-it="0.000" frame="160" to-frame="240" elements-here="cta, ask" trail="none">/);
   assert.match(range, block('ask'));
   assert.match(range, block('cta'));
+  // each with its part of the stretch, on the film's clock and on its own (cta starts at 5.333 too)
+  assert.match(range, /<element id="cta" [^>]*time="5\.333–8s" in-range="5\.333–8\.000s" own="0\.000–2\.667s">/);
   // 批注 in a nested composition's tab: about it whole, and where the moment falls on its own clock (team starts at 2.667)
   const nested = await prompt({ t: 4, element: 'team' });
   assert.match(nested, /<note [^>]*element="team"[^>]*time-in-element="1.333"/);
