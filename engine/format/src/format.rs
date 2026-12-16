@@ -1883,7 +1883,8 @@ pub enum Expr {
     T,
     /// the index of the copy being drawn, inside `<Repeat>`; 0 elsewhere
     I,
-    /// in a split text's unit look (`unitY` …): the unit's index, and how many units there are
+    /// in a split text's unit look (`unitY` …): the unit's index, and how many units there are; `Units` is also how
+    /// many copies a `<Repeat>` makes (`p.n`)
     U,
     Units,
     /// a component's declared parameter, by its index; replaced by the value an instance gives it
@@ -3934,6 +3935,7 @@ fn compile_file(
         controls: HashMap::new(),
         reading: None,
         own: None,
+        per: false,
         clip: vec![],
         layer: None,
         wires: vec![],
@@ -4099,6 +4101,8 @@ struct Compiler<'s, 'r> {
     /// the keyframes under the expression being compiled (`{ keys, expr: (value, t) => … }`): `value`, and what
     /// `loopOut`, `loopIn` and `valueAt` read
     own: Option<Arc<Vec<Key>>>,
+    /// the expression being compiled is `(t, p) => …`: `p.i`, `p.n` and `p.u` read the copy or unit it runs for
+    per: bool,
     /// Numeric inputs already compiled on this composition clock, indexed by element and attribute.
     controls: HashMap<String, HashMap<&'static str, Expr>>,
     /// Only numeric arrows may read controls. Remember the source even when the expression folds to a constant.
@@ -6650,7 +6654,12 @@ impl Compiler<'_, '_> {
         let ok = (!keyed || (!params.is_empty() && named(0, "value")))
             && match params.len() - lead.min(params.len()) {
                 1 => named(lead, "t"),
-                2 => named(lead, "t") && (named(lead + 1, "i") || (unit && named(lead + 1, "u"))),
+                2 => {
+                    named(lead, "t")
+                        && (named(lead + 1, "i")
+                            || named(lead + 1, "p")
+                            || (unit && named(lead + 1, "u")))
+                }
                 3 => unit && named(lead, "t") && named(lead + 1, "u") && named(lead + 2, "units"),
                 _ => false,
             };
@@ -6658,7 +6667,7 @@ impl Compiler<'_, '_> {
             self.error(
                 "bad-expression",
                 &format!(
-                    "`{}` takes {}`t => …` (`t` in seconds), or `(t, i) => …` inside `<Repeat>` (`i` the copy's index){}",
+                    "`{}` takes {}`t => …` (`t` in seconds), or `(t, p) => …` once per copy or unit (`p.i` its index, `p.n` how many, `p.u` 0 to 1 along them), or `(t, i) => …` inside `<Repeat>`{}",
                     spec.name,
                     if keyed { "`value` first, then " } else { "" },
                     if unit {
@@ -6677,10 +6686,13 @@ impl Compiler<'_, '_> {
         if spec.ty == Type::Number && !keyed && path == format!("{el}/{}", spec.name) {
             self.reading = Some(vec![]);
         }
+        let per = params.len() == lead + 2 && named(lead + 1, "p");
+        let was = std::mem::replace(&mut self.per, per);
         let lowered = match f.body.as_expression() {
             Some(x) => self.lower(x, spec, el),
             None => self.block(f.body.as_function_body()?, spec, el),
         };
+        self.per = was;
         let sources = self.reading.take().unwrap_or_default();
         let program = Program::new(&lowered?);
         let linked = !sources.is_empty();
@@ -7120,6 +7132,41 @@ impl Compiler<'_, '_> {
                     );
                 }
                 Some(Expr::Arg(k))
+            }
+            // p.i, p.n, p.u in `(t, p) => …`: the unit's (in a split text's unit look) or the copy's index, how many
+            // there are, and 0 to 1 along them
+            Expression::StaticMemberExpression(m)
+                if self.per && matches!(&m.object, Expression::Identifier(o) if o.name == "p") =>
+            {
+                let unit = spec.name.starts_with("unit");
+                let (i, n) = if unit {
+                    (Expr::U, Expr::Units)
+                } else {
+                    (Expr::I, Expr::Units)
+                };
+                match m.property.name.as_str() {
+                    "i" => Some(i),
+                    "n" => Some(n),
+                    "u" => Some(Expr::Bin(
+                        Op::Div,
+                        Box::new(i),
+                        Box::new(Expr::Call(
+                            Func::Max,
+                            vec![
+                                Expr::Bin(Op::Sub, Box::new(n), Box::new(Expr::Num(1.0))),
+                                Expr::Num(1.0),
+                            ],
+                        )),
+                    )),
+                    other => bad(
+                        self,
+                        &format!(
+                            "`p` has no `{other}`: it has `i` (the index), `n` (how many) and `u` (0 to 1 along them)"
+                        ),
+                        m.property.span,
+                        Some("p.i".into()),
+                    ),
+                }
             }
             // items.length: how many items a list parameter has
             Expression::StaticMemberExpression(m)
@@ -8837,7 +8884,8 @@ impl Cx<'_> {
 pub struct At {
     pub t: f64,
     pub i: f64,
-    /// in a split text's unit look: the unit's index and how many there are
+    /// in a split text's unit look: the unit's index and how many there are; in a `<Repeat>`'s copy, the copy's index
+    /// and how many copies
     pub unit: [f64; 2],
     pub dx: f64,
     pub dy: f64,
@@ -10848,6 +10896,8 @@ impl Node {
                     let at = At {
                         t: t.t,
                         i: n as f64,
+                        // what `p.n` reads in a copy's `(t, p) => …` (a split text inside sets its own)
+                        unit: [n as f64, count as f64],
                         dx: (col - (cols as f64 - 1.0) / 2.0) * gx,
                         dy: (row - (rows as f64 - 1.0) / 2.0) * gy,
                         cam: None,
@@ -14868,6 +14918,51 @@ void main() { gl_FragColor = vec4(uTint * uSpeed + uDeep + uC[1] + uOrigin.x, 1.
         close(call(Func::Seeded, &[42.0, 1.0]), 0.44829055899754167);
         close(call(Func::Seeded, &[42.0, 2.0]), 0.8524657934904099);
         close(call(Func::Seeded, &[0.0, 0.0]), 0.6270739405881613);
+    }
+
+    #[test]
+    fn a_per_element_expression_reads_p() {
+        let out = compile(
+            r##"export default (
+  <Composition id="t" width={400} height={400} fps={10} duration={1}>
+    <Text id="a" text="one two three" split="words" unitY={(t, p) => p.i * 10 + p.n * 100 + p.u} />
+    <Repeat id="r" count={3}>
+      <Rect id="b" w={(t, p) => p.i + p.n * 10 + p.u} h={10} fill="#000" />
+    </Repeat>
+  </Composition>
+);"##,
+        );
+        assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+        let comp = out.comp.unwrap();
+        let at = |i: f64, unit: [f64; 2]| At {
+            i,
+            unit,
+            ..Default::default()
+        };
+        // unit 2 of 5: its index, how many, and 0 to 1 along them
+        assert_eq!(
+            comp.nodes[0].num("unitY", at(0.0, [2.0, 5.0]), 0.0),
+            20.0 + 500.0 + 0.5
+        );
+        // copy 1 of 3, as the Repeat passes it
+        assert_eq!(
+            comp.nodes[1].children[0].num("w", at(1.0, [1.0, 3.0]), 0.0),
+            1.0 + 30.0 + 0.5
+        );
+        let bad = compile(
+            r##"export default (
+  <Composition id="t" width={400} height={400}>
+    <Text id="a" text="one two" split="words" unitY={(t, p) => p.x} />
+  </Composition>
+);"##,
+        );
+        assert!(
+            bad.diagnostics
+                .iter()
+                .any(|d| d.message.contains("`p` has no `x`")),
+            "{:#?}",
+            bad.diagnostics
+        );
     }
 
     #[test]
