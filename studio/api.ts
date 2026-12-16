@@ -6,7 +6,7 @@ import type { Accepted, Basis, RolledBack } from '../core/change-review.ts';
 import type { Reply, RpcInput, RpcName, RpcResults } from '../core/operation-rpc.ts';
 import type { NotedJob } from '../core/render-rpc.ts';
 import type { BrowserSignIn, HubUser, SignIn } from '../core/account-rpc.ts';
-import type { ComponentDetail, ExportedBundle } from '../core/export-rpc.ts';
+import type { ExportedBundle } from '../core/export-rpc.ts';
 import type { ImportedItem } from '../core/composition-rpc.ts';
 import type { OpenedRef } from '../core/frame-rpc.ts';
 import type { Doc } from '../core/types.ts';
@@ -128,7 +128,6 @@ export function rpc(
   s?: Win,
   signal?: AbortSignal,
 ): Promise<ExportedBundle>;
-export function rpc(name: 'list_components', input: { tag: string }, s?: Win, signal?: AbortSignal): Promise<ComponentDetail>;
 export function rpc(name: 'get_composition', input: { name: string; element?: undefined }, s?: Win, signal?: AbortSignal): Promise<Doc>;
 export function rpc(
   name: 'import_item',

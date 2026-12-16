@@ -71,7 +71,6 @@ const ICON: Record<string, IconName> = {
   list_tokens: 'palette',
   taste: 'palette',
   list_styles: 'palette',
-  list_components: 'component',
   preview_component: 'component',
   find_media: 'image',
   list_media: 'image',

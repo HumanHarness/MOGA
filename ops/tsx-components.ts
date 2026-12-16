@@ -119,16 +119,31 @@ const files = (dir: string): string[] =>
   fs.existsSync(dir)
     ? fs
         .readdirSync(dir, { withFileTypes: true })
-        .flatMap((e) => (e.isDirectory() ? files(path.join(dir, e.name)) : e.name.endsWith('.tsx') ? [path.join(dir, e.name)] : []))
+        .flatMap((e) => (e.isDirectory() ? files(path.join(dir, e.name)) : e.isFile() && e.name.endsWith('.tsx') ? [path.join(dir, e.name)] : []))
     : [];
 
 /** The project's components a TSX composition can place, sorted by tag. */
 export function tsxComponents(projectDir: string): TsxComponent[] {
+  return definitions(projectDir)
+    .map(({ file, from }) => read(file, from))
+    .filter((c): c is TsxComponent => !!c)
+    .sort((a, b) => a.tag.localeCompare(b.tag) || a.from.localeCompare(b.from));
+}
+
+function definitions(projectDir: string) {
   const pkgs = path.join(projectDir, 'packages');
   const own = path.join(projectDir, 'components');
-  const found = [
-    ...files(pkgs).map((f) => read(f, path.relative(pkgs, f).split(path.sep).join('/'))),
-    ...files(own).map((f) => read(f, `../components/${path.relative(own, f).split(path.sep).join('/')}`)),
-  ].filter((c): c is TsxComponent => !!c);
-  return found.sort((a, b) => a.tag.localeCompare(b.tag) || a.from.localeCompare(b.from));
+  return [
+    ...files(pkgs).map((file) => ({ file, from: path.relative(pkgs, file).split(path.sep).join('/') })),
+    ...files(own).map((file) => ({ file, from: '../components/' + path.relative(own, file).split(path.sep).join('/') })),
+  ];
+}
+
+/** Only open import paths from the same catalogue as search. Never join a caller's path to the project. */
+export function tsxDefinition(dir: string, name: string) {
+  if (!name.endsWith('.tsx')) return;
+  const entry = definitions(dir).find((d) => d.from === name);
+  const component = entry && read(entry.file, entry.from);
+  if (!entry || !component) throw new Error(`unknown component "${name}"`);
+  return { ...component, file: entry.file };
 }

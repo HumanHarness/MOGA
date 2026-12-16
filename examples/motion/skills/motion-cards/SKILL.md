@@ -56,7 +56,7 @@ Its animatable props are keyframed as `"attr:<prop>"` in `anim`, on a spring tok
 ]
 ```
 
-Every other attr (`side`, `accent`, `marker`, `align`, `kicker`, `pace`, `size`, `position`) is a choice, set once in `attrs`. `list_components <tag>` lists them all with their defaults.
+Every other attr (`side`, `accent`, `marker`, `align`, `kicker`, `pace`, `size`, `position`) is a choice, set once in `attrs`. `read_item component <tag>` lists them all with their defaults.
 
 ## When the person asks for a change
 

@@ -35,26 +35,55 @@ const RING_SCHEMA = {
 };
 
 test('the retired DOM operations have no aliases', async () => {
-  for (const name of ['new_component', 'put_component']) {
+  for (const name of ['new_component', 'put_component', 'list_components']) {
     assert.ok(!registry.describe().some((op) => op.name === name));
     await assert.rejects(run(name, { tag: 'hello-card', code: RING, schema: RING_SCHEMA }), /unknown operation/);
   }
   assert.ok(!fs.existsSync(path.join(ctx.project.dir, 'components/hello-card')));
 });
 
-test('list_components lists a 0.x component beside the packages the project imported', async () => {
+test('search, lookup and read_item distinguish TSX definitions by their exact import', async () => {
+  const dir = tmpProject();
+  const project = createContext(dir);
+  const call = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, project);
+  const sources = ['../components/star-card.tsx', '@example/kit/star-card.tsx'];
+  for (const [i, file] of ['components/star-card.tsx', 'packages/@example/kit/star-card.tsx'].entries()) {
+    fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+    fs.writeFileSync(
+      path.join(dir, file),
+      `export const params = { glowTest: { type: 'number', default: ${i} } };
+export default function StarCard() { return <Rect />; }`,
+    );
+  }
+  const hits = await call('search', { kind: 'component', q: 'glowTest' });
+  assert.deepEqual(hits.map((h: any) => h.from).sort(), sources.slice().sort());
+  for (const hit of hits) {
+    const i = sources.indexOf(hit.from);
+    assert.equal(hit.tag, 'StarCard');
+    assert.equal(hit.params.glowTest.default, i);
+    assert.equal(hit.name, hit.from);
+    assert.equal(hit.ref, 'component:' + hit.from);
+    const item = await call('read_item', { kind: 'component', name: hit.name });
+    assert.equal(item.language, 'tsx');
+    assert.ok(item.text.includes('default: ' + i));
+    assert.equal((await call('lookup', { ref: hit.ref })).detail.params.glowTest.default, i);
+  }
+  for (const name of ['../moga.json', '../components/../moga.json', '/etc/hosts']) await assert.rejects(call('read_item', { kind: 'component', name }));
+});
+
+test('search lists a 0.x component beside the packages the project imported', async () => {
   seedComponent(ctx.project.dir, { tag: 'hello-card', code: RING, schema: RING_SCHEMA });
-  const made = await run('list_components', { tag: 'hello-card' });
+  const made = await run('read_item', { kind: 'component', name: 'hello-card' });
   assert.deepEqual(made.files, ['components/hello-card/component.js', 'components/hello-card/schema.json']);
   assert.ok(fs.existsSync(path.join(ctx.project.dir, 'components/hello-card/component.js')));
-  const all = await run('list_components', {});
+  const all = await run('search', { kind: 'component' });
   const mine = all.find((c: any) => c.tag === 'hello-card');
   assert.equal(mine.source, 'project');
   assert.deepEqual(mine.animatable, ['value']);
   assert.equal(all.find((c: any) => c.tag === 'm3e-button').source, 'project');
-  const one = await run('list_components', { tag: 'hello-card' });
-  assert.equal(one.code, RING);
-  assert.equal(one.properties.label.default, 'Done');
+  const one = await run('read_item', { kind: 'component', name: 'hello-card' });
+  assert.equal(one.text, RING);
+  assert.equal(one.schema.properties.label.default, 'Done');
 });
 
 test('an imported component can be undone and imported again', async () => {
@@ -62,7 +91,7 @@ test('an imported component can be undone and imported again', async () => {
   const load = () => run('import_package', { path: file, as: 'undo-card' });
   await load();
   await run('undo', {});
-  assert.ok(!(await run('list_components', {})).some((c: any) => c.tag === 'undo-card'));
+  assert.ok(!(await run('search', { kind: 'component' })).some((c: any) => c.tag === 'undo-card'));
   const keep = path.join(ctx.project.dir, 'components/undo-card/local.txt');
   fs.mkdirSync(path.dirname(keep), { recursive: true });
   fs.writeFileSync(keep, 'local');
@@ -70,7 +99,7 @@ test('an imported component can be undone and imported again', async () => {
   assert.equal(fs.readFileSync(keep, 'utf8'), 'local');
   fs.rmSync(keep);
   await load();
-  assert.equal((await run('list_components', { tag: 'undo-card' })).tag, 'undo-card');
+  assert.equal((await run('read_item', { kind: 'component', name: 'undo-card' })).name, 'undo-card');
 });
 
 test('invalid 0.x component names, schemas and scripts are diagnosed', () => {
@@ -154,9 +183,9 @@ test('a component that does not load is listed with its error; history keeps com
   fs.mkdirSync(path.join(ctx.project.dir, 'components/broken-one'), { recursive: true });
   fs.writeFileSync(path.join(ctx.project.dir, 'components/broken-one/schema.json'), '{ nope');
   fs.writeFileSync(path.join(ctx.project.dir, 'components/broken-one/component.js'), RING);
-  const all = await run('list_components', {});
+  const all = await run('search', { kind: 'component' });
   assert.match(all.find((c: any) => c.tag === 'broken-one').error, /not JSON/);
-  await assert.rejects(run('list_components', { tag: 'broken-one' }), /not JSON/);
+  await assert.rejects(run('read_item', { kind: 'component', name: 'broken-one' }), /not JSON/);
   assert.ok(tracked(ctx.project).includes('components/progress-ring/component.js'));
   assert.ok(tracked(ctx.project).includes('components/progress-ring/schema.json'));
 });
@@ -181,7 +210,7 @@ test('a component in TSX with its own imports is bundled into one module for the
   fs.mkdirSync(path.join(ctx.project.dir, 'components/tsx-gauge'), { recursive: true });
   fs.writeFileSync(path.join(ctx.project.dir, 'components/tsx-gauge/arc.ts'), ARC);
   seedComponent(ctx.project.dir, { tag: 'tsx-gauge', file: 'component.tsx', code: TSX, schema: RING_SCHEMA });
-  const put = await run('list_components', { tag: 'tsx-gauge' });
+  const put = await run('read_item', { kind: 'component', name: 'tsx-gauge' });
   assert.deepEqual(put.files, ['components/tsx-gauge/component.tsx', 'components/tsx-gauge/schema.json']);
   await run('put_asset', { name: 'gauge', asset: { description: 'g', type: 'component', props: { tag: 'tsx-gauge', w: 300, h: 300 } } });
   const mod = ctx.project.assetDoc('gauge').components!['tsx-gauge'].code;
