@@ -13,6 +13,7 @@ import type { MenuEntries } from '../ui/menu';
 import { copy } from './copy';
 import { deletable, deletePicked } from './delete-elements';
 import { openLayerExport } from './export';
+import { hasCamera, lookAtPicked } from './camera-tool';
 import {
   isFocused,
   openLayer,
@@ -136,6 +137,14 @@ export function previewMenu(): MenuEntries {
         icon: 'combine',
         onSelect: () => void precomposePicked(),
         testID: 'menu-precompose',
+      },
+    // a composition with a camera: the camera filming here turns to them, as After Effects' Look at Selected Layers
+    hasCamera() &&
+      picks.length > 0 && {
+        label: tr('preview.camera_look_at'),
+        icon: 'scan-eye',
+        onSelect: () => void lookAtPicked(picks.map((p) => p.layer)),
+        testID: 'menu-camera-look-at',
       },
     {
       label: isFocused() ? tr('menu.preview.show_all') : tr('menu.preview.solo'),
