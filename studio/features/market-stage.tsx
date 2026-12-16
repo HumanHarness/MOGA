@@ -2,10 +2,15 @@
 // compare.tsx loads it), at its own size, with its default props, from market_preview (ops/market-preview.ts), under the
 // preview's own play bar and gestures (market-player.tsx). The preview's 素材预览 tab (market-preview.tsx) shows it as
 // large as fits; an item's own view and a package's (market-item-detail.tsx, market-detail.tsx) as wide as the page
-// (`inline`), so the Home's 素材市场 plays it with no project open.
+// (`inline`), so the Home's 素材市场 plays it with no project open. On the desktop the engine draws it natively
+// (native-stage.tsx EngineView), the item converted to its source (/api/engine-source?package=, ops/market-source.ts);
+// the web version and the phone app keep the stage's page, handed the document.
 import { effect, signal, Text, View, WebView, type WebViewRef } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { Empty } from '../ui/surface';
+import { EngineView } from './native-stage';
+import { supportsNativePreview } from './preview-quality';
+import { handsDoc } from './stage-asks';
 import { rpc, base, inAppStage } from '../api';
 import { mode } from '../store';
 import { bind, here, scoped, scopeEffect } from '../scope';
@@ -17,11 +22,15 @@ type BodyWheel = NonNullable<Parameters<typeof Player>[0]['bodyWheel']>;
 /** What can play on a stage: a component or a composition (market_preview). */
 export const staged = (i: Pick<HubItem, 'kind'>) => i.kind === 'component' || i.kind === 'composition';
 
+/** Drawn by the engine natively: on the desktop, as the preview is. */
+const native = () => supportsNativePreview && !handsDoc();
+
 // the stage's page (as compare.tsx loads it): fetched once, or the service worker's page in the phone app
 const html = scoped('');
 const stageSrc = () => inAppStage(base());
 scopeEffect(() => {
   const at = base();
+  if (native()) return;
   if (inAppStage(at)) return html.set('in-app');
   fetch(`${at}/runtime/stage.html`)
     .then((r) => r.text())
@@ -39,16 +48,29 @@ export function ItemStage(props: { i: HubItem; bodyWheel?: BodyWheel; inline?: b
   const own = ownTime();
   const post = (m: object) => web?.postMessage(JSON.stringify(m));
   const w = here();
-  void rpc('market_preview', { name: props.i.package.name, item: `${props.i.kind}:${props.i.name}` }, w).then(
-    (r) => w.run(() => doc.set(r)),
-    (e: Error) => w.run(() => failed.set(e.message)),
-  );
-  const load = () => doc() && post({ type: 'load', doc: doc()!.doc, tokens: doc()!.tokens, theme: mode() });
+  const item = `${props.i.kind}:${props.i.name}`;
+  /** the size the engine answered it at (natively, there is no document to read it from) */
+  const size = signal<{ width: number; height: number } | null>(null);
+  let seq = 0;
+  if (!native())
+    void rpc('market_preview', { name: props.i.package.name, item }, w).then(
+      (r) => w.run(() => doc.set(r)),
+      (e: Error) => w.run(() => failed.set(e.message)),
+    );
+  const load = () =>
+    native()
+      ? post({ type: 'load', seq: ++seq, package: props.i.package.name, item, theme: mode() })
+      : doc() && post({ type: 'load', doc: doc()!.doc, tokens: doc()!.tokens, theme: mode() });
   effect(() => {
     doc();
     if (web) load();
   });
-  effect(() => post({ type: 'theme', theme: mode() }));
+  // natively the theme is drawn into its source: another theme loads it again
+  effect(() => {
+    const theme = mode();
+    if (!native()) post({ type: 'theme', theme });
+    else if (web) load();
+  });
   effect(() => {
     if (ready()) post({ type: 'frame', t: own.at() });
   });
@@ -60,19 +82,21 @@ export function ItemStage(props: { i: HubItem; bodyWheel?: BodyWheel; inline?: b
     return () => clearInterval(timer);
   });
   const message = (data: string) => {
-    let m: { type: string; duration?: number; message?: string };
+    let m: { type: string; seq?: number; duration?: number; width?: number; height?: number; message?: string };
     try {
       m = JSON.parse(data);
     } catch {
       return;
     }
+    if ((m.type === 'loaded' || m.type === 'error') && native() && m.seq !== seq) return;
     if (m.type === 'hello') load();
     else if (m.type === 'loaded') {
+      if (m.width && m.height) size.set({ width: m.width, height: m.height });
       own.length.set(m.duration && m.duration > 0 ? m.duration : (doc()?.duration ?? 0));
       ready.set(true);
     } else if (m.type === 'error') failed.set(m.message ?? '');
   };
-  const meta = () => (doc()?.doc as { meta?: { width?: number; height?: number } } | undefined)?.meta;
+  const meta = () => size() ?? (doc()?.doc as { meta?: { width?: number; height?: number } } | undefined)?.meta;
   const aspect = () => (meta()?.width && meta()?.height ? meta()!.width! / meta()!.height! : 16 / 9);
   return (
     <>
@@ -91,18 +115,25 @@ export function ItemStage(props: { i: HubItem; bodyWheel?: BodyWheel; inline?: b
           testID="market-preview"
         >
           <View class="absolute inset-0" testID="market-preview-stage">
-            {html() ? (
-              <WebView
-                ref={(r) => (web = r)}
-                src={stageSrc() || undefined}
-                html={stageSrc() ? undefined : html()}
-                baseUrl={`${base()}/runtime/stage.html`}
-                scrollable={false}
-                onMessage={bind((e) => message(e.data))}
-                class="absolute inset-0"
-                testID="market-preview-webview"
-              />
-            ) : null}
+            <If
+              when={native()}
+              else={
+                <If when={html()}>
+                  <WebView
+                    ref={(r) => (web = r)}
+                    src={stageSrc() || undefined}
+                    html={stageSrc() ? undefined : html()}
+                    baseUrl={`${base()}/runtime/stage.html`}
+                    scrollable={false}
+                    onMessage={bind((e) => message(e.data))}
+                    class="absolute inset-0"
+                    testID="market-preview-webview"
+                  />
+                </If>
+              }
+            >
+              <EngineView attach={(r) => (web = r)} onMessage={bind(message)} testID="market-preview-engine" />
+            </If>
             {ready() ? null : (
               <View class="absolute inset-0 items-center justify-center" style={{ pointerEvents: 'none' }}>
                 <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{tr('common.loading')}</Text>
