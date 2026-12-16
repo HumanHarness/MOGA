@@ -18,7 +18,9 @@
 //!                                              packed (crate::encode::Convert); what the browser's export hands WebCodecs
 //!   { op: "drawList", frame } / { op: "pixelsList", frame }: the same for a display list (engine/display-list.ts)
 //!   { op: "boxes", at, ids: [id] }             → core/preview-boxes.ts `PreviewBox[]`
-//!   { op: "hit", at, x, y }                    → [id, …], front to back
+//!   { op: "hit", at, x, y }                    → [{ ids: [id, …], alpha }, …]: what is drawn under the point, front
+//!                                              to back, as `shown` leaves it, each with the elements holding it
+//!                                              (innermost first) and how opaque it is there (moga_format::boxes::hit)
 //!   { op: "values", at, wants: [{ id, attr }] } → [value or null, …], in the order asked
 //!   { op: "clip", src, times: [s, …], end }  → {}: a video clip the host decodes itself (the web's WebCodecs driver),
 //!                                              with each frame's time in presentation order (media::Media::feed)
@@ -436,7 +438,9 @@ impl Session {
                 let painter = std::cell::RefCell::new(&mut self.painter);
                 let measure =
                     |item: &crate::scene::Item, span| painter.borrow_mut().laid(item, span, None);
-                json!(comp.hit(t, x, y, Some(&measure)))
+                let solo: Vec<&str> = self.solo.iter().map(String::as_str).collect();
+                let hidden: Vec<&str> = self.hidden.iter().map(String::as_str).collect();
+                json!(comp.hit(t, x, y, &solo, &hidden, Some(&measure)))
             }
             Request::Clip {
                 src,
@@ -960,7 +964,7 @@ mod tests {
             &mut s,
             json!({ "op": "hit", "at": at, "x": 50, "y": 30 }),
         ));
-        assert_eq!(hit, json!(["box"]));
+        assert_eq!(hit, json!([{ "ids": ["box"], "alpha": 1.0 }]));
         let values = done(ask(
             &mut s,
             json!({ "op": "values", "at": at, "wants": [{ "id": "box", "attr": "w" }, { "id": "nobody", "attr": "w" }] }),

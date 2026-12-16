@@ -22,7 +22,7 @@ import { onStageSound, stopStageSound, type SoundMsg } from './stage-sound';
 import { heardVolume } from './volume';
 import { soundPlays } from './sound-frame';
 import { holdWhile } from '../background';
-import { showHover } from './element-hover';
+import { hoverPick, pickedNow } from './frame-pick';
 import { bakeFirst, bakePlayed, bakeView, previewCacheMessage } from './bake-status';
 import { geometryQueries, type GeometryReply, type Hit, type Picked } from './geometry-queries';
 import { frameGate } from './value-tune';
@@ -559,7 +559,7 @@ export function onMessage(data: string) {
   else if (m.type === 'colors') colorsOf.set((m as { colors?: Record<string, string[]> }).colors ?? {});
   else if (m.type === 'pick') {
     const r = m as unknown as Picked & { hover: boolean };
-    if (r.hover) showHover(m.seq, r.layers[0] ?? null);
+    if (r.hover) hoverPick(m.seq, r);
     else st().geometry.receive({ type: 'pick', seq: m.seq, picked: r });
   }
 }
@@ -747,7 +747,7 @@ export function measure(type: 'pick' | 'hit' | 'near' | 'drawn' | 'values', args
 
 /** A real click on empty space returns zero layers. An abandoned click leaves selection alone. */
 export async function pickAt(x: number, y: number) {
-  return (await measure('pick', { x, y }))?.picked ?? null;
+  return (await measure('pick', { x, y, picked: pickedNow() }))?.picked ?? null;
 }
 
 /** What the region picks on one frame, or over the stretch ending at to. A retired measurement cannot change the selection. */
