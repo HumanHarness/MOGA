@@ -1,5 +1,6 @@
 // The preview header's switches that are set now and then, not every minute: how a click on the frame picks
-// (pick-mode.tsx) and what a drag on it draws, a box or a lasso (preview-pick.tsx). Where the header has room they sit
+// (pick-mode.tsx), what a drag on it draws, a box or a lasso (preview-pick.tsx), and whether pick boxes show their
+// names (pick-labels.tsx). Where the header has room they sit
 // in it as icons, at the right before its other tools; where it has not (a narrow preview, an iPad's), they fold into
 // one settings button whose panel shows them in words. In compare mode what the compare frames show takes their
 // place (compare.tsx CompareScope). The play row under the frame keeps only what plays.
@@ -10,12 +11,13 @@ import { Hint } from '../ui/button';
 import { Icon } from '../ui/icon';
 import { PickMode, pickMode } from './pick-mode';
 import { PickTool, pickTool } from './preview-pick';
+import { PickLabels, pickLabels } from './pick-labels';
 import { CompareScope } from './compare';
 import { CameraTools, cameraTool, hasCamera } from './camera-tool';
 
-/** How wide the two switches are in the header, side by side (two icon segments each, and the gap between), with a
- * little air: they show inline only when the header's free space holds them. */
-const INLINE_W = 200;
+/** How wide the switches are in the header, side by side (two icon segments each, the labels button, and the gaps
+ * between), with a little air: they show inline only when the header's free space holds them. */
+const INLINE_W = 240;
 /** And the camera tools' four segments beside them, when the composition has a camera. */
 const CAMERA_W = 150;
 
@@ -38,7 +40,7 @@ export function PreviewTools(props: { on: boolean }) {
   const fits = () => free() >= (props.on ? INLINE_W : 0) + (hasCamera() ? CAMERA_W : 0);
   const any = () => props.on || hasCamera();
   // the button is filled while a switch is not as it starts, so a lasso or click-picks-one is never out of sight
-  const lit = () => open() || pickMode() !== 'add' || pickTool() !== 'box' || cameraTool() !== 'select';
+  const lit = () => open() || pickMode() !== 'add' || pickTool() !== 'box' || !pickLabels() || cameraTool() !== 'select';
   return (
     <>
       <View class="min-w-0 flex-1 flex-row items-center justify-end" onLayout={(e) => free.set(e.bounds.size.width)} testID="preview-tools-room">
@@ -48,6 +50,7 @@ export function PreviewTools(props: { on: boolean }) {
             <If when={props.on}>
               <PickMode />
               <PickTool />
+              <PickLabels />
             </If>
           </View>
         </If>
@@ -88,6 +91,9 @@ export function PreviewTools(props: { on: boolean }) {
               </Section>
               <Section title={tr('preview.tools_drag')}>
                 <PickTool words />
+              </Section>
+              <Section title={tr('preview.tools_labels')}>
+                <PickLabels words />
               </Section>
             </If>
           </View>

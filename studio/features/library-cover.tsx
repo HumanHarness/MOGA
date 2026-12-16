@@ -9,6 +9,7 @@ import { Icon } from '../ui/icon';
 import { Chip } from '../ui/chip';
 import { base, rpc, fileUrl, viewable, WEB, type Region } from '../api';
 import { outPath } from '../file-url';
+import { note } from '../log';
 import { mode } from '../store';
 import { later, rushWhile } from '../background';
 import { here, perScope } from '../scope';
@@ -173,7 +174,8 @@ function coverFrame(r: Row): CoverFrame | undefined {
       .then((f) => {
         if (f?.file) frame.set({ url: `${at}/${outPath(f.file)}`, cut });
       })
-      .catch(() => {});
+      // the card keeps its kind's icon; the log says why
+      .catch((e) => note('warn', 'studio.cover', { msg: (e as Error).message, data: { kind: r.kind, name: r.name } }));
   // one at a time and only while the Studio is quiet: each frame is a whole stage loaded in the same page, and drawing
   // them while the film played took its first seconds on an iPad from 24 to 10 frames a second. One on screen in the
   // palette goes first (ask)

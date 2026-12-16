@@ -5,6 +5,7 @@ import { t as tr } from 'nsh/i18n';
 import { rpc, type Ref } from '../api';
 import { draftSkill, examples, mention, openTab, refresh, tell, tellError, unmention } from '../store';
 import { isOpen, openSide, PREVIEW } from '../panels';
+import { showChat } from './hub-view';
 import { here, type Win } from '../scope';
 import type { MenuEntries, MenuEntry } from '../ui/menu';
 import { afterYes } from '../ui/ask';
@@ -41,7 +42,7 @@ export function said(text: string, refs: Ref[], skill = false) {
   if (!isOpen('chat'))
     return tell(text, {
       label: tr('common.go_see'),
-      run: () => openSide('chat'),
+      run: () => showChat(),
     });
   tell(text, {
     label: tr('shortcut.undo'),

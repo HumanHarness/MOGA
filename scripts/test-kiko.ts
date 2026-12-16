@@ -15,6 +15,9 @@ const repo = path.resolve(import.meta.dirname, '..');
 const run = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-kiko-'));
 const dir = path.join(run, 'project');
 const file = 'compositions/acceptance.tsx';
+const fanout = process.argv.includes('--fanout');
+const trace = fanout || process.argv.includes('--trace');
+const check = trace ? 'checkTrace' : process.argv.includes('--mapping') ? 'checkMapping' : 'checkKiko';
 const mapping = process.argv.includes('--mapping');
 const theme = process.argv.includes('--dark') ? 'dark' : 'light';
 process.env.MOGA_HOME = path.join(run, 'home');
@@ -24,7 +27,7 @@ const entryFile = path.join(dir, file);
 const driver = `export const meta = {"controls":[{"id":"wind","element":"drift","attr":"value","type":"slider","scope":"composition","min":0,"max":1,"step":0.01}]};`;
 fs.writeFileSync(
   entryFile,
-  mapping
+  mapping || trace
     ? `import Kiko from '../components/kiko.tsx';
 ${driver.replace('"id":"wind"', '"id":"wind","label":"风力"')}
 export default (
@@ -42,7 +45,18 @@ export default (
         .replace('<Row id="line"', '<Kiko id="twin" yaw={0} slotOf={ref("end")} scale={0.32} y={102} x={540} />\n    <Row id="line"'),
 );
 const ctx = createContext(dir);
-if (mapping) {
+if (trace) {
+  const change = async (element: string, mapping: Record<string, unknown>) =>
+    registry.run('edit_elements', { composition: 'acceptance', elements: [{ element, mapping }] }, ctx);
+  await change('kiko', { attr: 'yaw', driver: 'drift', high: 28 });
+  if (fanout) await change('kiko', { attr: 'pitch', driver: 'drift', high: 12 });
+  await change('twin', {
+    attr: 'yaw',
+    ...(fanout ? { driver: 'drift' } : { driver: 'kiko', driverAttr: 'yaw', min: 0, max: 28, low: 0 }),
+    high: -32,
+    curve: 'quad',
+  });
+} else if (mapping) {
   await registry.run('edit_elements', { composition: 'acceptance', elements: [{ element: 'twin', mapping: { attr: 'yaw', driver: 'drift', high: 28 } }] }, ctx);
   // Replay a completed proposal in an isolated chat, without account access.
   const info = await tsxElementParams(ctx, file, { element: 'twin' });
@@ -79,7 +93,7 @@ try {
     for (const reopen of [false, true]) {
       fs.writeFileSync(
         entry,
-        `import { ${mapping ? 'checkMapping' : 'checkKiko'} } from './kiko-case';\n${mapping ? 'checkMapping' : 'checkKiko'}('http://127.0.0.1:${address.port}', '${theme}', ${reopen});\n`,
+        `import { ${check} } from './kiko-case';\n${check}('http://127.0.0.1:${address.port}', '${theme}', ${reopen}${trace ? ', ' + fanout : ''});\n`,
         {
           flag: 'wx',
         },
@@ -96,6 +110,27 @@ try {
       }
       const result = await compileTsx(dir, file);
       assert(result.composition, JSON.stringify(result.diagnostics));
+      if (trace) {
+        for (const [t, wind] of [
+          [0, 0],
+          [0.5, 0.75],
+          [1, 1],
+        ] as const) {
+          const left = await tsxProps(dir, file, 'kiko', t),
+            right = await tsxProps(dir, file, 'twin', t),
+            source = await tsxProps(dir, file, 'drift', t);
+          assert(Array.isArray(left) && Array.isArray(right) && Array.isArray(source));
+          assert.equal(left.find((x) => x.name === 'yaw')?.value, 28 * wind);
+          if (fanout) assert.equal(left.find((x) => x.name === 'pitch')?.value, 12 * wind);
+          assert.equal(right.find((x) => x.name === 'yaw')?.value, -32 * wind || 0);
+          assert.deepEqual(source.find((x) => x.name === 'value')?.keys, [
+            [0, 0],
+            [0.5, 0.75],
+            [1, 1],
+          ]);
+        }
+        continue;
+      }
       if (mapping) {
         for (const t of [0, 0.5, 1]) {
           const items = await tsxProps(dir, file, 'twin', t);
@@ -131,9 +166,10 @@ try {
       assert.equal(get('parent')?.value, 'drift');
       assert.match(fs.readFileSync(path.join(dir, file), 'utf8'), /slotOf=\{ref\(['"]seat['"]\)\}/);
     }
-    fs.cpSync(path.join(repo, 'engine/fixture/projects/kiko'), path.join(out, mapping ? 'mapped-kiko' : 'kiko'), { recursive: true });
-    fs.cpSync(path.join(dir, 'components'), path.join(out, mapping ? 'mapped-kiko/components' : 'kiko/components'), { recursive: true });
-    fs.copyFileSync(path.join(dir, file), path.join(out, mapping ? 'mapped-kiko' : 'kiko', file));
+    const capture = path.join(out, trace ? (fanout ? 'fanout-kiko' : 'chain-kiko') : mapping ? 'mapped-kiko' : 'kiko');
+    fs.cpSync(path.join(repo, 'engine/fixture/projects/kiko'), capture, { recursive: true });
+    fs.cpSync(path.join(dir, 'components'), path.join(capture, 'components'), { recursive: true });
+    fs.copyFileSync(path.join(dir, file), path.join(capture, file));
   } finally {
     server.closeAllConnections();
     server.close();

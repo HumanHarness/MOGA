@@ -283,6 +283,7 @@ export function PropertyRow(props: {
   focusId: string;
   focus: () => void;
   field: PropertyField;
+  keyBelow?: boolean;
   children: JSX.Element | JSX.Element[];
 }) {
   const opened = signal(false);
@@ -294,7 +295,9 @@ export function PropertyRow(props: {
   };
   const look = () => (props.p && props.x?.keyable ? PARAM_LOOK[lookOf(props.p, props.x.name)] : null);
   const selected = () => props.p && params()?.element === props.p.element && filtered() === props.x?.name;
-  const inline = () => !open() && propertyFits(width(), props.label + (props.x?.unit ? ' ' + props.x.unit : ''), props.field, !!props.x?.keyable, n());
+  const inline = () =>
+    (props.keyBelow || !open()) &&
+    propertyFits(width(), props.label + (props.x?.unit ? ' ' + props.x.unit : ''), props.field, !!props.x?.keyable, n(), props.keyBelow);
   const fixed = () => props.field === 'color' || props.field === 'choice';
   return (
     <View class={TREE_SELECTION + (selected() && look() ? ' ' + look()!.fill : '')} testID={props.id}>

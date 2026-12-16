@@ -229,6 +229,40 @@ test("timeline_rows gives a row per element, top first, each group's children na
   );
 });
 
+test("timeline_rows reads the layer switches set_layers writes as an element's attributes", async () => {
+  const { dir, ctx } = project();
+  await registry.run('set_layers', { composition: 'film', elements: ['ground'], off: true }, ctx);
+  await registry.run('set_layers', { composition: 'film', elements: ['card/plate'], solo: true, locked: true, label: 'teal' }, ctx);
+  const text = fs.readFileSync(path.join(dir, 'compositions', 'film.tsx'), 'utf8');
+  assert.match(text, /<Rect id="ground"[^>]* off=\{true\}/);
+  const rows = async () => (await registry.run('timeline_rows', { composition: 'film' }, ctx)) as TimelineRows;
+  const byId = (r: TimelineRows) => Object.fromEntries(r.rows.map((x) => [x.id, x.layer]));
+  let r = byId(await rows());
+  assert.equal(r.ground?.off, true);
+  assert.deepEqual([r['card/plate']?.solo, r['card/plate']?.locked, r['card/plate']?.label, r['card/plate']?.off], [true, true, 'teal', undefined]);
+  // nothing here plays sound, so no row has a mute switch
+  assert.ok(Object.values(r).every((l) => !l?.sound));
+  // turned off again, the attribute goes
+  await registry.run('set_layers', { composition: 'film', elements: ['ground'], off: false }, ctx);
+  r = byId(await rows());
+  assert.equal(r.ground?.off, undefined);
+  assert.doesNotMatch(fs.readFileSync(path.join(dir, 'compositions', 'film.tsx'), 'utf8'), /off=/);
+});
+
+test('timeline_rows marks the rows that play sound, and the groups that hold one, for their mute switch', async () => {
+  const { ctx } = project(SOURCE.replace('    </Group>', '      <Video id="clip" src="media/clip.webm" x={640} y={360} w={320} h={180} />\n    </Group>'));
+  const r = (await registry.run('timeline_rows', { composition: 'film' }, ctx)) as TimelineRows;
+  assert.deepEqual(
+    r.rows.map((x) => [x.id, !!x.layer?.sound]),
+    [
+      ['card', true],
+      ['card/clip', true],
+      ['card/plate', false],
+      ['ground', false],
+    ],
+  );
+});
+
 test('component arguments survive edits, reopening and seeking in element_params', async () => {
   const { dir, ctx } = project(`import Part from '../components/part.tsx';
     export default (<Composition id="film" width={600} height={300} duration={3}>

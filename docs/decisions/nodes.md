@@ -473,7 +473,8 @@ edits ship as functions over the TSX tree with their monkey, and the panels foll
   tree does. One chevron opens an element's values and its children: a layer's nodes in the order written, any other
   element's children top first, each a step in. A value's diamond writes on the node by its row id (`title/plate`,
   core/tsx-attr.ts findElement); the last keyframe taken away is written at rest (set_tsx_attr), since set_param keeps a
-  TSX value's last one. The layer switches are not shown on TSX rows until the format has them. Checks: the tree's
+  TSX value's last one. A TSX row has the layer switches (off, solo, locked, muted on a row that plays sound), read
+  from its element's attributes and written by set_layers ([switches](tsx-format.md#switches)). Checks: the tree's
   layout monkey (test/timeline-tree.test.ts); the held-timing TLA model is unchanged, as node rows write through the same
   timeline operations.
 - **Then (TB10).** The graph view, reading: a panel beside the timeline drawing the picked layer's boxes at their

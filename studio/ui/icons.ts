@@ -48,6 +48,7 @@ import bookmark from '../icons/bookmark.svg';
 import undo2 from '../icons/undo-2.svg';
 import gitCompare from '../icons/git-compare.svg';
 import messageSquarePlus from '../icons/message-square-plus.svg';
+import messageSquareText from '../icons/message-square-text.svg';
 import stickyNote from '../icons/sticky-note.svg';
 import eye from '../icons/eye.svg';
 import eyeOff from '../icons/eye-off.svg';
@@ -267,6 +268,7 @@ export const ICONS = {
   'undo-2': undo2,
   'git-compare': gitCompare,
   'message-square-plus': messageSquarePlus,
+  'message-square-text': messageSquareText,
   'sticky-note': stickyNote,
   eye: eye,
   'eye-off': eyeOff,

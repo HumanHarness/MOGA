@@ -8,7 +8,7 @@ import { type Note, type Who } from '../api';
 import { account } from './account';
 import { noteComposition, quote, send, shownNotes, versions } from '../store';
 import { replyNote, reviewNote, settleNote } from '../notes';
-import { openSide } from '../panels';
+import { showChat } from './hub-view';
 import { showVersion } from './history';
 import { Chip } from '../ui/chip';
 import { FeedbackTags } from './feedback-tags';
@@ -196,7 +196,7 @@ async function askOptions(n: Note | null) {
     following.set(false);
     followUp.set('');
     quote(n.on ? { kind: 'note', composition: '', on: n.on, id: n.id } : { kind: 'note', composition: noteComposition(), id: n.id });
-    openSide('chat');
+    showChat();
     return send(said ? tr('timeline.options_prompt_said', { said }) : tr('timeline.options_prompt'));
   });
 }

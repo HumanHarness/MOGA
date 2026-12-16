@@ -43,7 +43,8 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.wait(300);
     expect(await said(app, TEXT, 600).catch(() => null)).toBe(null);
     // open again from the panel, so the demo stays as it was
-    await app.press('id:rail-feedback');
+    await app.press('id:rail-chat');
+    await app.press('id:hub-feedback');
     await app.press('id:feedback-filter-resolved');
     await app.waitUntil(() => app.texts().some((t) => t === TEXT), { timeout: 3000 });
     await app.press('id:feedback-list >> id:feedback-reopen >> nth=0');
