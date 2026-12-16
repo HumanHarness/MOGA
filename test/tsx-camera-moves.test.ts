@@ -1,0 +1,169 @@
+// move_camera and look_at (ops/registry/tsx-camera-moves.ts) and their geometry (core/camera-moves.ts), issue 1639.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { tmpProject } from './helpers.ts';
+import { registry } from '../ops/registry.ts';
+import { createContext } from '../ops/context.ts';
+import { ahead, anglesOf, axesOf, axesOfPose, dolly, dollyBy, lookAt, moved, orbit, ownOf, pan, type Pose, type Vec } from '../core/camera-moves.ts';
+
+const near = (a: number, b: number, eps = 1e-6) => assert.ok(Math.abs(a - b) < eps, `${a} is not ${b}`);
+const nearVec = (a: readonly number[], b: readonly number[], eps = 1e-6) => a.forEach((v, k) => near(v, b[k]!, eps));
+/** A point as the camera sees it: right, down and ahead of its eye. */
+const seen = (p: Pose, q: Vec) => {
+  const v: Vec = [q[0] - p.eye[0], q[1] - p.eye[1], q[2] - p.eye[2]];
+  return axesOfPose(p).map((a) => a[0] * v[0] + a[1] * v[1] + a[2] * v[2]);
+};
+
+test("the axes are the engine's: not turned it looks along −z, rotateY turns it right, rotateX up", () => {
+  nearVec(axesOf(0, 0).flat(), [1, 0, 0, 0, 1, 0, 0, 0, -1]);
+  nearVec(axesOf(90, 0)[2], [1, 0, 0]);
+  nearVec(axesOf(0, 90)[2], [0, -1, 0]);
+  const a = anglesOf(axesOf(30, -20)[2]);
+  near(a.yaw, 30);
+  near(a.pitch, -20);
+});
+
+test('an orbit keeps the point it turns about where the camera saw it, and turns the camera by as much', () => {
+  const p: Pose = { eye: [640, 360, 1000], rotateY: 10, rotateX: 5, target: null };
+  for (const about of [ahead(p, 1000), [800, 200, -300] as Vec]) {
+    const q = orbit(p, { yaw: 40, pitch: -25 }, about);
+    nearVec(seen(q, about), seen(p, about));
+    near(q.rotateY, 50);
+    near(q.rotateX, -20);
+  }
+  // never over the top
+  assert.ok(orbit(p, { yaw: 0, pitch: 200 }, ahead(p, 1000)).rotateX <= 89 + 1e-9);
+});
+
+test('a two-node camera orbits about its target and keeps aiming at it', () => {
+  const p: Pose = { eye: [640, 360, 1000], rotateY: 0, rotateX: 0, target: [640, 360, 0] };
+  const q = orbit(p, { yaw: 90, pitch: 0 }, [0, 0, 0]);
+  nearVec(q.eye, [-360, 360, 0]);
+  nearVec(axesOfPose(q)[2], [1, 0, 0]);
+  assert.deepEqual(q.target, p.target);
+});
+
+test('pan moves the eye and target along its own axes, dolly along where it looks, short of a target', () => {
+  const p: Pose = { eye: [0, 0, 500], rotateY: 90, rotateX: 0, target: null };
+  // turned right, its own right is +z and forward +x
+  nearVec(pan(p, 10, 20).eye, [0, 20, 510]);
+  // rolled 90°, the frame's right is its own down
+  nearVec(pan(p, 10, 0, 90).eye, [0, 10, 500]);
+  nearVec(dolly(p, 100).eye, [100, 0, 500]);
+  const two: Pose = { eye: [0, 0, 500], rotateY: 0, rotateX: 0, target: [0, 0, 0] };
+  nearVec(pan(two, 5, 0).target!, [5, 0, 0]);
+  assert.throws(() => dolly(two, 600), /would pass the camera's target/);
+});
+
+test('a dolly tool drag goes by halvings of the distance to what the camera frames, so it never passes it', () => {
+  const one: Pose = { eye: [0, 0, -2666], rotateY: 0, rotateX: 0, target: null };
+  const rig = (pose: Pose) => ({ pose, chain: [], roll: 0, lens: 2666 });
+  assert.equal(dollyBy(rig(one), 1), 1333);
+  assert.equal(dollyBy(rig(one), -1), -2666);
+  const two: Pose = { eye: [0, 0, 500], rotateY: 0, rotateX: 0, target: [0, 0, 100] };
+  assert.equal(dollyBy(rig(two), 2), 300);
+  // four frames dragged, it still stops short of the target
+  dolly(two, dollyBy(rig(two), 8));
+});
+
+test("look_at turns a one-node camera to the point and moves a two-node one's target there", () => {
+  const p: Pose = { eye: [0, 0, 500], rotateY: 0, rotateX: 0, target: null };
+  const q = lookAt(p, [500, 0, 0]);
+  near(q.rotateY, 45);
+  nearVec(seen(q, [500, 0, 0]).slice(0, 2), [0, 0]);
+  assert.deepEqual(lookAt({ ...p, target: [0, 0, 0] }, [1, 2, 3]).target, [1, 2, 3]);
+});
+
+const film = `export default (
+  <Composition id="film" width={1280} height={720} fps={30} duration={8}>
+    <Rect id="ground" w={1280} h={720} x={640} y={360} fill="#101820" />
+    <Rect id="card" w={200} h={100} x={300} y={200} z={-100} fill="#f5a524" />
+  </Composition>
+);
+`;
+
+function project() {
+  const dir = tmpProject();
+  fs.mkdirSync(path.join(dir, 'compositions'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'compositions', 'film.tsx'), film);
+  const ctx = createContext(dir);
+  const run = (op: string, i: Record<string, unknown>): Promise<any> => registry.run(op, i, ctx);
+  const text = () => fs.readFileSync(path.join(dir, 'compositions', 'film.tsx'), 'utf8');
+  return { run, text };
+}
+
+/** 50 mm on a 36 mm film across 1280 px. */
+const LENS = (1280 * 50) / 36;
+
+test('move_camera moves the camera filming at that moment, one change each, a keyframe where it has them', async () => {
+  const { run, text } = project();
+  await assert.rejects(run('move_camera', { composition: 'film', dolly: 100 }), /no camera films/);
+  await run('add_camera', { composition: 'film' });
+  const d = await run('move_camera', { composition: 'film', dolly: 100 });
+  nearVec(d.eye, [640, 360, +(LENS - 100).toFixed(4)], 1e-3);
+  assert.match(text(), new RegExp(`z=\\{${+(LENS - 100).toFixed(4)}\\}`));
+  await run('move_camera', { composition: 'film', pan: { x: 40, y: -20 } });
+  assert.match(text(), /x=\{680\}/);
+  assert.match(text(), /y=\{340\}/);
+  // an orbit about the plane drawn at life size turns it and swings it round
+  const o = await run('move_camera', { composition: 'film', orbit: { x: 30, y: 0 } });
+  near(o.rotateY, 30);
+  assert.match(text(), /rotateY=\{30\}/);
+  // with keyframes on x, a pan keys x at that moment: 650 there, and 10 along its right, turned 30°
+  await run('set_tsx_attr', { path: 'compositions/film.tsx', element: 'camera', attr: 'x', value: '{[{ at: 0, value: 600 }, { at: 4, value: 700 }]}' });
+  await run('move_camera', { composition: 'film', at: 2, pan: { x: 10, y: 0 } });
+  assert.match(text(), /\{at: 2, value: 658\.6603\}/);
+  await assert.rejects(run('move_camera', { composition: 'film', pan: { x: 1, y: 1 }, dolly: 3 }), /one of orbit, pan or dolly/);
+  for (let k = 0; k < 6; k++) await run('undo', {});
+  assert.equal(text(), film);
+});
+
+test('move_camera works a parented camera out through its parent and writes its own values', async () => {
+  const { run, text } = project();
+  await run('add_null', { composition: 'film', id: 'rig', x: 640, y: 360 });
+  await run('add_camera', { composition: 'film' });
+  await run('set_props', { composition: 'film', element: 'rig', props: { rotate: 90, scale: 2 } });
+  await run('set_parent', { composition: 'film', element: 'camera', parent: 'rig', keep: false });
+  // its own (640, 360) is at (640 − 720, 360 + 1280) in the container; turned 90° with the rig, the frame's right is the
+  // container's down, and 100 px there is 50 along its own x at the rig's scale of 2
+  const r = await run('move_camera', { composition: 'film', pan: { x: 100, y: 0 } });
+  nearVec(r.eye.slice(0, 2), [640 - 720, 360 + 1280 + 100]);
+  assert.match(text(), /<Camera id="camera"[^>]*x=\{690\}/);
+});
+
+test('look_at aims the camera at the centre of the layers, and refuses one that is not beside it', async () => {
+  const { run, text } = project();
+  await run('add_camera', { composition: 'film' });
+  const r = await run('look_at', { composition: 'film', elements: ['card'] });
+  nearVec(r.at, [300, 200, -100]);
+  const dz = -100 - LENS;
+  near(r.rotateY, +((Math.atan2(300 - 640, -dz) * 180) / Math.PI).toFixed(4), 1e-3);
+  assert.match(text(), /rotateX=\{/);
+  await run('set_tsx_attr', { path: 'compositions/film.tsx', element: 'camera', attr: 'target', value: '{[640, 360, 0]}' });
+  await run('look_at', { composition: 'film', elements: ['card', 'ground'] });
+  assert.match(text(), /target=\{\[470, 280, -50\]\}/);
+  await assert.rejects(run('look_at', { composition: 'film', elements: ['nobody'] }), /not a layer beside the camera/);
+});
+
+test("camera_rig gives what the preview's camera tool needs to draw a move exactly as move_camera writes it", async () => {
+  const { run } = project();
+  await run('add_null', { composition: 'film', id: 'rig', x: 640, y: 360 });
+  await run('add_camera', { composition: 'film' });
+  await run('set_props', { composition: 'film', element: 'rig', props: { rotate: 30, scale: 1.5 } });
+  await run('set_parent', { composition: 'film', element: 'camera', parent: 'rig', keep: false });
+  const rig = await run('camera_rig', { composition: 'film', at: 1 });
+  assert.equal(rig.id, 'camera');
+  assert.equal(rig.chain.length, 1);
+  near(rig.roll, 30);
+  for (const m of [{ orbit: { x: 20, y: -10 } }, { pan: { x: 30, y: 40 } }, { dolly: 120 }]) {
+    const now = await run('camera_rig', { composition: 'film', at: 1 });
+    const drawn = moved(now, m);
+    const written = await run('move_camera', { composition: 'film', at: 1, ...m });
+    nearVec(written.eye, drawn.eye, 1e-3);
+    near(written.rotateY, drawn.rotateY, 1e-3);
+    // and the stage is tuned to the camera's own values, through the rig it follows
+    nearVec(ownOf(now, drawn).eye, ownOf(await run('camera_rig', { composition: 'film', at: 1 }), drawn).eye, 1e-3);
+  }
+});

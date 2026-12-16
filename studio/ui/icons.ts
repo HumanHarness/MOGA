@@ -48,6 +48,7 @@ import bookmark from '../icons/bookmark.svg';
 import undo2 from '../icons/undo-2.svg';
 import gitCompare from '../icons/git-compare.svg';
 import messageSquarePlus from '../icons/message-square-plus.svg';
+import messageSquareText from '../icons/message-square-text.svg';
 import stickyNote from '../icons/sticky-note.svg';
 import eye from '../icons/eye.svg';
 import eyeOff from '../icons/eye-off.svg';
@@ -209,6 +210,9 @@ import minus from '../icons/minus.svg';
 import crown from '../icons/crown.svg';
 import receipt from '../icons/receipt.svg';
 import lock from '../icons/lock.svg';
+import mousePointer2 from '../icons/mouse-pointer-2.svg';
+import rotate3d from '../icons/rotate-3d.svg';
+import move3d from '../icons/move-3d.svg';
 import trackComposition from '../icons/track-composition.svg';
 import trackRow from '../icons/track-row.svg';
 import starFilled from '../icons/star-filled.svg';
@@ -264,6 +268,7 @@ export const ICONS = {
   'undo-2': undo2,
   'git-compare': gitCompare,
   'message-square-plus': messageSquarePlus,
+  'message-square-text': messageSquareText,
   'sticky-note': stickyNote,
   eye: eye,
   'eye-off': eyeOff,
@@ -425,6 +430,9 @@ export const ICONS = {
   crown: crown,
   receipt: receipt,
   lock: lock,
+  'mouse-pointer-2': mousePointer2,
+  'rotate-3d': rotate3d,
+  'move-3d': move3d,
   'track-composition': trackComposition,
   'track-row': trackRow,
   'star-filled': starFilled,

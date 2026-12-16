@@ -18,7 +18,7 @@ import { registerPanel } from '../panels';
 import { here, onScope, scoped } from '../scope';
 import { playhead, refresh, selection, tell, timelineComposition } from '../store';
 import { IconButton } from '../ui/button';
-import { DIVIDER, TRIM } from '../ui/cursors';
+import { TRIM } from '../ui/cursors';
 import { TextField } from '../ui/field';
 import { Icon } from '../ui/icon';
 import type { IconName } from '../ui/icons';
@@ -59,6 +59,7 @@ import { panelMoments, snapLine } from './timeline-snapping';
 import { SNAP_PX, snapNear, stopAtNeighbours } from './timeline-snap';
 import { sweptRows, type Slot } from './switch-sweep';
 import { DepthSwitches } from './timeline-depth';
+import { GAP, HeaderGap, headWidth } from './timeline-gap';
 import { setParamsView, snapping } from './params';
 import { LaneCurves } from './timeline-curves';
 import { clipMenu } from './timeline-clip-menu';
@@ -75,15 +76,9 @@ export const TIMELINE = 'timeline';
 const LANE = 32;
 /** How wide the grip at each end of a clip is. */
 const GRIP = 6;
-/** The gap between the row headers and the lanes, dragged to size the headers. */
-const GAP = 8;
-const HEAD_MIN = 200;
-const HEAD_MAX = 520;
 /** A label colour's dot, picked from in place of a row's name. */
 const DOT = 14;
 
-/** How wide the row headers are, on this device. */
-const headWidth = scoped(320);
 /** What the search field holds: rows whose name has it show. */
 const query = scoped('');
 /** The row whose label colours are open to pick from (its type icon pressed), if any. */
@@ -191,14 +186,19 @@ function TimelinePane() {
           <Scroll class="flex-1" testID="timeline-scroll">
             <View class="flex-row">
               <View style={{ width: headWidth() }}>
-                {shown().map((r: PanelRow) => (
-                  <>
-                    {r.band ? <GroupHeader band={r.band} height={LANE} /> : <RowHeader row={r} slots={slots} />}
-                    {keyRowsOf(r).map((k) => (
-                      <KeyHeader row={r} param={k} />
-                    ))}
-                  </>
-                ))}
+                <Each of={shown()} key={rowKey}>
+                  {(row: () => PanelRow) => {
+                    const r = untracked(row);
+                    return (
+                      <>
+                        {r.band ? <GroupHeader band={r.band} height={LANE} /> : <RowHeader row={r} slots={slots} />}
+                        {keyRowsOf(r).map((k) => (
+                          <KeyHeader row={r} param={k} />
+                        ))}
+                      </>
+                    );
+                  }}
+                </Each>
               </View>
               <HeaderGap />
               <View
@@ -207,18 +207,23 @@ function TimelinePane() {
                 ref={(v: ViewRef) => laneDrop.set({ ref: v, at: (lx, ly) => ({ t: lx * (length() / Math.max(1, width())), ...rowAt(ly) }) })}
                 testID="timeline-lanes"
               >
-                {shown().map((r: PanelRow) => (
-                  <>
-                    {r.band ? (
-                      <GroupLane band={r.band} x={x} per={() => length() / Math.max(1, width())} height={LANE} />
-                    ) : (
-                      <Lane row={r} x={x} per={() => length() / Math.max(1, width())} trackAt={trackAt} />
-                    )}
-                    {keyRowsOf(r).map((k) => (
-                      <KeyLane row={r} param={k} x={x} per={() => length() / Math.max(1, width())} lanes={lanes} />
-                    ))}
-                  </>
-                ))}
+                <Each of={shown()} key={rowKey}>
+                  {(row: () => PanelRow) => {
+                    const r = untracked(row);
+                    return (
+                      <>
+                        {r.band ? (
+                          <GroupLane band={r.band} x={x} per={() => length() / Math.max(1, width())} height={LANE} />
+                        ) : (
+                          <Lane row={r} x={x} per={() => length() / Math.max(1, width())} trackAt={trackAt} />
+                        )}
+                        {keyRowsOf(r).map((k) => (
+                          <KeyLane row={r} param={k} x={x} per={() => length() / Math.max(1, width())} lanes={lanes} />
+                        ))}
+                      </>
+                    );
+                  }}
+                </Each>
                 {/* a box being drawn to pick the keyframes inside it */}
                 <If when={box()}>
                   <View class="absolute rounded-(--radius-xs) bg-primary/15" style={{ ...box()!, pointerEvents: 'none' }} testID="timeline-key-box" />
@@ -249,28 +254,10 @@ function TimelinePane() {
   );
 }
 
-/** The gap between the row headers and the lanes: dragged sideways, it sizes the headers. */
-function HeaderGap() {
-  let x0 = 0;
-  let w0 = 0;
-  const held = signal(false);
-  return (
-    <View
-      class={`rounded-(--radius-xs) ${held() ? 'bg-surface-container-highest' : 'hover:bg-surface-container-high'}`}
-      style={{ width: GAP, cursor: DIVIDER }}
-      onStartShouldSetResponder={() => true}
-      onResponderGrant={(e: GestureResponderEvent) => {
-        x0 = inContent(e).pageX;
-        w0 = headWidth();
-        held.set(true);
-      }}
-      onResponderMove={(e: GestureResponderEvent) => headWidth.set(Math.max(HEAD_MIN, Math.min(HEAD_MAX, w0 + inContent(e).pageX - x0)))}
-      onResponderRelease={() => held.set(false)}
-      onResponderTerminate={() => held.set(false)}
-      testID="timeline-gap"
-    />
-  );
-}
+/** A row's key on the panel: everything it holds, so a read that answers the same row again (the write's own refresh,
+ * then live sync's) keeps its header and lane, and a press under way on them is not lost; a row that changed is drawn
+ * anew from what it holds now. */
+const rowKey = (r: PanelRow) => JSON.stringify(r);
 
 type Switch = 'off' | 'solo' | 'locked' | 'muted' | 'sync';
 
@@ -507,8 +494,8 @@ function RowHeader(props: { row: PanelRow; slots: () => Slot[] }) {
         <If when={labelling() !== r.id}>
           <KeyChip row={r} />
         </If>
-        {/* the switches are a layer's (set_layers); an element of a composition in TSX has its 3D switch and parent */}
-        <If when={labelling() !== r.id && !r.tsx} else={<DepthSwitches row={r} hidden={labelling() === r.id} />}>
+        {/* the switches are a layer's (set_layers), in TSX attributes of its element; a TSX row also has its 3D switch and parent */}
+        <If when={labelling() !== r.id} else={<View class="h-8" />}>
           <View class="flex-row">
             {val('off') ? sw('off', 'eye-off', tr('timeline.switch_show'), false) : sw('off', 'eye', tr('timeline.switch_hide'), false)}
             {sw('solo', 'circle-dot', tr('timeline.switch_solo'), val('solo'))}
@@ -521,6 +508,9 @@ function RowHeader(props: { row: PanelRow; slots: () => Slot[] }) {
             {/* a track's sync: whether ripples and inserts move what is on it */}
             <If when={track}>
               {val('sync') ? sw('sync', 'link', tr('timeline.switch_unsync'), false) : sw('sync', 'unlink', tr('timeline.switch_sync'), false)}
+            </If>
+            <If when={!!r.tsx}>
+              <DepthSwitches row={r} />
             </If>
           </View>
         </If>

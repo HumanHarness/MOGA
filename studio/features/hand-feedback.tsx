@@ -13,9 +13,10 @@ import { ListRow } from '../ui/list';
 import type { RpcInput, RpcResults } from '../../core/operation-rpc.ts';
 import { here, scoped, type Win } from '../scope';
 import { rpc, type Note } from '../api';
-import { composition, noteAt, quote, refresh, shownNotes, timeline } from '../store';
+import { composition, noteAt, noteComposition, quote, refresh, shownNotes, timeline } from '../store';
 import { onRail } from '../panels';
 import { span } from './draft';
+import { agentMode } from './agent-access';
 import { noteFocused, seek } from './feedback';
 
 /** The person's notes on the composition in front: kept for the batch, or handed and still open. */
@@ -36,7 +37,8 @@ async function look(w: Win) {
 
 type To = NonNullable<RpcInput<'hand_feedback'>['to']>;
 const waiting = () => state().waiting.length > 0;
-const chatOn = () => onRail('chat');
+// the built-in agent's button, for a person who works with it (agent-access.tsx) and keeps 反馈 on the rail
+const chatOn = () => onRail('chat') && agentMode() === 'builtin';
 /** The waiting agent's program, as it named itself (Claude Code, Cursor), else Agent. */
 const waiter = () => state().waiting.find((w) => w.client)?.client ?? 'Agent';
 
@@ -73,7 +75,7 @@ function Row(props: { n: Note; index: number; count: number }) {
       icon="message-square-plus"
       headline={n.text}
       // a picture or a text has no clock: no time, and a press opens the comment over it (its circled part drawn again)
-      supporting={`${n.layer ?? n.track ?? (composition() || n.on?.slice(n.on.indexOf(':') + 1))}${timeline() ? ` · ${span(n.t, n.to)}` : ''}${said()}`}
+      supporting={`${n.layer ?? n.track ?? n.on?.slice(n.on.indexOf(':') + 1) ?? noteComposition()}${timeline() ? ` · ${span(n.t, n.to)}` : ''}${said()}`}
       onPress={() => (timeline() ? seek(n.t) : noteFocused.set(n.id))}
       trailing={
         <>
@@ -103,21 +105,85 @@ function Row(props: { n: Note; index: number; count: number }) {
   );
 }
 
-/** 交给 Agent · n by 批注 (a green dot: an agent waits for it), or 批注记录 with nothing kept; the list opens under it. */
-export function HandFeedback() {
-  const open = signal(false);
-  const tab = signal<'kept' | 'handed'>('kept');
-  // who listens changes with no file of the composition changing: looked at every few seconds while it shows
+/** Who listens is looked at every few seconds while a view of the batch shows: it changes with no file of the
+ * composition changing. */
+export function watchListeners() {
   const w = here();
   void look(w);
   const timer = setInterval(() => void look(w), 4000);
   cleanup(() => clearInterval(timer));
   cleanup(() => state.of(w).set({ waiting: [], read: [] }));
+}
+/** An agent of the person's own waits in wait_feedback. */
+export const agentWaiting = waiting;
+
+/** The batch: the notes kept (each sent alone or deleted) or the ones handed, and the buttons that hand all that is
+ * kept, each to its own agent. In the popup by 批注 under the play bar and at the foot of 反馈's 批注 side. `start`:
+ * which list shows first; `done`: after a hand. */
+export function Batch(props: { start?: 'kept' | 'handed'; done?: () => void; testID?: string; class?: string; style?: Record<string, number> }) {
+  const tab = signal<'kept' | 'handed'>(props.start ?? (held() ? 'kept' : 'handed'));
   const shown = () => (held() ? tab() : 'handed');
   const rows = () => (shown() === 'kept' ? kept() : handed());
+  const hand = (to: To) => void handFeedback(to).then(() => props.done?.());
+  return (
+    <View class={props.class ?? 'gap-(--space-2)'} style={props.style} testID={props.testID}>
+      <Segmented
+        value={shown()}
+        items={[
+          ...(held() ? [{ value: 'kept' as const, label: tr('feedback.kept', { n: held() }) }] : []),
+          { value: 'handed' as const, label: tr('feedback.handed', { n: handed().length }) },
+        ]}
+        onChange={(v) => tab.set(v)}
+        testID="batch-tab"
+      />
+      <Scroll class="shrink" contentClass="gap-(--space-1)" testID="batch-list">
+        <If when={rows().length} else={<Text class="p-(--space-5) text-center text-muted-foreground">{tr('feedback.none_handed')}</Text>}>
+          {rows().map((n, i) => (
+            <Row n={n} index={i} count={rows().length} />
+          ))}
+        </If>
+      </Scroll>
+      <If when={shown() === 'kept' && held()}>
+        <View class="flex-row flex-wrap items-center justify-end gap-(--space-2) pt-(--space-1)">
+          {/* The built-in agent, for a person who works with it and has its conversation on the rail; what each does is
+              on its hint */}
+          <If when={chatOn()}>
+            <View tooltip={<Hint>{tr('feedback.chat_hint')}</Hint>}>
+              <Button
+                label={tr('feedback.to_chat')}
+                icon="message-square"
+                iconBadge="send"
+                variant="tonal"
+                onPress={() => hand('chat')}
+                testID="batch-to-chat"
+              />
+            </View>
+          </If>
+          {/* Agents outside MOGA, the one waiting or else the inbox */}
+          <View tooltip={<Hint>{waiting() ? tr('feedback.to_mcp_hint', { who: waiter() }) : tr('feedback.to_inbox_hint')}</Hint>} testID="batch-leave-hint">
+            <Button
+              label={tr('feedback.outside')}
+              icon="bot"
+              iconBadge="message-square-plus"
+              variant="filled"
+              onPress={() => hand('agents')}
+              testID="batch-send-all"
+            />
+          </View>
+        </View>
+      </If>
+    </View>
+  );
+}
+
+/** 交给 Agent · n by 批注 (a green dot: an agent waits for it), or 批注记录 with nothing kept; the list opens under it. */
+export function HandFeedback() {
+  const open = signal(false);
+  const start = signal<'kept' | 'handed'>('kept');
+  watchListeners();
   const toggle = () => {
     const o = !open();
-    if (o) tab.set(held() ? 'kept' : 'handed');
+    if (o) start.set(held() ? 'kept' : 'handed');
     open.set(o);
   };
   return (
@@ -148,52 +214,9 @@ export function HandFeedback() {
         </View>
       }
     >
-      <View class="gap-(--space-2) p-(--space-3)" style={{ width: 400, maxHeight: 480 }} testID="batch-popup">
-        <Segmented
-          value={shown()}
-          items={[
-            ...(held() ? [{ value: 'kept' as const, label: tr('feedback.kept', { n: held() }) }] : []),
-            { value: 'handed' as const, label: tr('feedback.handed', { n: handed().length }) },
-          ]}
-          onChange={(v) => tab.set(v)}
-          testID="batch-tab"
-        />
-        <Scroll class="shrink" contentClass="gap-(--space-1)" testID="batch-list">
-          <If when={rows().length} else={<Text class="p-(--space-5) text-center text-muted-foreground">{tr('feedback.none_handed')}</Text>}>
-            {rows().map((n, i) => (
-              <Row n={n} index={i} count={rows().length} />
-            ))}
-          </If>
-        </Scroll>
-        <If when={shown() === 'kept' && held()}>
-          <View class="flex-row flex-wrap items-center justify-end gap-(--space-2) pt-(--space-1)">
-            {/* The built-in agent, only with its chat on the rail; what each does is on its hint */}
-            <If when={chatOn()}>
-              <View tooltip={<Hint>{tr('feedback.chat_hint')}</Hint>}>
-                <Button
-                  label={tr('feedback.to_chat')}
-                  icon="message-square"
-                  iconBadge="send"
-                  variant="tonal"
-                  onPress={() => void handFeedback('chat').then(() => open.set(false))}
-                  testID="batch-to-chat"
-                />
-              </View>
-            </If>
-            {/* Agents outside MOGA, the one waiting or else the inbox */}
-            <View tooltip={<Hint>{waiting() ? tr('feedback.to_mcp_hint', { who: waiter() }) : tr('feedback.to_inbox_hint')}</Hint>} testID="batch-leave-hint">
-              <Button
-                label={tr('feedback.outside')}
-                icon="bot"
-                iconBadge="message-square-plus"
-                variant="filled"
-                onPress={() => void handFeedback('agents').then(() => open.set(false))}
-                testID="batch-send-all"
-              />
-            </View>
-          </View>
-        </If>
-      </View>
+      <If when={open()}>
+        <Batch start={start()} done={() => open.set(false)} class="gap-(--space-2) p-(--space-3)" style={{ width: 400, maxHeight: 480 }} testID="batch-popup" />
+      </If>
     </Popover>
   );
 }

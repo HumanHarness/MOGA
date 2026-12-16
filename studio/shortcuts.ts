@@ -38,6 +38,7 @@ import { deletePickedKeys, keyPicked, pasteKeys } from './features/held-picked';
 import { splitPicked, trimToPlayhead } from './features/timeline-split';
 import { copyPicked, duplicatePicked, pasteElements } from './features/timeline-paste';
 import { groupPicked, ungroupPicked } from './features/timeline-group';
+import { nextCameraTool } from './features/camera-tool';
 import { setParamsView, snapping } from './features/params';
 import { spaceOverPreview } from './features/preview-zoom';
 import { spaceOverGraph } from './features/graph-select';
@@ -417,6 +418,15 @@ export const ACTIONS: Action[] = [
     // the keyframes copied, else the elements copied, at the playhead (held-picked.ts, timeline-paste.ts)
     keys: 'mod+v',
     run: () => void (pasteKeys() || pasteElements()),
+  },
+  {
+    id: 'camera-tool',
+    get label() {
+      return tr('shortcut.camera_tool');
+    },
+    // on a composition with a camera: 选择 → 环绕 → 平移 → 推拉 on the preview (camera-tool.tsx); C stays 评论
+    keys: 'shift+v',
+    run: nextCameraTool,
   },
   {
     id: 'cite',

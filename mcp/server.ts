@@ -294,7 +294,7 @@ export function createMcpServer(start: Context | null, options: { by?: Context['
         for (const f of files)
           content.push({
             type: 'image',
-            mimeType: /\.jpe?g$/i.test(f) ? 'image/jpeg' : 'image/png',
+            mimeType: /\.jpe?g$/i.test(f) ? 'image/jpeg' : /\.webp$/i.test(f) ? 'image/webp' : 'image/png',
             data: fs.readFileSync(path.resolve(dir, f)).toString('base64'),
           });
       }

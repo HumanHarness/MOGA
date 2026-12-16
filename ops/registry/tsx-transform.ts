@@ -18,7 +18,7 @@ type Point = { x: number; y: number };
 const round = (n: number) => +n.toFixed(4);
 
 /** The tree with `attr` of the element at `path` set to `value` at local time `t`: a keyframe when it has them. */
-function setAt(tree: TsxTree, path: string, attr: string, value: number, t: number): TsxTree {
+export function setAt(tree: TsxTree, path: string, attr: string, value: number, t: number): TsxTree {
   const f = findElement(tree, path);
   if ('why' in f) throw new Error(f.why);
   const src = f.el.attrs[attr];

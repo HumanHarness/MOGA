@@ -10,13 +10,6 @@ const packed = { file: '/p/out/packages/price-ticker-1.2.4.mogapkg', bytes: 2048
 test('files exported from one window are written in its project and listed there', async () => {
   const app = await open('./export-files-entry.tsx', {
     network: {
-      ['POST ' + base + 'list_components']: ok({
-        tag: 'price-ticker',
-        source: 'project',
-        package: { name: 'price-ticker', version: '1.2.3', modified: true },
-        files: [],
-        code: '',
-      }),
       ['POST ' + base + 'pack_component']: ok(packed),
       ['POST ' + base + 'export_item']: ok({ bundle: 'out/exports/title.moga', files: 1, components: [], media: [], languages: [], presets: [], tokens: [] }),
       ['POST ' + base + 'pack_project']: ok({ file: '/p/out/editor.moga', bytes: 4096 }),
@@ -30,8 +23,7 @@ test('files exported from one window are written in its project and listed there
   const calls = app.requests().filter((r) => r.url.includes('/api/ops/'));
   expect(calls.every((r) => r.url.startsWith(base))).toBe(true);
   expect(calls.map((r) => [r.url.slice(base.length), JSON.parse(r.body!)])).toEqual([
-    ['list_components', { tag: 'price-ticker' }],
-    ['pack_component', { tag: 'price-ticker', version: '1.2.4' }],
+    ['pack_component', { tag: 'price-ticker' }],
     ['export_item', { kind: 'asset', name: 'title' }],
     ['pack_project', {}],
   ]);
@@ -40,7 +32,7 @@ test('files exported from one window are written in its project and listed there
 test('a refused export marks its own row failed with the reason, in the window that asked', async () => {
   const app = await open('./export-files-entry.tsx', {
     network: {
-      ['POST ' + base + 'list_components']: { delay: 300, body: { ok: false, error: 'unknown component "price-ticker"', ref: 'E-1234' } },
+      ['POST ' + base + 'pack_component']: { delay: 300, body: { ok: false, error: 'unknown component "price-ticker"', ref: 'E-1234' } },
       ['POST ' + base + 'export_item']: { delay: 300, body: { ok: false, error: 'asset "title" not found' } },
       ['POST ' + base + 'pack_project']: ok({ file: '/p/out/editor.moga', bytes: 4096 }),
     },
@@ -51,7 +43,7 @@ test('a refused export marks its own row failed with the reason, in the window t
     'editor/component:failed:price-ticker.mogapkg::unknown component "price-ticker",asset:failed:title.moga::asset "title" not found,project:done:editor.moga:4096',
   );
   expect(app.texts()).toContain('other/');
-  expect(app.requests().some((r) => r.url.endsWith('/pack_component'))).toBe(false);
+  expect(app.requests().filter((r) => r.url.endsWith('/pack_component')).length).toBe(1);
 });
 
 test('a slide deck is written in the asking window, and its problem shows there', async () => {

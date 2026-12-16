@@ -13,6 +13,7 @@ import { liveBring, liveMedia } from '../live-sync.ts';
 import { mediaUsed } from '../media-used.ts';
 import { TSX_OPERATIONS } from './tsx.ts';
 import { CAMERA_OPERATIONS } from './tsx-camera.ts';
+import { CAMERA_MOVE_OPERATIONS } from './tsx-camera-moves.ts';
 
 /** The library's rows for compositions written in TSX (browse). */
 export { tsxRows } from './tsx.ts';
@@ -106,4 +107,5 @@ export const FILE_OPERATIONS: Operation[] = [
   // compositions written in TSX, read and edited by their layers' nodes
   ...TSX_OPERATIONS,
   ...CAMERA_OPERATIONS,
+  ...CAMERA_MOVE_OPERATIONS,
 ];

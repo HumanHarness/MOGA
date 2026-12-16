@@ -56,6 +56,7 @@ export const ICONS = [
   'undo-2',
   'git-compare',
   'message-square-plus',
+  'message-square-text',
   'sticky-note',
   'eye',
   'eye-off',
@@ -228,6 +229,10 @@ export const ICONS = [
   'crown',
   'receipt',
   'lock',
+  // the preview's camera tools: select, orbit, pan (hand) and dolly (studio/features/camera-tool.tsx)
+  'mouse-pointer-2',
+  'rotate-3d',
+  'move-3d',
 ];
 /** Icons also drawn filled, as `<name>-filled`: a model's star in the model picker once it is a favorite
  * (studio/features/model-picker.tsx), and the keyframe the playhead is on (studio/features/params.tsx). */

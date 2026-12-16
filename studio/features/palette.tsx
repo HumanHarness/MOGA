@@ -19,7 +19,7 @@ import { LOOK, kindLabel } from '../ui/labels';
 import { rpc, projectId, type Ref } from '../api';
 import { active, citing, composition, draftSkill, info, paletteOpen, playhead, sessionsOpen, tabs, tell, timeline, type Tab } from '../store';
 import { settingsOpen } from './settings-open';
-import { open as showPanel } from '../panels';
+import { showChat } from './hub-view';
 import { windowSize } from '../ui/panel';
 import { t as tr } from 'nsh/i18n';
 import { here, onScope, scoped, scopedComputed } from '../scope';
@@ -358,7 +358,7 @@ const tabbed = (e: Entry) => !!e.el || (!!e.row && opens(e.row));
 function cite(e: Entry) {
   settingsOpen.set(false);
   sessionsOpen.set(false);
-  showPanel('chat');
+  showChat();
   if (e.row?.kind === 'skill') draftSkill.set(e.row.name);
   else citing.set(refOfEntry(e));
   tell(tr('palette.cited', { title: e.title }));

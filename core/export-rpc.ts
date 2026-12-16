@@ -1,11 +1,10 @@
 // Writing a library item, a component, the whole project or a slide deck to a file, as the Studio's 导出 menu and its
 // presentation export do: the inputs the operation registry and the Studio's Hono client share for export_item,
-// list_components, pack_component, pack_project and export_html, and what each answers.
+// pack_component, pack_project and export_html, and what each answers.
 import { timeFields } from './timeline-rpc.ts';
 import { renderFields } from './render-rpc.ts';
 import { PACKAGE_TAGS } from './library-rpc.ts';
 import { LICENSES } from './library.ts';
-import type { ComponentSchema } from './types.ts';
 
 export const exportInputs = {
   export_item: {
@@ -22,10 +21,9 @@ export const exportInputs = {
       },
     },
   },
-  list_components: { type: 'object', properties: { tag: { type: 'string', description: 'e.g. m3e-button' } } },
   pack_component: {
     type: 'object',
-    required: ['tag', 'version'],
+    required: ['tag'],
     properties: {
       tag: { type: 'string' },
       version: { type: 'string', description: 'e.g. 1.0.0' },
@@ -90,19 +88,6 @@ export type ExportedTaste = { bundle: string; presets: string[]; rules: string[]
 
 /** Where a component of the project came from, when it was imported as a package. */
 export type ComponentPackage = { name: string; version: string; modified: boolean };
-/** One component in the list: the project's own, or one that does not load, with its error. */
-export type ListedComponent =
-  | { tag: string; source: 'project'; package?: ComponentPackage; title: string; description: string; animatable: string[] }
-  | { tag: string; source: 'project'; error: string };
-/** One component in full: its schema, where it came from, its files and its source. */
-export type ComponentDetail = ComponentSchema & {
-  tag: string;
-  source: 'project';
-  package?: ComponentPackage;
-  files: string[];
-  code: string;
-};
-
 /** What describe said of a packed item (ops/package-format.ts Described). */
 export type PackedDescription = { text: string; spans?: { from: number; to: number; text: string }[] };
 /** A component packed as a .mogapkg: the file, its size, and its manifest with the paths it holds. */
@@ -130,7 +115,6 @@ export type DeckPage = { from: number; to: number };
 
 export type ExportResults = {
   export_item: ExportedBundle | ExportedTaste;
-  list_components: ListedComponent[] | ComponentDetail;
   pack_component: PackedComponent;
   pack_project: { file: string; bytes: number };
   export_html: { out: string; playback: 'moga-stage'; fps: number; pages: DeckPage[] };

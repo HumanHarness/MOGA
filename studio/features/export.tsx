@@ -489,15 +489,6 @@ export const KIND: Record<FileKind, () => string> = {
   component: () => tr('export.kind_component'),
   project: () => tr('export.kind_project'),
 };
-/** The next version to pack a component at: the one packed before when nothing changed since, the next patch when
- * something did, 1.0.0 the first time. */
-const nextVersion = (pkg?: { version: string; modified: boolean }) => {
-  if (!pkg) return '1.0.0';
-  if (!pkg.modified) return pkg.version;
-  const [a, b, c] = pkg.version.split('.').map(Number);
-  return [a, b, (c || 0) + 1].join('.');
-};
-
 export const exportFile = (kind: FileKind, name = '') => exportFiles([{ kind, name }]);
 
 /** A single picker covers the entire library selection. */
@@ -535,8 +526,7 @@ async function writeFileExport(kind: FileKind, name: string, dest: { to?: string
     if (kind === 'composition' || kind === 'asset')
       ({ bundle: out, bytes } = await rpc('export_item', { kind, name, ...dest, ...(WEB ? { zip: true } : {}) }, w));
     else if (kind === 'component') {
-      const c = await rpc('list_components', { tag: name }, w);
-      ({ file: out, bytes } = await rpc('pack_component', { tag: name, version: nextVersion(c.package), ...dest }, w));
+      ({ file: out, bytes } = await rpc('pack_component', { tag: name, ...dest }, w));
     } else ({ file: out, bytes } = await rpc('pack_project', dest, w));
     await w.run(() => deliverExport(out));
     w.run(() => patchFile(key, { status: 'done', out, bytes, file: fileName(out) }));

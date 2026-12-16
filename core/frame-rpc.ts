@@ -5,10 +5,16 @@ import { timeFields } from './timeline-rpc.ts';
 import { renderFields } from './render-rpc.ts';
 import type { RefBrief } from './change-review.ts';
 
-/** A still kept as a cover: drawn again only once what the frame shows changes (ops/registry/cover-still.ts). */
+/** A still kept as a cover: drawn again only once what the frame shows changes (ops/covers.ts). */
 export const COVER = { type: 'boolean', description: 'A cover: kept, and drawn again only once what the frame shows changes' } as const;
 /** The largest side of a card cut from a still (ops/still-cut.ts MAX_CUT; test/operation-rpc.types.ts keeps them one). */
 export const MAX_CUT = 1024;
+/** A cover shrunk to a card's width, as a WebP (ops/covers.ts COVER_WIDTHS; test/frame-rpc.types.ts keeps them one). */
+export const COVER_WIDTH = {
+  type: 'integer',
+  enum: [320, 640],
+  description: 'With cover: the cover shrunk to this many pixels wide, as a WebP (a card shows it); without, the whole frame as a PNG',
+} as const;
 
 const { composition, asset, reference, t, time } = timeFields;
 
@@ -16,7 +22,15 @@ export const frameInputs = {
   still: {
     type: 'object',
     required: ['t'],
-    properties: { composition, asset, t: { type: 'array', items: time, minItems: 1 }, theme: renderFields.theme, lang: renderFields.lang, cover: COVER },
+    properties: {
+      composition,
+      asset,
+      t: { type: 'array', items: time, minItems: 1 },
+      theme: renderFields.theme,
+      lang: renderFields.lang,
+      cover: COVER,
+      width: COVER_WIDTH,
+    },
   },
   reference_frame: {
     type: 'object',
