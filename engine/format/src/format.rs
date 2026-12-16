@@ -1183,7 +1183,7 @@ impl Compiler<'_, '_> {
         let taken: std::collections::HashSet<String> = self
             .read
             .iter()
-            .filter(|n| takes_in(n.kind))
+            .filter(|n| takes_in(n.kind) || n.kind == Kind::Emitter)
             .flat_map(|n| n.children.iter().map(|c| c.id.clone()))
             .chain(
                 effects
@@ -1612,59 +1612,15 @@ impl Compiler<'_, '_> {
 
     /// A `<Units>`'s text, first among its children: the `<Text>` its `of` names (in a `<Layer>`), or the first it holds.
     fn unit_source(&mut self, el: &JSXElement, id: &str, children: &mut Vec<Node>) {
-        let value = el.opening_element.attributes.iter().find_map(|a| match a {
-            JSXAttributeItem::Attribute(a) if attr_name(a) == "of" => Some(a),
-            _ => None,
-        });
-        if let Some(value) = value {
-            let Some(layer) = self.layer.clone() else {
-                self.error(
-                    "bad-ref",
-                    &format!(
-                        "<Units> `{id}` names its text in `of`, which only a node in a <Layer> does"
-                    ),
-                    value.span,
-                    Some(id),
-                    Some("of"),
-                    Some("write the <Text> as its first child".into()),
-                );
-                return;
-            };
-            let refs = match &value.value {
-                Some(JSXAttributeValue::ExpressionContainer(c)) => {
-                    match c.expression.as_expression() {
-                        Some(x) => self.refs(unparen(x), "Units", &layer, true),
-                        None => vec![],
-                    }
-                }
-                _ => vec![],
-            };
-            let [(r, span)] = refs.as_slice() else {
-                self.error(
-                    "node-arity",
-                    &format!("<Units> `{id}` splits exactly one text: name it in `of`"),
-                    value.span,
-                    Some(id),
-                    Some("of"),
-                    Some("of={ref(\"title\")}".into()),
-                );
-                return;
-            };
-            match self.read.iter().find(|n| n.id == *r) {
-                Some(n) if n.kind == Kind::Text => children.insert(0, n.clone()),
-                Some(_) => self.error(
-                    "node-type",
-                    &format!("<Units> `{id}` splits a text; `{r}` is not a <Text>"),
-                    *span,
-                    Some(id),
-                    Some("of"),
-                    None,
-                ),
-                None => self.pending.push((id.to_owned(), r.clone(), *span)),
-            }
-            return;
-        }
-        if children.first().is_none_or(|c| c.kind != Kind::Text) {
+        let is_text = |n: &Node| n.kind == Kind::Text;
+        if !self.named_source(
+            el,
+            id,
+            children,
+            ("Units", "of", "splits a text", "a <Text>"),
+            is_text,
+        ) && children.first().is_none_or(|c| !is_text(c))
+        {
             self.error(
                 "node-arity",
                 &format!("<Units> `{id}` splits a text: name it in `of`, or write the <Text> as its first child"),
@@ -1674,6 +1630,90 @@ impl Compiler<'_, '_> {
                 None,
             );
         }
+    }
+
+    /// The path an `<Emitter>` gives birth on, its only child: the one its `from` names (in a `<Layer>`), or the one it
+    /// holds. With none it emits from its point.
+    fn emitter_source(&mut self, el: &JSXElement, id: &str, children: &mut Vec<Node>) {
+        let named = self.named_source(
+            el,
+            id,
+            children,
+            ("Emitter", "from", "emits from a path", "a Path"),
+            Node::is_path,
+        );
+        if !named && (children.len() > 1 || children.first().is_some_and(|c| !c.is_path())) {
+            self.error(
+                "node-type",
+                &format!(
+                    "<Emitter> `{id}` emits from one path: hold one shape, or name it in `from`"
+                ),
+                el.opening_element.span,
+                Some(id),
+                Some("from"),
+                None,
+            );
+        }
+    }
+
+    /// A node a `<Units>` or an `<Emitter>` reads by `attr` in a `<Layer>`, put first among its children. False when it
+    /// names none.
+    fn named_source(
+        &mut self,
+        el: &JSXElement,
+        id: &str,
+        children: &mut Vec<Node>,
+        (tag, attr, does, kind): (&str, &str, &str, &str),
+        fits: impl Fn(&Node) -> bool,
+    ) -> bool {
+        let Some(value) = el.opening_element.attributes.iter().find_map(|a| match a {
+            JSXAttributeItem::Attribute(a) if attr_name(a) == attr => Some(a),
+            _ => None,
+        }) else {
+            return false;
+        };
+        let Some(layer) = self.layer.clone() else {
+            self.error(
+                "bad-ref",
+                &format!("<{tag}> `{id}` names what it reads in `{attr}`, which only a node in a <Layer> does"),
+                value.span,
+                Some(id),
+                Some(attr),
+                Some(format!("write {kind} as its first child")),
+            );
+            return true;
+        };
+        let refs = match &value.value {
+            Some(JSXAttributeValue::ExpressionContainer(c)) => match c.expression.as_expression() {
+                Some(x) => self.refs(unparen(x), tag, &layer, true),
+                None => vec![],
+            },
+            _ => vec![],
+        };
+        let [(r, span)] = refs.as_slice() else {
+            self.error(
+                "node-arity",
+                &format!("<{tag}> `{id}` {does}: name exactly one in `{attr}`"),
+                value.span,
+                Some(id),
+                Some(attr),
+                Some(format!("{attr}={{ref(\"name\")}}")),
+            );
+            return true;
+        };
+        match self.read.iter().find(|n| n.id == *r) {
+            Some(n) if fits(n) => children.insert(0, n.clone()),
+            Some(_) => self.error(
+                "node-type",
+                &format!("<{tag}> `{id}` {does}; `{r}` is not {kind}"),
+                *span,
+                Some(id),
+                Some(attr),
+                None,
+            ),
+            None => self.pending.push((id.to_owned(), r.clone(), *span)),
+        }
+        true
     }
 
     /// What an `<Instances>` draws at each particle: the one node its `of` names, written above it.
@@ -2314,7 +2354,8 @@ const UNIT_FIELDS: [&str; 8] = ["x", "y", "w", "h", "word", "line", "punct", "cj
 pub(crate) struct UnitNow {
     text: String,
     info: [f64; 8],
-    source: std::rc::Rc<Item>,
+    /// the text it is a unit of; none for a particle, whose `p.x`, `p.y` are where it was born
+    source: Option<std::rc::Rc<Item>>,
 }
 
 thread_local! {
@@ -3385,6 +3426,8 @@ pub enum Type {
     PathData,
     Points,
     Split,
+    /// where an `<Emitter>` with a path gives birth: `area` or `edge`
+    On,
     Align,
     Blend,
     Mask,
@@ -3842,6 +3885,7 @@ const EMITTER: &[Spec] = &[
     p("spread", Type::Number, true, Some((0.0, 360.0))),
     p("speed", Type::Number, true, None),
     p("life", Type::Number, true, Some((0.0, 3600.0))),
+    p("on", Type::On, false, None),
 ];
 /// particles moved
 const SOLVER: &[Spec] = &[
@@ -5616,6 +5660,7 @@ impl Compiler<'_, '_> {
                 | Kind::Grade
                 | Kind::Solver
                 | Kind::Instances
+                | Kind::Emitter
         ) || boolean
         {
             // a group is a clip: what is in it reads its start and duration
@@ -5670,6 +5715,9 @@ impl Compiler<'_, '_> {
             };
             if kind == Kind::Units {
                 self.unit_source(el, &id, &mut children);
+            }
+            if kind == Kind::Emitter {
+                self.emitter_source(el, &id, &mut children);
             }
             if tag == "Layer" {
                 children = self.drawn(el, &id, children);
@@ -6161,6 +6209,7 @@ impl Compiler<'_, '_> {
                 || (name == "in" && self.filter_instance)
                 || (name == "map" && kind == Some(Kind::Displace))
                 || (name == "of" && matches!(kind, Some(Kind::Instances | Kind::Units)))
+                || (name == "from" && kind == Some(Kind::Emitter))
                 || (name == "in"
                     && kind.is_some_and(|k| {
                         takes_in(k)
@@ -6590,6 +6639,7 @@ impl Compiler<'_, '_> {
             | Type::Mask
             | Type::Fit
             | Type::Split
+            | Type::On
             | Type::Theme
             | Type::Seed
             | Type::Variant => {
@@ -6606,6 +6656,7 @@ impl Compiler<'_, '_> {
                     ),
                     Type::Mask => (MASKS, "mask is alpha, luma or inverse"),
                     Type::Split => (SPLITS, "split is chars, words, auto or lines"),
+                    Type::On => (&["area", "edge"], "on is area or edge"),
                     _ => (FITS, "fit is cover, contain, fill, none or scale-down"),
                 };
                 if names.contains(&v) {
@@ -9187,6 +9238,7 @@ fn type_name(t: Type) -> &'static str {
         Type::Mask => "mask mode",
         Type::Fit => "fit",
         Type::Split => "split",
+        Type::On => "area or edge",
         Type::Theme => "theme",
         Type::Seed => "seed colour",
         Type::Variant => "scheme variant",
@@ -11148,7 +11200,7 @@ impl Node {
         // a <Text> with no words of its own in a <Units> draws the unit, in its text's look where it sets none
         UNIT.with(|u| {
             let u = u.borrow();
-            let Some(u) = u.as_ref() else {
+            let Some((u, source)) = u.as_ref().and_then(|u| Some((u, u.source.as_deref()?))) else {
                 return item;
             };
             let (
@@ -11175,7 +11227,7 @@ impl Node {
                     stroke_width: kw0,
                     ..
                 },
-            ) = (item, &*u.source)
+            ) = (item, source)
             else {
                 unreachable!()
             };
@@ -11885,7 +11937,7 @@ impl Node {
                 });
                 let scale = self.num("scale", t, 1.0);
                 let shrink = self.bool("shrink");
-                for p in particles(points, t) {
+                for p in particles(points, t, cx.paths) {
                     let k = scale * if shrink { 1.0 - p.age / p.life } else { 1.0 };
                     items.push(Item::Push {
                         matrix: [k, 0.0, 0.0, k, p.x, p.y],
@@ -11901,6 +11953,14 @@ impl Node {
                         filter: None,
                         displace: None,
                     });
+                    // its copy reads where the particle was born as `p.x`, `p.y`
+                    let was = UNIT.with(|c| {
+                        c.replace(Some(UnitNow {
+                            text: String::new(),
+                            info: [p.born[0], p.born[1], 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+                            source: None,
+                        }))
+                    });
                     of.paint(
                         At {
                             i: p.index as f64,
@@ -11912,6 +11972,7 @@ impl Node {
                         cx,
                         items,
                     );
+                    UNIT.with(|c| *c.borrow_mut() = was);
                     items.push(Item::Pop);
                 }
                 items.push(Item::Pop);
@@ -11979,7 +12040,7 @@ impl Node {
                         c.replace(Some(UnitNow {
                             text: text[u.range[0]..u.range[1]].to_owned(),
                             info,
-                            source: item.clone(),
+                            source: Some(item.clone()),
                         }))
                     });
                     let at = At {
@@ -12065,8 +12126,95 @@ pub struct Particle {
     pub index: usize,
     pub x: f64,
     pub y: f64,
+    /// where it was born, which a copy of an `<Instances>` reads as `p.x`, `p.y`
+    pub born: [f64; 2],
     pub age: f64,
     pub life: f64,
+}
+
+/// Where on a path particles are born: its outline flattened to lines, each with its length so far along the edge,
+/// and its box, which a point of its area is drawn from until one falls inside (the nonzero rule, as it is filled).
+struct Births {
+    lines: Vec<kurbo::Line>,
+    along: Vec<f64>,
+    bounds: kurbo::Rect,
+}
+
+impl Births {
+    fn new(path: &BezPath) -> Self {
+        let mut lines = vec![];
+        let (mut start, mut last) = (kurbo::Point::ZERO, kurbo::Point::ZERO);
+        kurbo::flatten(path.iter(), 0.25, |el| match el {
+            kurbo::PathEl::MoveTo(p) => (start, last) = (p, p),
+            kurbo::PathEl::LineTo(p) => {
+                lines.push(kurbo::Line::new(last, p));
+                last = p;
+            }
+            kurbo::PathEl::ClosePath => {
+                if last != start {
+                    lines.push(kurbo::Line::new(last, start));
+                }
+                last = start;
+            }
+            _ => {}
+        });
+        let mut total = 0.0;
+        let along = lines
+            .iter()
+            .map(|l| {
+                total += l.length();
+                total
+            })
+            .collect();
+        Self {
+            lines,
+            along,
+            bounds: kurbo::Shape::bounding_box(path),
+        }
+    }
+
+    fn winding(&self, p: kurbo::Point) -> i32 {
+        self.lines
+            .iter()
+            .map(|l| {
+                let (a, b) = (l.p0, l.p1);
+                let side = (b.x - a.x) * (p.y - a.y) - (p.x - a.x) * (b.y - a.y);
+                match (a.y <= p.y, b.y <= p.y) {
+                    (true, false) if side > 0.0 => 1,
+                    (false, true) if side < 0.0 => -1,
+                    _ => 0,
+                }
+            })
+            .sum()
+    }
+
+    /// A point of the area, or of the edge, from the particle's own random numbers; a path with no area, a line,
+    /// gives birth along itself.
+    fn at(&self, on_edge: bool, pick: impl Fn(u64) -> f64) -> [f64; 2] {
+        let Some(&total) = self.along.last() else {
+            return [self.bounds.center().x, self.bounds.center().y];
+        };
+        if !on_edge {
+            for j in 0..64 {
+                let p = kurbo::Point::new(
+                    self.bounds.x0 + pick(2 * j) * self.bounds.width(),
+                    self.bounds.y0 + pick(2 * j + 1) * self.bounds.height(),
+                );
+                if self.winding(p) != 0 {
+                    return [p.x, p.y];
+                }
+            }
+        }
+        let d = pick(128) * total;
+        let k = self
+            .along
+            .partition_point(|&a| a < d)
+            .min(self.lines.len() - 1);
+        let before = if k == 0 { 0.0 } else { self.along[k - 1] };
+        let l = self.lines[k];
+        let p = kurbo::ParamCurve::eval(&l, ((d - before) / l.length().max(1e-12)).clamp(0.0, 1.0));
+        [p.x, p.y]
+    }
 }
 
 /// At most this many particles live at once: the oldest are let go first.
@@ -12075,7 +12223,7 @@ const PARTICLES: usize = 10_000;
 /// The particles an `<Emitter>`, or a `<Solver>` over one, has living at `t`, oldest first. Each is born at
 /// n / rate and sent from the emitter's place at its birth; a solver's gravity and drag are worked out exactly
 /// (v' = g − k v), so any time is drawn on its own and comes out the same whichever way the playhead arrived.
-pub fn particles(points: &Node, t: At) -> Vec<Particle> {
+pub fn particles(points: &Node, t: At, paths: &PathCache) -> Vec<Particle> {
     let (emitter, gravity, drag) = match points.kind {
         Kind::Solver => match points.children.first() {
             Some(e) if e.kind == Kind::Emitter => (
@@ -12095,6 +12243,12 @@ pub fn particles(points: &Node, t: At) -> Vec<Particle> {
     }
     let seed = emitter.num("seed", start, 0.0).round() as i64 as u64;
     let rand = |n: usize, k: u64| mix64(seed.wrapping_mul(0x1000_0001) ^ ((n as u64) << 3 | k));
+    // with a path, each is born on its area or its edge as the path is at that birth
+    let from = emitter.children.first().map(|shape| {
+        let on_edge = emitter.str("on").as_deref() == Some("edge");
+        (shape, on_edge, HashMap::<u64, Births>::new())
+    });
+    let mut from = from;
     let newest = (t.t * rate).floor() as usize;
     // a particle lives `life` seconds from its birth, read then; none older than the longest life is looked at
     let longest = emitter
@@ -12111,6 +12265,36 @@ pub fn particles(points: &Node, t: At) -> Vec<Particle> {
         if age < 0.0 || age >= life {
             continue;
         }
+        let [bx, by] = {
+            let (ex, ey) = (emitter.num("x", at, 0.0), emitter.num("y", at, 0.0));
+            match &mut from {
+                Some((shape, on_edge, births)) => {
+                    let shape_at = At {
+                        dx: 0.0,
+                        dy: 0.0,
+                        cam: None,
+                        ..at
+                    };
+                    let (path, key) = shape.geometry(shape_at, paths);
+                    let m = crate::placed(&shape.place(shape_at), 0.0, 0.0);
+                    let mut k = vec![key];
+                    k.extend(m.as_coeffs().map(f64::to_bits));
+                    let births = births
+                        .entry(key_of(&k))
+                        .or_insert_with(|| Births::new(&(m * (*path).clone())));
+                    let pick = |j: u64| {
+                        mix64(
+                            seed.wrapping_mul(0x1000_0001)
+                                ^ ((n as u64) << 3 | 2)
+                                ^ j.wrapping_mul(0x9e37_79b9_7f4a_7c15),
+                        )
+                    };
+                    let [x, y] = births.at(*on_edge, pick);
+                    [ex + x, ey + y]
+                }
+                None => [ex, ey],
+            }
+        };
         let angle =
             emitter.num("angle", at, -90.0) + (rand(n, 0) - 0.5) * emitter.num("spread", at, 30.0);
         let speed = emitter.num("speed", at, 200.0) * (0.5 + 0.5 * rand(n, 1));
@@ -12125,8 +12309,9 @@ pub fn particles(points: &Node, t: At) -> Vec<Particle> {
         };
         out.push(Particle {
             index: n,
-            x: emitter.num("x", at, 0.0) + vx * carry,
-            y: emitter.num("y", at, 0.0) + vy * carry + gravity * fall,
+            x: bx + vx * carry,
+            y: by + vy * carry + gravity * fall,
+            born: [bx, by],
             age,
             life,
         });
@@ -13350,7 +13535,13 @@ export default () => (<Group id="g"><Plate id="p" /></Group>);"##;
         let drops = find(&comp.nodes, "drops").unwrap_or_else(|| panic!("{:#?}", comp.nodes));
         let kids: Vec<&str> = drops.children.iter().map(|c| c.id.as_str()).collect();
         assert_eq!(kids, ["fall", "drop"]);
-        let at = |t: f64| particles(&drops.children[0], At { t, ..At::default() });
+        let at = |t: f64| {
+            particles(
+                &drops.children[0],
+                At { t, ..At::default() },
+                &PathCache::default(),
+            )
+        };
         // 60 a second, each living 2.4 s: at 2 s the 121 born so far; at 4 s those of the last 2.4 s
         assert_eq!(at(2.0).len(), 121);
         assert_eq!(at(4.0).len(), 144);
@@ -13365,6 +13556,7 @@ export default () => (<Group id="g"><Plate id="p" /></Group>);"##;
                 t: 2.0,
                 ..At::default()
             },
+            &PathCache::default(),
         )[30];
         assert!(p.y > straight.y, "{p:?} {straight:?}");
         let items = comp.frame(2.0).items;
@@ -14752,6 +14944,69 @@ export default (
         let part = trim(&ring, 0.25, 0.75);
         assert!((len(&part) / len(&ring) - 0.5).abs() < 1e-3);
         assert!(trim(&ring, 0.5, 0.5).is_empty());
+    }
+
+    #[test]
+    fn an_emitter_gives_birth_on_a_path_s_area_or_edge() {
+        let src = std::fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../fixture/source/text-paths.tsx"
+        ))
+        .unwrap();
+        let out = compile(&src);
+        assert!(out.diagnostics.is_empty(), "{:?}", out.diagnostics);
+        let comp = out.comp.unwrap();
+        fn find<'a>(ns: &'a [Node], id: &str) -> Option<&'a Node> {
+            ns.iter().find_map(|n| {
+                if n.id == id {
+                    Some(n)
+                } else {
+                    find(&n.children, id)
+                }
+            })
+        }
+        let paths = PathCache::default();
+        for (emitter, word, edge) in [
+            ("dust-from", "dust-word", false),
+            ("gather-from", "gather-word", true),
+        ] {
+            let e = find(&comp.nodes, emitter).unwrap();
+            let shape = find(&comp.nodes, word).unwrap();
+            let at = At {
+                t: 0.5,
+                ..At::default()
+            };
+            let (path, _) = shape.geometry(at, &paths);
+            let births =
+                Births::new(&(crate::placed(&shape.place(at), 0.0, 0.0) * (*path).clone()));
+            let living = particles(e, at, &paths);
+            assert!(living.len() > 500, "{}", living.len());
+            for p in &living {
+                let b = kurbo::Point::new(p.born[0], p.born[1]);
+                if edge {
+                    let near = births
+                        .lines
+                        .iter()
+                        .any(|l| kurbo::ParamCurveNearest::nearest(l, b, 1e-6).distance_sq < 1e-6);
+                    assert!(near, "{p:?} is not on the edge");
+                } else {
+                    assert_ne!(births.winding(b), 0, "{p:?} is not inside");
+                }
+            }
+            // born where it was, however the playhead got there
+            assert_eq!(living[100], particles(e, at, &PathCache::default())[100]);
+        }
+        // a copy reads where its particle was born as p.x
+        let fills: std::collections::HashSet<String> = comp
+            .frame(0.5)
+            .items
+            .iter()
+            .filter_map(|i| match i {
+                Item::Geometry { fill, .. } | Item::Path { fill, .. } => fill.clone(),
+                _ => None,
+            })
+            .collect();
+        assert!(fills.len() > 20, "{fills:?}");
     }
 
     #[test]
