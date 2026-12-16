@@ -10357,10 +10357,12 @@ impl Node {
             }
             Kind::Text => (cx.text_size(&self.text_item(self.place(t), t)), [0.0, 0.0]),
             Kind::Row | Kind::Column => (self.laid(t, cx).1, [0.0, 0.0]),
-            Kind::Group => {
+            // a group with a size of its own is that box from its origin; one without is as big as what it draws
+            Kind::Group if self.props.contains_key("w") || self.props.contains_key("h") => {
                 let [w, h] = wh(0.0);
                 ([w, h], [w / 2.0, h / 2.0])
             }
+            Kind::Group => self.contents_extent(self.group_time(t), cx),
             Kind::Polygon
             | Kind::Star
             | Kind::Path
@@ -10377,6 +10379,52 @@ impl Node {
             }
             _ => ([0.0, 0.0], [0.0, 0.0]),
         }
+    }
+
+    /// What a group draws, as one box around its children each placed, scaled and turned in it: its size, and its
+    /// centre from the group's origin. A row lays a group of a letter on its slip by this.
+    fn contents_extent(&self, t: At, cx: &Cx) -> ([f64; 2], [f64; 2]) {
+        let (mut lo, mut hi) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
+        for c in &self.children {
+            if matches!(
+                c.kind,
+                Kind::Camera
+                    | Kind::Null
+                    | Kind::Audio
+                    | Kind::Grade
+                    | Kind::Blur
+                    | Kind::Glow
+                    | Kind::Shadow
+                    | Kind::Displace
+            ) || c.adjusts()
+                || !c.drawn(t)
+            {
+                continue;
+            }
+            let ([w, h], [ox, oy]) = c.extent(t, cx);
+            if w <= 0.0 && h <= 0.0 {
+                continue;
+            }
+            let (x, y) = (c.num("x", t, 0.0), c.num("y", t, 0.0));
+            let k = c.num("scale", t, 1.0);
+            let (kx, ky) = (k * c.num("scaleX", t, 1.0), k * c.num("scaleY", t, 1.0));
+            let (sn, cs) = c.num("rotate", t, 0.0).to_radians().sin_cos();
+            for (px, py) in [(-0.5, -0.5), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5)] {
+                let (bx, by) = ((ox + px * w) * kx, (oy + py * h) * ky);
+                let p = [x + bx * cs - by * sn, y + bx * sn + by * cs];
+                for a in 0..2 {
+                    lo[a] = lo[a].min(p[a]);
+                    hi[a] = hi[a].max(p[a]);
+                }
+            }
+        }
+        if lo[0] > hi[0] {
+            return ([0.0, 0.0], [0.0, 0.0]);
+        }
+        (
+            [hi[0] - lo[0], hi[1] - lo[1]],
+            [(lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0],
+        )
     }
 
     /// A row's or column's children where they are laid (the offset each is placed by, from the row's centre), and
@@ -14979,6 +15027,39 @@ void main() { gl_FragColor = vec4(uTint * uSpeed + uDeep + uC[1] + uOrigin.x, 1.
         close(call(Func::Seeded, &[42.0, 1.0]), 0.44829055899754167);
         close(call(Func::Seeded, &[42.0, 2.0]), 0.8524657934904099);
         close(call(Func::Seeded, &[0.0, 0.0]), 0.6270739405881613);
+    }
+
+    #[test]
+    fn a_row_lays_groups_by_what_they_draw() {
+        let out = compile(
+            r##"export default (
+  <Composition id="t" width={400} height={400}>
+    <Row id="r" x={200} y={200} gap={0}>
+      <Group id="a" rotate={5}><Rect id="ap" w={100} h={40} fill="#000" /></Group>
+      <Group id="b"><Rect id="bp" w={60} h={40} fill="#000" x={10} /></Group>
+    </Row>
+  </Composition>
+);"##,
+        );
+        assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+        let items = out.comp.unwrap().frame(0.0).items;
+        let xs: Vec<f64> = items
+            .iter()
+            .filter_map(|i| match i {
+                Item::Push { matrix, .. } if matrix[0] != 1.0 || matrix[4] != 0.0 => {
+                    Some(matrix[4])
+                }
+                _ => None,
+            })
+            .collect();
+        // 160 wide in all: the first group's box centred 50 from the row's left, the second's (its slip 10 right of
+        // its origin) 130, so its origin at 120
+        // the row's own push, then the two groups'
+        assert_eq!(xs.len(), 3, "{xs:?}");
+        assert!(
+            (xs[1] - 50.0).abs() < 1e-6 && (xs[2] - 120.0).abs() < 1e-6,
+            "{xs:?}"
+        );
     }
 
     #[test]
