@@ -72,6 +72,14 @@ export function valueOf(src: string): Value {
   return { kind: 'source', src };
 }
 
+// A layer id can be authored as a literal or drawn in the composition graph as ref("id").
+export function layerRef(src: string | undefined): string | undefined {
+  if (src === undefined) return;
+  const value = valueOf(src);
+  if (value.kind === 'text') return value.text;
+  if (value.kind === 'ref' && !value.list && value.ids.length === 1) return value.ids[0];
+}
+
 const quoteStop = (s: string) => "'" + JSON.stringify(s).slice(1, -1).replace(/'/g, "\\'") + "'";
 const easeSource = (e: Stop['ease']) =>
   e === undefined ? '' : Array.isArray(e) ? `, ease: [${e.map((n) => +n.toFixed(6)).join(', ')}]` : `, ease: '${e.replace(/'/g, "\\'")}'`;

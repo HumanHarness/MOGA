@@ -299,6 +299,7 @@
         "core/preview-boxes.ts",
         "core/transform-gesture.ts",
         "core/camera-moves.ts",
+        "core/parent-space.ts",
         "core/scale-lock.ts",
         "runtime/reference.ts",
         "runtime/quiet-menu.ts",
