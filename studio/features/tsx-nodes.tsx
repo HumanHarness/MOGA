@@ -36,6 +36,7 @@ import { editTsx, tsxState, tsxOpen, tsxFormat } from './tsx-open';
 import { byName, filtered, focusParam, lookOf, params, shown, stopHere, toggleKey, type Param } from './params';
 import { PARAM_LOOK } from '../ui/param-look';
 import { attributes, keyCounts, layersOf, propertyControl } from './tsx-keys';
+import { transformOf } from './tsx-transform-3d';
 import { shownPhase } from './tsx-phase';
 import { layersPick, pickedLayer, pickedLayers, pickedNode } from './tsx-pick';
 import { howOf, nextSel } from './graph-gesture';
@@ -559,16 +560,19 @@ function LayerRow(props: { layer: TsxEl }) {
 }
 
 function NodeValues(props: { only?: boolean; layer: string; node: TsxEl; more?: boolean }) {
+  const transform = computed(() => (props.layer ? [] : transformOf(tsxOpen()?.tree, props.node)));
   const visibleNames = () => {
     const attrs = Object.keys(props.node.attrs).filter((a) => a !== 'id');
     if (props.layer) return attrs;
     if (props.node.tag === 'Layer') return [...new Set([...TRANSFORM, ...attrs.filter((a) => !['start', 'duration', 'end', 'fps', 'time'].includes(a))])];
-    return attrs.filter((a) => !['start', 'duration', 'end', 'fps', 'time', 'src', 'target'].includes(a));
+    // its transform first, 3D under a camera (tsx-transform-3d.ts), then what else it writes
+    const own = transform().map(([name]) => name);
+    return [...new Set([...own, ...attrs.filter((a) => !['start', 'duration', 'end', 'fps', 'time', 'src', 'target'].includes(a))])];
   };
   const names = computed(() =>
     visibleNames().filter((a) => !props.only || byName().get([props.layer, props.node.id, a].filter(Boolean).join('/'))?.stops?.length),
   );
-  const sources = computed(() => attributes(props.node));
+  const sources = computed(() => ({ ...Object.fromEntries(transform()), ...attributes(props.node) }));
   return (
     <View testID={`tsx-values-${props.node.id}`}>
       <If

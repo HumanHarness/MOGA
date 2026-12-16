@@ -105,7 +105,7 @@ function uncarry(p: Place, q: Place): Place {
 /** The parent chain of `id` among `siblings`, nearest first; refused when it loops. */
 function chainOf(siblings: TsxEl[], first: string | undefined, child: string): TsxEl[] {
   const out: TsxEl[] = [];
-  for (let id = first; id !== undefined; ) {
+  for (let id = first; id !== undefined;) {
     if (id === child || out.some((e) => e.id === id))
       throw new Error(`"${child}" cannot follow "${first}": ${[child, ...out.map((e) => e.id), id].join(' → ')} would go round`);
     const el = siblings.find((e) => e.id === id);
@@ -188,7 +188,7 @@ export const CAMERA_OPERATIONS: Operation[] = [
     positional: ['composition'],
     run: (ctx, i) => {
       const rel = fileOf(ctx, i.composition);
-      return checked(ctx, rel, () => addCamera(ctx, i));
+      return checked(ctx, rel, () => addCamera(ctx, i as Parameters<typeof addCamera>[1]));
     },
   },
   {
@@ -212,7 +212,7 @@ export const CAMERA_OPERATIONS: Operation[] = [
     positional: ['composition'],
     run: (ctx, i) => {
       const rel = fileOf(ctx, i.composition);
-      return checked(ctx, rel, () => addNull(ctx, i));
+      return checked(ctx, rel, () => addNull(ctx, i as Parameters<typeof addNull>[1]));
     },
   },
   {
@@ -234,7 +234,7 @@ export const CAMERA_OPERATIONS: Operation[] = [
     positional: ['composition', 'element', 'parent'],
     run: (ctx, i) => {
       const rel = fileOf(ctx, i.composition);
-      return checked(ctx, rel, () => setParent(ctx, i));
+      return checked(ctx, rel, () => setParent(ctx, i as Parameters<typeof setParent>[1]));
     },
   },
 ];

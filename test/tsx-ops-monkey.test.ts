@@ -138,7 +138,10 @@ function pickStep(r: () => number, text: string): Step {
     },
     () => ({
       op: 'set_props',
-      input: { element: pick(top)?.path ?? name, props: { z: Math.round(r() * 400 - 200), rotateY: Math.round(r() * 120 - 60), rotateX: Math.round(r() * 60 - 30) } },
+      input: {
+        element: pick(top)?.path ?? name,
+        props: { z: Math.round(r() * 400 - 200), rotateY: Math.round(r() * 120 - 60), rotateX: Math.round(r() * 60 - 30) },
+      },
     }),
   ];
   return pick(steps)();

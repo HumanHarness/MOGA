@@ -73,7 +73,16 @@ test('set_parent keeps a layer where it is, as After Effects parenting does, and
   await run('set_parent', { composition: 'film', element: 'card', parent: null });
   assert.match(text(), /<Rect id="card" fill="#f5a524" h=\{100\} w=\{200\} x=\{300\} y=\{200\} z=\{-100\} \/>/);
   // a parent that moves has no one place to keep the layer in
-  await run('set_props', { composition: 'film', element: 'rig', props: { x: [{ at: 0, value: 0 }, { at: 2, value: 100 }] } });
+  await run('set_props', {
+    composition: 'film',
+    element: 'rig',
+    props: {
+      x: [
+        { at: 0, value: 0 },
+        { at: 2, value: 100 },
+      ],
+    },
+  });
   await assert.rejects(run('set_parent', { composition: 'film', element: 'card', parent: 'rig' }), /"rig" moves .* give keep false/);
   await run('set_parent', { composition: 'film', element: 'card', parent: 'rig', keep: false });
   assert.match(text(), /<Rect id="card" fill="#f5a524" h=\{100\} parent="rig" w=\{200\} x=\{300\} y=\{200\} z=\{-100\} \/>/);

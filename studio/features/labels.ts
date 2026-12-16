@@ -36,9 +36,15 @@ const TYPE_ICON: Record<LayerType, IconName> = {
   video: 'video',
   audio: 'music',
 };
+/** The icons of the TSX layers no JSON type has (docs/decisions/camera.md): a camera, and a null that draws nothing. */
+const TAG_ICON: Record<string, IconName> = { Camera: 'camera', camera: 'camera', Null: 'crosshair', null: 'crosshair' };
 /** A timeline track's icon: a group's own, the icon of the composition a nested element shows, or its element kind's. */
 export const iconOfTrack = (t: TrackLook): IconName =>
-  t.group ? iconOfComposition(t.group.icon) : t.composition ? compositionIcon(t.composition) : (TYPE_ICON[t.type as LayerType] ?? 'box');
+  t.group
+    ? iconOfComposition(t.group.icon)
+    : t.composition
+      ? compositionIcon(t.composition)
+      : (TYPE_ICON[t.type as LayerType] ?? TAG_ICON[t.type ?? ''] ?? 'box');
 type Timeline = NonNullable<ReturnType<typeof timeline>>;
 /** Each timeline's tracks by the elements on them, built once per timeline: a poster with a thousand elements asks for
  * every one of them, and searching every track each time made that a million steps. */
