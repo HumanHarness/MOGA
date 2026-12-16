@@ -3,7 +3,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
+import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { coverStill } from '../ops/registry/cover-still.ts';
 import { tmpProject } from './helpers.ts';
@@ -123,4 +125,78 @@ test('a failed draw drops its partial covers and a retry publishes a complete on
   });
   assert.equal(fs.readFileSync(cover!.file, 'utf8'), 'complete');
   assert.deepEqual(fs.readdirSync(path.join(ctx.outDir, 'tmp')), []);
+});
+
+/** The engine's fixture project: one TSX composition that imports a project component. */
+function tsxProject() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-test-'));
+  fs.cpSync(path.join(import.meta.dirname, '..', 'engine', 'fixture', 'projects', 'kiko'), dir, { recursive: true });
+  return dir;
+}
+
+test('a TSX composition has covers, kept until its source or a file it imports changes', async (t) => {
+  const dir = tsxProject();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  let drawn = 0;
+  const cover = async (frame = 30) => {
+    const ctx = createContext(dir);
+    const draw = async (out: string) => {
+      drawn++;
+      fs.mkdirSync(out, { recursive: true });
+      const file = path.join(out, 'f.png');
+      fs.writeFileSync(file, 'png');
+      return [{ frame, t: frame / 30, file }];
+    };
+    return (await coverStill(ctx.project, ctx.outDir, { composition: 'acceptance' }, [frame], 'light', draw))[0]!;
+  };
+  const a = await cover();
+  assert.equal(a.t, 1);
+  assert.equal((await cover()).file, a.file);
+  assert.equal(drawn, 1);
+  // another frame is another cover
+  await cover(60);
+  assert.equal(drawn, 2);
+  // the component it imports changed: drawn again
+  const kiko = path.join(dir, 'components', 'kiko.tsx');
+  fs.appendFileSync(kiko, '\n// changed\n');
+  const b = await cover();
+  assert.notEqual(b.file, a.file);
+  assert.equal(drawn, 3);
+  // the composition itself changed: drawn again
+  const src = path.join(dir, 'compositions', 'acceptance.tsx');
+  fs.writeFileSync(src, fs.readFileSync(src, 'utf8').replace('#eceef5', '#123456'));
+  assert.notEqual((await cover()).file, b.file);
+  assert.equal(drawn, 4);
+});
+
+test("a TSX project's cover is a still of its composition, and the Home counts its compositions", async (t) => {
+  const dir = tsxProject();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const ctx = createContext(dir);
+  const asked: number[][] = [];
+  // the engine is not run here: a still is a file named for its frame
+  ctx.renderer.stills = async (_tg, frames, o) => {
+    asked.push(frames);
+    fs.mkdirSync(o.outDir, { recursive: true });
+    return frames.map((frame) => {
+      const file = path.join(o.outDir, `f${frame}.png`);
+      fs.writeFileSync(file, `png ${frame}`);
+      return { frame, t: frame / 30, file };
+    });
+  };
+  const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
+  const p = await run('open_project', { dir });
+  const c = await run('project_cover', {});
+  // no main: the only composition, 40% of its 120 frames
+  assert.equal(c.composition, 'acceptance');
+  assert.equal(c.t, '48f');
+  assert.deepEqual(asked, [[48], [48]]);
+  assert.deepEqual(c.cover, { light: 'out/cover/light.png', dark: 'out/cover/dark.png' });
+  assert.equal(fs.readFileSync(path.join(dir, c.cover.light), 'utf8'), 'png 48');
+  const listed = (await run('list_projects', {})).find((x: any) => x.id === p.id);
+  assert.deepEqual(listed.cover, c.cover);
+  assert.equal(listed.compositions, 1);
+  // picked by hand, by its name
+  const s = await run('set_cover', { composition: 'acceptance', t: '10f' });
+  assert.deepEqual([s.composition, s.t], ['acceptance', '10f']);
 });
