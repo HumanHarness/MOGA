@@ -14,11 +14,13 @@
 // renamed and deleted (place_nodes frame). Ctrl/⌘ + the wheel zooms, the wheel scrolls, and a held drag near an edge
 // scrolls on. Where the view was moved and zoomed to is the Studio's, never the file's.
 import { MappingDetail, focusedMap } from './graph-focus';
-import { InstanceGraph, Trace } from './graph-inputs';
+import { Trace, traceLabel, TraceToggle } from './graph-trace';
+import { currentTrace, startTrace, traceSelection } from './trace-state';
+import { InstanceGraph, locateEndpoint } from './graph-inputs';
 import { MappingEditor, canMap, graphMapping } from './graph-mapping';
 import { type LinkDraft, curveOf, pointOn, ghostOf, drawWires, isWire, mid, nearestWire } from './graph-wires';
 export { nearestWire } from './graph-wires';
-import { Canvas, Scroll, signal, computed, Text, View, type KeyEvent } from 'nsh';
+import { Canvas, Scroll, computed, Text, View, type KeyEvent } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
 import type { Frame } from '../../core/node-places.ts';
@@ -95,7 +97,14 @@ function GraphOverview() {
     const id = pickedLayer(pick());
     return id ? findLayer(open()?.tree, id) : null;
   };
-  const trace = signal(false);
+  const trace = () => !!currentTrace() && currentTrace()?.layer === layer()?.id;
+  function toggleTrace() {
+    if (trace()) traceSelection.set(null);
+    else {
+      compWire.set(null);
+      startTrace(layer()?.id);
+    }
+  }
   const definition = () => open()?.tree.definitions?.[layer()?.tag ?? ''];
   const ctl = viewCtl(() => layer()?.id ?? COMP);
   return (
@@ -117,17 +126,26 @@ function GraphOverview() {
               <If when={open()?.tree.importErrors}>
                 <Text class="text-destructive">{Object.values(open()?.tree.importErrors ?? {}).join(' · ')}</Text>
               </If>
-              <Crumbs layer={layer()} ctl={ctl} trace={() => trace.set(!trace())} />
+              <Crumbs layer={layer()} ctl={ctl} tracing={trace()} trace={toggleTrace} />
               <If when={canMap() && graphMapping() !== null}>
                 <Scroll horizontal>
                   <MappingEditor />
                 </Scroll>
               </If>
-              <If when={trace() || (!layer() && compWire()) || layer()?.tag === 'Layer'}>
-                <Trace wire={trace() ? null : compWire()} layer={layer()?.id} />
-              </If>
-              <If when={layer()} else={<CompView ctl={ctl} />}>
-                <LayerView layer={layer()!} ctl={ctl} />
+              <If
+                when={trace()}
+                else={
+                  <>
+                    <If when={(!layer() && compWire()) || layer()?.tag === 'Layer'}>
+                      <Trace wire={compWire()} layer={layer()?.id} locate={locateEndpoint} />
+                    </If>
+                    <If when={layer()} else={<CompView ctl={ctl} />}>
+                      <LayerView layer={layer()!} ctl={ctl} />
+                    </If>
+                  </>
+                }
+              >
+                <Trace full wire={null} layer={layer()?.id} locate={locateEndpoint} />
               </If>
             </View>
           }
@@ -151,7 +169,7 @@ function GraphOverview() {
 
 /** Where the view is (the composition, and the layer when one is picked; a press on the composition goes back to it),
  * what can be done to what is picked, and the zoom. A write the file refused says why here. */
-function Crumbs(props: { trace: () => void; layer: TsxEl | null; ctl: ViewCtl }) {
+function Crumbs(props: { tracing: boolean; trace: () => void; layer: TsxEl | null; ctl: ViewCtl }) {
   const name = () => tsxOpen()?.tree.root[0]?.id ?? '';
   const pick = () => tsxPick();
   const node = () => (props.layer ? props.layer.children.find((c) => c.id === pickedNode(pick())) : undefined);
@@ -160,7 +178,10 @@ function Crumbs(props: { trace: () => void; layer: TsxEl | null; ctl: ViewCtl })
     <View>
       <View class="h-11 flex-row items-center gap-(--space-1) px-(--space-2)">
         <Press
-          onPress={() => pickTsx({ kind: 'none' })}
+          onPress={() => {
+            if (props.tracing) traceSelection.set(null);
+            pickTsx({ kind: 'none' });
+          }}
           accessibilityLabel={tr('graph.comp', { name: name() })}
           class={`h-7 flex-row items-center gap-(--space-1) rounded-(--radius-full) px-(--space-3) ${props.layer ? 'hover:bg-accent' : 'bg-secondary-container'}`}
           testID="graph-crumb-comp"
@@ -179,9 +200,12 @@ function Crumbs(props: { trace: () => void; layer: TsxEl | null; ctl: ViewCtl })
           class={`min-w-0 flex-1 truncate px-(--space-2) ${SMALL} ${said() ? 'text-destructive' : 'text-muted-foreground'}`}
           testID={said() ? 'graph-refused' : 'graph-hint'}
         >
-          {said() ? tr('graph.refused', { why: said()! }) : !props.layer && compWire() ? compWireHint() : hintOf(pick())}
+          {said() ? tr('graph.refused', { why: said()! }) : props.tracing ? '›  ' + traceLabel() : !props.layer && compWire() ? compWireHint() : hintOf(pick())}
         </Text>
-        <Button variant="text" size="sm" label={tr('graph.trace')} testID="graph-show-trace" onPress={props.trace} />
+        <If when={props.tracing}>
+          <TraceToggle />
+        </If>
+        <Button variant={props.tracing ? 'tonal' : 'text'} size="sm" label={tr('graph.trace')} testID="graph-show-trace" onPress={props.trace} />
         <If when={canMap()}>
           <Button
             variant="text"
@@ -191,88 +215,98 @@ function Crumbs(props: { trace: () => void; layer: TsxEl | null; ctl: ViewCtl })
             onPress={() => graphMapping.set(graphMapping() === null ? '' : null)}
           />
         </If>
-        <If when={props.layer}>
-          <Button
-            size="sm"
-            variant="text"
-            icon="plus"
-            label={tr('graph.add')}
-            onPress={() => openFind({ layer: props.layer!.id, at: null, from: null, taking: node()?.id ?? null })}
-            testID="graph-add"
-          />
-          <IconButton
-            size="sm"
-            icon="square-dashed"
-            label={tr('graph.frame_add')}
-            onPress={() => void addFrame(props.layer!, props.ctl)}
-            testID="graph-frame-add"
-          />
-          <IconButton
-            size="sm"
-            icon="sticky-note"
-            label={tr('graph.note_add')}
-            onPress={() => void addNote(props.layer!, pickedNode(pick()))}
-            testID="graph-note-add"
-          />
-          <IconButton
-            size="sm"
-            icon="hand"
-            selected={graphHand()}
-            label={tr('graph.hand_tool')}
-            onPress={() => graphHand.set(!graphHand())}
-            testID={`graph-hand-tool${graphHand() ? '-on' : ''}`}
-          />
-          <IconButton
-            size="sm"
-            icon="scissors"
-            selected={graphTool() === 'cut'}
-            label={tr('graph.cut_tool')}
-            onPress={toggleCut}
-            testID={`graph-cut-tool${graphTool() === 'cut' ? '-on' : ''}`}
-          />
-          <PresetsButton />
-          <IconButton size="sm" icon="network" label={tr('graph.layout')} onPress={() => toolsFor(props.layer!, props.ctl).layout()} testID="graph-layout" />
-          <If when={pick().kind === 'wire'}>
-            <IconButton size="sm" icon="unlink" label={tr('graph.unlink')} onPress={() => cut(props.layer!, pick())} testID="graph-unlink" />
-          </If>
-          <If when={node() && node()!.tag !== 'Draw' && node()!.tag !== 'Output'}>
+        <If when={!props.tracing}>
+          <>
+            <If when={props.layer}>
+              <Button
+                size="sm"
+                variant="text"
+                icon="plus"
+                label={tr('graph.add')}
+                onPress={() => openFind({ layer: props.layer!.id, at: null, from: null, taking: node()?.id ?? null })}
+                testID="graph-add"
+              />
+              <IconButton
+                size="sm"
+                icon="square-dashed"
+                label={tr('graph.frame_add')}
+                onPress={() => void addFrame(props.layer!, props.ctl)}
+                testID="graph-frame-add"
+              />
+              <IconButton
+                size="sm"
+                icon="sticky-note"
+                label={tr('graph.note_add')}
+                onPress={() => void addNote(props.layer!, pickedNode(pick()))}
+                testID="graph-note-add"
+              />
+              <IconButton
+                size="sm"
+                icon="hand"
+                selected={graphHand()}
+                label={tr('graph.hand_tool')}
+                onPress={() => graphHand.set(!graphHand())}
+                testID={`graph-hand-tool${graphHand() ? '-on' : ''}`}
+              />
+              <IconButton
+                size="sm"
+                icon="scissors"
+                selected={graphTool() === 'cut'}
+                label={tr('graph.cut_tool')}
+                onPress={toggleCut}
+                testID={`graph-cut-tool${graphTool() === 'cut' ? '-on' : ''}`}
+              />
+              <PresetsButton />
+              <IconButton
+                size="sm"
+                icon="network"
+                label={tr('graph.layout')}
+                onPress={() => toolsFor(props.layer!, props.ctl).layout()}
+                testID="graph-layout"
+              />
+              <If when={pick().kind === 'wire'}>
+                <IconButton size="sm" icon="unlink" label={tr('graph.unlink')} onPress={() => cut(props.layer!, pick())} testID="graph-unlink" />
+              </If>
+              <If when={node() && node()!.tag !== 'Draw' && node()!.tag !== 'Output'}>
+                <IconButton
+                  size="sm"
+                  icon="trash"
+                  label={tr('graph.delete', { node: node()!.id })}
+                  onPress={() => remove(props.layer!, node()!.id)}
+                  testID="graph-delete"
+                />
+              </If>
+            </If>
+            <If when={!props.layer && compWire()}>
+              <IconButton size="sm" icon="unlink" label={tr('graph.unlink')} onPress={() => void cutCompWire()} testID="graph-comp-unlink" />
+            </If>
+            <If when={!props.layer}>
+              <CompTools />
+            </If>
+            <If when={props.layer}>
+              <IconButton size="sm" icon="maximize" label={tr('graph.fit')} onPress={() => toolsFor(props.layer!, props.ctl).fit()} testID="graph-fit" />
+            </If>
             <IconButton
               size="sm"
-              icon="trash"
-              label={tr('graph.delete', { node: node()!.id })}
-              onPress={() => remove(props.layer!, node()!.id)}
-              testID="graph-delete"
+              icon="zoom-out"
+              label={tr('graph.zoom_out')}
+              disabled={props.ctl.zoom() <= ZOOM_MIN}
+              onPress={() => props.ctl.setZoom(props.ctl.zoom() - 0.25)}
+              testID="graph-zoom-out"
             />
-          </If>
+            <Text class={`w-10 text-center ${SMALL} tabular-nums text-muted-foreground`} testID="graph-zoom">
+              {`${Math.round(props.ctl.zoom() * 100)}%`}
+            </Text>
+            <IconButton
+              size="sm"
+              icon="zoom-in"
+              label={tr('graph.zoom_in')}
+              disabled={props.ctl.zoom() >= ZOOM_MAX}
+              onPress={() => props.ctl.setZoom(props.ctl.zoom() + 0.25)}
+              testID="graph-zoom-in"
+            />
+          </>
         </If>
-        <If when={!props.layer && compWire()}>
-          <IconButton size="sm" icon="unlink" label={tr('graph.unlink')} onPress={() => void cutCompWire()} testID="graph-comp-unlink" />
-        </If>
-        <If when={!props.layer}>
-          <CompTools />
-        </If>
-        <If when={props.layer}>
-          <IconButton size="sm" icon="maximize" label={tr('graph.fit')} onPress={() => toolsFor(props.layer!, props.ctl).fit()} testID="graph-fit" />
-        </If>
-        <IconButton
-          size="sm"
-          icon="zoom-out"
-          label={tr('graph.zoom_out')}
-          disabled={props.ctl.zoom() <= ZOOM_MIN}
-          onPress={() => props.ctl.setZoom(props.ctl.zoom() - 0.25)}
-          testID="graph-zoom-out"
-        />
-        <Text class={`w-10 text-center ${SMALL} tabular-nums text-muted-foreground`} testID="graph-zoom">
-          {`${Math.round(props.ctl.zoom() * 100)}%`}
-        </Text>
-        <IconButton
-          size="sm"
-          icon="zoom-in"
-          label={tr('graph.zoom_in')}
-          disabled={props.ctl.zoom() >= ZOOM_MAX}
-          onPress={() => props.ctl.setZoom(props.ctl.zoom() + 0.25)}
-          testID="graph-zoom-in"
-        />
       </View>
       <If when={props.layer && presetsOpen()}>
         <PresetsRow layer={props.layer!} />

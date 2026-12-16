@@ -193,9 +193,23 @@ const sections = scopedComputed(() => {
   const file = tsxOpen();
   return file && !viewOnlyNow() ? controlSections(file.path, file.tree) : null;
 });
+type InlineItem = NonNullable<ReturnType<typeof sections>>['independent'][number];
+const compactControl = (item: InlineItem) => item.at.binding?.owner !== undefined && !item.at.sources;
+function IndependentControl(props: { item: InlineItem; inset?: boolean }) {
+  const expanded = signal(false);
+  return (
+    <View class={props.inset ? 'gap-(--space-1)' : 'px-(--space-3) gap-(--space-1)'} testID="inline-parameters">
+      <ParameterControl read={() => props.item} options={{ expanded: expanded(), toggle: () => expanded.set(!expanded()) }} />
+      <If when={expanded()}>
+        <BakeControl item={props.item} />
+      </If>
+    </View>
+  );
+}
 function InlineControls(props: { layer?: string; inset?: boolean }) {
   const layer = () => props.layer ?? '';
   const controls = () => sections()?.groups.get(layer()) ?? [];
+  const rows = computed(() => controls().filter(compactControl));
   const consoleHere = () => sections()?.consoleLayer === layer();
   const key = () => JSON.stringify([tsxOpen()?.path, layer()]);
   return (
@@ -203,7 +217,10 @@ function InlineControls(props: { layer?: string; inset?: boolean }) {
       <Each of={[key()]} key={(k) => k}>
         {() => (
           <View class="gap-(--space-2) pb-(--space-2)">
-            <Each of={params()?.params.filter((x) => x.owner === layer()) ?? []} key={(x: Param) => x.name}>
+            <Each
+              of={params()?.params.filter((x) => x.owner === layer() && !rows().some((item) => item.element + '/value' === x.name)) ?? []}
+              key={(x: Param) => x.name}
+            >
               {(x: () => Param) => (
                 <PropertyRow
                   p={params() ?? undefined}
@@ -218,6 +235,9 @@ function InlineControls(props: { layer?: string; inset?: boolean }) {
                 </PropertyRow>
               )}
             </Each>
+            <Each of={rows()} key={(it) => JSON.stringify([it.index, it.element])}>
+              {(it) => <IndependentControl item={it()} inset={props.inset} />}
+            </Each>
             <If when={consoleHere()}>
               <>
                 <ConsoleControl inset={props.inset} />
@@ -226,7 +246,7 @@ function InlineControls(props: { layer?: string; inset?: boolean }) {
                 </Each>
               </>
             </If>
-            <If when={controls().length > 0}>
+            <If when={controls().length > rows().length}>
               <SingleControl inset={props.inset} layer={layer()} />
             </If>
           </View>
@@ -237,7 +257,10 @@ function InlineControls(props: { layer?: string; inset?: boolean }) {
 }
 function SingleControl(props: { layer: string; inset?: boolean }) {
   const selection = signal<{ path: string; index: number } | null>(null);
-  const all = () => sections()?.groups.get(props.layer) ?? [];
+  const all = () =>
+    sections()
+      ?.groups.get(props.layer)
+      ?.filter((it) => !compactControl(it)) ?? [];
   const options = computed(() => {
     const list = all(),
       file = tsxOpen();
