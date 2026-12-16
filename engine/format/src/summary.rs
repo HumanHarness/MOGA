@@ -19,6 +19,9 @@ pub struct Element {
     pub duration: Option<f64>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub children: Vec<Element>,
+    /// the file of the composition it places (`<Intro id="intro" />`), which a double click on the frame opens
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub composition: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -48,13 +51,14 @@ fn number(n: &Node, k: &str) -> Option<f64> {
     }
 }
 
-fn element(n: &Node) -> Element {
+fn element(n: &Node, c: &Comp) -> Element {
     Element {
         id: n.id.clone(),
         kind: format!("{:?}", n.kind),
         start: number(n, "start"),
         duration: number(n, "duration"),
-        children: n.children.iter().map(element).collect(),
+        children: n.children.iter().map(|k| element(k, c)).collect(),
+        composition: c.nested.get(&n.id).cloned(),
     }
 }
 
@@ -65,7 +69,7 @@ fn composition(c: &Comp) -> Composition {
         height: c.height,
         fps: c.fps,
         duration: c.duration,
-        elements: c.nodes.iter().map(element).collect(),
+        elements: c.nodes.iter().map(|n| element(n, c)).collect(),
         track: crate::sounds::track(c),
     }
 }

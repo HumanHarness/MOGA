@@ -88,6 +88,10 @@ Before stepping to frame `t`, the renderer sets every declared parameter to its 
     names the page. This is how a canvas or three.js page draws exactly the
     frame asked for instead of running its own loop.
 
+An element with `scaleZ` (its stretch in depth, [camera](camera.md#scale-z)) gives it as one more parameter, `scaleZ`
+(`--scaleZ`, `moga.params.scaleZ`), unless the page declares a parameter of that name: a three.js page multiplies its
+model's depth by it, since the engine stretches only the picture's x and y.
+
 `window.moga` exists from the first line of the page's own scripts (the shim defines it), so a page can read
 `moga.params` while it sets itself up.
 

@@ -27,12 +27,15 @@ const look = () => looks()[tabKey()] ?? NONE;
 const cleared = scoped<{ key: string; look: Look; what: string } | null>(null);
 const parts = () => (timeline()?.tracks ?? []).flatMap((t) => t.parts.map((p) => ({ ...p, track: t.track })));
 const trackOf = (layer: string) => parts().find((p) => p.layer === layer)?.track;
+/** A name hidden or alone that is no track of the timeline: an element picked on the frame that the timeline does not
+ * list (one drawn by a composition it imports), hidden or shown alone by itself (feedback.ts `pickedTracks`). */
+const untracked = (name: string) => !parts().some((p) => p.track === name);
 function put(key: string, next: Look) {
   const all = { ...looks() };
   // an element shown again stays an exception only while its track is still hidden or alone
   const keep = (layers: string[], tracks: string[]) => layers.filter((l) => tracks.includes(trackOf(l) ?? ''));
   // and a track every element of which was shown again is no longer hidden or alone, so H and F see it as shown
-  const whole = (tracks: string[], except: string[]) => tracks.filter((t) => parts().some((p) => p.track === t && !except.includes(p.layer)));
+  const whole = (tracks: string[], except: string[]) => tracks.filter((t) => untracked(t) || parts().some((p) => p.track === t && !except.includes(p.layer)));
   const hidden = whole(next.hidden, next.unhidden);
   const soloTracks = whole(next.soloTracks, next.unsoloed);
   // worked out against the timeline of the tab in front only: another tab's look (an undo there) is put back as it was
@@ -69,11 +72,12 @@ export const solo = field('solo');
 export const hiddenLayers = scopedComputed(() => {
   const l = look();
   return [
-    ...new Set(
-      parts()
+    ...new Set([
+      ...parts()
         .filter((p) => l.hidden.includes(p.track) && !l.unhidden.includes(p.layer))
         .map((p) => p.layer),
-    ),
+      ...l.hidden.filter(untracked),
+    ]),
   ];
 });
 export const soloLayers = scopedComputed(() => {
@@ -81,7 +85,7 @@ export const soloLayers = scopedComputed(() => {
   const tracks = parts()
     .filter((p) => l.soloTracks.includes(p.track) && !l.unsoloed.includes(p.layer))
     .map((p) => p.layer);
-  return [...new Set([...(l.solo ? [l.solo] : []), ...tracks])];
+  return [...new Set([...(l.solo ? [l.solo] : []), ...tracks, ...l.soloTracks.filter(untracked)])];
 });
 /** How an element is looked at in the tab in front: hidden wins over alone, as on the stage. */
 export const stateOf = (layer: string): 'hidden' | 'alone' | null =>

@@ -15,7 +15,7 @@ import { ColorValue } from '../ui/color';
 import { ReferenceField } from './tsx-reference';
 import { attributeOffset } from '../../core/tool-bindings.ts';
 /** A number's held value: written as the number, or as a keyframe at the playhead when it has keyframes. */
-function numberAt(at: Pick<TsxValueAt, 'layer' | 'node' | 'attr'>, v: Value, offset: number): TsxValueAt {
+export function numberAt(at: Pick<TsxValueAt, 'layer' | 'node' | 'attr'>, v: Value, offset: number): TsxValueAt {
   const keys = v.kind === 'keys' ? v.stops : null;
   return {
     ...at,

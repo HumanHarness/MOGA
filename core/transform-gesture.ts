@@ -1,6 +1,6 @@
 // The transform box's gestures on the frame (docs/decisions/timeline.md §7.19), as After Effects' selection tool has them: a
-// drag on an element moves it, on a handle scales it, just outside a corner or on the turn handle above the box turns it,
-// on the anchor with ⌘ or Ctrl held
+// drag on an element moves it, on a corner handle scales it (Shift: freely), on a side handle stretches it, just outside
+// a corner or on the turn handle above the box turns it, on the anchor with ⌘ or Ctrl held
 // (one element) moves the anchor alone. Several picked elements share one box and change around its centre. Pure: frame pixels in, the
 // change transform_elements writes and the boxes as they will be drawn out, whichever renderer drew them.
 import { apply, boundsOf, inQuad, invert, multiply, quadOf, type Mat, type PreviewBox, type Pt, type Quad } from './preview-boxes.ts';
@@ -8,7 +8,15 @@ import { apply, boundsOf, inQuad, invert, multiply, quadOf, type Mat, type Previ
 export type Grab = { kind: 'move' } | { kind: 'scale'; hx: number; hy: number } | { kind: 'rotate' } | { kind: 'anchor' };
 export type Keys = { shift?: boolean; alt?: boolean };
 /** What a drag changes, as transform_elements takes it. */
-export type Change = { move?: { x: number; y: number }; scale?: number; rotate?: number; pivot?: { x: number; y: number }; anchor?: { x: number; y: number } };
+export type Change = {
+  move?: { x: number; y: number };
+  scale?: number;
+  /** factors along each element's own x and y (its scaleX and scaleY) */
+  stretch?: { x?: number; y?: number };
+  rotate?: number;
+  pivot?: { x: number; y: number };
+  anchor?: { x: number; y: number };
+};
 /** A line the move snapped to: x = at (a vertical line) or y = at. */
 export type Guide = { axis: 'x' | 'y'; at: number };
 
@@ -97,17 +105,32 @@ function frameMap(c: Change, pivot: Pt): Mat {
 export function changed(boxes: readonly PreviewBox[], c: Change): PreviewBox[] {
   return boxes.map((b) => {
     if (c.anchor) return { ...b, anchorX: c.anchor.x, anchorY: c.anchor.y };
-    const m = multiply(frameMap(c, c.pivot ? [c.pivot.x, c.pivot.y] : apply(b.matrix, [b.anchorX, b.anchorY])), b.matrix);
+    const pivot: Pt = c.pivot ? [c.pivot.x, c.pivot.y] : apply(b.matrix, [b.anchorX, b.anchorY]);
+    // a stretch is along its own axes, about the pivot as it is in its own pixels
+    const own = c.stretch ? apply(invert(b.matrix) ?? [1, 0, 0, 1, 0, 0], pivot) : null;
+    const [kx, ky] = [c.stretch?.x ?? 1, c.stretch?.y ?? 1];
+    const stretched = own ? multiply(b.matrix, [kx, 0, 0, ky, own[0] * (1 - kx), own[1] * (1 - ky)]) : b.matrix;
+    const m = multiply(frameMap(c, pivot), stretched);
     return { ...b, matrix: m, quad: quadOf(m, b.w, b.h) };
   });
 }
 
 /** An element's placement as its box now says (flat boxes only), in the space its x and y are in: what the stage draws
- * while a drag is not yet written. */
-export function placementOf(b: PreviewBox): { x: number; y: number; scale: number; rotate: number; anchorX: number; anchorY: number } {
+ * while a drag is not yet written. Its scale is its box's width's, and scaleY what its height has on top. */
+export function placementOf(b: PreviewBox): {
+  x: number;
+  y: number;
+  scale: number;
+  scaleX: number;
+  scaleY: number;
+  rotate: number;
+  anchorX: number;
+  anchorY: number;
+} {
   const m = multiply(invert(b.parent) ?? [1, 0, 0, 1, 0, 0], b.matrix);
   const [x, y] = apply(m, [b.anchorX, b.anchorY]);
-  return { x, y, scale: Math.hypot(m[0], m[1]), rotate: (Math.atan2(m[1], m[0]) * 180) / Math.PI, anchorX: b.anchorX, anchorY: b.anchorY };
+  const [sx, sy] = [Math.hypot(m[0], m[1]), Math.hypot(m[2], m[3])];
+  return { x, y, scale: sx, scaleX: 1, scaleY: sx ? sy / sx : 1, rotate: (Math.atan2(m[1], m[0]) * 180) / Math.PI, anchorX: b.anchorX, anchorY: b.anchorY };
 }
 
 /** Snaps the moved boxes' edges and centres to the frame's and to the other elements' (within tol): the change in x and
@@ -190,15 +213,20 @@ export function dragTo(
     }
     return { change: { rotate: turn, pivot: { x: p[0], y: p[1] } }, guides: [] };
   }
-  // a handle scales from the one across from it (Alt: from the centre), keeping the proportions (scale is one number)
+  // a handle scales from the one across from it (Alt: from the centre): a corner keeps the proportions (scale), with
+  // Shift it scales each axis freely, a side stretches its own axis (scaleX or scaleY)
   const inv = invert(b.matrix);
   if (!inv) return { change: {}, guides: [] };
   const h: Pt = [(b.w * (g.hx + 1)) / 2, (b.h * (g.hy + 1)) / 2];
   const fixed: Pt = keys.alt ? [b.w / 2, b.h / 2] : [(b.w * (1 - g.hx)) / 2, (b.h * (1 - g.hy)) / 2];
   const lp = apply(inv, to);
   const v: Pt = [h[0] - fixed[0], h[1] - fixed[1]];
+  const p = apply(b.matrix, fixed);
+  const pivot = { x: p[0], y: p[1] };
+  const along = (k: 0 | 1) => (v[k] ? Math.max(0.01, (lp[k] - fixed[k]) / v[k]) : 1);
+  if (!g.hx || !g.hy) return { change: { stretch: g.hx ? { x: along(0) } : { y: along(1) }, pivot }, guides: [] };
+  if (keys.shift) return { change: { stretch: { x: along(0), y: along(1) }, pivot }, guides: [] };
   const len = v[0] * v[0] + v[1] * v[1];
   const s = len ? Math.max(0.01, ((lp[0] - fixed[0]) * v[0] + (lp[1] - fixed[1]) * v[1]) / len) : 1;
-  const pivot = apply(b.matrix, fixed);
-  return { change: { scale: s, pivot: { x: pivot[0], y: pivot[1] } }, guides: [] };
+  return { change: { scale: s, pivot }, guides: [] };
 }
