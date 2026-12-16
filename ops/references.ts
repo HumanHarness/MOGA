@@ -37,7 +37,10 @@ export const mediaKind = (name: string): MediaKind | null => {
             : null;
 };
 
-/** The images, sounds, subtitles and colour looks under media/ (videos are listReferences'): path, kind and size in bytes. */
+/** What a file under media/ is: by its extension, and a file kept as it is (a model, its textures) for any other. */
+export const kindInMedia = (name: string): MediaKind => mediaKind(name) ?? 'file';
+
+/** The images, sounds, subtitles, colour looks and other files under media/ (videos are listReferences'): path, kind and size in bytes. */
 export function listMedia(dir: string): Media[] {
   const root = path.join(dir, 'media');
   const out: Media[] = [];
@@ -46,8 +49,10 @@ export function listMedia(dir: string): Media[] {
       const f = path.join(d, e.name);
       if (e.isDirectory()) walk(f);
       else {
-        const k = mediaKind(e.name);
-        if (k && k !== 'video') out.push({ path: relPath(dir, f), name: e.name, kind: k, bytes: fs.statSync(f).size });
+        // what MOGA does not read itself is kept as a file (a model, its textures); a copy still being written is not one yet
+        if (e.name.startsWith('.') || /\.part-\d+$/.test(e.name)) continue;
+        const k = kindInMedia(e.name);
+        if (k !== 'video') out.push({ path: relPath(dir, f), name: e.name, kind: k, bytes: fs.statSync(f).size });
       }
     }
   };

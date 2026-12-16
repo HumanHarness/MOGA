@@ -5,7 +5,7 @@ import { TAGS_INPUT } from './library-rpc.ts';
 export type FileSource = { path: string } | { name: string; data: string } | { name: string; upload: string };
 
 export type ImportedFile = { name: string; path: string } & (
-  | { kind: MediaKind; id: string; src: string; describe?: string }
+  | { kind: MediaKind; id: string; src: string; describe?: string; folder?: string; files?: number }
   | { kind: 'document'; pages?: number; chars: number; scanned?: true }
   | { kind: 'asset' | 'composition' | 'codebase' | 'skill' | 'component' }
 );

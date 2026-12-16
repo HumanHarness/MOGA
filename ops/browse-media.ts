@@ -3,7 +3,7 @@
 // device's there, and its own once its storage budget runs short, web/src/budget.ts): listed as they are, marked
 // cloud, and brought when played.
 import { liveMedia } from './media-away.ts';
-import { listMedia, mediaKind, type MediaKind } from './references.ts';
+import { kindInMedia, listMedia, type MediaKind } from './references.ts';
 
 export type MediaRow = {
   kind: 'media' | 'reference';
@@ -17,7 +17,7 @@ export type MediaRow = {
   cloud?: true;
 };
 
-const WORD: Record<MediaKind, string> = { video: '视频', image: '图片', audio: '音频', subtitle: '字幕', lut: 'LUT' };
+const WORD: Record<MediaKind, string> = { video: '视频', image: '图片', audio: '音频', subtitle: '字幕', lut: 'LUT', file: '文件' };
 const sized = (n: number) => (n < 1e6 ? Math.ceil(n / 1e3) + ' KB' : (n / 1e6).toFixed(1) + ' MB');
 
 export function mediaRows(dir: string, folderOf: (kind: string, name: string) => string): MediaRow[] {
@@ -31,8 +31,8 @@ export function mediaRows(dir: string, folderOf: (kind: string, name: string) =>
     tags: [],
   }));
   for (const [rel, bytes] of Object.entries(liveMedia(dir).away ?? {})) {
-    const k = mediaKind(rel);
-    if (!k || !rel.startsWith('media/')) continue;
+    if (!rel.startsWith('media/')) continue;
+    const k = kindInMedia(rel);
     const kind = k === 'video' ? 'reference' : 'media';
     rows.push({
       kind,

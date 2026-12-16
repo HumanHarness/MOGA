@@ -46,7 +46,14 @@ test('a file comes in as what it is, and shows in the library', async () => {
     data: b64('---\nname: slow-down\ndescription: Make every motion calmer\n---\nHalve the speeds.\n'),
   });
   assert.deepEqual(skill, { kind: 'skill', name: 'slow-down', path: 'skills/slow-down/SKILL.md' });
-  await assert.rejects(run('import_file', { name: 'notes.pages', data: b64('x') }), /does not know/);
+  // anything else is kept as it is, for a code layer to load
+  assert.deepEqual(await run('import_file', { name: 'notes.pages', data: b64('x') }), {
+    kind: 'file',
+    name: 'notes.pages',
+    path: 'media/notes.pages',
+    id: 'notes',
+    src: 'media:notes',
+  });
   // a name is only a name: folders in it are dropped
   assert.equal((await run('import_file', { name: '../evil.png', data: b64('x') })).path, 'media/evil.png');
 
@@ -85,6 +92,47 @@ test('a sound on disk is copied in as it is, not read into memory (a Buffer hold
     fs.readdirSync(path.join(ctx.project.dir, 'media')).filter((x) => x.includes('.part-')),
     [],
   );
+});
+
+test('a 3D model comes in as a file, and a folder of one is copied whole, its textures beside it; a folder of code is linked', async () => {
+  const glb = await run('import_file', { name: 'robot.glb', data: b64('glTF') });
+  assert.equal(glb.kind, 'file');
+  assert.equal(glb.path, 'media/robot.glb');
+  const from = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'moga-drop-')), 'miku');
+  fs.mkdirSync(path.join(from, 'tex'), { recursive: true });
+  fs.writeFileSync(path.join(from, 'miku.pmx'), 'PMX ');
+  fs.writeFileSync(path.join(from, 'tex', 'hair.png'), 'png');
+  fs.writeFileSync(path.join(from, 'tex', 'face.bmp'), 'bmp');
+  fs.writeFileSync(path.join(from, '.DS_Store'), 'x');
+  const model = await run('import_file', { path: from });
+  assert.equal(model.kind, 'file');
+  assert.equal(model.path, 'media/miku/miku.pmx');
+  assert.equal(model.folder, 'media/miku');
+  assert.equal(model.files, 3);
+  assert.equal(model.src, `media:${model.id}`);
+  assert.ok(fs.existsSync(path.join(ctx.project.dir, 'media/miku/tex/face.bmp')));
+  assert.ok(!fs.existsSync(path.join(ctx.project.dir, 'media/miku/.DS_Store')));
+  // the same folder again is the one there; a changed one is refused unless it replaces it
+  assert.deepEqual(await run('import_file', { path: from }), model);
+  fs.writeFileSync(path.join(from, 'tex', 'hair.png'), 'png2');
+  await assert.rejects(run('import_file', { path: from }), /exists already/);
+  await run('import_file', { path: from, replace: true });
+  assert.equal(fs.readFileSync(path.join(ctx.project.dir, 'media/miku/tex/hair.png'), 'utf8'), 'png2');
+  // the library lists them as files; the agent is told the model's folder in one line, with where to load it from
+  const lib = await run('browse', { deep: true });
+  const kept = lib.items.filter((r: { media?: string }) => r.media === 'file').map((r: { name: string }) => r.name);
+  assert.ok(kept.includes('media/robot.glb') && kept.includes('media/miku/tex/face.bmp'), kept.join(' '));
+  const { keptLine, keptAttrs } = await import('../ops/kept-files.ts');
+  assert.equal(
+    keptLine(ctx.project.dir, path.join(ctx.project.dir, 'media/miku')),
+    '- media/miku/ (a 3D model and 2 files beside it: media/miku/miku.pmx; a code layer loads it from /media/miku/miku.pmx)',
+  );
+  assert.equal(keptAttrs(ctx.project.dir, 'media/robot.glb'), ' size="1 KB" url="/media/robot.glb"');
+  assert.equal(keptAttrs(ctx.project.dir, 'media/logo.png'), '');
+  // a folder of code is a codebase, linked where it is
+  const code = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-code-'));
+  fs.writeFileSync(path.join(code, 'package.json'), '{"name":"app"}');
+  assert.equal((await run('import_file', { path: code })).kind, 'codebase');
 });
 
 test('find_media lists media on this computer by kind and words, newest first, ready for import_file', async () => {

@@ -18,7 +18,8 @@ import { motionPresets } from '../ops/motion-presets.ts';
 import * as versions from '../ops/history.ts';
 import { thisDevice, type Device } from '../ops/device.ts';
 import { readOr, throttled, writeWhole } from './chat-files.ts';
-import { mediaKind, probeReference } from '../ops/references.ts';
+import { kindInMedia, mediaKind, probeReference } from '../ops/references.ts';
+import { keptAttrs, keptLine } from '../ops/kept-files.ts';
 import { describedLine, descriptionOf, readDescriptions, shownIn } from '../ops/descriptions.ts';
 import { codebases, inside, roleOf, splitCodeId, summarize } from '../ops/codebases.ts';
 import { CITING, documentRef, GUIDE, siteRef } from './ref-material.ts';
@@ -598,9 +599,8 @@ export class Chats {
       }
       if (r.kind === 'media') {
         const d = descriptionOf(this.project, r.id);
-        return d
-          ? `<${tag} kind="media" path="${esc(r.id)}" type="${mediaKind(r.id) ?? ''}">${describedLine(d)}</${tag}>`
-          : `<${tag} kind="media" path="${esc(r.id)}" type="${mediaKind(r.id) ?? ''}" described="no"/>`;
+        const attrs = `kind="media" path="${esc(r.id)}" type="${kindInMedia(r.id)}"${keptAttrs(this.project.dir, r.id)}`;
+        return d ? `<${tag} ${attrs}>${describedLine(d)}</${tag}>` : `<${tag} ${attrs} described="no"/>`;
       }
       if (r.kind === 'note' && r.composition) {
         const n = notesOf(this.project, r.composition).find((x) => x.id === r.id);
@@ -627,7 +627,9 @@ export class Chats {
     const walk = (d: string) => {
       for (const e of fs.existsSync(d) ? fs.readdirSync(d, { withFileTypes: true }) : []) {
         const f = path.join(d, e.name);
-        if (e.isDirectory()) walk(f);
+        const kept = keptLine(this.project.dir, f); // a model's folder, one line; any other kept file with its size
+        if (kept) out.push(kept);
+        else if (e.isDirectory()) walk(f);
         else if (mediaKind(e.name)) {
           const ref = path.relative(this.project.dir, f).split(path.sep).join('/');
           let len = '';
