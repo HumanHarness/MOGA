@@ -56,6 +56,7 @@ export const ICONS = [
   'undo-2',
   'git-compare',
   'message-square-plus',
+  'message-square-text',
   'sticky-note',
   'eye',
   'eye-off',

@@ -1,0 +1,50 @@
+// 反馈, one panel for 批注 and 对话 (docs/decisions/feedback.md#feedback-panel): its two sides as icons in the header,
+// the conversation first for a person working with the built-in agent, 批注 alone for one working with an agent outside
+// MOGA; the batch at 批注's foot. nsh test --target web test/feedback-hub.test.tsx, against a freshly seeded demo
+// (node scripts/studio-seed.ts).
+import { expect, open, test } from 'nsh/test';
+
+const ZH = JSON.stringify({ ui: 'zh-CN' });
+const out = (name: string) => `../out/studio-nsh/${name}.png`;
+for (const colorScheme of ['light', 'dark'] as const)
+  test(`反馈 switches between 批注 and 对话, and an outside agent has 批注 alone (${colorScheme})`, async () => {
+    const app = await open('../App.tsx', {
+      locale: 'zh-CN',
+      width: 1600,
+      height: 1000,
+      colorScheme,
+      network: 'live',
+      storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
+    });
+    await app.waitFor('id:stage-ready', { timeout: 30000 });
+    // one switch on the rail; the built-in agent's person starts on the conversation
+    expect(app.shows('id:rail-feedback')).toBe(false);
+    await app.press('id:rail-chat');
+    await app.waitFor('id:chat-pane', { timeout: 10000 });
+    expect(app.shows('id:hub-feedback')).toBe(true);
+    // 批注: the list, and the batch at its foot
+    await app.press('id:hub-feedback');
+    await app.waitFor('id:feedback-panel', { timeout: 5000 });
+    expect(app.shows('id:chat-pane')).toBe(false);
+    await app.waitFor('id:feedback-batch', { timeout: 3000 });
+    await app.press('id:feedback-batch');
+    await app.waitFor('id:feedback-batch-list', { timeout: 3000 });
+    await app.wait(300);
+    await app.screenshot(out(`feedback-hub-builtin-${colorScheme}`));
+    await app.press('id:feedback-batch');
+    // and back to the conversation
+    await app.press('id:hub-chat');
+    await app.waitFor('id:chat-pane', { timeout: 3000 });
+    // an agent outside MOGA: no conversation side, 批注 only
+    await app.press('id:hub-mode');
+    await app.press('text:外部 Agent（MCP、CLI）：只用批注');
+    await app.waitFor('id:feedback-panel', { timeout: 3000 });
+    expect(app.shows('id:hub-chat')).toBe(false);
+    expect(app.shows('id:chat-pane')).toBe(false);
+    await app.wait(300);
+    await app.screenshot(out(`feedback-hub-mcp-${colorScheme}`));
+    // back to the built-in agent, so the next run starts as the demo does
+    await app.press('id:hub-mode');
+    await app.press('text:内置 Agent：对话和批注');
+    await app.waitFor('id:hub-chat', { timeout: 3000 });
+  }, 90000);

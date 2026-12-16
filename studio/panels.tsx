@@ -104,7 +104,16 @@ export const railHidden = signal<string[]>([]);
 void Storage.getItem(HIDDEN_KEY).then((v) => {
   try {
     const ids = v ? (JSON.parse(v) as unknown) : null;
-    if (Array.isArray(ids)) railHidden.set(ids.filter((x): x is string => typeof x === 'string'));
+    if (!Array.isArray(ids)) return;
+    const kept = ids.filter((x): x is string => typeof x === 'string');
+    // 批注 joined the conversation as 反馈 (feedback-hub.tsx): a person who took the conversation off the rail but kept
+    // 批注 worked with an agent outside MOGA. 反馈 stays on their rail, and that is the agent they start with
+    // (agent-access.tsx, where a choice already made wins).
+    if (kept.includes('chat') && !kept.includes('feedback')) {
+      void Storage.getItem('moga.chat-agent-choice').then((c) => (c ? undefined : Storage.setItem('moga.chat-agent-choice', 'mcp')));
+      railHidden.set(kept.filter((x) => x !== 'chat'));
+      void Storage.setItem(HIDDEN_KEY, JSON.stringify(railHidden()));
+    } else railHidden.set(kept.filter((x) => x !== 'feedback'));
   } catch {
     /* a broken entry: every switch shows */
   }
@@ -202,10 +211,10 @@ export const floating = scoped<string[]>([]);
 
 const KEY = 'moga.layout.v2';
 /** Panels that are gone, which a saved layout may still name: the sample project's 参考 plugin (its reference videos
- * and their marks), removed, History (反馈与历史), now a popover in the preview header, and the projects panel (工程),
- * now the start screen. The timeline came back as a panel of tracks (features/timeline-panel.tsx). A place left naming only one of them is an empty place that keeps its
+ * and their marks), removed, History (反馈与历史), now a popover in the preview header, the projects panel (工程),
+ * now the start screen, and 批注 (once 评论, `comments`), now a side of 反馈 (feedback-hub.tsx). The timeline came back as a panel of tracks (features/timeline-panel.tsx). A place left naming only one of them is an empty place that keeps its
  * room: closing the panel beside it left the column standing, blank. */
-const RETIRED = ['marks', 'history', 'projects', 'properties'];
+const RETIRED = ['marks', 'comments', 'history', 'projects', 'properties', 'feedback'];
 /** Where a window keeps its layout: the first window as it always has, a project's own window under its project. */
 const keyOf = (w = here()) => (w.win === 'main' ? KEY : `${KEY}@${projectId.of(w)()}`);
 /** Reads the window's layout: its own, else the one last saved in the first window (a project's window starts as the
@@ -224,8 +233,10 @@ onScope((w) => {
 function restore(v: string | null, borrowed = false) {
   if (!v) return;
   try {
-    // the feedback panel joined the history (反馈与历史): a layout that had feedback alone shows the two where it was
-    const l = JSON.parse(v.includes('"comments"') && !v.includes('"history"') ? v.replaceAll('"comments"', '"history"') : v) as {
+    // 批注 joined the conversation as 反馈 (feedback-hub.tsx, which keeps the conversation's id): a layout that had
+    // 批注 without the conversation shows 反馈 where 批注 was; with both, 批注's place goes (RETIRED)
+    const merged = v.includes('"feedback"') && !v.includes('"chat"') ? v.replaceAll('"feedback"', '"chat"') : v;
+    const l = JSON.parse(merged) as {
       layout?: Node | null;
       fronts?: Record<string, string>;
       sizes?: Record<string, number[]>;
