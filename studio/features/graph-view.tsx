@@ -13,12 +13,14 @@
 // picked deleted, a node added from the node search (graph-search.tsx). Frames are drawn around boxes, moved with what they hold, resized,
 // renamed and deleted (place_nodes frame). Ctrl/⌘ + the wheel zooms, the wheel scrolls, and a held drag near an edge
 // scrolls on. Where the view was moved and zoomed to is the Studio's, never the file's.
+import { RigGraph, ControlsButton } from './graph-rig';
+import { rigFocus } from './rig-field';
 import { MappingDetail, focusedMap } from './graph-focus';
 import { Trace, traceLabel, TraceToggle } from './graph-trace';
 import { currentTrace, startTrace, traceSelection } from './trace-state';
 import { InstanceGraph, locateEndpoint } from './graph-inputs';
 import { MappingEditor, canMap, graphMapping } from './graph-mapping';
-import { type LinkDraft, curveOf, pointOn, ghostOf, drawWires, isWire, mid, nearestWire } from './graph-wires';
+import { shortSource, type LinkDraft, curveOf, pointOn, ghostOf, drawWires, isWire, mid, nearestWire } from './graph-wires';
 export { nearestWire } from './graph-wires';
 import { Canvas, Scroll, computed, Text, View, type KeyEvent } from 'nsh';
 import { Button as Press } from 'nsh/base';
@@ -85,7 +87,14 @@ const placesNow = () => tsxState().places;
 
 export function GraphPane() {
   return (
-    <If when={focusedMap()} else={<GraphOverview />}>
+    <If
+      when={focusedMap()}
+      else={
+        <If when={tsxOpen() && rigFocus()?.file === tsxOpen()?.path} else={<GraphOverview />}>
+          <RigGraph />
+        </If>
+      }
+    >
       <MappingDetail reveal={revealMapping} />
     </If>
   );
@@ -205,6 +214,7 @@ function Crumbs(props: { tracing: boolean; trace: () => void; layer: TsxEl | nul
         <If when={props.tracing}>
           <TraceToggle />
         </If>
+        <ControlsButton layer={props.layer} />
         <Button variant={props.tracing ? 'tonal' : 'text'} size="sm" label={tr('graph.trace')} testID="graph-show-trace" onPress={props.trace} />
         <If when={canMap()}>
           <Button
@@ -756,15 +766,6 @@ function NodeBox(props: {
 
 /** A node's state, said after its name; Draw and Output have none. */
 const stateWord = (s: Box['state']) => (s ? ` ${tr(`preview.tsx_state.${s}`)}` : '');
-
-/** A value's source as one short line: a string's text, an expression's or a list's own words, cut by the box. */
-function shortSource(src: string) {
-  const s = src.trim();
-  if (/^"[^"]*"$/.test(s)) return s.slice(1, -1);
-  const inner = s.replace(/^\{([\s\S]*)\}$/, '$1').replace(/\s+/g, ' ');
-  if (/^\[\s*\{\s*at:/.test(inner)) return tr('graph.keys', { n: (inner.match(/\bat:/g) ?? []).length });
-  return inner;
-}
 
 /** A port: its colour and its shape both say its type (Path a circle, Vector a diamond, Pixel a square, Points a
  * pill), so a type reads without colour too. A port that takes a list is as tall as the wires it takes. */

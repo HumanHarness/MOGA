@@ -1,7 +1,7 @@
 import { bezier } from './core.ts';
 import type { MappingCurve } from './mapping-input.ts';
 import { controls, rangeOf } from './tool-bindings.ts';
-import { instanceAttrs, trackKind } from './tsx-inputs.ts';
+import { instanceAttrs, trackKind, rigControls } from './tsx-inputs.ts';
 import { findElement } from './tsx-attr.ts';
 import type { TsxTree, TsxEl } from './tsx-tree.ts';
 import { dependencies } from './tsx-dependencies.ts';
@@ -13,13 +13,23 @@ export type { Mapping } from './mapping-input.ts';
 const id = /^[\w-]+$/;
 import { mapSource } from './mapping-input.ts';
 export { mapSource };
-export function readMap(src: string): Mapping | null {
+export function readMap(src: string, tree?: TsxTree): Mapping | null {
   if (Array.from(src.matchAll(/(['"])(.*?)\1/g)).some((match) => /\s/.test(match[2]!))) return null;
   let s = src
     .replace(/\s+/g, '')
     .replaceAll('"', "'")
     .replace(/^\{(?:\(t\)|t)=>/, '')
     .replace(/\}$/, '');
+  const direct = /^prop\('([\w-]+)','([\w-]+)'\)$/.exec(s);
+  if (direct && src.includes('=>')) {
+    const element = direct[1]!,
+      attr = direct[2]!;
+    const from = tree?.root[0]?.children.find((e) => e.id === element);
+    const d = from && (rigControls(from)[attr] ?? tree?.definitions?.[from.tag]?.inputs[attr]);
+    const min = d?.min ?? Math.min(0, Number(d?.default) || 0);
+    const max = d?.max ?? Math.max(1, Number(d?.default) || 0);
+    return { element, attr, min, max, low: min, high: max, clamp: false };
+  }
   const original = s;
   let curve: MappingCurve | undefined;
   const wrapper = /^([^*]+\*)ease\(('smooth'|'inQuad'|\[[^\]]+\]),(clamp\(.+\))\)$/.exec(s);
@@ -80,12 +90,13 @@ export function drivers(tree: TsxTree) {
     return [{ element: c.element, attr: c.attr, min: r.min, max: r.max }];
   });
   for (const el of tree.root[0]?.children ?? []) {
-    if (el.tag === 'Null' || !id.test(el.id) || retimed(el)) continue;
+    if (!id.test(el.id) || retimed(el)) continue;
+    const rig = rigControls(el);
     for (const [attr, src] of Object.entries(instanceAttrs(el, tree))) {
-      if (!id.test(attr)) continue;
-      const m = readMap(src);
+      if (!id.test(attr) || (el.tag === 'Null' && rig[attr]?.type !== 'number')) continue;
+      const m = readMap(src, tree);
       if (!m && trackKind(tree, el, attr, src) !== 'number') continue;
-      const declared = tree.definitions?.[el.tag]?.inputs?.[attr];
+      const declared = rig[attr] ?? tree.definitions?.[el.tag]?.inputs?.[attr];
       const v = valueOf(src);
       const values = m ? [m.low, m.high] : v.kind === 'keys' ? v.stops.map((k) => Number(k.value)) : v.kind === 'number' ? [v.n] : [];
       let min = declared?.min ?? 0,
@@ -103,7 +114,7 @@ export function mapTargets(tree: TsxTree) {
   const out: { element: string; attr: string; src: string; expected: string | null; map: Mapping | null; locked: boolean }[] = [];
   const visit = (el: TsxEl, path: string) => {
     for (const [attr, src] of Object.entries(instanceAttrs(el, tree))) {
-      const map = readMap(src);
+      const map = readMap(src, tree);
       const v = valueOf(src);
       if (!map && trackKind(tree, el, attr, src) !== 'number' && !(v.kind === 'source' && src.includes('=>'))) continue;
       out.push({ element: path, attr, src, expected: el.attrs[attr] ?? null, map, locked: !map && v.kind !== 'number' });
