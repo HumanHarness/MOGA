@@ -70,25 +70,8 @@ import { StageFrame } from './stage-frame';
 import { pointerTake, TakeBar, TakeButton, TakePad } from './take-pad';
 import { tsxShown } from './stage-page';
 import { canvasHover, hovered } from './element-hover';
-import {
-  SLOW_MS,
-  copyDiagnosis,
-  failed,
-  followed,
-  followList,
-  hit,
-  loadProgress,
-  picksKey,
-  post,
-  ready,
-  retry,
-  slow,
-  st,
-  stageHtml,
-  trace,
-  pickAt,
-  stageOwner,
-} from './preview-stage';
+import { SLOW_MS, copyDiagnosis, failed, hit, loadProgress, post, ready, retry, slow, st, stageHtml, trace, pickAt, stageOwner } from './preview-stage';
+import { followed, followList, picksKey } from './stage-follow';
 const regionNow = scoped<Record<string, Region>>({});
 scopeEffect(() => {
   const s = selection();
