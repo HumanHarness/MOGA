@@ -2505,6 +2505,32 @@ mod tests {
     }
 
     #[test]
+    fn a_jump_back_onto_the_cued_opening_plays_on_from_it() {
+        // #1632: a seek back to 0:00 found the cued opening frames still held, asked on from where the reader had
+        // been before the jump, and the picture stayed on the last opening frame until the clock got back there
+        let (m, _) = counted(400, 0, Pace::Live);
+        let mut p = crate::Painter::new(false);
+        p.media = Some(m);
+        let until = crate::clock::Instant::now() + std::time::Duration::from_secs(5);
+        assert!(p.cue(0., 0.5, until, |_, t| film(t)));
+        let m = p.media.as_mut().unwrap();
+        let play = |m: &mut Media, ks: std::ops::Range<i64>| {
+            for k in ks {
+                m.next_frame();
+                while m.still("d.mp4", k, 30.).unwrap().pixels[0] != k as u8 {
+                    assert!(
+                        crate::clock::Instant::now() < until,
+                        "stuck before frame {k}"
+                    );
+                    std::thread::yield_now();
+                }
+            }
+        };
+        play(m, 0..90);
+        play(m, 0..30);
+    }
+
+    #[test]
     fn a_loop_never_rewinds_a_playing_reader_until_the_boundary() {
         let (mut m, decoded) = counted(300, 0, Pace::Live);
         m.next_frame();

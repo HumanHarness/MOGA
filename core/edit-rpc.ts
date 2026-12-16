@@ -2,6 +2,7 @@
 // elements, nesting them in a composition of their own, renaming an item, writing a copy back over its original and
 // reading a text item. The inputs the operation registry and the Studio's Hono client share for edit_elements,
 // nest_elements, rename, update_original and read_item, and what each answers.
+import { mappingInput } from './mapping-input.ts';
 import { timeFields } from './timeline-rpc.ts';
 import { formatFields } from './composition-rpc.ts';
 import type { Layer, Props } from './types.ts';
@@ -41,6 +42,7 @@ export const editInputs = {
                 'Element id or name (timeline lists them); "@camera" is the composition\'s camera, "<nested composition>@camera" that one\'s (props and keyframes only)',
             },
             name: { type: ['string', 'null'], description: 'A new name for it, unique in the composition; null removes it' },
+            mapping: mappingInput,
             props: { type: 'object', description: 'Props to set, e.g. { x: 120, opacity: 0.8, text: "Hi" }' },
             start: time,
             end: time,

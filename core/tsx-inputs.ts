@@ -1,0 +1,83 @@
+import type { TsxEl, TsxTree } from './tsx-tree.ts';
+import { valueOf, type Value } from './tsx-values.ts';
+
+import type { Input } from './tsx-tree.ts';
+export type { Definition, Definitions } from './tsx-tree.ts';
+// Only literals from the static declaration. Never evaluate a project's JavaScript.
+export function declarations(tree: TsxTree): Record<string, Input> {
+  const t = tree.tops.find((t) => t.id === 'export:params');
+  if (!t) return {};
+  const src = t.src.replace(/^[^=]*=/, '').replace(/;\s*$/, '');
+  const json = src.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\/\/[^\n]*|\/\*[\s\S]*?\*\/|[A-Za-z_$][\w$]*(?=\s*:)|,(?=\s*[}\]])/g, (m) => {
+    if (m.startsWith('"')) return m;
+    if (m.startsWith("'")) return '"' + m.slice(1, -1).replace(/\\'|\\.|"/g, (ch) => (ch === "\\'" ? "'" : ch === '"' ? '\\"' : ch)) + '"';
+    return m.startsWith('/') || m === ',' ? '' : JSON.stringify(m);
+  });
+  try {
+    const fields: Record<string, Input> = JSON.parse(json);
+    return Object.fromEntries(Object.entries(fields).filter(([, x]) => x && ['number', 'boolean', 'string', 'layout', 'list', 'color'].includes(x.type)));
+  } catch {
+    return {};
+  }
+}
+
+export function instanceAttrs(el: TsxEl, tree?: TsxTree) {
+  const attrs = { ...el.attrs };
+  for (const [key, d] of Object.entries(tree?.definitions?.[el.tag]?.inputs ?? {})) {
+    if (key in attrs || d.type === 'list') continue;
+    if (d.type === 'layout') {
+      attrs[key] = '';
+      continue;
+    }
+    const v = d.default ?? (d.type === 'boolean' ? false : d.type === 'number' ? 0 : d.type === 'color' ? 'transparent' : '');
+    attrs[key] = typeof v === 'string' ? JSON.stringify(v) : '{' + String(v) + '}';
+  }
+  return attrs;
+}
+export function resting(v: Value) {
+  return v.kind === 'number'
+    ? v.n
+    : v.kind === 'switch'
+      ? v.on
+      : v.kind === 'text'
+        ? v.text
+        : v.kind === 'color'
+          ? v.color
+          : v.kind === 'keys'
+            ? v.stops[0]?.value
+            : undefined;
+}
+export const choices: Record<string, string[]> = {
+  align: ['left', 'center', 'right'],
+  fit: ['cover', 'contain', 'fill', 'none', 'scale-down'],
+  blend: ['normal', 'multiply', 'screen', 'add'],
+};
+const fixed: Record<string, string[]> = {
+  Camera: ['shutter'],
+  Audio: ['offset', 'fadeIn', 'fadeOut'],
+  Shader: ['resolution'],
+  Video: ['offset', 'speed'],
+  Text: ['weight', 'stagger', 'lineHeight', 'unitOriginY'],
+  Group: ['offset', 'speed'],
+  Layer: ['offset', 'speed'],
+  Emitter: ['seed'],
+};
+const colorNames = ['color', 'fill', 'stroke', 'markColor', 'markText'];
+export const isDiscrete = (type: string) => type === 'text' || type === 'boolean' || type === 'choice';
+export function trackKind(tree: TsxTree, el: TsxEl, attr: string, src: string) {
+  const d = tree.definitions?.[el.tag]?.inputs?.[attr];
+  const v = valueOf(src);
+  if (v.kind === 'source' || v.kind === 'ref') return;
+  if (d) return d.type === 'list' || d.type === 'layout' ? undefined : d.type === 'string' ? 'text' : d.type;
+  if (el.tag === 'Composition' || ['id', 'motionBlur', 'start', 'end', 'duration', 'fps'].includes(attr) || fixed[el.tag]?.includes(attr)) return;
+  if (el.tag === 'Text' && attr === 'text') return 'text';
+  if (
+    (el.tag === 'Text' && attr === 'align') ||
+    (['Video', 'Image'].includes(el.tag) && attr === 'fit') ||
+    (['Group', 'Layer'].includes(el.tag) && attr === 'blend')
+  )
+    return 'choice';
+  if (v.kind === 'number' || (v.kind === 'keys' && v.numeric)) return 'number';
+  if (colorNames.includes(attr) || (((el.tag === 'Shader' && /^u[A-Z]/.test(attr)) || attr.startsWith('param:')) && v.kind !== 'switch')) return 'color';
+  return;
+}

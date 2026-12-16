@@ -1,6 +1,7 @@
 // A node's value in a composition written in TSX held under the hand in the tab column (tsx-nodes.tsx): the `tsx`
 // adapter of held-value.ts. Drawn as a draft in its row and tuned on the stage; written once, as it is let go, with
 // write_tsx_nodes (tsx-open.ts editTsx), and tuned on the stage until the stage has loaded what was written.
+import { instanceAttrs } from '../../core/tsx-inputs.ts';
 import { findElement } from '../../core/tsx-attr.ts';
 import { untracked } from 'nsh';
 import { scoped } from '../scope';
@@ -34,7 +35,7 @@ export function tsxHeld(at: TsxValueAt): Adapter {
       if (!at.layer) {
         const tree = untracked(tsxState).tree;
         const found = tree && findElement(tree, at.node);
-        return at.read(found && 'el' in found ? found.el.attrs[at.attr] : undefined);
+        return at.read(found && 'el' in found ? instanceAttrs(found.el, tree ?? undefined)[at.attr] : undefined);
       }
       const find = (els: NonNullable<ReturnType<typeof tsxState>['tree']>['root']): string | undefined => {
         for (const e of els) {

@@ -16,6 +16,8 @@ export type ElementParams = {
   end: number;
   fps: number;
   theme?: string;
+  drivers?: import('./mapping-input.ts').Driver[];
+  proposal?: import('./mapping-input.ts').MappingPlan;
   params: (Param & { stops?: Stop[] })[];
   keys?: ReturnType<typeof keysOf>;
   tokens?: Tokens;
@@ -43,6 +45,9 @@ export type Param = {
   /** The part of the picture it changes (a component's "x-moga-group"); unset, it is in the one group of the rest. */
   group?: string;
   value: unknown;
+  mapping?: import('./mapping-input.ts').Mapping;
+  expected?: string | null;
+  drives?: { element: string; attr: string }[];
   keyable: boolean;
 };
 

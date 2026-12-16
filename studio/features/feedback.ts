@@ -15,7 +15,9 @@ import {
   active,
   asset,
   composition,
+  duration,
   mediaFile,
+  noteComposition,
   noteOn,
   reference,
   sendSaid,
@@ -53,8 +55,9 @@ export const soundTab = () => {
 /** Whether the tab in front is a library item with no time of its own (a picture, a text): its notes have no moment,
  * only a circled part of a picture. */
 export const timeless = () => !composition() && !!noteOn() && !timeline() && !soundTab();
-/** How long the clock a comment's time is on runs: the film's, a reference video's or a sound's. */
-export const clockEnd = () => timeline()?.duration ?? 0;
+/** How long the clock a comment's time is on runs: the film's (a composition in TSX has no timeline response; its own
+ * `duration` says), a reference video's or a sound's. */
+export const clockEnd = () => duration();
 export const seek = (t: number) => {
   playing.set(false);
   playhead.set(Math.max(0, t));
@@ -257,7 +260,8 @@ export type Subject = {
 export const subject = scoped<Subject | null>(null);
 /** The object the tab in front previews, at the playhead. */
 export function previewed(): Subject | null {
-  const c = untracked(composition);
+  // a composition in TSX is its tab's, by the name its notes go to (store.ts noteComposition)
+  const c = untracked(noteComposition);
   if (!c) return itemPreviewed();
   const t = +untracked(playhead).toFixed(3);
   const f = untracked(layerFocus);
@@ -311,7 +315,7 @@ export function quotePreviewed() {
     if (MENTIONED.has(kind)) mention({ kind: kind as Ref['kind'], id: p.on.slice(kind.length + 1) });
     return;
   }
-  quote({ kind: 'moment', composition: composition(), t: p.t, ...(p.element ? { layers: [p.element] } : {}) });
+  quote({ kind: 'moment', composition: noteComposition(), t: p.t, ...(p.element ? { layers: [p.element] } : {}) });
 }
 /** The items that go into the composer as a mention of themselves (a skill is called with /, not mentioned). */
 const MENTIONED = new Set(['asset', 'reference', 'media', 'rule', 'code']);
@@ -519,7 +523,7 @@ const said = () => draft().trim();
 /** Marks need words describing the verdict. A plain comment also needs an item to sit on. */
 export const canSubmit = scopedComputed(() => {
   const w = writing();
-  return !!said() && (w === 'good' || w === 'bad' || !!(composition() || noteOn()));
+  return !!said() && (w === 'good' || w === 'bad' || !!(noteComposition() || noteOn()));
 });
 
 /** The thumbs pick the verdict; picking the chosen one again takes it back to a plain comment. */
@@ -584,7 +588,7 @@ export async function submit(mode: SayMode | boolean = 'quote', mentions: string
   const text = said();
   const about = subject();
   const s = about ? markedOf(about) : (selection() ?? { scope: 'frame' as const, t: +playhead().toFixed(3), label: '' });
-  const item = !composition();
+  const item = !noteComposition();
   const rating = { mentions };
   // a note waits in the batch the person hands an agent at once (hand-feedback.tsx), the built-in one or one of their
   // own over MCP, not one by one as written
@@ -642,7 +646,7 @@ export function quoteSelection(s: Selection | null) {
   const to = s?.to !== undefined && s.to > t ? s.to : ks && !s && ks.to > t ? ks.to : undefined;
   const keys = new Map<string, Keys>();
   for (const k of pickedKeyInput()) {
-    const g = keys.get(`${k.element}\u0000${k.value}`) ?? { keys: `${composition()}/${k.element}`, value: k.value, at: [] };
+    const g = keys.get(`${k.element}\u0000${k.value}`) ?? { keys: `${noteComposition()}/${k.element}`, value: k.value, at: [] };
     g.at = [...new Set([...g.at!, +k.t.toFixed(3)])].sort((a, b) => a - b);
     keys.set(`${k.element}\u0000${k.value}`, g);
   }
@@ -650,7 +654,7 @@ export function quoteSelection(s: Selection | null) {
   const layers = s?.layer ? [s.layer] : s?.scope === 'scene' && s.scene ? [s.scene] : (s?.layers ?? [...new Set(pickedKeyInput().map((k) => k.element))]);
   quote({
     kind: 'moment',
-    composition: composition(),
+    composition: noteComposition(),
     t: +t.toFixed(3),
     ...(to !== undefined ? { to: +to.toFixed(3) } : {}),
     ...(s?.region ? { region: s.region } : {}),
