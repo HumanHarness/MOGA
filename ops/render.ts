@@ -507,8 +507,7 @@ export class Renderer extends JobRunner {
     }).pipe(Effect.ensuring(Effect.sync(() => fs.rmSync(partial, { force: true }))));
   }
 
-  // PNG per frame number, transparent where the composition paints nothing. Not cached: goldens and checks want a fresh paint.
-  // `width` asks for them at most that wide (a cover): the engine honours it (ops/engine-draw.ts), this leaves it to covers.
+  // PNG per frame number, transparent where the composition paints nothing; not cached: goldens and checks want a fresh paint. `width` (a cover's) is honoured by the engine (ops/engine-draw.ts); covers shrink these themselves.
   stillsE(target: Target, frames: number[], o: { theme?: Theme; outDir: string; scale?: number; width?: number }): Effect.Effect<Still[], RenderError> {
     return Effect.scoped(
       Effect.gen({ self: this }, function* () {
