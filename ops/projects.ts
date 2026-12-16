@@ -211,10 +211,15 @@ export const sampleName = (lang = 'en') => (lang.startsWith('zh') ? 'MOGA 样例
 /** Makes an empty project. */
 export function newProject(name: string, dir?: string): ProjectEntry {
   const d = path.resolve(dir ?? path.join(home(), 'projects', name.replace(/[\\/:*?"<>|]/g, '-')));
+  initProject(name, d);
+  return openProject(d);
+}
+
+/** A package is registered only after its compositions have compiled. */
+export function initProject(name: string, d: string) {
   if (fs.existsSync(path.join(d, 'moga.json'))) throw new Error(`${d} is a project already (open_project opens it)`);
   for (const sub of ['compositions', 'assets', 'media']) fs.mkdirSync(path.join(d, sub), { recursive: true });
   fs.writeFileSync(path.join(d, 'moga.json'), JSON.stringify({ name, compositionFiles: true }, null, 2) + '\n');
-  return openProject(d);
 }
 
 /** The project with this id, from the list. */

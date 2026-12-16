@@ -10,13 +10,13 @@
 // The cache keeps the KEEP versions used last and removes the rest.
 import fs from 'node:fs';
 import path from 'node:path';
-import type { ComponentSchema, Doc } from '../core/types.ts';
-import { previewDoc, previewHint } from './component-build.ts';
+import type { Doc } from '../core/types.ts';
+import { importSource } from './source-packages.ts';
 import { importPackage } from './packages.ts';
 import { importBundle } from './bundles.ts';
 import { download } from './download.ts';
 import { hubUrl, info } from './hub.ts';
-import { readAny } from './package-format.ts';
+import { readAny, sha, SOURCE_COMPONENT, TAG, type AnyManifest } from './package-format.ts';
 import { home } from './projects.ts';
 import { MG, Project } from './project.ts';
 import { mogaAgent } from './user-agent.ts';
@@ -80,35 +80,52 @@ export async function marketStage(name: string, item: string): Promise<MarketSta
   return { kind, name: what, doc, tokens: p.tokens(), duration: +MG.duration(p.compiled({ composition: what })).toFixed(3) };
 }
 
-/** This version's own throwaway project under the cache, with `item` imported as hub_import would, never into the
- * open one: a composition as itself, a component (a component package's, or one a bundle carries) with a composition
- * of its own that shows it as look frames it (`component-<tag>`). Names that composition. */
-export async function previewProject(pkg: Awaited<ReturnType<typeof info>>, item: string): Promise<{ p: Project; dir: string; composition: string }> {
-  const dir = path.join(cacheRoot(), pkg.hash.slice(7, 23));
+type Package = Awaited<ReturnType<typeof info>>;
+type MakePreview = (p: Project, m: AnyManifest, name: string, theme: 'light' | 'dark') => Promise<void>;
+type Preview = { p: Project; dir: string; composition: string };
+const pending = new Map<string, Promise<Preview>>();
+
+/** A component is converted once per theme. Keep it separate from a bundle composition of the same name. */
+export function previewProject(pkg: Package, item: string, theme?: string, make?: MakePreview): Promise<Preview> {
+  const variant = theme === 'dark' ? 'dark' : 'light';
+  const key = JSON.stringify([cacheRoot(), pkg.name, pkg.hash, item, variant]);
+  const started = pending.get(key);
+  if (started) return started;
+  const result = prepare(pkg, item, variant, make).finally(() => pending.delete(key));
+  pending.set(key, result);
+  return result;
+}
+
+async function prepare(pkg: Package, item: string, theme: 'light' | 'dark', make?: MakePreview): Promise<Preview> {
+  const component = item.startsWith('component:');
+  const composition = item.slice(item.indexOf(':') + 1);
+  if (component && !SOURCE_COMPONENT.test(composition) && !TAG.test(composition)) throw new Error('invalid component name');
+  const root = path.join(cacheRoot(), pkg.hash.slice(7, 23));
+  // Source definitions share a pinned copy. Separate 0.x imports so conversions cannot overwrite a sibling's pages or package records.
+  const owner = pkg.kind === 'source' ? pkg.name : JSON.stringify([pkg.name, item]);
+  const dir = component ? path.join(root, 'tsx-' + theme, sha(owner).slice(0, 16)) : root;
   if (!fs.existsSync(path.join(dir, 'moga.json'))) {
     for (const sub of ['compositions', 'assets', 'media']) fs.mkdirSync(path.join(dir, sub), { recursive: true });
     fs.writeFileSync(path.join(dir, 'moga.json'), JSON.stringify({ name: `${pkg.name} (market preview)` }, null, 2) + '\n');
   }
   const now = new Date();
-  fs.utimesSync(dir, now, now);
+  fs.utimesSync(root, now, now);
   const p = new Project(dir);
-  const [kind, ...rest] = item.split(':');
-  const what = rest.join(':');
-  const composition = kind === 'component' ? `component-${what}` : what;
-  if (!p.list('compositions').includes(composition)) {
+  const ready = component ? fs.existsSync(path.join(dir, 'compositions', composition + '.tsx')) : p.list('compositions').includes(composition);
+  if (!ready) {
     const bytes = await download(`${hubUrl()}/v1/blobs/${pkg.hash}?preview=1`, {
       label: `${pkg.name}@${pkg.version}`,
       key: `hub-preview-${pkg.hash.slice(7, 39)}`,
     });
     const { manifest } = readAny(bytes);
-    if (manifest.hash !== pkg.hash) throw new Error(`${pkg.name} came back as another version`);
+    if (manifest.hash !== pkg.hash || manifest.name !== pkg.name) throw new Error(`${pkg.name} came back as another version`);
     if (manifest.kind === 'bundle') importBundle(p, bytes, { items: [item], replace: true, skipRemote: true });
-    else importPackage(p, bytes, { replace: true });
-    if (kind === 'component') {
-      const schema = p.components()[what] as ComponentSchema | undefined;
-      if (!schema) throw new Error(`${pkg.name} has no component "${what}"`);
-      const doc = previewDoc(what, schema, { dur: previewHint(schema).dur ?? 3 });
-      fs.writeFileSync(path.join(dir, 'compositions', `${composition}.json`), JSON.stringify(doc, null, 2) + '\n');
+    else if (manifest.kind === 'source' && component) importSource(p, bytes);
+    else if (manifest.kind === 'component' && component) importPackage(p, bytes, { replace: true });
+    else throw new Error(`${pkg.name} has no item ${item}`);
+    if (component) {
+      if (!make) throw new Error('component preview requires a placement');
+      await make(p, manifest, composition, theme);
     }
   }
   prune(cacheRoot());

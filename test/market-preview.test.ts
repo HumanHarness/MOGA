@@ -11,6 +11,8 @@ import { d1, r2, serve } from '../hub/local.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { cacheRoot, KEEP } from '../ops/market-preview.ts';
+import { packSource } from '../ops/source-packages.ts';
+import { publish } from '../ops/hub.ts';
 import { marketSource } from '../ops/market-source.ts';
 import { tmpProject } from './helpers.ts';
 
@@ -115,7 +117,37 @@ test('the engine draws a Hub item from its source, converted in the throwaway co
   const tile = await marketSource('plain-card', 'component:flag-tile');
   assert.ok(!('skipped' in tile.source), JSON.stringify(tile.source));
   const t = tile.source as { entry: string; files: Record<string, string> };
-  assert.match(t.files[t.entry]!, /<Html id="flag-tile"[^>]*src="components\/flag-tile"/);
+  assert.match(t.files[t.entry]!, /<Html[^>]*src="pages\/flag-tile\/index.html"/);
+  assert.ok(fs.existsSync(path.join(tile.dir, 'pages/flag-tile/component.js')));
+  assert.deepEqual(fs.readdirSync(path.join(tile.dir, 'compositions')), ['flag-tile.tsx']);
   await assert.rejects(marketSource('plain-card', 'component:nope'), /no item component:nope/);
   await assert.rejects(marketSource('plain-card', 'skill:x'), /component:<tag> or composition:<name>/);
+});
+
+test('native market previews a source package in isolation and keeps each theme', async () => {
+  const { bytes } = packSource(path.resolve(import.meta.dirname, '../engine/library/callouts'), {
+    name: '@demo/notes',
+    version: '1.0.0',
+    title: 'Notes',
+    description: 'Notes',
+  });
+  await publish(bytes);
+  const load = (theme: string) => marketSource('@demo/notes', 'component:arrow-note', theme);
+  const [a, b] = await Promise.all([load('dark'), load('dark')]);
+  assert.deepEqual(a, b);
+  const light = await load('light');
+  assert.notEqual(a.dir, light.dir);
+  for (const [theme, r] of [
+    ['dark', a],
+    ['light', light],
+  ] as const) {
+    assert.ok(!('skipped' in r.source));
+    const text = r.source.files[r.source.entry]!;
+    assert.ok(text.includes('from "@demo/notes/arrow-note.tsx"'));
+    assert.ok(text.includes(`theme="${theme}"`));
+    assert.ok(Object.keys(r.source.files).some((k) => k.endsWith('packages/@demo/notes/arrow-note.tsx')));
+    assert.deepEqual(fs.readdirSync(path.join(r.dir, 'compositions')), ['arrow-note.tsx']);
+  }
+  assert.deepEqual(await load('dark'), a);
+  await assert.rejects(marketSource('@demo/notes', 'component:nope'), /no component/);
 });
