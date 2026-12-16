@@ -12,6 +12,17 @@ import { createContext } from '../ops/context.ts';
 import { registry } from '../ops/registry.ts';
 
 const CLOUD = 'pjabcdefghijklmnopqrst';
+test('node paths and pinned comparisons have unambiguous links', () => {
+  const p = { project: CLOUD, tab: { kind: 'composition' as const, name: 'A B' }, element: 'group/twin', attr: 'yaw', t: 0.5 };
+  const a = placeLinks(p);
+  for (const url of [a.web, a.desktop]) assert.deepEqual(parsePlace(url), p);
+  const sources = ['蓝', 'B', 'C', 'D'].map((branch, i) => ({ composition: 'A B', version: 'v' + i, branch }));
+  const q = { project: CLOUD, compare: sources, t: 1 };
+  assert.deepEqual(parsePlace(placeLinks(q).desktop), q);
+  for (const compare of [[sources[0]!], [...sources, sources[0]!], [sources[0]!, sources[0]!], [sources[0]!, { ...sources[1]!, version: 'now' }]])
+    assert.equal(parsePlace(placeLinks({ compare }).desktop).compare, undefined);
+  assert.equal(parsePlace('moga://open?c=A&element=../escape&attr=yaw').attr, undefined);
+});
 
 test('a place round-trips through an address, and other keys stay', () => {
   const p = { project: CLOUD, local: 'p0123456789', tab: { kind: 'composition' as const, name: '片头 intro' }, diff: { from: 'a1', to: 'b2' }, t: 2.5 };

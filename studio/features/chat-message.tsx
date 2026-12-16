@@ -1,6 +1,6 @@
 // One message of the conversation: what it quotes, the agent's reply as steps (words, thoughts, the tools it used)
 // with its work summed up, the questions and permissions it asked, and taking a reply back. Split from chat.tsx.
-import { refLook } from './labels';
+import { refLook, elementLook, compositionIcon } from './labels';
 import { computed, signal, Text, View } from 'nsh';
 import { Button as Press, TextView } from 'nsh/base';
 import { ReplyComparisons, ReplyText } from './reply-mentions';
@@ -35,7 +35,8 @@ import { Proposal } from './graph-focus';
 import { baseName, aboutOf, Calls, iconOf, toolName, type Call } from './calls';
 import { TurnChanges } from './review';
 import { openComparison } from './version-grid';
-import { comparisonsOf } from './call-touches';
+import { showPlace } from './place';
+import { comparisonsOf, placesOf } from './call-touches';
 import { clock } from './compare-words';
 import { showTurn, TurnFrames } from './turn-compare';
 import { isOpen, PREVIEW } from '../panels';
@@ -276,6 +277,7 @@ export function partsOf(m: Message) {
 export function Reply(props: { m: Message }) {
   // worked out once per change of the message, and read by the parts that follow it
   const parts = computed(() => partsOf(props.m));
+  const places = computed(() => (props.m.status === 'done' ? placesOf(props.m.tools ?? []) : []));
   const comparisons = computed(() => (props.m.status === 'done' ? comparisonsOf(props.m.tools ?? []) : []));
   const running = () => props.m.status === 'running';
   return (
@@ -310,6 +312,34 @@ export function Reply(props: { m: Message }) {
         key="index"
       >
         {(c) => <Proposal input={c().input} />}
+      </Each>
+      <Each of={places()} key="index">
+        {(item, i) => (
+          <View class="flex-row">
+            <Chip
+              icon={item().diff ? 'git-compare' : item().element ? elementLook(item().element!, item().composition).icon : compositionIcon(item().composition)}
+              tone="primary"
+              label={[
+                item().composition,
+                item().element && [item().element, item().attr].filter(Boolean).join('.'),
+                item().diff && tr('review.compare'),
+                item().t !== undefined && clock(item().t!),
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+              onPress={() =>
+                void showPlace({
+                  tab: { kind: 'composition', name: item().composition },
+                  element: item().element,
+                  attr: item().attr,
+                  diff: item().diff,
+                  t: item().t,
+                })
+              }
+              testID={`reply-place-${props.m.id}-${i()}`}
+            />
+          </View>
+        )}
       </Each>
       <Each of={comparisons()} key="index">
         {(item, i) => (
