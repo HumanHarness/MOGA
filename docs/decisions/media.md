@@ -59,6 +59,14 @@ a whole NV12 texture makes a two-plane image in the driver's own layout: on an R
 shifted blocks with a green bottom third, a 4K frame came out blank, and multi-clip playback lost the device (#1403).
 Before this, Vulkan copied every frame back: in a 4K benchmark on BEAR-PC each copy waited 45–53 ms behind the
 decoders' queue and then took about 18 ms of row copies (#1587).
+**Places on the hardware decoder (#1656).** How many clips decode on the GPU is measured, not a fixed count
+(`media::places`, after EffectCraft's per-comp CPU or GPU choice, `crates/render/src/auto.rs`). Video memory bounds the
+places: a clip gets one only while the adapter's budget holds the dozen frames it keeps (`QueryVideoMemoryInfo`).
+Throughput caps them: frames decoded a second are averaged over windows of 48 drawn frames by the number of places
+held, and places are added while one more raised it by 5 %; while clips are refused, one more is tried every window.
+A clip that opened in software for want of a place moves onto the GPU at its next seek once one frees, where before it
+stayed in software for its life. Before, the count was six plus three for cuts read ahead (`GPU_CLIPS`), whatever the
+clip's size: even 720p proxies went to software for 10–44 % of reads on BEAR-PC (#1634).
 Android needs an `AHardwareBuffer` imported into Vulkan through wgpu-hal, which wgpu 29 has no API for.
 
 ## 3. Preview: the engine decodes ahead; the stage keeps its own policy

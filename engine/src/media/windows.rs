@@ -27,7 +27,7 @@ use crate::colour::{Primaries, Source, Transfer};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::OnceLock;
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use windows::Win32::Foundation::HMODULE;
 use windows::Win32::Foundation::{CloseHandle, HANDLE};
 use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_HARDWARE;
@@ -51,8 +51,9 @@ use windows::Win32::Graphics::Dxgi::Common::{
     DXGI_FORMAT, DXGI_FORMAT_NV12, DXGI_FORMAT_R8_UNORM, DXGI_FORMAT_R8G8_UNORM, DXGI_SAMPLE_DESC,
 };
 use windows::Win32::Graphics::Dxgi::{
-    DXGI_ERROR_WAS_STILL_DRAWING, DXGI_SHARED_RESOURCE_READ, DXGI_SHARED_RESOURCE_WRITE,
-    IDXGIDevice, IDXGIResource1,
+    DXGI_ERROR_WAS_STILL_DRAWING, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, DXGI_QUERY_VIDEO_MEMORY_INFO,
+    DXGI_SHARED_RESOURCE_READ, DXGI_SHARED_RESOURCE_WRITE, IDXGIAdapter3, IDXGIDevice,
+    IDXGIResource1,
 };
 use windows::Win32::Media::MediaFoundation::{
     IMF2DBuffer, IMF2DBuffer2, IMFAttributes, IMFDXGIBuffer, IMFDXGIDeviceManager, IMFMediaBuffer,
@@ -77,9 +78,9 @@ const AHEAD: usize = 48;
 /// Media Foundation counts time in 100 ns.
 const TICKS: f64 = 1e7;
 const STREAM: u32 = MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32;
-/// Clips decoding on the GPU at once; past it, in software. Each keeps its own frames in video memory (a dozen: 150 MB
-/// at 4K), and a film rarely shows more clips than this at once.
-const GPU_CLIPS: usize = 6;
+/// Frames a clip on the GPU keeps in video memory: the decoder's own and the shared ones it hands over (a dozen: 150 MB
+/// at 4K), what its place stands for against the adapter's budget ([`super::places`]).
+const KEPT: u64 = 12;
 
 pub struct MediaFoundation;
 
@@ -574,25 +575,25 @@ impl Drop for Held {
     }
 }
 
-static ON_GPU: AtomicUsize = AtomicUsize::new(0);
+/// A clip's place on the GPU ([`super::places`]), given back when the clip closes or leaves it.
+type Seat = super::places::Place;
 
-/// A clip's place on the GPU, one of [`GPU_CLIPS`], given back when the clip closes or leaves it.
-struct Seat;
-
-impl Seat {
-    fn take(overlap: bool) -> Option<Seat> {
-        ON_GPU
-            .try_update(Ordering::AcqRel, Ordering::Acquire, |n| {
-                (n < GPU_CLIPS + usize::from(overlap) * super::PREROLL_STEPS).then_some(n + 1)
-            })
-            .ok()
-            .map(|_| Seat)
-    }
-}
-
-impl Drop for Seat {
-    fn drop(&mut self) {
-        ON_GPU.fetch_sub(1, Ordering::AcqRel);
+/// The decoders' adapter's video memory: this process's usage and the budget the system gives it, in bytes.
+fn video_memory(g: &Gpu) -> Option<(u64, u64)> {
+    unsafe {
+        let adapter = g
+            .device
+            .cast::<IDXGIDevice>()
+            .ok()?
+            .GetAdapter()
+            .ok()?
+            .cast::<IDXGIAdapter3>()
+            .ok()?;
+        let mut info = DXGI_QUERY_VIDEO_MEMORY_INFO::default();
+        adapter
+            .QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &mut info)
+            .ok()?;
+        Some((info.CurrentUsage, info.Budget))
     }
 }
 
@@ -775,27 +776,60 @@ fn reading(path: &Path, gpu: Option<&Gpu>) -> Result<Reading, Open> {
     })
 }
 
-/// A decoding reader, on the GPU when `on_gpu`, while fewer than [`GPU_CLIPS`] clips are and the clip comes out as
-/// Y′CbCr, else (or where the GPU's reader fails) in software.
-fn decoding(path: &Path, on_gpu: bool, overlap: bool) -> Result<Reading, Open> {
-    if on_gpu
-        && let Some(g) = gpu()
-        && let Some(seat) = Seat::take(overlap)
-    {
-        match reading(path, Some(g)) {
-            Ok(r) if r.out != Out::Rgb32 => {
-                return Ok(Reading {
+/// What the GPU said to a clip asking for a reader there.
+enum OnGpu {
+    Got(Reading),
+    /// no place free now (its throughput or video memory): it may get one later
+    NoPlace,
+    /// the GPU does not take it (its reader failed, or comes out as RGB32 through the video processor, which hides
+    /// whether the decoder before it ran on the GPU, [`on_video_engine`]): software for good
+    Refused,
+    NoDecoder,
+}
+
+/// A reader decoding on the GPU, with its place there ([`super::places`]: room in the decoder's throughput and in video
+/// memory for the frames the clip keeps). `extra`: places past the cap a clip read ahead for a coming cut may take.
+fn gpu_reading(path: &Path, extra: usize) -> OnGpu {
+    let places = super::places::places();
+    let Some(g) = gpu() else {
+        return OnGpu::Refused;
+    };
+    if !places.room(extra) {
+        return OnGpu::NoPlace;
+    }
+    match reading(path, Some(g)) {
+        Ok(r) if r.out != Out::Rgb32 => {
+            // its size is known once the reader is: the frames it keeps against the adapter's budget
+            let size = unsafe { r.reader.GetCurrentMediaType(STREAM) }
+                .ok()
+                .and_then(|t| shown_size(&t, true).ok())
+                .unwrap_or((3840, 2160));
+            let bytes = u64::from(size.0) * u64::from(size.1) * 3 / 2 * KEPT;
+            match places.take(bytes, video_memory(g), extra) {
+                Some(seat) => OnGpu::Got(Reading {
                     seat: Some(seat),
                     ..r
-                });
+                }),
+                None => OnGpu::NoPlace,
             }
-            Err(Open::NoDecoder) => return Err(Open::NoDecoder),
-            // RGB32 (a clip turned, or in full range) comes out of the video processor, which hides whether the
-            // decoder before it ran on the GPU ([`on_video_engine`]): those decode in software, as before
-            Ok(_) | Err(Open::Failed(_)) => {}
         }
+        Err(Open::NoDecoder) => OnGpu::NoDecoder,
+        Ok(_) | Err(Open::Failed(_)) => OnGpu::Refused,
     }
-    reading(path, None)
+}
+
+/// A decoding reader, on the GPU when `on_gpu` and it has a place there ([`gpu_reading`]), else in software; and
+/// whether the clip may still move onto the GPU later (it was only short of a place).
+fn decoding(path: &Path, on_gpu: bool, overlap: bool) -> Result<(Reading, bool), Open> {
+    if !on_gpu {
+        return Ok((reading(path, None)?, false));
+    }
+    match gpu_reading(path, usize::from(overlap) * super::PREROLL_STEPS) {
+        OnGpu::Got(r) => Ok((r, false)),
+        OnGpu::NoDecoder => Err(Open::NoDecoder),
+        OnGpu::NoPlace => Ok((reading(path, None)?, true)),
+        OnGpu::Refused => Ok((reading(path, None)?, false)),
+    }
 }
 
 /// A clip's colour from its tags (the source's, as `colr` and the stream's VUI say), as the ffmpeg backend reads
@@ -959,7 +993,7 @@ impl Backend for MediaFoundation {
     }
 
     fn can_preroll(&self) -> bool {
-        ON_GPU.load(Ordering::Acquire) < GPU_CLIPS + super::PREROLL_STEPS
+        super::places::places().room(super::PREROLL_STEPS)
     }
 
     fn open_preroll(&self, path: &Path) -> Result<Box<dyn Decoder>, Error> {
@@ -992,7 +1026,7 @@ fn open_video(path: &Path, on_gpu: bool, overlap: bool) -> Result<Box<dyn Decode
         (decode, samples)
     });
     // a codec this computer has no decoder for goes to ffmpeg
-    let decode = match decode {
+    let (decode, wants_gpu) = match decode {
         Ok(d) => d,
         Err(Open::NoDecoder) => return super::ffmpeg::Ffmpeg::default().open_clip(path),
         Err(Open::Failed(e)) => return Err(e),
@@ -1025,6 +1059,7 @@ fn open_video(path: &Path, on_gpu: bool, overlap: bool) -> Result<Box<dyn Decode
         pool: Pool::default(),
         out: decode.out,
         colour: decode.colour,
+        wants_gpu,
         seat: decode.seat,
         staging: None,
         ring: Vec::new(),
@@ -1052,6 +1087,9 @@ struct Clip {
     colour: Source,
     /// held while the clip decodes on the GPU
     seat: Option<Seat>,
+    /// it may decode on the GPU: asked to, coming out as Y′CbCr, and the GPU has not failed on it. One decoding in
+    /// software while the GPU had no place for it moves there at its next seek once one frees ([`Clip::enter_gpu`]).
+    wants_gpu: bool,
     /// the texture a frame decoded on the GPU is copied into for the CPU to read, and how it was made
     staging: Option<(ID3D11Texture2D, D3D11_TEXTURE2D_DESC)>,
     /// the textures frames are handed to the renderer in, on the GPU ([`Shared`])
@@ -1126,7 +1164,7 @@ impl Clip {
 
     /// Leaves the GPU for a reader decoding in software, from the next frame asked for.
     fn leave_gpu(&mut self) -> Result<(), Error> {
-        let r = decoding(&self.path, false, false).map_err(Open::error)?;
+        let (r, _) = decoding(&self.path, false, false).map_err(Open::error)?;
         let now = unsafe { r.reader.GetCurrentMediaType(STREAM) }.map_err(mf)?;
         self.size = shown_size(&now, r.out != Out::Rgb32)?;
         self.reader = r.reader;
@@ -1134,7 +1172,31 @@ impl Clip {
         self.colour = r.colour;
         self.turn = r.turn;
         self.seat = None;
+        self.wants_gpu = false;
         self.staging = None;
+        self.next = None;
+        Ok(())
+    }
+
+    /// Moves a clip decoding in software onto the GPU when it has a place there now, from the next frame asked for
+    /// (called at a seek, which starts from a key frame either way). It stays in software when the GPU has none.
+    fn enter_gpu(&mut self) -> Result<(), Error> {
+        let r = match gpu_reading(&self.path, 0) {
+            OnGpu::Got(r) => r,
+            OnGpu::NoPlace => return Ok(()),
+            // its software reader goes on
+            OnGpu::Refused | OnGpu::NoDecoder => {
+                self.wants_gpu = false;
+                return Ok(());
+            }
+        };
+        let now = unsafe { r.reader.GetCurrentMediaType(STREAM) }.map_err(mf)?;
+        self.size = shown_size(&now, r.out != Out::Rgb32)?;
+        self.reader = r.reader;
+        self.out = r.out;
+        self.colour = r.colour;
+        self.turn = r.turn;
+        self.seat = r.seat;
         self.next = None;
         Ok(())
     }
@@ -1143,6 +1205,9 @@ impl Clip {
     fn read(&mut self, index: usize) -> Result<Option<Picture>, Error> {
         let ahead = self.next.is_some_and(|n| index >= n && index - n <= AHEAD);
         if !ahead {
+            if self.seat.is_none() && self.wants_gpu {
+                self.enter_gpu()?;
+            }
             self.seek(index)?;
         }
         loop {
@@ -1174,8 +1239,11 @@ impl Clip {
                 }
                 continue;
             };
-            if self.seat.is_some() && !on_video_engine(&sample) {
-                return Ok(None);
+            if self.seat.is_some() {
+                if !on_video_engine(&sample) {
+                    return Ok(None);
+                }
+                super::places::places().decoded();
             }
             let shown = index_of(&self.timing.times, ts as f64 / TICKS - self.start);
             self.next = Some(shown + 1);
