@@ -310,6 +310,8 @@ pub struct Painter {
     /// The picture each video's track (else the video itself) showed: in the frame drawn before, and in this one. In a
     /// real-time preview a clip not decoded yet shows its track's picture from the draw before ([`media::Media::set_real_time`]).
     held: [HashMap<String, Arc<media::Picture>>; 2],
+    /// the characters the last frame drew with no face that has them (as boxes), each once
+    no_glyph: String,
 }
 
 impl format::Lay for Painter {
@@ -342,6 +344,7 @@ impl Painter {
             cuts: HashMap::new(),
             shaders: shader::Cache::default(),
             held: Default::default(),
+            no_glyph: String::new(),
         }
     }
 
@@ -560,7 +563,14 @@ impl Painter {
         prims
     }
 
+    /// The characters the last frame painted drew as boxes: none of the faces it was given, its text's family list
+    /// and the bundled faces after it, has them.
+    pub fn no_glyph(&self) -> &str {
+        &self.no_glyph
+    }
+
     pub fn paint(&mut self, frame: &Frame) -> (Prims, Tally) {
+        self.no_glyph.clear();
         if let Some(m) = &mut self.media {
             m.next_frame();
         }
@@ -1841,6 +1851,21 @@ impl Painter {
                 let font = r.font();
                 let coords: Vec<i16> = r.normalized_coords().iter().map(|c| c.to_bits()).collect();
                 let run_brush = run.style().brush;
+                // a character no face in its family list has is shaped with the first face's .notdef (glyph 0)
+                if run.glyphs().any(|g| g.id == 0) {
+                    for c in r.visual_clusters() {
+                        if c.glyphs().any(|g| g.id == 0) {
+                            for ch in text[c.text_range()].chars() {
+                                if !ch.is_whitespace()
+                                    && !ch.is_control()
+                                    && !self.no_glyph.contains(ch)
+                                {
+                                    self.no_glyph.push(ch);
+                                }
+                            }
+                        }
+                    }
+                }
                 // each glyph's place in the text, for a split text's units
                 let starts: Vec<(usize, f32)> =
                     if unit_of.is_empty() && char_at.is_empty() && s.mark.is_none() {
@@ -2937,6 +2962,35 @@ mod outline_tests {
             .collect();
         assert!(ends.iter().any(|q| q.x > 290.0));
         assert!(ends.iter().any(|q| q.y < 110.0) && ends.iter().any(|q| q.y > 290.0));
+    }
+}
+
+#[cfg(test)]
+mod no_glyph_tests {
+    use super::*;
+
+    /// #1735: a character none of the faces has is said, once, and one a face has is not.
+    #[test]
+    fn a_character_no_face_has_is_said_once() {
+        let src = r##"export default (<Composition id="t" width={400} height={200} fps={10} duration={1}><Text id="hi" text={"😀 ᚠᚠ"} size={40} font="sans" /></Composition>);"##;
+        let comp = crate::format::compile(src).comp.unwrap();
+        let mut p = Painter::new(false);
+        p.add_font(
+            include_bytes!("../fixture/fonts/noto-color-emoji-subset.ttf"),
+            FaceInfo {
+                family: Some("Noto Color Emoji"),
+                ranges: &[],
+                weight: None,
+                italic: false,
+            },
+        )
+        .unwrap();
+        p.paint(&comp.frame(0.0));
+        assert_eq!(p.no_glyph(), "ᚠ");
+        // each frame says its own
+        let none = crate::format::compile(r##"export default (<Composition id="t" width={400} height={200} fps={10} duration={1}><Text id="hi" text={"😀"} size={40} font="sans" /></Composition>);"##).comp.unwrap();
+        p.paint(&none.frame(0.0));
+        assert_eq!(p.no_glyph(), "");
     }
 }
 

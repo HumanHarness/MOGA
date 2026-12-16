@@ -26,7 +26,7 @@ import { tsxTarget } from './tsx-target.ts';
 import { encodeWebp } from './webp.ts';
 import type { Project, Target } from './project.ts';
 
-type Still = { frame: number; t: number; file: string };
+type Still = { frame: number; t: number; file: string; noGlyph?: string };
 
 /** The widths a cover is shrunk to: a card's picture at twice its pixels (a library tile, a Home card). Anything else
  * is the whole cover. */

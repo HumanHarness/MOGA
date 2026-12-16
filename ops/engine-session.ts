@@ -30,7 +30,7 @@ export const IDLE_MS = 30_000;
 type Rate = { num: number; den: number };
 type Answer = { json: Record<string, unknown> & { error?: string }; bytes: Buffer };
 type Loaded = { key: string; rate: Rate; pages: boolean };
-export type SessionStill = { frame: number; t: number; file: string };
+export type SessionStill = { frame: number; t: number; file: string; noGlyph?: string };
 
 /** A running `moga-gpu --serve`: asked in order, answered in order. */
 type Engine = {
@@ -187,12 +187,12 @@ export const sessionStills = (
           for (const f of frames) {
             const at = { frame: f, rate: loaded.rate };
             const a = yield* fail(`frame ${f}`, yield* e.ask({ op: 'pixels', at, ...(o.width ? { width: o.width } : {}) }));
-            const { width, height } = a.json as { width: number; height: number };
+            const { width, height, noGlyph } = a.json as { width: number; height: number; noGlyph?: string };
             if (a.bytes.length !== width * height * 4)
               return yield* Effect.fail(new Error(`moga-gpu read back ${a.bytes.length} bytes for ${width}×${height}`));
             const file = path.join(o.outDir, `f${String(f).padStart(5, '0')}${o.theme ? '-' + o.theme : ''}.png`);
             fs.writeFileSync(file, png(a.bytes, width, height));
-            out.push({ frame: f, t: (f * loaded.rate.den) / loaded.rate.num, file });
+            out.push({ frame: f, t: (f * loaded.rate.den) / loaded.rate.num, file, ...(noGlyph ? { noGlyph } : {}) });
           }
           return out;
         }),

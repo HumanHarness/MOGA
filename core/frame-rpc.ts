@@ -108,7 +108,13 @@ export const frameInputs = {
 } as const;
 
 /** One frame drawn as a PNG under out/. */
-export type Still = { frame: number; t: number; file: string };
+export type Still = {
+  frame: number;
+  t: number;
+  file: string;
+  /** what it drew as boxes, said as a warning: characters no face it was given has */
+  noGlyph?: string;
+};
 /** A box on a frame, in its own pixels. */
 export type Region = { x: number; y: number; w: number; h: number };
 /** What a ref names, in brief and in full. */

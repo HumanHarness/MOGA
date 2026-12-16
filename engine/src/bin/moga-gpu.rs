@@ -562,6 +562,7 @@ fn run() -> Result<(), String> {
 
     // one pass with every frame read back (and written when --out is given), timed step by step
     let mut rows = vec![];
+    let mut no_glyph = String::new();
     let mut hashes = vec![];
     let mut work = vec![];
     if observe {
@@ -583,6 +584,11 @@ fn run() -> Result<(), String> {
         }
         for m in &prims.missing {
             eprintln!("moga-gpu: frame {}: not drawn: {m}", line.n);
+        }
+        for ch in painter.no_glyph().chars() {
+            if !no_glyph.contains(ch) {
+                no_glyph.push(ch);
+            }
         }
         let b = Instant::now();
         gpu.draw(&prims, &view);
@@ -610,6 +616,9 @@ fn run() -> Result<(), String> {
 
     if observe {
         gpu.observe(false);
+    }
+    if !no_glyph.is_empty() {
+        eprintln!("moga-gpu: no face has {no_glyph}: drawn as boxes");
     }
     say_pages();
     outside_done(&mut gpu)?;
@@ -1224,14 +1233,19 @@ fn serve(device_fonts: bool, media: Option<String>) -> Result<(), String> {
 }
 
 /// The stage's runtime folder (the one with stage.html), whose faces a source draws with: above `start` (a source, a
-/// project's folder) or the working folder.
+/// project's folder), the working folder, or the binary's own.
 fn stage_runtime(start: Option<&std::path::Path>) -> Option<std::path::PathBuf> {
     let start = start.and_then(|p| p.canonicalize().ok());
     let cwd = std::env::current_dir().ok();
+    // then the checkout or app this binary is in: a source anywhere still draws with the faces MOGA carries
+    let exe = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.canonicalize().ok());
     start
         .iter()
         .flat_map(|p| p.ancestors())
         .chain(cwd.iter().flat_map(|p| p.ancestors()))
+        .chain(exe.iter().flat_map(|p| p.ancestors()))
         .map(|d| d.join("runtime"))
         .find(|r| r.join("stage.html").exists())
 }
