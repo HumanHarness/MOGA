@@ -72,7 +72,7 @@ import { pointerTake, TakeBar, TakeButton, TakePad } from './take-pad';
 import { tsxShown } from './stage-page';
 import { canvasHover, hovered } from './element-hover';
 import { SLOW_MS, copyDiagnosis, failed, hit, loadProgress, post, ready, retry, slow, st, stageHtml, trace, pickAt, stageOwner } from './preview-stage';
-import { followed, followList, picksKey } from './stage-follow';
+import { followed, followList, picksKey, drawnId } from './stage-follow';
 import { clickTarget, enterTarget, pickedNow } from './frame-pick';
 const regionNow = scoped<Record<string, Region>>({});
 scopeEffect(() => {
@@ -376,7 +376,7 @@ function Outlines(props: { width: number }) {
       <If when={hovered() && !picks().some((p) => p.layer === hovered()!.layer)}>
         <Box
           box={hovered()!.box}
-          name={hovered()!.layer}
+          name={drawnId(hovered()!.layer)}
           icon={elementIcon(hovered()!.layer)}
           strong={false}
           k={k()}
@@ -389,7 +389,7 @@ function Outlines(props: { width: number }) {
       {shown().map((b) => (
         <Box
           box={b.box}
-          name={b.layer}
+          name={drawnId(b.layer)}
           icon={elementIcon(b.layer)}
           strong
           k={k()}
@@ -407,7 +407,7 @@ function Outlines(props: { width: number }) {
       {Object.entries(regionNow()).map(([name, b]) => (
         <Box
           box={b}
-          name={name}
+          name={drawnId(name)}
           icon={elementIcon(name)}
           strong
           k={k()}
