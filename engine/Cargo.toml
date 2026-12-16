@@ -150,6 +150,13 @@ objc2-core-graphics = { version = "0.3", default-features = false, features = ["
 
 # video decoding through Media Foundation (Windows): the system's decoders, hardware ones included
 [target.'cfg(not(any(target_arch = "wasm32", target_os = "android", target_os = "ios")))'.dependencies]
+# ProRes and DNxHD/HR decoded in process (src/media/craft.rs), where the platform's own decoders have none: storytold's
+# pure-Rust codecs and MP4/QuickTime reader (MIT OR Apache-2.0), one cargo feature a codec. Pinned to a commit: the
+# repository publishes no releases.
+craft-media = { git = "https://github.com/storytold/craft-libs", rev = "7d318385bc28770d45c5da2f2e5d1a82eed6ee95", default-features = false, features = [
+  "isobmff",
+] }
+craft-video = { git = "https://github.com/storytold/craft-libs", rev = "7d318385bc28770d45c5da2f2e5d1a82eed6ee95", features = ["prores", "dnx", "threads"] }
 ffmpeg-sys-next = { version = "9", optional = true, default-features = false, features = ["avcodec", "avformat", "swscale"] }
 
 # the outside renderer's browser (feature `cef`): its version names the CEF build it binds (+158.0.7)

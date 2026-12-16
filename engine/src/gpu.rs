@@ -1924,6 +1924,7 @@ impl Renderer {
             &self.queue,
             &y,
             &uv,
+            None,
             crate::yuv::Planes::nv12(matrix),
             &target,
         );
@@ -1983,15 +1984,20 @@ impl Renderer {
             .contains(wgpu::Features::TEXTURE_FORMAT_16BIT_NORM);
         // Y′CbCr is turned into RGB on the GPU, where it has textures for its planes; else here, by the same sums
         let mut converted = None;
-        if let Some(planes) = pic.layout.yuv() {
-            if !planes.sixteen || norm16 {
-                return self.yuv_texture(pic, planes);
+        if let Some(packed) = pic.layout.yuv() {
+            if !packed.planes.sixteen || norm16 {
+                return self.yuv_texture(pic, packed);
             }
-            converted = Some(crate::yuv::rgba16(
-                planes,
+            let mut rgba = crate::yuv::rgba16(
+                packed,
                 (pic.width as usize, pic.height as usize),
                 &pic.packed(),
-            ));
+            );
+            // multiplied by its alpha, as the GPU writes it
+            if packed.alpha {
+                crate::media::premultiply16(&mut rgba);
+            }
+            converted = Some(rgba);
         }
         let layout = if converted.is_some() {
             crate::media::Layout::Rgba16
@@ -2004,7 +2010,7 @@ impl Renderer {
             // 16 bits a channel where the GPU has them (every desktop GPU), else half floats, which keep 11
             crate::media::Layout::Rgba16 if norm16 => wgpu::TextureFormat::Rgba16Unorm,
             crate::media::Layout::Rgba16 => wgpu::TextureFormat::Rgba16Float,
-            crate::media::Layout::Nv12(_) | crate::media::Layout::Yuv420 { .. } => {
+            crate::media::Layout::Nv12(_) | crate::media::Layout::Yuv(_) => {
                 unreachable!("converted above")
             }
         };
@@ -2035,7 +2041,7 @@ impl Renderer {
             }),
         };
         if pic.width > 0 && pic.height > 0 {
-            // from Y′CbCr, which has no alpha: opaque, nothing to premultiply
+            // from Y′CbCr: premultiplied above where it has alpha
             let packed = match converted {
                 Some(rgba) => std::borrow::Cow::Owned(rgba),
                 None => pic.premultiplied(),
@@ -2069,18 +2075,18 @@ impl Renderer {
     fn yuv_texture(
         &mut self,
         pic: &crate::media::Picture,
-        planes: crate::yuv::Planes,
+        packed: crate::yuv::Packed,
     ) -> wgpu::Texture {
         let texture = self.yuv_target(pic);
         let yuv = self
             .yuv
             .get_or_insert_with(|| crate::yuv::Yuv::new(&self.device));
-        yuv.convert(&self.device, &self.queue, pic, planes, &texture);
+        yuv.convert(&self.device, &self.queue, pic, packed, &texture);
         texture
     }
 
     /// A texture a Y′CbCr picture is turned into on the GPU, a spare one of its size or a new one: 8 bits a channel,
-    /// or 16 for `Layout::Rgba16` and `Layout::Yuv420` (half floats where the GPU has no 16-bit norm textures, as
+    /// or 16 for `Layout::Rgba16` and `Layout::Yuv` (half floats where the GPU has no 16-bit norm textures, as
     /// [`Renderer::uploaded`]).
     fn yuv_target(&mut self, pic: &crate::media::Picture) -> wgpu::Texture {
         use crate::yuv::Yuv;
@@ -2090,7 +2096,7 @@ impl Renderer {
             depth_or_array_layers: 1,
         };
         let format = match pic.layout {
-            crate::media::Layout::Rgba16 | crate::media::Layout::Yuv420 { .. }
+            crate::media::Layout::Rgba16 | crate::media::Layout::Yuv(_)
                 if self
                     .device
                     .features()
@@ -2098,7 +2104,7 @@ impl Renderer {
             {
                 wgpu::TextureFormat::Rgba16Unorm
             }
-            crate::media::Layout::Rgba16 | crate::media::Layout::Yuv420 { .. } => {
+            crate::media::Layout::Rgba16 | crate::media::Layout::Yuv(_) => {
                 wgpu::TextureFormat::Rgba16Float
             }
             _ => wgpu::TextureFormat::Rgba8Unorm,
@@ -2303,7 +2309,7 @@ mod tests {
         crate::media::Picture::new(n, n, crate::media::Layout::Rgba8, pixels, 0)
     }
 
-    /// A decoder's own P010 (`Layout::Yuv420`, Media Foundation's for a 10-bit or wide-gamut clip) is turned into RGB on
+    /// A decoder's own P010 (`Layout::Yuv`, Media Foundation's for a 10-bit or wide-gamut clip) is turned into RGB on
     /// the GPU as the CPU turns it (`yuv::rgba16`): drawn either way, the frames agree, in its own colour too.
     #[test]
     fn p010_planes_draw_as_their_cpu_conversion() {
@@ -2325,11 +2331,7 @@ mod tests {
                 packed.extend_from_slice(&(cr << 6).to_le_bytes());
             }
         }
-        let layout = crate::media::Layout::Yuv420 {
-            matrix: crate::media::YuvMatrix::Bt2020,
-            sixteen: true,
-            full_range: false,
-        };
+        let layout = crate::media::Layout::yuv420(crate::media::YuvMatrix::Bt2020, true, false);
         assert_eq!(packed.len(), layout.bytes(w as u32, h as u32));
         let rgba = crate::yuv::rgba16(layout.yuv().unwrap(), (w, h), &packed);
         let colour = crate::colour::Source {
@@ -2362,6 +2364,68 @@ mod tests {
             gpu[..rows].chunks(4).any(|p| p[0] != p[1]),
             "a colour, not grey"
         );
+    }
+
+    /// ProRes 4444's planes (`media::craft`): 4:4:4 would hide the spread, so 4:2:2 with an alpha plane and chroma that
+    /// jumps between columns, spread bicubic. Turned into RGB on the GPU as the CPU turns it (`yuv::rgba16`), alpha
+    /// and all, the frames drawn over black agree.
+    #[test]
+    fn planes_of_422_with_alpha_draw_as_their_cpu_conversion() {
+        let (w, h) = (64usize, 32usize);
+        let cw = w / 2;
+        let mut packed = Vec::new();
+        let mut push = |v: u16| packed.extend_from_slice(&v.to_le_bytes());
+        for y in 0..h {
+            for x in 0..w {
+                push((64 + (x * 876 / (w - 1)) as u16 + (y as u16 & 1)) << 6);
+            }
+        }
+        for y in 0..h {
+            for x in 0..cw {
+                // a hard edge every fourth sample, where the bicubic filter rings
+                let cb = if (x / 4) % 2 == 0 { 200 } else { 820 };
+                let cr = 160 + (y * 700 / (h - 1)) as u16;
+                push(cb << 6);
+                push(cr << 6);
+            }
+        }
+        for _ in 0..h {
+            for x in 0..w {
+                push((x * 65535 / (w - 1)) as u16);
+            }
+        }
+        let layout = crate::media::Layout::Yuv(crate::yuv::Packed {
+            planes: crate::yuv::Planes {
+                matrix: crate::media::YuvMatrix::Bt709,
+                sixteen: true,
+                full_range: false,
+                chroma: crate::yuv::Chroma::Bicubic,
+            },
+            sampling: crate::yuv::Sampling::S422,
+            alpha: true,
+        });
+        assert_eq!(packed.len(), layout.bytes(w as u32, h as u32));
+        let rgba = crate::yuv::rgba16(layout.yuv().unwrap(), (w, h), &packed);
+        let pictures = [(layout, packed), (crate::media::Layout::Rgba16, rgba)]
+            .map(|(l, px)| crate::media::Picture::new(w as u32, h as u32, l, px, 0));
+        let instance = wgpu::Instance::default();
+        let (_, device, queue) = pollster::block_on(device(&instance, None)).unwrap();
+        let mut r = Renderer::new(device, queue);
+        let [gpu, cpu] = pictures.map(|p| drawn_by(&mut r, p, 1.0, w as u32, [0.0, 0.0, 0.0, 1.0]));
+        let rows = w * h * 4;
+        let worst = gpu[..rows]
+            .iter()
+            .zip(&cpu[..rows])
+            .map(|(a, b)| a.abs_diff(*b))
+            .max()
+            .unwrap();
+        assert!(
+            worst <= 1,
+            "the GPU's planes differ from the CPU's by {worst}"
+        );
+        // transparent at the left, so black there; colour at the right
+        assert!(gpu[..4].iter().take(3).all(|&c| c == 0), "{:?}", &gpu[..4]);
+        assert!(gpu[(w - 1) * 4..w * 4].iter().take(3).any(|&c| c > 20));
     }
 
     #[test]

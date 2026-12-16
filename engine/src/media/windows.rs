@@ -11,7 +11,7 @@
 //!
 //! A clip tagged as anything but sRGB / BT.709 SDR (HDR, wide gamut, linear), or stored in more than 8 bits, is read
 //! by a reader with no video processor as the decoder's own P010 (else NV12), on the GPU by the same rules, and handed
-//! over as those planes (`Layout::Yuv420`, or `Layout::Nv12`), turned into RGB on the GPU as NV12 is, its values still
+//! over as those planes (`Layout::Yuv`, or `Layout::Nv12`), turned into RGB on the GPU as NV12 is, its values still
 //! in its own encoding, with its tags on the picture for the renderer to convert (crate::colour): what the ffmpeg
 //! backend gives for such a clip. Turning them into 16-bit RGBA here instead cost 5 to 10 times the frame time of an
 //! sRGB clip on BEAR-PC (#1526), and 8 bytes a pixel to upload instead of 3.
@@ -682,7 +682,7 @@ enum Out {
     Rgb32,
     /// NV12 in this matrix, turned into RGB on the GPU
     Nv12(YuvMatrix),
-    /// the decoder's own P010 or NV12 ([`Kind::Own`]), laid out as this `Layout::Yuv420` or `Layout::Nv12`, the clip's
+    /// the decoder's own P010 or NV12 ([`Kind::Own`]), laid out as this `Layout::Yuv` or `Layout::Nv12`, the clip's
     /// colour on it
     Own(Layout),
 }
@@ -908,7 +908,7 @@ fn more_than_8_bits(native: &IMFMediaType) -> bool {
 
 /// How a reader's P010 (10-bit 4:2:0, what an HEVC Main 10 or AV1 decoder puts out) or NV12 ([`Kind::Own`]) is laid
 /// out for the renderer, which turns it into RGB on the GPU: NV12 where that describes it (8 bits, limited range),
-/// else `Layout::Yuv420`, rather than by the video processor into 8-bit RGB32, which would lose its bits and may
+/// else `Layout::Yuv`, rather than by the video processor into 8-bit RGB32, which would lose its bits and may
 /// convert its colour itself.
 fn own_layout(r: &IMFSourceReader, colour: Source) -> Option<Layout> {
     unsafe {
@@ -941,11 +941,7 @@ fn own_layout(r: &IMFSourceReader, colour: Source) -> Option<Layout> {
         Some(if !sixteen && !full_range {
             Layout::Nv12(matrix)
         } else {
-            Layout::Yuv420 {
-                matrix,
-                sixteen,
-                full_range,
-            }
+            Layout::yuv420(matrix, sixteen, full_range)
         })
     }
 }
@@ -1385,7 +1381,7 @@ impl Clip {
         Ok(m)
     }
 
-    /// A 4:2:0 sample's planes, packed as `layout` (NV12, or `Layout::Yuv420`) lays them out: its Y′ rows, then its
+    /// A 4:2:0 sample's planes, packed as `layout` (NV12, or `Layout::Yuv`) lays them out: its Y′ rows, then its
     /// CbCr rows, which start after the rows the decoder allocated (often more than shown: 1088 for 1080). An NV12
     /// frame on the GPU is handed over there when it can be ([`Clip::share`]).
     fn copy_out_planes(&mut self, sample: &IMFSample, layout: Layout) -> Result<Picture, Error> {
@@ -1867,15 +1863,7 @@ mod tests {
             let p = pq.1;
             assert_eq!(
                 (p.layout, p.width, p.height),
-                (
-                    Layout::Yuv420 {
-                        matrix: YuvMatrix::Bt2020,
-                        sixteen: true,
-                        full_range: false
-                    },
-                    320,
-                    180
-                )
+                (Layout::yuv420(YuvMatrix::Bt2020, true, false), 320, 180)
             );
             assert_eq!(
                 (p.colour.primaries, p.colour.transfer, p.colour.peak),
