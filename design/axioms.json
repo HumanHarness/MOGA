@@ -366,6 +366,7 @@
         "ops/cache-store.ts",
         "ops/covers.ts",
         "ops/engine-session.ts",
+        "ops/engine-page.ts",
         "ops/memory-lease.ts",
         "ops/chromium.ts",
         "ops/presentation-deck.ts",

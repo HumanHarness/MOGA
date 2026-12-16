@@ -34,6 +34,8 @@ export type Context = {
   opened?: boolean;
   /** What converting needs loaded first, where it is not at hand (the web version: MOGA's engine library). */
   convertReady?: () => Promise<void>;
+  /** The web build combines the stage's fonts and token sheets under content-hashed URLs. */
+  previewStyles?: () => Promise<string[]>;
 };
 
 export function createContext(dir?: string, { baseUrl, opened }: { baseUrl?: string; opened?: boolean } = {}): Context {

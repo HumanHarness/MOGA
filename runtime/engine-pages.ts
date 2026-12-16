@@ -120,7 +120,8 @@ export function pageDrawer(url: (src: string) => string, shim: string) {
     for (;;) {
       const shown = shim.shown();
       if (shown === w.frame + 1) break;
-      if (shown === FAILED) throw new Error(`frame ${w.frame}: its seek or moga.onFrame failed`);
+      if (shown === FAILED)
+        throw new Error(p.iframe.contentDocument?.documentElement.dataset.mogaComponentError || `frame ${w.frame}: its seek or moga.onFrame failed`);
       if (shown === LATE) throw new Error(`frame ${w.frame}: moga.onFrame or a video did not settle`);
       if (performance.now() - start > budget) return null;
       await tick();
