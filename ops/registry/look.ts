@@ -4,7 +4,9 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { stillOf } from '../media-read.ts';
-import { operation, type In, type Operation } from '../operation.ts';
+import { componentFields } from '../../core/frame-rpc.ts';
+import { componentKey, componentStills } from './component-frames.ts';
+import type { In, Operation } from '../operation.ts';
 import type { Context } from '../context.ts';
 import { MG } from '../project.ts';
 import { filePath } from '../media-ids.ts';
@@ -44,6 +46,7 @@ export async function referenceStill(ctx: Context, ref: string, t: number, out: 
 
 /** look: what is asked for as one image (lookSheet), and the frames in it. */
 export async function look(ctx: Context, i: In): Promise<{ file: string; frames: { t: number; frame: number; changed?: number }[]; against?: string }> {
+  if (i.component && (i.composition || i.asset || i.reference || i.media || i.example || i.element || i.lang)) throw new Error('give component alone');
   if (i.against !== undefined) return lookAgainst(ctx, i);
   // a list of times: those frames, in one sheet laid out to fit them
   const times: (number | string)[] | undefined = Array.isArray(i.t) ? i.t : undefined;
@@ -94,12 +97,8 @@ export async function look(ctx: Context, i: In): Promise<{ file: string; frames:
       }),
     );
   } else if (i.component) {
-    if (times) throw new Error('a component is looked at over its own stretch: give grid, not a list of times');
-    const p = (await operation('preview_component').run(ctx, { tag: i.component, frames: one ? 1 : n, theme: i.theme ?? 'light' })) as {
-      frames: { frame: number; t: number; file: string }[];
-    };
-    name = i.component;
-    files = p.frames.map((f) => ({ ...f, file: path.resolve(ctx.project.dir, f.file) }));
+    name = componentKey(JSON.stringify([i.component, i.dur, i.attrs]));
+    files = await componentStills(ctx, i.component, { t: i.t, from: i.from, to: i.to, count: n, theme: i.theme, attrs: i.attrs, dur: i.dur });
   } else {
     // a composition or an asset, or the one an example judged
     const tg: In = { ...i, composition: i.composition ?? e?.composition, asset: i.asset ?? e?.asset };
@@ -145,7 +144,7 @@ export const LOOK: Operation = {
       asset: S.asset,
       reference: S.reference,
       media: { type: 'string', description: 'A picture or video under media/, e.g. media/photo.webp (search kind media)' },
-      component: { type: 'string', description: 'Component tag' },
+      ...componentFields,
       example: { type: 'string', description: 'Judged example id' },
       t: {
         anyOf: [S.time, { type: 'array', items: S.time, minItems: 1, maxItems: 16 }],

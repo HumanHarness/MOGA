@@ -13,6 +13,7 @@
 //   composition's size, kept too (`<key>.png`) and shrunk from. A cover asked whole is that PNG.
 // - Kept in out/covers/ (in OPFS on the web, as all of out/ is) within its share of the disk (ops/disk-budget.ts),
 //   the ones asked for longest ago going first (ops/cache-store.ts).
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { PNG } from 'pngjs';
@@ -90,6 +91,22 @@ export async function covers(
       }
   if (wrote) await store.settle();
   return result;
+}
+
+/** Component cards share a crop across the requested frames. Key the finished crop so an edit to the component,
+ * its imports, or the set of frames can never reuse different pixels. */
+export async function componentCards(project: Project, outDir: string, frames: Still[], width: CoverWidth): Promise<Still[]> {
+  const store = cacheFolder(coversDir(outDir), () => coverBudget(project.dir));
+  const paths = new Map<string, string>();
+  for (const { file } of frames) {
+    if (paths.has(file)) continue;
+    const png = fs.readFileSync(file);
+    const name = `${crypto.createHash('sha256').update(png).digest('hex')}@${width}.webp`;
+    if (!store.has(name)) await store.put(name, Buffer.from(await shrunk(png, width)));
+    paths.set(file, store.file(name));
+  }
+  await store.settle();
+  return frames.map((f) => ({ ...f, file: paths.get(f.file)! }));
 }
 
 /** A PNG shrunk to `width` (never wider than it was) as a WebP. */
