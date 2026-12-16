@@ -488,10 +488,10 @@ export const OPERATIONS: Operation[] = tsxRouted([
   },
   rpcOperation('get_composition', {
     fr: 'FR1',
-    description:
-      'Read one composition document (its elements, the compositions nested in it, keyframes), or only one element of it (with its JSON Patch path).',
+    description: 'Read a composition or one element. TSX cameras with frame gives active id, cuts and local and world pose.',
     positional: ['name'],
     run: (ctx, i) => {
+      if (i.cameras || i.frame !== undefined) throw new Error('Camera layers require a TSX composition');
       return i.element ? readElement(ctx, i.name, i.element) : ctx.project.get('compositions', i.name);
     },
   }),

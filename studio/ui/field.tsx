@@ -52,9 +52,12 @@ export function TextField(props: {
   };
   const sendsOnEnter = () => !props.multiline || props.sendKey === 'enter';
   let unbind: (() => void) | undefined;
+  let unbindEscape: (() => void) | undefined;
   const blur = () => {
     unbind?.();
     unbind = undefined;
+    unbindEscape?.();
+    unbindEscape = undefined;
   };
   cleanup(() => {
     ime.dispose();
@@ -87,6 +90,9 @@ export function TextField(props: {
             },
             { when: 'always' },
           );
+        // Escape is the field's while it has the focus: the app's own Escape (letting go of what is picked, shortcuts.ts)
+        // fires in text fields too and would take the key first. Keys an input method composes never reach the keymap
+        if (props.onEscape) unbindEscape = keymap.bind('escape', () => props.onEscape?.(), { when: 'always', overFocused: true });
       }}
       onBlur={() => {
         blur();
@@ -94,7 +100,6 @@ export function TextField(props: {
       }}
       onPaste={props.onPaste}
       pasteBehavior={props.pasteReport ? 'report' : undefined}
-      onKeyPress={props.onEscape ? ({ key }) => key === 'Escape' && props.onEscape?.() : undefined}
       testID={props.testID}
       accessibilityLabel={props.label}
       class={`${props.large ? 'rounded-(--radius-lg)' : 'rounded-(--radius)'} ${props.bare ? '' : 'bg-muted focus:bg-surface-container-highest'} px-(--space-4) text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground placeholder:text-muted-foreground ${props.multiline ? 'pt-(--space-4) pb-(--space-2) min-h-11 max-h-40' : CONTROL_HEIGHT[props.large ? 'lg' : 'md']} ${props.icon ? 'pl-(--space-9)' : ''}`}

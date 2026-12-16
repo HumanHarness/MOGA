@@ -18,7 +18,7 @@ import type { SiteCapture, SitePart, SiteSection, SiteStyle } from './sites.ts';
 import { findSections, freezeParts, hideConsent, readSheets, readSiteStyle, type FrozenPart } from './site-style.ts';
 import { MATTE, openGrabber } from './frame-grab.ts';
 import * as diag from '../runtime/diag.ts';
-import type { Compiled, Doc, Range, TokenTree } from '../core/types.ts';
+import type { Compiled, Range } from '../core/types.ts';
 import { ffmpeg } from './ffmpeg.ts';
 import { mixSounds } from './sound-mix.ts';
 import { ENCODE_DEFAULTS, encodeArgs, frameCrop, pixelFormat, rateArg, type Crop, type Encode } from './encode.ts';
@@ -30,9 +30,9 @@ export { RenderError };
 export type { Job, JobStatus, Progress } from './render-jobs.ts';
 
 export type Theme = 'light' | 'dark';
+export type StillOptions = { theme?: Theme; outDir: string; scale?: number; width?: number; componentPage?: string };
 export type StagePage = Page & { errors: string[] };
-export type Still = { frame: number; t: number; file: string; /** words before its time in a sheet's band */ label?: string };
-export type DocStills = { theme?: Theme; outDir: string; scale?: number /* px a CSS px */; clip?: Crop };
+export type Still = { frame: number; t: number; file: string; /** words before its time in a sheet's band */ label?: string; noGlyph?: string };
 export type VideoResult = {
   out: string;
   /** The video's size in pixels. */
@@ -508,7 +508,7 @@ export class Renderer extends JobRunner {
   }
 
   // PNG per frame number, transparent where the composition paints nothing; not cached: goldens and checks want a fresh paint. `width` (a cover's) is honoured by the engine (ops/engine-draw.ts); covers shrink these themselves.
-  stillsE(target: Target, frames: number[], o: { theme?: Theme; outDir: string; scale?: number; width?: number }): Effect.Effect<Still[], RenderError> {
+  stillsE(target: Target, frames: number[], o: StillOptions): Effect.Effect<Still[], RenderError> {
     return Effect.scoped(
       Effect.gen({ self: this }, function* () {
         fs.mkdirSync(o.outDir, { recursive: true });
@@ -526,46 +526,6 @@ export class Renderer extends JobRunner {
         return files;
       }),
     );
-  }
-
-  // Frames of a document made on the spot (a component on its own) in a blank stage page, with the page's script errors.
-  docStillsE(doc: Doc, frames: number[], o: DocStills): Effect.Effect<{ files: Still[]; errors: string[] }, RenderError> {
-    return Effect.scoped(
-      Effect.gen({ self: this }, function* () {
-        fs.mkdirSync(o.outDir, { recursive: true });
-        const c = MG.compile(doc, this.project.tokens());
-        const base = yield* attempt('start stage server', () => this.stage());
-        const b = yield* attempt('start browser', async () => checkGrading(await this.browser(), c));
-        const p = yield* Effect.acquireRelease(
-          attempt('open stage page', async () => {
-            const page = (await b.newPage({ viewport: { width: c.meta.width, height: c.meta.height }, deviceScaleFactor: o.scale ?? 1 })) as StagePage;
-            page.errors = [];
-            page.on('pageerror', (e) => page.errors.push(e.message));
-            await page.goto(`${base}/runtime/stage.html`);
-            await page.evaluate(() => window.ready);
-            return page;
-          }),
-          (page) => Effect.promise(() => page.close().catch(() => {})),
-        );
-        const themed = { ...doc, meta: { ...doc.meta, ...(o.theme ? { theme: o.theme } : {}) } };
-        yield* attempt('load document', () => p.evaluate(([d, t]) => window.MOGA.load(d as Doc, t as TokenTree), [themed, this.project.tokens()] as const));
-        const files: Still[] = [];
-        for (const f of frames) {
-          const file = path.join(o.outDir, `f${String(f).padStart(5, '0')}.png`);
-          yield* attempt(`still ${f}`, async () => {
-            await p.evaluate((n) => window.renderFrameIndex(n), f);
-            await p.screenshot({ path: file, ...(o.clip ? { clip: { x: o.clip.x, y: o.clip.y, width: o.clip.w, height: o.clip.h } } : {}) });
-          });
-          files.push({ frame: f, t: f / c.meta.fps, file });
-        }
-        // an error thrown from renderAt reaches the page a moment after the frame
-        yield* attempt('settle', () => p.waitForTimeout(50));
-        return { files, errors: [...p.errors] };
-      }),
-    );
-  }
-  docStills(doc: Doc, frames: number[], o: DocStills): Promise<{ files: Still[]; errors: string[] }> {
-    return this.run(this.docStillsE(doc, frames, o));
   }
 
   // A quick look at a range: a small fast-encoded MP4 plus a strip of frames, side by side in outDir.
@@ -612,7 +572,7 @@ export class Renderer extends JobRunner {
   video(target: Target, o: VideoOptions): Promise<VideoResult> {
     return this.run(this.videoE(target, o));
   }
-  stills(target: Target, frames: number[], o: { theme?: Theme; outDir: string; scale?: number; width?: number }): Promise<Still[]> {
+  stills(target: Target, frames: number[], o: StillOptions): Promise<Still[]> {
     return this.run(this.stillsE(target, frames, o));
   }
 

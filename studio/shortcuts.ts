@@ -35,7 +35,8 @@ import { upOneLevel } from './features/used-in';
 import { deletePicked } from './features/delete-elements';
 import { deleteFocusedKey } from './features/key-edit';
 import { deletePickedKeys, keyPicked, pasteKeys } from './features/held-picked';
-import { splitPicked, trimToPlayhead } from './features/timeline-split';
+import { cameraCuts } from './features/timeline-rows';
+import { moveLayer, splitPicked, trimToPlayhead } from './features/timeline-split';
 import { copyPicked, duplicatePicked, pasteElements } from './features/timeline-paste';
 import { groupPicked, ungroupPicked } from './features/timeline-group';
 import { nextCameraTool } from './features/camera-tool';
@@ -68,7 +69,7 @@ const end = () => timeline()?.duration ?? 0;
 const toFrame = (f: number) => seek(Math.max(0, Math.min(Math.round(f), Math.max(0, Math.round(end() * fps()) - 1))) / fps());
 const frameNow = () => Math.round(playhead() * fps());
 /** Scene starts (and the end), for jumping cut to cut. */
-const cuts = () => [...new Set([...(timeline()?.scenes ?? []).map((s) => s.start), end()])].sort((a, b) => a - b);
+const cuts = () => [...new Set([...(timeline()?.scenes ?? []).map((s) => s.start), ...cameraCuts(), end()])].sort((a, b) => a - b);
 
 /** Undo or redo the last change to the project, a person's or an agent's, and say which (its keys, and the play
  * bar's buttons). */
@@ -346,6 +347,22 @@ export const ACTIONS: Action[] = [
     // what is picked leaves the composition and, in a track composition, what comes after closes the gap
     keys: 'shift+backspace',
     run: () => void deletePicked({ ripple: true }),
+  },
+  {
+    id: 'layer-up',
+    get label() {
+      return tr('rail.move_up');
+    },
+    keys: 'mod+]',
+    run: () => moveLayer('forward'),
+  },
+  {
+    id: 'layer-down',
+    get label() {
+      return tr('rail.move_down');
+    },
+    keys: 'mod+[',
+    run: () => moveLayer('backward'),
   },
   {
     id: 'trim-head',

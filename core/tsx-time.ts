@@ -61,6 +61,8 @@ export function windowOf(tree: TsxTree, path: string[]): Window | { why: string 
 }
 
 const num = (n: number) => `{${round(n)}}`;
+// Keep cut times exact. Rounding a frame boundary up to six decimals can delay the cut by one frame.
+const clipTime = (el: TsxEl, n: number) => (el.tag === 'Camera' ? `{${n}}` : num(n));
 
 /** The element's keyframe lists, each shifted by `by` seconds (a head trim keeps them at their times). */
 function shiftKeys(el: TsxEl, by: number): Record<string, string> {
@@ -157,7 +159,7 @@ function move(tree: TsxTree, e: Extract<TimeEdit, { edit: 'move' }>): AttrWritte
     if ('why' in w) return refuse(w.why);
     if (w.start + e.by < -SAME) return refuse(`\`${el.id}\` would start before the composition`);
     const start = w.start - w.parentStart + e.by;
-    root = swapAt(root, path, (x) => ({ ...x, attrs: { ...x.attrs, start: num(start) } }));
+    root = swapAt(root, path, (x) => ({ ...x, attrs: { ...x.attrs, start: clipTime(el, start) } }));
   }
   return { ok: true, tree: { ...tree, root } };
 }
@@ -174,13 +176,13 @@ function trim(tree: TsxTree, e: Extract<TimeEdit, { edit: 'trim' }>): AttrWritte
     if (end - start < frame - SAME) return refuse(`\`${el.id}\` would last less than a frame`);
     if (start < -SAME) return refuse(`\`${el.id}\` would start before the composition`);
     root = swapAt(root, path, (x) => {
-      if (e.edge === 'tail') return { ...x, attrs: { ...x.attrs, duration: num(end - start) } };
+      if (e.edge === 'tail') return { ...x, attrs: { ...x.attrs, duration: clipTime(el, end - start) } };
       // a head trim: what was on screen stays at its time; a clip shows from further in
       const attrs = shiftKeys(x, -e.by);
       const from = numberOf(x, 'in');
       if (typeof from === 'number') attrs.in = num(from + e.by);
-      attrs.start = num(start - w.parentStart);
-      if (x.attrs.duration !== undefined) attrs.duration = num(end - start);
+      attrs.start = clipTime(el, start - w.parentStart);
+      if (x.attrs.duration !== undefined) attrs.duration = clipTime(el, end - start);
       return { ...x, attrs, children: shiftChildren(x, -e.by) };
     });
   }
@@ -205,10 +207,10 @@ function split(tree: TsxTree, e: Extract<TimeEdit, { edit: 'split' }>): AttrWrit
   const id = inner ? `${copy}@time` : (e.id ?? freeId(el.id, taken));
   if (taken.has(id)) return refuse(`\`${id}\` is taken`);
   const cut = e.at - w.start;
-  const head: TsxEl = { ...el, attrs: { ...el.attrs, duration: num(cut) } };
+  const head: TsxEl = { ...el, attrs: { ...el.attrs, duration: clipTime(el, cut) } };
   const tailAttrs = shiftKeys(el, -cut);
-  tailAttrs.start = num(e.at - w.parentStart);
-  if (el.attrs.duration !== undefined) tailAttrs.duration = num(w.end - e.at);
+  tailAttrs.start = clipTime(el, e.at - w.parentStart);
+  if (el.attrs.duration !== undefined) tailAttrs.duration = clipTime(el, w.end - e.at);
   const from = numberOf(el, 'in');
   if (typeof from === 'number') tailAttrs.in = num(from + cut);
   // its children keep their ids: they are told apart by their path (core/tsx-attr.ts findElement)

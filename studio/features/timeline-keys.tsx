@@ -8,6 +8,8 @@
 // it with its own value, ease and delete.
 // Design: docs/decisions/timeline.md#keyframe-rows.
 import { keyShape, type KeyShape } from '../../core/key-shape.ts';
+import { optics } from './tsx-transform-3d';
+import { cameraLabel } from './camera-values';
 import { signal, Text, untracked, View, type GestureResponderEvent } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import type { ElementParams } from '../../core/params.ts';
@@ -67,11 +69,39 @@ export function toggleOpen(id: string, how: Opened, w = here()) {
 }
 
 /** The values a layer shows rows for, opened as it is: those it can animate, or those with keyframes. */
-export function keyRowsOf(r: TimelineRow): KeyParam[] {
+type CameraSection = 'transform' | 'lens';
+const folded = scoped<Record<string, boolean>>({});
+export function CameraFold(props: { row: TimelineRow; group: CameraSection }) {
+  const id = props.row.id + '/' + props.group;
+  const closed = () => folded()[id];
+  return (
+    <Press
+      class="flex-row items-center gap-(--space-2) pl-(--space-6) hover:bg-accent"
+      style={{ height: KEY_ROW }}
+      onPress={() => folded.set({ ...folded(), [id]: !closed() })}
+      testID={`timeline-${props.group}-${props.row.id}`}
+    >
+      <Icon name={closed() ? 'chevron-right' : 'chevron-down'} size={14} tone="muted-foreground" />
+      <Text class="text-(length:--type-label-medium) font-semibold text-foreground">
+        {props.group === 'lens' ? tr('timeline.camera_lens') : tr('timeline.camera_transform')}
+      </Text>
+    </Press>
+  );
+}
+export function keyRowsOf(r: TimelineRow): (KeyParam | CameraSection)[] {
   const how = opened()[r.id];
   const p = keyParams()[r.id];
   if (!how || !p) return [];
-  return p.params.filter((x) => x.keyable && (how === 'all' || x.stops?.length));
+  const keys = p.params.filter((x) => x.keyable && (how === 'all' || x.stops?.length));
+  if (r.tsx?.tag !== 'Camera' || how !== 'all') return keys;
+  const list: (KeyParam | CameraSection)[] = [];
+  for (const group of ['transform', 'lens'] as const) {
+    const groupKeys = keys.filter((k) => optics.has(k.name) === (group === 'lens'));
+    if (!groupKeys.length) continue;
+    list.push(group);
+    if (!folded()[r.id + '/' + group]) list.push(...groupKeys);
+  }
+  return list;
 }
 
 /** The keyframe chip's words: how many values have keyframes, and how many keyframes. */
@@ -120,7 +150,10 @@ export function KeyHeader(props: { row: TimelineRow & { depth?: number }; param:
         class="min-w-0 flex-1 rounded-(--radius-xs) hover:bg-accent"
         testID={`timeline-key-name-${id}`}
       >
-        <MiddleText text={props.param.label} class="text-(length:--type-label-medium) leading-(--type-label-medium-line) text-muted-foreground" />
+        <MiddleText
+          text={props.row.tsx?.tag === 'Camera' ? cameraLabel(props.param.name) : props.param.label}
+          class="text-(length:--type-label-medium) leading-(--type-label-medium-line) text-muted-foreground"
+        />
       </Press>
       <KeyValue row={props.row} param={props.param} />
       <View class="flex-row">

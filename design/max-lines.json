@@ -4,8 +4,8 @@
   "over": {
     "ops/registry.ts": 3139,
     "runtime/runtime.ts": 929,
-    "agent/chat.ts": 1015,
-    "ops/render.ts": 890,
+    "agent/chat.ts": 988,
+    "ops/render.ts": 850,
     "core/core.ts": 851,
     "studio/features/guide.tsx": 846
   }

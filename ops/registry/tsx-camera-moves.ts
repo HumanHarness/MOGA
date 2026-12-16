@@ -8,11 +8,12 @@
 import { lookAt, moved, ownOf, toWorld, worldView, type Move as RigMove, type Place, type Pose, type Rig, type Vec } from '../../core/camera-moves.ts';
 import { findElement } from '../../core/tsx-attr.ts';
 import { editTree } from '../../core/tsx-edits.ts';
+import { fpsOf } from './tsx-timeline.ts';
 import { windowOf } from '../../core/tsx-time.ts';
 import type { TsxEl, TsxTree } from '../../core/tsx-tree.ts';
 import type { Context } from '../context.ts';
 import type { Operation } from '../operation.ts';
-import { tsxProps } from '../tsx-compile.ts';
+import { tsxProps, tsxCameras } from '../tsx-compile.ts';
 import { readTsx, writeTsxTree } from '../tsx-nodes.ts';
 import { chainOf, fileOf, parentId, tripleOf } from './tsx-camera.ts';
 import { ok } from './tsx-elements.ts';
@@ -24,7 +25,7 @@ const tidy = (n: number) => +n.toFixed(4);
 type Found = { tree: TsxTree; el: TsxEl; path: string[]; siblings: TsxEl[] };
 
 /** The camera named, or the one filming the composition at `at`: the last whose time holds it. */
-function cameraOf(tree: TsxTree, name: string | undefined, at: number): Found {
+async function cameraOf(ctx: Context, rel: string, tree: TsxTree, name: string | undefined, at: number): Promise<Found> {
   if (name !== undefined) {
     const f = findElement(tree, name);
     if ('why' in f) throw new Error(f.why);
@@ -34,11 +35,8 @@ function cameraOf(tree: TsxTree, name: string | undefined, at: number): Found {
     return { tree, el: f.el, path: f.path, siblings };
   }
   const root = tree.root[0]!;
-  const filming = [...root.children].reverse().find((c) => {
-    if (c.tag !== 'Camera') return false;
-    const w = windowOf(tree, [root.id, c.id]);
-    return !('why' in w) && at >= w.start && at < w.end;
-  });
+  const plan = await tsxCameras(ctx.project.dir, rel, Math.max(0, Math.round(at * fpsOf(tree))));
+  const filming = root.children.find((el) => el.id === plan.active);
   if (!filming) throw new Error(`no camera films the composition at ${at} s: add one with add_camera, or name one`);
   return { tree, el: filming, path: [root.id, filming.id], siblings: root.children };
 }
@@ -126,7 +124,7 @@ export async function moveCamera(ctx: Context, rel: string, i: Move) {
   if (moves !== 1) throw new Error('give one of orbit, pan or dolly');
   if (i.about && !i.orbit) throw new Error('about is the point an orbit turns about: give it with orbit');
   if (i.about && i.about.length !== 3) throw new Error('about is a point [x, y, z]');
-  const f = cameraOf(readTsx(ctx.project.dir, rel).tree, i.camera, at);
+  const f = await cameraOf(ctx, rel, readTsx(ctx.project.dir, rel).tree, i.camera, at);
   const { rig, write } = await rigOf(ctx, rel, f, at);
   const next = moved(rig, i as RigMove);
   writeTsxTree(ctx.project.dir, rel, write(next));
@@ -142,7 +140,7 @@ export async function moveCamera(ctx: Context, rel: string, i: Move) {
 export async function lookAtElements(ctx: Context, rel: string, i: { composition: string; camera?: string; at?: number; elements: string[] }) {
   const at = i.at ?? 0;
   if (!i.elements.length) throw new Error('give the elements to look at');
-  const f = cameraOf(readTsx(ctx.project.dir, rel).tree, i.camera, at);
+  const f = await cameraOf(ctx, rel, readTsx(ctx.project.dir, rel).tree, i.camera, at);
   const points = await Promise.all(
     i.elements.map(async (name) => {
       const el = f.siblings.find((e) => e.id === name);
@@ -167,7 +165,7 @@ export async function lookAtElements(ctx: Context, rel: string, i: { composition
 /** The camera's rig at `at`, for the preview's camera tool to move it as move_camera will (core/camera-moves.ts). */
 export async function cameraRig(ctx: Context, rel: string, i: { composition: string; camera?: string; at?: number }) {
   const at = i.at ?? 0;
-  const f = cameraOf(readTsx(ctx.project.dir, rel).tree, i.camera, at);
+  const f = await cameraOf(ctx, rel, readTsx(ctx.project.dir, rel).tree, i.camera, at);
   const { rig, position } = await rigOf(ctx, rel, f, at);
   return { camera: f.path.slice(1).join('/'), id: f.el.id, position, ...rig };
 }

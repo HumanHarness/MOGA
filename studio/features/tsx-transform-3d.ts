@@ -11,7 +11,8 @@ const PLACELESS = new Set(['Audio', 'Note', 'Section', 'Marker', 'Grade', 'Layer
 
 const FLAT = ['x', 'y', 'scale', 'rotate', 'opacity'];
 const DEEP = ['x', 'y', 'z', 'scale', 'scaleZ', 'rotateX', 'rotateY', 'rotate', 'opacity'];
-const CAMERA = ['x', 'y', 'z', 'rotateX', 'rotateY', 'roll', 'lens', 'focusDistance', 'aperture', 'zoom'];
+export const optics = new Set(['lens', 'focusDistance', 'aperture', 'zoom', 'shutter']);
+const CAMERA = ['x', 'y', 'z', 'rotateX', 'rotateY', 'roll', 'lens', 'focusDistance', 'aperture', 'zoom', 'shutter'];
 const NULL_FLAT = ['x', 'y', 'scale', 'rotate'];
 const NULL_DEEP = ['x', 'y', 'z', 'scale', 'scaleZ', 'rotateX', 'rotateY', 'rotate'];
 const ONE = new Set(['scale', 'scaleZ', 'opacity', 'zoom']);
@@ -27,7 +28,7 @@ function siblingsOf(els: TsxEl[], el: TsxEl): TsxEl[] | null {
 }
 
 /** A lens as px: a number, or "50mm" on a 36 mm film across the composition's width. */
-function lensPx(src: string | undefined, width: number): number | null {
+export function lensPx(src: string | undefined, width: number): number | null {
   if (src === undefined) return 0;
   const v = valueOf(src);
   if (v.kind === 'number') return v.n;
@@ -59,7 +60,7 @@ export function transformOf(tree: TsxTree | null | undefined, el: TsxEl): [strin
     if (written !== undefined) out.push([name, written]);
     else if ((name === 'z' || name === 'focusDistance') && el.tag === 'Camera') {
       if (lens !== null) out.push([name, `{${lens}}`]);
-    } else if (name !== 'lens') out.push([name, ONE.has(name) ? '{1}' : '{0}']);
+    } else out.push([name, ONE.has(name) ? '{1}' : '{0}']);
   }
   if (el.attrs.position !== undefined) out.unshift(['position', el.attrs.position]);
   return out;

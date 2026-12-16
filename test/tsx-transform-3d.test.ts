@@ -53,5 +53,6 @@ test('a camera shows where its eye is (lens in front of life size), how it turns
     ['focusDistance', '{2000}'],
     ['aperture', '{0}'],
     ['zoom', '{1}'],
+    ['shutter', '{0}'],
   ]);
 });
