@@ -355,7 +355,6 @@ function Canvas(props: { width: number; height: number; onDown?: () => void; zoo
             <View class="absolute inset-y-0 right-0 w-0.5 bg-primary" />
           </View>
         </If>
-        <TextEditor k={k()} width={props.width} height={props.height} />
       </View>
     </RightMenu>
   );
@@ -614,6 +613,8 @@ export function PreviewPane() {
                         <MotionPathView width={shown().image.width} />
                         <TransformBox width={shown().image.width} />
                         <CropFrame k={shown().image.width / (timeline()?.width ?? 1920)} />
+                        {/* the field a text is edited in, over the outlines and handles around it (text-edit.tsx) */}
+                        <TextEditor k={shown().image.width / (timeline()?.width ?? 1920)} width={shown().image.width} height={shown().image.height} />
                         {/* until then, the frame at its own size: what is coming, and when it is slow or fails, why, with a retry
                     and the details to report; above the canvas so its buttons take presses */}
                         <If when={!ready()}>

@@ -20,6 +20,7 @@ import { settingsOpen } from './settings-open';
 import { KeyActions } from './key-actions';
 import { looping } from './preview-stage';
 import { pickedBoxes, transforming } from './transform-box';
+import { textEdit } from './text-edit';
 
 /** Where the hand last let go, in the window's points (not a signal: a press on the toolbar itself must not move it). */
 let lastUp: { x: number; y: number } | null = null;
@@ -129,6 +130,8 @@ export function PickToolbar() {
   const shown = () =>
     ((!!selection() && selection() !== inlinePick()) || keys()) &&
     !transforming() &&
+    // a text edited where it is drawn: its field sits under the box, where the toolbar would (text-edit.tsx)
+    !textEdit() &&
     !writing() &&
     !subject() &&
     !launching() &&
