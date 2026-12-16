@@ -10,7 +10,7 @@ import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { COMPOSITION_ICONS, ITEM_LOOK, KIND_LABEL, LABELS, MEDIA_LOOK, componentLook } from '../core/labels.ts';
 import { labelRows, type Labelled } from '../ops/labels.ts';
-import { tmpProject } from './helpers.ts';
+import { legacyComponent, tmpProject } from './helpers.ts';
 
 process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
 const ctx = createContext(tmpProject());
@@ -124,7 +124,7 @@ test("a component's chip: its schema's label and icon, else teal and the compone
 });
 
 test('a component row in the library takes its own label and icon', async () => {
-  await run('new_component', { tag: 'pulse-dot' });
+  await run('put_component', { ...legacyComponent, tag: 'pulse-dot' });
   const f = path.join(ctx.project.dir, 'components', 'pulse-dot', 'schema.json');
   fs.writeFileSync(f, JSON.stringify({ ...JSON.parse(fs.readFileSync(f, 'utf8')), 'x-moga-label': 'pink', 'x-moga-icon': 'heart' }));
   const [row] = labelRows([{ kind: 'component', name: 'pulse-dot' } as Labelled & { kind: string; name: string }], ctx.project, []);

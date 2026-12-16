@@ -46,7 +46,7 @@ import { SnapToggle } from './param-keys';
 import { CurveArea, CurveToggle } from './curve-area';
 import { CropFrame } from './crop-trim';
 import { UsedIn } from './used-in';
-import { scrubCursor } from '../ui/cursors';
+import { ARROW, scrubCursor } from '../ui/cursors';
 import { SaidCard } from './playbar-ticks';
 import { PlayOptions } from './play-options';
 import { Clock } from './preview-clock';
@@ -58,7 +58,7 @@ import { FollowChip } from './follow';
 import { JustChanged, OthersOnStage } from './presence-stage';
 import { LitOnStage } from './feedback-lit';
 import { LASSO_STEP, Outline, outlineBox, pickTool } from './preview-pick';
-import { TransformBox, transformCancel, transformMove, transformPress, transformRelease } from './transform-box';
+import { frameCursor, TransformBox, transformCancel, transformCursor, transformMove, transformPress, transformRelease } from './transform-box';
 import { MotionPathView } from './motion-path';
 import { t as tr } from 'nsh/i18n';
 import { TokensPane } from './tokens';
@@ -71,25 +71,8 @@ import { StageFrame } from './stage-frame';
 import { pointerTake, TakeBar, TakeButton, TakePad } from './take-pad';
 import { tsxShown } from './stage-page';
 import { canvasHover, hovered } from './element-hover';
-import {
-  SLOW_MS,
-  copyDiagnosis,
-  failed,
-  followed,
-  followList,
-  hit,
-  loadProgress,
-  picksKey,
-  post,
-  ready,
-  retry,
-  slow,
-  st,
-  stageHtml,
-  trace,
-  pickAt,
-  stageOwner,
-} from './preview-stage';
+import { SLOW_MS, copyDiagnosis, failed, hit, loadProgress, post, ready, retry, slow, st, stageHtml, trace, pickAt, stageOwner } from './preview-stage';
+import { followed, followList, picksKey } from './stage-follow';
 const regionNow = scoped<Record<string, Region>>({});
 scopeEffect(() => {
   const s = selection();
@@ -313,11 +296,14 @@ function Canvas(props: { width: number; height: number; onDown?: () => void; zoo
         class="absolute inset-0"
         // a middle-button drag moves a zoomed-in picture, wherever on the frame it starts (preview-zoom.tsx)
         onMouseMove={bind((e) => {
-          if (layoutDragging() || props.zoom?.middle(e) || e.pressedButton || playing() || from()) return;
+          if (layoutDragging()) return;
+          frameCursor.set(transformCursor(e.position.x, e.position.y, k())); // over a handle, its shape (transform-box.tsx)
+          if (props.zoom?.middle(e) || e.pressedButton || playing() || from()) return;
           noteFrame(e.pagePosition, e.position, k());
           hover.move(e.position.x, e.position.y);
         })}
-        onMouseLeave={bind(hover.leave)}
+        onMouseLeave={bind(() => (frameCursor.set(null), hover.leave()))}
+        style={{ cursor: frameCursor() ?? ARROW }}
         onPinch={bind((e: PinchEvent) => props.zoom?.pinch(e))}
         // two fingers sideways, Shift + wheel or a mouse wheel scrub through time (a swipe across the frame's width is the
         // whole film); Alt + a mouse wheel steps a frame a notch (wheel-scrub.ts)

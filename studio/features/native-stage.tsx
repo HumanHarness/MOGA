@@ -5,9 +5,11 @@
 // (stage-view.tsx), each version of a compare (compare.tsx) and a Hub item before it is imported (market-stage.tsx),
 // each with a renderer of its own. Picking and following are asked of the engine's protocol session the renderer holds
 // (`asks`, answered with `answer`), as the engine page asks its worker: `follow`, `pick`, `hit`, `drawn`, `near`,
-// `values` and `solo`. A tune is set in the source the renderer loaded, as the engine page sets it. Not yet: sound.
+// `values` and `solo`. A tune is set in the source the renderer loaded, as the engine page sets it. The
+// composition's sound plays from the renderer too (ext/moga-native/src/sound.rs), at the listening volume (`volume`).
 import { cleanup, gpuView, signal, untracked, type WebViewRef } from 'nsh';
 import { groundsLast, nearestOver } from '../../core/near.ts';
+import type { PreviewBox } from '../../core/preview-boxes.ts';
 import { onFrame, picks, type Box, type Outline } from '../../runtime/region.ts';
 import { base } from '../api';
 import { bind, here } from '../scope';
@@ -22,8 +24,8 @@ type Loaded = {
   pickable: Record<string, string>;
   tracks: boolean;
 };
-/** core/preview-boxes.ts `PreviewBox`, as the engine answers it: the local box's corners in frame pixels. */
-type EngineBox = { id: string; quad: [number, number][]; visible: boolean };
+/** core/preview-boxes.ts `PreviewBox`, as the engine answers it (engine/format/src/boxes.rs). */
+type EngineBox = PreviewBox;
 type Ask = { id: number; ask: object };
 type Answer = { id: number; answer?: unknown; error?: string };
 /** Values tuned by hand and not yet written, by element and prop (preview-stage.ts `Tuned`). */
@@ -43,6 +45,7 @@ const makeStage = () =>
       asks: Ask[];
       realTime: boolean | null;
       tune: Tune | null;
+      volume: number | null;
     },
     {
       loaded: Loaded;
@@ -55,7 +58,7 @@ const makeStage = () =>
       tuned: { error?: string };
     }
   >('moga/stage', {
-    props: ['load', 't', 'plays', 'playing', 'request', 'follow', 'asks', 'realTime', 'tune'],
+    props: ['load', 't', 'plays', 'playing', 'request', 'follow', 'asks', 'realTime', 'tune', 'volume'],
     events: ['loaded', 'error', 'time', 'ended', 'shown', 'answer', 'waiting', 'tuned'],
   });
 /** Made the first time it is shown: only where the native preview runs (macOS), never on the web. */
@@ -94,6 +97,7 @@ type Msg = {
   wants?: { id: string; attr: string }[];
   /** a load's or a `tune` message's values tuned and not yet written */
   tune?: Tuned | null;
+  volume?: number;
 };
 
 /** What `/api/engine-source` is asked for a load, as the engine page asks it (runtime/engine-stage.ts `source`): a
@@ -128,9 +132,11 @@ const toBoxes = (got: EngineBox[]) =>
         ys = b.quad.map((q) => q[1]);
       const x = Math.min(...xs),
         y = Math.min(...ys);
+      // the box as drawn (turned, through a camera) goes along: the transform box's edge and handles are drawn from it
       return {
         id: b.id,
         box: { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y },
+        frame: b,
       };
     });
 
@@ -157,6 +163,8 @@ export function EngineView(props: {
   /** how it plays, as the person chose (preview-stage.ts `realTimeChoice`), or null for the composition's own */
   const realTime = signal<boolean | null>(null);
   const tuned = signal<Tune | null>(null);
+  /** the listening volume (volume.tsx), as preview-stage.ts tells it to each stage */
+  const volume = signal<number | null>(null);
   /** the last load, which a tune redraws with its values */
   let loaded: Msg | null = null;
   let seq: number | undefined;
@@ -201,10 +209,10 @@ export function EngineView(props: {
     rate: rate(),
   });
   const owners = () => meta?.pickable ?? {};
-  const withScenes = (got: { id: string; box: Box }[]) =>
-    got.flatMap(({ id, box }) => {
+  const withScenes = (got: { id: string; box: Box; frame: PreviewBox }[]) =>
+    got.flatMap(({ id, box, frame }) => {
       const p = follow.find((f) => f.layer === id);
-      return p ? [{ scene: p.scene, layer: id, box }] : [];
+      return p ? [{ scene: p.scene, layer: id, box, frame }] : [];
     });
   /** Where the elements named are drawn at `seconds`, in drawing order (back to front). */
   const boxesAt = async (seconds: number, ids: string[]) => (meta && ids.length ? toBoxes(await ask<EngineBox[]>({ op: 'boxes', at: at(seconds), ids })) : []);
@@ -357,6 +365,8 @@ export function EngineView(props: {
         loaded = { ...loaded, tune: over };
         // a new object each time: the same values again are drawn again too
         tuned.set({ over, url: sourceUrl(loaded), asWritten: !!loaded.tsx });
+      } else if (m.type === 'volume') {
+        if (typeof m.volume === 'number') volume.set(m.volume);
       } else if (m.type === 'pace') {
         realTime.set(typeof m.realTime === 'boolean' ? m.realTime : null);
       } else if (m.type === 'pause') {
@@ -395,6 +405,7 @@ export function EngineView(props: {
       asks={asks()}
       realTime={realTime()}
       tune={tuned()}
+      volume={volume()}
       onLoaded={bind((d: Loaded) => {
         meta = d;
         say({

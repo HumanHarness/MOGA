@@ -11,7 +11,7 @@ import { d1, r2, serve } from '../hub/local.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { readDescriptions } from '../ops/descriptions.ts';
-import { tmpProject } from './helpers.ts';
+import { legacyComponent, tmpProject } from './helpers.ts';
 
 process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
 const env: Env = { DB: d1(), BLOBS: r2(), HUB_ADMIN_TOKEN: 'secret' };
@@ -27,7 +27,7 @@ const on = (c: typeof from, name: string, input: Record<string, unknown> = {}): 
 const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 
 test('a component package carries its description outside the hash; an import writes it where none is', async () => {
-  await on(from, 'new_component', { tag: 'desc-ticker' });
+  await on(from, 'put_component', { ...legacyComponent, tag: 'desc-ticker' });
   const plain = await on(from, 'pack_component', { tag: 'desc-ticker', version: '1.0.0', preview: false });
   await on(from, 'describe', { ref: 'component:desc-ticker', text: 'A price ticker that rolls its digits on a spring' });
   const said = await on(from, 'pack_component', { tag: 'desc-ticker', version: '1.0.0', preview: false });
