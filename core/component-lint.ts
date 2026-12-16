@@ -35,7 +35,7 @@ export function ungroupedParams(schema: Pick<ComponentSchema, 'properties'>): st
   return params.filter((p) => !p.group).map((p) => p.name);
 }
 
-/** The grouping finding for a component's schema, or null: put_component answers it, and lint once per tag used. */
+/** The grouping finding for a component's schema, or null: reported once per tag used. */
 export function paramGroupFinding(tag: string, schema: Pick<ComponentSchema, 'properties'>): ComponentFinding | null {
   const missing = ungroupedParams(schema);
   if (!missing.length) return null;
@@ -43,18 +43,12 @@ export function paramGroupFinding(tag: string, schema: Pick<ComponentSchema, 'pr
   return {
     rule: 'component/param-groups',
     message: `<${tag}> has ${n} params and ${missing.length === n ? 'none has an' : `${missing.length} have no`} "x-moga-group": ${missing.join(', ')}`,
-    fix: 'Group params by the visible part of the picture they change: give each one "x-moga-group" (标题, 注释, 边框…, in the project\'s language) in schema.json (put_component).',
+    fix: 'Group params by the visible part of the picture they change: give each one "x-moga-group" (标题, 注释, 边框…, in the project\'s language) in schema.json.',
   };
 }
 
 /** The component rules that stop a component from drawing as asked (preview_component refuses on them). */
 export const COMPONENT_ERRORS = new Set(Object.keys(COMPONENT_RULES).filter((r) => COMPONENT_RULES[r]!.sev === 'error'));
-
-/** What put_component answers about the schema it wrote: { review: [the grouping finding] }, or nothing. */
-export function schemaReview(tag: string, schema?: Pick<ComponentSchema, 'properties'>): { review?: ComponentFinding[] } {
-  const g = schema && paramGroupFinding(tag, schema);
-  return g ? { review: [g] } : {};
-}
 
 // A position or a move of a part, by name: x, y, left, top, offsetX, posX, translateY, shiftX… Not a size (width,
 // height, radius), a rotation or a scale: those are a component's own shape, which it may keyframe.

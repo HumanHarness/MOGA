@@ -52,15 +52,17 @@ const color = window.MOGA_CODE.colors['md.sys.color.primary'];
 window.seek = (t) => { const k = Math.min(1, Math.max(0, (t - ${delay}) / 2)); draw(r, 0.9 * (1 - Math.pow(1 - k, 3)), color); };
 </script>`;
 
-await run('put_component', {
-  tag: 'progress-ring',
-  code: RING,
-  schema: {
+const folder = path.join(dir, 'components/progress-ring');
+fs.mkdirSync(folder, { recursive: true });
+fs.writeFileSync(path.join(folder, 'component.js'), RING);
+fs.writeFileSync(
+  path.join(folder, 'schema.json'),
+  JSON.stringify({
     title: 'Progress ring',
     description: 'A ring that fills to a value',
     properties: { value: { type: 'number', default: 0, 'x-m3e-animatable': true }, color: { type: 'string', default: '{md.sys.color.primary}' } },
-  },
-});
+  }),
+);
 const SCENES = ['project', 'code'] as const;
 const at = (i: number) => ({ x: 480 + (i % 3) * 480, y: 330 + Math.floor(i / 3) * 420 });
 const ease = { curve: 'outCubic', dur: 2 };
