@@ -252,6 +252,7 @@ test/params.test.ts
 test/path.test.ts
 test/perf-lint.test.ts
 test/performance-keys.test.ts
+test/pick-under.test.ts
 test/place-link.test.ts
 test/plays.test.ts
 test/pr-evidence.test.ts

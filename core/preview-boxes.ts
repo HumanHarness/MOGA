@@ -29,6 +29,9 @@ export type PreviewBox = {
   flat: boolean;
   /** Whether anything of it shows at this time (on screen, not fully transparent). */
   visible: boolean;
+  /** The elements holding it (its groups, the components placing it), innermost first: the engine says them
+   * (core/pick-under.ts `clicked`); the DOM stage does not. */
+  within?: string[];
 };
 
 /** What a preview renderer answers. Times are composition seconds; points are frame pixels. */

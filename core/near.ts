@@ -2,7 +2,8 @@
 // between its box and the picked ones' box (edge to edge, so one that overlaps or touches is 0 and comes first), the
 // smaller one first when two are as near. What covers nearly the whole frame (a ground, a grain, a vignette) is listed
 // too, after every other element: it overlaps everything, so by its gap alone it would crowd out the real neighbours.
-// A click on the frame still picks what is drawn at the point before such a layer (groundsLast). The Studio's
+// On the DOM stage a click on the frame still picks what is drawn at the point before such a layer (groundsLast); the
+// engine's stages let a click through a veil by how opaque it is drawn there (core/pick-under.ts). The Studio's
 // selection toolbar offers these to add to a pick, and
 // elements_at answers them with `near`, so an agent and a person mean the same "the ones next to it".
 
@@ -42,7 +43,8 @@ function share(b: NearBox, w: number, h: number) {
 export const isGround = (b: NearBox, frame: { w: number; h: number }) => share(b, frame.w, frame.h) >= GROUND_SHARE;
 
 /** The elements under a point, topmost first, with what covers nearly the whole frame moved after the rest: a click on
- * a title picks the title, not a grain or vignette laid over the whole frame (Alt+click still reaches those). */
+ * a title picks the title, not a grain or vignette laid over the whole frame (the DOM stage's pick; the right-click
+ * menu's 选择图层 still reaches those). */
 export function groundsLast<T extends { box: NearBox }>(under: T[], frame: { w: number; h: number }): T[] {
   return [...under.filter((u) => !isGround(u.box, frame)), ...under.filter((u) => isGround(u.box, frame))];
 }
