@@ -17,13 +17,26 @@ const ASK_TOOL = 'ask_person';
 const REPORT_TOOL = 'report_to_orchestrator';
 
 /** What the agent reaches for on almost every turn: read, edit, check, look, find feedback. */
-export const CORE = ['get_composition', 'timeline', 'trail', 'element_params', 'edit_elements', 'edit_tsx', 'look', 'search', 'describe', 'inbox'];
+export const CORE = [
+  'get_composition',
+  'timeline',
+  'trail',
+  'element_params',
+  'edit_elements',
+  'add_null',
+  'link_value',
+  'edit_tsx',
+  'look',
+  'search',
+  'describe',
+  'inbox',
+];
 /** The app's own operations: a conversation inside MOGA has no use for them. */
 export const APP_ONLY = new Set(
   (
     'info list_engines list_agent_models list_providers set_provider add_model remove_model remove_provider list_models usage activity record_activity logs export_logs analytics set_analytics set_feedback_text share_feedback set_cloud_sync live_sync live_sync_status live_sync_restore live_sync_seen live_sync_reconnect presence_set track ' +
     'proxy_demand beta beta_redeem beta_apply beta_tags beta_related_tags beta_invites beta_sign_out list_prices set_price ' +
-    'list_skills list_chats get_chat chat_context new_chat chat_send stop_chat withdraw_message answer_agent rename_chat delete_chat ' +
+    'list_skills list_chats get_chat chat_context prompt_preview new_chat chat_send stop_chat withdraw_message answer_agent rename_chat delete_chat ' +
     'create_assignment send_to_assignment wait_assignments list_assignments read_assignment resolve_assignment orchestration set_orchestration ' +
     'list_projects working_projects open_project indexed_folders index_folder memory set_memory export_project pack_project export_feedback reveal open_pack new_project use_project rename_project project_settings duplicate_project forget_project delete_project ' +
     'jobs cancel ci bake bake_status cut_still timeline_rows undo_state pending_changes review_change edit_change list_fonts add_font clip_height upload_part ' +
@@ -176,6 +189,7 @@ export const AREAS: [string, string[]][] = [
       'add_sound',
       'add_camera',
       'add_null',
+      'link_value',
       'set_parent',
       'move_camera',
       'look_at',
@@ -184,7 +198,6 @@ export const AREAS: [string, string[]][] = [
     ],
   ],
   ['Design tokens', ['put_token', 'delete_token', 'import_tokens', 'curve_presets']],
-  ['Components', ['preview_component']],
   [
     'Feedback and examples',
     ['note', 'list_feedback_tags', 'recall_feedback', 'mark_read', 'mark_example', 'promote_example', 'guard_example', 'check_examples'],

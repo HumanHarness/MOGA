@@ -30,26 +30,26 @@ export function Combo(props: {
 }) {
   const query = signal('');
   const at = spot(props.testID, undefined, { choose: (v) => props.onChange(v) });
-  // the items, and the row that makes a new one from what is typed
-  const all = (): ComboItem[] => {
+  // the rows the list shows: items whose title or detail holds what is typed (a pasted model id,
+  // "deepseek/deepseek-v4.1-flash", finds its model), filtered here rather than by the combobox, which matches titles alone
+  const matching = (): ComboItem[] => {
+    const q = query().trim().toLowerCase();
+    return q ? props.items.filter((i) => i.title.toLowerCase().includes(q) || !!i.detail?.toLowerCase().includes(q)) : props.items;
+  };
+  // and after them, the row that makes a new one from what is typed
+  const rows = (): ComboItem[] => {
     const q = query().trim();
     const made = q && props.create && !props.items.some((i) => i.title.toLowerCase() === q.toLowerCase()) ? props.create(q) : null;
-    return made ? [...props.items, made] : props.items;
+    return made ? [...matching(), made] : matching();
   };
   const chosen = () => props.items.find((i) => i.value === props.value);
   const branded = () => props.items.some((i) => i.brand);
-  // the rows the list shows: titles holding what is typed, as the combobox filters them
-  // while one types, an item's id is searched too (a pasted "deepseek/deepseek-v4.1-flash"); at rest the field and the
-  // screen reader say its title alone
-  const searched = (i: ComboItem) => (query() && i.detail && i.detail !== i.title ? `${i.title} ${i.detail}` : i.title);
-  const shown = () => {
-    const q = query().toLowerCase();
-    return q ? props.items.filter((i) => searched(i).toLowerCase().includes(q)).length : props.items.length;
-  };
+  const shown = () => matching().length;
   return (
     <View ref={at} class={props.size === 'sm' ? 'min-w-0 flex-1' : undefined}>
       <Combobox
-        items={all().map((i) => ({ value: i.value, title: searched(i) }))}
+        items={rows().map((i) => ({ value: i.value, title: i.title }))}
+        filterable={false}
         value={props.value ? [props.value] : []}
         onChange={({ value }) => {
           const v = value[0];
@@ -76,7 +76,7 @@ export function Combo(props: {
         listClass="max-h-80"
         itemClass="group rounded-(--radius-sm) px-(--space-3) py-(--space-2) focus:bg-secondary-container disabled:opacity-40"
         renderItem={(e) => {
-          const item = all()[e.index];
+          const item = rows()[e.index];
           return (
             <View class="flex-row items-center gap-(--space-3)">
               {branded() ? <BrandIcon brand={item?.brand} size={18} /> : null}

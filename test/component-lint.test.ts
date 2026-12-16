@@ -83,7 +83,7 @@ test('lint names ungrouped params once per component, and a keyframed position a
   assert.equal(groups.length, 1);
   assert.equal(groups[0].severity, 'review');
   assert.match(groups[0].message, /^<x-card> has 9 params and none has an "x-moga-group": p0, p1, p2, p3, p4, p5, p6, offsetX, width$/);
-  // a soft finding is no reason for preview_component to refuse the component
+  // a soft finding is no reason for look to refuse the component
   assert.deepEqual([...COMPONENT_ERRORS].sort(), ['component/build', 'component/prop', 'component/unknown']);
 });
 

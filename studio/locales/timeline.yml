@@ -371,6 +371,16 @@ timeline.parent_of:
   de: 'Übergeordnet: %{name}'
   fr: 'Parent : %{name}'
   pt: 'Pai: %{name}'
+timeline.parent_local:
+  en: 'Keep local values'
+  zh: '保留局部坐标和关键帧'
+  zh-Hant: '保留局部座標和關鍵影格'
+  ja: 'ローカル座標とキーフレームを保持'
+  ko: '로컬 좌표와 키프레임 유지'
+  es: 'Conservar valores locales'
+  de: 'Lokale Werte beibehalten'
+  fr: 'Conserver les valeurs locales'
+  pt: 'Manter valores locais'
 timeline.parent_none:
   en: 'No parent'
   zh: '无父级'
@@ -551,6 +561,16 @@ timeline.ruler:
   de: 'Zeitlineal: drücken, um den Abspielkopf zu bewegen'
   fr: 'Règle temporelle : appuyez pour déplacer la tête de lecture'
   pt: 'Régua de tempo: toque para mover o cursor'
+timeline.range_bar:
+  en: 'Range bar: drag to pick a stretch of time'
+  zh: '范围条：拖动选一段时间'
+  zh-Hant: '範圍條：拖動選一段時間'
+  ja: '範囲バー：ドラッグして時間の範囲を選択'
+  ko: '범위 막대: 드래그해 시간 구간 선택'
+  es: 'Barra de rango: arrastra para elegir un tramo de tiempo'
+  de: 'Bereichsleiste: ziehen, um einen Zeitabschnitt zu wählen'
+  fr: 'Barre de plage : faites glisser pour choisir un intervalle'
+  pt: 'Barra de intervalo: arraste para escolher um trecho de tempo'
 timeline.keys_chip:
   en: '%{values} values · %{frames} keyframes'
   zh: '%{values} 个属性 · %{frames} 个关键帧'

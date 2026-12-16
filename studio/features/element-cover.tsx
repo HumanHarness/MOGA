@@ -63,7 +63,8 @@ export function shotOf(e: FoundElement): Shot | null | undefined {
         rpc('timeline', { composition: e.composition }, w),
         rpc('elements_at', { composition: e.composition, t }, w).catch(() => ({ elements: [] })),
         // perf: background (ask: the queue, one at a time while the Studio is quiet)
-        rpc('still', { composition: e.composition, theme, t: [t] }, w),
+        // kept as a cover (ops/covers.ts), whole: it is cut and enlarged
+        rpc('still', { composition: e.composition, theme, t: [t], cover: true }, w),
       ]);
       const on = at.elements.filter((x) => x.element === e.id);
       const box = (on.find((x) => !e.in || x.in === e.in) ?? on[0])?.box;

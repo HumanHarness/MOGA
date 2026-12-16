@@ -34,32 +34,6 @@ const SWS_ACCURATE_RND: c_int = 0x40000;
 const SWS_FULL_CHR_H_INT: c_int = 0x2000;
 /// swscale's `SWS_CS_DEFAULT` (BT.601), for the RGB side of a conversion, where it is not used.
 const SWS_CS_DEFAULT: c_int = 5;
-/// libavutil's `AVContentLightMetadata` (content_light_level.h) and `AVMasteringDisplayMetadata`
-/// (mastering_display_metadata.h), the side data's layout: written out here because ffmpeg-sys-next's bindings do not
-/// include those headers.
-#[repr(C)]
-struct ContentLight {
-    #[allow(non_snake_case)]
-    MaxCLL: u32,
-    #[allow(non_snake_case, dead_code)]
-    MaxFALL: u32,
-}
-#[repr(C)]
-struct MasteringDisplay {
-    #[allow(dead_code)]
-    display_primaries: [[ff::AVRational; 2]; 3],
-    #[allow(dead_code)]
-    white_point: [ff::AVRational; 2],
-    #[allow(dead_code)]
-    min_luminance: ff::AVRational,
-    max_luminance: ff::AVRational,
-    #[allow(dead_code)]
-    has_primaries: c_int,
-    has_luminance: c_int,
-}
-/// Clips decoding on the hardware device at once; past it, in software. A film rarely shows more clips than this at
-/// once.
-const HW_SESSIONS: usize = 6;
 /// NVDEC frames a clip leaves on the GPU at once ([`CudaFrame`]); past it they come down to memory. The renderer and the
 /// reader ahead hold a few each: 8 at 4K is about 100 MB of video memory a clip.
 #[cfg(target_os = "linux")]
@@ -116,7 +90,7 @@ fn devices() -> &'static [Device] {
         // a device this machine has not got is no error to say
         let level = unsafe { ff::av_log_get_level() };
         unsafe { ff::av_log_set_level(ff::AV_LOG_QUIET) };
-        let made = order
+        let made: Vec<Device> = order
             .into_iter()
             .filter_map(|kind| {
                 let node = match kind {
@@ -140,36 +114,68 @@ fn devices() -> &'static [Device] {
             })
             .collect();
         unsafe { ff::av_log_set_level(level) };
+        #[cfg(target_os = "linux")]
+        if made.iter().any(|d| d.kind == AV_HWDEVICE_TYPE_CUDA) {
+            let _ = std::thread::Builder::new()
+                .name("moga-decoder-busy".into())
+                .spawn(sample_nvdec);
+        }
         made
     })
 }
 
-/// Clips decoding on a hardware device now.
-static HW_IN_USE: AtomicUsize = AtomicUsize::new(0);
+/// A clip's place on the hardware device ([`super::places`]), given back when its decoder goes.
+type Session = super::places::Place;
 
-/// A place among the hardware sessions, given back when the clip's decoder goes.
-struct Session;
-
-impl Session {
-    fn take(overlap: bool) -> Option<Self> {
-        HW_IN_USE
-            .try_update(Ordering::AcqRel, Ordering::Acquire, |n| {
-                (n < HW_SESSIONS + usize::from(overlap) * super::PREROLL_STEPS).then_some(n + 1)
-            })
-            .ok()
-            .map(|_| Session)
+/// Samples NVDEC's busy share once a second for [`super::places`] through NVML (`libnvidia-ml.so.1`, opened at run time
+/// as libcuda is), on the GPU libav's CUDA device decodes on: CUDA's device 0, found in NVML by its PCI bus id. Without
+/// NVML nothing is sampled and the places stay at [`super::places::START`], the count before #1656; VA-API has no such
+/// counter.
+#[cfg(target_os = "linux")]
+fn sample_nvdec() {
+    use std::ffi::{c_char, c_uint, c_void};
+    type Status = c_int;
+    type Util = unsafe extern "C" fn(*mut c_void, *mut c_uint, *mut c_uint) -> Status;
+    // SAFETY: NVIDIA's driver libraries, whose symbols have the signatures cuda.h and nvml.h give them; the libraries
+    // stay loaded for the process (the thread never returns once it samples)
+    let opened = unsafe {
+        (|| {
+            let cuda = libloading::Library::new("libcuda.so.1").ok()?;
+            let init: unsafe extern "C" fn(c_uint) -> Status = *cuda.get(b"cuInit\0").ok()?;
+            let device: unsafe extern "C" fn(*mut c_int, c_int) -> Status =
+                *cuda.get(b"cuDeviceGet\0").ok()?;
+            let bus: unsafe extern "C" fn(*mut c_char, c_int, c_int) -> Status =
+                *cuda.get(b"cuDeviceGetPCIBusId\0").ok()?;
+            let (mut d, mut id) = (0, [0 as c_char; 32]);
+            if init(0) != 0
+                || device(&mut d, 0) != 0
+                || bus(id.as_mut_ptr(), id.len() as c_int, d) != 0
+            {
+                return None;
+            }
+            let nvml = libloading::Library::new("libnvidia-ml.so.1").ok()?;
+            let start: unsafe extern "C" fn() -> Status = *nvml.get(b"nvmlInit_v2\0").ok()?;
+            let by_bus: unsafe extern "C" fn(*const c_char, *mut *mut c_void) -> Status =
+                *nvml.get(b"nvmlDeviceGetHandleByPciBusId_v2\0").ok()?;
+            let util: Util = *nvml.get(b"nvmlDeviceGetDecoderUtilization\0").ok()?;
+            let mut handle = ptr::null_mut();
+            if start() != 0 || by_bus(id.as_ptr(), &mut handle) != 0 {
+                return None;
+            }
+            Some((cuda, nvml, handle, util))
+        })()
+    };
+    let Some((_cuda, _nvml, handle, util)) = opened else {
+        return;
+    };
+    loop {
+        std::thread::sleep(std::time::Duration::from_secs(1));
+        let (mut percent, mut period) = (0, 0);
+        // SAFETY: a handle NVML gave, for a device that stays while the driver is loaded
+        if unsafe { util(handle, &mut percent, &mut period) } == 0 {
+            super::places::places().busy(f64::from(percent.min(100)) / 100.0);
+        }
     }
-}
-
-impl Drop for Session {
-    fn drop(&mut self) {
-        HW_IN_USE.fetch_sub(1, Ordering::AcqRel);
-    }
-}
-
-/// Hardware sessions open now (for tests and reports).
-pub fn hardware_sessions() -> usize {
-    HW_IN_USE.load(Ordering::Acquire)
 }
 
 fn averr(code: c_int) -> String {
@@ -213,7 +219,15 @@ impl Backend for Libav {
     }
 
     fn can_preroll(&self) -> bool {
-        HW_IN_USE.load(Ordering::Acquire) < HW_SESSIONS + super::PREROLL_STEPS
+        super::places::places().room(super::PREROLL_STEPS)
+    }
+
+    fn has_room(&self, clip: u64, software: bool) -> bool {
+        !software
+            && self.hardware != Hardware::Off
+            && !devices().is_empty()
+            && super::places::places().offer(clip)
+            || super::places::software().offer(clip)
     }
 
     fn open_preroll(&self, path: &Path) -> Result<Box<dyn Decoder>, Error> {
@@ -232,6 +246,8 @@ struct Clip {
     ctx: *mut ff::AVCodecContext,
     /// on a hardware device, with its pixel format there and its place among the sessions
     hw: Option<(ff::AVPixelFormat, Session)>,
+    /// its place among the software decoders ([`super::places::software`]) while it decodes in software
+    cpu: Option<super::places::Place>,
     packet: *mut ff::AVPacket,
     frame: *mut ff::AVFrame,
     soft: *mut ff::AVFrame,
@@ -286,6 +302,7 @@ impl Clip {
             codec: ptr::null(),
             ctx: ptr::null_mut(),
             hw: None,
+            cpu: None,
             packet: unsafe { ff::av_packet_alloc() },
             frame: unsafe { ff::av_frame_alloc() },
             soft: unsafe { ff::av_frame_alloc() },
@@ -457,8 +474,10 @@ impl Clip {
                     (*self.ctx).opaque = format as c_int as usize as *mut std::ffi::c_void;
                     (*self.ctx).get_format = Some(get_format);
                     self.hw = Some((format, session));
+                    self.cpu = None;
                 }
                 None => {
+                    self.cpu = Some(super::places::software().hold());
                     // threads enough to keep up, leaving the rest to the encoder and the other clips
                     let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
                     (*self.ctx).thread_count = (cores / 2).clamp(1, 8) as c_int;
@@ -494,7 +513,9 @@ impl Clip {
                 if c.device_type == d.kind
                     && c.methods & ff::AV_CODEC_HW_CONFIG_METHOD_HW_DEVICE_CTX as c_int != 0
                 {
-                    return Session::take(overlap).map(|s| (d.ctx, c.pix_fmt, s));
+                    return super::places::places()
+                        .take(usize::from(overlap) * super::PREROLL_STEPS)
+                        .map(|s| (d.ctx, c.pix_fmt, s));
                 }
                 i += 1;
             }
@@ -1064,7 +1085,7 @@ mod tests {
             assert!(own > 40.0, "clip {c} frame {i}: {own:.1} dB");
         }
         drop(clips);
-        assert_eq!(hardware_sessions(), 0);
+        assert_eq!(super::super::places::places().held(), 0);
     }
 
     /// Where this machine has a hardware device, an 8-bit H.264 clip really decodes on it, the same pictures as in

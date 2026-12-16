@@ -100,7 +100,7 @@ export type PackOptions = {
   tags?: string[];
   /** What it shows, as describe said it. */
   described?: Described;
-  /** Contact sheets of it, light.png and dark.png (preview_component): shown on its card, outside the hash. */
+  /** Standalone covers, light.png and dark.png: shown on its card, outside the hash. */
   previews?: Record<string, Uint8Array>;
 };
 

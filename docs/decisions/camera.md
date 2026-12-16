@@ -413,9 +413,13 @@ As of 2026-12-16 (issues 1637 and 1639):
   drawn through the held value (`held-camera.ts`, the rig read once with `camera_rig`) and written as one
   `move_camera`, and 摄像机对准所选 in the frame's menu; with a tool on, a middle-button drag pans and the wheel
   dollies, held and written once.
-- **Not yet.** `orient="path"`; `controls` (6a) and `link_value`; a parent's own `rotateX` / `rotateY` carrying what
-  follows it (`Node::carry` takes x, y, z, rotate and scale only, so a camera parented to a null turned on `rotateY`
-  does not orbit yet); a layer's `rotateX` / `rotateY` with no camera (flat, it is drawn unturned); the dimmed bars
+- **Parent space (#1640).** Transform a local offset by uniform scale and additional Z stretch, then rotate
+  about Z, Y and X, then translate. Repeat from nearest parent outward. Rotate the layer plane and a free
+  camera's axes without stretching directions. An explicit target stays in container coordinates. For a
+  static reparent, apply the inverse chain in reverse order. A zero scale has no inverse. For animated
+  parents use `keep: false` to retain local keys or parent before adding keys. Studio and operations use
+  `core/parent-space.ts`. Its projection tests compare against the format engine.
+- **Not yet.** `orient="path"`; a layer's `rotateX` / `rotateY` with no camera (flat, it is drawn unturned); the dimmed bars
   where a camera is not filming and the 变换 / 镜头 groups (task 8); task 9's orbit about the point under the cursor
   (it needs the stage to report the depth under the pointer), the free view with the frustum and the 3D path; the shutter A/B (task 10).
 

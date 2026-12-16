@@ -5,34 +5,22 @@
 // in its container's space through the layers it follows (parent), then written back in its own; its target is in its
 // container's space, as the engine reads it. The geometry is core/camera-moves.ts. Part of the operation registry
 // (DP6).
-import { lookAt, moved, ownOf, toWorld, type Move as RigMove, type Place, type Pose, type Rig, type Vec } from '../../core/camera-moves.ts';
+import { lookAt, moved, ownOf, toWorld, worldView, type Move as RigMove, type Place, type Pose, type Rig, type Vec } from '../../core/camera-moves.ts';
 import { findElement } from '../../core/tsx-attr.ts';
 import { editTree } from '../../core/tsx-edits.ts';
 import { windowOf } from '../../core/tsx-time.ts';
 import type { TsxEl, TsxTree } from '../../core/tsx-tree.ts';
-import { valueOf } from '../../core/tsx-values.ts';
 import type { Context } from '../context.ts';
 import type { Operation } from '../operation.ts';
 import { tsxProps } from '../tsx-compile.ts';
 import { readTsx, writeTsxTree } from '../tsx-nodes.ts';
-import { chainOf, fileOf } from './tsx-camera.ts';
+import { chainOf, fileOf, parentId, tripleOf } from './tsx-camera.ts';
 import { ok } from './tsx-elements.ts';
 import { checked } from './tsx-ops.ts';
 import { setAt } from './tsx-transform.ts';
 import { S } from './inputs.ts';
 
 const tidy = (n: number) => +n.toFixed(4);
-const TRIPLE = /^\{\s*\[\s*(-?[\d.]+(?:e-?\d+)?)\s*,\s*(-?[\d.]+(?:e-?\d+)?)\s*,\s*(-?[\d.]+(?:e-?\d+)?)\s*\]\s*\}$/i;
-
-/** A point written as `{[x, y, z]}`, null when not written, or why it cannot be moved here. */
-function tripleOf(el: TsxEl, attr: string): Vec | null {
-  const src = el.attrs[attr];
-  if (src === undefined) return null;
-  const m = TRIPLE.exec(src.trim());
-  if (!m) throw new Error(`"${el.id}"'s ${attr} moves (keyframes, a path or an expression): change it in the file or on its keys`);
-  return [Number(m[1]), Number(m[2]), Number(m[3])];
-}
-
 type Found = { tree: TsxTree; el: TsxEl; path: string[]; siblings: TsxEl[] };
 
 /** The camera named, or the one filming the composition at `at`: the last whose time holds it. */
@@ -67,12 +55,20 @@ async function propsAt(ctx: Context, rel: string, id: string, at: number) {
 
 /** The layers `el` follows, nearest first, each at its place at `at`. */
 async function chainAt(ctx: Context, rel: string, f: { el: TsxEl; siblings: TsxEl[] }, at: number): Promise<Place[]> {
-  const up = f.el.attrs.parent === undefined ? null : valueOf(f.el.attrs.parent);
-  const chain = chainOf(f.siblings, up?.kind === 'text' ? up.text : undefined, f.el.id);
+  const chain = chainOf(f.siblings, parentId(f.el), f.el.id);
   return Promise.all(
     chain.map(async (p) => {
       const num = await propsAt(ctx, rel, p.id, at);
-      return { x: num('x', 0), y: num('y', 0), z: num('z', 0), rotate: num('rotate', 0), scale: num('scale', 1) };
+      return {
+        x: num('x', 0),
+        y: num('y', 0),
+        z: num('z', 0),
+        rotate: num('rotate', 0),
+        scale: num('scale', 1),
+        rotateX: num('rotateX', 0),
+        rotateY: num('rotateY', 0),
+        scaleZ: num('scaleZ', 1),
+      };
     }),
   );
 }
@@ -85,10 +81,13 @@ async function rigOf(ctx: Context, rel: string, f: Found, at: number) {
   const chain = await chainAt(ctx, rel, f, at);
   const position = tripleOf(f.el, 'position');
   const own: Vec = position ?? [num('x', 0), num('y', 0), num('z', lens)];
-  // turned as the frame shows it: its roll and every turn of what it follows (the engine's carry of roll)
-  const roll = chain.reduce((sum, up) => sum + up.rotate, num('roll', 0));
-  const pose: Pose = { eye: toWorld(chain, own), rotateY: num('rotateY', 0), rotateX: num('rotateX', 0), target: tripleOf(f.el, 'target') };
-  const rig: Rig = { pose, chain, roll, lens };
+  const localAngles = { rotateX: num('rotateX', 0), rotateY: num('rotateY', 0), roll: num('roll', 0) };
+  const { pose, roll } = worldView(
+    chain,
+    { eye: own, rotateX: localAngles.rotateX, rotateY: localAngles.rotateY, target: tripleOf(f.el, 'target') },
+    localAngles.roll,
+  );
+  const rig: Rig = { pose, chain, roll, lens, local: localAngles };
   const w = windowOf(f.tree, f.path);
   if ('why' in w) throw new Error(w.why);
   const local = at - w.start;
@@ -103,8 +102,7 @@ async function rigOf(ctx: Context, rel: string, f: Found, at: number) {
       (['x', 'y', 'z'] as const).forEach((a, k) => {
         if (eye[k] !== tidy(own[k]!)) tree = setAt(tree, path, a, eye[k]!, local);
       });
-    if (tidy(next.rotateY) !== tidy(pose.rotateY)) tree = setAt(tree, path, 'rotateY', next.rotateY, local);
-    if (tidy(next.rotateX) !== tidy(pose.rotateX)) tree = setAt(tree, path, 'rotateX', next.rotateX, local);
+    for (const a of ['rotateX', 'rotateY', 'roll'] as const) if (tidy(mine[a]) !== tidy(localAngles[a])) tree = setAt(tree, path, a, tidy(mine[a]), local);
     if (next.target && pose.target && next.target.some((v, k) => tidy(v) !== tidy(pose.target![k]!)))
       tree = ok(editTree(tree, { edit: 'attr', element: path, attr: 'target', value: `{[${next.target.map(tidy).join(', ')}]}` }));
     return tree;
@@ -185,7 +183,7 @@ export const CAMERA_MOVE_OPERATIONS: Operation[] = [
     name: 'camera_rig',
     fr: 'FR1',
     description:
-      "Where a camera stands at a moment, as move_camera works it out: its pose in its container (eye [x, y, z], rotateY, rotateX, target or null), the layers it follows nearest first (each x, y, z, rotate, scale), its roll as the frame shows it and its lens (px); position is true when it writes its eye as position. The preview's camera tool reads it once per drag (core/camera-moves.ts moves it).",
+      "Where a camera stands at a moment, as move_camera works it out: its pose in its container (eye [x, y, z], rotateY, rotateX, target or null), the layers it follows nearest first (each x, y, z, rotateX, rotateY, rotate, scale, scaleZ), local angles, its roll as the frame shows it and its lens (px); position is true when it writes its eye as position. The preview's camera tool reads it once per drag (core/camera-moves.ts moves it).",
     mutates: false,
     input: { type: 'object', required: ['composition'], properties: { ...COMMON } },
     positional: ['composition'],

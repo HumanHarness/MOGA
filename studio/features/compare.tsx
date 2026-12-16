@@ -2,7 +2,7 @@
 // In chat or on a phone the same pair can play inline, with a play bar of its own.
 import { ARROW } from '../ui/cursors';
 import { LOOK } from '../ui/labels';
-import { compositionIcon, compositionLabel, elementIcon, elementLabel } from './labels';
+import { compositionIcon, compositionLabel, elementIcon, elementLabel, layerName } from './labels';
 import { cleanup, computed, effect, signal, Storage, Text, View, WebView, type JSX, type WebViewRef } from 'nsh';
 import { base, inAppStage, WEB, type Region } from '../api';
 import { tsxAt } from './history-list';
@@ -415,7 +415,7 @@ function Marks(props: { side: 'before' | 'after'; width: number }) {
       {shown().map((b) => (
         <Box
           box={b.box}
-          name={b.layer}
+          name={layerName(b.layer)}
           icon={elementIcon(b.layer)}
           // one stressed from the list stands out; the rest stay strong while none is
           strong={!stressed().size || stressed().has(b.layer)}
@@ -428,7 +428,7 @@ function Marks(props: { side: 'before' | 'after'; width: number }) {
       {ghosts().map((b) => (
         <Box
           box={b.box}
-          name={b.layer}
+          name={layerName(b.layer)}
           icon={elementIcon(b.layer)}
           strong={!stressed().size || stressed().has(b.layer)}
           k={k()}

@@ -8,7 +8,7 @@ Four components written for this project (`components/<tag>/component.tsx` + `sc
 - `expressive-shape`: one of the 26 M3 Expressive shapes, morphing through a list of them as the layer keyframes `step` on a spring. Its outlines and morph live in its own `shapes.ts`, so the component needs nothing from MOGA or a kit; the last scene keyframes it through six shapes under a typed caption.
 
 ```
-node cli/moga.ts preview_component stat-tile --project examples/components
+node cli/moga.ts look --component stat-tile --project examples/components
 node cli/moga.ts render showcase --project examples/components
 node cli/moga.ts ci --project examples/components
 ```

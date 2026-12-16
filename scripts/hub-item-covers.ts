@@ -16,7 +16,7 @@ import { importBundle } from '../ops/bundles.ts';
 import { createContext } from '../ops/context.ts';
 import { itemCovers, type ItemCover } from '../ops/item-covers.ts';
 import type { PackageItem } from '../ops/package-format.ts';
-// the operations, which a component's cover runs (preview_component)
+// Register the operations used when preparing item covers.
 import '../ops/registry.ts';
 
 export type CoverRow = { name: string; version: string; hash: string; items: string | null };

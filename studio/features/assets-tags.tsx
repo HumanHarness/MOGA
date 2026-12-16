@@ -1,6 +1,7 @@
 // Tags in the library: a row's tags as a short muted line, and the editor that puts tags on the picked rows and takes
 // them off (the tag operation), with the project's other tags to pick from, and for one row what it shows in words
 // (describe), which a package it goes into carries to the Marketplace. Split from assets.tsx.
+import { isSourceComponent } from '../../core/library.ts';
 import { signal, Text, View } from 'nsh';
 import { Popover } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
@@ -18,7 +19,7 @@ import { browse, listing, type Row } from './assets-library';
 /** Which editor is open ('' none): the id of the button it opens from. */
 export const tagging = scoped('');
 /** What can be tagged: this project's own items, not a file inside a linked codebase. */
-export const taggable = (r: Row) => !r.project && !r.inline && r.kind !== 'code';
+export const taggable = (r: Row) => !r.project && !r.inline && !isSourceComponent(r) && r.kind !== 'code';
 /** A row's tags as one short line: #intro #minimal. */
 export const tagLine = (r: Row) => r.tags.map((t) => '#' + t).join(' ');
 

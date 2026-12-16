@@ -7,11 +7,13 @@
 //   keys by its source, every file it imports and the project's media and fonts. So opening a project again draws no
 //   cover that has not changed, and an edit draws again only the covers of what it touched. Nothing is ever marked
 //   stale: a changed frame is a new name, and the old file is let go of with the rest.
-// - Drawn whole once (a PNG at the composition's size, `<key>.png`), and shrunk from that to the width a card asks
-//   for, a WebP (`<key>@<width>.webp`): a Home card shows a 640-pixel picture of about 20 KB instead of decoding a
-//   1920×1080 PNG of 2-4 MB. A shrunk cover that is kept answers without the whole one.
+// - Drawn at the width a card asks for and kept as a WebP (`<key>@<width>.webp`): a Home card shows a 640-pixel picture
+//   of about 20 KB instead of decoding a 1920×1080 PNG of 2-4 MB. The engine shrinks a TSX composition's frame on the
+//   GPU before reading it back (ops/engine-session.ts); a renderer that draws only whole frames gives a PNG at the
+//   composition's size, kept too (`<key>.png`) and shrunk from. A cover asked whole is that PNG.
 // - Kept in out/covers/ (in OPFS on the web, as all of out/ is) within its share of the disk (ops/disk-budget.ts),
 //   the ones asked for longest ago going first (ops/cache-store.ts).
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { PNG } from 'pngjs';
@@ -20,9 +22,8 @@ import { cacheFolder } from './cache-store.ts';
 import { coverBudget } from './disk-budget.ts';
 import { bakedStamp } from './engine-baked.ts';
 import { sourceFiles } from './engine-preview.ts';
-import { shrink, THUMB_QUALITY } from './thumb.ts';
+import { thumbOf } from './thumb.ts';
 import { tsxTarget } from './tsx-target.ts';
-import { encodeWebp } from './webp.ts';
 import type { Project, Target } from './project.ts';
 
 type Still = { frame: number; t: number; file: string };
@@ -36,7 +37,7 @@ export type CoverWidth = (typeof COVER_WIDTHS)[number];
 export const coversDir = (outDir: string) => path.join(outDir, 'covers');
 
 /** Frames of `tg` (on its clock of `fps`) as covers, `width` wide (a WebP) or whole (a PNG): the kept ones as they are, the others drawn by
- * `draw` into a folder of its own and published under their names. Several callers may ask for the same frames at
+ * `draw` (asked for at most `width` wide) into a folder of its own and published under their names. Several callers may ask for the same frames at
  * once: each publishes a whole file, the last one standing. */
 export async function covers(
   project: Project,
@@ -45,7 +46,7 @@ export async function covers(
   frames: number[],
   fps: number,
   theme: string | undefined,
-  draw: (dir: string, frames: number[]) => Promise<Still[]>,
+  draw: (dir: string, frames: number[], width?: CoverWidth) => Promise<Still[]>,
   width?: CoverWidth,
 ): Promise<Still[]> {
   const key = keyerOf(project, tg, theme);
@@ -68,9 +69,14 @@ export async function covers(
     fs.mkdirSync(tmp, { recursive: true });
     const scratch = fs.mkdtempSync(path.join(tmp, 'covers-'));
     try {
-      const drawn = await draw(scratch, [...missing.values()]);
+      const drawn = await draw(scratch, [...missing.values()], width);
       const names = [...missing.keys()];
-      for (const [i, s] of drawn.entries()) await store.put(whole(names[i]!), fs.readFileSync(s.file));
+      for (const [i, s] of drawn.entries()) {
+        const png = fs.readFileSync(s.file);
+        // drawn at the width asked (the engine shrinks on the GPU): kept only at it; drawn whole: kept whole too
+        if (width && PNG.sync.read(png).width <= width) await store.put(sized(names[i]!), Buffer.from(await thumbOf(png, width)));
+        else await store.put(whole(names[i]!), png);
+      }
       wrote = true;
     } finally {
       fs.rmSync(scratch, { recursive: true, force: true });
@@ -79,18 +85,27 @@ export async function covers(
   if (width)
     for (const name of names)
       if (!store.has(sized(name))) {
-        await store.put(sized(name), Buffer.from(await shrunk(fs.readFileSync(store.file(whole(name))), width)));
+        await store.put(sized(name), Buffer.from(await thumbOf(fs.readFileSync(store.file(whole(name))), width)));
         wrote = true;
       }
   if (wrote) await store.settle();
   return result;
 }
 
-/** A PNG shrunk to `width` (never wider than it was) as a WebP. */
-export async function shrunk(png: Uint8Array, width: number): Promise<Uint8Array> {
-  const p = PNG.sync.read(Buffer.from(png));
-  const s = p.width > width ? shrink(p, width) : { ...p, data: new Uint8ClampedArray(p.data.buffer, p.data.byteOffset, p.data.length) };
-  return encodeWebp(s.data, s.width, s.height, THUMB_QUALITY);
+/** Component cards share a crop across the requested frames. Key the finished crop so an edit to the component,
+ * its imports, or the set of frames can never reuse different pixels. */
+export async function componentCards(project: Project, outDir: string, frames: Still[], width: CoverWidth): Promise<Still[]> {
+  const store = cacheFolder(coversDir(outDir), () => coverBudget(project.dir));
+  const paths = new Map<string, string>();
+  for (const { file } of frames) {
+    if (paths.has(file)) continue;
+    const png = fs.readFileSync(file);
+    const name = `${crypto.createHash('sha256').update(png).digest('hex')}@${width}.webp`;
+    if (!store.has(name)) await store.put(name, Buffer.from(await thumbOf(png, width)));
+    paths.set(file, store.file(name));
+  }
+  await store.settle();
+  return frames.map((f) => ({ ...f, file: paths.get(f.file)! }));
 }
 
 /** What a cover's frame is kept under. A JSON composition or an asset keys each frame by what it shows

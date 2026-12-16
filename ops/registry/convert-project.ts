@@ -10,7 +10,8 @@ import os from 'node:os';
 import path from 'node:path';
 import type { Context } from '../context.ts';
 import { runOperation, type Operation } from '../operation.ts';
-import { REPO } from '../project.ts';
+import { MG, REPO } from '../project.ts';
+import type { Doc } from '../../core/types.ts';
 import { packSource, importSource } from '../source-packages.ts';
 import { compileTsx } from '../tsx-compile.ts';
 import { convertComposition, type Bake } from '../../engine/convert-core.ts';
@@ -144,14 +145,17 @@ function assetsAside(dir: string, write: (rel: string, data: Buffer) => void, be
 }
 
 /** The project's JSON compositions as TSX (see the top of this file). */
-export async function convertProject(ctx: Context, i: { theme?: 'light' | 'dark' }): Promise<Converted> {
+export async function convertProject(ctx: Pick<Context, 'project'>, i: { theme?: 'light' | 'dark' }, previews?: Map<string, Doc>): Promise<Converted> {
   const dir = ctx.project.dir;
   const out: Converted = { converted: [], skipped: [], packages: [], pages: [], notes: [] };
-  const names = ctx.project.list('compositions').filter((n) => {
-    if (!fs.existsSync(path.join(dir, 'compositions', `${n}.tsx`))) return true;
-    out.skipped.push({ composition: n, why: `compositions/${n}.tsx is already there` });
-    return false;
-  });
+  // Opening a package only converts synthetic placements, never any compositions carried by a bundle.
+  const names = previews
+    ? [...previews.keys()]
+    : ctx.project.list('compositions').filter((n) => {
+        if (!fs.existsSync(path.join(dir, 'compositions', `${n}.tsx`))) return true;
+        out.skipped.push({ composition: n, why: `compositions/${n}.tsx is already there` });
+        return false;
+      });
   // every file written here, with what it held before (null: it was not there), to put back if anything fails
   const before = new Map<string, Buffer | null>();
   const write = (rel: string, data: string | Buffer) => {
@@ -162,7 +166,7 @@ export async function convertProject(ctx: Context, i: { theme?: 'light' | 'dark'
   };
   // a project converted before the assets went aside too: only they are left
   if (!names.length) {
-    assetsAside(dir, write, before);
+    if (!previews) assetsAside(dir, write, before);
     return out;
   }
   const config = fs.readFileSync(path.join(dir, 'moga.json'));
@@ -183,21 +187,26 @@ export async function convertProject(ctx: Context, i: { theme?: 'light' | 'dark'
     for (const name of names) {
       // written for the project's own folder, so the paths in it are project paths: its pages (pages/<composition>-<id>/)
       // and baked frames (out/baked/) where they are named; a component's page goes to pages/<tag>/
+      const preview = previews?.get(name);
+      const host = nodeHost(dir, REPO);
+      // The converter also asks for the raw props when preserving a custom component as a page.
+      const raw = posix(path.resolve(dir, 'compositions', name + '.json'));
       const r = await convertComposition({
-        compiled: ctx.project.compiled({ composition: name }),
+        compiled: preview ? MG.compile(preview, ctx.project.tokens()) : ctx.project.compiled({ composition: name }),
         composition: name,
         dir: posix(dir),
         out: posix(dir),
         repo: posix(REPO),
         cwd: posix(dir),
         from: name,
-        config: ctx.project.config as Record<string, unknown>,
-        host: nodeHost(dir, REPO),
+        host: preview ? { ...host, read: (file) => (file === raw ? new TextEncoder().encode(JSON.stringify(preview)) : host.read(file)) } : host,
         live: true,
         ...(i.theme ? { theme: i.theme } : {}),
       }).catch((e: unknown) => {
         throw new Error(`${name} could not be converted: ${e instanceof Error ? e.message : String(e)}`);
       });
+      if (preview && (r.bakes.length || r.missing.length))
+        throw new Error(`cannot preserve component preview ${name}: ${r.missing[0]?.why ?? 'requires baked frames'}`);
       for (const b of r.bakes) await bakeFrames(dir, b);
       const made: string[] = [];
       for (const [file, data] of r.files) {
@@ -207,7 +216,7 @@ export async function convertProject(ctx: Context, i: { theme?: 'light' | 'dark'
           let text = placed(typeof data === 'string' ? data : new TextDecoder().decode(data), dir, dir, packs, pages);
           // its title, label, icon and description, as the library shows them, in its meta
           if (rel === `${name}.tsx`) {
-            const m = (ctx.project.get('compositions', name) as { meta?: Record<string, unknown> }).meta ?? {};
+            const m = ((preview ?? ctx.project.get('compositions', name)) as { meta?: Record<string, unknown> }).meta ?? {};
             const keep = Object.fromEntries(['title', 'label', 'icon', 'description'].filter((k) => typeof m[k] === 'string' && m[k]).map((k) => [k, m[k]]));
             if (Object.keys(keep).length) text = printTree(withMeta(parseTsx(text), keep));
           }
@@ -225,7 +234,7 @@ export async function convertProject(ctx: Context, i: { theme?: 'light' | 'dark'
     const notesDir = path.join(dir, 'library/examples');
     const notes: { rel: string; record: Record<string, unknown>; shape: FeedbackShape }[] = [];
     const looks = new Map<string, Look>();
-    for (const n of fs.existsSync(notesDir) ? fs.readdirSync(notesDir).filter((n) => n.endsWith('.json')) : []) {
+    for (const n of !previews && fs.existsSync(notesDir) ? fs.readdirSync(notesDir).filter((n) => n.endsWith('.json')) : []) {
       const record = JSON.parse(fs.readFileSync(path.join(notesDir, n), 'utf8')) as Record<string, unknown> & { composition?: string };
       if (!record.composition || !names.includes(record.composition) || record.scope === 'asset' || record.scope === 'reference') continue;
       if (!looks.has(record.composition)) looks.set(record.composition, lookIn(ctx.project, record.composition));
@@ -251,6 +260,7 @@ export async function convertProject(ctx: Context, i: { theme?: 'light' | 'dark'
       for (const d of s.diagnostics.filter((d) => d.severity === 'error')) errors.push(`compositions/${f}:${d.line}:${d.column} ${d.message}`);
     }
     if (errors.length) throw new Error(`the converted project would not compile, so nothing was changed: ${errors.slice(0, 5).join('; ')}`);
+    if (previews) return out;
     for (const n of notes) {
       const home = n.record.composition as string;
       const text = files.get(`${home}.tsx`)?.text;

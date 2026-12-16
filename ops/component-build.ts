@@ -123,7 +123,7 @@ export function stageComponent(code: string, schema: ComponentSchema, version: s
 export const PREVIEW_FRAME = { width: 1920, height: 1080 } as const;
 
 /**
- * A component shown on its own (preview_component, the Hub's live preview): one element in a 1080p frame for `dur`
+ * A component shown on its own (look, the Hub's live preview): one element in a 1080p frame for `dur`
  * seconds. Placed as its schema's x-moga-preview says (how its publisher shows it: box, props, keyframes, length),
  * else over the whole frame, so nothing it draws is cut off however it sizes itself. Without keyframes it plays on its
  * own clock with its defaults; `animate` (a project's own component) also runs every animatable number from its

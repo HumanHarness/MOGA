@@ -1,3 +1,5 @@
+import { rigControls } from '../../core/tsx-inputs.ts';
+import { reads } from '../../core/tsx-dependencies.ts';
 // The read operations on a TSX composition (compositions/<name>.tsx): what `timeline`, `elements_at` and `lint`
 // answer for one, from the engine's compiler (ops/tsx-compile.ts) instead of the JSON document's renderer. Same
 // shapes where the JSON answer has them: each element on a frame with its box, center, corners, place and margins.
@@ -15,7 +17,7 @@ import { instanceAttrs, trackKind, resting } from '../../core/tsx-inputs.ts';
 import { dependencies } from '../../core/tsx-dependencies.ts';
 import type { MappingInput } from '../../core/mapping-input.ts';
 import { drivers, earlier, planMapping, readMap } from '../../core/tsx-mapping.ts';
-import { valueOf } from '../../core/tsx-values.ts';
+import { layerRef, valueOf } from '../../core/tsx-values.ts';
 import { isClock } from '../../core/tsx-time.ts';
 import { videoPath } from '../media-ids.ts';
 import { compileTsx, tsxBoxesAt, tsxProps, type TsxProp, type TsxBox, type TsxDiagnostic, type TsxElement } from '../tsx-compile.ts';
@@ -267,9 +269,11 @@ export async function tsxElementParams(
   const available = drivers(tree).filter((d) => earlier(tree, d.element, path));
   const edges = dependencies(tree).edges.filter((e) => e.from.path === found.path.join('/') && e.kind === 'prop');
   const proposal = i.proposeMapping ? planMapping(tree, path, i.proposeMapping) : undefined;
+  const rig = rigControls(el);
   const params = Object.entries(instanceAttrs(el, tree))
     .filter(([name]) => name !== 'id')
     .map(([name, src]) => {
+      const control = rig[name];
       const p = rest.get(name);
       const v = valueOf(src);
       const type = trackKind(tree, el, name, src);
@@ -282,17 +286,28 @@ export async function tsxElementParams(
             : keys?.length
               ? { stops: keys.map(([t, v]) => ({ t, v })) }
               : {};
-      const mapping = v.kind === 'source' ? readMap(src) : null;
+      const mapping = v.kind === 'source' ? readMap(src, tree) : null;
       const drives = edges.filter((e) => e.from.attr === name).map((e) => ({ element: e.to.path.split('/').slice(1).join('/'), attr: e.to.attr }));
       return {
         name,
         prop: name,
         label: name,
         ...(mapping ? { mapping, expected: src } : type === 'number' && available.length && v.kind === 'number' ? { expected: el.attrs[name] ?? null } : {}),
+        ...(control ? { control, group: control.group, min: control.min, max: control.max, options: control.options } : {}),
+        ...(reads(src).some((r) => r.call === 'prop')
+          ? {
+              expected: src,
+              sources: reads(src)
+                .filter((r) => r.call === 'prop')
+                .map((r) => ({ element: r.id, attr: r.attr })),
+            }
+          : {}),
         ...(drives.length ? { drives } : {}),
-        type: type ?? paramType(p).type,
+        type: control?.type === 'choice' || control?.type === 'element' ? ('choice' as const) : (type ?? paramType(p).type),
         keyable: !!type,
-        value: p?.value ?? resting(v) ?? src,
+        value: control?.type.startsWith('point')
+          ? ['x', 'y', 'z'].slice(0, control.type === 'point2' ? 2 : 3).map((axis) => rest.get(name + '.' + axis)?.value)
+          : (p?.value ?? resting(v) ?? src),
         ...stops,
       };
     });
@@ -443,7 +458,7 @@ export async function tsxTimelineRows(ctx: Context, rel: string): Promise<Timeli
       const kids = el.children.filter((k) => !UNDRAWN.has(k.tag));
       const filmed = written.some((x) => x.tag === 'Camera') && !UNFILMED.has(el.tag);
       const fixed = el.attrs.fixed === undefined ? null : valueOf(el.attrs.fixed);
-      const follows = el.attrs.parent === undefined ? null : valueOf(el.attrs.parent);
+      const follows = layerRef(el.attrs.parent);
       rows.push({
         id,
         label: el.id,
@@ -454,7 +469,7 @@ export async function tsxTimelineRows(ctx: Context, rel: string): Promise<Timeli
           children: kids.map((k) => k.id),
           keyed: keyed(el),
           ...(filmed ? { depth: fixed?.kind === 'switch' && fixed.on ? ('flat' as const) : ('in' as const) } : {}),
-          ...(follows?.kind === 'text' ? { parent: follows.text } : {}),
+          ...(follows ? { parent: follows } : {}),
         },
         clips: [clip],
       });

@@ -59,7 +59,7 @@ import { t as tr } from 'nsh/i18n';
 import { bind, here, perScope, scoped } from '../scope';
 import { phone } from './phone-mode';
 import { AddFilesButton, Header, Sessions } from './chat-sessions';
-import { FADE, fade, Messages, type Pane } from './chat-list';
+import { FADE, FADING_EDGES, Messages, type Pane } from './chat-list';
 import { codeHits, codebases, mentionRows, mentionOptions, rank, sites, tabTitle, type Option } from './chat-mentions';
 
 /** Below this composer width the model shows its maker's mark alone (Tobs' ICON_ONLY). */
@@ -642,7 +642,8 @@ function stillOf(composition: string, t: number): string | undefined {
   const file = signal<string | undefined>(undefined);
   cache.set(k, file);
   // perf: once per still (by project, composition, time and theme)
-  void rpc('still', { composition, theme, t: [t] }, here())
+  // a chip's picture: kept as a cover (ops/covers.ts), at a card's width
+  void rpc('still', { composition, theme, t: [t], cover: true, width: 640 }, here())
     .then(([f]) => file.set(f?.file))
     .catch(() => undefined);
   return file();
@@ -710,7 +711,6 @@ function Previews(props: { drafts: Draft[] }) {
 
 export function ChatPane() {
   const pane: Pane = { overlay: signal(0), away: signal(false), toEnd: () => {} };
-  const emptyHeight = signal(0);
   const keyboard = keyboardLift();
   return (
     <View
@@ -732,10 +732,9 @@ export function ChatPane() {
             else={
               <Scroll
                 class="flex-1"
-                style={{ maskImage: fade(emptyHeight()) }}
+                fadingEdgeLength={FADING_EDGES}
                 contentClass="gap-(--space-5) px-(--space-5)"
                 contentStyle={{ paddingBottom: FADE + pane.overlay() }}
-                onLayout={bind((e) => emptyHeight.set(e.bounds.size.height))}
                 testID="chat-empty"
               >
                 <Empty icon="message-square" title={tr('chat.empty')} body={tr('chat.empty_body')} />

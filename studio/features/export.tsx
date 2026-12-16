@@ -4,7 +4,7 @@
 // and MCP run too) and lists them in the Exports panel: waiting, exporting, done, failed or stopped; as each renders its pin, the composition stays editable.
 // Once done, the desktop shows the saved path with an action to reveal it; the web version downloads each video. 上传到云端: export-cloud.tsx.
 import { DEFAULT_ICON, LOOK } from '../ui/labels';
-import { compositionIcon, compositionLabel } from './labels';
+import { compositionIcon, compositionLabel, layerName } from './labels';
 import { Scroll, Text, View } from 'nsh';
 import { Dialog } from 'nsh/base';
 import { Button, IconButton } from '../ui/button';
@@ -23,6 +23,7 @@ import { GuideLayer } from './guide';
 import { askPermission, notify } from '../notify';
 import { exportPath } from '../file-url';
 import { deliverExport, fileName } from './export-delivery';
+import { workArea } from './feedback';
 import { exportDestination } from './folder';
 import { DeckOptions, ExportKind, deckBusy, exportDeck, exportKind, resetDeck } from './export-deck';
 import { afterRender, type CloudFields } from './export-cloud';
@@ -131,10 +132,8 @@ const problem = scoped('');
 const sourceLang = () => info()?.langs?.[0];
 /** The scene under the playhead. */
 const sceneNow = () => timeline()?.scenes.find((s) => playhead() >= s.start && playhead() < s.end) ?? timeline()?.scenes.at(-1);
-const stretch = () => {
-  const s = selection();
-  return s && s.from !== undefined && s.to !== undefined && s.to > s.from ? { from: s.from, to: s.to } : null;
-};
+/** The work area, which export can take alone (docs/decisions/timeline.md §7.5). */
+const stretch = () => workArea();
 
 /** The one element picked on the timeline or the preview, any kind: what the dialog can render alone. */
 export const pickedLayer = () => {
@@ -545,7 +544,7 @@ export const picked = scopedComputed(() => {
   if (!one || !tl) return null;
   const t = tl.tracks.find((x) => x.parts.some((p) => p.layer === one.layer && (!one.scene || p.scene === one.scene)));
   if (!t || (!t.asset && !t.component)) return null;
-  return { name: one.layer, asset: t.asset, component: t.component };
+  return { name: layerName(one.layer), asset: t.asset, component: t.component };
 });
 
 /** On the web a bundle goes out as one .moga.zip file: the menu says so. */

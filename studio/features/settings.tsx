@@ -688,13 +688,12 @@ export function Page(props: { id: Section }) {
 
 /** Settings over the panels: its sections down the left (an M3 navigation drawer), the chosen one's page on the right. */
 export function SettingsScreen() {
-  const title = () => SECTIONS.find((x) => x.id === section())!.title;
+  // from the start screen, a section about the project is not there to show: Appearance instead, and the section picked
+  // again once a project is open
+  const shown = (): Section => (!info() && PROJECT_ONLY.includes(section()) ? 'appearance' : section());
+  const title = () => SECTIONS.find((x) => x.id === shown())!.title;
   // Esc leaves, as the rail's 关闭 and the page's back arrow do
   effect(() => keymap.bind({ escape: () => settingsOpen.set(false) }, { when: 'always' }));
-  // from the start screen, a section about the project is not there to show
-  effect(() => {
-    if (!info() && PROJECT_ONLY.includes(section())) section.set('appearance');
-  });
   // a page of its own over everything right of the rail: one solid surface (nothing of the panels shows through), its
   // sections down the left, the section's page on the right
   return (
@@ -712,12 +711,12 @@ export function SettingsScreen() {
               <Press
                 ref={spot(`settings-nav-${x.id}`, () => () => section.set(x.id))}
                 onPress={() => section.set(x.id)}
-                selected={section() === x.id}
+                selected={shown() === x.id}
                 accessibilityLabel={x.title}
                 class="group h-14 flex-row items-center gap-(--space-4) rounded-(--radius-full) px-(--space-5) hover:bg-accent selected:bg-secondary-container"
                 testID={`settings-nav-${x.id}`}
               >
-                <Icon name={x.icon} size={20} tone={section() === x.id ? 'on-secondary-container' : 'muted-foreground'} />
+                <Icon name={x.icon} size={20} tone={shown() === x.id ? 'on-secondary-container' : 'muted-foreground'} />
                 <Text class="text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-muted-foreground group-selected:text-on-secondary-container">
                   {x.title}
                 </Text>
@@ -726,7 +725,7 @@ export function SettingsScreen() {
         </Scroll>
         {/* where MOGA's people are: their marks stacked at the foot, under the sections, always in view */}
         <View class="pb-(--space-3)">
-          <SocialStack selected={section() === 'community'} onPress={() => section.set('community')} />
+          <SocialStack selected={shown() === 'community'} onPress={() => section.set('community')} />
         </View>
       </View>
       <View class="min-h-0 flex-1 overflow-hidden rounded-(--radius-lg) bg-surface-container-lowest my-(--space-3) mr-(--space-3)">
@@ -734,7 +733,7 @@ export function SettingsScreen() {
           <Text class="flex-1 text-(length:--type-title-medium) leading-(--type-title-medium-line) font-semibold text-foreground">{title()}</Text>
         </View>
         <Scroll class="min-h-0 flex-1" contentClass="max-w-3xl gap-(--space-3) px-(--space-6) pb-(--space-6)" testID="settings">
-          {section() ? <Page id={section()} /> : null}
+          {shown() ? <Page id={shown()} /> : null}
         </Scroll>
       </View>
     </View>

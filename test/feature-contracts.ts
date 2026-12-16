@@ -222,7 +222,7 @@ export const reviewed = {
   structure: {
     both: [
       'separate_compositions put_composition new_composition set_format set_label nest_composition nest_elements',
-      'add_adjustment add_sound add_camera add_null set_parent move_camera look_at set_props edit_elements trim_elements move_elements delete_elements',
+      'add_adjustment add_sound add_camera add_null link_value set_parent move_camera look_at set_props edit_elements trim_elements move_elements delete_elements',
       'split_element set_layers set_track add_track move_track delete_track group_elements ungroup_elements set_group',
       'paste_elements slip_elements separate_audio add_elements transform_elements delete_composition write_tsx_nodes',
       'set_tsx_attr set_tsx_attrs apply_preset apply_tool_console apply_tool_gesture bake_control use_template',
@@ -294,7 +294,7 @@ export const prior = {
     'list_compositions get_composition list_tokens folder_bundle package_tags list_packages taste',
     'list_styles list_motion used_in element_params read_item timeline search read_tsx list_presets performance_keys',
     'control_bake_target tool_console_target tool_panel tool_gesture_target browse list_templates get_template camera_rig',
-    'preview_component lint motion elements_at still look profile sheet preview compare',
+    'lint motion elements_at still look profile sheet preview compare',
   ].join(' '),
   person: [
     'open_pack hub_publish hub_yank hub_checkout hub_cancel_plan hub_test_checkout hub_test_change hub_test_cancel',
@@ -310,6 +310,6 @@ export const prior = {
   external: [
     'new_project cut_still bake proxy_demand jobs cancel export_project pack_project open_project chat_context',
     'wait_assignments list_assignments read_assignment pending_changes upload_part info list_fonts timeline_rows',
-    'list_skills bake_status logs list_projects working_projects',
+    'list_skills bake_status logs list_projects working_projects prompt_preview',
   ].join(' '),
 } satisfies Access;

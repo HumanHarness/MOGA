@@ -269,3 +269,31 @@ test('still: width shrinks a cover, and is refused without one', async (t) => {
   assert.match(s.file, /^out\/covers\/.+@320\.webp$/);
   await assert.rejects(registry.run('still', { composition: 'promo', t: [1], width: 320 }, ctx), /width is for a cover/);
 });
+
+test('a cover drawn at the width asked (the engine shrinks on the GPU) is kept at it alone', async (t) => {
+  const dir = tmpProject('sample');
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const ctx = createContext(dir);
+  const asked: (number | undefined)[] = [];
+  const draw = async (out: string, frames: number[], width?: number) => {
+    asked.push(width);
+    fs.mkdirSync(out, { recursive: true });
+    return frames.map((frame) => {
+      const file = path.join(out, `f${frame}.png`);
+      fs.writeFileSync(file, png(width ?? 1920, width ? Math.round((width * 9) / 16) : 1080));
+      return { frame, t: frame / 30, file };
+    });
+  };
+  const [card] = await covers(ctx.project, ctx.outDir, { composition: 'promo' }, [30], FPS, 'light', draw, 640);
+  assert.deepEqual(asked, [640]);
+  assert.equal(webpWidth(fs.readFileSync(card!.file)), 640);
+  assert.deepEqual(
+    fs.readdirSync(path.dirname(card!.file)).filter((f) => !f.startsWith('.')),
+    [path.basename(card!.file)],
+    'no whole PNG beside it',
+  );
+  // asked whole, it is drawn whole
+  const [whole] = await covers(ctx.project, ctx.outDir, { composition: 'promo' }, [30], FPS, 'light', draw);
+  assert.deepEqual(asked, [640, undefined]);
+  assert.equal(PNG.sync.read(fs.readFileSync(whole!.file)).width, 1920);
+});
