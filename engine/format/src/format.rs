@@ -3192,6 +3192,8 @@ const SWITCHES: [&str; 5] = ["off", "solo", "muted", "locked", "label"];
 const LABELS: [&str; 8] = [
     "amber", "blue", "clay", "green", "pink", "purple", "red", "teal",
 ];
+/// how a drawn element's picture mixes with what is under it (a group's `blend`, on one element)
+const BLEND: Spec = p("blend", Type::Blend, true, None);
 const BOOLEAN: &[Spec] = &[DRAW[0], DRAW[1], DRAW[2], DRAW[3], DRAW[4], DRAW[5]];
 const DRAW: [Spec; 6] = [
     p("fill", Type::Color, false, None),
@@ -3589,7 +3591,31 @@ fn specs(kind: Option<Kind>) -> Vec<&'static Spec> {
         Some(Kind::Shadow) => SHADOW,
     };
     let place: &[Spec] = if kind.is_some() { PLACE } else { &[] };
-    place.iter().chain(own.iter()).collect()
+    // what draws a picture of its own blends it with what is under it, as a group does (a group has its own `blend`)
+    let blend: &[Spec] = match kind {
+        Some(
+            Kind::Rect
+            | Kind::Ellipse
+            | Kind::Polygon
+            | Kind::Star
+            | Kind::Path
+            | Kind::Morph
+            | Kind::Union
+            | Kind::Intersect
+            | Kind::Subtract
+            | Kind::Xor
+            | Kind::Text
+            | Kind::Image
+            | Kind::Video
+            | Kind::Shader
+            | Kind::Html
+            | Kind::Repeat
+            | Kind::Row
+            | Kind::Column,
+        ) => &[BLEND],
+        _ => &[],
+    };
+    place.iter().chain(own.iter()).chain(blend.iter()).collect()
 }
 
 fn tag_kind(tag: &str) -> Option<Kind> {
@@ -10467,7 +10493,42 @@ impl Node {
 
     fn paint(&self, t: At, cx: &Cx, items: &mut Vec<Item>) {
         let start = items.len();
+        // an element blended on its own is drawn in a layer of its own with that blend, as a group of one is
+        let blend = match self.kind {
+            Kind::Group => LayerBlend::Normal,
+            _ => match self.str_at("blend", t.t).as_deref() {
+                Some("multiply") => LayerBlend::Multiply,
+                Some("screen") => LayerBlend::Screen,
+                Some("add") => LayerBlend::Add,
+                _ => LayerBlend::Normal,
+            },
+        };
+        let own = blend != LayerBlend::Normal;
+        if own {
+            items.push(Item::Push {
+                matrix: [1.0, 0.0, 0.0, 1.0, 0.0, 0.0],
+                opacity: 1.0,
+                clip: None,
+                corners: None,
+                grade: None,
+                blend,
+                mask: None,
+                streak: None,
+                blur: 0.0,
+                warp: None,
+                filter: None,
+                displace: None,
+            });
+        }
+        let inner = items.len();
         self.draw(t, cx, items);
+        if own {
+            if items.len() == inner {
+                items.truncate(start);
+            } else {
+                items.push(Item::Pop);
+            }
+        }
         if items.len() > start && !self.id.is_empty() {
             MARKS.with(|m| {
                 if let Some(m) = m.borrow_mut().as_mut() {
@@ -14918,6 +14979,30 @@ void main() { gl_FragColor = vec4(uTint * uSpeed + uDeep + uC[1] + uOrigin.x, 1.
         close(call(Func::Seeded, &[42.0, 1.0]), 0.44829055899754167);
         close(call(Func::Seeded, &[42.0, 2.0]), 0.8524657934904099);
         close(call(Func::Seeded, &[0.0, 0.0]), 0.6270739405881613);
+    }
+
+    #[test]
+    fn a_drawn_element_blends_on_its_own() {
+        let out = compile(
+            r##"export default (
+  <Composition id="t" width={400} height={400}>
+    <Text id="a" text="add" blend="add" color="#f00" />
+    <Rect id="b" w={10} h={10} fill="#0f0" blend="screen" />
+    <Rect id="c" w={10} h={10} fill="#00f" />
+  </Composition>
+);"##,
+        );
+        assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+        let items = out.comp.unwrap().frame(0.0).items;
+        let blends: Vec<LayerBlend> = items
+            .iter()
+            .filter_map(|i| match i {
+                Item::Push { blend, .. } => Some(*blend),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(blends, [LayerBlend::Add, LayerBlend::Screen]);
+        assert_eq!(items.iter().filter(|i| matches!(i, Item::Pop)).count(), 2);
     }
 
     #[test]
