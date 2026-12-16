@@ -5,7 +5,7 @@
 // and Shift+C quotes it. The one edit is Delete (Backspace), which takes what is picked out, as its right-click menu
 // does, undone by ⌘Z.
 import { effect, keymap, platform, signal, Storage } from 'nsh';
-import { composition, loadProject, noteOn, openTab, paletteOpen, playhead, playing, selection, tell, timeline, tellError } from './store';
+import { composition, loadProject, noteAt, noteComposition, openTab, paletteOpen, playhead, playing, selection, tell, timeline, tellError } from './store';
 import { settingsOpen } from './features/settings-open';
 import { rpc } from './api';
 import { paramWrites } from './timeline-read';
@@ -254,7 +254,8 @@ export const ACTIONS: Action[] = [
     // the pick toolbar's 批注: the words on what is picked; nothing picked, what the preview shows, whole, at the playhead
     keys: 'c',
     run: () => {
-      if ((!composition() && !noteOn()) || !free()) return;
+      // a composition's tab, in JSON or in TSX, or a library item that takes notes
+      if (!noteAt() || !free()) return;
       if ((selection() || keyPicked().size) && !subject()) sayAboutIt();
       else commentOnPreviewed();
     },
@@ -425,7 +426,7 @@ export const ACTIONS: Action[] = [
     // the toolbar's 引用: what is picked, else what the preview shows (批注's subject); into the composer, not sent
     keys: 'shift+c',
     run: () => {
-      if (!composition() || !free()) return;
+      if (!noteComposition() || !free()) return;
       if ((selection() || keyPicked().size) && !subject()) quoteSelection(selection());
       else quotePreviewed();
     },

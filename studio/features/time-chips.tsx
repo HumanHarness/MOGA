@@ -9,7 +9,7 @@ import { LOOK } from '../ui/labels';
 import { TOUCH } from '../ui/touch';
 import { inContent } from '../ui/zoom';
 import { scrubCursor } from '../ui/cursors';
-import { duration, selection } from '../store';
+import { selection } from '../store';
 import { addEnd, clockEnd, dropEnd, frameLen, hasEnd, moveEnd, moveStart, seek, span, subject } from './feedback';
 
 /** The start's colour and the end's, the same on the chips and on the play bar. */
@@ -27,7 +27,7 @@ const PX = 3;
 export function TimeChips(props: { id: string }) {
   const size = TOUCH ? 'lg' : 'sm';
   // the film's length, or a sound's in its own tab
-  const d = () => duration() || clockEnd();
+  const d = clockEnd;
   return (
     <View class="min-w-0 shrink flex-row items-center gap-(--space-2)" testID={props.id}>
       <View class="shrink-0" tooltip={<Hint>{tr('range.start', { at: secs(span().from) })}</Hint>}>
