@@ -18,12 +18,17 @@ async function readNote(id: string, unread = false) {
   await w.run(refresh);
 }
 
+/** Looks at a piece without opening it (its row in 反馈 unfolded): the playhead goes to it, and it is read. */
+export function peekSaid(it: Item) {
+  seek(it.t);
+  if (it.note?.unread) void readNote(it.note.id);
+}
+
 /** Opens what a tick marks: the playhead goes to it and its card opens over the frame (a mark is a note too). */
 export function openSaid(it: Item) {
-  seek(it.t);
-  noteFocused.set(it.note?.id ?? it.example?.id ?? null);
   // opening it is reading it
-  if (it.note?.unread) void readNote(it.note.id);
+  peekSaid(it);
+  noteFocused.set(it.note?.id ?? it.example?.id ?? null);
   // opening it is seeing that what it is about was made again: the mark goes, shown on this card until it closes
   const rebuilt = new Set((it.targets ?? []).flatMap((x, i) => (x.rebuilt ? [i] : [])));
   rebuiltShown.set(it.note && rebuilt.size ? { id: it.note.id, at: rebuilt } : null);

@@ -54,8 +54,14 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.screenshot(out(`feedback-hub-skill-${colorScheme}`));
     await app.press('id:feedback-say-send');
     await app.waitUntil(() => app.value('id:feedback-say-input') === '', { timeout: 5000 });
-    // an opened note: its follow-up is the same field, at the panel's foot where the new note's was
+    // a row unfolds in place: its people, a field to answer and the way to its whole thread
     await app.press('text:标题出现太慢');
+    await app.waitFor('id:feedback-unfolded', { timeout: 5000 });
+    await app.waitFor('id:feedback-unfolded >> id:note-follow-input', { timeout: 3000 });
+    await app.wait(300);
+    await app.screenshot(out(`feedback-hub-unfolded-${colorScheme}`));
+    // an opened note: its follow-up is the same field, at the panel's foot where the new note's was
+    await app.press('id:feedback-open-thread');
     await app.waitFor('id:feedback-detail', { timeout: 5000 });
     await app.waitFor('id:note-follow-slash', { timeout: 3000 });
     expect(app.shows('id:feedback-say')).toBe(false);

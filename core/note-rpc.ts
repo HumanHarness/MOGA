@@ -22,6 +22,13 @@ const noteMentions = {
   description:
     "What else it points at (a person's @ in the Studio), each kind:id: element:<composition>/<id>, composition:<name>, note:<id>, example:<id>, reference:<path>, media:<path> (a picture is a reference the person attached: look { media } at it and match it), asset:<name>; and skill:<name>, the skill the person asked to work with (a / in the Studio): read it (lookup skill:<name>) and follow it",
 } as const;
+/** An agent's words on a note: Markdown that cites what it means as the chat's replies do (agent/ref-material.ts
+ * CITING), which the Studio draws as chips in the line (studio/features/thread-message.tsx). */
+const said = (what: string) =>
+  ({
+    type: 'string',
+    description: `${what}. Markdown; point at what you changed or mean in the words with a mention, which the Studio shows as a chip that opens it (do not write its name again beside it): <mention kind="element" composition="<composition>" id="<element id>"/>, <mention kind="composition" id="<name>"/>, <mention kind="asset" id="<name>"/>, <mention kind="media" id="<path>"/>, <mention kind="reference" id="<path>"/>, <mention kind="commit" id="<commit>"/>. Use only ids a tool answer gave you.`,
+  }) as const;
 const threadInputs = {
   judge_feedback: {
     type: 'object',
@@ -41,7 +48,7 @@ const threadInputs = {
     properties: {
       ...subject,
       id: { type: 'string', description: 'Note id' },
-      text: { type: 'string', minLength: 1, description: 'The reply' },
+      text: { ...said('The reply'), minLength: 1 },
       mentions: noteMentions,
     },
   },
@@ -68,7 +75,13 @@ const threadInputs = {
   review_note: {
     type: 'object',
     required: ['id', 'verdict'],
-    properties: { ...subject, id: { type: 'string' }, verdict: { enum: ['accepted', 'not_fixed'] }, text: { type: 'string' }, mentions: noteMentions },
+    properties: {
+      ...subject,
+      id: { type: 'string' },
+      verdict: { enum: ['accepted', 'not_fixed'] },
+      text: said('What is still wrong, or why it is fixed'),
+      mentions: noteMentions,
+    },
   },
 } as const;
 

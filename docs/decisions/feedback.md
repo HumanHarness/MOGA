@@ -327,13 +327,19 @@ which say who works rather than what the person does here.
 
 - The header holds the two sides as icons, their names in tooltips, and the agent the person works with as one more
   icon whose menu says what each choice means. No words sit in the header.
-- 批注 is the more exact feedback: a piece names what it is about and when. A row opens the piece in the panel as a
+- 批注 is the more exact feedback: a piece names what it is about and when. A row, folded, says its words, when and
+  what about, with its tags and the people in its thread (their pictures overlapping) at its foot and the split button
+  that settles it. Pressed, it unfolds in place, one at a time: its latest three replies, the verdict on a fix, a field
+  to answer and a press to the next piece, so most feedback is answered without leaving the list
+  ([below](#thread-people)). Its whole thread opens as a page of its own: the panel shows the piece as a
   thread, as a group chat's thread reads: a line saying what it is about under a back button, then its messages, the
   piece itself first (who said it, its words and pictures, one chip per target: a press moves the playhead to it and
   picks it; a gone one is struck through and goes nowhere; its tags) and every reply after it, from people and agents.
   The messages are nsh's virtualized list: it opens at the latest, at the bottom, with the last ten made, and more
   come as it is scrolled to the top. What the person does with it (the verdict on a fix, 暂不处理, 标为已解决) sits
   above the field at the panel's foot; a settled piece has no field, only 重新打开, until it is opened again.
+  标为已解决 and 暂不处理 are one M3 split button of icons, the same in a folded row and on the thread; more ways to
+  close a piece would go to a ⋯ menu on its second half.
 - The batch ([studio §17](studio.md#feedback-batch)) sits at 批注's foot, closed to one line while a piece is open.
 - Above it, a field takes a note with nothing picked: about what the tab shows at the playhead, naming what it is about
   by @, a skill by / and a look by a reference picture, as the selection toolbar's words do
@@ -374,8 +380,25 @@ follow-up can ask for a skill or bring a picture as the note did.
 
 Enforced by: `NoteField` in `studio/features/note-field.tsx` (反馈's new note and follow-up), `mentionEditor` in
 `studio/features/say-mentions.tsx` (those and the selection toolbar's words), `Pictures` in
-`studio/features/feedback-panel.tsx`, `agent/note-asks.ts` (what the built-in agent is handed), `noteMentions` in
+`studio/features/thread-message.tsx`, `agent/note-asks.ts` (what the built-in agent is handed), `noteMentions` in
 `core/note-rpc.ts` (what an outside agent reads). `test/chat.test.ts`, `studio/test/feedback-hub.test.tsx`.
+
+<a id="thread-people"></a>
+
+**Who says what in a thread.** Each message reads as a chat's: the speaker's picture in a column of its own, then
+their name and how long ago, their words, what they point at as chips (a composition, an element, an asset, a picture
+or a clip, a `/skill`: pressed, it opens; gone, it is struck through and its tooltip says so) and the pictures they
+brought. A person shows their account's picture. An agent shows a shape of the M3 Expressive loading indicator, in a
+colour of its own, named by the program its MCP client reports (Claude Code, Codex, Cursor) or as MOGA Agent for the
+built-in one. The shape and colour follow from which agent it is, so it is the same one on every copy of a project
+and to every person on it with nothing stored; MCP does not say which model runs an agent, so a thread names the
+program. An agent's words are Markdown with `<mention/>`s in the line, as its chat replies are, whether it answered
+in MOGA's chat or over MCP: `reply_note` and `review_note` describe the form, and the Studio draws each as a chip.
+
+Enforced by: `ThreadMessage` in `studio/features/thread-message.tsx`, `studio/features/people.tsx`,
+`NoteMentions` in `studio/features/note-mentions.tsx`, `said` in `core/note-rpc.ts`, `Row` and `Unfolded` in
+`studio/features/feedback-panel.tsx`, `Settle` in `studio/features/note-detail.tsx`.
+`studio/test/feedback-hub.test.tsx`.
 
 ## Migration
 
