@@ -81,6 +81,8 @@ pub struct Prop {
     pub value: Option<serde_json::Value>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub keys: Vec<[f64; 2]>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub stops: Vec<(f64, serde_json::Value)>,
 }
 
 /// Each attribute the compiler read on element `id`, by name, with its value at composition time `t`; none when
@@ -108,6 +110,8 @@ pub fn props(c: &Comp, id: &str, t: f64) -> Option<Vec<Prop>> {
                 Param::Expr(_) => "expression",
                 Param::Arg(_) => "argument",
                 Param::Colors(_) => "colour keys",
+                Param::Steps(k) if matches!(k.first(), Some((_, Value::Bool(_)))) => "switch keys",
+                Param::Steps(_) => "text keys",
                 Param::PathOf(_) => "path expression",
                 Param::ColorIf(_) => "colour choice",
             };
@@ -119,6 +123,26 @@ pub fn props(c: &Comp, id: &str, t: f64) -> Option<Vec<Prop>> {
                 name,
                 kind,
                 value: c.value_at(id, name, t),
+                stops: match p {
+                    Param::Colors(k) => k
+                        .iter()
+                        .map(|(at, _, _, raw)| (*at, raw.clone().into()))
+                        .collect(),
+                    Param::Steps(k) => k
+                        .iter()
+                        .filter_map(|(at, v)| {
+                            Some((
+                                *at,
+                                match v {
+                                    Value::Bool(b) => (*b).into(),
+                                    Value::Str(s) => s.clone().into(),
+                                    _ => return None,
+                                },
+                            ))
+                        })
+                        .collect(),
+                    _ => Vec::new(),
+                },
                 keys,
             }
         })

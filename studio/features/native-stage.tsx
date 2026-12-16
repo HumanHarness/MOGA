@@ -49,6 +49,7 @@ type Msg = {
   seq?: number;
   composition?: string;
   tsx?: string;
+  tune?: unknown;
   /** a Hub package and one of its items (`component:<tag>`, `composition:<name>`), played before it is imported */
   package?: string;
   item?: string;
@@ -77,6 +78,7 @@ function sourceUrl(m: Msg): string {
       ? { tsx: m.tsx }
       : { composition: m.composition ?? '', ...(m.theme ? { theme: m.theme } : {}) };
   const q = new URLSearchParams({
+    ...(m.tsx && m.tune ? { tune: JSON.stringify(m.tune) } : {}),
     ...what,
     ...(m.version !== undefined ? { version: m.version } : {}),
     ...(m.branch !== undefined ? { branch: m.branch } : {}),

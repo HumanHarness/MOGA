@@ -83,3 +83,64 @@ fn parent_from_graph_is_the_same_sibling_as_a_literal() {
     assert!(compile(&body.replace("ref(\"rig\")", "ref(\"p\")")).errors() > 0);
     assert!(compile(&body.replace("ref(\"rig\")", "ref(\"absent\")")).errors() > 0);
 }
+
+#[test]
+fn a_switch_drives_geometry_until_its_exact_key_even_when_seeking_back() {
+    let out =
+        compile(r#"<Part id="a" accent={[{at:0,value:true},{at:1,value:false}]}/><Part id="b"/>"#);
+    assert_eq!(out.errors(), 0, "{:?}", out.diagnostics);
+    let c = out.comp.unwrap();
+    for (t, w) in [(1., 10.), (29. / 30., 30.), (0., 30.), (1.5, 10.)] {
+        let widths = c
+            .frame(t)
+            .items
+            .into_iter()
+            .filter_map(|i| match i {
+                Item::Box { w, .. } => Some(w),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(widths, vec![w, 10.]);
+    }
+    assert!(compile(r#"<Part id="a" accent={[{at:0,value:true,ease:'linear'}]}/>"#).errors() > 0);
+}
+
+#[test]
+fn a_component_colour_reaches_the_shader_and_holds_only_when_requested() {
+    let part = r##"export const params={tint:{type:'color',default:'#00ff00'}};
+    export default ()=>(<Shader id="s" w={60} h={60} uTint={tint}
+      frag="uniform vec3 uTint; void main(){gl_FragColor=vec4(uTint,1.0);}" />);"##;
+    let main = r##"import Part from './part.tsx';
+    export default (<Composition id="c" width={100} height={100} fps={30} duration={3}>
+      <Part id="a" tint={[{at:0,value:'#ff0000'},{at:1,value:'#0000ff'},{at:2,value:'#ff0000',ease:'hold'}]} />
+    </Composition>);"##;
+    let out = compile_files("main.tsx", &|s| match s {
+        "main.tsx" => Some(main.into()),
+        "part.tsx" => Some(part.into()),
+        _ => None,
+    });
+    assert_eq!(out.errors(), 0, "{:?}", out.diagnostics);
+    let c = out.comp.unwrap();
+    for (t, expected) in [
+        (2., [255, 0, 0, 255]),
+        (1.5, [0, 0, 255, 255]),
+        (0.5, [128, 0, 128, 255]),
+        (0., [255, 0, 0, 255]),
+    ] {
+        let frame = c.frame(t);
+        let Some(Item::Shader { uniforms, .. }) = frame
+            .items
+            .iter()
+            .find(|i| matches!(i, Item::Shader { .. }))
+        else {
+            panic!("expected shader")
+        };
+        let tint = &uniforms.iter().find(|(name, _)| name == "uTint").unwrap().1;
+        assert_eq!(
+            tint.iter()
+                .map(|v| (v * 255.).round() as u8)
+                .collect::<Vec<_>>(),
+            expected
+        );
+    }
+}

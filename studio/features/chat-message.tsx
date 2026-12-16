@@ -31,7 +31,8 @@ import {
   prefill,
 } from '../store';
 import { quoteLabel } from './describe';
-import { aboutOf, Calls, iconOf, toolName, type Call } from './calls';
+import { Proposal } from './graph-focus';
+import { baseName, aboutOf, Calls, iconOf, toolName, type Call } from './calls';
 import { TurnChanges } from './review';
 import { openComparison } from './version-grid';
 import { comparisonsOf } from './call-touches';
@@ -298,6 +299,18 @@ export function Reply(props: { m: Message }) {
           )}
         </Each>
       </ReplyComparisons.Provider>
+      <Each
+        of={
+          props.m.status === 'done'
+            ? (props.m.tools ?? []).filter(
+                (c) => baseName(c.name) === 'element_params' && c.ok && c.input && typeof c.input === 'object' && 'proposeMapping' in c.input,
+              )
+            : []
+        }
+        key="index"
+      >
+        {(c) => <Proposal input={c().input} />}
+      </Each>
       <Each of={comparisons()} key="index">
         {(item, i) => (
           <View class="flex-row">
