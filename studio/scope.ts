@@ -12,7 +12,7 @@
 // after an await only in `s.run(…)`. With one window open, all three are the same scope.
 //
 // State every window shares (settings, the theme, the server, updates) stays a plain signal.
-import { computed, context, effect, signal, untracked, type Accessor, type Signal, type SignalOptions } from 'nsh';
+import { computed, context, effect, linkedSignal, signal, untracked, type Accessor, type Signal, type SignalOptions } from 'nsh';
 import { focusedWindow } from 'nsh/desktop';
 
 export type Win = {
@@ -132,6 +132,19 @@ export type Scoped<T> = Signal<T> & {
  * they are read in, so `op(…).then(x.set)` writes where it was asked from. */
 export function scoped<T>(init: T, options?: SignalOptions<T>): Scoped<T> {
   const of = perScope(() => signal<T>(init, options));
+  const f = (() => of()()) as Scoped<T>;
+  Object.defineProperties(f, {
+    set: { get: () => of().set },
+    update: { get: () => of().update },
+  });
+  f.of = of;
+  return f;
+}
+
+/** A linked signal per scope (`linkedSignal`): `fn`, worked out in its scope, until it is set; set, it holds until what
+ * `fn` reads changes, and then `fn` is its value again. Made with the scope, as `scopedComputed`. */
+export function scopedLinked<T>(fn: () => T, options?: SignalOptions<T>): Scoped<T> {
+  const of = perScope((s) => linkedSignal<T>(() => s.run(fn), options));
   const f = (() => of()()) as Scoped<T>;
   Object.defineProperties(f, {
     set: { get: () => of().set },
