@@ -2246,7 +2246,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
     run: async (ctx, i) => {
       needTarget(i);
       const frames = i.t.map((t: number | string) => toFrame(ctx, i, t));
-      const draw = (outDir: string, requested = frames) => ctx.renderer.stills(target(i), requested, { theme: i.theme, outDir });
+      const draw = (outDir: string, requested = frames, width?: number) => ctx.renderer.stills(target(i), requested, { theme: i.theme, outDir, width });
       if (i.width && !i.cover) throw new Error('width is for a cover: ask with cover: true');
       const files = i.cover ? await covers(ctx.project, ctx.outDir, target(i), frames, fpsOf(ctx, i), i.theme, draw, i.width) : await draw(stillsDir(ctx, i));
       return files.map((f) => ({ frame: f.frame, t: +f.t.toFixed(3), file: rel(ctx, f.file) }));

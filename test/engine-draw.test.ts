@@ -35,6 +35,33 @@ const fake = (dir: string) => {
 const fs = require('node:fs'), path = require('node:path'), { spawnSync } = require('node:child_process');
 const a = process.argv.slice(2), v = (k) => a[a.indexOf(k) + 1], has = (k) => a.includes(k);
 fs.appendFileSync(${JSON.stringify(path.join(dir, 'calls'))}, a.join(' ') + '\\n');
+if (has('--serve')) {
+  // the engine protocol: { width, height } and RGBA for pixels, a 4-byte length before each part
+  let buf = Buffer.alloc(0), json = null;
+  const put = (o, bytes = Buffer.alloc(0)) => {
+    for (const b of [Buffer.from(JSON.stringify(o)), bytes]) {
+      const n = Buffer.alloc(4);
+      n.writeUInt32LE(b.length);
+      process.stdout.write(Buffer.concat([n, b]));
+    }
+  };
+  process.stdin.on('data', (d) => {
+    buf = Buffer.concat([buf, d]);
+    while (buf.length >= 4 && buf.length >= 4 + buf.readUInt32LE(0)) {
+      const part = buf.subarray(4, 4 + buf.readUInt32LE(0));
+      buf = buf.subarray(4 + part.length);
+      if (!json) { json = JSON.parse(part.toString()); continue; }
+      const req = json;
+      json = null;
+      if (req.op === 'load') put({ diagnostics: [] });
+      else if (req.op === 'meta') put({ width: 320, height: 180, rate: { num: 30, den: 1 }, frames: 120, duration: 4 });
+      else if (req.op === 'pageBake') put({ pages: [], none: true });
+      else if (req.op === 'pixels') put({ width: 32, height: 18 }, Buffer.alloc(32 * 18 * 4, 255));
+      else put({ error: 'not ' + req.op });
+    }
+  });
+  return;
+}
 if (has('--summary')) {
   console.log(JSON.stringify({ composition: { id: 'film', width: 320, height: 180, fps: 30, duration: 4, elements: [] }, diagnostics: [] }));
   process.exit(0);
@@ -121,7 +148,8 @@ test('still, look, preview and render of a TSX composition go to the engine', as
     );
   });
   const calls = fs.readFileSync(path.join(tools, 'calls'), 'utf8');
-  assert.match(calls, /--source \S+film\.tsx --media \S+ --from 0 --to 45 --step 45 --out/);
+  // stills from the project's engine kept running (ops/engine-session.ts), started once for the still and the look
+  assert.equal(calls.match(/^--serve --media \S+$/gm)?.length, 1, calls);
   assert.match(calls, /--from 0 --to 29 --encode/);
 });
 

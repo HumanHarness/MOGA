@@ -508,7 +508,8 @@ export class Renderer extends JobRunner {
   }
 
   // PNG per frame number, transparent where the composition paints nothing. Not cached: goldens and checks want a fresh paint.
-  stillsE(target: Target, frames: number[], o: { theme?: Theme; outDir: string; scale?: number }): Effect.Effect<Still[], RenderError> {
+  // `width` asks for them at most that wide (a cover): the engine honours it (ops/engine-draw.ts), this leaves it to covers.
+  stillsE(target: Target, frames: number[], o: { theme?: Theme; outDir: string; scale?: number; width?: number }): Effect.Effect<Still[], RenderError> {
     return Effect.scoped(
       Effect.gen({ self: this }, function* () {
         fs.mkdirSync(o.outDir, { recursive: true });
@@ -612,7 +613,7 @@ export class Renderer extends JobRunner {
   video(target: Target, o: VideoOptions): Promise<VideoResult> {
     return this.run(this.videoE(target, o));
   }
-  stills(target: Target, frames: number[], o: { theme?: Theme; outDir: string; scale?: number }): Promise<Still[]> {
+  stills(target: Target, frames: number[], o: { theme?: Theme; outDir: string; scale?: number; width?: number }): Promise<Still[]> {
     return this.run(this.stillsE(target, frames, o));
   }
 

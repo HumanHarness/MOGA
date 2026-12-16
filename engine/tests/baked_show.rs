@@ -61,10 +61,12 @@ fn a_frame_shown_from_its_bake_draws_as_the_frame_does() {
     assert_ne!(k, key(&mut s, 15, "rev-1"));
     assert_eq!(k, key(&mut s, 50, "rev-1"));
 
-    let Step::Read(frame) = answer(&mut s, json!({ "op": "pixels", "at": at(0) }), None) else {
+    let Step::Read(frame, None) = answer(&mut s, json!({ "op": "pixels", "at": at(0) }), None)
+    else {
         panic!("pixels")
     };
-    let (w, h, px) = pollster::block_on(protocol::read(&mut s.painter, &mut gpu, &frame)).unwrap();
+    let (w, h, px) =
+        pollster::block_on(protocol::read(&mut s.painter, &mut gpu, &frame, None)).unwrap();
     assert_eq!((w, h), (96, 54));
     let name = format!("{k}.rgba.z");
     let Step::Data(_, file) = answer(
@@ -84,7 +86,7 @@ fn a_frame_shown_from_its_bake_draws_as_the_frame_does() {
         panic!("show")
     };
     let (sw, sh, again) =
-        pollster::block_on(protocol::read(&mut s.painter, &mut gpu, &shown)).unwrap();
+        pollster::block_on(protocol::read(&mut s.painter, &mut gpu, &shown, None)).unwrap();
     assert_eq!((sw, sh), (w, h));
     let worst = px
         .iter()
