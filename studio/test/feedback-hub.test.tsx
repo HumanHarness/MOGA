@@ -32,12 +32,19 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.wait(300);
     await app.screenshot(out(`feedback-hub-builtin-${colorScheme}`));
     await app.press('id:feedback-batch');
+    // a note written straight in the panel, with nothing picked: it waits in the batch
+    const before = app.texts().find((x) => x.startsWith('交给 Agent · '));
+    await app.type('id:feedback-say-input', `面板里直接写的批注 ${colorScheme}`);
+    await app.press('id:feedback-say-send');
+    await app.waitUntil(() => app.texts().find((x) => x.startsWith('交给 Agent · ')) !== before, { timeout: 5000 });
+    await app.wait(300);
+    await app.screenshot(out(`feedback-hub-say-${colorScheme}`));
     // and back to the conversation
     await app.press('id:hub-chat');
     await app.waitFor('id:chat-pane', { timeout: 3000 });
     // an agent outside MOGA: no conversation side, 批注 only
     await app.press('id:hub-mode');
-    await app.press('text:外部 Agent（MCP、CLI）：只用批注');
+    await app.press('id:hub-mode-mcp');
     await app.waitFor('id:feedback-panel', { timeout: 3000 });
     expect(app.shows('id:hub-chat')).toBe(false);
     expect(app.shows('id:chat-pane')).toBe(false);
@@ -45,6 +52,6 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.screenshot(out(`feedback-hub-mcp-${colorScheme}`));
     // back to the built-in agent, so the next run starts as the demo does
     await app.press('id:hub-mode');
-    await app.press('text:内置 Agent：对话和批注');
+    await app.press('id:hub-mode-builtin');
     await app.waitFor('id:hub-chat', { timeout: 3000 });
   }, 90000);

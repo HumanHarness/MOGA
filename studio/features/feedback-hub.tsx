@@ -5,13 +5,15 @@
 // MOGA has no conversation here, so 批注 is all the panel shows.
 //
 // The panel keeps the conversation's id (`chat`): layouts, the rail's order and what a person took off the rail are
-// kept by it, and the retired 批注 panel's place goes to it (panels.tsx restore).
-import { View } from 'nsh';
+// kept by it. Its header's controls look and act as the preview's do (preview.tsx Toolbar): small icon buttons,
+// standard while off and tonal while on or open, a menu opening under its button.
+import { signal, Text, View } from 'nsh';
+import { Button as Press, Popover } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
 import { onScope } from '../scope';
 import { registerPanel } from '../panels';
-import { IconButton } from '../ui/button';
-import { Picker } from '../ui/select';
+import { Hint, IconButton } from '../ui/button';
+import { Icon, type IconName } from '../ui/icon';
 import { ChatPane } from './chat';
 import { FollowToggle } from './follow';
 import { FeedbackPane, waitingCount } from './feedback-panel';
@@ -21,7 +23,7 @@ import { hubView, type HubView } from './hub-view';
 /** The two sides as icons, their names in tooltips; one side alone has no switch. */
 function Sides() {
   const side = (v: HubView, icon: 'message-square-text' | 'message-square', label: string) => (
-    <IconButton icon={icon} size="sm" selected={hubShown() === v} label={label} onPress={() => hubView.set(v)} testID={`hub-${v}`} />
+    <IconButton icon={icon} size="sm" variant={hubShown() === v ? 'tonal' : 'standard'} label={label} onPress={() => hubView.set(v)} testID={`hub-${v}`} />
   );
   return (
     <If when={agentMode() === 'builtin'}>
@@ -33,24 +35,60 @@ function Sides() {
   );
 }
 
-/** The agent this person works with on this project, an icon; what each means is in its menu. */
+const MODES: { mode: AgentMode; icon: IconName; title: string; detail: string }[] = [
+  { mode: 'builtin', icon: 'bot', title: 'feedback.to_chat', detail: 'hub.mode_builtin' },
+  { mode: 'mcp', icon: 'plug', title: 'feedback.outside', detail: 'hub.mode_mcp' },
+];
+
+/** The agent this person works with on this project, as the preview's history button is: an icon that opens a menu
+ * under it, where each choice says what it means. */
 function ModeMenu() {
+  const open = signal(false);
+  const now = () => MODES.find((m) => m.mode === agentMode())!;
   return (
-    <Picker
-      compact
-      wide
-      chevron={false}
+    <Popover
+      open={open()}
+      onOpenChange={({ open: o }) => open.set(o)}
+      placement="bottom"
       align="end"
-      size="sm"
-      label={tr('hub.mode')}
-      value={agentMode()}
-      items={[
-        { value: 'builtin', title: tr('hub.mode_builtin'), icon: 'bot' },
-        { value: 'mcp', title: tr('hub.mode_mcp'), icon: 'plug' },
-      ]}
-      onChange={(v) => setAgentMode(v as AgentMode)}
-      testID="hub-mode"
-    />
+      offset={6}
+      margin={8}
+      popupClass="w-80 gap-(--space-1) rounded-(--radius-lg) bg-surface-container-high p-(--space-2) shadow-lg"
+      trigger={
+        <View tooltip={<Hint off={open()}>{`${tr('hub.mode')} · ${tr(now().title)}`}</Hint>}>
+          <IconButton
+            icon={now().icon}
+            label={tr('hub.mode')}
+            size="sm"
+            variant={open() ? 'tonal' : 'standard'}
+            onPress={() => open.set(!open())}
+            testID="hub-mode"
+          />
+        </View>
+      }
+    >
+      {MODES.map((m) => (
+        <Press
+          onPress={() => {
+            setAgentMode(m.mode);
+            open.set(false);
+          }}
+          selected={agentMode() === m.mode}
+          accessibilityLabel={tr(m.title)}
+          class="flex-row items-center gap-(--space-3) rounded-(--radius) px-(--space-3) py-(--space-2) hover:bg-accent selected:bg-secondary-container"
+          testID={`hub-mode-${m.mode}`}
+        >
+          <Icon name={m.icon} size={20} tone={agentMode() === m.mode ? 'on-secondary-container' : 'muted-foreground'} />
+          <View class="min-w-0 flex-1">
+            <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">{tr(m.title)}</Text>
+            <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{tr(m.detail)}</Text>
+          </View>
+          <If when={agentMode() === m.mode}>
+            <Icon name="check" size={18} tone="on-secondary-container" />
+          </If>
+        </Press>
+      ))}
+    </Popover>
   );
 }
 

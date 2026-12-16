@@ -296,6 +296,10 @@ which say who works rather than what the person does here.
   the list, its words and when, one chip per target (a press moves the playhead to it and picks it; a gone one is
   struck through and goes nowhere), then its thread with the agent, its tags, the verdict on a fix and a reply.
 - The batch ([studio §17](studio.md#feedback-batch)) sits at 批注's foot, closed to one line while a piece is open.
+- Above it, a field takes a note with nothing picked: about what the tab shows at the playhead, naming what it is about
+  by @ as the selection toolbar's words do. It waits in the batch like any note.
+- The header's controls look and act as the preview header's: small icon buttons, standard while off and tonal while on
+  or open; the agent mode is a menu under its button, each choice with a line on what it means.
 - The rail's figure counts what waits for the person: open feedback, fixes waiting for their look among it.
 
 <a id="agent-mode"></a>
