@@ -1,4 +1,4 @@
-// The project's own components in the library, each shown by a picture of it drawn on its own (preview_component, in
+// The project's own components in the library, each shown by a picture of it drawn on its own (still, in
 // the Studio's light or dark), as compositions show a frame. nsh test --target web test/library-component-cover.test.tsx,
 // against a freshly seeded demo (node scripts/studio-seed.ts), which has the m3e components.
 import { expect, open, test } from 'nsh/test';

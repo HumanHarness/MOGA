@@ -39,10 +39,9 @@ import { normaliseTag } from './tags.ts';
 import { DOCUMENT_EXTS, importDocument, listDocuments } from './documents.ts';
 import { LOOK, referenceStill } from './registry/look.ts';
 import { clipTimeline } from './registry/clip-timeline.ts';
-import { covers } from './covers.ts';
 import { typeHint, unquoteJson, type Schema } from './registry/coerce.ts';
 export { unquoteJson };
-import { S, background, fpsOf, langSuffix, needTarget, stillsDir, range, rel, stretch, target, toFrame } from './registry/inputs.ts';
+import { S, background, langSuffix, needTarget, range, rel, stretch, target, toFrame } from './registry/inputs.ts';
 import { dropMade, dropMarks } from './registry/made.ts';
 import { MG, Project as ProjectDir, type Target } from './project.ts';
 import { timelineTracks } from './registry/timeline-tracks.ts';
@@ -115,7 +114,8 @@ import { describedLine, describedWords, descriptionOf, readDescriptions } from '
 import { elementsAt } from './registry/elements-at.ts';
 import { placeFrame } from './registry/place.ts';
 import { tsxRouted } from './registry/tsx-ops.ts';
-import { PREVIEW_COMPONENT } from './registry/preview-component.ts';
+import { STILL } from './registry/still.ts';
+import { previewHint } from './component-build.ts';
 import { PROFILE } from './registry/profile.ts';
 
 export type { In, Operation } from './operation.ts';
@@ -568,7 +568,6 @@ export const OPERATIONS: Operation[] = tsxRouted([
     positional: ['project'],
     run: (ctx, i) => tokens.importTokens(ctx.project, new ProjectDir(projects.projectById(i.project).dir), { refs: i.refs, conflicts: i.conflicts }),
   }),
-  PREVIEW_COMPONENT,
   // ------------------------------------------------------------------ write
   ...PACKAGE_OPERATIONS,
   {
@@ -1722,6 +1721,17 @@ export const OPERATIONS: Operation[] = tsxRouted([
           good: a.good.length,
           bad: a.bad.length,
         });
+      for (const c of tsxComponents(ctx.project.dir))
+        rows.push({
+          kind: 'component',
+          name: c.from,
+          title: c.tag,
+          detail: `素材 · 组件 · ${c.from}`,
+          media: 'motion',
+          folder: folderOf('component', c.from),
+          tags: [],
+          duration: 2,
+        });
       // the project's own components (components/<tag>/): 素材 that move, which can be published to MOGA Hub
       const pkgs = packages.records(ctx.project);
       for (const [tag, c] of Object.entries(ctx.project.components()))
@@ -1730,6 +1740,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
             kind: 'component',
             name: tag,
             title: c.title || tag,
+            duration: previewHint(c).dur ?? 2,
             detail: `素材 · 组件${c.description ? ' · ' + c.description : ''}`,
             media: 'motion',
             folder: folderOf('component', tag),
@@ -2238,20 +2249,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
     positional: ['composition', 't'],
     run: elementsAt,
   }),
-  rpcOperation('still', {
-    fr: 'FR4',
-    description: 'Render PNG frames of a composition or asset at the given times (headless). Times snap to whole frames; t: [2.5, "80f", "4b"].',
-    positional: ['composition', 't'],
-    image: true,
-    run: async (ctx, i) => {
-      needTarget(i);
-      const frames = i.t.map((t: number | string) => toFrame(ctx, i, t));
-      const draw = (outDir: string, requested = frames, width?: number) => ctx.renderer.stills(target(i), requested, { theme: i.theme, outDir, width });
-      if (i.width && !i.cover) throw new Error('width is for a cover: ask with cover: true');
-      const files = i.cover ? await covers(ctx.project, ctx.outDir, target(i), frames, fpsOf(ctx, i), i.theme, draw, i.width) : await draw(stillsDir(ctx, i));
-      return files.map(({ frame, t, file, noGlyph }) => ({ frame, t: +t.toFixed(3), file: rel(ctx, file), ...(noGlyph ? { noGlyph } : {}) }));
-    },
-  }),
+  STILL,
   LOOK,
   PROFILE,
   {

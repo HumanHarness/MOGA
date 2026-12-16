@@ -45,10 +45,24 @@ pub struct Mark {
     pub container: bool,
 }
 
-/// Each item's space to the frame (what the pushes before it multiply out to), whether a warp is on the way, and the
-/// opacity it is drawn with.
-fn spaces(items: &[Item]) -> Vec<(Affine, bool, f64)> {
-    let mut stack = vec![(Affine::IDENTITY, false, 1.0)];
+/// Each item's space to the frame: what the pushes before it multiply out to, as an affine map (the part the Studio
+/// edits in) and as the whole projective map (row by row) the renderer lays it down through, a push's `warp` after its
+/// `matrix` (engine/src/lib.rs: frame = m · H · local); whether a warp is on the way; the opacity it is drawn with.
+#[derive(Clone, Copy)]
+struct Space {
+    at: Affine,
+    proj: [f64; 9],
+    warped: bool,
+    opacity: f64,
+}
+
+fn spaces(items: &[Item]) -> Vec<Space> {
+    let mut stack = vec![Space {
+        at: Affine::IDENTITY,
+        proj: ID3,
+        warped: false,
+        opacity: 1.0,
+    }];
     let mut out = Vec::with_capacity(items.len());
     for item in items {
         let top = *stack.last().unwrap();
@@ -59,11 +73,15 @@ fn spaces(items: &[Item]) -> Vec<(Affine, bool, f64)> {
                 opacity,
                 warp,
                 ..
-            } => stack.push((
-                top.0 * Affine::new(*matrix),
-                top.1 || warp.is_some(),
-                top.2 * opacity,
-            )),
+            } => {
+                let m = mul3(&top.proj, &of_affine(Affine::new(*matrix)));
+                stack.push(Space {
+                    at: top.at * Affine::new(*matrix),
+                    proj: warp.as_ref().map_or(m, |h| mul3(&m, h)),
+                    warped: top.warped || warp.is_some(),
+                    opacity: top.opacity * opacity,
+                })
+            }
             Item::Pop => {
                 if stack.len() > 1 {
                     stack.pop();
@@ -73,6 +91,54 @@ fn spaces(items: &[Item]) -> Vec<(Affine, bool, f64)> {
         }
     }
     out
+}
+
+const ID3: [f64; 9] = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
+
+/// An affine map as a projective one, row by row.
+fn of_affine(m: Affine) -> [f64; 9] {
+    let [a, b, c, d, e, f] = m.as_coeffs();
+    [a, c, e, b, d, f, 0.0, 0.0, 1.0]
+}
+
+fn mul3(a: &[f64; 9], b: &[f64; 9]) -> [f64; 9] {
+    let mut out = [0.0; 9];
+    for r in 0..3 {
+        for c in 0..3 {
+            out[r * 3 + c] = (0..3).map(|k| a[r * 3 + k] * b[k * 3 + c]).sum();
+        }
+    }
+    out
+}
+
+fn inv3(m: &[f64; 9]) -> Option<[f64; 9]> {
+    let [a, b, c, d, e, f, g, h, i] = *m;
+    let (ca, cb, cc) = (e * i - f * h, f * g - d * i, d * h - e * g);
+    let det = a * ca + b * cb + c * cc;
+    (det.abs() > 1e-12).then(|| {
+        [
+            ca / det,
+            (c * h - b * i) / det,
+            (b * f - c * e) / det,
+            cb / det,
+            (a * i - c * g) / det,
+            (c * d - a * f) / det,
+            cc / det,
+            (b * g - a * h) / det,
+            (a * e - b * d) / det,
+        ]
+    })
+}
+
+/// A point through a projective map; None behind the eye (w not positive), where nothing of the plane is drawn.
+fn project(m: &[f64; 9], x: f64, y: f64) -> Option<[f64; 2]> {
+    let w = m[6] * x + m[7] * y + m[8];
+    (w > 1e-12).then(|| {
+        [
+            (m[0] * x + m[1] * y + m[2]) / w,
+            (m[3] * x + m[4] * y + m[5]) / w,
+        ]
+    })
 }
 
 /// A drawn item's place and its own box (w, h; a path's bounds), its outline in that box when it has one.
@@ -108,10 +174,14 @@ fn coeffs(m: Affine) -> [f64; 6] {
     m.as_coeffs()
 }
 
-fn quad(m: Affine, r: Rect) -> [[f64; 2]; 4] {
+/// A local box's corners on the frame, through its whole map: under perspective as the plane is drawn. A corner
+/// behind the eye keeps where the affine part puts it, which only a camera inside the plane leaves.
+fn quad(proj: &[f64; 9], at: Affine, r: Rect) -> [[f64; 2]; 4] {
     [(r.x0, r.y0), (r.x1, r.y0), (r.x1, r.y1), (r.x0, r.y1)].map(|(x, y)| {
-        let p = m * Point::new(x, y);
-        [p.x, p.y]
+        project(proj, x, y).unwrap_or_else(|| {
+            let p = at * Point::new(x, y);
+            [p.x, p.y]
+        })
     })
 }
 
@@ -138,28 +208,33 @@ pub fn boxes(
         let Some(b) = (match m.container {
             // a container: its own push (when it is placed), and the bounds of what it drew in that space
             true => {
-                let inner = match run.first() {
-                    Some(Item::Push { matrix, .. }) => space[m.start].0 * Affine::new(*matrix),
-                    _ => space[m.start].0,
+                // its own space: the one its first push opens, warp included, so what it holds is measured flat in it
+                let own = match run.first() {
+                    Some(Item::Push { .. }) if run.len() > 1 => space[m.start + 1],
+                    _ => space[m.start],
                 };
-                let back = inner.inverse();
+                let (inner, inner_proj) = (own.at, own.proj);
+                let (back, back_proj) = (inner.inverse(), inv3(&inner_proj).unwrap_or(ID3));
                 let mut bounds: Option<Rect> = None;
                 for (k, item) in run.iter().enumerate() {
                     let Some((place, r, _)) = shape(item, text) else {
                         continue;
                     };
-                    let to =
-                        back * space[m.start + k].0 * crate::placed(&place, r.width(), r.height());
-                    for [x, y] in quad(to, r) {
+                    let placed = crate::placed(&place, r.width(), r.height());
+                    let s = space[m.start + k];
+                    let to = back * s.at * placed;
+                    let to_proj = mul3(&back_proj, &mul3(&s.proj, &of_affine(placed)));
+                    for [x, y] in quad(&to_proj, to, r) {
                         let p = Rect::new(x, y, x, y);
                         bounds = Some(bounds.map_or(p, |b| b.union(p)));
                     }
                 }
                 bounds.map(|r| {
-                    let (flat, opacity) = (space[m.start].1, space[m.start].2);
-                    let matrix = inner * Affine::translate((r.x0, r.y0));
+                    let (flat, opacity) = (own.warped, space[m.start].opacity);
+                    let shift = Affine::translate((r.x0, r.y0));
+                    let matrix = inner * shift;
                     let size = Rect::new(0.0, 0.0, r.width(), r.height());
-                    let q = quad(matrix, size);
+                    let q = quad(&mul3(&inner_proj, &of_affine(shift)), matrix, size);
                     PreviewBox {
                         id: m.id.clone(),
                         w: r.width(),
@@ -168,7 +243,7 @@ pub fn boxes(
                         anchor_y: -r.y0,
                         matrix: coeffs(matrix),
                         quad: q,
-                        parent: coeffs(space[m.start].0),
+                        parent: coeffs(space[m.start].at),
                         flat: !flat,
                         visible: opacity > 0.0 && seen(&q, screen),
                         within: vec![],
@@ -177,9 +252,15 @@ pub fn boxes(
             }
             false => run.iter().enumerate().find_map(|(k, item)| {
                 let (place, r, _) = shape(item, text)?;
-                let (at, warped, opacity) = space[m.start + k];
-                let matrix = at * crate::placed(&place, r.width(), r.height());
-                let q = quad(matrix, r);
+                let Space {
+                    at,
+                    proj,
+                    warped,
+                    opacity,
+                } = space[m.start + k];
+                let placed = crate::placed(&place, r.width(), r.height());
+                let matrix = at * placed;
+                let q = quad(&mul3(&proj, &of_affine(placed)), matrix, r);
                 Some(PreviewBox {
                     id: m.id.clone(),
                     w: r.width(),
@@ -274,15 +355,20 @@ pub fn hit(
         let Some((place, r, outline)) = shape(item, text) else {
             continue;
         };
-        let (at, _, opacity) = space[k];
+        let Space { proj, opacity, .. } = space[k];
         let alpha = opacity * place.opacity * paint(item);
         if alpha <= 0.0 {
             continue;
         }
-        let m = at * crate::placed(&place, r.width(), r.height());
-        let Some(local) = (m.determinant().abs() > 1e-12).then(|| m.inverse() * p) else {
+        // the frame point back through the whole map, perspective included, to the item's own units
+        let m = mul3(
+            &proj,
+            &of_affine(crate::placed(&place, r.width(), r.height())),
+        );
+        let Some([lx, ly]) = inv3(&m).and_then(|back| project(&back, p.x, p.y)) else {
             continue;
         };
+        let local = Point::new(lx, ly);
         let inside = match (&outline, stroked_only(item)) {
             // a shape with no fill shows only its stroke: inside a box's edge, centred on a path's outline
             (Some(path), Some(w)) => on_outline(path, local, w / 2.0),
@@ -514,6 +600,41 @@ mod tests {
         assert_eq!((card.w, card.h), (60.0, 20.0));
         assert!(near(card.quad[0], face.quad[0]), "{:?}", card.quad);
         assert!(!got[3].visible);
+    }
+
+    #[test]
+    fn a_box_turned_in_depth_is_where_its_plane_is_seen() {
+        let src = |turn: &str| {
+            format!(
+                r##"export default (
+  <Composition id="c" width={{1280}} height={{720}} fps={{30}} duration={{4}}>
+    <Camera id="cam" x={{640}} y={{360}} lens={{1000}} />
+    <Rect id="card" x={{640}} y={{360}} w={{400}} h={{200}} fill="#e33" {turn} />
+  </Composition>
+);"##
+            )
+        };
+        let card = |turn: &str| {
+            compile(&src(turn))
+                .comp
+                .unwrap()
+                .boxes(0.0, &["card"], None)
+                .remove(0)
+        };
+        let flat = card("");
+        assert!(flat.flat);
+        assert!(near(flat.quad[0], [440.0, 260.0]), "{:?}", flat.quad);
+        // turned 60° about its vertical axis: narrower than flat, its far (right) edge shorter than its near one
+        let q = card("rotateY={60}").quad;
+        let height = |a: [f64; 2], b: [f64; 2]| (b[1] - a[1]).abs();
+        assert!(q[1][0] - q[0][0] < 300.0, "{q:?}");
+        assert!(height(q[1], q[2]) < height(q[0], q[3]), "{q:?}");
+        assert!(!card("rotateY={60}").flat);
+        // a click follows the plane as drawn: inside it near its left edge, nothing where the flat card's right end was
+        let comp = compile(&src("rotateY={60}")).comp.unwrap();
+        let mid_y = (q[0][1] + q[3][1]) / 2.0;
+        assert_eq!(under(&comp, q[0][0] + 5.0, mid_y, &[]), [["card"]]);
+        assert!(under(&comp, 835.0, 360.0, &[]).is_empty());
     }
 
     /// The elements holding each thing under a point, front to back.

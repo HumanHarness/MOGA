@@ -44,7 +44,6 @@ const r = await convertComposition({
   repo: fwd(repo),
   cwd: fwd(process.cwd()),
   from: fwd(path.relative(process.cwd(), path.resolve(dir))),
-  config: project.config as Record<string, unknown>,
   host,
   ...(values.theme ? { theme: values.theme } : {}),
   ...(values.tune ? { tune: JSON.parse(values.tune) as Record<string, Record<string, unknown>> } : {}),

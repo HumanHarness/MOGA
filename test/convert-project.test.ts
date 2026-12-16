@@ -8,7 +8,8 @@ import os from 'node:os';
 import { seedComponent, legacyComponent, REPO, tmpProject } from './helpers.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
-import { nodeHost } from '../engine/convert-host.ts';
+import { folderFiles } from '../ops/packages.ts';
+import { exampleHash, nodeHost } from '../engine/convert-host.ts';
 import { convertComposition } from '../engine/convert-core.ts';
 import { compileTsx } from '../ops/tsx-compile.ts';
 import { projectNow } from '../agent/project-now.ts';
@@ -77,14 +78,24 @@ for (const kind of ['bundle', 'package']) {
     const schema = path.join(folder, 'schema.json');
     const source = fs.readFileSync(code, 'utf8');
     const defaults = JSON.parse(fs.readFileSync(schema, 'utf8'));
-    for (const edit of ['stock', 'source', 'schema']) {
+    for (const edit of ['stock', 'source', 'schema', 'repacked']) {
       fs.writeFileSync(code, edit === 'source' ? source.replace('label.textContent = p.label;', 'label.textContent = "LOCAL EDIT " + p.label;') : source);
-      if (edit === 'schema') {
+      if (edit === 'schema' || edit === 'repacked') {
         defaults.properties.target.default = 555;
         fs.writeFileSync(schema, JSON.stringify(defaults));
       }
-      // Web builds carry the library without its example folders, so only the import hash can identify a copy.
-      const host = nodeHost(dir, REPO);
+      // A republished copy has a valid package hash of its own, even if the schema was edited before packing.
+      if (edit === 'repacked') {
+        const next = { ...pack, version: '1.1.0' };
+        const updated = (
+          kind === 'bundle'
+            ? await registry.run('pack_folder', { ...next, items: [{ kind: 'component', name: tag }], title: 'Components' }, ctx)
+            : await registry.run('pack_component', { ...next, tag }, ctx)
+        ) as { file: string };
+        await registry.run('import_package', { path: path.resolve(dir, updated.file), replace: true }, ctx);
+      }
+      // Web builds carry the library without the example folders.
+      const host = nodeHost(dir, REPO, { 'components/stat-tile': exampleHash(folderFiles(path.join(REPO, 'examples/components/components/stat-tile'))) });
       const repo = REPO.replaceAll('\\', '/');
       const web = await convertComposition({
         compiled: ctx.project.compiled({ composition: 'tile' }),
@@ -94,7 +105,6 @@ for (const kind of ['bundle', 'package']) {
         repo,
         from: 'tile',
         live: true,
-        config: ctx.project.config as Record<string, unknown>,
         host: { ...host, list: (folder) => (folder.startsWith(repo + '/examples/') ? null : host.list(folder)) },
       });
       assert.equal(

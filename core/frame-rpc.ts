@@ -1,6 +1,6 @@
 // Frames the Studio shows as pictures: a composition's still, a reference video's frame, a component on its own, the
 // cards cut from a still, and what a ref names opened in full. The inputs the operation registry and the Studio's Hono
-// client share for still, reference_frame, preview_component, cut_still and lookup, and what each answers.
+// client share for still, reference_frame, cut_still and lookup, and what each answers.
 import { timeFields } from './timeline-rpc.ts';
 import { renderFields } from './render-rpc.ts';
 import type { RefBrief } from './change-review.ts';
@@ -18,6 +18,16 @@ export const COVER_WIDTH = {
 
 const { composition, asset, reference, t, time } = timeFields;
 
+export const componentFields = {
+  component: {
+    type: 'string',
+    minLength: 1,
+    description: 'Exact from returned by search kind component, e.g. ../components/title.tsx or @moga/motion/title-card.tsx. A 0.x package uses its tag.',
+  },
+  attrs: { type: 'object', description: 'Standalone parameter values (numbers, strings or booleans for TSX). Omitted values use its defaults.' },
+  dur: { type: 'number', minimum: 1 / 30, maximum: 30, description: 'Standalone component duration in seconds (TSX defaults to 2 seconds at 30 fps).' },
+} as const;
+
 export const frameInputs = {
   still: {
     type: 'object',
@@ -25,6 +35,7 @@ export const frameInputs = {
     properties: {
       composition,
       asset,
+      ...componentFields,
       t: { type: 'array', items: time, minItems: 1 },
       theme: renderFields.theme,
       lang: renderFields.lang,
@@ -45,24 +56,6 @@ export const frameInputs = {
         properties: { x: { type: 'number' }, y: { type: 'number' }, w: { type: 'number', exclusiveMinimum: 0 }, h: { type: 'number', exclusiveMinimum: 0 } },
       },
       crop: { type: 'boolean', default: false, description: 'Return only the region' },
-    },
-  },
-  preview_component: {
-    type: 'object',
-    required: ['tag'],
-    properties: {
-      tag: { type: 'string' },
-      attrs: { type: 'object', description: 'Props, as an element sets them' },
-      anim: { type: 'array', items: { type: 'object' }, description: "Keyframes, as an element's anim[]" },
-      dur: { type: 'number', exclusiveMinimum: 0, maximum: 30, description: 'Seconds (default: its x-moga-preview dur, else 2)' },
-      frames: { type: 'integer', minimum: 1, maximum: 12, default: 6 },
-      w: { type: 'number', minimum: 16, maximum: 1920, description: 'Its box (default: its x-moga-preview w, else the whole frame)' },
-      h: { type: 'number', minimum: 16, maximum: 1080, description: 'Its box (default: its x-moga-preview h, else the whole frame)' },
-      theme: { enum: ['light', 'dark', 'both'], default: 'both' },
-      trim: {
-        type: 'boolean',
-        description: 'Cut each frame to what it draws (the same 16:9 box for every frame of a theme, with a margin), so a small component fills a card',
-      },
     },
   },
   cut_still: {
@@ -123,7 +116,6 @@ export type OpenedRef = RefBrief & { detail: unknown };
 export type FrameResults = {
   still: Still[];
   reference_frame: { reference: string; t: number; region?: Region; file: string };
-  preview_component: { tag: string; sheets: Record<string, string>; frames: (Still & { theme: string })[]; errors: string[] };
   cut_still: { file: string }[];
   lookup: OpenedRef | OpenedRef[];
 };

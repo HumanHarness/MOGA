@@ -13,11 +13,10 @@ export const FADE = space('space-6');
 /** How tall the fade is up from the pane's bottom edge, under the floating composer's lower part. */
 const BOTTOM_FADE = space('space-10');
 
-/** The mask of a list `h` tall, as Tobs' message panel's: a layer between the list and the composer floating over it,
- * fading the list out up from the pane's bottom edge (so the words still show past the composer's top and sides as
- * they scroll under it) and in under the header at the top. */
-export const fade = (h: number) =>
-  `linear-gradient(to bottom, transparent 0px, black ${Math.min(FADE, h / 5)}px, black ${Math.max(0, h - BOTTOM_FADE)}px, transparent ${h}px)`;
+/** The list's fading edges, as Tobs' message panel's: the words fade in under the header at the top and out up from the
+ * pane's bottom edge (so they still show past the composer's top and sides as they scroll under it), each only while
+ * there is more beyond it; the scroll bar stays whole. */
+export const FADING_EDGES = { start: FADE, end: BOTTOM_FADE };
 
 /** What the list and the composer floating over its end share: how far up from the pane's bottom the composer reaches,
  * and whether you have scrolled away from the end (回到底部 shows, and takes you back with `toEnd`). */
@@ -60,7 +59,7 @@ export function Messages(props: { pane: Pane }) {
   return (
     <Scroll
       class="flex-1"
-      style={{ maskImage: fade(view()) }}
+      fadingEdgeLength={FADING_EDGES}
       testID="messages"
       ref={(r) => (box = r)}
       scrollEventThrottle={50}

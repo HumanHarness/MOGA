@@ -173,7 +173,7 @@ Enforced by: [a bundle of picked items, a composition item](../../test/bundles.t
 
 ## Live preview: the Hub builds each package's components, nothing asked of the publisher
 
-A package's cover is a still. To show what a component does, the Hub answers `GET /v1/stage/<hash>` with each of its components (a bundle's in order) set alone in a preview document (the same document `preview_component` makes) with its built module in `doc.components`, and the tokens a stage needs. The website's market page loads it into MOGA's own stage page (the web Studio's `/stage`) in a sandboxed frame and drives it over the stage's host channel (`load`, `frame`, `play`, `pause`, `theme`), so a visitor can play, drag or swipe sideways through it.
+A package's cover is a still. To show what a component does, the Hub answers `GET /v1/stage/<hash>` with each of its components (a bundle's in order) set alone in a preview document (the same document `look` uses for a 0.x tag) with its built module in `doc.components`, and the tokens a stage needs. The website's market page loads it into MOGA's own stage page (the web Studio's `/stage`) in a sandboxed frame and drives it over the stage's host channel (`load`, `frame`, `play`, `pause`, `theme`), so a visitor can play, drag or swipe sideways through it.
 
 - **Built on the Hub, not packed.** Packages hold sources (TypeScript, JSX, their own modules), which only esbuild turns into what the stage loads. Putting a build in the package was ruled out: older MOGA versions refuse a package with files outside its component or bundle, and a build would have to be trusted to match its source. Asking publishers for a demo was ruled out too: most will not make one. The Worker runs esbuild-wasm (`hub/edge.ts`, about 3.7 MB of the script) with the options MOGA itself uses (`ops/component-build.ts`), from the package's files in memory; a build takes a few milliseconds.
 - **Framed by its publisher, else the whole 16:9 frame.** The document is a 1920×1080 frame, the size components write their px props for. A schema's `x-moga-preview` places it as its publisher would: its box, the props and keyframes it is shown with, how long it runs, and `under: "cut"` (two shots that cut at its middle, for a transition) or `"shot"` (one, for a pointer or callout drawn over a picture). Without one it covers the whole frame with its defaults and plays on its own clock. The first version put every component in a 480×480 box and swept its animatable numbers across their range; that shrank transitions to a square, cut off a tile whose type was sized for 1080p, swept a transition's `progress` past its own timing and lifted captions off the frame. Every official component carries one (`test/preview-framing.test.ts`), packing warns when one is missing, a cover is the preview's inkiest frame, and `scripts/preview-audit.ts` renders a project's previews and flags any that are blank, cut off or still.
@@ -519,9 +519,15 @@ Decided 2026-12-13 by the owner: MOGA 1.0's official packs ship the engine's own
 not the 0.x stage components. A source package (kind `source`, `ops/source-packages.ts`) carries those `.tsx` files and
 what they read; a project keeps it whole in `packages/<name>/`, records it in `moga.json` `packages` under its name (a
 tag never starts with `@`, so the 0.x records by tag sit beside it) and its compositions import it by name, as
-[tsx-format](tsx-format.md#refs) says. Nothing converts the old packs: nobody depended on them yet, so each official
+[tsx-format](tsx-format.md#refs) says. The original archives remain available. Each official
 bundle's next version (2.0.0) is its source package, under the same name. The Hub lets a bundle become a source package
 and refuses every other change of kind. A MOGA from before 1.0 searches with no kind and so never lists a source
 package, as it never lists projects or media packages; `--stage` still packs a pack's 0.x bundle for projects the
-stage draws. They are published when 1.0 is released, not before ([gpu-engine](gpu-engine.md#moga-100-what-it-takes-desktop-and-web-phones-later)). Open: covers drawn by the engine (a source package has none yet), the Marketplace's live preview of one
-(the Hub builds only 0.x components), and trymoga.app's chip for the kind.
+stage draws. They are published when 1.0 is released, not before ([gpu-engine](gpu-engine.md#moga-100-what-it-takes-desktop-and-web-phones-later)). Opening a component package (`open_pack`) creates an editable TSX composition per component in a new project.
+A source package stays pinned. For a 0.x package the converter places matching library components, preserves custom
+code in HTML pages and keeps the original files. In a browser, comparison uses the example hashes from the Web
+build. Checking the package against its own hash would lose edits made before a component was repacked.
+Old TypeScript components still need a prebuilt module in the browser. A bundle's own compositions retain their names. The native Marketplace
+uses the same placement in its preview cache. The Hub's stage endpoint still serves 0.x clients.
+
+Enforced by [opening a package](../../test/open-package.test.ts) and [market previews](../../test/market-preview.test.ts).

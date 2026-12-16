@@ -1,4 +1,4 @@
-// How a component is shown on its own (preview_component, the Hub's live preview and its cover): every official
+// How a component is shown on its own (look, the Hub's live preview and its cover): every official
 // component says how (x-moga-preview), and what it says is valid for it, so the market never shows one cut off, swept
 // off the frame or on an empty stage. Without one a component covers the whole 16:9 frame and plays on its own clock.
 // No browser: scripts/preview-audit.ts renders them and measures what they show.

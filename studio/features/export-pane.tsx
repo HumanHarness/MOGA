@@ -1,18 +1,20 @@
 // The Exports panel (`EXPORTS`): what was asked for in this window, in two groups (exporting or waiting, and ended),
 // each a row of one line with its settings under it on demand; with nothing asked for yet, offers for what is open.
 // The queue, the dialog and the files it lists are in export.tsx.
-import { Image, Scroll, Text, View } from 'nsh';
+import { Image, Scroll, Text, untracked, View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
-import { outUrl, rpc, viewable, WEB } from '../api';
+import { viewable, WEB } from '../api';
 import { Button, IconButton } from '../ui/button';
 import { Icon } from '../ui/icon';
 import { LinearProgress } from '../ui/progress';
 import { SplitButton } from '../ui/select';
 import { spot } from '../ui/spot';
 import { Empty } from '../ui/surface';
-import { here, scoped } from '../scope';
-import { composition, info, mode, timeline } from '../store';
+import { scoped } from '../scope';
+import { composition, info, timeline } from '../store';
 import { reveal } from './export-delivery';
+import type { Row as LibraryRow } from './assets-library';
+import { frameOf, Wanted } from './library-cover';
 import { aspect, Offer } from './export-offer';
 import { CloudAction, cloudLine } from './export-cloud';
 import {
@@ -107,21 +109,18 @@ export function ExportsPane() {
 
 const small = 'tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground';
 
-/** A frame of each composition the card has shown, part way in and in the preview's look: '' while it is being drawn or when it can't be. */
-const stills = scoped<Record<string, string>>({});
-function stillOf(name: string, duration: number) {
-  const k = `${name}:${mode()}`;
-  const got = stills()[k];
-  if (got !== undefined) return got;
-  const w = here();
-  stills.update((x) => ({ ...x, [k]: '' }));
-  const keep = (url: string) => w.run(() => stills.update((x) => ({ ...x, [k]: url })));
-  // perf: once per composition and theme (stills)
-  void rpc('still', { composition: name, theme: mode(), t: [+(duration * 0.4).toFixed(2)] }, w)
-    .then((x) => keep(x[0]?.file ? outUrl(x[0].file) : ''))
-    .catch(() => {});
-  return '';
-}
+/** A composition's picture, as the library's card shows it (library-cover.tsx frameOf): '' while it is being drawn or
+ * when it can't be. */
+const rowOf = (name: string): LibraryRow => ({
+  kind: 'composition',
+  name,
+  title: '',
+  detail: '',
+  folder: '',
+  tags: [],
+  duration: info()?.compositions.find((c) => c.name === name)?.duration,
+});
+const stillOf = (name: string) => frameOf(rowOf(name));
 
 /** The empty panel: the composition on screen, and the element picked, each with what it can become. */
 function Offers() {
@@ -135,8 +134,12 @@ function Offers() {
           <View class="gap-(--space-3) rounded-(--radius-lg) bg-surface-container-high p-(--space-4)" testID="export-offer-render">
             {/* a frame of it, letterboxed into 16:9 so a vertical video does not make the card tall */}
             <View class="overflow-hidden rounded-(--radius-xs) bg-surface-container-lowest" style={{ aspectRatio: 16 / 9 }}>
-              <If when={stillOf(composition(), tl()!.duration)}>
-                <Image src={viewable(stillOf(composition(), tl()!.duration))} class="h-full w-full object-contain" />
+              {/* on screen: its picture is drawn first (one per composition shown) */}
+              <Each of={[composition()]} key={(c) => c}>
+                {(c) => <Wanted r={untracked(() => rowOf(c()))} />}
+              </Each>
+              <If when={stillOf(composition())}>
+                <Image src={viewable(stillOf(composition()))} class="h-full w-full object-contain" />
               </If>
             </View>
             <View class="gap-(--space-1)">
@@ -201,7 +204,7 @@ const toggle = (key: number) => opened.set(opened() === key ? null : key);
 /** A row's picture, 16:9: a frame of the composition once its video is done, otherwise how it stands. */
 function Thumb(props: { e: Entry }) {
   const e = () => props.e;
-  const still = () => (e().status === 'done' && e().composition ? stillOf(e().composition, e().seconds) : '');
+  const still = () => (e().status === 'done' && e().composition ? stillOf(e().composition) : '');
   return (
     <View class="h-9 w-16 shrink-0 items-center justify-center overflow-hidden rounded-(--radius-sm) bg-surface-container-highest">
       <If

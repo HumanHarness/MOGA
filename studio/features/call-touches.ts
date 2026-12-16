@@ -208,7 +208,7 @@ export type Item = { kind: ItemKind; name: string; change: TouchKind; t?: number
 const MAKES = new Set(['new_composition']);
 const DROPS = new Set(['delete_composition']);
 const CHANGES = new Set(
-  'set_props set_motion set_keyframe set_param stagger_layers move_element edit_elements patch_composition put_composition set_format nest_composition add_code add_sound add_adjustment paste_elements set_label add_camera add_null set_parent move_camera look_at'.split(
+  'set_props set_motion set_keyframe set_param stagger_layers move_element edit_elements patch_composition put_composition set_format nest_composition add_code add_sound add_adjustment paste_elements set_label add_camera add_null link_value set_parent move_camera look_at'.split(
     ' ',
   ),
 );

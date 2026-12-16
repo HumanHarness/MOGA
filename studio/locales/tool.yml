@@ -1492,16 +1492,6 @@ tool.list_features:
   de: 'Merkmale auflisten'
   fr: 'Lister les traits'
   pt: 'Listar traços'
-tool.preview_component:
-  en: 'Preview component'
-  zh: '预览组件'
-  zh-Hant: '預覽元件'
-  ja: 'コンポーネントをプレビュー'
-  ko: '컴포넌트 미리보기'
-  es: 'Vista previa del componente'
-  de: 'Komponente ansehen'
-  fr: 'Aperçu du composant'
-  pt: 'Pré-visualizar componente'
 tool.pack_component:
   en: 'Pack component'
   zh: '打包组件'

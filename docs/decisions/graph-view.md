@@ -192,3 +192,32 @@ so) and wires the layer's output to the last of them.
   point-set type; until then the graph shows the elements 1.0 has, and wires between them.
 - How the Solver keeps its checkpoints (memory, then the bake store, keyed by the Solver segment's hash) is the engine
   work's to settle.
+
+### Shared controls in a composition
+
+Choose **控件** in the composition graph, or on a Null in Preview. Drag a control name to a property on a later element.
+Select the wire to change a range or edit the formula. Dropping a second number on an occupied input opens a sum for editing.
+The input owns that one expression. Cutting it keeps the sampled value and leaves all source keys intact.
+
+```tsx
+<Null id="rig" controls={{
+  turn: {type: "number", default: 18, min: -60, max: 60},
+  bias: {type: "number", default: -12},
+  accent: {type: "color", default: "#ed7357"},
+  autoBlink: {type: "boolean", default: true}
+}} turn={[{at: 0, value: 18}, {at: 1, value: 24}]} />
+<Kiko id="kiko" yaw={t => prop("rig","turn")} blink={prop("rig","autoBlink")} />
+<Kiko id="twin" yaw={t => prop("rig","turn") + prop("rig","bias")} glassesColor={prop("rig","accent")} />
+```
+
+The in-app agent and MCP use `add_null` with `controls`, `element_params` to read the declaration, current source and readers,
+and `link_value` with `composition`, `element`, `attr` and one of the following.
+
+- `source: {element: "rig", attr: "turn"}` for a direct wire.
+- `expression: 'prop("rig","turn") + prop("rig","bias")'` for a numeric expression in MOGA's TSX language.
+- `detachAt: 0.5` for the value at that composition time in seconds.
+
+Echo the property's `expected` when changing an existing link. Use `edit_elements` for keys on number, boolean and color controls.
+The controls share composition time. Read point2 and point3 by axis, for example `prop("rig","aim.x")`.
+A choice takes a list of string `options`. An element holds an id. For an earlier element's numeric property
+use `prop(prop("rig","subject"),"x")`. These four kinds hold a fixed value.

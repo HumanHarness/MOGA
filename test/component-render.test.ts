@@ -134,18 +134,15 @@ test('a component that throws is a page error, and the frame still renders', asy
   }
 });
 
-test('preview_component shows a component on its own in light and dark, with the errors it threw', async () => {
-  const r = await run('preview_component', { tag: 'progress-ring', frames: 4 });
-  assert.deepEqual(Object.keys(r.sheets), ['light', 'dark']);
-  assert.equal(r.frames.length, 8);
-  assert.deepEqual(r.errors, []);
-  const first = fs.readFileSync(path.join(ctx.project.dir, r.frames[0].file));
-  const last = fs.readFileSync(path.join(ctx.project.dir, r.frames[3].file));
-  assert.ok(differ(first, last) > 0.002, 'the default keyframes did not move it');
-  assert.ok(fs.existsSync(path.join(ctx.project.dir, r.sheets.dark)));
-  const bad = await run('preview_component', { tag: 'bad-thing', frames: 1, theme: 'light' });
-  assert.ok(bad.errors.some((m: string) => m.includes('<bad-thing>: boom')));
-  await assert.rejects(run('preview_component', { tag: 'progress-ring', attrs: { nope: 1 } }), /no prop "nope"/);
+test('standalone 0.x frames keep their animation, both themes and script diagnostics', async () => {
+  for (const theme of ['light', 'dark']) {
+    const frames = await run('still', { component: 'progress-ring', t: [0, 1.5], theme });
+    const first = fs.readFileSync(path.join(ctx.project.dir, frames[0].file));
+    const last = fs.readFileSync(path.join(ctx.project.dir, frames[1].file));
+    assert.ok(differ(first, last) > 0.002, 'the default keyframes did not move it');
+  }
+  await assert.rejects(run('still', { component: 'bad-thing', t: [0] }), /<bad-thing>: boom/);
+  await assert.rejects(run('look', { component: 'progress-ring', attrs: { nope: 1 } }), /no prop "nope"/);
 });
 
 test('a TSX component draws on the stage like a plain one', async () => {
@@ -159,10 +156,9 @@ test('a TSX component draws on the stage like a plain one', async () => {
 }
 `;
   seedComponent(ctx.project.dir, { tag: 'tsx-bar', file: 'component.tsx', code: tsx, schema: RING_SCHEMA });
-  const r = await run('preview_component', { tag: 'tsx-bar', w: 600, h: 80, frames: 3, theme: 'light' });
-  assert.deepEqual(r.errors, []);
-  const a = fs.readFileSync(path.join(ctx.project.dir, r.frames[0].file));
-  const b = fs.readFileSync(path.join(ctx.project.dir, r.frames[2].file));
+  const frames = await run('still', { component: 'tsx-bar', t: [0, 1, 1.9], theme: 'light' });
+  const a = fs.readFileSync(path.join(ctx.project.dir, frames[0].file));
+  const b = fs.readFileSync(path.join(ctx.project.dir, frames[2].file));
   assert.ok(differ(a, b) > 0.01, 'the bar did not grow');
 });
 

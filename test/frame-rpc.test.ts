@@ -1,4 +1,4 @@
-// still, reference_frame, preview_component, cut_still and lookup over HTTP and the Studio's Hono client, the calls the
+// still, reference_frame, cut_still and lookup over HTTP and the Studio's Hono client, the calls the
 // Studio's covers, chat cards, feedback toolbar and basis list make: each reads the project of the request URL, answers
 // what it drew or opened, and keeps its refusals' words. Drawing itself is the render tests' (test/render*.test.ts):
 // these cut a still written here and refuse before any page is opened.
@@ -72,7 +72,7 @@ test('covers, cards and refs through HTTP and Hono', async () => {
     const none = await (await plain(base, 'lookup', { ref: [] })).json();
     assert.deepEqual([none.ok, none.error], [false, 'invalid input for lookup: ref must be string, or must NOT have fewer than 1 items']);
 
-    // still, reference_frame and preview_component refuse what they cannot draw before opening a page
+    // still and reference_frame refuse what they cannot draw before opening a page
     const fr = await (await requestOperation(scoped, 'still', { composition: 'only-there', t: [1], lang: 'fr' })).json();
     assert.deepEqual(fr.ok ? null : fr.error, 'no translations for "fr" (add locales/fr.json; languages: zh, en)');
     const nothing = await (await requestOperation(base, 'still', { composition: 'only-there', t: [1] })).json();
@@ -83,10 +83,10 @@ test('covers, cards and refs through HTTP and Hono', async () => {
     assert.deepEqual(noRef.ok ? null : noRef.error, 'give reference (and t) or example');
     const crop = await (await plain(scoped, 'reference_frame', { reference: 'references/a.mp4', crop: 'yes' })).json();
     assert.deepEqual([crop.ok, crop.error], [false, 'invalid input for reference_frame: crop must be boolean (crop came as the text "yes": send a boolean)']);
-    const noTag = await (await requestOperation(scoped, 'preview_component', { tag: 'no-such-thing' })).json();
+    const noTag = await (await requestOperation(scoped, 'still', { component: 'no-such-thing', t: [1] })).json();
     assert.deepEqual(noTag.ok ? null : noTag.error, 'unknown component "no-such-thing" (search kind component)');
-    const many = await (await plain(scoped, 'preview_component', { tag: 'x', frames: 13 })).json();
-    assert.deepEqual([many.ok, many.error], [false, 'invalid input for preview_component: frames must be <= 12']);
+    const many = await (await plain(scoped, 'still', { component: 'x', t: [1], dur: 31 })).json();
+    assert.deepEqual([many.ok, many.error], [false, 'invalid input for still: dur must be <= 30']);
   } finally {
     srv.close();
   }

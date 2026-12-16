@@ -53,9 +53,10 @@ export function shrink(p: Pixels, w: number): { width: number; height: number; d
   return { width: w, height: h, data: out };
 }
 
-/** A picture's thumbnail (PNG, JPEG, WebP…): never wider than it was. */
-export async function thumbOf(bytes: Uint8Array): Promise<Uint8Array> {
+/** A picture's thumbnail (PNG, JPEG, WebP…), `width` wide (a Hub card's, or a Studio card's: ops/covers.ts) and never
+ * wider than it was. */
+export async function thumbOf(bytes: Uint8Array, width: number = THUMB_WIDTH): Promise<Uint8Array> {
   const p = await pixelsOf(bytes);
-  const s = p.width > THUMB_WIDTH ? shrink(p, THUMB_WIDTH) : { ...p, data: new Uint8ClampedArray(p.data.buffer, p.data.byteOffset, p.data.length) };
+  const s = p.width > width ? shrink(p, width) : { ...p, data: new Uint8ClampedArray(p.data.buffer, p.data.byteOffset, p.data.length) };
   return encodeWebp(s.data, s.width, s.height, THUMB_QUALITY);
 }

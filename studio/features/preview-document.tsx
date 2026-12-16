@@ -1,4 +1,4 @@
-import { effect, Scroll, signal, Text, View } from 'nsh';
+import { computed, Scroll, Text, View } from 'nsh';
 import { Editor, TextView, type TextViewBlock, type TextViewDocument } from 'nsh/base';
 import { base, rpc } from '../api';
 import type { RpcInput } from '../../core/operation-rpc.ts';
@@ -41,20 +41,19 @@ function wrapCode(b: TextViewBlock): TextViewBlock {
 }
 /** A rule, a skill or a code file, read: Markdown as a page, code in a block, nothing to edit (the agent edits). */
 export function DocStage(props: { item: string }) {
-  const doc = signal<ItemText | null>(null);
-  const failed = signal('');
-  effect(() => {
-    let current = true;
-    doc.set(null);
-    failed.set('');
-    readDoc(props.item).then(
-      (d) => current && doc.set(d),
-      (e: Error) => current && failed.set(e.message),
-    );
-    return () => {
-      current = false;
-    };
+  // read again when the item, the project or its revision changes (what readDoc reads before it waits); a read
+  // superseded by the next is dropped
+  const read = computed(async () => {
+    const item = props.item;
+    return { item, text: await readDoc(item) };
   });
+  // another item's text is not shown while this one's is read; this one's stays while it is read again (an edit)
+  const doc = (): ItemText | null => {
+    const r = read();
+    return r && r.item === props.item ? r.text : null;
+  };
+  // why the last read failed, until the next read starts
+  const failed = () => (read.loading() ? '' : ((read.error() as Error | undefined)?.message ?? ''));
   // code shows as one block in its language; long lines wrap at the page's width, here and in a Markdown page's code
   const page = (): TextViewDocument => {
     const d = doc();
