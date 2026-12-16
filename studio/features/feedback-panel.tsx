@@ -214,28 +214,45 @@ function Say() {
   // tests and the guide type into it the way a person does (as the toolbar's words: selection-toolbar.tsx)
   const inputSpot = spot('feedback-say-input', undefined, { value: () => text(), type: m.type });
   return (
-    <View class="flex-row items-end gap-(--space-2)" testID="feedback-say">
-      <View ref={inputSpot} class="relative min-w-0 flex-1" tooltip={<Hint>{tr('hub.say_hint')}</Hint>}>
+    // one rounded box is the field, as the conversation's composer is (chat.tsx): the words, then @ and send under them
+    <View class="gap-(--space-1) rounded-(--radius-lg) bg-muted p-(--space-2)" testID="feedback-say">
+      <View ref={inputSpot} tooltip={<Hint>{tr('hub.say_hint')}</Hint>}>
         <RichEditor
           editor={m.ed}
-          placeholder={null}
+          placeholder={tr('hub.say_placeholder')}
           accessibilityLabel={tr('hub.say_placeholder')}
           onChange={m.change}
           onCompositionChange={(e) => {
             m.ime.change(e.composing);
             m.composing.set(e.composing);
           }}
-          class="max-h-40 min-h-11 rounded-(--radius) bg-muted px-(--space-4) py-(--space-3)"
-          classes={{ content: 'text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground' }}
+          class="max-h-40 min-h-10 px-(--space-2) pt-(--space-3) pb-(--space-1)"
+          classes={{ content: 'text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground', placeholder: 'text-muted-foreground' }}
           testID="feedback-say-input"
         />
-        <If when={!text() && !m.composing()}>
-          <View class="absolute inset-x-0 top-0 px-(--space-4) py-(--space-3)" style={{ pointerEvents: 'none' }}>
-            <Text class="truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) text-muted-foreground">{tr('hub.say_placeholder')}</Text>
-          </View>
-        </If>
       </View>
-      <IconButton icon="message-square-plus" label={tr('toolbar.send_note_button')} disabled={!can()} onPress={() => void send()} testID="feedback-say-send" />
+      <View class="flex-row items-center gap-(--space-1)">
+        <IconButton
+          icon="at-sign"
+          label={tr('chat.mention')}
+          size="sm"
+          onPress={() => {
+            m.ed.focus();
+            m.ed.insertContent('@');
+            m.change();
+          }}
+          testID="feedback-say-at"
+        />
+        <View class="flex-1" />
+        <IconButton
+          icon="send"
+          label={tr('toolbar.send_note_button')}
+          variant="filled"
+          disabled={!can()}
+          onPress={() => void send()}
+          testID="feedback-say-send"
+        />
+      </View>
     </View>
   );
 }
