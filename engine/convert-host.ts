@@ -6,7 +6,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { contentHash, sha } from '../ops/package-format.ts';
-import { moduleCode } from '../ops/components.ts';
+import { checkSource, componentFiles, moduleCode } from '../ops/components.ts';
 import type { ConvertHost } from './convert-core.ts';
 
 /** runtime/component-host.ts bundled for a page, once a process. */
@@ -23,7 +23,13 @@ export function nodeHost(dir: string, repo: string): ConvertHost {
       return st?.isDirectory() ? fs.readdirSync(folder, { withFileTypes: true }).map((e) => ({ name: e.name, dir: e.isDirectory() })) : null;
     },
     packageHash: (files) => contentHash(Object.fromEntries(Object.entries(files).map(([name, bytes]) => [name, sha(bytes)]))),
-    moduleCode: (tag) => moduleCode(path.resolve(dir), tag),
+    moduleCode(tag) {
+      const project = path.resolve(dir);
+      const { name, source } = componentFiles(project, tag);
+      // Plain JavaScript is copied as-is. Validate it before committing a converted page.
+      if (name === 'component.js' && source) checkSource(tag, name, fs.readFileSync(source, 'utf8'));
+      return moduleCode(project, tag);
+    },
     hostJs() {
       if (hostJs) return hostJs;
       const es = createRequire(import.meta.url)('esbuild') as typeof import('esbuild');

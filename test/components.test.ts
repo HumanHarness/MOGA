@@ -4,9 +4,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { buildError, checkTag, checkSchema, checkSource } from '../ops/components.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
-import { tmpProject } from './helpers.ts';
+import { seedComponent, tmpProject } from './helpers.ts';
 import { tracked } from '../ops/history.ts';
 import { frameKeys } from '../ops/frame-keys.ts';
 import { patchJson } from './patch-json.ts';
@@ -33,14 +34,17 @@ const RING_SCHEMA = {
   },
 };
 
-test('the retired DOM starter has no operation or alias', async () => {
-  assert.ok(!registry.describe().some((op) => op.name === 'new_component'));
-  await assert.rejects(run('new_component', { tag: 'hello-card' }), /unknown operation/);
+test('the retired DOM operations have no aliases', async () => {
+  for (const name of ['new_component', 'put_component']) {
+    assert.ok(!registry.describe().some((op) => op.name === name));
+    await assert.rejects(run(name, { tag: 'hello-card', code: RING, schema: RING_SCHEMA }), /unknown operation/);
+  }
   assert.ok(!fs.existsSync(path.join(ctx.project.dir, 'components/hello-card')));
 });
 
 test('list_components lists a 0.x component beside the packages the project imported', async () => {
-  const made = await run('put_component', { tag: 'hello-card', code: RING, schema: RING_SCHEMA });
+  seedComponent(ctx.project.dir, { tag: 'hello-card', code: RING, schema: RING_SCHEMA });
+  const made = await run('list_components', { tag: 'hello-card' });
   assert.deepEqual(made.files, ['components/hello-card/component.js', 'components/hello-card/schema.json']);
   assert.ok(fs.existsSync(path.join(ctx.project.dir, 'components/hello-card/component.js')));
   const all = await run('list_components', {});
@@ -53,46 +57,35 @@ test('list_components lists a 0.x component beside the packages the project impo
   assert.equal(one.properties.label.default, 'Done');
 });
 
-test('a component started and undone can be started again, and is not listed meanwhile', async () => {
-  await run('put_component', { tag: 'undo-card', code: RING, schema: RING_SCHEMA });
+test('an imported component can be undone and imported again', async () => {
+  const { file } = await run('pack_component', { tag: 'hello-card', version: '1.0.0', preview: false });
+  const load = () => run('import_package', { path: file, as: 'undo-card' });
+  await load();
   await run('undo', {});
   assert.ok(!(await run('list_components', {})).some((c: any) => c.tag === 'undo-card'));
-  const again = await run('put_component', { tag: 'undo-card', code: RING, schema: RING_SCHEMA });
-  assert.equal(again.tag, 'undo-card');
+  const keep = path.join(ctx.project.dir, 'components/undo-card/local.txt');
+  fs.mkdirSync(path.dirname(keep), { recursive: true });
+  fs.writeFileSync(keep, 'local');
+  await assert.rejects(load(), /project's own/);
+  assert.equal(fs.readFileSync(keep, 'utf8'), 'local');
+  fs.rmSync(keep);
+  await load();
+  assert.equal((await run('list_components', { tag: 'undo-card' })).tag, 'undo-card');
 });
 
-test('names, schemas and code are checked before they are written', async () => {
-  await assert.rejects(run('put_component', { tag: 'card', code: RING, schema: RING_SCHEMA }), /hyphen/);
-  await assert.rejects(run('put_component', { tag: 'moga-mine', code: RING, schema: RING_SCHEMA }), /reserved/);
-  await assert.rejects(run('put_component', { tag: 'x-y', code: RING }), /does not exist/);
-  await assert.rejects(run('put_component', { tag: 'x-y', code: RING, schema: { properties: { a: { type: 'colour' } } } }), /type "colour"/);
-  await assert.rejects(
-    run('put_component', { tag: 'x-y', code: RING, schema: { properties: { a: { type: 'string', 'x-m3e-animatable': true } } } }),
-    /must be a number/,
-  );
-  await assert.rejects(run('put_component', { tag: 'x-y', code: 'export default class { renderAt(t) { ', schema: RING_SCHEMA }), /does not parse/);
-  await assert.rejects(run('put_component', { tag: 'x-y', code: 'export default class extends HTMLElement {}', schema: RING_SCHEMA }), /renderAt/);
-  await assert.rejects(run('put_component', { tag: 'x-y', code: 'class A { renderAt() {} }', schema: RING_SCHEMA }), /export default/);
-  assert.ok(!fs.existsSync(path.join(ctx.project.dir, 'components/x-y')));
-});
-
-test('put_component check: true checks and builds but writes nothing; a source that does not parse names its line', async () => {
-  const checked = await run('put_component', { tag: 'x-check', code: RING, schema: RING_SCHEMA, check: true });
-  assert.equal(checked.checked, true);
-  assert.ok(!fs.existsSync(path.join(ctx.project.dir, 'components/x-check')));
-  const broken = 'export default class extends HTMLElement {\n  renderAt(t) {\n    return (1 + ;\n  }\n}';
-  await assert.rejects(run('put_component', { tag: 'x-check', code: broken, schema: RING_SCHEMA, check: true }), /does not parse: component\.js:3:\d+ /);
-  // an existing component is left exactly as it was
-  await run('put_component', { tag: 'x-kept', code: RING, schema: RING_SCHEMA });
-  const file = path.join(ctx.project.dir, 'components/x-kept/component.js');
-  const was = fs.readFileSync(file, 'utf8');
-  await run('put_component', { tag: 'x-kept', code: RING.replace('100', '200'), check: true });
-  assert.equal(fs.readFileSync(file, 'utf8'), was);
+test('invalid 0.x component names, schemas and scripts are diagnosed', () => {
+  assert.throws(() => checkTag('card'), /hyphen/);
+  assert.throws(() => checkTag('moga-mine'), /reserved/);
+  assert.throws(() => checkSchema('x-y', { properties: { a: { type: 'colour' } } }), /type "colour"/);
+  assert.throws(() => checkSchema('x-y', { properties: { a: { type: 'string', 'x-m3e-animatable': true } } }), /must be a number/);
+  const check = (code: string) => checkSource('x-y', 'component.js', code);
+  assert.throws(() => check('export default class { renderAt(t) { '), /does not parse: component\.js:1:\d+/);
+  assert.throws(() => check('export default class extends HTMLElement {}'), /renderAt/);
+  assert.throws(() => check('class A { renderAt() {} }'), /export default/);
 });
 
 test('a project component layer is linted against its schema and keyframes its animatable props', async () => {
-  const put = await run('put_component', { tag: 'progress-ring', code: RING, schema: RING_SCHEMA });
-  assert.deepEqual(put.usedBy, []);
+  seedComponent(ctx.project.dir, { tag: 'progress-ring', code: RING, schema: RING_SCHEMA });
   const scene = (await run('get_composition', { name: 'teaser' })).elements.findIndex((s: any) => s.id === 'action');
   const layer = { id: 'ring', type: 'component', props: { tag: 'progress-ring', x: 1500, y: 200, w: 200, h: 200, attrs: { tone: 'loud', size: 3 } } };
   const add = () => patchJson(run, { name: 'teaser', patch: [{ op: 'add', path: `/elements/${scene}/elements/-`, value: layer }] });
@@ -116,7 +109,6 @@ test('a project component layer is linted against its schema and keyframes its a
     (await rules()).filter((m: string) => m.startsWith('component/')),
     [],
   );
-  assert.deepEqual((await run('put_component', { tag: 'progress-ring', code: RING })).usedBy, ['teaser']);
   // a double click on the layer opens the component's source, not the layer's JSON
   const opened = await run('read_item', { kind: 'layer', name: 'teaser#action#ring' });
   assert.equal(opened.kind, 'component');
@@ -134,7 +126,7 @@ test('the stage doc carries the project components it uses, and no others', asyn
   assert.match(ring.v, /^[0-9a-f]{10}$/);
   assert.deepEqual(ring.props.value, { type: 'number', default: 0 });
   // a new version of the code is a new version on the stage
-  await run('put_component', { tag: 'progress-ring', code: RING.replace("'%'", "' %'") });
+  seedComponent(ctx.project.dir, { tag: 'progress-ring', code: RING.replace("'%'", "' %'") });
   assert.notEqual(ctx.project.stageDoc('teaser').components!['progress-ring'].v, ring.v);
   assert.equal(ctx.project.assetDoc('botCard').components, undefined);
 });
@@ -151,10 +143,10 @@ test('a frame drawn by a project component is drawn again once its code changes,
   const before = keys();
   assert.deepEqual(keys(), before);
   const { code } = ctx.project.stageDoc('teaser').components!['progress-ring'];
-  await run('put_component', { tag: 'progress-ring', code: code + '// edited\n' });
+  seedComponent(ctx.project.dir, { tag: 'progress-ring', code: code + '// edited\n' });
   const changed = keys().filter((k, n) => k !== before[n]).length;
   assert.ok(changed > 0 && changed < before.length, `${changed} of ${before.length} frames`);
-  await run('put_component', { tag: 'progress-ring', code });
+  seedComponent(ctx.project.dir, { tag: 'progress-ring', code });
   assert.deepEqual(keys(), before);
 });
 
@@ -188,7 +180,8 @@ const ARC = `export const arc = (v: number) => \`M 50 10 A 40 40 0 \${v > 0.5 ? 
 test('a component in TSX with its own imports is bundled into one module for the stage', async () => {
   fs.mkdirSync(path.join(ctx.project.dir, 'components/tsx-gauge'), { recursive: true });
   fs.writeFileSync(path.join(ctx.project.dir, 'components/tsx-gauge/arc.ts'), ARC);
-  const put = await run('put_component', { tag: 'tsx-gauge', file: 'component.tsx', code: TSX, schema: RING_SCHEMA });
+  seedComponent(ctx.project.dir, { tag: 'tsx-gauge', file: 'component.tsx', code: TSX, schema: RING_SCHEMA });
+  const put = await run('list_components', { tag: 'tsx-gauge' });
   assert.deepEqual(put.files, ['components/tsx-gauge/component.tsx', 'components/tsx-gauge/schema.json']);
   await run('put_asset', { name: 'gauge', asset: { description: 'g', type: 'component', props: { tag: 'tsx-gauge', w: 300, h: 300 } } });
   const mod = ctx.project.assetDoc('gauge').components!['tsx-gauge'].code;
@@ -199,19 +192,13 @@ test('a component in TSX with its own imports is bundled into one module for the
   assert.ok(tracked(ctx.project).includes('components/tsx-gauge/arc.ts'));
 });
 
-test('a source that does not build is refused and the old one kept; one broken on disk is a lint error', async () => {
-  const before = fs.readFileSync(path.join(ctx.project.dir, 'components/tsx-gauge/component.tsx'), 'utf8');
-  await assert.rejects(
-    run('put_component', { tag: 'tsx-gauge', code: TSX.replace('./arc.ts', './nope.ts') }),
-    /does not build: components\/tsx-gauge\/component.tsx:1:\d+ Could not resolve/,
-  );
-  assert.equal(fs.readFileSync(path.join(ctx.project.dir, 'components/tsx-gauge/component.tsx'), 'utf8'), before);
-  // a new language replaces the old source
-  await run('put_component', { tag: 'tsx-gauge', file: 'component.js', code: RING });
-  assert.ok(!fs.existsSync(path.join(ctx.project.dir, 'components/tsx-gauge/component.tsx')));
+test('a broken component on disk is a lint error', async () => {
+  const f = path.join(ctx.project.dir, 'components/tsx-gauge/component.tsx');
+  fs.writeFileSync(f, TSX.replace('./arc.ts', './nope.ts'));
+  assert.match(buildError(ctx.project.dir, 'tsx-gauge') ?? '', /does not build: components\/tsx-gauge\/component.tsx:1:\d+ Could not resolve/);
+  fs.rmSync(f);
   // edited by hand into something that does not build
   fs.writeFileSync(path.join(ctx.project.dir, 'components/tsx-gauge/component.ts'), 'export default class extends HTMLElement { renderAt( }');
-  fs.rmSync(path.join(ctx.project.dir, 'components/tsx-gauge/component.js'));
   assert.equal(ctx.project.assetDoc('gauge').components, undefined);
   const issues = (await run('lint', { asset: 'gauge', render: false })).issues;
   assert.ok(issues.some((x: any) => x.rule === 'component/build' && x.element === 'gauge'));

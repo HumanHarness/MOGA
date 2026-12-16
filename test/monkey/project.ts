@@ -1,6 +1,7 @@
 // The project the monkey acts on (test/monkey.test.ts keys, test/monkey-pixels.test.ts pixels): the documents in
 // test/monkey/fixture.ts. Its operations run through the real registry, as the Studio and agents run them; they make,
 // rename and delete compositions, so the project's compositions are read from its folder each time.
+import { seedComponent } from '../helpers.ts';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -74,8 +75,8 @@ export async function monkeyProject(media: Media) {
     fs.writeFileSync(path.join(dir, 'sites', name, 'site.json'), JSON.stringify(site));
   }
   const ctx = createContext(dir);
-  await registry.run('put_component', { tag: 'mk-chip', code: CHIPS[0], schema: SCHEMAS[0] }, ctx);
-  await registry.run('put_component', { tag: 'mk-dot', code: DOT, schema: SCHEMAS[1] }, ctx);
+  seedComponent(dir, { tag: 'mk-chip', code: CHIPS[0], schema: SCHEMAS[0] });
+  seedComponent(dir, { tag: 'mk-dot', code: DOT, schema: SCHEMAS[1] });
   for (const [name, versions] of Object.entries(ASSETS)) await registry.run('put_asset', { name, asset: versions[0] }, ctx);
   await registry.run('put_composition', { name: 'child', composition: child }, ctx);
   await registry.run('put_composition', { name: 'other', composition: other }, ctx);

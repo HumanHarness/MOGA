@@ -1,6 +1,7 @@
 // MOGA Hub for the monkey's hub_import: the Hub's Worker in this process (hub/local.ts), unless the test runs one of its
 // own (monkey-cloud), with the chip published at two versions: one that draws otherwise than the project's chip, and
 // one that draws as it does (importing it brings the project's files back to what they were).
+import { seedComponent } from '../helpers.ts';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -36,7 +37,7 @@ async function publish(): Promise<string[]> {
     ['1.1.0', CHIPS[0]!],
   ];
   for (const [version, code] of versions) {
-    await registry.run('put_component', { tag: 'mk-chip', code, schema: SCHEMAS[0] }, ctx);
+    seedComponent(dir, { tag: 'mk-chip', code, schema: SCHEMAS[0] });
     await registry.run('hub_publish', { tag: 'mk-chip', version, name: HUB_CHIP, preview: false }, ctx);
   }
   fs.rmSync(dir, { recursive: true, force: true });
