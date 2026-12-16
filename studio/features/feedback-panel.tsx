@@ -4,7 +4,7 @@
 // piece here, as its dot on the feedback bar does while this side shows: what it is about (a chip goes there on the
 // timeline), its thread with the agent, its tags and verdicts, and a reply. At its foot, the batch: notes kept to be
 // handed together (hand-feedback.tsx).
-import { computed, Scroll, signal, Text, untracked, View } from 'nsh';
+import { computed, List as ThreadList, Scroll, signal, Text, untracked, View } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
 import { scoped, scopedComputed } from '../scope';
@@ -33,7 +33,7 @@ import { lit, litOf } from './feedback-lit';
 import { FILTERS, inFilter, listed, type Filter, type Pick } from './feedback-filter';
 import { KIND } from './playbar-ticks';
 import { TargetChips } from './said-targets';
-import { NoteDetail, NoteFollow } from './note-detail';
+import { NoteActions, NoteFacts, NoteFollow, ReplyRow } from './note-detail';
 import { NoteField } from './note-field';
 import { Batch, held, watchListeners } from './hand-feedback';
 
@@ -168,30 +168,83 @@ const focusedItem = scopedComputed(() => {
   return id ? (all().find((it) => (it.note?.id ?? it.example?.id) === id) ?? null) : null;
 });
 
-/** One piece opened: back to the list, what was said and when, what it is about, then its thread (NoteDetail). */
+/** How many messages of a long thread show at first; more come as it is scrolled to its top. */
+const LATEST = 10;
+/** How many of the open piece's messages show (its id with the count, so opening another starts at LATEST again). */
+const loaded = scoped<{ id: string; n: number } | null>(null);
+type Message = { key: string; reply?: NonNullable<NonNullable<Item['note']>['thread']>[number] };
+
+/** One piece opened, as a thread: a line on what it is about over a list of its messages, the piece itself first and
+ * every reply after it, the latest at the bottom where it opens (only the last LATEST, more as it is scrolled up). What
+ * the person does with it and the field to follow up sit at the panel's foot (Foot). */
 function Detail(props: { it: Item }) {
   const it = () => props.it;
+  const id = () => it().note?.id ?? it().example?.id ?? it().key;
+  const messages = computed<Message[]>(() => [
+    { key: 'opening' },
+    ...(it().note?.thread ?? []).map((reply, i) => ({ key: reply.id ?? `${i}:${reply.at}`, reply })),
+  ]);
+  const shown = computed(() => {
+    const n = loaded()?.id === id() ? loaded()!.n : LATEST;
+    return messages().slice(Math.max(0, messages().length - n));
+  });
+  const more = () => {
+    if (shown().length < messages().length) loaded.set({ id: id(), n: shown().length + LATEST });
+  };
   return (
-    <Scroll class="flex-1" contentClass="gap-(--space-3) p-(--space-3)" testID="feedback-detail">
-      <View class="flex-row items-start gap-(--space-2)">
+    <View class="flex-1" testID="feedback-detail">
+      <View class="flex-row items-center gap-(--space-2) px-(--space-3) py-(--space-2)">
         <IconButton icon="arrow-left" label={tr('hub.back')} size="sm" onPress={() => noteFocused.set(null)} testID="feedback-back" />
-        <View class={`mt-(--space-1) h-6 w-6 items-center justify-center rounded-(--radius-full) ${badge(it()).box}`}>
+        <Text
+          class="min-w-0 flex-1 truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground"
+          testID="feedback-detail-about"
+        >
+          {supporting(it())}
+        </Text>
+      </View>
+      {/* one cell per message, made as it nears the screen; a new note on another piece starts the list anew */}
+      <Each of={[id()]} key={(k) => k}>
+        {() => (
+          <ThreadList
+            each={shown()}
+            keyExtractor={(m: Message) => m.key}
+            initialScrollAtEnd
+            maintainVisibleContentPosition={{ autoscrollToBottomThreshold: 48 }}
+            onLoadMoreAtStart={more}
+            estimatedItemSize={72}
+            class="flex-1"
+            contentClass="gap-(--space-4) px-(--space-3) pb-(--space-3)"
+            testID="feedback-thread"
+          >
+            {(m: () => Message) => (m().reply ? <ReplyRow r={m().reply!} /> : <Opening it={it()} />)}
+          </ThreadList>
+        )}
+      </Each>
+    </View>
+  );
+}
+
+/** The piece that opened the thread, as its first message: who said it, its words and pictures, what it is about (a
+ * chip goes there on the timeline), its tags. */
+function Opening(props: { it: Item }) {
+  const it = () => props.it;
+  return (
+    <View class="gap-(--space-2)" testID="feedback-opening">
+      <View class="flex-row items-center gap-(--space-2)">
+        <View class={`h-6 w-6 items-center justify-center rounded-(--radius-full) ${badge(it()).box}`}>
           <Icon name={KIND[it().kind].icon} size={14} tone={badge(it()).ink} />
         </View>
-        <View class="min-w-0 flex-1 gap-(--space-1)">
-          <Text class="text-(length:--type-body-large) leading-(--type-body-large-line) text-foreground" testID="feedback-detail-text">
-            {it().text}
-          </Text>
-          <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{supporting(it())}</Text>
-        </View>
-        <Settle it={it()} />
+        <Text class="flex-1 text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{it().whoName ?? ''}</Text>
       </View>
+      <Text class="text-(length:--type-body-large) leading-(--type-body-large-line) text-foreground" testID="feedback-detail-text">
+        {it().text}
+      </Text>
+      <Pictures it={it()} />
       <If when={it().targets?.length}>
         <TargetChips id={it().note?.id} targets={it().targets!} t={it().t} to={it().to} />
       </If>
-      <Pictures it={it()} />
-      <NoteDetail follow={false} />
-    </Scroll>
+      <NoteFacts />
+    </View>
   );
 }
 
@@ -245,8 +298,10 @@ function Foot() {
   watchListeners();
   return (
     <View class="gap-(--space-2) bg-surface-container-low px-(--space-3) py-(--space-2)" testID="feedback-foot">
-      {/* the field stays at the foot: a new note on the list, a follow-up on the piece open */}
+      {/* the field stays at the foot: a new note on the list; on the piece open, what to do with it and a follow-up
+          (none once it is settled, until it is opened again) */}
       <If when={focusedItem()} else={<Say />}>
+        <NoteActions />
         <NoteFollow />
       </If>
       <Press

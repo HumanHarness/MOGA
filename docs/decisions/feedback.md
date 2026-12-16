@@ -327,9 +327,13 @@ which say who works rather than what the person does here.
 
 - The header holds the two sides as icons, their names in tooltips, and the agent the person works with as one more
   icon whose menu says what each choice means. No words sit in the header.
-- 批注 is the more exact feedback: a piece names what it is about and when. A row opens the piece in the panel: back to
-  the list, its words and when, one chip per target (a press moves the playhead to it and picks it; a gone one is
-  struck through and goes nowhere), then its thread with the agent, its tags, the verdict on a fix and a reply.
+- 批注 is the more exact feedback: a piece names what it is about and when. A row opens the piece in the panel as a
+  thread, as a group chat's thread reads: a line saying what it is about under a back button, then its messages, the
+  piece itself first (who said it, its words and pictures, one chip per target: a press moves the playhead to it and
+  picks it; a gone one is struck through and goes nowhere; its tags) and every reply after it, from people and agents.
+  The messages are nsh's virtualized list: it opens at the latest, at the bottom, with the last ten made, and more
+  come as it is scrolled to the top. What the person does with it (the verdict on a fix, 暂不处理, 标为已解决) sits
+  above the field at the panel's foot; a settled piece has no field, only 重新打开, until it is opened again.
 - The batch ([studio §17](studio.md#feedback-batch)) sits at 批注's foot, closed to one line while a piece is open.
 - Above it, a field takes a note with nothing picked: about what the tab shows at the playhead, naming what it is about
   by @, a skill by / and a look by a reference picture, as the selection toolbar's words do
@@ -350,7 +354,7 @@ The panel keeps the conversation's id (`chat`), so layouts, the rail's order and
 over. 批注's own place in a saved layout goes, as any retired panel's does; nothing else of the old panel is read
 (1.0 keeps compatibility only in the project and user-data migration).
 
-Enforced by: `studio/features/feedback-hub.tsx` (the panel, its header), `studio/features/hub-view.ts` (the side
+Enforced by: `studio/features/feedback-hub.tsx` (the panel, its header), `Detail` in `studio/features/feedback-panel.tsx` (a piece as a thread), `NoteActions` in `studio/features/note-detail.tsx`, `studio/features/hub-view.ts` (the side
 last turned to; quoting into the composer brings the conversation forward), `agentMode` and `hubShown` in
 `studio/features/agent-access.tsx` (the choice per person and project, and the side it leaves showing), `Batch` in `studio/features/hand-feedback.tsx`, `RETIRED` in `studio/panels.tsx`. `studio/test/feedback-hub.test.tsx`, `studio/test/feedback-panel.test.tsx`.
 Each person's choice is kept on the device for now; following it across their devices waits for account settings.
