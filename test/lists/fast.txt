@@ -305,6 +305,7 @@ test/rpc-child.test.ts
 test/said-clusters.test.ts
 test/sample-package.test.ts
 test/sampler.test.ts
+test/scale-lock.test.ts
 test/scene-ci.test.ts
 test/search-words.test.ts
 test/secrets.test.ts

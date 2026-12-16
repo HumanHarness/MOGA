@@ -1,5 +1,5 @@
-// transform_elements on a TSX composition (ops/registry/tsx-transform.ts): moved by frame pixels, scaled and turned
-// around a pivot, a keyframed value getting a keyframe at the moment shown.
+// transform_elements on a TSX composition (ops/registry/tsx-transform.ts): moved by frame pixels, scaled, stretched
+// and turned around a pivot, a keyframed value getting a keyframe at the moment shown.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -36,5 +36,14 @@ test('transform_elements moves, scales and turns, keying what has keyframes at t
   // a quarter turn about (0, 0) takes (100, 100) to (-100, 100), and doubles it
   await registry.run('transform_elements', { composition: 'film', elements: ['dot'], at: 0, rotate: 90, scale: 2, pivot: { x: 0, y: 0 } }, ctx);
   assert.deepEqual([attrs('dot').x, attrs('dot').y, attrs('dot').scale, attrs('dot').rotate], ['{-200}', '{200}', '{2}', '{90}']);
+  // a side handle stretches along its own x, turned a quarter: (-200, 200) is 200 along it and 200 across, so 300 along
+  await registry.run('transform_elements', { composition: 'film', elements: ['dot'], at: 0, stretch: { x: 1.5 }, pivot: { x: 0, y: 0 } }, ctx);
+  assert.deepEqual(
+    [attrs('dot').x, attrs('dot').y, attrs('dot').scale, attrs('dot').scaleX, attrs('dot').scaleY],
+    ['{-200}', '{300}', '{2}', '{1.5}', undefined],
+  );
+  // a move on the frame in a space drawn at twice its size moves half as far in it
+  await registry.run('transform_elements', { composition: 'film', elements: ['dot'], at: 0, move: { x: 10, y: 0 }, spaces: { dot: [2, 0, 0, 2, 0, 0] } }, ctx);
+  assert.equal(attrs('dot').x, '{-195}');
   await assert.rejects(registry.run('transform_elements', { composition: 'film', elements: ['dot'], at: 0, anchor: { x: 0, y: 0 } }, ctx), /not yet/);
 });
