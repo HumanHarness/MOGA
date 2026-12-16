@@ -455,8 +455,9 @@ export type TimelineRow = {
     keyed: boolean;
     depth?: 'in' | 'flat';
     parent?: string;
+    /** Composition frame ranges [start,end) during which this camera films. */
     filming?: [number, number][];
-    blur?: { off: boolean; own: boolean; inherited: boolean };
+    blur?: { off: boolean; own: boolean };
   };
   clips: RowClip[];
 };

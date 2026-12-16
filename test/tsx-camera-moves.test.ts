@@ -316,3 +316,17 @@ test('Camera cuts share the timeline and named edits leave the filming camera al
   assert.equal((await read(60)).active, null);
   assert.match(text(), /shutter=\{120\}/);
 });
+
+test('a one-frame trim resumes the lower camera and a hidden layer cannot catch a move', async () => {
+  const { run } = project('<Camera id="wide" lens={640}/><Camera id="close" lens={1000} start={1} duration={1}/>');
+  await run('trim_elements', { composition: 'film', elements: ['close'], edge: 'tail', to: '59f' });
+  const plan = await run('get_composition', { name: 'film', cameras: true, frame: 59 });
+  assert.equal(plan.active, 'wide');
+  assert.deepEqual(plan.cameras[1].effective, [[30, 59]]);
+  await run('set_layers', { composition: 'film', elements: ['close'], off: true });
+  const rig = await run('camera_rig', { composition: 'film', at: 1.5 });
+  assert.equal(rig.camera, 'wide');
+  const detail = await run('get_composition', { name: 'film', cameras: true, element: 'close', frame: 45 });
+  assert.equal(detail.cameras[0].off, true);
+  assert.deepEqual(detail.cameras[0].effective, []);
+});

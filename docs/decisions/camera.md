@@ -416,8 +416,18 @@ As of 2026-12-16 (issues 1637 and 1639):
   static reparent, apply the inverse chain in reverse order. A zero scale has no inverse. For animated
   parents use `keep: false` to retain local keys or parent before adding keys. Studio and operations use
   `core/parent-space.ts`. Its projection tests compare against the format engine.
-- **Not yet.** `orient="path"`; a layer's `rotateX` / `rotateY` with no camera (flat, it is drawn unturned); the dimmed bars
-  where a camera is not filming and the 变换 / 镜头 groups (task 8); task 9's orbit about the point under the cursor,
+- **Camera cuts (#1746, #1642).** Use `get_composition {name, cameras: true, frame}` for the composition's
+  Camera layers, in source order. Add `element` to inspect one without changing which one films.
+  `start` and `duration` are seconds. The authored `span`, its `effective` intervals and the composition's
+  `gaps` are half-open frame ranges. `local` samples the layer at the requested frame, with lens in pixels.
+  `world` gives its eye, direction and roll after parenting. Read the element without `cameras` for authored keys.
+  The format engine's filming predicate selects the last enabled camera at each cut. The timeline uses those same
+  intervals for dimming and cut jumps. Select a dimmed clip to edit that layer in the preview tab. Moving it up
+  or down changes source order. The motion blur column preserves the authored shutter or blur angle with
+  `motionBlurOff`. An initial press with no angle sets 180 degrees. The preview tab groups transform and lens
+  properties. Alternate units edit literal values only, keeping expressions and animated tracks intact.
+- **Not yet.** `orient="path"`; a layer's `rotateX` / `rotateY` with no camera (flat, it is drawn unturned).
+  Task 9's orbit about the point under the cursor,
   middle-button pan and wheel dolly, the free view with the frustum and the 3D path; the shutter A/B (task 10).
 
 ## Sources

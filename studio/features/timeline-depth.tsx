@@ -47,12 +47,23 @@ export function DepthSwitches(props: { row: TimelineRow; hidden?: boolean }) {
     });
   };
   const blur = r.tsx?.blur;
-  const hasAngle = blur?.own || blur?.inherited;
-  const blurOn = !!hasAngle && !blur?.off;
+  const hasAngle = () => {
+    if (blur?.own) return true;
+    const data = rows();
+    if (!data || r.tsx?.depth !== 'in') return false;
+    const frame = Math.round(playhead() * data.fps);
+    return data.rows.some(({ tsx }) => tsx?.blur?.own && !tsx.blur.off && tsx.filming?.some(([a, b]) => a <= frame && frame < b));
+  };
+  const blurOn = () => hasAngle() && !blur?.off;
   const toggleBlur = () =>
     void write('edit_elements', {
       composition: composition(),
-      elements: [{ element: r.id, props: { motionBlurOff: blurOn, ...(!hasAngle ? { [r.tsx?.tag === 'Camera' ? 'shutter' : 'motionBlur']: 180 } : {}) } }],
+      elements: [
+        {
+          element: r.id,
+          props: { motionBlurOff: blurOn() || null, ...(!hasAngle() && !blur?.off ? { [r.tsx?.tag === 'Camera' ? 'shutter' : 'motionBlur']: 180 } : {}) },
+        },
+      ],
     });
   const follow = (parent: string | null, keep: boolean) => void write('set_parent', { composition: composition(), element: r.id, parent, keep });
   const choices = (keep: boolean): MenuEntries => [
@@ -95,8 +106,8 @@ export function DepthSwitches(props: { row: TimelineRow; hidden?: boolean }) {
         ) : (
           <View class="h-8 w-8" />
         )}
-        {blur ? (
-          <IconButton size="sm" icon="timer" label={tr('timeline.motion_blur')} selected={blurOn} onPress={toggleBlur} testID={`timeline-blur-${r.id}`} />
+        {r.tsx?.tag !== 'Audio' && r.tsx?.tag !== 'Null' ? (
+          <IconButton size="sm" icon="timer" label={tr('timeline.motion_blur')} selected={blurOn()} onPress={toggleBlur} testID={`timeline-blur-${r.id}`} />
         ) : (
           <View class="h-8 w-8" />
         )}

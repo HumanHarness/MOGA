@@ -464,13 +464,12 @@ export async function tsxTimelineRows(ctx: Context, rel: string): Promise<Timeli
       const angle = el.attrs[el.tag === 'Camera' ? 'shutter' : 'motionBlur'];
       const blurOff = valueOf(el.attrs.motionBlurOff ?? '{false}');
       const blur =
-        el.tag === 'Null' || el.tag === 'Audio'
-          ? null
-          : {
+        angle !== undefined || el.attrs.motionBlurOff !== undefined
+          ? {
               off: blurOff.kind === 'switch' && blurOff.on,
-              own: !!angle && Number(angle.slice(1, -1)) !== 0,
-              inherited: filmed && !!plan?.cameras.some((c) => c.effective.length && !c.local.motionBlurOff && c.local.shutter > 0),
-            };
+              own: camera ? camera.local.shutter > 0 : !!angle && Number(angle.slice(1, -1)) !== 0,
+            }
+          : null;
       rows.push({
         id,
         label: el.id,
