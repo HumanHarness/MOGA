@@ -841,6 +841,24 @@ pub struct Media {
     real_time: bool,
     /// clips coming into view that had no frame yet: in the draw being drawn, and in the one before
     entering: (usize, usize),
+    /// how the clips drawn in the draw being drawn kept to the clock ([`Media::timeliness`])
+    timely: Timeliness,
+}
+
+/// How the video clips of one draw kept to the clock: drawn at their own frame, drawn behind it (a frame from before,
+/// while their decoder catches up), or not drawn yet (in real time, a clip whose frame is not back).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Timeliness {
+    pub exact: u32,
+    pub behind: u32,
+    pub waiting: u32,
+}
+
+impl Timeliness {
+    /// Every clip drawn showed its own frame (and one was drawn).
+    pub fn on_time(&self) -> bool {
+        self.exact > 0 && self.behind == 0 && self.waiting == 0
+    }
 }
 
 /// Clips still opening are waited for, so their decode threads are joined (their readers dropped) before the media
@@ -877,6 +895,7 @@ impl Media {
             readbacks: 0,
             real_time: false,
             entering: (0, 0),
+            timely: Timeliness::default(),
         }
     }
 
@@ -1074,6 +1093,7 @@ impl Media {
     /// than playing on.
     pub fn next_frame(&mut self) {
         self.frame += 1;
+        self.timely = Timeliness::default();
         self.entering = (0, self.entering.0);
         if self.backend.fed() {
             // A preview's clips are let go two of its draws after it last drew them, as its host lets go of their
@@ -1477,6 +1497,11 @@ impl Media {
         self.still_for(src, "", k, fps)
     }
 
+    /// How the clips drawn since [`Media::next_frame`] kept to the clock.
+    pub fn timeliness(&self) -> Timeliness {
+        self.timely
+    }
+
     pub(crate) fn still_for(
         &mut self,
         src: &str,
@@ -1484,10 +1509,28 @@ impl Media {
         k: i64,
         fps: f64,
     ) -> Result<Arc<Picture>, Error> {
+        let got = self.still_drawn(src, element, k, fps);
+        match &got {
+            Ok((_, true)) => self.timely.exact += 1,
+            Ok((_, false)) => self.timely.behind += 1,
+            Err(e) if e.0 == PENDING => self.timely.waiting += 1,
+            Err(_) => {}
+        }
+        got.map(|(p, _)| p)
+    }
+
+    /// [`Media::still_for`], and whether the picture is the clip's own frame `k` (not one from before it).
+    fn still_drawn(
+        &mut self,
+        src: &str,
+        element: &str,
+        k: i64,
+        fps: f64,
+    ) -> Result<(Arc<Picture>, bool), Error> {
         let key = self.stream(src, element);
         let rate = Rate::from_f64(fps);
         if let Some(p) = self.given.get(&(src.to_owned(), k)) {
-            return Ok(p.clone());
+            return Ok((p.clone(), true));
         }
         let (pace, frame, real_time, cut_waits) =
             (self.pace, self.frame, self.real_time, self.entering.1 > 0);
@@ -1503,7 +1546,7 @@ impl Media {
                 .get(k.max(0) as usize)
                 .or_else(|| frames.last())
                 .ok_or_else(|| err(format!("{src} has no video frames")))?;
-            return decoder.frame(*index).map(Arc::new);
+            return decoder.frame(*index).map(|p| (Arc::new(p), true));
         }
         // in real time a clip not open yet is opened off the drawing thread, as a coming cut's is
         if self.real_time() && !self.clips.contains_key(&key) && !self.frames.contains_key(src) {
@@ -1556,7 +1599,7 @@ impl Media {
         if let Some((i, p)) = &clip.last
             && *i == index
         {
-            return Ok(p.clone());
+            return Ok((p.clone(), true));
         }
         // the frames the stills after `from` show, past `index`, each once
         let next = |from: usize| {
@@ -1641,7 +1684,7 @@ impl Media {
             }
         };
         clip.last = Some((shown, p.clone()));
-        Ok(p)
+        Ok((p, shown == index))
     }
 }
 
@@ -2021,6 +2064,42 @@ mod tests {
             after.windows(2).all(|w| w[0] < w[1]),
             "decoded back after coming in: {after:?}"
         );
+    }
+
+    #[test]
+    fn a_draw_counts_its_clips_as_waiting_behind_or_at_their_own_frame() {
+        // what moga-play reports as the film's video frames on time (#1656)
+        let (mut m, _) = counted(300, 60, Pace::Live);
+        m.set_real_time(true);
+        m.next_frame();
+        assert!(m.still_for("c.mp4", "in", 0, 30.0).is_err());
+        assert_eq!(
+            m.timeliness(),
+            Timeliness {
+                waiting: 1,
+                ..Default::default()
+            }
+        );
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        loop {
+            m.next_frame();
+            if m.still_for("c.mp4", "in", 0, 30.0).is_ok() {
+                break;
+            }
+            assert!(std::time::Instant::now() < until);
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert!(m.timeliness().on_time());
+        // the clock runs on faster than the clip decodes (60 ms a frame): it is drawn behind, from a frame before
+        let mut behind = false;
+        for k in 1..10 {
+            m.next_frame();
+            m.still_for("c.mp4", "in", k * 3, 30.0).unwrap();
+            let got = m.timeliness();
+            assert_eq!(got.exact + got.behind, 1);
+            behind |= got.behind == 1;
+        }
+        assert!(behind);
     }
 
     #[test]
