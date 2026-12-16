@@ -137,11 +137,6 @@ const sideLabel = (side: 'before' | 'after') => {
   return at;
 };
 
-/** Each version drawn by the engine natively, on a renderer of its own on the Studio's device (native-stage.tsx
- * EngineView), as the preview draws: on the desktop. The web version and the phone app are handed their documents and
- * draw on stage pages (the web's engine is its Wasm build in the page). */
-const native = () => supportsNativePreview && !handsDoc();
-
 /** NSH sets up its reply channel for a page it is handed as HTML. Each window shares one copy
  * of each page across all the frames in its comparison. */
 const html = scoped('');
