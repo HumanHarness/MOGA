@@ -1,6 +1,7 @@
 // What a piece of feedback is about, on its card (playbar-ticks.tsx SaidCard): one chip per target, a gone one struck
 // through, a rebuilt one marked (docs/decisions/feedback.md#feedback-bar). Pointing at a chip lights that target alone;
-// a press picks it: an element on the timeline and the frame, keyframes on their row.
+// a press goes there: the playhead to its moment, and an element picked on the timeline and the frame, keyframes on
+// their row. A gone one goes nowhere.
 import { View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { idOfPath, type Target } from '../../core/feedback-targets.ts';
@@ -8,7 +9,7 @@ import type { TargetNow } from '../../core/feedback-place.ts';
 import { Chip } from '../ui/chip';
 import { KIND_LABEL } from '../ui/labels';
 import { timeline } from '../store';
-import { pickLayer } from './feedback';
+import { pickLayer, seek } from './feedback';
 import { keyPicked } from './key-picked';
 import { keyId } from './key-pick';
 import { lit, litOf } from './feedback-lit';
@@ -51,7 +52,15 @@ export function TargetChips(props: { id?: string; targets: TargetNow[]; t: numbe
               look={'element' in x.target ? (KIND_LABEL[x.target.kind?.toLowerCase() ?? ''] ?? undefined) : undefined}
               gone={!!x.gone}
               hint={x.gone ? tr('feedback.gone_hint') : x.rebuilt ? tr('feedback.rebuilt_hint') : undefined}
-              onPress={'region' in x.target ? undefined : () => pick(x.target)}
+              // a press goes there: the playhead to its moment, and what it names picked on the timeline and frame
+              onPress={
+                x.gone
+                  ? undefined
+                  : () => {
+                      seek(props.t);
+                      if (!('region' in x.target)) pick(x.target);
+                    }
+              }
               testID={`said-target-${i}${x.gone ? '-gone' : x.rebuilt ? '-rebuilt' : ''}`}
             />
           </View>

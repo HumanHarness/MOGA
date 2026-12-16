@@ -41,7 +41,7 @@ import { tsxEvent, tsxFormat } from './features/tsx-open';
 export { tsxOpen } from './features/tsx-open';
 import { loadRows } from './features/timeline-rows';
 import { keepMessages } from './features/chat-keep';
-import { openSide } from './panels';
+import { showChat } from './features/hub-view';
 import { askPermission, excerpt, LONG_TURN_MS, notify } from './notify';
 import { availableLocales, setLocale, t as tr } from 'nsh/i18n';
 
@@ -482,7 +482,7 @@ export const extras = (r: Rating) => ({ ...(r.mentions?.length ? { mentions: r.m
 export async function sendSaid(text: string) {
   const w = here();
   await w.run(() => {
-    openSide('chat');
+    showChat();
     return send(text || tr('feedback.fix_this'));
   });
 }
@@ -635,7 +635,7 @@ export function refer(q: Quote) {
 /** Quote something into the composer and bring the conversation forward. */
 export function quote(q: Quote) {
   draftQuotes.update((all) => [...all.filter((x) => JSON.stringify(x) !== JSON.stringify(q)), q]);
-  openSide('chat');
+  showChat();
 }
 export function mention(r: Ref) {
   draftRefs.update((all) => [...all.filter((x) => !(x.kind === r.kind && x.id === r.id && x.scene === r.scene)), r]);
