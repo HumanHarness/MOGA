@@ -41,12 +41,12 @@ function partOf(span: { start: number; end: number }, t: number, to?: number): {
 }
 
 /** The part of the moment or stretch an element is in, on the film's clock and on its own (none when it is not in it). */
-function partsOf(span: { start: number; end: number }, t: number, to?: number): Pick<WhereElement, 'inStretch' | 'own'> {
+function partsOf(span: { start: number; end: number }, t: number, to?: number): Pick<WhereElement, 'inRange' | 'own'> {
   const r3 = (x: number) => +x.toFixed(3);
   const part = partOf(span, t, to);
   if (!part) return {};
   return {
-    ...(to !== undefined ? { inStretch: { start: r3(part.from), end: r3(part.to) } } : {}),
+    ...(to !== undefined ? { inRange: { start: r3(part.from), end: r3(part.to) } } : {}),
     own: { start: r3(part.from - span.start), ...(to !== undefined ? { end: r3(part.to - span.start) } : {}) },
   };
 }
@@ -170,7 +170,7 @@ export function whereOfNote(
  * in on the film's clock and its own (or the moment on its own clock). */
 export const elementTimeAttrs = (e: WhereElement) =>
   ` time="${e.start}–${e.end}s"` +
-  (e.inStretch ? ` in-range="${e.inStretch.start.toFixed(3)}–${e.inStretch.end.toFixed(3)}s"` : '') +
+  (e.inRange ? ` in-range="${e.inRange.start.toFixed(3)}–${e.inRange.end.toFixed(3)}s"` : '') +
   (e.own ? ` own="${e.own.start.toFixed(3)}${e.own.end !== undefined ? `–${e.own.end.toFixed(3)}` : ''}s"` : '');
 
 /** A where as the agent's prompt says it on a <note> or <moment>: the nested composition and the time in it, the

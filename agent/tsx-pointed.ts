@@ -41,7 +41,7 @@ function timeAttrs(e: TsxPlace, t: number, to?: number): string {
   if (to === undefined ? e.start <= t && t < e.end : Math.min(to, e.end) > Math.max(t, e.start)) {
     const from = to === undefined ? t : Math.max(t, e.start);
     const until = to === undefined ? t : Math.min(to, e.end);
-    if (to !== undefined) w.inStretch = { start: r3(from), end: r3(until) };
+    if (to !== undefined) w.inRange = { start: r3(from), end: r3(until) };
     w.own = { start: r3(from - e.start), ...(to !== undefined ? { end: r3(until - e.start) } : {}) };
   }
   return elementTimeAttrs(w);

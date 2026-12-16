@@ -56,17 +56,17 @@ test('a stretch gives each element the part of it the element is in, on the film
   const [cta] = where.elements;
   assert.equal(cta.start, 5.333);
   assert.ok(cta.end > 6);
-  assert.deepEqual(cta.inStretch, { start: 5.333, end: 6 });
+  assert.deepEqual(cta.inRange, { start: 5.333, end: 6 });
   assert.deepEqual(cta.own, { start: 0, end: 0.667 });
   // a moment: on the element's own clock alone
   const m = await run('add_note', { composition: 'teaser', t: 6.2, element: 'cta', text: '按钮' });
   const moment = (await run('list_notes', { composition: 'teaser' })).find((x: any) => x.id === m.id).where.elements[0];
-  assert.equal(moment.inStretch, undefined);
+  assert.equal(moment.inRange, undefined);
   assert.deepEqual(moment.own, { start: 0.867 });
   // picked but not on screen in the stretch: neither
   const off = await run('add_note', { composition: 'teaser', t: 0, to: 1, element: 'cta', text: '太早' });
   const gone = (await run('list_notes', { composition: 'teaser' })).find((x: any) => x.id === off.id).where.elements[0];
-  assert.equal(gone.inStretch, undefined);
+  assert.equal(gone.inRange, undefined);
   assert.equal(gone.own, undefined);
 });
 
