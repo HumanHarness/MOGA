@@ -41,9 +41,9 @@ export function sourceFiles(file: string, at?: { root: string; read: (rel: strin
 }
 
 /** A composition's engine source, or why the engine cannot draw it exactly (the preview then keeps the DOM stage). */
-export function enginePreview(dir: string, composition: string, compiled: Compiled, theme?: string, tune?: Tune | null): EngineFiles {
+export function enginePreview(dir: string, composition: string, compiled: Compiled, theme?: string, tune?: Tune | null, files?: string): EngineFiles {
   const target: Target = { composition };
-  const made = engineSource({ dir, target, compiled, theme, tune });
+  const made = engineSource({ dir, target, compiled, theme, tune, files });
   return 'skipped' in made ? made : sourceFiles(made.file);
 }
 

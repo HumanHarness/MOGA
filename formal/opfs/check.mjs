@@ -21,4 +21,15 @@ const EXPECT = {
   RepairOnly: 'pass',
 };
 
-check(here, 'OpfsMirror', EXPECT);
+check(here, 'OpfsMirror', EXPECT, [
+  {
+    module: 'TabRecovery',
+    expect: {
+      TabRecovery: 'pass',
+      DropFull: 'Recoverable violated',
+      MergeAccount: 'WholeSession violated',
+      ReuseSocket: 'OnlyEditor violated',
+      IgnoreReader: 'OnlyEditor violated',
+    },
+  },
+]);

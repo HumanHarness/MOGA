@@ -3110,6 +3110,7 @@ export const registry = {
       // an agent says where it is while it calls (ops/presence-agent.ts); a call never fails for it
       const ended = parent ? () => {} : callStarts(ctx, name, input, mutates);
       try {
+        if (ctx.project?.dir) await history.recoverIfPending(ctx.project.dir);
         await convertOnOpen(
           ctx,
           (n, i, c) => registry.runOp(n, i, c),

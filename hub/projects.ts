@@ -320,7 +320,14 @@ async function save(env: Env, ctx: Ctx, req: Request, u: URL, who: Who, p: Row):
   let r: MetaAnswer = { meta: null, error: 'moved' };
   // moved to another space since it was read: saved there, within that space's quota
   for (let i = 0; i < 3 && r.error === 'moved'; i++) {
-    if (i) owner = r.meta!.owner;
+    if (i) {
+      owner = r.meta!.owner;
+      // The move can take a project out of the saving member's organization.
+      if (!may(who, owner)) {
+        await env.BLOBS.delete(key);
+        return fail(403, 'this project belongs to someone else');
+      }
+    }
     // the space it is saved into: the owner's (an organization's for its members), unlimited for MOGA's own
     quota = await quotaOf(env, owner === 'moga' ? { id: owner, admin: true } : { id: owner, admin: false });
     r = await saveIn(env, { op: 'save', id: String(p.id), owner, snap, name: manifest.name, items, quota, ...keep });

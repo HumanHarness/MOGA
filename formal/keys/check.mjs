@@ -17,4 +17,4 @@ const EXPECT = {
   Mixed: 'pass',
 };
 
-check(here, 'Keyframes', EXPECT);
+check(here, 'Keyframes', EXPECT, [{ module: 'Ranges', expect: { Ranges: 'pass', WholeCurve: 'Kept violated', WholeUndo: 'Kept violated' } }]);

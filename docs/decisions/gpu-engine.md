@@ -208,6 +208,19 @@ preview and choose the page:
 6. **The native surface on the desktop**, when the Wasm page measures slower than native by more than the frame
    budget on the Mac and on Windows: the same messages, drawn by `moga-gpu` into the window. Wasm first because it is
    one page for the desktop, the web version and the phone app, and the native route can replace it page for page.
+   Built (#1499) as a GPU view (`studio/features/native-stage.tsx` `EngineView`, `studio/ext/moga-native/src/stage.rs`)
+   that takes the page's messages through the same ref. Every other place the desktop Studio shows a stage draws with
+   its own `EngineView` on the Studio's device (#1500): each version of a compare (`compare.tsx`: a TSX version by
+   `tsx=…&version=`, a branch by `&branch=`, a composition still in JSON at an older version by
+   `composition=…&version=`, converted from that version's files written out under `out/engine/versions/<id>/`,
+   `ops/engine-history.ts` `versionProject`, its clips and pictures named by their absolute paths in the project, `convert.ts
+   --files`, so the engine opens them as it opens the project's: through their preview copies), a Hub item before it is imported (`market-stage.tsx`:
+   `package=…&item=…`, the item converted in its throwaway copy under the cache, `ops/market-source.ts`; a component
+   that builds its own DOM comes as an `<Html>` page) and the phone layout's stage (the preview's own). The web version
+   and the phone app keep their pages: there the Studio hands the stage its document. Not yet natively: a compare's
+   sound in the version grid, and the before side of one element alone (`unit`/`on`) for a version still in JSON,
+   which shows that version whole. An asset's change is seen in the compositions that use it, not alone: an asset
+   record is the old format's, archived when a project is converted.
 
 Once every example passes frame by frame (item 4 below), the engine page becomes the default and the DOM stage goes.
 

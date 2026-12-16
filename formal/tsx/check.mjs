@@ -25,4 +25,17 @@ const EXPECT = {
   NoBorn: 'NoLostAdd violated',
 };
 
-check(here, 'Tsx', EXPECT);
+check(here, 'Tsx', EXPECT, [
+  {
+    module: 'Refactor',
+    expect: {
+      Refactor: 'pass',
+      MoveRestart: 'Kept violated', // Restart discards the pending edit over a peer's change.
+      MoveOccupied: 'Kept violated', // Reusing the old id prevents following a move.
+      MoveStale: 'Kept violated', // A refactor copies stale attributes over a peer's edit.
+      MoveMissing: 'Kept violated', // A peer's later edit still addresses the old path.
+      MoveGuessed: 'Distinct violated', // Treating a replacement as a move edits the wrong element.
+      MoveReused: 'Distinct violated', // An old edit is applied to the next occupant of the id.
+    },
+  },
+]);

@@ -13,6 +13,9 @@ import { S } from './inputs.ts';
 import { readBranch } from './branch-store.ts';
 import { participants, readFiles, reportHere, type Report } from '../presence.ts';
 
+import { hasPresenceHost, who } from '../presence-agent.ts';
+import { agentPresence } from '../presence-view.ts';
+
 export { callStarts } from '../presence-agent.ts';
 
 type Source = Omit<ComparisonSource, 'version'> & { version?: string };
@@ -55,9 +58,10 @@ export const PRESENCE_OPERATIONS: Operation[] = [
     name: 'presence',
     fr: 'FR1',
     description:
-      "Who is on this project on this computer now: each Studio window (a person) and each agent calling operations (a chat's agent, Claude Code or Codex through moga mcp, a moga command), with its state (here, looking, editing, away) and where it is (composition, elements, playhead). Nothing of it is in the project: it lives only while they do.",
+      'See who else is working on this project. Agents get anonymous participants with kind, state and where (composition, elements and playhead). Scope studio includes participants visible to the open Studio during live sync. Scope local-agents sees only agent reports on this computer. An empty result never grants a lock. Use history with composition for edits and search kind note for feedback.',
     input: { type: 'object', properties: {} },
     run: (ctx) => {
+      if (ctx.by || ctx.surface === 'mcp') return agentPresence(ctx.project.dir, who(ctx)!.id, hasPresenceHost());
       // what agents in other processes said, read now: a process with no Studio open watches no files
       readFiles(ctx.project.dir);
       return participants(ctx.project.dir);

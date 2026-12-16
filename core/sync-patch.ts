@@ -7,6 +7,7 @@
 // (sync.md#keyframes). Any other array is one value. Pure: the room (hub/room.ts) and every copy (ops/live-sync.ts)
 // apply the same changes the same way.
 
+import { curveSpan, mergeCurve, separate } from './keyframe-merge.ts';
 import { inPackage } from './source-package-file.ts';
 import { branchHash } from './branch-file.ts';
 import { freeId, isTree, isTsxPath, printTree, type TsxTree } from './tsx-tree.ts';
@@ -22,7 +23,7 @@ export type Change =
   /** Sets the value at path (an empty path is the whole file, which makes it). add: the item is new to an id-keyed
    * array of a TSX tree; when another item already has its id (another copy added one meanwhile), it goes in beside it
    * under a free id (`<id>-2`…) instead of over it (docs/decisions/tsx-format.md#recommend). */
-  | { file: string; path: Seg[]; value: unknown; add?: true; born?: number; merge?: Merge }
+  | { file: string; path: Seg[]; value: unknown; add?: true; born?: number; merge?: Merge; curve?: unknown }
   /** Removes the value at path (an empty path removes the file); empty: only when it is an array with nothing left in
    * it (a prop-keyed array whose last prop's items this change removed, and no other copy added any meanwhile). */
   | { file: string; path: Seg[]; del: true; empty?: true; born?: number; merge?: Merge }
@@ -72,6 +73,8 @@ export type ToRoom =
       changes: Change[];
       /** Fields a reversal can restore only while untouched since this room revision. */
       undo?: { rev: number; indexes: number[] };
+      /** The base of TSX edits. A verified rename or move names the destination parent by its birth stamp. */
+      tsx?: { rev: number; into?: number };
       from?: Origin;
       over?: Over[];
       seed?: true;
@@ -133,7 +136,7 @@ export type Ask = { id: string; chat: string; home: Device; input: Record<string
 
 /** One change a room applied, as it tells every copy; dropped: how many of the sender's changes could not apply (what
  * they changed was removed meanwhile). */
-export type Applied = { t: 'applied'; rev: number; by: string; seq: number; changes: Change[]; from?: Origin; dropped?: number; over?: Over[] };
+export type Applied = { t: 'applied'; moved?: true; rev: number; by: string; seq: number; changes: Change[]; from?: Origin; dropped?: number; over?: Over[] };
 /** What a room says to a copy. last: the last number of this copy's changes the room applied (a copy that said hello
  * with its id, sync.md#reconnect); keys: the room takes changes to a prop-keyed array (`@<prop>`, sync.md#keyframes). */
 export type FromRoom =
@@ -320,8 +323,31 @@ function collectionEdit(file: string, path: Seg[], a: unknown, b: unknown): Chan
     return { file, path, value: clone(b), merge: { replies: a?.length ?? 0 } };
 }
 
+// A room predating time ranges ignores this hint and applies the same complete value.
+// Do not overload merge: earlier rooms reject unrecognised collection edits.
+function setValue(file: string, path: Seg[], a: unknown, b: unknown): Change {
+  const value = clone(b);
+  return curveSpan(file, path, a, b) ? { file, path, value, curve: clone(a) } : { file, path, value };
+}
+
+export function mergedCurve(c: Change, current: unknown) {
+  if ('curve' in c && 'value' in c) return mergeCurve(c.file, c.path, c.curve, c.value, current);
+}
+
+export function independentCurves(a: Change, b: Change) {
+  return 'curve' in a && 'curve' in b && a.file === b.file && same(a.path, b.path) && separate(a.file, a.path, a.curve, a.value, b.curve, b.value);
+}
+
 /** Resolve one collection edit to one replayable patch. Accept merge hints only for their own paths and shapes. */
 function resolveCollection(files: Files, c: Change): Change | undefined {
+  if ('curve' in c) {
+    if (!('value' in c) || 'del' in c || 'order' in c || 'merge' in c || c.add) return;
+    const { curve, ...plain } = c;
+    if (!curveSpan(c.file, c.path, curve, c.value)) return;
+    const current = valueAt(files[c.file], c.path);
+    if (same(current, curve)) return plain;
+    return { ...plain, value: mergedCurve(c, current) ?? plain.value };
+  }
   if (!('merge' in c)) return c;
   if ('order' in c || 'value' in c === 'del' in c) return;
   const { file, path, merge } = c;
@@ -437,7 +463,7 @@ export function diff(file: string, a: unknown, b: unknown, path: Seg[] = [], o: 
     if (would.some((id, i) => id !== after[i])) out.push({ file, path, order: after });
     return out;
   }
-  return [{ file, path, value: clone(b) }];
+  return [o.keys === false ? { file, path, value: clone(b) } : setValue(file, path, a, b)];
 }
 
 /** A prop-keyed array's changes from a to b: each prop's items removed or set, then the props' order when it is not
@@ -450,7 +476,8 @@ function byProps(file: string, a: Record<string, unknown>[], b: Record<string, u
   for (const p of before) if (!kept.has(p)) out.push({ file, path: [...path, `@${p}`], del: true });
   for (const p of after) {
     const items = itemsOf(b, p);
-    if (!same(itemsOf(a, p), items)) out.push({ file, path: [...path, `@${p}`], value: clone(items) });
+    const prior = itemsOf(a, p);
+    if (!same(prior, items)) out.push(setValue(file, [...path, `@${p}`], prior, items));
   }
   if (gone) out.push({ file, path, del: true, empty: true });
   else {

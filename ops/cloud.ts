@@ -22,6 +22,7 @@ import { download, downloadGroup, type Download } from './download.ts';
 import { writeFileAtomic } from './write-atomic.ts';
 import { openFile, SEAL_OVERHEAD, sealChunk, sealOf, type Seal } from './seal.ts';
 import { projectSource, syncKind } from './sync-kinds.ts';
+import { recoverIfPending } from './history.ts';
 import { branchHash } from '../core/branch-file.ts';
 import { checkBranchSnapshot, checkedPath, materializeBranches, publish } from './branch-migrate.ts';
 import type { Bytes } from '../core/sync-patch.ts';
@@ -391,6 +392,7 @@ async function saveOnce(dir: string, name: string, o: Progress & { force?: boole
     saveState(made);
     return made;
   };
+  await recoverIfPending(d);
   const { manifest, entries, outside, cache } = manifestOf(d, name, { cache: s?.cache });
   checkBranchSnapshot(d, manifest.files);
   s ??= await make();
