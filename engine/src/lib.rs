@@ -1247,6 +1247,7 @@ impl Painter {
                         units,
                         words: matches!(split.as_deref(), Some("words" | "auto")),
                         cjk_alone: split.as_deref() == Some("auto"),
+                        lines: split.as_deref() == Some("lines"),
                         typed: *typed,
                         hold: *hold,
                         caret: *caret as f32,
@@ -1433,6 +1434,7 @@ impl Painter {
             units,
             words: matches!(split.as_deref(), Some("words" | "auto")),
             cjk_alone: split.as_deref() == Some("auto"),
+            lines: split.as_deref() == Some("lines"),
             typed: *typed,
             hold: *hold,
             caret: 0.0,
@@ -1546,6 +1548,20 @@ impl Painter {
         // a split text: which unit each byte of it belongs to (none for white space)
         let unit_of: Vec<Option<usize>> = if s.units.is_empty() {
             vec![]
+        } else if s.lines {
+            // each laid-out line a unit: known once the text is laid out as a whole
+            let (layout, ..) = self.lay_out(&s, text, &[]);
+            let mut out = vec![None; text.len() + 1];
+            for (n, line) in layout.lines().enumerate() {
+                let r = line.text_range();
+                for (i, ch) in text[r.clone()].char_indices() {
+                    if !ch.is_whitespace() {
+                        let at = r.start + i;
+                        out[at..at + ch.len_utf8()].fill(Some(n));
+                    }
+                }
+            }
+            out
         } else {
             let mut out = vec![None; text.len() + 1];
             let (mut n, mut in_word) = (0usize, false);
@@ -2293,6 +2309,8 @@ struct TextStyle<'a> {
     words: bool,
     /// split by word, with each Chinese, Japanese or Korean character a unit of its own
     cjk_alone: bool,
+    /// split by laid-out line: each line a unit
+    lines: bool,
     typed: Option<f64>,
     hold: bool,
     caret: f32,

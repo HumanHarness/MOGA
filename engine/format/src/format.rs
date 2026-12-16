@@ -366,6 +366,9 @@ pub enum Kind {
     Subtract,
     Xor,
     Repeat,
+    /// a text split into units, its other nodes drawn once for each: its first child (or the text its `of` names) is the
+    /// text, laid out and not drawn itself; each of the rest is placed at a unit's centre and reads that unit as `p`
+    Units,
     Image,
     Video,
     Text,
@@ -1254,7 +1257,8 @@ fn drop_broken(nodes: &mut Vec<Node>, broken: &std::collections::HashSet<String>
 fn takes_in(kind: Kind) -> bool {
     matches!(
         kind,
-        Kind::Union
+        Kind::Units
+            | Kind::Union
             | Kind::Intersect
             | Kind::Subtract
             | Kind::Xor
@@ -1401,7 +1405,7 @@ fn is_effect(kind: Kind, el: &JSXElement) -> bool {
 
 /// Whether a node of this kind takes what is drawn (a copy or a layout of it), not Paths.
 fn takes_drawn(kind: Kind) -> bool {
-    matches!(kind, Kind::Repeat | Kind::Row | Kind::Column)
+    matches!(kind, Kind::Repeat | Kind::Units | Kind::Row | Kind::Column)
 }
 
 /// Where line `n` (from 1) of a `<Shader>`'s `frag` is written, its indent left out.
@@ -1524,6 +1528,11 @@ impl Compiler<'_, '_> {
                 usize::MAX,
                 "one or more nodes: what each copy draws, in order",
             ),
+            Kind::Units => (
+                1,
+                usize::MAX,
+                "one or more nodes: what each unit draws, in order",
+            ),
             Kind::Row | Kind::Column => (
                 1,
                 usize::MAX,
@@ -1546,6 +1555,72 @@ impl Compiler<'_, '_> {
             taken.extend(self.instanced(el, id, &layer));
         }
         Some(taken)
+    }
+
+    /// A `<Units>`'s text, first among its children: the `<Text>` its `of` names (in a `<Layer>`), or the first it holds.
+    fn unit_source(&mut self, el: &JSXElement, id: &str, children: &mut Vec<Node>) {
+        let value = el.opening_element.attributes.iter().find_map(|a| match a {
+            JSXAttributeItem::Attribute(a) if attr_name(a) == "of" => Some(a),
+            _ => None,
+        });
+        if let Some(value) = value {
+            let Some(layer) = self.layer.clone() else {
+                self.error(
+                    "bad-ref",
+                    &format!(
+                        "<Units> `{id}` names its text in `of`, which only a node in a <Layer> does"
+                    ),
+                    value.span,
+                    Some(id),
+                    Some("of"),
+                    Some("write the <Text> as its first child".into()),
+                );
+                return;
+            };
+            let refs = match &value.value {
+                Some(JSXAttributeValue::ExpressionContainer(c)) => {
+                    match c.expression.as_expression() {
+                        Some(x) => self.refs(unparen(x), "Units", &layer, true),
+                        None => vec![],
+                    }
+                }
+                _ => vec![],
+            };
+            let [(r, span)] = refs.as_slice() else {
+                self.error(
+                    "node-arity",
+                    &format!("<Units> `{id}` splits exactly one text: name it in `of`"),
+                    value.span,
+                    Some(id),
+                    Some("of"),
+                    Some("of={ref(\"title\")}".into()),
+                );
+                return;
+            };
+            match self.read.iter().find(|n| n.id == *r) {
+                Some(n) if n.kind == Kind::Text => children.insert(0, n.clone()),
+                Some(_) => self.error(
+                    "node-type",
+                    &format!("<Units> `{id}` splits a text; `{r}` is not a <Text>"),
+                    *span,
+                    Some(id),
+                    Some("of"),
+                    None,
+                ),
+                None => self.pending.push((id.to_owned(), r.clone(), *span)),
+            }
+            return;
+        }
+        if children.first().is_none_or(|c| c.kind != Kind::Text) {
+            self.error(
+                "node-arity",
+                &format!("<Units> `{id}` splits a text: name it in `of`, or write the <Text> as its first child"),
+                el.opening_element.span,
+                Some(id),
+                Some("of"),
+                None,
+            );
+        }
     }
 
     /// What an `<Instances>` draws at each particle: the one node its `of` names, written above it.
@@ -1684,6 +1759,8 @@ pub enum Param {
     ColorIf(Arc<(Program, Param, Param)>),
     /// `(t, p) => mix("#f06", "#0af", p.u)`, `t => hsl(t * 90, 0.8, 0.6)`: a colour worked out each frame, copy or unit
     ColorFn(Arc<ColorExpr>),
+    /// `(t, p) => pick(rand(p.i) * 3, "Serif", "Mono", "Black")`: one of some words (a font), by a number worked out
+    Pick(Arc<(Program, Vec<String>)>),
 }
 
 /// A colour computed from numbers: a colour written as itself (or a token, a parameter, a choice), built from its
@@ -1903,6 +1980,8 @@ pub enum Expr {
     /// many copies a `<Repeat>` makes (`p.n`)
     U,
     Units,
+    /// inside a `<Units>`: what the unit being drawn is (`UNIT_FIELDS`): its box, its word and line, what it is
+    UnitInfo(usize),
     /// a component's declared parameter, by its index; replaced by the value an instance gives it
     Arg(usize),
     /// A layout measurement in the calling scope. Resolve the target before prefixing local ids.
@@ -2042,7 +2121,152 @@ fn with_item(
     (args, texts)
 }
 
+/// One unit of a text as a `<Units>` splits it: its bytes, its box from the text box's top left, the word and line it
+/// is in, and what it is.
+struct UnitRun {
+    range: [usize; 2],
+    at: [f64; 4],
+    word: usize,
+    line: usize,
+    punct: bool,
+    cjk: bool,
+}
+
+/// A text's units, split by character (`chars`), by word (`words`), Chinese, Japanese and Korean by character and the
+/// rest by word (`auto`), or by laid-out line (`lines`), white space in none; `span` measures a run's box.
+fn unit_runs(text: &str, split: &str, span: impl Fn([usize; 2]) -> [f64; 4]) -> Vec<UnitRun> {
+    let mut runs: Vec<[usize; 2]> = vec![];
+    let mut words: Vec<usize> = vec![];
+    let (mut word, mut in_word, mut start) = (0usize, false, 0usize);
+    let by_char = split == "chars" || split == "lines";
+    for (i, c) in text.char_indices() {
+        let end = i + c.len_utf8();
+        if c.is_whitespace() {
+            if in_word {
+                if !by_char {
+                    runs.push([start, i]);
+                    words.push(word);
+                }
+                word += 1;
+            }
+            in_word = false;
+            continue;
+        }
+        let alone = by_char || (split == "auto" && is_cjk(c));
+        if alone {
+            if in_word && !by_char {
+                runs.push([start, i]);
+                words.push(word);
+                word += 1;
+                in_word = false;
+            }
+            runs.push([i, end]);
+            words.push(word);
+            if split == "auto" {
+                word += 1;
+            } else {
+                in_word = true;
+            }
+        } else if !in_word {
+            in_word = true;
+            start = i;
+        }
+    }
+    if in_word && !by_char {
+        runs.push([start, text.len()]);
+        words.push(word);
+    }
+    let boxes: Vec<[f64; 4]> = runs.iter().map(|r| span(*r)).collect();
+    // lines by where each run's box sits: a new line wherever one starts below the last
+    let mut lines = Vec::with_capacity(runs.len());
+    let (mut line, mut top) = (0usize, None::<f64>);
+    for b in &boxes {
+        match top {
+            Some(y) if b[1] > y + b[3].max(1.0) * 0.5 => {
+                line += 1;
+                top = Some(b[1]);
+            }
+            None => top = Some(b[1]),
+            _ => {}
+        }
+        lines.push(line);
+    }
+    let mut out: Vec<UnitRun> = runs
+        .iter()
+        .zip(&boxes)
+        .zip(words.iter().zip(&lines))
+        .map(|((r, b), (w, l))| {
+            let s = &text[r[0]..r[1]];
+            UnitRun {
+                range: *r,
+                at: *b,
+                word: *w,
+                line: *l,
+                punct: s.chars().all(|c| {
+                    c.is_ascii_punctuation()
+                        || matches!(
+                            c,
+                            '，' | '。'
+                                | '、'
+                                | '！'
+                                | '？'
+                                | '：'
+                                | '；'
+                                | '“'
+                                | '”'
+                                | '‘'
+                                | '’'
+                                | '（'
+                                | '）'
+                                | '《'
+                                | '》'
+                                | '…'
+                                | '—'
+                        )
+                }),
+                cjk: s.chars().any(is_cjk),
+            }
+        })
+        .collect();
+    if split == "lines" {
+        // one unit a line: from its first run to its last, its box around theirs
+        let mut merged: Vec<UnitRun> = vec![];
+        for u in out {
+            match merged.last_mut() {
+                Some(m) if m.line == u.line => {
+                    let (x0, y0) = (m.at[0].min(u.at[0]), m.at[1].min(u.at[1]));
+                    let (x1, y1) = (
+                        (m.at[0] + m.at[2]).max(u.at[0] + u.at[2]),
+                        (m.at[1] + m.at[3]).max(u.at[1] + u.at[3]),
+                    );
+                    m.at = [x0, y0, x1 - x0, y1 - y0];
+                    m.range[1] = u.range[1];
+                    m.punct &= u.punct;
+                    m.cjk |= u.cjk;
+                }
+                _ => merged.push(UnitRun { word: u.line, ..u }),
+            }
+        }
+        out = merged;
+    }
+    out
+}
+
+/// What `p` reads of the unit a `<Units>` is drawing, by name: its box's centre from the text's place and its size,
+/// the word and line it is in (from 0), and 1 when it is a punctuation mark or a Chinese, Japanese or Korean character.
+const UNIT_FIELDS: [&str; 8] = ["x", "y", "w", "h", "word", "line", "punct", "cjk"];
+
+/// The unit a `<Units>` is drawing: its own text, what `p` reads of it (`UNIT_FIELDS`), and the text it is a unit of,
+/// whose look a `<Text>` in it with no `text` of its own takes.
+pub(crate) struct UnitNow {
+    text: String,
+    info: [f64; 8],
+    source: std::rc::Rc<Item>,
+}
+
 thread_local! {
+    /// inside a `<Units>`: the unit being drawn
+    static UNIT: std::cell::RefCell<Option<UnitNow>> = const { std::cell::RefCell::new(None) };
     /// the scheme and theme of the composition being drawn: what its colour tokens read as
     static LOOK: std::cell::Cell<(Scheme, Theme)> = const { std::cell::Cell::new((Scheme { seed: 0, variant: 0 }, Theme::Light)) };
     /// what rows and columns laid out so far this frame: id → x, y (from its row's centre), w, h
@@ -2058,6 +2282,8 @@ thread_local! {
     static PIECE: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
     /// how the frame being drawn measures text (its `Cx`), while it is drawn (see `Drawing`)
     static CX: std::cell::Cell<*const ()> = const { std::cell::Cell::new(std::ptr::null()) };
+    /// a text split by line is being laid out to count its lines
+    static PROBING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// An element's place and size as laid out this frame (`size("id")`). One not laid out yet (drawn after what reads
@@ -2464,6 +2690,7 @@ enum Inst {
     I,
     U,
     Units,
+    UnitInfo(usize),
     /// a keyframe list from the program's table
     Keys(usize),
     Neg,
@@ -2545,6 +2772,7 @@ impl Program {
                 Expr::I => code.push(Inst::I),
                 Expr::U => code.push(Inst::U),
                 Expr::Units => code.push(Inst::Units),
+                Expr::UnitInfo(f) => code.push(Inst::UnitInfo(*f)),
                 // unfilled: the parameter's place holds nothing
                 Expr::Arg(_)
                 | Expr::LayoutArg(..)
@@ -2618,7 +2846,9 @@ impl Program {
                     )
                 }),
             uses_i: code.contains(&Inst::I),
-            uses_u: code.iter().any(|c| matches!(c, Inst::U | Inst::Units)),
+            uses_u: code
+                .iter()
+                .any(|c| matches!(c, Inst::U | Inst::Units | Inst::UnitInfo(_))),
             code,
         }
     }
@@ -2672,6 +2902,9 @@ impl Program {
                 Inst::I => st.push(i),
                 Inst::U => st.push(unit[0]),
                 Inst::Units => st.push(unit[1]),
+                Inst::UnitInfo(f) => {
+                    st.push(UNIT.with(|u| u.borrow().as_ref().map_or(0.0, |u| u.info[f])))
+                }
                 Inst::Keys(k) => st.push(sample_keys(&self.keys[k], t)),
                 Inst::Size(k, f) => st.push(laid_of(&self.names[k], f)),
                 Inst::Measure(k, f) => st.push(measure_of(&self.names[k], f)),
@@ -3022,6 +3255,7 @@ impl Expr {
             Expr::I
             | Expr::U
             | Expr::Units
+            | Expr::UnitInfo(_)
             | Expr::Arg(_)
             | Expr::LayoutArg(..)
             | Expr::Text(..)
@@ -3346,6 +3580,9 @@ const REPEAT: &[Spec] = &[
     p("gap", Type::Number, true, None),
     p("gapY", Type::Number, true, None),
 ];
+/// a text's units, each drawing what the node holds: split by character, word, `auto` (Chinese, Japanese and Korean by
+/// character, the rest by word) or line
+const UNITS: &[Spec] = &[p("split", Type::Split, false, None)];
 const TEXT: &[Spec] = &[
     p("text", Type::String, true, None),
     p("font", Type::String, false, None),
@@ -3425,7 +3662,7 @@ const EASES: &[&str] = &["hold", "linear", "smooth", "bezier", "in", "out", "inO
 const ALIGNS: &[&str] = &["left", "center", "right"];
 const BLENDS: &[&str] = &["normal", "multiply", "screen", "add"];
 const MASKS: &[&str] = &["alpha", "luma", "inverse"];
-const SPLITS: &[&str] = &["chars", "words", "auto"];
+const SPLITS: &[&str] = &["chars", "words", "auto", "lines"];
 /// a group is a container: its own time (from `start`, for `duration`, at `speed`, from `offset` into its children's
 /// time), a blend mode, and a mask (its first child)
 const GROUP: &[Spec] = &[
@@ -3589,6 +3826,7 @@ fn specs(kind: Option<Kind>) -> Vec<&'static Spec> {
         Some(Kind::Null) => NULL,
         Some(Kind::Audio) => AUDIO,
         Some(Kind::Repeat) => REPEAT,
+        Some(Kind::Units) => UNITS,
         Some(Kind::Image) => IMAGE,
         Some(Kind::Shader) => SHADER,
         Some(Kind::Video) => VIDEO,
@@ -3646,6 +3884,7 @@ fn tag_kind(tag: &str) -> Option<Kind> {
         "Null" => Some(Kind::Null),
         "Audio" => Some(Kind::Audio),
         "Repeat" => Some(Kind::Repeat),
+        "Units" => Some(Kind::Units),
         "Image" => Some(Kind::Image),
         "Shader" => Some(Kind::Shader),
         "Video" => Some(Kind::Video),
@@ -5301,6 +5540,7 @@ impl Compiler<'_, '_> {
             kind,
             Kind::Group
                 | Kind::Repeat
+                | Kind::Units
                 | Kind::Row
                 | Kind::Column
                 | Kind::Grade
@@ -5358,6 +5598,9 @@ impl Compiler<'_, '_> {
                 }
                 None => written,
             };
+            if kind == Kind::Units {
+                self.unit_source(el, &id, &mut children);
+            }
             if tag == "Layer" {
                 children = self.drawn(el, &id, children);
                 // an error in a layer stops that layer, and only that layer, from drawing (nodes.md, lint)
@@ -5835,7 +6078,7 @@ impl Compiler<'_, '_> {
             if name == "id"
                 || (name == "in" && self.filter_instance)
                 || (name == "map" && kind == Some(Kind::Displace))
-                || (name == "of" && kind == Some(Kind::Instances))
+                || (name == "of" && matches!(kind, Some(Kind::Instances | Kind::Units)))
                 || (name == "in"
                     && kind.is_some_and(|k| {
                         takes_in(k)
@@ -6280,7 +6523,7 @@ impl Compiler<'_, '_> {
                         "variant is tonal-spot, vibrant, expressive or fidelity",
                     ),
                     Type::Mask => (MASKS, "mask is alpha, luma or inverse"),
-                    Type::Split => (SPLITS, "split is chars or words"),
+                    Type::Split => (SPLITS, "split is chars, words, auto or lines"),
                     _ => (FITS, "fit is cover, contain, fill, none or scale-down"),
                 };
                 if names.contains(&v) {
@@ -6406,6 +6649,42 @@ impl Compiler<'_, '_> {
                     ) =>
             {
                 self.expr(unparen(f.body.as_expression()?), spec, el, path)
+            }
+            // a font picked each frame, copy or unit: `(t, p) => pick(rand(p.i) * 3, "Serif", "Mono", "Black")`
+            Expression::ArrowFunctionExpression(f)
+                if spec.ty == Type::String && spec.name == "font" =>
+            {
+                let params = &f.params.items;
+                let named = |k: usize, n: &str| matches!(&params[k].pattern, BindingPattern::BindingIdentifier(b) if b.name == n);
+                let ok = f.params.rest.is_none()
+                    && match params.len() {
+                        1 => named(0, "t"),
+                        2 => named(0, "t") && (named(1, "p") || named(1, "i")),
+                        _ => false,
+                    };
+                let Some(body) = f.body.as_expression().filter(|_| ok) else {
+                    self.error(
+                        "bad-expression",
+                        "`font` takes `t => …` or `(t, p) => …` picking a font: `pick(k, \"A\", \"B\", …)` (the k-th, from 0) or `c ? \"A\" : \"B\"`",
+                        f.params.span,
+                        Some(el),
+                        Some(spec.name),
+                        None,
+                    );
+                    return None;
+                };
+                let was = std::mem::replace(&mut self.per, params.len() == 2 && named(1, "p"));
+                let mut words = vec![];
+                let index = self.pick_expr(unparen(body), spec, el, &mut words);
+                self.per = was;
+                let index = index?;
+                self.out.editable.push(Editable {
+                    path: path.into(),
+                    start: f.span.start,
+                    end: f.span.end,
+                    computed: true,
+                });
+                Some(Param::Pick(Arc::new((Program::new(&index), words))))
             }
             // a colour worked out: `t => hsl(t * 90, 0.8, 0.6)`, `(t, p) => mix(a, b, p.u)`
             Expression::ArrowFunctionExpression(f) if spec.ty == Type::Color => {
@@ -6718,6 +6997,78 @@ impl Compiler<'_, '_> {
                     Some(el),
                     Some(spec.name),
                     Some("write the value itself, or move the computation into a Code layer and keyframe its declared parameter".into()),
+                );
+                None
+            }
+        }
+    }
+
+    /// A picked word's body: the index of the word it picks, its words added to `words` as they are found.
+    fn pick_expr(
+        &mut self,
+        x: &Expression,
+        spec: &Spec,
+        el: &str,
+        words: &mut Vec<String>,
+    ) -> Option<Expr> {
+        match x {
+            Expression::StringLiteral(s) => {
+                words.push(s.value.as_str().unwrap_or("").to_owned());
+                Some(Expr::Num((words.len() - 1) as f64))
+            }
+            Expression::ConditionalExpression(c) => {
+                let test = self.lower(unparen(&c.test), spec, el)?;
+                let a = self.pick_expr(unparen(&c.consequent), spec, el, words)?;
+                let b = self.pick_expr(unparen(&c.alternate), spec, el, words)?;
+                Some(Expr::Cond(Box::new(test), Box::new(a), Box::new(b)))
+            }
+            Expression::CallExpression(call)
+                if matches!(&call.callee, Expression::Identifier(f) if f.name == "pick")
+                    && call.arguments.len() >= 2 =>
+            {
+                let k = self.lower(unparen(call.arguments[0].as_expression()?), spec, el)?;
+                let first = words.len();
+                for a in &call.arguments[1..] {
+                    match a.as_expression().map(unparen) {
+                        Some(Expression::StringLiteral(s)) => {
+                            words.push(s.value.as_str().unwrap_or("").to_owned())
+                        }
+                        _ => {
+                            self.error(
+                                "bad-expression",
+                                "`pick(k, …)` picks among words written as they are: `pick(k, \"Serif\", \"Mono\")`",
+                                a.span(),
+                                Some(el),
+                                Some(spec.name),
+                                None,
+                            );
+                            return None;
+                        }
+                    }
+                }
+                let n = (words.len() - first) as f64;
+                // the k-th of its words, from 0, k clamped into them
+                Some(Expr::Bin(
+                    Op::Add,
+                    Box::new(Expr::Num(first as f64)),
+                    Box::new(Expr::Call(
+                        Func::Clamp,
+                        vec![
+                            Expr::Call(Func::Floor, vec![k]),
+                            Expr::Num(0.0),
+                            Expr::Num(n - 1.0),
+                        ],
+                    )),
+                ))
+            }
+            _ => {
+                self.error(
+                    "bad-expression",
+                    "a picked font is a word written as it is, `pick(k, \"A\", \"B\", …)` or `c ? \"A\" : \"B\"`",
+                    x.span(),
+                    Some(el),
+                    Some(spec.name),
+                    None,
                 );
                 None
             }
@@ -7307,6 +7658,9 @@ impl Compiler<'_, '_> {
                 match m.property.name.as_str() {
                     "i" => Some(i),
                     "n" => Some(n),
+                    f if UNIT_FIELDS.contains(&f) => Some(Expr::UnitInfo(
+                        UNIT_FIELDS.iter().position(|k| *k == f).unwrap(),
+                    )),
                     "u" => Some(Expr::Bin(
                         Op::Div,
                         Box::new(i),
@@ -7321,7 +7675,7 @@ impl Compiler<'_, '_> {
                     other => bad(
                         self,
                         &format!(
-                            "`p` has no `{other}`: it has `i` (the index), `n` (how many) and `u` (0 to 1 along them)"
+                            "`p` has no `{other}`: it has `i` (the index), `n` (how many) and `u` (0 to 1 along them), and in a <Units> `x`, `y`, `w`, `h`, `word`, `line`, `punct` and `cjk`"
                         ),
                         m.property.span,
                         Some("p.i".into()),
@@ -9394,6 +9748,7 @@ impl Node {
             }
             Param::Expr(p) => Param::Expr(p.filled(nums, texts, prefix)),
             Param::PathOf(f) => f.map(|p| p.filled(nums, texts, prefix)),
+            Param::Pick(p) => Param::Pick(Arc::new((p.0.filled(nums, texts, prefix), p.1.clone()))),
             Param::ColorFn(c) => {
                 fn fill(
                     n: &Node,
@@ -9537,6 +9892,22 @@ impl Node {
         })
     }
 
+    /// How many lines a text split by line is laid out in: by the painter while a frame is drawn, otherwise by its
+    /// written line breaks.
+    fn line_count(&self, t: At, text: &str) -> usize {
+        let cx = CX.get();
+        if cx.is_null() || PROBING.get() {
+            return text.split('\n').count();
+        }
+        // laid out without its units (which this counts), as the painter lays it out to find them
+        PROBING.set(true);
+        let probe = self.own_text_item(self.place(t), t);
+        PROBING.set(false);
+        // SAFETY: as in `laid_of`: the pointer is set only while the `Cx` it points at is borrowed by the frame
+        let cx = unsafe { &*(cx as *const Cx) };
+        unit_runs(text, "lines", |r| cx.span_box(&probe, r)).len()
+    }
+
     fn units(&self, t: At) -> Vec<crate::scene::UnitLook> {
         let Some(split) = self.split(t) else {
             return vec![];
@@ -9544,6 +9915,8 @@ impl Node {
         let text = self.text(t);
         let n = if split == "words" {
             text.split_whitespace().count()
+        } else if split == "lines" {
+            self.line_count(t, &text)
         } else if split == "auto" {
             TextFn::Units.of(&text) as usize
         } else {
@@ -10154,6 +10527,23 @@ impl Node {
         }
     }
 
+    /// As `str`, for a word that may be picked each frame, copy or unit (`pick(…)`, `c ? "a" : "b"`).
+    fn str_in(&self, k: &str, t: At) -> Option<String> {
+        match self.prop(k) {
+            Some(Param::Pick(p)) => {
+                let (index, words) = &**p;
+                let i = index.run_unit(t.t, t.i, t.unit);
+                let i = if i.is_finite() {
+                    i.floor().clamp(0.0, (words.len().max(1) - 1) as f64)
+                } else {
+                    0.0
+                };
+                words.get(i as usize).cloned()
+            }
+            _ => self.str(k),
+        }
+    }
+
     /// A page's `param:<name>` values at `t`, by name (docs/decisions/html-pages.md, section 2): numbers, colours
     /// resolved to sRGB in the theme shown, strings.
     fn page_params(&self, t: At) -> Vec<(String, crate::outside::ParamValue)> {
@@ -10299,7 +10689,7 @@ impl Node {
                 Param::Fixed(_) | Param::Colors(_) => true,
                 Param::Expr(p) => !p.uses_t && !p.uses_i && !p.uses_arg && !p.uses_u,
                 Param::PathOf(f) => f.still(),
-                Param::ColorIf(_) | Param::ColorFn(_) => true,
+                Param::ColorIf(_) | Param::ColorFn(_) | Param::Pick(_) => true,
                 Param::Keys(_) | Param::Steps(_) | Param::Path(_) | Param::Arg(_) => false,
             }
         }
@@ -10550,10 +10940,94 @@ impl Node {
 
     /// A text as drawn at `t`, at `place`.
     fn text_item(&self, place: Place, t: At) -> Item {
+        let item = self.own_text_item(place, t);
+        if self.prop("text").is_some() {
+            return item;
+        }
+        // a <Text> with no words of its own in a <Units> draws the unit, in its text's look where it sets none
+        UNIT.with(|u| {
+            let u = u.borrow();
+            let Some(u) = u.as_ref() else {
+                return item;
+            };
+            let (
+                Item::Text {
+                    place,
+                    family,
+                    size,
+                    weight,
+                    color,
+                    letter_spacing,
+                    stretch,
+                    stroke,
+                    stroke_width,
+                    ..
+                },
+                Item::Text {
+                    family: f0,
+                    size: s0,
+                    weight: w0,
+                    color: c0,
+                    letter_spacing: l0,
+                    stretch: st0,
+                    stroke: k0,
+                    stroke_width: kw0,
+                    ..
+                },
+            ) = (item, &*u.source)
+            else {
+                unreachable!()
+            };
+            let own = |k: &str| self.props.contains_key(k);
+            Item::Text {
+                place,
+                text: u.text.clone(),
+                family: if own("font") { family } else { f0.clone() },
+                size: if own("size") { size } else { *s0 },
+                weight: if own("weight") { weight } else { *w0 },
+                color: if own("color") { color } else { c0.clone() },
+                align: None,
+                w: None,
+                wrap: false,
+                letter_spacing: if own("letterSpacing") {
+                    letter_spacing
+                } else {
+                    *l0
+                },
+                units: vec![],
+                split: None,
+                typed: None,
+                hold: false,
+                caret: 0.0,
+                line_height: None,
+                unit_mask: false,
+                balance: false,
+                hug: false,
+                mark: None,
+                mark_color: None,
+                mark_progress: 1.0,
+                stretch: if own("stretch") { stretch } else { *st0 },
+                tabular: false,
+                stroke: if own("stroke") { stroke } else { k0.clone() },
+                stroke_width: if own("strokeWidth") {
+                    stroke_width
+                } else {
+                    *kw0
+                },
+                glyphs: None,
+                mark_line: None,
+                unit_origin_y: None,
+                mark_fill: false,
+                mark_text: None,
+            }
+        })
+    }
+
+    fn own_text_item(&self, place: Place, t: At) -> Item {
         Item::Text {
             place,
             text: self.text(t),
-            family: family(&self.str("font").unwrap_or_else(|| "sans".into())),
+            family: family(&self.str_in("font", t).unwrap_or_else(|| "sans".into())),
             size: self.num("size", t, 48.0),
             weight: self.num("weight", t, 700.0),
             color: self.color("color", t).unwrap_or_else(|| "#000".into()),
@@ -10608,6 +11082,14 @@ impl Node {
             }
             Kind::Text => (cx.text_size(&self.text_item(self.place(t), t)), [0.0, 0.0]),
             Kind::Row | Kind::Column => (self.laid(t, cx).1, [0.0, 0.0]),
+            // a text's units take the room the text does
+            Kind::Units => match self.children.first().filter(|c| c.kind == Kind::Text) {
+                Some(src) => (
+                    cx.text_size(&src.text_item(src.place(t), t)),
+                    [src.num("x", t, 0.0), src.num("y", t, 0.0)],
+                ),
+                None => ([0.0, 0.0], [0.0, 0.0]),
+            },
             // a group with a size of its own is that box from its origin; one without is as big as what it draws
             Kind::Group if self.props.contains_key("w") || self.props.contains_key("h") => {
                 let [w, h] = wh(0.0);
@@ -11224,6 +11706,102 @@ impl Node {
                         items,
                     );
                     items.push(Item::Pop);
+                }
+                items.push(Item::Pop);
+            }
+            Kind::Units => {
+                // its text laid out where it is placed, not drawn; the rest of its children once at each unit's centre
+                let Some((src, rest)) = self
+                    .children
+                    .split_first()
+                    .filter(|(s, _)| s.kind == Kind::Text)
+                else {
+                    return;
+                };
+                let (s0, c0) = place.rotate.to_radians().sin_cos();
+                let (kx, ky) = (place.scale * place.scale_x, place.scale * place.scale_y);
+                items.push(Item::Push {
+                    matrix: [c0 * kx, s0 * kx, -s0 * ky, c0 * ky, place.x, place.y],
+                    opacity: place.opacity,
+                    clip: None,
+                    corners: None,
+                    grade: None,
+                    blend: Default::default(),
+                    mask: None,
+                    streak: None,
+                    blur: 0.0,
+                    warp: None,
+                    filter: None,
+                    displace: None,
+                });
+                let inner = At {
+                    dx: 0.0,
+                    dy: 0.0,
+                    cam: None,
+                    ..t
+                };
+                let item = std::rc::Rc::new(src.text_item(src.place(inner), inner));
+                let Item::Text {
+                    text, place: tp, ..
+                } = &*item
+                else {
+                    unreachable!()
+                };
+                let [bw, bh] = cx.text_size(&item);
+                // the text box's top left, where its runs are measured from (a text is placed by its box's centre)
+                let (ox, oy) = (
+                    tp.x - tp.anchor_x.unwrap_or(bw / 2.0),
+                    tp.y - tp.anchor_y.unwrap_or(bh / 2.0),
+                );
+                let split = self.str("split").unwrap_or_else(|| "auto".into());
+                let runs = unit_runs(text, &split, |r| cx.span_box(&item, r));
+                let n = runs.len();
+                for (k, u) in runs.into_iter().enumerate() {
+                    let [x, y, w, h] = u.at;
+                    let info = [
+                        ox + x + w / 2.0,
+                        oy + y + h / 2.0,
+                        w,
+                        h,
+                        u.word as f64,
+                        u.line as f64,
+                        u.punct as u8 as f64,
+                        u.cjk as u8 as f64,
+                    ];
+                    let was = UNIT.with(|c| {
+                        c.replace(Some(UnitNow {
+                            text: text[u.range[0]..u.range[1]].to_owned(),
+                            info,
+                            source: item.clone(),
+                        }))
+                    });
+                    let at = At {
+                        i: k as f64,
+                        unit: [k as f64, n as f64],
+                        dx: 0.0,
+                        dy: 0.0,
+                        cam: None,
+                        ..t
+                    };
+                    items.push(Item::Push {
+                        matrix: [1.0, 0.0, 0.0, 1.0, info[0], info[1]],
+                        opacity: 1.0,
+                        clip: None,
+                        corners: None,
+                        grade: None,
+                        blend: Default::default(),
+                        mask: None,
+                        streak: None,
+                        blur: 0.0,
+                        warp: None,
+                        filter: None,
+                        displace: None,
+                    });
+                    for ch in rest {
+                        ch.paint(at, cx, items);
+                    }
+                    items.push(Item::Pop);
+                    UNIT.with(|c| *c.borrow_mut() = was);
                 }
                 items.push(Item::Pop);
             }
@@ -15281,6 +15859,67 @@ void main() { gl_FragColor = vec4(uTint * uSpeed + uDeep + uC[1] + uOrigin.x, 1.
     }
 
     #[test]
+    fn units_draw_their_nodes_once_for_each_unit_of_a_text() {
+        let out = compile(
+            r##"export default (
+  <Composition id="t" width={400} height={400}>
+    <Units id="u" x={200} y={100} split="chars">
+      <Text id="src" text="ab c" size={20} font="A" color="#f00" />
+      <Rect id="slip" w={(t, p) => p.w} h={(t, p) => 10 + p.word} fill={(t, p) => (p.i > 1 ? "#00f" : "#0f0")} />
+      <Text id="glyph" font={(t, p) => pick(p.i, "A", "B")} />
+    </Units>
+    <Units id="w" split="words">
+      <Text id="src2" text="one two 三四" size={20} />
+      <Rect id="dot" w={1} h={1} fill="#000" />
+    </Units>
+  </Composition>
+);"##,
+        );
+        assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+        let items = out.comp.unwrap().frame(0.0).items;
+        let boxes: Vec<(f64, f64, String)> = items
+            .iter()
+            .filter_map(|i| match i {
+                Item::Box { w, h, fill, .. } => Some((*w, *h, fill.clone().unwrap_or_default())),
+                _ => None,
+            })
+            .collect();
+        // three units (the space is none), each its own width; then the words: "one", "two", and 三四 as one word
+        assert_eq!(boxes.len(), 3 + 3, "{boxes:?}");
+        assert_eq!(boxes[0].0, 11.0);
+        assert_eq!(boxes[2].1, 11.0, "c is in the second word");
+        assert!(boxes[2].2.contains("0, 0, 255"), "{:?}", boxes[2]);
+        let texts: Vec<(String, String, String)> = items
+            .iter()
+            .filter_map(|i| match i {
+                Item::Text {
+                    text,
+                    family,
+                    color,
+                    ..
+                } => Some((text.clone(), family.clone(), color.clone())),
+                _ => None,
+            })
+            .collect();
+        // the source is not drawn; each unit's text in the source's look, its font picked
+        assert_eq!(texts.len(), 3, "{texts:?}");
+        assert_eq!(
+            texts.iter().map(|t| t.0.as_str()).collect::<Vec<_>>(),
+            ["a", "b", "c"]
+        );
+        assert!(
+            texts[0].1.contains('A') && texts[1].1.contains('B') && texts[2].1.contains('B'),
+            "{texts:?}"
+        );
+        assert!(
+            texts
+                .iter()
+                .all(|t| t.2.contains("255, 0, 0") || t.2 == "#f00"),
+            "{texts:?}"
+        );
+    }
+
+    #[test]
     fn a_colour_is_worked_out_each_frame_and_copy() {
         let out = compile(
             r##"export default (
@@ -15421,14 +16060,14 @@ void main() { gl_FragColor = vec4(uTint * uSpeed + uDeep + uC[1] + uOrigin.x, 1.
         let bad = compile(
             r##"export default (
   <Composition id="t" width={400} height={400}>
-    <Text id="a" text="one two" split="words" unitY={(t, p) => p.x} />
+    <Text id="a" text="one two" split="words" unitY={(t, p) => p.q} />
   </Composition>
 );"##,
         );
         assert!(
             bad.diagnostics
                 .iter()
-                .any(|d| d.message.contains("`p` has no `x`")),
+                .any(|d| d.message.contains("`p` has no `q`")),
             "{:#?}",
             bad.diagnostics
         );
