@@ -4,9 +4,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { legacyComponent, tmpProject } from './helpers.ts';
+import os from 'node:os';
+import { seedComponent, legacyComponent, REPO, tmpProject } from './helpers.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
+import { nodeHost } from '../engine/convert-host.ts';
+import { convertComposition } from '../engine/convert-core.ts';
 import { compileTsx } from '../ops/tsx-compile.ts';
 import { projectNow } from '../agent/project-now.ts';
 import { compositionNow } from '../agent/composition-index.ts';
@@ -18,7 +21,7 @@ const ls = (dir: string, sub: string) => (fs.existsSync(path.join(dir, sub)) ? f
 test('conversion reuses one native definition and isolates a project DOM component in an Html layer', async () => {
   const dir = tmpProject('components');
   const ctx = createContext(dir);
-  await registry.run('put_component', { ...legacyComponent, tag: 'local-caption' }, ctx);
+  seedComponent(dir, { ...legacyComponent, tag: 'local-caption' });
   const file = path.join(dir, 'compositions/reuse.json');
   const source = JSON.stringify({
     version: 2,
@@ -42,6 +45,97 @@ test('conversion reuses one native definition and isolates a project DOM compone
   await registry.run('undo', {}, ctx);
   assert.equal(fs.readFileSync(file, 'utf8'), source);
   assert.ok(!fs.existsSync(path.join(dir, 'compositions/reuse.tsx')));
+});
+
+for (const kind of ['bundle', 'package']) {
+  test('conversion keeps edited source and schema from a ' + kind, async () => {
+    const original = createContext(tmpProject('components'));
+    const tag = 'stat-tile';
+    const pack = { name: '@moga/components', version: '1.0.0', preview: false };
+    const { file } = (
+      kind === 'bundle'
+        ? await registry.run('pack_folder', { ...pack, items: [{ kind: 'component', name: tag }], title: 'Components' }, original)
+        : await registry.run('pack_component', { ...pack, tag }, original)
+    ) as { file: string };
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-import-'));
+    fs.writeFileSync(path.join(dir, 'moga.json'), '{}');
+    const ctx = createContext(dir);
+    await registry.run('import_package', { path: file }, ctx);
+    fs.mkdirSync(path.join(dir, 'compositions'), { recursive: true });
+    const json = JSON.stringify({
+      version: 2,
+      meta: { width: 640, height: 360, fps: 10, duration: 1 },
+      elements: [
+        { id: 'tile', type: 'component', props: { tag, w: 300, h: 300, x: 100 }, anim: [{ prop: 'x', at: 0, from: 100, to: 200, dur: 0.8, ease: 'linear' }] },
+        { id: 'copy', type: 'component', props: { tag, w: 300, h: 300, x: 480, attrs: { target: 123 } } },
+      ],
+    });
+    const composition = path.join(dir, 'compositions/tile.json');
+    fs.writeFileSync(composition, json);
+    const folder = path.join(dir, 'components', tag);
+    const code = path.join(folder, 'component.tsx');
+    const schema = path.join(folder, 'schema.json');
+    const source = fs.readFileSync(code, 'utf8');
+    const defaults = JSON.parse(fs.readFileSync(schema, 'utf8'));
+    for (const edit of ['stock', 'source', 'schema']) {
+      fs.writeFileSync(code, edit === 'source' ? source.replace('label.textContent = p.label;', 'label.textContent = "LOCAL EDIT " + p.label;') : source);
+      if (edit === 'schema') {
+        defaults.properties.target.default = 555;
+        fs.writeFileSync(schema, JSON.stringify(defaults));
+      }
+      // Web builds carry the library without its example folders, so only the import hash can identify a copy.
+      const host = nodeHost(dir, REPO);
+      const repo = REPO.replaceAll('\\', '/');
+      const web = await convertComposition({
+        compiled: ctx.project.compiled({ composition: 'tile' }),
+        composition: 'tile',
+        dir: dir.replaceAll('\\', '/'),
+        out: dir.replaceAll('\\', '/'),
+        repo,
+        from: 'tile',
+        live: true,
+        config: ctx.project.config as Record<string, unknown>,
+        host: { ...host, list: (folder) => (folder.startsWith(repo + '/examples/') ? null : host.list(folder)) },
+      });
+      assert.equal(
+        [...web.files.values()].some((v) => typeof v === 'string' && v.includes('<StatTile ')),
+        edit === 'stock',
+      );
+      const result = (await registry.run('convert_project', {}, ctx)) as Converted;
+      const text = fs.readFileSync(path.join(dir, 'compositions/tile.tsx'), 'utf8');
+      assert.deepEqual(result.converted[0]!.missing, []);
+      if (edit === 'stock') {
+        assert.match(text, /<StatTile /);
+      } else {
+        assert.doesNotMatch(text, /<StatTile /);
+        assert.match(text, /<Html id="tile"[^>]*x=\{\[\{ at: 0, value: 100 \}, \{ at: 0.8, value: 200 \}/);
+        assert.match(text, /<Html id="copy"[^>]*param:target=\{123\}/);
+        if (edit === 'source') assert.match(fs.readFileSync(path.join(dir, 'pages/stat-tile/component.js'), 'utf8'), /LOCAL EDIT/);
+        else {
+          const page = fs.readFileSync(path.join(dir, 'pages/stat-tile/index.html'), 'utf8');
+          const params = JSON.parse(/<script type="application\/moga\+json">(.+?)<\/script>/.exec(page)![1]!).params;
+          assert.equal(params.target.default, 555);
+        }
+      }
+      await registry.run('undo', {}, ctx);
+      assert.equal(fs.readFileSync(composition, 'utf8'), json);
+      assert.equal(fs.readFileSync(code, 'utf8').includes('LOCAL EDIT'), edit === 'source');
+    }
+    fs.writeFileSync(code, 'export default class { renderAt( {');
+    await assert.rejects(registry.run('convert_project', {}, ctx), /tile\/tile: cannot preserve component <stat-tile>/);
+    assert.equal(fs.readFileSync(composition, 'utf8'), json);
+    assert.ok(!fs.existsSync(path.join(dir, 'compositions/tile.tsx')));
+  });
+}
+
+test('a directly translated tag also uses the edited project definition', async () => {
+  const dir = tmpProject('tobs');
+  const ctx = createContext(dir);
+  const tag = 'm3e-button';
+  seedComponent(dir, { tag, ...legacyComponent, file: 'component.ts' });
+  const { pages } = (await registry.run('convert_project', {}, ctx)) as Converted;
+  assert.ok(pages.includes('pages/m3e-button/'));
+  assert.match(fs.readFileSync(path.join(dir, 'pages/m3e-button/component.js'), 'utf8'), /this\.textContent = props.label/);
 });
 
 test('a JSON project becomes TSX: the library as packages, the JSON kept aside, and undo puts it back', async () => {

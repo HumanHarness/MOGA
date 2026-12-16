@@ -10,7 +10,7 @@ import { createContext } from '../ops/context.ts';
 import { head } from '../ops/history.ts';
 import { requestOperation } from '../studio/operation-client.ts';
 import { createHandler, listen, withProjects } from '../server/http.ts';
-import { tmpProject } from './helpers.ts';
+import { seedComponent, tmpProject } from './helpers.ts';
 import { patchJson } from './patch-json.ts';
 
 process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
@@ -213,7 +213,7 @@ test('an edit that names a file by its path is undone in one step: the id it is 
 
 test('rename: a composition, an asset or a component keeps every use of it', async () => {
   await run('put_asset', { name: 'chip', asset: { description: 'A chip', type: 'rect', props: { w: 80, h: 30, fill: '#345' } } });
-  await run('put_component', {
+  seedComponent(ctx.project.dir, {
     tag: 'x-dot',
     code: 'export default class extends HTMLElement { renderAt() {} }',
     schema: { title: 'Dot', description: 'A dot', properties: {} },

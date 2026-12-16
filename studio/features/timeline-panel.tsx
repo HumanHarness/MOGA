@@ -58,6 +58,7 @@ import { opened, rows } from './timeline-rows';
 import { panelMoments, snapLine } from './timeline-snapping';
 import { SNAP_PX, snapNear, stopAtNeighbours } from './timeline-snap';
 import { sweptRows, type Slot } from './switch-sweep';
+import { DepthSwitches } from './timeline-depth';
 import { setParamsView, snapping } from './params';
 import { LaneCurves } from './timeline-curves';
 import { clipMenu } from './timeline-clip-menu';
@@ -505,7 +506,7 @@ function RowHeader(props: { row: PanelRow; slots: () => Slot[] }) {
         <If when={labelling() !== r.id}>
           <KeyChip row={r} />
         </If>
-        {/* the switches are a layer's (set_layers), written in TSX as attributes of its element */}
+        {/* the switches are a layer's (set_layers), in TSX attributes of its element; a TSX row also has its 3D switch and parent */}
         <If when={labelling() !== r.id} else={<View class="h-8" />}>
           <View class="flex-row">
             {val('off') ? sw('off', 'eye-off', tr('timeline.switch_show'), false) : sw('off', 'eye', tr('timeline.switch_hide'), false)}
@@ -519,6 +520,9 @@ function RowHeader(props: { row: PanelRow; slots: () => Slot[] }) {
             {/* a track's sync: whether ripples and inserts move what is on it */}
             <If when={track}>
               {val('sync') ? sw('sync', 'link', tr('timeline.switch_unsync'), false) : sw('sync', 'unlink', tr('timeline.switch_sync'), false)}
+            </If>
+            <If when={!!r.tsx}>
+              <DepthSwitches row={r} />
             </If>
           </View>
         </If>

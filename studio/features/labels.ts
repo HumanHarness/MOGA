@@ -1,6 +1,7 @@
 // The label and icon of a composition the Studio names (info's list), and the colour of a track or a library row
 // (ui/labels.ts holds the lists and how a label is drawn).
 import { info, timeline } from '../store';
+import { nodeIcon } from './node-look';
 import { DEFAULT_ICON, LOOK, iconOfComposition, kindLabel, labelOf, type Label } from '../ui/labels';
 import type { IconName } from '../ui/icons';
 import type { Tone } from '../ui/icon';
@@ -36,9 +37,12 @@ const TYPE_ICON: Record<LayerType, IconName> = {
   video: 'video',
   audio: 'music',
 };
+/** A TSX layer no JSON type names (a camera, a null; docs/decisions/camera.md) by its tag, with the icon its node has
+ * in the layer list and the properties panel, so it is the same mark in every place it is shown. */
+const tagIcon = (type: string | undefined): IconName => (type ? nodeIcon({ tag: type.charAt(0).toUpperCase() + type.slice(1), attrs: {} }) : 'box');
 /** A timeline track's icon: a group's own, the icon of the composition a nested element shows, or its element kind's. */
 export const iconOfTrack = (t: TrackLook): IconName =>
-  t.group ? iconOfComposition(t.group.icon) : t.composition ? compositionIcon(t.composition) : (TYPE_ICON[t.type as LayerType] ?? 'box');
+  t.group ? iconOfComposition(t.group.icon) : t.composition ? compositionIcon(t.composition) : (TYPE_ICON[t.type as LayerType] ?? tagIcon(t.type));
 type Timeline = NonNullable<ReturnType<typeof timeline>>;
 /** Each timeline's tracks by the elements on them, built once per timeline: a poster with a thousand elements asks for
  * every one of them, and searching every track each time made that a million steps. */

@@ -260,6 +260,12 @@ export const timelineEditInputs = {
       at: { type: 'number', minimum: 0, description: 'Composition seconds: the moment changed (the playhead)' },
       move: point('Frame pixels to move by'),
       scale: { type: 'number', exclusiveMinimum: 0, description: 'A factor to scale by, around pivot' },
+      stretch: {
+        type: 'object',
+        properties: { x: { type: 'number', exclusiveMinimum: 0 }, y: { type: 'number', exclusiveMinimum: 0 } },
+        additionalProperties: false,
+        description: 'Factors to stretch each element by along its own x and y (its scaleX and scaleY), around pivot: a side handle of the transform box',
+      },
       rotate: { type: 'number', description: 'Degrees to turn by (clockwise), around pivot' },
       pivot: point('Frame pixels scale and rotate go around (default: each element’s own anchor)'),
       anchor: point('One element: its anchor’s new place in its own pixels; it does not move on the frame'),
@@ -439,8 +445,10 @@ export type TimelineRow = {
   /** A layer composition's row: its element's kind, switches and colour. */
   layer?: { type: string } & LayerSwitches;
   /** A TSX composition's row: its path of ids from the composition (what element_params takes), its tag, its
-   * children's ids in the order written, and whether any of its attributes has keyframes. */
-  tsx?: { path: string; tag: string; children: string[]; keyed: boolean };
+   * children's ids in the order written, and whether any of its attributes has keyframes. Under a camera (one in its
+   * container) a layer is in depth or flat (`fixed`), the timeline's 3D switch; `parent` is the layer beside it that it
+   * follows (docs/decisions/camera.md, points 5 and 6). */
+  tsx?: { path: string; tag: string; children: string[]; keyed: boolean; depth?: 'in' | 'flat'; parent?: string };
   clips: RowClip[];
 };
 /** The timeline panel's view of a composition: the version it was read at (base for the operations it sends), how it

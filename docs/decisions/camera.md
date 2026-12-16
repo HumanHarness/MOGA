@@ -1,6 +1,6 @@
 # Camera layers
 
-Date: 2026-12-12 · Status: **accepted 2026-12-12 by VeReach; not built.** Each rule borrowed from After Effects
+Date: 2026-12-12 · Status: **accepted 2026-12-12 by VeReach; partly built (see [Progress](#progress)).** Each rule borrowed from After Effects
 still passes its A/B (below) before it is built as written.
 
 How a camera works in MOGA 1.0, modelled on After Effects' camera layer. This document takes stock of what exists,
@@ -194,6 +194,21 @@ means writing `linear(time, 3, 3.6, a, b)` by hand. MOGA keeps the expression an
 - **Planes that cut through each other** are not split (each plane is sorted whole, as in After Effects' Advanced 3D
   without intersections). Lint notes two planes in depth that intersect on screen for more than a few frames.
 
+### 5a. Scale on each axis
+
+<a id="scale-z"></a>
+
+Scale is X, Y and Z, as position and rotation are. `scale` scales evenly; `scaleX`, `scaleY` and `scaleZ` stretch one
+axis of the layer's own on top of it (the three multiply, and each has its own keyframes, so a bouncing `scale` and a
+held stretch live together; nothing is joined as After Effects' Separate Dimensions does). A flat layer has no depth,
+so `scaleZ` changes nothing on it. It stretches depth where a layer has some: what follows it (`parent`) stands at its
+z times the parent's `scale × scaleZ`; a group with no place of its own (no x, y, z, rotate, scale, scaleX or scaleY,
+so its camera still sees each child in depth) puts what it holds at their z times its `scaleZ`, groups in groups
+multiplying; a line in depth (`<Path points>`) spreads its points' z by it; a page drawn outside gets it as the
+parameter `scaleZ` ([html-pages](html-pages.md)). The value panel shows scale as percentages with a proportion lock
+(UI state only, never written): locked, an edit changes `scale`; unlocked, it changes the stretch of that axis
+([timeline §7.19](timeline.md#transform-box)).
+
 ### 6. Parents and nulls
 
 - **`parent="id"`** links a layer's transform to another layer of the same container, as After Effects' parenting
@@ -373,6 +388,24 @@ depth (lint first, then `meta.render`).
 | 8   | Studio timeline: camera and null rows, dimmed bars where a camera is not filming, the in-depth, motion blur and parent columns, 变换 / 镜头 / 控件 groups                                    | timeline          | 7              |
 | 9   | Studio preview: orbit, pan and dolly through the held value (TB35), boxes from the camera active at t, the free view with the frustum and the 3D path (TB36), point controls as handles      | timeline          | 2, 4, 7        |
 | 10  | Shutter on the camera or the composition: the A/B (row 5), then the move if B wins                                                                                                           | wgpu engine       | 1              |
+
+## Progress
+
+As of 2026-12-16 (issue 1637):
+
+- **Built.** Tasks 1, 3 (`<Null>`, `parent`, `lens="…mm"`, `focusDistance`), 4, 5 and 6 (PRs 1114, 1116, 1118, 1129,
+  1130); task 2's turned and aimed camera (PR 1122) and **any layer's own `rotateX` / `rotateY`** in depth (PLACE: under
+  a perspective camera, turned or not, it is laid down through the plane its turned axes span, `Cam::plane_through`).
+  Task 7's `add_camera`, `add_null` and `set_parent` (kept where it is, as After Effects' pick whip, when it and its
+  parents are plain numbers) in `ops/registry/tsx-camera.ts`; task 8's camera and null rows with their icons, the 3D
+  switch (writing `fixed`) and the parent picker (`studio/features/timeline-depth.tsx`); a layer's tab shows its
+  transform in 3D under a camera (x, y, z, rotation X, Y and Z) and a camera's lens values
+  (`studio/features/tsx-transform-3d.ts`).
+- **Not yet.** `orient="path"`; `controls` (6a) and `link_value`; a parent's own `rotateX` / `rotateY` carrying what
+  follows it (`Node::carry` takes x, y, z, rotate and scale only, so a camera parented to a null turned on `rotateY`
+  does not orbit yet); a layer's `rotateX` / `rotateY` with no camera (flat, it is drawn unturned); `move_camera` and
+  `look_at`; the dimmed bars where a camera is not filming and the 变换 / 镜头 groups (task 8); the camera tools on the
+  preview (task 9); the shutter A/B (task 10).
 
 ## Sources
 
