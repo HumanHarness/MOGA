@@ -67,6 +67,8 @@ type Msg = {
   type: string;
   /** a "pace" message's choice: real time, exact, or null for the composition's own */
   realTime?: boolean | null;
+  /** a reference video, drawn as a composition of its own (/api/engine-source?reference=) */
+  reference?: string;
   t?: number;
   to?: number;
   request?: number;
@@ -95,17 +97,15 @@ type Msg = {
 };
 
 /** What `/api/engine-source` is asked for a load, as the engine page asks it (runtime/engine-stage.ts `source`): a
- * composition (in TSX, or converted) or a Hub package's item, each at a version or on a branch when named. */
+ * composition (in TSX, or converted), a reference video, or a Hub package's item, each at a version or on a branch when named. */
 function sourceUrl(m: Msg): string {
-  const what: Record<string, string> = m.package
-    ? {
-        package: m.package,
-        item: m.item ?? '',
-        ...(m.theme ? { theme: m.theme } : {}),
-      }
-    : m.tsx
-      ? { tsx: m.tsx }
-      : { composition: m.composition ?? '', ...(m.theme ? { theme: m.theme } : {}) };
+  const what: Record<string, string> = m.reference
+    ? { reference: m.reference }
+    : m.package
+      ? { package: m.package, item: m.item ?? '', ...(m.theme ? { theme: m.theme } : {}) }
+      : m.tsx
+        ? { tsx: m.tsx }
+        : { composition: m.composition ?? '', ...(m.theme ? { theme: m.theme } : {}) };
   const q = new URLSearchParams({
     ...what,
     ...(m.version !== undefined ? { version: m.version } : {}),
