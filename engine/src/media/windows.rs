@@ -29,24 +29,23 @@ use std::sync::Arc;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use windows::Win32::Foundation::HMODULE;
-use windows::Win32::Foundation::{CloseHandle, HANDLE};
+use windows::Win32::Foundation::{CloseHandle, GENERIC_ALL, HANDLE};
 use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_HARDWARE;
 use windows::Win32::Graphics::Direct3D::Fxc::D3DCompile;
 use windows::Win32::Graphics::Direct3D::{
     D3D_SRV_DIMENSION_TEXTURE2D as D3D11_SRV_DIMENSION_TEXTURE2D, ID3DBlob,
 };
 use windows::Win32::Graphics::Direct3D11::{
-    D3D11_ASYNC_GETDATA_DONOTFLUSH, D3D11_BIND_DECODER, D3D11_BIND_SHADER_RESOURCE,
-    D3D11_BIND_UNORDERED_ACCESS, D3D11_BOX, D3D11_CPU_ACCESS_READ,
-    D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_CREATE_DEVICE_VIDEO_SUPPORT,
-    D3D11_MAP_FLAG_DO_NOT_WAIT, D3D11_MAP_READ, D3D11_MAPPED_SUBRESOURCE, D3D11_QUERY_DESC,
-    D3D11_QUERY_EVENT, D3D11_RESOURCE_MISC_SHARED, D3D11_RESOURCE_MISC_SHARED_NTHANDLE,
-    D3D11_SDK_VERSION, D3D11_SHADER_RESOURCE_VIEW_DESC, D3D11_SHADER_RESOURCE_VIEW_DESC_0,
-    D3D11_TEX2D_SRV, D3D11_TEX2D_UAV, D3D11_TEXTURE2D_DESC, D3D11_UAV_DIMENSION_TEXTURE2D,
+    D3D11_BIND_DECODER, D3D11_BIND_SHADER_RESOURCE, D3D11_BIND_UNORDERED_ACCESS, D3D11_BOX,
+    D3D11_CPU_ACCESS_READ, D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_CREATE_DEVICE_VIDEO_SUPPORT,
+    D3D11_FENCE_FLAG_SHARED, D3D11_MAP_FLAG_DO_NOT_WAIT, D3D11_MAP_READ, D3D11_MAPPED_SUBRESOURCE,
+    D3D11_RESOURCE_MISC_SHARED, D3D11_RESOURCE_MISC_SHARED_NTHANDLE, D3D11_SDK_VERSION,
+    D3D11_SHADER_RESOURCE_VIEW_DESC, D3D11_SHADER_RESOURCE_VIEW_DESC_0, D3D11_TEX2D_SRV,
+    D3D11_TEX2D_UAV, D3D11_TEXTURE2D_DESC, D3D11_UAV_DIMENSION_TEXTURE2D,
     D3D11_UNORDERED_ACCESS_VIEW_DESC, D3D11_UNORDERED_ACCESS_VIEW_DESC_0, D3D11_USAGE_DEFAULT,
-    D3D11_USAGE_STAGING, D3D11CreateDevice, ID3D11ComputeShader, ID3D11Device, ID3D11DeviceContext,
-    ID3D11Multithread, ID3D11Query, ID3D11ShaderResourceView, ID3D11Texture2D,
-    ID3D11UnorderedAccessView,
+    D3D11_USAGE_STAGING, D3D11CreateDevice, ID3D11ComputeShader, ID3D11Device, ID3D11Device5,
+    ID3D11DeviceContext, ID3D11DeviceContext4, ID3D11Fence, ID3D11Multithread,
+    ID3D11ShaderResourceView, ID3D11Texture2D, ID3D11UnorderedAccessView,
 };
 use windows::Win32::Graphics::Dxgi::Common::{
     DXGI_FORMAT, DXGI_FORMAT_NV12, DXGI_FORMAT_R8_UNORM, DXGI_FORMAT_R8G8_UNORM, DXGI_SAMPLE_DESC,
@@ -207,6 +206,49 @@ pub fn allow_sharing() {
     SHARING.store(!off, Ordering::Release);
 }
 
+/// The fence the decoders' device signals once a frame is split into a [`Shared`] one, shared through an NT handle
+/// with the renderer's device, whose queue waits on it before sampling the frame (`crate::windows_surface`). The
+/// clip's thread hands the frame over as soon as the split is queued: waiting for the split on the CPU, polling an event
+/// query, held each clip's thread about 26 ms a frame with six 4K clips on BEAR-PC (#1633).
+pub struct Fence {
+    pub handle: HANDLE,
+    fence: ID3D11Fence,
+    /// the value last signalled; raised only while the device is held, so the context signals them in order
+    last: AtomicU64,
+}
+
+// the fence is on the multithread-protected device, and the handle is only read
+unsafe impl Send for Fence {}
+unsafe impl Sync for Fence {}
+
+/// The decoders' device's [`Fence`], made once; None with no hardware device or one that cannot share a fence
+/// (`ID3D11Device5`, Windows 10 1703).
+pub fn decoder_fence() -> Option<&'static Fence> {
+    static FENCE: OnceLock<Option<Fence>> = OnceLock::new();
+    FENCE
+        .get_or_init(|| {
+            let g = gpu()?;
+            unsafe {
+                let mut fence = None::<ID3D11Fence>;
+                g.device
+                    .cast::<ID3D11Device5>()
+                    .ok()?
+                    .CreateFence(0, D3D11_FENCE_FLAG_SHARED, &mut fence)
+                    .ok()?;
+                let fence = fence?;
+                let handle = fence
+                    .CreateSharedHandle(None, GENERIC_ALL.0, windows::core::PCWSTR::null())
+                    .ok()?;
+                Some(Fence {
+                    handle,
+                    fence,
+                    last: AtomicU64::new(0),
+                })
+            }
+        })
+        .as_ref()
+}
+
 /// A decoded frame left on the GPU: its two planes, Y′ (R8, the frame's size) and CbCr (R8G8, half its size), in
 /// textures of their own that the decoder's frame was split into on the GPU ([`Split`]), each shared through an NT
 /// handle with the renderer's device (Vulkan or D3D12), which opens them once and samples them
@@ -225,6 +267,8 @@ pub struct Shared {
     pub height: u32,
     /// Y′, then CbCr
     pub planes: [Plane; 2],
+    /// the value the decoders' [`Fence`] reaches once the frame in it is written: what the renderer's queue waits for
+    pub written: AtomicU64,
 }
 
 /// One plane of a [`Shared`] frame.
@@ -336,6 +380,7 @@ impl Shared {
                 Plane::new(device, (width, height), DXGI_FORMAT_R8_UNORM)?,
                 Plane::new(device, (width / 2, height / 2), DXGI_FORMAT_R8G8_UNORM)?,
             ],
+            written: AtomicU64::new(0),
         })
     }
 
@@ -980,7 +1025,6 @@ fn open_video(path: &Path, on_gpu: bool, overlap: bool) -> Result<Box<dyn Decode
         staging: None,
         ring: Vec::new(),
         split: None,
-        query: None,
         stop: super::Stop::default(),
     }))
 }
@@ -1005,12 +1049,10 @@ struct Clip {
     seat: Option<Seat>,
     /// the texture a frame decoded on the GPU is copied into for the CPU to read, and how it was made
     staging: Option<(ID3D11Texture2D, D3D11_TEXTURE2D_DESC)>,
-    /// the textures frames are handed to the renderer in, on the GPU ([`Shared`]), and the query a copy into one is
-    /// waited on with
+    /// the textures frames are handed to the renderer in, on the GPU ([`Shared`])
     ring: Vec<Arc<Shared>>,
     /// where a frame is split into the planes it is handed over in
     split: Option<Split>,
-    query: Option<ID3D11Query>,
     /// set once the reader decoding it went ([`Decoder::cancel_with`])
     stop: super::Stop,
 }
@@ -1164,7 +1206,7 @@ impl Clip {
         if desc.Format != DXGI_FORMAT_NV12 || desc.Width < w || desc.Height < h {
             return Ok(None);
         }
-        let Some(shader) = splitter() else {
+        let (Some(shader), Some(fence)) = (splitter(), decoder_fence()) else {
             return Ok(None);
         };
         // as many as pictures have held at once (12 or 13 for a 4K clip on BEAR-PC): the frames read ahead, those
@@ -1191,20 +1233,7 @@ impl Clip {
         let split = self.split.as_ref().unwrap();
         unsafe {
             let context = device.GetImmediateContext().map_err(mf)?;
-            if self.query.is_none() {
-                let mut q = None;
-                device
-                    .CreateQuery(
-                        &D3D11_QUERY_DESC {
-                            Query: D3D11_QUERY_EVENT,
-                            MiscFlags: 0,
-                        },
-                        Some(&mut q),
-                    )
-                    .map_err(mf)?;
-                self.query = q;
-            }
-            let query = self.query.as_ref().unwrap();
+            let signal = context.cast::<ID3D11DeviceContext4>().map_err(mf)?;
             let area = D3D11_BOX {
                 left: 0,
                 top: 0,
@@ -1213,29 +1242,13 @@ impl Clip {
                 bottom: h,
                 back: 1,
             };
-            {
-                let _held = Held::new(&device)?;
-                split.run(&context, &tex, slice, &area, shader, &shared);
-                context.End(query);
-                context.Flush();
-            }
-            // the renderer's device sees the texture only once this device has written it: waited for here, on the
-            // clip's own thread, without holding the device the other clips' decoders share
-            // (an event query writes TRUE once done: GetData's S_FALSE, not yet, reads as Ok here)
-            let mut done = BOOL(0);
-            while !done.as_bool() {
-                context
-                    .GetData(
-                        query,
-                        Some(&mut done as *mut BOOL as *mut _),
-                        std::mem::size_of::<BOOL>() as u32,
-                        D3D11_ASYNC_GETDATA_DONOTFLUSH.0 as u32,
-                    )
-                    .map_err(mf)?;
-                if !done.as_bool() {
-                    std::thread::yield_now();
-                }
-            }
+            // the renderer's queue waits for this value before it samples the frame: nothing waits for it here
+            let _held = Held::new(&device)?;
+            split.run(&context, &tex, slice, &area, shader, &shared);
+            let value = fence.last.fetch_add(1, Ordering::AcqRel) + 1;
+            signal.Signal(&fence.fence, value).map_err(mf)?;
+            context.Flush();
+            shared.written.store(value, Ordering::Release);
         }
         let mut p = Picture::new(self.size.0, self.size.1, layout, Vec::new(), self.turn);
         p.shared = Some(shared);

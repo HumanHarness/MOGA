@@ -59,6 +59,10 @@ a whole NV12 texture makes a two-plane image in the driver's own layout: on an R
 shifted blocks with a green bottom third, a 4K frame came out blank, and multi-clip playback lost the device (#1403).
 Before this, Vulkan copied every frame back: in a 4K benchmark on BEAR-PC each copy waited 45–53 ms behind the
 decoders' queue and then took about 18 ms of row copies (#1587).
+The split signals a fence the decoders' device shares the same way; the renderer opens it as a Vulkan timeline
+semaphore (`VK_KHR_external_semaphore_win32`) or a D3D12 fence, and the conversion's submission waits on it on the GPU.
+The clip's thread hands the frame over once the split is queued, instead of polling an event query until it is done
+(about 26 ms a frame with six 4K clips on BEAR-PC, #1633).
 Android needs an `AHardwareBuffer` imported into Vulkan through wgpu-hal, which wgpu 29 has no API for.
 
 ## 3. Preview: the engine decodes ahead; the stage keeps its own policy

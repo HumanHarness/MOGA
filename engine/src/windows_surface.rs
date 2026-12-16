@@ -5,20 +5,131 @@
 //! which a 4K frame cost about 12 MB each way, and 45 to 53 ms of waiting a frame on BEAR-PC (#1587).
 //!
 //! The renderer asks [`enable`] once for its device: a Vulkan or D3D12 device on the decoders' own GPU (the same
-//! adapter LUID) lets clips share their frames.
+//! adapter LUID) that opens the decoders' fence lets clips share their frames. Its queue waits on that fence, on the
+//! GPU, for each frame's split before sampling it ([`Fence::wait`]); the clip's thread does not wait (#1633).
 
-use crate::media::windows::{Plane, Shared, allow_sharing, decoder_luid};
-use windows::Win32::Graphics::Direct3D12::ID3D12Resource;
+use crate::media::windows::{Plane, Shared, allow_sharing, decoder_fence, decoder_luid};
+use std::sync::atomic::Ordering;
+use windows::Win32::Graphics::Direct3D12::{ID3D12Fence, ID3D12Resource};
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_R8_UNORM;
 
-/// Whether `device` can open the decoders' shared frames; if so, clips start handing them over.
-pub fn enable(device: &wgpu::Device) -> bool {
+/// The decoders' fence opened on `device` when it can open their shared frames and wait on it; clips then start
+/// handing their frames over.
+pub fn enable(device: &wgpu::Device) -> Option<Fence> {
     let ours = vulkan_luid(device).or_else(|| dx12_luid(device));
-    let can = ours.is_some() && ours == decoder_luid();
-    if can {
-        allow_sharing();
+    if ours.is_none() || ours != decoder_luid() {
+        return None;
     }
-    can
+    let fence = Fence::open(device)?;
+    allow_sharing();
+    Some(fence)
+}
+
+/// The decoders' fence ([`crate::media::windows::Fence`]) opened on the renderer's device: a Vulkan timeline semaphore
+/// (`VK_KHR_external_semaphore_win32`, a D3D11 fence imported as a D3D12 one) or a D3D12 fence.
+pub enum Fence {
+    Vulkan {
+        semaphore: ash::vk::Semaphore,
+        /// keeps the device the semaphore was made on until it is destroyed
+        device: wgpu::Device,
+    },
+    Dx12(ID3D12Fence),
+}
+
+impl Fence {
+    fn open(device: &wgpu::Device) -> Option<Self> {
+        use ash::vk;
+        let shared = decoder_fence()?;
+        // SAFETY: the semaphore is made on the hal device and destroyed with it held ([`Drop`]); the handle is the
+        // fence's own, kept open for the process
+        unsafe {
+            if let Some(hal) = device.as_hal::<wgpu::hal::api::Vulkan>() {
+                if !hal
+                    .enabled_device_extensions()
+                    .contains(&ash::khr::external_semaphore_win32::NAME)
+                {
+                    return None;
+                }
+                let raw = hal.raw_device();
+                let mut timeline = vk::SemaphoreTypeCreateInfo::default()
+                    .semaphore_type(vk::SemaphoreType::TIMELINE)
+                    .initial_value(0);
+                let semaphore = raw
+                    .create_semaphore(
+                        &vk::SemaphoreCreateInfo::default().push_next(&mut timeline),
+                        None,
+                    )
+                    .ok()?;
+                let win32 = ash::khr::external_semaphore_win32::Device::new(
+                    hal.shared_instance().raw_instance(),
+                    raw,
+                );
+                let imported = win32.import_semaphore_win32_handle(
+                    &vk::ImportSemaphoreWin32HandleInfoKHR::default()
+                        .semaphore(semaphore)
+                        .handle_type(vk::ExternalSemaphoreHandleTypeFlags::D3D12_FENCE)
+                        .handle(shared.handle.0 as vk::HANDLE),
+                );
+                if imported.is_err() {
+                    raw.destroy_semaphore(semaphore, None);
+                    return None;
+                }
+                drop(hal);
+                return Some(Self::Vulkan {
+                    semaphore,
+                    device: device.clone(),
+                });
+            }
+            if let Some(hal) = device.as_hal::<wgpu::hal::api::Dx12>() {
+                let mut fence: Option<ID3D12Fence> = None;
+                hal.raw_device()
+                    .OpenSharedHandle(shared.handle, &mut fence)
+                    .ok()?;
+                return fence.map(Self::Dx12);
+            }
+        }
+        None
+    }
+
+    /// Makes `queue`'s next submission wait, on the GPU, until `shared` is written.
+    pub fn wait(&self, queue: &wgpu::Queue, shared: &Shared) {
+        let value = shared.written.load(Ordering::Acquire);
+        // SAFETY: the semaphore or fence lives as long as this; the wait is consumed by the queue's next submission
+        unsafe {
+            match self {
+                Self::Vulkan { semaphore, .. } => {
+                    if let Some(q) = queue.as_hal::<wgpu::hal::api::Vulkan>() {
+                        // the YUV pass samples the planes from its fragment shader
+                        q.add_wait_semaphore(
+                            *semaphore,
+                            Some(value),
+                            ash::vk::PipelineStageFlags::FRAGMENT_SHADER,
+                        );
+                    }
+                }
+                Self::Dx12(fence) => {
+                    if let Some(q) = queue.as_hal::<wgpu::hal::api::Dx12>() {
+                        q.add_wait_fence(fence.clone(), value);
+                    }
+                }
+            }
+        }
+    }
+}
+
+impl Drop for Fence {
+    fn drop(&mut self) {
+        if let Self::Vulkan { semaphore, device } = self {
+            // SAFETY: waited on only by submissions of this device, all done once it is idle
+            unsafe {
+                if let Some(hal) = device.as_hal::<wgpu::hal::api::Vulkan>() {
+                    let raw = hal.raw_device();
+                    let _ = raw.device_wait_idle();
+                    raw.destroy_semaphore(*semaphore, None);
+                }
+            }
+        }
+    }
 }
 
 fn vulkan_luid(device: &wgpu::Device) -> Option<i64> {

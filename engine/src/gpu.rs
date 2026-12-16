@@ -286,6 +286,9 @@ pub struct Renderer {
     /// open them (`windows_surface::enable`)
     #[cfg(windows)]
     opened: Option<HashMap<u64, Opened>>,
+    /// the decoders' fence on this device, which the conversion of a shared frame waits on (`windows_surface::Fence`)
+    #[cfg(windows)]
+    decoded: Option<crate::windows_surface::Fence>,
     shader: wgpu::ShaderModule,
     with_layer: wgpu::PipelineLayout,
     /// the colour space frames leave in (`crate::colour`); 8-bit sRGB unless set. [`Renderer::target`] makes
@@ -518,7 +521,8 @@ impl Renderer {
             .map(|f| (f, present_pipeline(&device, &shader, &with_layer, f)))
             .collect();
         #[cfg(windows)]
-        let opened = crate::windows_surface::enable(&device).then(HashMap::new);
+        let decoded = crate::windows_surface::enable(&device);
+        let opened = decoded.as_ref().map(|_| HashMap::new());
         #[cfg(all(feature = "libav", target_os = "linux"))]
         let cuda = crate::linux_surface::Link::new(&device);
         Self {
@@ -545,6 +549,8 @@ impl Renderer {
             presents,
             #[cfg(windows)]
             opened,
+            #[cfg(windows)]
+            decoded,
             #[cfg(all(feature = "libav", target_os = "linux"))]
             cuda,
             shader,
@@ -1875,6 +1881,10 @@ impl Renderer {
         };
         let (y, uv) = crate::windows_surface::planes(&textures);
         let target = self.yuv_target(pic);
+        // the conversion below is the queue's next submission: it waits on the GPU for the decoders' split
+        if let Some(fence) = &self.decoded {
+            fence.wait(&self.queue, s);
+        }
         let yuv = self
             .yuv
             .get_or_insert_with(|| crate::yuv::Yuv::new(&self.device));
