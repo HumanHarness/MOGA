@@ -6,14 +6,13 @@
 // Design: docs/decisions/timeline.md#keyframe-rows (floating toolbar).
 import { computed, Scroll, View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
-import { here, scoped, type Win } from '../scope';
+import { here, type Win } from '../scope';
 import { playhead, timelineComposition } from '../store';
 import { CurvePanel } from './curve-area';
 import type { CurveSource } from './curve-source';
 import { keyParams, rows } from './timeline-rows';
+import { laneCurves } from './lane-curves';
 
-/** The values the area shows, in order; empty: shut. */
-export const laneCurves = scoped<readonly { element: string; name: string }[]>([]);
 /** Each plot's height: lower than the preview's, so a few fit under the lanes, and never under PLOT_MIN. */
 const PLOT_H = 132;
 const PLOT_MIN = 80;

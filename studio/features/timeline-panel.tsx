@@ -6,7 +6,8 @@
 // (timeline-ruler.tsx). A search field over the headers filters the rows by name; the gap between headers and lanes is
 // dragged to size the headers. A press on a clip picks it, as a press on the stage does; either edge of a clip is dragged
 // to trim it (held-timing.ts): only the panel and the playhead move while it is held, and letting go writes one trim.
-// Its body dragged moves it along time and, in a track composition, onto the track under the hand (one move).
+// Its body dragged moves it along time and, in a track composition, onto the track under the hand (one move). A lane's
+// empty space boxes elements with a stretch (timeline-lane-box.ts); the work area is a band behind the lanes.
 // A switch or a label is a press, written at once (set_layers); a new name is written on Enter (edit_elements). Rows come from timeline_rows (timeline-rows.ts).
 // Design: docs/decisions/timeline.md §7.8–7.12 and §7.17, docs/decisions/studio.md#timeline-panel.
 import { Scroll, signal, Text, untracked, View, type GestureResponderEvent, type ViewRef } from 'nsh';
@@ -50,10 +51,11 @@ import {
   type SlipDrag,
 } from './held-timing';
 import { iconOfClip, iconOfRow, labelOfClip, labelOfRow } from './timeline-looks';
-import { KEY_ROW, KeyChip, KeyHeader, KeyLane, KeyPopover, KeyToolbar, keyRowsOf, laneSlotOf, toggleOpen } from './timeline-keys';
-import { keyBox } from './held-picked';
+import { KEY_ROW, KeyChip, KeyHeader, KeyLane, KeyPopover, keyRowsOf, laneSlotOf, toggleOpen } from './timeline-keys';
 import type { LaneSlot } from './key-pick';
 import { TimeRuler } from './timeline-ruler';
+import { WorkAreaBand } from './timeline-range';
+import { drawnBox, laneBoxGesture } from './timeline-lane-box';
 import { opened, rows } from './timeline-rows';
 import { panelMoments, snapLine } from './timeline-snapping';
 import { SNAP_PX, snapNear, stopAtNeighbours } from './timeline-snap';
@@ -88,7 +90,6 @@ const newName = scoped('');
 /** A drag down a switch column (switch-sweep.ts): which switch, set to what, on which rows so far; drawn so until the
  * rows have read the write back. */
 const sweep = scoped<{ k: Switch; on: boolean; ids: string[] } | null>(null);
-
 onScope(() => {
   registerPanel({
     id: TIMELINE,
@@ -118,7 +119,8 @@ function TimelinePane() {
   // the rows top first as the headers lay them out, for a drag down a switch column
   const slots = (): Slot[] => shown().flatMap((r) => [{ id: r.band ? null : r.id, h: LANE }, ...keyRowsOf(r).map(() => ({ id: null, h: KEY_ROW }))]);
   // the same rows as a box drawn over the lanes reads them, with each keyframe row's keyframes
-  const lanes = (): LaneSlot[] => shown().flatMap((r) => [{ h: LANE }, ...keyRowsOf(r).map((k) => laneSlotOf(r, k, KEY_ROW))]);
+  const lanes = (): LaneSlot[] => shown().flatMap((r) => [{ h: LANE, row: r.id, clips: r.clips }, ...keyRowsOf(r).map((k) => laneSlotOf(r, k, KEY_ROW))]);
+  const per = () => length() / Math.max(1, width());
   // a clip dragged up or down: the track (track composition) or layer row (layer composition, the row it takes in draw
   // order) under the hand, and how far down its lane is
   const trackAt = (from: string, dy: number): Pick<MoveTo, 'track' | 'dy'> => {
@@ -143,10 +145,6 @@ function TimelinePane() {
       if (ly < y) return { row: r.id, locked: !!r.locked || !!r.layer?.locked };
     }
     return { row: null, locked: false };
-  };
-  const box = () => {
-    const b = keyBox();
-    return b && { left: Math.min(b.x0, b.x1), top: Math.min(b.y0, b.y1), width: Math.abs(b.x1 - b.x0), height: Math.abs(b.y1 - b.y0) };
   };
   return (
     <If
@@ -206,26 +204,28 @@ function TimelinePane() {
                 ref={(v: ViewRef) => laneDrop.set({ ref: v, at: (lx, ly) => ({ t: lx * (length() / Math.max(1, width())), ...rowAt(ly) }) })}
                 testID="timeline-lanes"
               >
+                {/* the work area, behind the clips */}
+                <WorkAreaBand x={x} tint="bg-primary/8" testID="timeline-lanes-work-area" />
                 <Each of={shown()} key={rowKey}>
                   {(row: () => PanelRow) => {
                     const r = untracked(row);
                     return (
                       <>
                         {r.band ? (
-                          <GroupLane band={r.band} x={x} per={() => length() / Math.max(1, width())} height={LANE} />
+                          <GroupLane band={r.band} x={x} per={per} height={LANE} />
                         ) : (
-                          <Lane row={r} x={x} per={() => length() / Math.max(1, width())} trackAt={trackAt} />
+                          <Lane row={r} x={x} per={per} trackAt={trackAt} box={laneBoxGesture(r.id, lanes, per)} />
                         )}
                         {keyRowsOf(r).map((k) => (
-                          <KeyLane row={r} param={k} x={x} per={() => length() / Math.max(1, width())} lanes={lanes} />
+                          <KeyLane row={r} param={k} x={x} per={per} lanes={lanes} />
                         ))}
                       </>
                     );
                   }}
                 </Each>
-                {/* a box being drawn to pick the keyframes inside it */}
-                <If when={box()}>
-                  <View class="absolute rounded-(--radius-xs) bg-primary/15" style={{ ...box()!, pointerEvents: 'none' }} testID="timeline-key-box" />
+                {/* a box being drawn to pick the keyframes inside it, or from a lane's empty space the elements it touches */}
+                <If when={drawnBox()}>
+                  {(b) => <View class="absolute rounded-(--radius-xs) bg-primary/15" style={{ ...b().at, pointerEvents: 'none' }} testID={b().id} />}
                 </If>
                 <KeyPopover x={x} />
               </View>
@@ -245,7 +245,6 @@ function TimelinePane() {
               testID="timeline-snap-line"
             />
           </If>
-          <KeyToolbar left={(t) => headWidth() + GAP + x(t)} />
         </View>
         <LaneCurves left={() => headWidth() + GAP} width={width} length={length} room={() => tall() * 0.55} />
       </View>
@@ -520,7 +519,7 @@ function RowHeader(props: { row: PanelRow; slots: () => Slot[] }) {
 
 type TrackAt = (from: string, dy: number) => Pick<MoveTo, 'track' | 'dy'>;
 
-function Lane(props: { row: TimelineRow; x: (t: number) => number; per: () => number; trackAt: TrackAt }) {
+function Lane(props: { row: TimelineRow; x: (t: number) => number; per: () => number; trackAt: TrackAt; box: ReturnType<typeof laneBoxGesture> }) {
   const locked = () => !!props.row.locked || !!props.row.layer?.locked;
   const dim = () => props.row.off || props.row.layer?.off;
   // a clip of this lane drawn over another lane stays on top of it
@@ -539,7 +538,12 @@ function Lane(props: { row: TimelineRow; x: (t: number) => number; per: () => nu
   };
   return (
     <RightMenu items={menu} onOpenChange={(open) => open && menuClip.set(pointed())}>
-      <View class={`relative ${dim() ? 'opacity-50' : ''}`} style={{ height: LANE, zIndex: lifted() ? 10 : 0 }} testID={`timeline-row-${props.row.id}`}>
+      <View
+        class={`relative ${dim() ? 'opacity-50' : ''}`}
+        style={{ height: LANE, zIndex: lifted() ? 10 : 0 }}
+        {...props.box}
+        testID={`timeline-row-${props.row.id}`}
+      >
         <SourceSpans row={props.row} x={props.x} label={(c) => (props.row.layer ? labelOfRow(props.row) : labelOfClip(c))} />
         {props.row.clips.map((c) => (
           <Clip

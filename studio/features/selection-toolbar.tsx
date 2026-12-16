@@ -1,6 +1,6 @@
 // What is picked on the preview, said about where it is picked: an M3 Expressive floating toolbar over
-// the window, by default at the bottom above where the snack bar shows, in a colour of its own to stand apart from the
-// panels. It shows everything at once, on every platform (nothing waits for a hover, which a touch screen does not
+// the window, opened beside the frame it is about so the frame stays in sight (else at the bottom above where the snack
+// bar shows), in a colour of its own to stand apart from the panels. It shows everything at once, on every platform (nothing waits for a hover, which a touch screen does not
 // have): the path on one line (the group and the composition it is in, a frame or a stretch), the picked elements and
 // what is drawn next to them on the frame, one row of cards to go in and out of the pick (nearby.tsx); then the
 // stretch's ends as wide as the row leaves them, hide, focus, crop, 调整 (its values and keyframes: adjust.tsx) and
@@ -43,7 +43,7 @@ import { PickRows } from './nearby';
 import { drawnOf, peek } from './peek';
 import { CropToggle } from './crop-trim';
 import { keyPicked } from './key-picked';
-import { handNow } from './pick-toolbar';
+import { frameRect, handNow } from './pick-toolbar';
 import { AdjustToggle } from './adjust';
 import { compositionIcon, compositionLabel, elementLook } from './labels';
 import { DEFAULT_LABEL, LOOK, type Label } from '../ui/labels';
@@ -57,7 +57,7 @@ import { t as tr } from 'nsh/i18n';
 
 /** Above the snack bar, at the bottom of the window. */
 const BOTTOM = 88;
-/** Between the hand and the words opened over it. */
+/** Between the frame and the words opened beside it. */
 const GAP = 16;
 /** Something is picked: on the preview or the timeline, or keyframes. */
 const picked = () => !!selection() || keyPicked().size > 0;
@@ -101,18 +101,38 @@ function levelLook(l: { key: string; label: string; element?: string; on?: strin
   return { icon: compositionIcon(l.label), look: compositionLabel(l.label) };
 }
 
+/** Room between the words and the window's edge. */
+const EDGE = 8;
+
+/** Where the words open so the frame they are about stays in sight (`frame` in the window's points): at its right, else
+ * at its left, their foot on the frame's foot, else under it; null when there is no room by it or the frame is not
+ * known. */
+export function besideFrame(
+  area: { w: number; h: number },
+  size: { w: number; h: number },
+  frame: { x: number; y: number; w: number; h: number } | null,
+): { x: number; b: number } | null {
+  if (!frame) return null;
+  const foot = Math.max(EDGE, area.h - (frame.y + frame.h));
+  const right = frame.x + frame.w + GAP;
+  if (right + size.w + EDGE <= area.w) return { x: right, b: foot };
+  const left = frame.x - GAP - size.w;
+  if (left >= EDGE) return { x: left, b: foot };
+  const below = frame.y + frame.h + GAP;
+  if (below + size.h + EDGE <= area.h)
+    return { x: Math.max(EDGE, Math.min(frame.x + (frame.w - size.w) / 2, area.w - size.w - EDGE)), b: area.h - below - size.h };
+  return null;
+}
+
 export function SelectionToolbar() {
   const size = signal({ w: 0, h: 0 });
-  // kept inside the window however it is moved or the window resized; in the middle above the snack bar until moved
-  // until it is moved, the words open over the hand that opened them (the pick toolbar is under it), else at the bottom
+  // kept inside the window however it is moved or the window resized; until it is moved, the words open beside the
+  // frame they are about (never over it: besideFrame), else in the middle above the snack bar
   const opened = computed(() => (writing(), selection(), handNow()));
   const float = floating({
     key: 'moga.toolbar-at',
     size,
-    start: (area, size) => {
-      const h = opened();
-      return h ? { x: h.x - size.w / 2, b: area.h - h.y + GAP } : { x: (area.w - size.w) / 2, b: BOTTOM };
-    },
+    start: (area, size) => (opened(), besideFrame(area, size, frameRect()) ?? { x: (area.w - size.w) / 2, b: BOTTOM }),
   });
   const { place } = float;
   // its size, by its corners (toolbar-size.tsx); the height goes to rows of cards

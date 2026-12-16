@@ -33,13 +33,15 @@ export const webBoxes: PreviewBoxes = {
 };
 
 /** The picked elements' boxes as the stage draws them now (an element's, with its turned box, on screen). */
-function pickedBoxes(): PreviewBox[] {
+export function pickedBoxes(): PreviewBox[] {
   const picks = picksOf(selection()).map((p) => p.layer);
   return (followed()?.boxes ?? []).flatMap((b) => (b.frame && picks.includes(b.layer) ? [b.frame] : []));
 }
 
 type Drag = { held: TransformDrag; grab: Grab; from: Pt; others: Quad[]; moved: boolean; guides: Guide[] };
 const dragging = scoped<Drag | null>(null);
+/** Whether the picked elements are being moved, scaled or turned on the frame (the pick toolbar keeps out of the way). */
+export const transforming = () => !!dragging()?.moved;
 
 const frameSize = () => ({ w: untracked(timeline)?.width ?? 1920, h: untracked(timeline)?.height ?? 1080 });
 

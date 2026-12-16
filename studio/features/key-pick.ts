@@ -39,8 +39,35 @@ export function clampMove(picked: ReadonlySet<string>, by: number): number {
 }
 
 /** A row of the timeline panel's lanes, top first, as a box drawn over them reads it: its height and, for a keyframe
- * row, its element, value, the element's start (composition seconds) and its keyframes' frames from that start. */
-export type LaneSlot = { h: number; key?: { element: string; name: string; start: number; frames: readonly number[] } };
+ * row, its element, value, the element's start (composition seconds) and its keyframes' frames from that start; for a
+ * layer or track row, its clips (composition seconds). */
+export type LaneSlot = {
+  h: number;
+  /** A layer or track row's id. */
+  row?: string;
+  key?: { element: string; name: string; start: number; frames: readonly number[] };
+  clips?: readonly { element: string; start: number; end: number }[];
+};
+
+/** How far down the lanes row `row` starts. */
+export const topOf = (slots: readonly LaneSlot[], row: string) => {
+  const at = slots.findIndex((s) => s.row === row);
+  return slots.slice(0, Math.max(0, at)).reduce((y, s) => y + s.h, 0);
+};
+
+/** The elements a box drawn over the lanes touches, top first: those whose clip on a row the box overlaps runs into its
+ * stretch, from `t0` to `t1` on the composition's clock (`y0`, `y1` as keysInBox takes them). */
+export function clipsInBox(slots: readonly LaneSlot[], y0: number, y1: number, t0: number, t1: number): string[] {
+  const [top, bottom] = y0 <= y1 ? [y0, y1] : [y1, y0];
+  const [from, to] = t0 <= t1 ? [t0, t1] : [t1, t0];
+  const out: string[] = [];
+  let y = 0;
+  for (const s of slots) {
+    if (y < bottom && y + s.h > top) for (const c of s.clips ?? []) if (c.start < to && c.end > from && !out.includes(c.element)) out.push(c.element);
+    y += s.h;
+  }
+  return out;
+}
 
 /** The keyframes inside a box drawn over the lanes, from `y0` to `y1` down them (points from the top of the first row)
  * and `t0` to `t1` on the composition's clock: those of every keyframe row the box overlaps, across values and layers. */
