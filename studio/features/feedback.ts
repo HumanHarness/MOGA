@@ -42,6 +42,7 @@ import { hiddenLayers, hiddenTracks, solo, soloLayers, soloTracks } from './visi
 export { hiddenTracks, solo, soloTracks };
 import { t as tr } from 'nsh/i18n';
 import { here, onScope, scoped, scopedComputed, scopeEffect } from '../scope';
+import { layerName } from './labels';
 
 /** The note open on the timeline, under its lane. */
 export const noteFocused = scoped<string | null>(null);
@@ -96,7 +97,7 @@ export function pickLayer(scene: string, layer: string, box?: Region) {
     ...(p ? { track: p.track } : {}),
     ...(box ? { box } : {}),
     picks: [{ scene, layer }],
-    label: tr('pick.layer', { name: layer }),
+    label: tr('pick.layer', { name: layerName(layer) }),
   });
 }
 /**
@@ -160,7 +161,7 @@ export function pickMany(picks: ElementPick[], boxes: Record<string, Region> = {
     picks,
     ...pickedAt(),
     ...(all.length ? { box: { x, y, w: Math.max(...all.map((b) => b.x + b.w)) - x, h: Math.max(...all.map((b) => b.y + b.h)) - y }, boxes: kept } : {}),
-    label: tr('pick.layer', { name: layers.join(tr('common.list_sep')) }),
+    label: tr('pick.layer', { name: layers.map(layerName).join(tr('common.list_sep')) }),
   });
 }
 /** The elements a selection names, each in its scene: its picks, or the elements a circled region or a frame holds
@@ -267,7 +268,7 @@ export function previewed(): Subject | null {
   const f = untracked(layerFocus);
   if (!f) return { t, label: untracked(timeline)?.composition ?? c, detail: tr('scope.composition') };
   const group = !!untracked(timeline)?.scenes.some((x) => x.id === f.layer);
-  return { t, element: f.layer, scene: f.scene || undefined, group, label: f.layer, detail: group ? tr('scope.scene') : tr('pick.component') };
+  return { t, element: f.layer, scene: f.scene || undefined, group, label: layerName(f.layer), detail: group ? tr('scope.scene') : tr('pick.component') };
 }
 /** What kind of thing an item is, in the words the library uses for it. */
 function detailOf(kind: string, name: string): string {

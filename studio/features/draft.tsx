@@ -4,7 +4,7 @@
 // of what is sent, and the chips follow them both ways: one added anywhere (a quote from the timeline, a drop) appears
 // in the text, one deleted from the text leaves the draft.
 import { DEFAULT_ICON } from '../ui/labels';
-import { elementLook, refLook } from './labels';
+import { elementLook, refLook, layerName } from './labels';
 import { effect, Text, View } from 'nsh';
 import { createRichEditor, defineExtension, history, RichEditorPlugin, suggestion, type RichEditorSession, type RichNodeJSON } from 'nsh/base';
 import { Icon, type IconName, type Tone } from '../ui/icon';
@@ -89,7 +89,7 @@ export function lookOf(d: Draft, examples: Example[], notes: Note[]): ChipLook {
     const e = examples.find((x) => x.id === q.id);
     if (!e) return { label: tr('quote.example', { id: q.id }), icon: 'quote', tone: 'neutral' };
     const what =
-      e.layer ??
+      (e.layer && layerName(e.layer)) ??
       e.track ??
       (e.scope === 'scene' ? e.scene : undefined) ??
       (e.reference ? (e.reference.split('/').pop() ?? e.reference) : (e.asset ?? e.composition ?? e.id));
@@ -105,7 +105,7 @@ export function lookOf(d: Draft, examples: Example[], notes: Note[]): ChipLook {
           .pop() ?? q.on)
       : '';
     return {
-      label: named(n.layer ?? (on || q.composition), n.on && !n.t && n.to === undefined ? '' : span(n.t, n.to)),
+      label: named((n.layer && layerName(n.layer)) ?? (on || q.composition), n.on && !n.t && n.to === undefined ? '' : span(n.t, n.to)),
       icon: 'message-square',
       tone: n.verdict ?? 'neutral',
     };

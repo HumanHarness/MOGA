@@ -85,6 +85,12 @@ export function elementLook(id: string, composition?: string | null): ElementLoo
 /** An element's colour and icon, by its id in the composition shown (elementLook). */
 export const elementLabel = (layer: string): Label => elementLook(layer).label;
 export const elementIcon = (layer: string): IconName => elementLook(layer).icon;
+/** The name an element is shown by wherever it shows: its own name when it has one, else its id. A pick made on the
+ * timeline is keyed by its path of ids from the composition (intro/intro-look/headline), which says where it sits,
+ * not what it is: keys, refs and test ids keep the path, and only what is shown takes this name (#1689). */
+export function layerName(layer: string): string {
+  return trackOf(layer)?.parts.find((p) => p.layer === layer)?.name ?? layer.slice(layer.lastIndexOf('/') + 1);
+}
 const SOUND = /\.(mp3|wav|m4a|aac|ogg|flac|opus)$/i;
 /** What a reference (a chip in the composer or a message) names, in its colour: a composition or an element with its
  * own icon, a nested composition, a video, a picture or a sound in its kind's colour. Nothing for the rest. */
