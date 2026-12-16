@@ -1,40 +1,41 @@
-// How the preview's frame is zoomed and panned, and which wheel moves what. Kept free of the UI so the rules can be
+// How the preview's canvas is zoomed and moved, and which wheel moves what. Kept free of the UI so the rules can be
 // tested on their own.
 //
-// - At 1× the frame is whole and fits the body (the room above the play bar), as it always has.
-// - Zoomed in, it grows past its box up to the whole body: the part that shows (`mask`) is the frame cut to the body,
-//   centred across. Down the body the frame may sit higher or lower than at 1× (it starts level with the body's top),
-//   so a zoom about a point low in the frame keeps that point where it is even while the frame is shorter than the
-//   body; it never sits below the body's top, and never shows less of its height than at 1×. Which part shows is the
-//   view's `centre`, kept so the frame always covers the mask. The stage page draws the frame at the zoomed size, so what it draws stays sharp (it is DOM,
-//   not a picture), but its web view is only the mask: it moves and scales the frame itself (runtime/host.ts "view"),
-//   so a web view that cannot tell what a native clip hides (WKWebView) keeps no pictures of what does not show.
-//   Picking, outlines and marquees keep working in the frame's own pixels.
+// - The preview's body is a canvas, as After Effects' composition panel or Figma's: the frame sits on it, and the
+//   canvas around it shows no content (only the frame's area is drawn) but keeps outlines and handles, so an element
+//   placed outside the frame (a title that enters from above) is still seen, picked and dragged there.
+// - At 1× and unmoved (`WHOLE`) the frame is whole and fits the body, centred across and level with its top, as it
+//   always has. From there it zooms out to see what lies around the frame (`MIN_ZOOM`) or in for detail (`MAX_ZOOM`),
+//   and moves freely, but always keeps `KEEP` points of itself inside the body, so it can never be lost.
+// - The stage draws only the part of the frame inside the body (`mask`), told where the whole frame is in it
+//   (`stage`): a native renderer or a web view never holds pictures of what does not show.
 // - A touchpad pinch, or Ctrl/⌘ + a wheel (a mouse's notches or a touchpad's two fingers), zooms about the pointer: the
-//   frame point under it stays under it, even as the mask grows from the frame's box to the body.
-// - Zoomed in, two fingers on a touchpad move the picture the way they move, as a page scrolls under them.
-// - Otherwise the wheel keeps its rules (wheel-scrub.ts): two fingers sideways, Shift + wheel or a mouse wheel scrub
-//   time. Shift + wheel scrubs at any zoom, so time is always one gesture away.
+//   frame point under it stays under it.
+// - Any other wheel moves the canvas, as a page scrolls: a mouse wheel up and down, Shift + wheel across, two fingers
+//   on a touchpad the way they move. Alt + wheel is left to time (wheel-scrub.ts: a frame a notch).
 import type { Wheel } from './wheel-scrub.ts';
 import { LINE } from './wheel-scrub.ts';
 
 export type Size = { width: number; height: number };
 export type Point = { x: number; y: number };
-/** How far in (1: the frame fitted to the body) and which frame point is at the middle of what shows across and at
- * the middle of the body's height down (fractions of the frame's width and height from its top left). */
-export type View = { zoom: number; centre: Point };
+/** How far in (1: the frame fitted to the body) and how far the frame is moved from where it sits fitted (the body's
+ * points). */
+export type View = { zoom: number; pan: Point };
 
-export const MIN_ZOOM = 1;
+export const MIN_ZOOM = 0.1;
 export const MAX_ZOOM = 8;
-export const WHOLE: View = { zoom: 1, centre: { x: 0.5, y: 0.5 } };
+export const WHOLE: View = { zoom: 1, pan: { x: 0, y: 0 } };
 /** The stops the zoom buttons go through. */
-export const ZOOM_STEPS = [1, 1.5, 2, 3, 4, 6, 8];
+export const ZOOM_STEPS = [0.1, 0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4, 6, 8];
 /** How fast a wheel zooms: a mouse notch (three lines of 16 points) is about 1.2×. */
 export const WHEEL_ZOOM = 0.004;
+/** How much of the frame (points) stays inside the body however far the canvas is moved. */
+export const KEEP = 48;
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 export const clampZoom = (z: number) => clamp(Number.isFinite(z) ? z : 1, MIN_ZOOM, MAX_ZOOM);
-export const isZoomed = (v: View) => v.zoom > MIN_ZOOM + 1e-3;
+/** Whether the canvas shows anything but the frame fitted (zoomed, or moved). */
+export const isMoved = (v: View) => Math.abs(v.zoom - 1) > 1e-3 || Math.abs(v.pan.x) > 0.5 || Math.abs(v.pan.y) > 0.5;
 
 /** The next stop in (+1) or out (−1) from `z`. */
 export function stepZoom(z: number, dir: 1 | -1) {
@@ -42,78 +43,70 @@ export function stepZoom(z: number, dir: 1 | -1) {
   return next ?? (dir > 0 ? MAX_ZOOM : MIN_ZOOM);
 }
 
+/** The frame fitted whole to the body: its size, and where its centre sits (centred across, level with the top). */
+function fitted(room: Size, film: Size) {
+  const a = film.width > 0 && film.height > 0 ? film : { width: 16, height: 9 };
+  const fit = Math.max(0, Math.min(room.width / a.width, room.height / a.height));
+  const width = a.width * fit,
+    height = a.height * fit;
+  return { width, height, home: { x: room.width / 2, y: height / 2 } };
+}
+
+/** A centre along one axis kept so that `keep` points of a frame `size` long stay inside `0 … span`. */
+function kept(c: number, size: number, span: number) {
+  const keep = Math.min(KEEP, size, span);
+  return clamp(c, keep - size / 2, span - keep + size / 2);
+}
+
 /**
- * Where things are, in the body's points: `mask`, the box the frame is cut to (its left and top in the body, its size);
- * `image`, the whole frame at this zoom, its top left in the mask's points; and `view` as kept (its centre moved, where
- * needed, so the frame covers the mask).
+ * Where things are, in the body's points: `image`, the whole frame at this zoom (it may reach past the body, or lie
+ * well inside it); `mask`, the part of it inside the body (whole points), which the stage draws; `stage`, the whole
+ * frame in the mask's points, as the stage is told it; `view` as kept (moved back where it would lose the frame);
+ * `fitWidth`, the frame's width fitted whole.
  */
 export function frame(room: Size, film: Size, view: View) {
-  const a = film.width > 0 && film.height > 0 ? film : { width: 16, height: 9 };
+  const f = fitted(room, film);
   const zoom = clampZoom(view.zoom);
-  // The web view has an integer viewport. Keep both fitted dimensions inside its zoomed mask so the
-  // stage can recover the fitted scale from that viewport even when only the film's bottom edge shows.
-  if (zoom > 1) room = { width: Math.floor(room.width), height: Math.floor(room.height) };
-  const fit = Math.max(0, Math.min(room.width / a.width, room.height / a.height));
-  const fitW = a.width * fit,
-    fitH = a.height * fit;
-  const w = fitW * zoom,
-    h = fitH * zoom;
-  const maskSize = (available: number, visible: number, whole: number) =>
-    Math.min(Math.floor(available), Math.max(Math.floor(visible), zoom > 1 ? Math.ceil(whole) : 0));
-  const mw = maskSize(room.width, w, fitW);
-  // down, the frame's top (`t`, the body's points) is at or above the body's top, and as much of the frame shows as
-  // at 1× (`a.height * fit`)
-  const mid = room.height / 2;
-  const t = clamp(mid - view.centre.y * h, fitH - h, 0);
-  const mh = maskSize(room.height, t + h, fitH);
-  // At a zoom barely above 1×, rounding the mask up can add a fraction of a pixel. Fill that pixel too.
-  const cover = zoom > 1 && w && h ? Math.max(1, mw / w, mh / h) : 1;
-  const width = w * cover,
-    height = h * cover;
-  const cx = width > mw + 0.5 ? clamp(view.centre.x, mw / 2 / width, 1 - mw / 2 / width) : 0.5;
-  const x = mw / 2 - cx * width;
-  const y = clamp(mid - view.centre.y * height, Math.min(0, mh - height), 0);
+  const width = f.width * zoom,
+    height = f.height * zoom;
+  const cx = kept(f.home.x + view.pan.x, width, room.width);
+  const cy = kept(f.home.y + view.pan.y, height, room.height);
+  const image = { x: cx - width / 2, y: cy - height / 2, width, height };
+  const left = clamp(Math.round(image.x), 0, Math.floor(room.width)),
+    top = clamp(Math.round(image.y), 0, Math.floor(room.height));
+  const right = clamp(Math.round(image.x + width), left, Math.floor(room.width)),
+    bottom = clamp(Math.round(image.y + height), top, Math.floor(room.height));
+  const mask = { left, top, width: right - left, height: bottom - top };
   return {
-    mask: {
-      left: Math.floor((room.width - mw) / 2),
-      top: 0,
-      width: mw,
-      height: mh,
-    },
-    image: { x, y, width, height },
-    view: { zoom, centre: { x: cx, y: h > fitH + 0.5 ? (mid - y) / height : 0.5 } },
-    pannable: width > mw + 0.5 || height > fitH + 0.5,
+    room,
+    mask,
+    image,
+    stage: { x: image.x - left, y: image.y - top, width, height },
+    view: { zoom, pan: { x: cx - f.home.x, y: cy - f.home.y } },
+    fitWidth: f.width,
   };
 }
 
 /** The view at zoom `z`, keeping the frame point under `at` (the body's points) where it is; without `at`, about the
- * middle of what shows. */
+ * middle of the part of the frame that shows. */
 export function zoomAt(room: Size, film: Size, from: View, z: number, at?: Point): View {
   const before = frame(room, film, from);
   const zoom = clampZoom(z);
-  // without a pointer, about the middle of what shows
   const p = at ?? { x: before.mask.left + before.mask.width / 2, y: before.mask.top + before.mask.height / 2 };
-  // the frame point under the pointer
-  const u = (p.x - before.mask.left - before.image.x) / before.image.width;
-  const v = (p.y - before.mask.top - before.image.y) / before.image.height;
-  // at the new size the mask may have grown; put that point under the pointer again
-  const sized = frame(room, film, { zoom, centre: before.view.centre });
-  const centre = {
-    x: u + (sized.mask.left + sized.mask.width / 2 - p.x) / sized.image.width,
-    y: v + (room.height / 2 - p.y) / sized.image.height,
-  };
-  return frame(room, film, { zoom, centre }).view;
+  // the frame point under the pointer, put under it again at the new size
+  const u = (p.x - before.image.x) / before.image.width;
+  const v = (p.y - before.image.y) / before.image.height;
+  const f = fitted(room, film);
+  const width = f.width * zoom,
+    height = f.height * zoom;
+  const pan = { x: p.x - u * width + width / 2 - f.home.x, y: p.y - v * height + height / 2 - f.home.y };
+  return frame(room, film, { zoom, pan }).view;
 }
 
-/** The view after the picture is moved `dx`, `dy` points on screen: it follows the fingers or the pointer. */
+/** The view after the canvas is moved `dx`, `dy` points on screen: it follows the fingers or the pointer. */
 export function panBy(room: Size, film: Size, from: View, dx: number, dy: number): View {
   const f = frame(room, film, from);
-  if (!f.pannable) return f.view;
-  const centre = {
-    x: f.view.centre.x - dx / f.image.width,
-    y: f.view.centre.y - dy / f.image.height,
-  };
-  return frame(room, film, { zoom: f.view.zoom, centre }).view;
+  return frame(room, film, { zoom: f.view.zoom, pan: { x: f.view.pan.x + dx, y: f.view.pan.y + dy } }).view;
 }
 
 /** A wheel that also says whether Ctrl or ⌘ is held. */
@@ -121,20 +114,22 @@ export type ZoomWheel = Wheel & {
   modifiers: Wheel['modifiers'] & { control?: boolean; platform?: boolean };
 };
 
-/** What a wheel over the preview does: zoom by a factor, move the picture by points, or neither (`null`: the wheel's
- * time rules decide, wheel-scrub.ts). */
+/** What a wheel over the preview does: zoom by a factor, move the canvas by points, or neither (`null`: Alt, left to
+ * time, wheel-scrub.ts). */
 export type WheelMove = { zoom: number } | { pan: Point } | null;
 
-export function previewWheel(e: ZoomWheel, zoomed: boolean): WheelMove {
-  const lines = e.deltaMode === 'lines';
+export function previewWheel(e: ZoomWheel): WheelMove {
+  const lines = e.deltaMode === 'lines' ? LINE : 1;
   if (e.modifiers.control || e.modifiers.platform) {
-    const d = (lines ? LINE : 1) * (e.delta.y || e.delta.x);
+    const d = lines * (e.delta.y || e.delta.x);
     return d ? { zoom: Math.exp(-d * WHEEL_ZOOM) } : null;
   }
-  // a touchpad's two fingers move what shows once it is larger than the box; a mouse wheel still scrubs, and Shift
-  // scrubs with either
-  if (zoomed && !lines && !e.modifiers.shift && (e.delta.x || e.delta.y)) return { pan: { x: -e.delta.x, y: -e.delta.y } };
-  return null;
+  if (e.modifiers.alt) return null;
+  let dx = e.delta.x * lines,
+    dy = e.delta.y * lines;
+  // Shift turns a wheel sideways (macOS does it already, and gives the move across)
+  if (e.modifiers.shift && !dx) [dx, dy] = [dy, 0];
+  return dx || dy ? { pan: { x: -dx, y: -dy } } : null;
 }
 
 /** The zoom as people read it, against the frame fitted to the body: 100%, 250%. */

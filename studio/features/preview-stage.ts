@@ -1,7 +1,7 @@
 // The preview's bridge to its stage page: loading, playback, diagnostics and picking.
 import { proxyFeedback } from './proxy-demand';
 import { Clipboard, platform, untracked, type WebViewRef } from 'nsh';
-import type { PreviewCamera } from '../../runtime/protocol.ts';
+import type { PreviewFrame } from '../../runtime/protocol.ts';
 import { base, inAppStage, WEB, type Region } from '../api';
 import { answerAsk, handsDoc, referenceFiles, stageDocument } from './stage-asks';
 import { activeTab, asset, composition, lang, reference, mode, playhead, playing, timeline, duration, previewRevision, tell, tellError } from '../store';
@@ -84,9 +84,10 @@ const HEAD_MS = 1000 / 15;
 export const post = (m: object) => {
   if (!untracked(comparing)) st().web?.postMessage(JSON.stringify(m));
 };
-/** Where the whole frame is in the stage's web view, which is only the part of it that shows (preview-zoom.tsx). */
-export const stageFrame = scoped<(() => { camera?: PreviewCamera }) | null>(null);
-/** Tells the stage page where the frame is (host.ts "view"): zoomed in, it costs no more pictures than the whole one. */
+/** Where the whole frame is in the stage, which is only the part of it inside the preview's canvas (preview-zoom.tsx). */
+export const stageFrame = scoped<(() => PreviewFrame) | null>(null);
+/** Tells the stage where the frame is (host.ts "view", native-stage.tsx): zoomed in, it costs no more pictures than the
+ * whole one. */
 function sendView() {
   const f = stageFrame()?.();
   const own = st();

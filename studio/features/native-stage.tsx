@@ -11,7 +11,7 @@ import { cleanup, gpuView, signal, untracked, type WebViewRef } from 'nsh';
 import { nearestOver } from '../../core/near.ts';
 import { pickAnswer, type Under } from '../../core/pick-under.ts';
 import type { PreviewBox } from '../../core/preview-boxes.ts';
-import { onFrame, picks, type Box, type Outline } from '../../runtime/region.ts';
+import { picks, type Box, type Outline } from '../../runtime/region.ts';
 import { base } from '../api';
 import { bind, here } from '../scope';
 
@@ -34,6 +34,9 @@ type Tuned = Record<string, Record<string, unknown>>;
 /** A tune as the renderer takes it: the values, and the load's source fetched with them, for a tune it cannot set in
  * the source it holds. */
 type Tune = { over: Tuned | null; url: string; asWritten: boolean };
+/** Where the whole frame is in the view, as shares of the view's width and height (a "view" message, the preview's
+ * canvas: preview-view.ts), or null to fit it whole. */
+type Placed = { x: number; y: number; width: number; height: number };
 const makeStage = () =>
   gpuView<
     {
@@ -47,6 +50,7 @@ const makeStage = () =>
       realTime: boolean | null;
       tune: Tune | null;
       volume: number | null;
+      view: Placed | null;
     },
     {
       loaded: Loaded;
@@ -59,7 +63,7 @@ const makeStage = () =>
       tuned: { error?: string };
     }
   >('moga/stage', {
-    props: ['load', 't', 'plays', 'playing', 'request', 'follow', 'asks', 'realTime', 'tune', 'volume'],
+    props: ['load', 't', 'plays', 'playing', 'request', 'follow', 'asks', 'realTime', 'tune', 'volume', 'view'],
     events: ['loaded', 'error', 'time', 'ended', 'shown', 'answer', 'waiting', 'tuned'],
   });
 /** Made the first time it is shown: only where the native preview runs (macOS), never on the web. */
@@ -101,6 +105,11 @@ type Msg = {
   /** a load's or a `tune` message's values tuned and not yet written */
   tune?: Tuned | null;
   volume?: number;
+  /** a "view" message's frame, in a viewport of the size given (runtime/protocol.ts `PreviewFrame`) */
+  width?: number;
+  height?: number;
+  viewportWidth?: number;
+  viewportHeight?: number;
 };
 
 /** What `/api/engine-source` is asked for a load, as the engine page asks it (runtime/engine-stage.ts `source`): a
@@ -169,6 +178,8 @@ export function EngineView(props: {
   const tuned = signal<Tune | null>(null);
   /** the listening volume (volume.tsx), as preview-stage.ts tells it to each stage */
   const volume = signal<number | null>(null);
+  /** where the frame is in the view (the preview's canvas), or null to fit it whole */
+  const view = signal<Placed | null>(null);
   /** the last load, which a tune redraws with its values */
   let loaded: Msg | null = null;
   let seq: number | undefined;
@@ -263,11 +274,8 @@ export function EngineView(props: {
     if (m.type === 'hit' && m.region) {
       const r = m.region;
       const path = Array.isArray(m.path) ? m.path : null;
-      const inRegion = async (seconds: number) =>
-        (await drawnAt(seconds)).filter(({ box }) => {
-          const seen = onFrame(box, width, height);
-          return !!seen && picks(seen, r, path);
-        });
+      // the whole box, outside the frame too: a region drawn on the canvas around it picks what lies there
+      const inRegion = async (seconds: number) => (await drawnAt(seconds)).filter(({ box }) => picks(box, r, path));
       if (typeof m.t === 'number' && typeof m.to === 'number' && m.to > m.t) {
         // a stretch: every frame of it
         const seen = new Set<string>();
@@ -367,6 +375,9 @@ export function EngineView(props: {
         tuned.set({ over, url: sourceUrl(loaded), asWritten: !!loaded.tsx });
       } else if (m.type === 'volume') {
         if (typeof m.volume === 'number') volume.set(m.volume);
+      } else if (m.type === 'view') {
+        const { x = 0, y = 0, width = 0, height = 0, viewportWidth: vw = 0, viewportHeight: vh = 0 } = m;
+        view.set(width > 0 && height > 0 && vw > 0 && vh > 0 ? { x: x / vw, y: y / vh, width: width / vw, height: height / vh } : null);
       } else if (m.type === 'pace') {
         realTime.set(typeof m.realTime === 'boolean' ? m.realTime : null);
       } else if (m.type === 'pause') {
@@ -406,6 +417,7 @@ export function EngineView(props: {
       realTime={realTime()}
       tune={tuned()}
       volume={volume()}
+      view={view()}
       onLoaded={bind((d: Loaded) => {
         meta = d;
         say({

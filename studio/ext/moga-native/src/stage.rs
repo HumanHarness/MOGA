@@ -12,7 +12,10 @@
 //! boxes each frame drawn while playing answers; `realTime`, the Studio's choice of how it plays, or null for the
 //! composition's own (real time for a track composition, exact for a layer composition: #1534); `asks`, requests of the engine protocol (engine/src/protocol.rs:
 //! `boxes`, `hit`, `values`, `shown` …) as `[{ id, ask }]`, each answered once; `tune` `{ over, url, asWritten }`, values
-//! tuned and not yet written, drawn in place of the source's own (`url`: the load's source fetched with them). Events: `loaded`
+//! tuned and not yet written, drawn in place of the source's own (`url`: the load's source fetched with them); `view`
+//! `{ x, y, width, height }`, where the whole frame is in the view as shares of its width and height (the Studio's
+//! preview canvas draws only the part of a zoomed or moved frame inside its body: studio/features/preview-view.ts), or
+//! null to fit it whole. Events: `loaded`
 //! `{ width, height, fps, rate, duration, pickable, tracks }` (`tracks`: its videos are on tracks) once a source is drawn, `error` `{ message }` when one cannot be,
 //! `shown` `{ request, t }` once a frame is drawn for a request, `time` `{ t, boxes? }` each film frame drawn while
 //! playing (at the composition's rate, not the display's), `waiting` `{ waiting }` when exact playing starts or stops
@@ -26,8 +29,8 @@
 //! of those asked, so the render thread keeps drawing the frame before until it lands, and wakes the view when it has.
 //! The same source again keeps what is drawn, compiled once. Playing, the view is drawn at the film's rate,
 //! not the display's: each film frame drawn asks for the next at its time (`Ticker`, through NSH's `GpuWaker`), and
-//! no display frame in between draws or presents anything. The frame is drawn at the view's size in pixels, the composition fitted and
-//! centred, as moga-play draws it into its window.
+//! no display frame in between draws or presents anything. The frame is drawn at the view's size in pixels, the composition where
+//! `view` puts it, or fitted and centred, as moga-play draws it into its window.
 
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -44,6 +47,41 @@ use crate::sound::Speaker;
 use nsh_core::JsonValue;
 use nsh_gpu::{GpuContext, GpuFrame, GpuRenderer, GpuWaker, wgpu};
 use serde_json::json;
+
+/// Where the whole frame is in the view (`view`): its top left and width, as shares of the view's width and height
+/// (its height follows from the film's).
+#[derive(serde::Deserialize, Clone, Copy, PartialEq, Debug)]
+struct Placed {
+    x: f64,
+    y: f64,
+    width: f64,
+}
+
+/// The matrix that draws a frame of `film` (width, height) into a view of `view` pixels: where `placed` says, or fitted
+/// and centred.
+fn placing(film: (f64, f64), view: (f64, f64), placed: Option<Placed>) -> [f64; 6] {
+    let (w, h) = view;
+    match placed {
+        Some(p) if film.0 > 0.0 => {
+            let k = p.width * w / film.0;
+            [k, 0.0, 0.0, k, p.x * w, p.y * h]
+        }
+        _ => {
+            let k = (w / film.0).min(h / film.1);
+            [
+                k,
+                0.0,
+                0.0,
+                k,
+                (w - film.0 * k) / 2.0,
+                (h - film.1 * k) / 2.0,
+            ]
+        }
+    }
+}
+
+/// The film frame last drawn while playing: its number, the view's size, where the frame was in it, what it drew.
+type Last = (i64, (u32, u32), Option<Placed>, moga_gpu::Prims);
 
 /// How far ahead clips are read while playing, as moga-play reads them (seconds).
 const PREROLL: f64 = 0.5;
@@ -533,7 +571,9 @@ pub struct Stage {
     request: Option<i64>,
     /// the film frame last drawn while playing, at the view's size, with what it drew: a display frame that falls in
     /// the same film frame draws it again without sampling, painting or reading ahead, and sends no `time`
-    last: Option<(i64, (u32, u32), moga_gpu::Prims)>,
+    last: Option<Last>,
+    /// where the whole frame is in the view (`view`), or None to fit it whole
+    placed: Option<Placed>,
     /// the ids whose boxes each frame drawn while playing answers (`follow`)
     follow: Vec<String>,
     /// the Studio's choice of real time (`realTime`), or None for the composition's own
@@ -815,6 +855,10 @@ impl GpuRenderer for Stage {
                 self.cued = false;
             }
             "request" => self.request = value.and_then(JsonValue::as_i64),
+            "view" => {
+                self.placed = value.and_then(|v| serde_json::from_value::<Placed>(v.clone()).ok());
+                self.last = None;
+            }
             // the listening volume (studio/features/volume.tsx): 0 to 1.5
             "volume" => {
                 self.volume = value.and_then(JsonValue::as_f64).map(|v| v as f32);
@@ -934,9 +978,10 @@ impl GpuRenderer for Stage {
             ticker.at(Instant::now() + next.saturating_sub(frame.time()));
         }
         if self.playing {
-            if let Some((f, size, prims)) = &self.last
+            if let Some((f, size, placed, prims)) = &self.last
                 && *f == film
                 && *size == (width, height)
+                && *placed == self.placed
             {
                 gpu.draw(prims, frame.target());
                 for (name, data) in events {
@@ -978,16 +1023,15 @@ impl GpuRenderer for Stage {
                 return;
             }
         };
-        // drawn at the view's size: the composition fitted and centred
+        // drawn at the view's size: the composition where the Studio's canvas puts it, or fitted and centred
         let (w, h) = (width as f64, height as f64);
-        let k = (w / drawn.width).min(h / drawn.height);
-        let (dx, dy) = ((w - drawn.width * k) / 2.0, (h - drawn.height * k) / 2.0);
+        let matrix = placing((drawn.width, drawn.height), (w, h), self.placed);
         drawn.items.insert(
             0,
             Item::Push {
                 streak: None,
                 blur: 0.0,
-                matrix: [k, 0.0, 0.0, k, dx, dy],
+                matrix,
                 opacity: 1.0,
                 clip: None,
                 corners: None,
@@ -1022,7 +1066,9 @@ impl GpuRenderer for Stage {
         }
         // the engine submits its own work, before NSH submits the frame's encoder and shows the frame
         gpu.draw(&prims, frame.target());
-        self.last = self.playing.then_some((film, (width, height), prims));
+        self.last = self
+            .playing
+            .then_some((film, (width, height), self.placed, prims));
         if let Some(request) = self.request.take() {
             events.push(("shown", json!({ "request": request, "t": t })));
         }
@@ -1095,6 +1141,25 @@ mod tests {
     }
 
     /// Every frame's own start is in that frame, so exact playing clamped to the next frame's start moves on to it.
+    #[test]
+    fn a_frame_is_drawn_where_the_canvas_puts_it_or_fitted() {
+        // fitted: a 16:9 film in a square view, centred down
+        assert_eq!(
+            placing((1920.0, 1080.0), (960.0, 960.0), None),
+            [0.5, 0.0, 0.0, 0.5, 0.0, 210.0]
+        );
+        // placed: twice the view's width, its top left a quarter of the way out to the left and up
+        let p = Placed {
+            x: -0.5,
+            y: -0.25,
+            width: 2.0,
+        };
+        assert_eq!(
+            placing((1920.0, 1080.0), (960.0, 540.0), Some(p)),
+            [1.0, 0.0, 0.0, 1.0, -480.0, -135.0]
+        );
+    }
+
     #[test]
     fn a_frames_start_is_in_that_frame() {
         for f in 0..3000 {

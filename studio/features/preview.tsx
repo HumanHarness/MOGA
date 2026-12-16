@@ -160,8 +160,21 @@ function PickedRegion(props: { width: number }) {
  * component it touches but one that covers all of it (a background filling the frame), with the region. Shift adds to
  * what is picked (docs/decisions/studio.md#selection-model), a click on nothing lets everything go.
  */
-function Canvas(props: { width: number; height: number; onDown?: () => void; zoom?: FrameZoom }) {
+function Canvas(props: {
+  width: number;
+  height: number;
+  /** The whole canvas in the frame's own points (it reaches past the frame, preview-zoom.tsx): presses anywhere on it
+   * pick, draw a box or drag what is outside the frame too. The frame's box when not given. */
+  around?: { x: number; y: number; width: number; height: number };
+  onDown?: () => void;
+  zoom?: FrameZoom;
+}) {
   const w = here();
+  // the canvas's own points to the frame's
+  const ax = () => props.around?.x ?? 0,
+    ay = () => props.around?.y ?? 0;
+  const onFrame = <E extends { locationX: number; locationY: number }>(e: E): E => ({ ...e, locationX: e.locationX + ax(), locationY: e.locationY + ay() });
+  const atFrame = <E extends { position: { x: number; y: number } }>(e: E): E => ({ ...e, position: { x: e.position.x + ax(), y: e.position.y + ay() } });
   const k = computed(() => props.width / (timeline()?.width ?? 1920));
   const from = signal<{ x: number; y: number } | null>(null);
   const hover = canvasHover((x, y, seq) => post({ type: 'pick', x: x / k(), y: y / k(), hover: true, seq, picked: pickedNow() }));
@@ -292,13 +305,18 @@ function Canvas(props: { width: number; height: number; onDown?: () => void; zoo
     lastClick = held?.shift || held?.control || held?.platform ? undefined : { press, current, result };
   };
   const frameAt = frameLayout(spot('inspector', undefined, { drag: { grant: (e: Point) => grant(e, true), move, release } }), () => untracked(k)); // the guide's pointer drags a box (or clicks) here through these same handlers
+  const area = () =>
+    props.around
+      ? { left: props.around.x, top: props.around.y, width: props.around.width, height: props.around.height }
+      : { left: 0, top: 0, right: 0, bottom: 0 };
   return (
-    <RightMenu items={previewMenu} onOpenChange={(open) => open && pickUnderPointer()} class="absolute inset-0">
+    <RightMenu items={previewMenu} onOpenChange={(open) => open && pickUnderPointer()} class="absolute" style={area()}>
       <View
         class="absolute inset-0"
-        // a middle-button drag moves a zoomed-in picture, wherever on the frame it starts (preview-zoom.tsx)
-        onMouseMove={bind((e) => {
+        // a middle-button drag moves the canvas, wherever on it it starts (preview-zoom.tsx)
+        onMouseMove={bind((m) => {
           if (layoutDragging()) return;
+          const e = atFrame(m);
           frameCursor.set(transformCursor(e.position.x, e.position.y, k())); // over a handle, its shape (transform-box.tsx)
           if (props.zoom?.middle(e) || e.pressedButton || playing() || from()) return;
           noteFrame(e.pagePosition, e.position, k());
@@ -306,21 +324,19 @@ function Canvas(props: { width: number; height: number; onDown?: () => void; zoo
         })}
         onMouseLeave={bind(() => (frameCursor.set(null), hover.leave()))}
         style={{ cursor: cameraTool() !== 'select' && hasCamera() ? dragCursor(false) : (frameCursor() ?? ARROW) }}
-        onPinch={bind((e: PinchEvent) => props.zoom?.pinch(e))}
-        // two fingers sideways, Shift + wheel or a mouse wheel scrub through time (a swipe across the frame's width is the
-        // whole film); Alt + a mouse wheel steps a frame a notch (wheel-scrub.ts)
+        onPinch={bind((e: PinchEvent) => props.zoom?.pinch(atFrame(e)))}
+        // a wheel moves the canvas, Ctrl/⌘ + wheel zooms it (preview-view.ts); Alt + a mouse wheel steps a frame a notch
+        // (wheel-scrub.ts)
         onWheel={bind((e) => {
-          // a pinch's Ctrl/⌘ wheel zooms; zoomed in, two fingers move the picture (preview-view.ts)
-          if (props.zoom?.wheel(e)) return;
+          if (props.zoom?.wheel(atFrame(e))) return;
           const t = wheelScrub(e, playhead(), duration(), props.width, timeline()?.fps ?? 30);
           if (t === null) return;
           playing.set(false);
           playhead.set(t);
         })}
-        {...frameAt}
         onStartShouldSetResponder={() => true}
-        onResponderGrant={(e: Point) => grant(e)}
-        onResponderMove={move}
+        onResponderGrant={(e: Point) => grant(onFrame(e))}
+        onResponderMove={(e: Point) => move(onFrame(e))}
         onResponderRelease={release}
         onResponderTerminate={() => {
           cameraCancel();
@@ -333,22 +349,25 @@ function Canvas(props: { width: number; height: number; onDown?: () => void; zoo
         accessibilityLabel={tr('preview.inspector')}
         testID="inspector"
       >
-        <If when={trail().length >= 2}>
-          <Outline points={trail()} fill={0.2} testID="lasso" />
-        </If>
-        <If when={!trail().length && box() && (box()!.w >= DRAG_SLOP || box()!.h >= DRAG_SLOP)}>
-          {/* a clear fill with a solid 2 pt edge, so it reads over any frame, light or dark */}
-          <View
-            class="absolute bg-primary/20"
-            style={{ left: box()!.x, top: box()!.y, width: box()!.w, height: box()!.h, pointerEvents: 'none' }}
-            testID="marquee"
-          >
-            <View class="absolute inset-x-0 top-0 h-0.5 bg-primary" />
-            <View class="absolute inset-x-0 bottom-0 h-0.5 bg-primary" />
-            <View class="absolute inset-y-0 left-0 w-0.5 bg-primary" />
-            <View class="absolute inset-y-0 right-0 w-0.5 bg-primary" />
-          </View>
-        </If>
+        {/* the frame's box on the canvas: what is drawn here is in the frame's points */}
+        <View class="absolute" style={{ left: -ax(), top: -ay(), width: props.width, height: props.height, pointerEvents: 'none' }} {...frameAt}>
+          <If when={trail().length >= 2}>
+            <Outline points={trail()} fill={0.2} testID="lasso" />
+          </If>
+          <If when={!trail().length && box() && (box()!.w >= DRAG_SLOP || box()!.h >= DRAG_SLOP)}>
+            {/* a clear fill with a solid 2 pt edge, so it reads over any frame, light or dark */}
+            <View
+              class="absolute bg-primary/20"
+              style={{ left: box()!.x, top: box()!.y, width: box()!.w, height: box()!.h, pointerEvents: 'none' }}
+              testID="marquee"
+            >
+              <View class="absolute inset-x-0 top-0 h-0.5 bg-primary" />
+              <View class="absolute inset-x-0 bottom-0 h-0.5 bg-primary" />
+              <View class="absolute inset-y-0 left-0 w-0.5 bg-primary" />
+              <View class="absolute inset-y-0 right-0 w-0.5 bg-primary" />
+            </View>
+          </If>
+        </View>
       </View>
     </RightMenu>
   );
@@ -552,7 +571,7 @@ export function PreviewPane() {
   const restRoom = signal(0);
   // the frame fits the room it has, by width and by height, at the composition's aspect
   const room = signal({ width: 0, height: 0 });
-  // zoomed in, the frame grows past its box up to the whole room and is cut to it (preview-zoom.tsx)
+  // the room is a canvas the frame sits on, zoomed and moved (preview-zoom.tsx)
   const zoom = previewZoom(room, () => comparing() || !showing());
   const shown = zoom.shown;
   const bodyWheel = aroundWheel(
@@ -565,8 +584,13 @@ export function PreviewPane() {
   // plays, as in an editor, even after Tab had focused a control
   let keys: ViewRef | undefined;
   const takeKeys = () => keys?.focus();
-  const frameWidth = () => (comparing() ? compareFrame(room()).width : shown().mask.width);
-  const around = dragTime(frameWidth, () => showing() && !recording(), takeKeys);
+  const frameWidth = () => (comparing() ? compareFrame(room()).width : shown().fitWidth);
+  // compare mode's frames have no canvas: a sideways drag around them moves time and a tap plays (compare.tsx); on the
+  // canvas, a press around the frame picks, boxes or lets go of what is picked instead (Canvas)
+  const around = dragTime(frameWidth, () => showing() && comparing() && !recording(), takeKeys);
+  // the preview's lower part (the play bar and its rows): on its empty space a sideways drag moves time and a tap plays
+  // or pauses, as around compare mode's frames; the canvas above keeps its presses
+  const below = dragTime(frameWidth, () => showing() && !recording(), takeKeys);
   return (
     <Panel id={PREVIEW} testID="panel-preview">
       <Toolbar compactQuality={rowWidth() < ROW_WORDS} />
@@ -584,11 +608,11 @@ export function PreviewPane() {
               style={{ pointerEvents: layerSource() ? 'none' : 'auto' }}
               {...zoom.body(bind((e: WheelEvent) => bodyWheel(e)))}
             >
-              {/* held and dragged sideways on the empty space around the frame, time moves (a drag across the frame's width
-            is the whole film, as the wheel), and a tap plays or pauses, around compare mode's frames too; a frame keeps its presses */}
+              {/* the canvas fills this room (preview-zoom.tsx); around compare mode's frames, held and dragged sideways, time
+            moves (a drag across a frame's width is the whole film) and a tap plays or pauses; a frame keeps its presses */}
               <View
                 class={`flex-1 items-center pl-(--space-7) pr-(--space-5) pt-(--space-5) ${showing() && !comparing() ? 'justify-start' : 'justify-center'}`}
-                style={{ cursor: showing() ? scrubCursor(around.held()) : 'auto' }}
+                style={{ cursor: showing() && comparing() ? scrubCursor(around.held()) : 'auto' }}
                 onLayout={bind((e) =>
                   room.set({ width: Math.max(0, e.bounds.size.width - FRAME_LEFT - FRAME_RIGHT), height: Math.max(0, e.bounds.size.height - FRAME_TOP) }),
                 )}
@@ -602,7 +626,13 @@ export function PreviewPane() {
                     <If when={!soundTab()} else={<SoundFrame room={room()} />}>
                       <ZoomedFrame zoom={zoom} stage={<StageFrame gliding={zoom.gliding} />}>
                         <PickedRegion width={shown().image.width} />
-                        <Canvas width={shown().image.width} height={shown().image.height} onDown={takeKeys} zoom={zoom.onFrame} />
+                        <Canvas
+                          width={shown().image.width}
+                          height={shown().image.height}
+                          around={{ x: -shown().image.x, y: -shown().image.y, width: shown().room.width, height: shown().room.height }}
+                          onDown={takeKeys}
+                          zoom={zoom.onFrame}
+                        />
                         <Outlines width={shown().image.width} />
                         <MotionPathView width={shown().image.width} />
                         <TransformBox width={shown().image.width} />
@@ -628,7 +658,9 @@ export function PreviewPane() {
               <If when={showing() && !recording()}>
                 <View
                   class="gap-(--space-1) pl-(--space-7) pr-(--space-5) pb-(--space-3) pt-(--space-3)"
-                  style={{ visibility: layerSource() ? 'hidden' : 'visible' }}
+                  style={{ visibility: layerSource() ? 'hidden' : 'visible', cursor: scrubCursor(below.held()) }}
+                  {...below.props}
+                  testID="preview-below"
                 >
                   {/* compare mode: the way out, how the two versions are looked at, over the bar they play on, and taking the change back */}
                   <CompareBar start={<ExitCompare />} end={<RevertButton />} />

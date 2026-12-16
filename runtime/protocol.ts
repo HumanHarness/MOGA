@@ -10,8 +10,9 @@
 //                            inspect(t) once injected
 import type { Compiled, Doc, Issue, TokenTree } from '../core/types.ts';
 
-/** A zoom about a composition point, resolved against the stage's visible viewport as it resizes. */
-export type PreviewCamera = { zoom: number; centre: { x: number; y: number }; aspect: number };
+/** Where the whole frame is in a stage that draws only part of it (the Studio's canvas, studio/features/preview-view.ts):
+ * its top left and size in the stage's viewport, whose size the Studio measured them in. */
+export type PreviewFrame = { x: number; y: number; width: number; height: number; viewportWidth: number; viewportHeight: number };
 
 /** How a load goes: `progress` hears each of its LOAD_STEPS steps done (compiled, components and colour looks, the
  * elements built, fonts, pictures decoded); the first frame painted after them ends it. */
