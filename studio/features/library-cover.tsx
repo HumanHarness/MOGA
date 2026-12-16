@@ -2,7 +2,7 @@
 // a picture's own file, a frame of a composition, an asset or a video, a project component drawn on its own, a token set's colours, a token's value, or else
 // its kind's icon. Frames are asked for once per item and kept for every view that shows it. An asset that draws less
 // than the frame (a button, a label) is cut to what it draws and shown enlarged, as an element is (element-cover.tsx).
-import { Image, signal, Text, View, type Signal } from 'nsh';
+import { cleanup, Image, signal, Text, untracked, View, type Signal } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { Picture } from '../ui/surface';
 import { Icon } from '../ui/icon';
@@ -95,6 +95,14 @@ export function ask(k: string, run: () => Promise<unknown>) {
     priority: () => (!w.closed && w.run(() => isSoon(k)) ? SOON : 0),
     run: () => run().finally(() => p.delete(k)),
   });
+}
+
+/** Marks `r`'s frame as on screen while this is mounted (a card shown outside a list: a tab's, the Exports panel's), so
+ * it is drawn first and at once rather than when the Studio is next quiet. */
+export function Wanted(props: { r: Row | null }) {
+  const r = props.r;
+  if (r) cleanup(wantSoon(untracked(() => frameKey(r))));
+  return null;
 }
 
 /** The key a row's frame is kept under: its picture in the Studio's own light or dark, as the preview shows it. */
