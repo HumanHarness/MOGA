@@ -450,6 +450,15 @@ pub trait Backend: Send + Sync {
     fn can_preroll(&self) -> bool {
         true
     }
+    /// Whether a clip coming into view may open a decoder now: a place free on the hardware decoder or among the
+    /// software decoders ([`places`]), only among the software ones when `software` (its file decoded in software
+    /// before: a codec the hardware does not take). Asking counts the clip, named by `clip`, turned away, so the places
+    /// may grow. A backend whose decoders the computer does not share out (the web's, the system's own) always has
+    /// room.
+    fn has_room(&self, clip: u64, software: bool) -> bool {
+        let _ = (clip, software);
+        true
+    }
     /// The incoming element can overlap a full screen of outgoing decoders until the cut.
     fn open_preroll(&self, path: &Path) -> Result<Box<dyn Decoder>, Error> {
         self.open_clip(path)
@@ -1161,20 +1170,37 @@ impl Media {
     /// retiring reader finishes the frame it is decoding, a seek from a key frame included). Letting a clip drawn now
     /// past them (#1534, bcc000ee) put some 50 decoders on one 4K hardware decoder on the Mac mini, and none kept up.
     /// A clip drawn beyond them is decoded on the drawing thread in exact; in real time it waits for a seat, its track
-    /// holding its picture ([`Media::still_for`]).
+    /// holding its picture ([`Media::still_for`]). So does a clip the decoders have no place for, on the hardware or
+    /// in software ([`Backend::has_room`], #1656): before, a clip past the hardware's places always opened in software,
+    /// and two 4K clips there took about 10 cores each beside six on NVDEC.
     fn request(&mut self, key: &Stream) -> bool {
         if self.pace != Pace::Live || self.frames.contains_key(&key.src) {
             return true;
         }
         const READERS: usize = 16;
         if !self.requested.contains_key(key)
-            && self.requested.len() + self.retiring.len() >= READERS
+            && (self.requested.len() + self.retiring.len() >= READERS || !self.has_room(key))
         {
             return false;
         }
         self.requested
             .insert(key.clone(), (self.frame, crate::clock::Instant::now()));
         true
+    }
+
+    /// Whether the backend has a decoder place for the clip ([`Backend::has_room`]): in software only when a clip of
+    /// its file open now names a software decoder (`ffmpeg`, `libav`; Media Foundation names only its hardware one, as
+    /// a clip there may move onto the GPU).
+    fn has_room(&self, key: &Stream) -> bool {
+        use std::hash::{Hash, Hasher};
+        let software = self.clips.iter().any(|(k, c)| {
+            k.src == key.src
+                && c.as_ref()
+                    .is_ok_and(|c| c.decoder.backend().is_some_and(|b| !b.ends_with("-hw")))
+        });
+        let mut h = std::hash::DefaultHasher::new();
+        key.hash(&mut h);
+        self.backend.has_room(h.finish(), software)
     }
 
     fn start_open(&mut self, key: Stream, overlap: bool) {
