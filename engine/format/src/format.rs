@@ -3122,6 +3122,10 @@ const PLACE: &[Spec] = &[
     // a stretch along its own x or y, on top of scale
     p("scaleX", Type::Number, true, Some((-1e4, 1e4))),
     p("scaleY", Type::Number, true, Some((-1e4, 1e4))),
+    // a stretch in depth, on top of scale: what follows it (`parent`) or is in it (a group seen through its container's
+    // camera) stands at its z times this, a line's points in depth spread by it, a page drawn outside reads it as
+    // `scaleZ`; a flat layer looks the same
+    p("scaleZ", Type::Number, true, Some((-1e4, 1e4))),
     p("opacity", Type::Number, true, Some((0.0, 1.0))),
     // depth, for a container's camera: nearer is larger, and drawn over what is farther
     p("z", Type::Number, true, None),
@@ -8845,6 +8849,15 @@ pub struct At {
     pub cam: Option<Cam>,
     /// and where that camera was when its shutter opened, for motion blur (None: no shutter)
     pub cam_prev: Option<Cam>,
+    /// how far the groups it is in stretch depth (`scaleZ` of each, multiplied; None: 1): its z is read times this
+    pub depth: Option<f64>,
+}
+
+impl At {
+    /// a z read here, stretched by the groups it is in
+    fn deep(&self, z: f64) -> f64 {
+        z * self.depth.unwrap_or(1.0)
+    }
 }
 
 /// A container's camera, as core/depth.ts has it.
@@ -9428,8 +9441,9 @@ impl Node {
     /// with the depth-of-field blur of its own distance.
     fn line_in_depth(&self, t: At, cam: Cam) -> Vec<(BezPath, f64)> {
         let pts = self.points().unwrap();
-        let (k, o) = (
+        let (k, kz, o) = (
             self.num("scale", t, 1.0),
+            self.num("scale", t, 1.0) * self.num("scaleZ", t, 1.0),
             [
                 self.num("x", t, 0.0) + t.dx,
                 self.num("y", t, 0.0) + t.dy,
@@ -9438,7 +9452,7 @@ impl Node {
         );
         let world: Vec<[f64; 3]> = pts
             .iter()
-            .map(|q| [o[0] + q[0] * k, o[1] + q[1] * k, o[2] + q[2] * k])
+            .map(|q| [o[0] + q[0] * k, o[1] + q[1] * k, t.deep(o[2] + q[2] * kz)])
             .collect();
         if world.len() < 2 {
             return vec![];
@@ -9519,6 +9533,7 @@ impl Node {
 
     /// a group's time for its children, as it draws them
     fn group_time(&self, t: At) -> At {
+        let t = self.stretched(t);
         let start = self.num("start", t, 0.0);
         let inner_t = if self.props.contains_key("time") {
             self.num("time", t, 0.0)
@@ -9535,6 +9550,17 @@ impl Node {
             }
         } else {
             At { t: inner_t, ..t }
+        }
+    }
+
+    /// What a group not placed itself holds is read stretched in depth by its `scaleZ` (a placed group is drawn flat).
+    fn stretched(&self, t: At) -> At {
+        if self.kind != Kind::Group || self.placed() || !self.props.contains_key("scaleZ") {
+            return t;
+        }
+        At {
+            depth: Some(t.deep(self.num("scaleZ", t, 1.0))),
+            ..t
         }
     }
 
@@ -9569,13 +9595,14 @@ impl Node {
     fn piece_depths(&self, t: At) -> Vec<f64> {
         let pts = self.points().unwrap();
         let (k, z) = (self.num("scale", t, 1.0), self.num("z", t, 0.0));
+        let kz = k * self.num("scaleZ", t, 1.0);
+        // its length along it as `line_in_depth` measures it, in its container (depth stretched by scaleZ)
         let at: Vec<f64> = std::iter::once(0.0)
             .chain(pts.windows(2).scan(0.0, |acc, w| {
-                *acc += k
-                    * ((w[1][0] - w[0][0]).powi(2)
-                        + (w[1][1] - w[0][1]).powi(2)
-                        + (w[1][2] - w[0][2]).powi(2))
-                    .sqrt();
+                *acc += ((k * (w[1][0] - w[0][0])).powi(2)
+                    + (k * (w[1][1] - w[0][1])).powi(2)
+                    + (kz * (w[1][2] - w[0][2])).powi(2))
+                .sqrt();
                 Some(*acc)
             }))
             .collect();
@@ -9589,7 +9616,7 @@ impl Node {
             } else {
                 0.0
             };
-            z + k * (pts[i - 1][2] + (pts[i][2] - pts[i - 1][2]) * u)
+            t.deep(z + kz * (pts[i - 1][2] + (pts[i][2] - pts[i - 1][2]) * u))
         };
         (0..n)
             .map(|p| {
@@ -9602,7 +9629,7 @@ impl Node {
                     at.iter()
                         .zip(pts.iter())
                         .filter(|(x, _)| **x > s0 && **x < s1)
-                        .map(|(_, q)| z + k * q[2]),
+                        .map(|(_, q)| t.deep(z + kz * q[2])),
                 );
                 zs.push(z_at(s1));
                 zs.iter().sum::<f64>() / zs.len() as f64
@@ -9612,6 +9639,7 @@ impl Node {
 
     /// whether it has a place of its own, rather than its container's
     fn placed(&self) -> bool {
+        // scaleZ alone leaves a group seen through: it stretches the depth of what it holds (`stretched`)
         ["x", "y", "z", "rotate", "scale", "scaleX", "scaleY"]
             .iter()
             .any(|k| self.props.contains_key(k))
@@ -9622,9 +9650,9 @@ impl Node {
     fn depth(&self, t: At) -> Option<f64> {
         if let Some(pts) = self.points().filter(|p| !p.is_empty()) {
             // a line in depth stands where its points do, on average
-            let k = self.num("scale", t, 1.0);
+            let k = self.num("scale", t, 1.0) * self.num("scaleZ", t, 1.0);
             let mean = pts.iter().map(|q| q[2]).sum::<f64>() / pts.len() as f64;
-            return Some(self.num("z", t, 0.0) + mean * k);
+            return Some(t.deep(self.num("z", t, 0.0) + mean * k));
         }
         // under a turned camera every placed element has a depth along the view axis
         if let Some(cam) = t.cam.filter(|c| c.turned())
@@ -9818,6 +9846,14 @@ impl Node {
                 Some((name.to_owned(), v))
             })
             .collect();
+        // its depth stretch, for a page that draws in depth (three.js): `moga.params.scaleZ`, unless it names a
+        // parameter so itself
+        if self.props.contains_key("scaleZ") && !out.iter().any(|(n, _)| n == "scaleZ") {
+            out.push((
+                "scaleZ".into(),
+                ParamValue::Number(self.num("scaleZ", t, 1.0)),
+            ));
+        }
         out.sort_by(|a, b| a.0.cmp(&b.0));
         out
     }
@@ -9843,7 +9879,7 @@ impl Node {
         let out = (
             self.num("x", t, 0.0) + x * cs - y * sn,
             self.num("y", t, 0.0) + x * sn + y * cs,
-            self.num("z", t, 0.0) + z * s,
+            t.deep(self.num("z", t, 0.0)) + z * s * self.num("scaleZ", t, 1.0),
             rotate + r,
             scale * s,
         );
@@ -9858,7 +9894,7 @@ impl Node {
         let (x, y, z) = (
             self.num("x", t, 0.0) + t.dx,
             self.num("y", t, 0.0) + t.dy,
-            self.num("z", t, 0.0),
+            t.deep(self.num("z", t, 0.0)),
         );
         match &self.parent {
             Some(up) => {
@@ -9871,7 +9907,7 @@ impl Node {
 
     /// Its depth in its container: its own z, carried by the layers it follows.
     fn world_z(&self, t: At) -> f64 {
-        let z = self.num("z", t, 0.0);
+        let z = t.deep(self.num("z", t, 0.0));
         match &self.parent {
             Some(up) => up.carry(t, 0.0, 0.0, z, 0.0, 1.0).2,
             None => z,
@@ -9890,7 +9926,7 @@ impl Node {
             anchor_y: None,
             opacity: self.num("opacity", t, 1.0).clamp(0.0, 1.0),
         };
-        let mut z = self.num("z", t, 0.0);
+        let mut z = t.deep(self.num("z", t, 0.0));
         if let Some(up) = &self.parent {
             (p.x, p.y, z, p.rotate, p.scale) = up.carry(t, p.x, p.y, z, p.rotate, p.scale);
         }
@@ -10708,6 +10744,8 @@ impl Node {
                     dy: 0.0,
                     cam: through,
                     cam_prev: through.and(t.cam_prev),
+                    // seen through, its scaleZ stretches the depth of what it holds; placed, they are drawn flat
+                    depth: through.and(self.stretched(t).depth),
                     ..t
                 };
                 contents(&self.children, inner, mask.is_some(), cx, items);
@@ -13709,6 +13747,92 @@ export default (
         assert!(
             (p.x - 100.0).abs() < 1e-9 && (p.y - 70.0).abs() < 1e-9 && p.rotate == 100.0,
             "{p:?}"
+        );
+    }
+
+    #[test]
+    fn scale_z_stretches_the_depth_of_what_follows_a_layer_or_is_in_a_group_seen_through() {
+        let frame = compile_items;
+        let nearer =
+            frame(r##"<Rect id="r" x={400} y={200} z={200} w={10} h={10} fill="#000" />"##);
+        assert_ne!(
+            nearer,
+            frame(r##"<Rect id="r" x={400} y={200} z={100} w={10} h={10} fill="#000" />"##)
+        );
+        // through a null it follows: its z times the null's scaleZ
+        assert_eq!(
+            frame(
+                r##"<Null id="rig" scaleZ={2} />
+    <Rect id="r" parent="rig" x={400} y={200} z={100} w={10} h={10} fill="#000" />"##
+            ),
+            nearer
+        );
+        // in a group with no place of its own (scaleZ alone leaves it seen through by the camera)
+        let grouped = compile_items(
+            r##"<Group id="g" scaleZ={2}>
+      <Rect id="r" x={400} y={200} z={100} w={10} h={10} fill="#000" />
+    </Group>"##,
+        );
+        let alone = compile_items(
+            r##"<Group id="g">
+      <Rect id="r" x={400} y={200} z={200} w={10} h={10} fill="#000" />
+    </Group>"##,
+        );
+        assert_eq!(grouped, alone);
+        // a flat layer looks the same
+        assert_eq!(
+            frame(
+                r##"<Rect id="r" x={400} y={200} z={100} scaleZ={3} w={10} h={10} fill="#000" />"##
+            ),
+            frame(r##"<Rect id="r" x={400} y={200} z={100} w={10} h={10} fill="#000" />"##)
+        );
+    }
+
+    /// The items a camera at the centre, 800 px lens, draws of `body` at 0 s.
+    fn compile_items(body: &str) -> String {
+        let src = format!(
+            r##"export default (
+  <Composition id="c" width={{720}} height={{400}} fps={{30}} duration={{1}}>
+    <Camera id="cam" x={{360}} y={{200}} lens={{800}} />
+    {body}
+  </Composition>
+);"##
+        );
+        let out = compile(&src);
+        assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+        format!("{:?}", out.comp.unwrap().frame(0.0).items)
+    }
+
+    #[test]
+    fn a_page_reads_its_scale_z_as_a_parameter() {
+        let params = |attrs: &str| {
+            let src = format!(
+                r##"export default (
+  <Composition id="c" width={{400}} height={{400}} fps={{30}} duration={{1}}>
+    <Html id="p" src="scene.html" w={{100}} h={{100}} {attrs} />
+  </Composition>
+);"##
+            );
+            let comp = compile(&src).comp.unwrap();
+            match comp
+                .frame(0.0)
+                .items
+                .into_iter()
+                .find(|i| matches!(i, Item::Outside { .. }))
+            {
+                Some(Item::Outside { params, .. }) => params,
+                other => panic!("{other:?}"),
+            }
+        };
+        assert_eq!(params(""), vec![]);
+        assert_eq!(
+            params("scaleZ={2.5}"),
+            vec![("scaleZ".to_owned(), crate::outside::ParamValue::Number(2.5))]
+        );
+        // a parameter of its own of that name wins
+        assert_eq!(
+            params("scaleZ={2} param:scaleZ={7}"),
+            vec![("scaleZ".to_owned(), crate::outside::ParamValue::Number(7.0))]
         );
     }
 
