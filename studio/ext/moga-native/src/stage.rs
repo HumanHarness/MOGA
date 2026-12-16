@@ -39,6 +39,8 @@ use moga_gpu::format::{self, Comp};
 use moga_gpu::gpu::Renderer;
 use moga_gpu::protocol::{At, RateIn, Request, Session, Step};
 use moga_gpu::scene::Item;
+
+use crate::sound::Speaker;
 use nsh_core::JsonValue;
 use nsh_gpu::{GpuContext, GpuFrame, GpuRenderer, GpuWaker, wgpu};
 use serde_json::json;
@@ -60,6 +62,9 @@ struct Source {
     pickable: Option<JsonValue>,
     skipped: Option<String>,
     error: Option<String>,
+    /// the composition's sounds (core/tsx-sounds.ts), played on the stage's clock (sound.rs)
+    #[serde(default)]
+    sounds: Vec<moga_gpu::mix::Sound>,
 }
 
 /// A source compiled, with the faces it may use and the folder its clips are opened from: what the loader thread
@@ -70,6 +75,7 @@ struct Compiled {
     faces: Vec<moga_gpu::fonts::Face>,
     dir: String,
     pickable: JsonValue,
+    sounds: Vec<moga_gpu::mix::Sound>,
 }
 
 /// A source drawn: the engine's session holding it, with its faces and clips.
@@ -433,6 +439,7 @@ fn compile(body: &str) -> Result<(Compiled, Untuned), String> {
             faces,
             dir,
             pickable: got.pickable.unwrap_or_else(|| json!({})),
+            sounds: got.sounds,
         },
         base,
     ))
@@ -538,6 +545,16 @@ pub struct Stage {
     /// the protocol requests the Studio asked (`asks`), and the newest id answered
     asks: Vec<(u64, JsonValue)>,
     answered: u64,
+    /// the composition's sound, on the default output device (made with the first load that has any)
+    speaker: Option<Speaker>,
+    /// no output device could be opened
+    mute: bool,
+    /// the server the load came from, whose `/sound` reads the sounds' samples
+    origin: String,
+    /// the listening volume (`volume`), None for full
+    volume: Option<f32>,
+    /// where playing has got to on the view's clock, before it is held to a frame's start: the sound's clock
+    heard: f64,
 }
 
 // SAFETY: what is not `Send` in a `Stage` is the engine's painter (its clips' decoders) and renderer (its outside
@@ -549,6 +566,21 @@ unsafe impl Send for Stage {}
 impl Stage {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// The sounds of what is drawn, played from now on (none: whatever played stops).
+    fn play_sounds(&mut self, sounds: &[moga_gpu::mix::Sound]) {
+        if self.speaker.is_none() && !sounds.is_empty() && !self.mute {
+            self.speaker = Speaker::new();
+            // a machine with no output device is not asked again each load
+            self.mute = self.speaker.is_none();
+            if let (Some(speaker), Some(v)) = (&self.speaker, self.volume) {
+                speaker.volume(v);
+            }
+        }
+        if let Some(speaker) = &self.speaker {
+            speaker.sounds(sounds, &self.origin);
+        }
     }
 
     fn ask(&mut self, ask: Ask) {
@@ -578,8 +610,10 @@ impl Stage {
             match fetched {
                 Fetched::Compiled(hash, mut compiled) => {
                     let pickable = std::mem::take(&mut compiled.pickable);
+                    let sounds = std::mem::take(&mut compiled.sounds);
                     match compiled.open(self.real_time) {
                         Ok(loaded) => {
+                            self.play_sounds(&sounds);
                             self.shown = Some(loaded);
                             self.pickable = pickable;
                             self.cued = false;
@@ -720,6 +754,7 @@ impl Stage {
                 t = held;
             }
         }
+        self.heard = t;
         if t >= duration {
             self.playing = false;
             self.started = None;
@@ -748,6 +783,9 @@ impl GpuRenderer for Stage {
             "load" => match value.and_then(JsonValue::as_str) {
                 Some(load) if self.source.as_deref() != Some(load) => {
                     let url = load.split_once(' ').map_or(load, |(_, url)| url);
+                    if let Some((origin, _)) = url.split_once("/api/engine-source") {
+                        self.origin = origin.to_owned();
+                    }
                     let tuned = url
                         .split_once('?')
                         .is_some_and(|(_, q)| q.split('&').any(|p| p.starts_with("tune=")));
@@ -777,6 +815,13 @@ impl GpuRenderer for Stage {
                 self.cued = false;
             }
             "request" => self.request = value.and_then(JsonValue::as_i64),
+            // the listening volume (studio/features/volume.tsx): 0 to 1.5
+            "volume" => {
+                self.volume = value.and_then(JsonValue::as_f64).map(|v| v as f32);
+                if let Some(speaker) = &self.speaker {
+                    speaker.volume(self.volume.unwrap_or(1.0));
+                }
+            }
             "follow" => {
                 self.follow = value
                     .and_then(JsonValue::as_array)
@@ -830,6 +875,15 @@ impl GpuRenderer for Stage {
         self.take_loaded(&mut events);
         self.answer(&mut events);
         let t = self.now(frame.time(), &mut events);
+        if let Some(speaker) = &self.speaker {
+            // the sound plays on from where the film is now, held while paused or while exact playing is behind
+            speaker.at(
+                if self.playing { self.heard } else { t },
+                Instant::now(),
+                self.playing,
+                self.behind,
+            );
+        }
         let (width, height, format) = (frame.width(), frame.height(), frame.format());
         let Some((device, queue)) = &self.device else {
             return;

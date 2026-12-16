@@ -20,7 +20,7 @@ import { valueAt } from './held-key';
 import { params } from './params';
 import { paramsVersion } from '../timeline-read';
 import type { ElementParams } from '../../core/params.ts';
-import { followed } from './preview-stage';
+import { followed } from './stage-follow';
 import { rows } from './timeline-rows';
 
 /** A keyframe's square (screen points). */

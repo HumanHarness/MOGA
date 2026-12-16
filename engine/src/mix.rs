@@ -65,7 +65,7 @@ impl Sound {
     }
 
     /// Its fade `t` seconds from its start, when it lasts `dur`.
-    fn fade(&self, t: f64, dur: f64) -> f64 {
+    pub fn fade(&self, t: f64, dur: f64) -> f64 {
         let mut f = 1.0;
         if let Some(d) = self.fade_in.filter(|d| *d > 0.0) {
             f *= (t / d).clamp(0.0, 1.0);
