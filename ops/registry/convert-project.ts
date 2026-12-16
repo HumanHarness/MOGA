@@ -3,7 +3,7 @@
 // composition goes through engine/convert.ts, and what it writes for a folder of its own is placed in the project:
 // the files in compositions/, the engine library's components it imports as packages (@moga/<pack>, kept in
 // packages/), the pages of the project's own components in pages/<tag>/, and the files it names as project paths. The
-// JSON files are kept aside in archive/json/, and the whole is one change of the history, so undo puts it back. A
+// JSON files (and, once no composition is left in JSON, the JSON assets) are kept aside in archive/json/, and the whole is one change of the history, so undo puts it back. A
 // composition the result would not compile for changes nothing: the error says which and why.
 import fs from 'node:fs';
 import os from 'node:os';
@@ -129,6 +129,20 @@ async function bakeFrames(dir: string, b: Bake) {
   }
 }
 
+/** The JSON assets kept aside (archive/json/assets/), once no composition is left in JSON: the TSX holds what they
+ * drew and nothing in TSX names an asset, so left in assets/ they would only open as tabs of their own. */
+function assetsAside(dir: string, write: (rel: string, data: Buffer) => void, before: Map<string, Buffer | null>) {
+  const assets = path.join(dir, 'assets');
+  const compositions = path.join(dir, 'compositions');
+  if (!fs.existsSync(assets) || (fs.existsSync(compositions) && fs.readdirSync(compositions).some((f) => f.endsWith('.json')))) return;
+  for (const f of fs.readdirSync(assets).filter((f) => f.endsWith('.json'))) {
+    const from = path.join(assets, f);
+    write(`${KEPT}/assets/${f}`, fs.readFileSync(from));
+    before.set(`assets/${f}`, fs.readFileSync(from));
+    fs.rmSync(from);
+  }
+}
+
 /** The project's JSON compositions as TSX (see the top of this file). */
 export async function convertProject(ctx: Context, i: { theme?: 'light' | 'dark' }): Promise<Converted> {
   const dir = ctx.project.dir;
@@ -138,7 +152,6 @@ export async function convertProject(ctx: Context, i: { theme?: 'light' | 'dark'
     out.skipped.push({ composition: n, why: `compositions/${n}.tsx is already there` });
     return false;
   });
-  if (!names.length) return out;
   // every file written here, with what it held before (null: it was not there), to put back if anything fails
   const before = new Map<string, Buffer | null>();
   const write = (rel: string, data: string | Buffer) => {
@@ -147,6 +160,11 @@ export async function convertProject(ctx: Context, i: { theme?: 'light' | 'dark'
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, data);
   };
+  // a project converted before the assets went aside too: only they are left
+  if (!names.length) {
+    assetsAside(dir, write, before);
+    return out;
+  }
   const config = fs.readFileSync(path.join(dir, 'moga.json'));
   const newPackages: string[] = [];
   const undo = () => {
@@ -249,6 +267,7 @@ export async function convertProject(ctx: Context, i: { theme?: 'light' | 'dark'
       fs.rmSync(from);
     }
     out.kept = `${KEPT}/compositions/`;
+    assetsAside(dir, write, before);
     if (fs.existsSync(path.join(dir, 'locales')))
       out.notes.push('translations (locales/) are not carried into the TSX yet: the films are in their own language');
     if (out.converted.some((c) => c.missing.length)) out.notes.push('missing lists what the engine does not draw yet, by composition');
@@ -283,7 +302,9 @@ export function convertOnOpen(ctx: Context, run: (name: string, input: unknown, 
   let p = converting.get(dir);
   if (!p) {
     p = (async () => {
-      if (!ctx.project.list('compositions').some((n) => !fs.existsSync(path.join(dir, 'compositions', `${n}.tsx`)))) return;
+      const json = ctx.project.list('compositions').some((n) => !fs.existsSync(path.join(dir, 'compositions', `${n}.tsx`)));
+      // a project converted before its assets went aside with its compositions: they go now
+      if (!json && !ctx.project.list('assets').length) return;
       try {
         await ctx.convertReady?.();
         // MOGA's own change, not the agent's or the person's: no one is asked to review it
