@@ -13,6 +13,7 @@ import { aroundWheel } from './preview-wheel';
 import { previewZoom, ZoomedFrame, type FrameZoom } from './preview-zoom';
 import type { Region } from '../api';
 import { Box } from '../ui/pick-box';
+import { pickLabels } from './pick-labels';
 import { rpc, WEB } from '../api';
 import { asset, composition, info, reference, mediaFile, docItem, noteOn, playhead, playing, quote, selection, timeline, duration, refresh } from '../store';
 import { CommentButton, StillPane } from './item-notes';
@@ -381,6 +382,7 @@ function Outlines(props: { width: number }) {
           k={k()}
           frame={frame()}
           label={elementLabel(hovered()!.layer)}
+          tab={pickLabels()}
           testID="hovered-box"
         />
       </If>
@@ -393,6 +395,7 @@ function Outlines(props: { width: number }) {
           k={k()}
           frame={frame()}
           label={elementLabel(b.layer)}
+          tab={pickLabels()}
           testID={`picked-box-${b.layer}`}
         />
       ))}
@@ -402,7 +405,17 @@ function Outlines(props: { width: number }) {
       <LitOnStage boxes={all()} k={k()} />
       {/* a circled region: what is in it on the frame shown, which changes as the playhead moves through its stretch */}
       {Object.entries(regionNow()).map(([name, b]) => (
-        <Box box={b} name={name} icon={elementIcon(name)} strong k={k()} frame={frame()} label={elementLabel(name)} testID={`region-now-${name}`} />
+        <Box
+          box={b}
+          name={name}
+          icon={elementIcon(name)}
+          strong
+          k={k()}
+          frame={frame()}
+          label={elementLabel(name)}
+          tab={pickLabels()}
+          testID={`region-now-${name}`}
+        />
       ))}
     </>
   );
