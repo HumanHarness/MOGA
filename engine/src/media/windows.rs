@@ -1015,8 +1015,9 @@ impl Backend for MediaFoundation {
         super::places::places().room(super::PREROLL_STEPS)
     }
 
-    fn has_room(&self) -> bool {
-        gpu().is_some() && super::places::places().offer() || super::places::software().offer()
+    fn has_room(&self, clip: u64, software: bool) -> bool {
+        !software && gpu().is_some() && super::places::places().offer(clip)
+            || super::places::software().offer(clip)
     }
 
     fn open_preroll(&self, path: &Path) -> Result<Box<dyn Decoder>, Error> {

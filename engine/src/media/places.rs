@@ -70,10 +70,19 @@ struct State {
     cap: usize,
     /// the fewest it falls to
     floor: usize,
-    /// clips turned away at the cap since the last sample
-    refused: usize,
+    /// clips turned away at the cap since the last sample, each counted once however often it asked (a clip coming into
+    /// view asks at every draw)
+    refused: Vec<u64>,
     /// saturated samples in a row
     full: u32,
+}
+
+impl State {
+    fn turned_away(&mut self, clip: u64) {
+        if !self.refused.contains(&clip) {
+            self.refused.push(clip);
+        }
+    }
 }
 
 static PLACES: std::sync::OnceLock<Places> = std::sync::OnceLock::new();
@@ -112,7 +121,7 @@ impl Places {
                 held: 0,
                 cap: floor,
                 floor,
-                refused: 0,
+                refused: Vec::new(),
                 full: 0,
             }),
         }
@@ -124,7 +133,8 @@ impl Places {
     pub fn take(&'static self, extra: usize) -> Option<Place> {
         let mut s = self.state.lock().unwrap();
         if s.held >= s.cap + extra {
-            s.refused += 1;
+            // a clip opening, not one asking at each draw: all such count as one
+            s.turned_away(0);
             return None;
         }
         s.held += 1;
@@ -145,12 +155,13 @@ impl Places {
     }
 
     /// Whether a clip about to open would get a place now; if not, it counts as turned away, so the cap may rise.
-    pub fn offer(&self) -> bool {
+    /// `clip` names it (any number but 0), so asking again before the next sample counts it once.
+    pub fn offer(&self, clip: u64) -> bool {
         let mut s = self.state.lock().unwrap();
         if s.held < s.cap {
             return true;
         }
-        s.refused += 1;
+        s.turned_away(clip.max(1));
         false
     }
 
@@ -159,7 +170,7 @@ impl Places {
     /// clip turned away; saturated for [`FULL_FOR`] samples, it falls by one.
     pub fn busy(&self, share: f64) {
         let mut s = self.state.lock().unwrap();
-        let refused = std::mem::take(&mut s.refused);
+        let refused = std::mem::take(&mut s.refused).len();
         if share >= FULL {
             s.full += 1;
             if s.full >= FULL_FOR {
@@ -339,8 +350,10 @@ mod tests {
         // eight 720p proxies software-decoding: two held at 20% of the CPU, six turned away
         let p: &'static Places = Box::leak(Box::new(Places::new(2)));
         let _held = [p.take(0).unwrap(), p.take(0).unwrap()];
-        for _ in 0..6 {
-            assert!(!p.offer());
+        for clip in 1..=6 {
+            // a clip asks at every draw: counted once
+            assert!(!p.offer(clip));
+            assert!(!p.offer(clip));
         }
         // each held one costs 10%: the room to 85% holds six more, as many as were turned away
         p.busy(0.2);
@@ -348,8 +361,8 @@ mod tests {
         // with less room, fewer
         let q: &'static Places = Box::leak(Box::new(Places::new(2)));
         let _held = [q.take(0).unwrap(), q.take(0).unwrap()];
-        for _ in 0..6 {
-            assert!(!q.offer());
+        for clip in 1..=6 {
+            assert!(!q.offer(clip));
         }
         q.busy(0.6);
         assert_eq!(q.cap(), 2 + 1);
@@ -358,14 +371,14 @@ mod tests {
     #[test]
     fn a_clip_let_in_holds_its_place_whatever_the_cap() {
         let p: &'static Places = Box::leak(Box::new(Places::new(1)));
-        assert!(p.offer());
+        assert!(p.offer(1));
         let a = p.hold();
         // a clip opening at the same moment was let in too
         let b = p.hold();
         assert_eq!(p.held(), 2);
-        assert!(!p.offer());
+        assert!(!p.offer(1));
         drop((a, b));
-        assert!(p.offer());
+        assert!(p.offer(1));
     }
 
     #[test]

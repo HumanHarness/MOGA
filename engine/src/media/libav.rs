@@ -222,9 +222,12 @@ impl Backend for Libav {
         super::places::places().room(super::PREROLL_STEPS)
     }
 
-    fn has_room(&self) -> bool {
-        self.hardware != Hardware::Off && !devices().is_empty() && super::places::places().offer()
-            || super::places::software().offer()
+    fn has_room(&self, clip: u64, software: bool) -> bool {
+        !software
+            && self.hardware != Hardware::Off
+            && !devices().is_empty()
+            && super::places::places().offer(clip)
+            || super::places::software().offer(clip)
     }
 
     fn open_preroll(&self, path: &Path) -> Result<Box<dyn Decoder>, Error> {

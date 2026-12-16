@@ -198,8 +198,8 @@ impl Backend for Ffmpeg {
         }))
     }
 
-    fn has_room(&self) -> bool {
-        super::places::software().offer()
+    fn has_room(&self, clip: u64, _software: bool) -> bool {
+        super::places::software().offer(clip)
     }
 }
 
