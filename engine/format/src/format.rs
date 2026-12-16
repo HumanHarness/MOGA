@@ -8625,14 +8625,24 @@ impl Comp {
         crate::boxes::boxes(&frame, &marks, ids, &|i: &Item| cx.text_size(i))
     }
 
-    /// The elements under a frame point at `t`, front to back (core/preview-boxes.ts `hit`).
-    pub fn hit(&self, t: f64, x: f64, y: f64, measure: Option<&Measure>) -> Vec<String> {
+    /// What is drawn under a frame point at `t`, front to back, as solo and hide show it ([`crate::boxes::hit`]).
+    pub fn hit(
+        &self,
+        t: f64,
+        x: f64,
+        y: f64,
+        solo: &[&str],
+        hidden: &[&str],
+        measure: Option<&Measure>,
+    ) -> Vec<crate::boxes::Under> {
         let (frame, marks) = self.marked(t, measure);
         let cx = Cx {
             paths: &self.paths,
             measure,
         };
-        crate::boxes::hit(&frame, &marks, x, y, &|i: &Item| cx.text_size(i))
+        crate::boxes::hit(&frame, &marks, x, y, solo, hidden, &|i: &Item| {
+            cx.text_size(i)
+        })
     }
 
     /// The frame at `t` and the run of items each element drew in it.

@@ -699,7 +699,10 @@ export function pickedTracks() {
   const s = selection();
   if (s?.scope === 'track' && s.track) return [s.track];
   const ls = s?.layer ? [s.layer] : (s?.layers ?? []);
-  return (timeline()?.tracks ?? []).filter((t) => t.parts.some((p) => ls.includes(p.layer))).map((t) => t.track);
+  const tracks = timeline()?.tracks ?? [];
+  // an element the timeline does not list (one a composition it imports draws, picked on the frame) is hidden by itself
+  const own = ls.filter((l) => !tracks.some((t) => t.parts.some((p) => p.layer === l)));
+  return [...tracks.filter((t) => t.parts.some((p) => ls.includes(p.layer))).map((t) => t.track), ...own];
 }
 /** Whether every track of what is picked is hidden on the preview. */
 export const pickedHidden = () => {

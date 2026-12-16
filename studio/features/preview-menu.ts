@@ -28,7 +28,8 @@ import {
   toggleFocus,
   toggleHide,
 } from './feedback';
-import { hovered } from './element-hover';
+import { hovered, underPointer } from './element-hover';
+import { elementIcon } from './labels';
 import { precomposable, precomposePicked } from './precompose';
 
 /** As the menu opens: the element under the pointer joins nothing, it is picked alone, unless it is picked already. */
@@ -43,11 +44,32 @@ export function pickUnderPointer() {
   if (part || group) pickLayer(part?.scene ?? group?.parent ?? '', h.layer, h.box);
 }
 
+/** 选择图层: everything stacked under the pointer, top first (core/pick-under.ts `stacked`), each picked alone by its
+ * row, as Figma's Select layer menu does; the one picked now is checked. Only when more than one thing is there. */
+function selectLayerEntry(picks: { layer: string }[]): MenuEntries[number] {
+  const stack = underPointer();
+  if (!stack || stack.layers.length < 2) return false;
+  const names = new Map((timeline()?.tracks ?? []).flatMap((t) => t.parts.map((p) => [p.layer, p.name ?? p.layer] as const)));
+  return {
+    label: tr('menu.preview.select_layer'),
+    icon: 'layers',
+    testID: 'menu-select-layer',
+    submenu: stack.layers.map(({ layer, box }) => ({
+      label: names.get(layer) ?? layer,
+      icon: elementIcon(layer),
+      checked: picks.some((p) => p.layer === layer),
+      onSelect: () => pickLayer(stack.scene, layer, box),
+      testID: `menu-select-layer-${layer}`,
+    })),
+  };
+}
+
 /** What the menu offers for what is picked now (or the frame, with nothing picked). */
 export function previewMenu(): MenuEntries {
   if (!composition()) return [];
   const s = selection();
   const picks = picksOf(s);
+  const under = selectLayerEntry(picks);
   const remove = deletable(s).length > 0 && {
     label: tr('menu.delete'),
     icon: 'trash' as const,
@@ -68,6 +90,8 @@ export function previewMenu(): MenuEntries {
   }
   if (!picks.length)
     return [
+      under,
+      under && { type: 'separator' as const },
       {
         label: tr('menu.preview.comment_frame'),
         icon: 'message-square-plus',
@@ -89,6 +113,8 @@ export function previewMenu(): MenuEntries {
   const one = picks.length === 1 ? picks[0]! : null;
   const tracks = pickedTracks().length > 0;
   return [
+    under,
+    under && { type: 'separator' as const },
     { label: tr('menu.preview.comment'), icon: 'message-square-plus', shortcut: keysFor('comment'), onSelect: sayAboutIt, testID: 'menu-comment' },
     { label: tr('menu.preview.quote'), icon: 'quote', shortcut: keysFor('cite'), onSelect: () => quoteSelection(selection()), testID: 'menu-quote' },
     { type: 'separator' },

@@ -159,6 +159,36 @@ open the words with `openWords` (`studio/test/words.ts`). The words open over th
 they open are kept as their targets (`add_note { keys }`, a keys target first so the time follows them).
 `studio/test/key-note.test.tsx`, and `add_note` with keys in `test/feedback-carry.test.ts`.
 
+### Picking on the frame
+
+<a id="picking-on-the-frame"></a>
+
+Where elements overlap, a click on the frame picks as After Effects and Figma do (#1649):
+
+- **A click** lands on the topmost thing drawn under the pointer that a person can see there: a shape by its outline,
+  a shape with no fill by its stroke, text and pictures by their box; what a mask draws, what is hidden or left out by
+  solo, and what is fully transparent are not under it. A thing drawn below 25% opacity there (a grain, a grading veil
+  over the whole frame) is a veil: the click passes it for what is clearer beneath, and lands on it only when nothing
+  else is there.
+- **Groups**: the click picks the outermost element holding what it landed on (a group whole). While something inside
+  a group is picked, a click inside what is picked keeps it, and a click on something beside it in a group holding
+  both picks at that level, as Figma keeps a selection's level. A **double click** goes one level in; on an element
+  holding nothing there it opens it, as before. **Ctrl/⌘-click** picks the element drawn there directly (deep select);
+  Shift adds and takes out as anywhere else.
+- **Right-click → 选择图层** lists everything stacked under the pointer, top first (what drew each thing, then the
+  groups holding them), each with its icon; a row picks it. Hide (H) is offered for any element picked on the frame,
+  the timeline's tracks or not, so a veil can be hidden and clicked through.
+
+The Alt-click cycle is gone. Pointing at a row of 选择图层 does not yet outline it on the frame: the desktop's own menu
+reports no highlighted row (an NSH feature to ask for upstream).
+
+Enforced by: the engine's `hit` (`engine/format/src/boxes.rs`: every thing under the point, front to back, the
+elements holding each, innermost first, and its opacity there; `PreviewBox.within`), `core/pick-under.ts` (`landed`,
+`clicked`, `entered`, `stacked`, `pickAnswer`), the engine stages' `pick` (`studio/features/native-stage.tsx`,
+`runtime/engine-stage.ts`), the canvas in `studio/features/preview.tsx` and `studio/features/preview-menu.ts`.
+`test/pick-under.test.ts`, and the `boxes` tests in `engine/format`. The DOM stage keeps its own pick (its topmost
+element, a frame-covering one last: `core/near.ts` `groundsLast`) until it is removed.
+
 ## 10. The feedback bar, its cards and the panel
 
 <a id="feedback-bar"></a>

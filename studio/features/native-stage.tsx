@@ -7,7 +7,8 @@
 // (`asks`, answered with `answer`), as the engine page asks its worker: `follow`, `pick`, `hit`, `drawn`, `near`,
 // `values` and `solo`. Not yet: `tune`, sound.
 import { cleanup, gpuView, signal, untracked, type WebViewRef } from 'nsh';
-import { groundsLast, nearestOver } from '../../core/near.ts';
+import { nearestOver } from '../../core/near.ts';
+import { pickAnswer, type Under } from '../../core/pick-under.ts';
 import { onFrame, picks, type Box, type Outline } from '../../runtime/region.ts';
 import { base } from '../api';
 import { bind, here } from '../scope';
@@ -15,7 +16,7 @@ import { bind, here } from '../scope';
 type Rate = { num: number; den: number };
 type Loaded = { width: number; height: number; fps: number; rate: Rate; duration: number; pickable: Record<string, string>; tracks: boolean };
 /** core/preview-boxes.ts `PreviewBox`, as the engine answers it: the local box's corners in frame pixels. */
-type EngineBox = { id: string; quad: [number, number][]; visible: boolean };
+type EngineBox = { id: string; quad: [number, number][]; visible: boolean; within?: string[] };
 type Ask = { id: number; ask: object };
 type Answer = { id: number; answer?: unknown; error?: string };
 const makeStage = () =>
@@ -63,6 +64,8 @@ type Msg = {
   region?: Box;
   path?: Outline;
   layers?: string[];
+  /** a `pick`'s: the elements the Studio has picked, whose groups it answers (core/pick-under.ts `clicked`) */
+  picked?: string[];
   layer?: string;
   hidden?: string[];
   max?: number;
@@ -99,7 +102,7 @@ const toBoxes = (got: EngineBox[]) =>
         ys = b.quad.map((q) => q[1]);
       const x = Math.min(...xs),
         y = Math.min(...ys);
-      return { id: b.id, box: { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y } };
+      return { id: b.id, box: { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y }, within: b.within ?? [] };
     });
 
 /** One engine stage, spoken to as a stage page is: `attach` gets what takes its messages (as a web view's ref takes
@@ -199,14 +202,16 @@ export function EngineView(props: {
       return;
     }
     if (m.type === 'pick' && typeof m.x === 'number' && typeof m.y === 'number') {
-      // the element under the point and the groups holding it, innermost first, as far as the Studio can pick them
-      const under = (await ask<string[]>({ op: 'hit', at: at(now), x: m.x, y: m.y })).filter((id) => id in owners() && shownHere(id));
-      const found = (await boxesAt(now, under)).sort((a, b) => under.indexOf(a.id) - under.indexOf(b.id));
-      const ordered = groundsLast(
-        found.map(({ id, box }) => ({ layer: id, box })),
-        { w: width, h: height },
+      // what is drawn under the point, each with the elements holding it, as far as the Studio can pick them
+      const hit = await ask<Under[]>({ op: 'hit', at: at(now), x: m.x, y: m.y });
+      const picked = await pickAnswer(
+        hit,
+        (id) => id in owners() && shownHere(id),
+        (ids) => boxesAt(now, ids),
+        owners(),
+        m.picked ?? [],
       );
-      return say({ type: 'pick', hover: !!m.hover, seq: m.seq, scene: owners()[ordered[0]?.layer ?? ''] ?? '', layers: ordered });
+      return say({ type: 'pick', hover: !!m.hover, seq: m.seq, ...picked });
     }
     if (m.type === 'hit' && m.region) {
       const r = m.region;
