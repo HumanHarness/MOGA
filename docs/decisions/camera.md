@@ -332,7 +332,10 @@ three handle modes, named curves and springs as presets, and the source writes t
   cursor, by a share of its distance to what it frames (a drag across the whole frame quarters it), so a drag feels
   the same near or far and never passes through (revised 2026-12-16, after a check on a real GPU: a fixed pixels per
   point went through the scene on a small preview). One key cycles them (Shift+V; revised 2026-12-16: C stays 评论, the Studio's comment key); with the pointer,
-  left drag orbits, middle drag pans, wheel or right drag dollies.
+  left drag orbits, middle drag pans, wheel or right drag dollies. In the Studio (revised 2026-12-16), with any camera
+  tool on, a left drag does that tool; with Alt held, a middle drag pans and the wheel up or down dollies (its notches
+  are one move, written when it rests). Without Alt the wheel and the middle button stay the preview's canvas (scroll,
+  zoom, pan), which comes first; a right press keeps the preview's menu, so there is no right-drag dolly.
 - **They edit the document.** Each drag is one operation (`move_camera { camera, at, orbit | pan | dolly }`), held and
   committed as the transform box (TB35) does through the held-value state machine; on a camera with keyframes it sets
   a keyframe at the playhead, as any value does.
@@ -409,7 +412,8 @@ As of 2026-12-16 (issues 1637 and 1639):
   and keyed at the moment when a value has keyframes. Task 9's camera tools on the preview (`studio/features/camera-tool.tsx`):
   选择 / 环绕 / 平移 / 推拉 in the preview's header on a composition with a camera, Shift+V stepping through them, a drag
   drawn through the held value (`held-camera.ts`, the rig read once with `camera_rig`) and written as one
-  `move_camera`, and 摄像机对准所选 in the frame's menu.
+  `move_camera`, and 摄像机对准所选 in the frame's menu; with a tool on and Alt held, a middle-button drag pans
+  and the wheel dollies, held and written once.
 - **Parent space (#1640).** Transform a local offset by uniform scale and additional Z stretch, then rotate
   about Z, Y and X, then translate. Repeat from nearest parent outward. Rotate the layer plane and a free
   camera's axes without stretching directions. An explicit target stays in container coordinates. For a
@@ -426,9 +430,9 @@ As of 2026-12-16 (issues 1637 and 1639):
   or down changes source order. The motion blur column preserves the authored shutter or blur angle with
   `motionBlurOff`. An initial press with no angle sets 180 degrees. The preview tab groups transform and lens
   properties. Alternate units edit literal values only, keeping expressions and animated tracks intact.
-- **Not yet.** `orient="path"`; a layer's `rotateX` / `rotateY` with no camera (flat, it is drawn unturned).
-  Task 9's orbit about the point under the cursor,
-  middle-button pan and wheel dolly, the free view with the frustum and the 3D path; the shutter A/B (task 10).
+- **Not yet.** `orient="path"` and rotation about X or Y without a camera. Orbiting about the point under the
+  cursor needs the stage to report depth at the pointer. The free view with the frustum and the 3D path
+  (task 9) and the shutter A/B comparison (task 10) also remain open.
 
 ## Sources
 

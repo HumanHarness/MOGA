@@ -25,7 +25,19 @@ const NAME = 'moga-studio';
 const MCP_NAME = 'io.github.HumanHarness/moga';
 
 /** Read from REPO at run time, so shipped as they are. */
-const FILES = ['runtime', 'core', 'tokens', 'styles', 'skills', 'studio-web', 'LICENSE', 'engine/library', 'engine/pkg', ...packComponents()];
+const FILES = [
+  'runtime',
+  'core',
+  'tokens',
+  'styles',
+  'skills',
+  'studio-web',
+  'LICENSE',
+  'engine/library',
+  'engine/pkg',
+  'engine/src/outside/shim.js',
+  ...packComponents(),
+];
 
 /** The components of each pack the engine library draws (engine/convert.ts compares a project's own copy with them). */
 export function packComponents(): string[] {

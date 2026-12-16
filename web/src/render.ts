@@ -5,12 +5,11 @@ import { EventEmitter } from 'events';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Buffer } from 'buffer';
-import type { Doc } from '../../core/types.ts';
 import type { Crop, Encode } from '../../ops/encode.ts';
 import type { Project, Target } from '../../ops/project.ts';
 import type { SiteCapture, SiteStyle } from '../../ops/sites.ts';
-import { StagePage, type Stage, canvasPng, inlineCode, stagePayload, type Theme } from './stage.ts';
-import { docPayload, type StagePayload } from './stage-doc.ts';
+import { StagePage, type Stage, canvasPng, stagePayload, type Theme } from './stage.ts';
+import type { StagePayload } from './stage-doc.ts';
 import { exportVideo } from './export.ts';
 import { mediaStill, probe } from './media.ts';
 
@@ -135,32 +134,6 @@ export class Renderer extends EventEmitter {
         out.push({ frame: n, t: n / p.meta.fps, file });
       }
       return out;
-    } finally {
-      doneWith(p);
-    }
-  }
-  /** Frames of a document made on the spot (a component previewed on its own), with the script errors its page threw. */
-  docStills(
-    doc: Doc,
-    frames: number[],
-    o: { theme?: Theme; outDir: string; scale?: number; clip?: { x: number; y: number; w: number; h: number } },
-  ): Promise<{ files: Still[]; errors: string[] }> {
-    return oneAtATime(() => this.docStillsNow(doc, frames, o));
-  }
-  private async docStillsNow(doc: Doc, frames: number[], o: { theme?: Theme; outDir: string }): Promise<{ files: Still[]; errors: string[] }> {
-    const themed = { ...doc, meta: { ...doc.meta, ...(o.theme ? { theme: o.theme } : {}) } };
-    const p = await stillPage(docPayload(this.project, inlineCode(themed, this.project.dir), this.project.tokens()), 0.5);
-    try {
-      fs.mkdirSync(o.outDir, { recursive: true });
-      const files: Still[] = [];
-      for (const n of frames) {
-        const file = path.join(o.outDir, `f${String(n).padStart(5, '0')}.png`);
-        fs.writeFileSync(file, Buffer.from(await canvasPng(await p.capture(n))));
-        files.push({ frame: n, t: n / p.meta.fps, file });
-      }
-      // an error thrown from renderAt reaches the page a moment after the frame
-      await new Promise((ok) => setTimeout(ok, 50));
-      return { files, errors: [...p.errors] };
     } finally {
       doneWith(p);
     }

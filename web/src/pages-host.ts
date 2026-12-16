@@ -17,11 +17,11 @@ export const CANNOT_DRAW_PAGES =
 let drawer: { work: string; d: ReturnType<typeof pageDrawer> } | null = null;
 
 /** The pages `pages` owe drawn at their frames, within `budget` ms each, for the work `work`; `shim`, the engine's clock. */
-export async function drawPagesHere(work: string, pages: PageWanted[], budget: number, shim: string): Promise<PagesDrawn> {
+export async function drawPagesHere(work: string, pages: PageWanted[], budget: number, shim: string, base = ''): Promise<PagesDrawn> {
   if (!drawsPages()) throw new Error(CANNOT_DRAW_PAGES);
   if (drawer?.work !== work) {
     drawer?.d.dispose();
-    drawer = { work, d: pageDrawer(pageUrl(PROJECT_FILES), shim) };
+    drawer = { work, d: pageDrawer(pageUrl(base + PROJECT_FILES), shim) };
   }
   return drawer.d.draw(pages, budget);
 }
@@ -37,8 +37,8 @@ export function pagesDoneHere(work: string): void {
 export const pagesHandlers = {
   /** Whether this browser draws pages itself (HTML-in-Canvas): a feature test. */
   'pages.can': (): boolean => drawsPages(),
-  async 'pages.draw'(work: string, pages: PageWanted[], budget: number, shim: string): Promise<PagesDrawn> {
-    const r = await drawPagesHere(work, pages, budget, shim);
+  async 'pages.draw'(work: string, pages: PageWanted[], budget: number, shim: string, base = ''): Promise<PagesDrawn> {
+    const r = await drawPagesHere(work, pages, budget, shim, base);
     return moving(
       r,
       r.drawn.map((p) => p.bitmap),

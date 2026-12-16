@@ -151,6 +151,18 @@ A 0.x code layer (ADR 0010, `props.html`) converts to an `Html` element whose `s
 project. Its `drive` needs nothing: `seek` pages keep `window.seek`, `adapter` and `clock` pages are stepped. Old
 code layers had no declared parameters, so none are added.
 
+## Standalone component previews
+
+A still, contact sheet, package cover and the preview audit all draw the same temporary TSX placement.
+For an installed 0.x component the converter reads the project and writes a scratch project under `out/tmp/`.
+An unchanged library component becomes a TSX import. A local edit or custom component becomes a live `Html` page.
+The TSX engine evaluates its attributes and requests the page at the frame it needs. The native still session
+gets those pixels from a scoped Chromium page using the engine clock. The web engine uses the owning project's
+page route. The scratch project is removed on both success and failure.
+
+Older clients still consume the Hub stage response and its bundled modules. That wire format is independent
+of how the current clients draw standalone previews.
+
 ## Rejected
 
 - **Requiring a library or our own animation API** (GSAP, a `moga.timeline`): the point is that any page works.
