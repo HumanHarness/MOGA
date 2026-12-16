@@ -49,11 +49,11 @@ function typed(type: string | undefined, v: unknown): unknown {
 const motion = motionCtx(host.tokens, host.theme);
 const colors: Record<string, string> = {};
 for (const [k, tok] of Object.entries(host.tokens)) if (tok.type === 'color') colors[k] = String(host.theme === 'dark' && tok.dark ? tok.dark : tok.value);
-const src = (p: string) => (/^[a-z]+:/i.test(p) ? p : new URL(p.replace(/^\.?\//, ''), new URL(host.project, location.href)).href);
+const src = (p: string) => (/^[a-z]+:/i.test(p) ? p : new URL(p.replace(/^\.?\//, ''), new URL(host.project, document.baseURI)).href);
 
 const ready = (async () => {
   // the component's module beside the page (written by the converter), loaded by URL: no build resolves it
-  const m = (await import(/* @vite-ignore */ new URL('component.js', location.href).href)) as { default?: CustomElementConstructor };
+  const m = (await import(/* @vite-ignore */ new URL('component.js', document.baseURI).href)) as { default?: CustomElementConstructor };
   if (typeof m.default !== 'function') throw new Error(`<${host.tag}>: component.js must export default its element class`);
   customElements.define(host.tag, m.default);
   const el = document.createElement(host.tag) as Element;
@@ -64,31 +64,36 @@ const ready = (async () => {
 })();
 
 moga.onFrame(async (t, params) => {
-  const el = await ready;
-  const props: Record<string, unknown> = {};
-  for (const [k, p] of Object.entries(host.props)) props[k] = p.default;
-  for (const [k, v] of Object.entries(params)) if (!k.startsWith('__')) props[k] = typed(host.props[k]?.type, v);
-  const seed = Number(params.__seed) || 1;
-  const stage = document.getElementById('stage')!;
-  const waits: Promise<void>[] = [];
-  const ctx = {
-    theme: host.theme,
-    colors,
-    ...motion,
-    fps: moga.fps,
-    frame: Math.round(t * moga.fps),
-    // the element's size (the viewport is taller, by the frame marker)
-    width: stage.clientWidth,
-    height: stage.clientHeight,
-    duration: moga.duration,
-    seed,
-    random: seeded(seed),
-    wait: (w: Promise<unknown>) => void waits.push(settled(w)),
-    src,
-  };
-  el.renderAt?.(t, props, ctx);
-  // text it set may need a face not loaded yet: laid out now, and waited for like the stage's fonts
-  void document.body.offsetWidth;
-  if (document.fonts.status === 'loading') waits.push(document.fonts.ready.then(() => {}));
-  await Promise.all(waits);
+  try {
+    const el = await ready;
+    const props: Record<string, unknown> = {};
+    for (const [k, p] of Object.entries(host.props)) props[k] = p.default;
+    for (const [k, v] of Object.entries(params)) if (!k.startsWith('__')) props[k] = typed(host.props[k]?.type, v);
+    const seed = Number(params.__seed) || 1;
+    const stage = document.getElementById('stage')!;
+    const waits: Promise<void>[] = [];
+    const ctx = {
+      theme: host.theme,
+      colors,
+      ...motion,
+      fps: moga.fps,
+      frame: Math.round(t * moga.fps),
+      // the element's size (the viewport is taller, by the frame marker)
+      width: stage.clientWidth,
+      height: stage.clientHeight,
+      duration: moga.duration,
+      seed,
+      random: seeded(seed),
+      wait: (w: Promise<unknown>) => void waits.push(settled(w)),
+      src,
+    };
+    el.renderAt?.(t, props, ctx);
+    // text it set may need a face not loaded yet: laid out now, and waited for like the stage's fonts
+    void document.body.offsetWidth;
+    if (document.fonts.status === 'loading') waits.push(document.fonts.ready.then(() => {}));
+    await Promise.all(waits);
+  } catch (err) {
+    document.documentElement.dataset.mogaComponentError = `<${host.tag}>: ${err instanceof Error ? err.message : String(err)}`;
+    throw err;
+  }
 });

@@ -1,5 +1,5 @@
 // The same standalone placement for Agent pictures, library cards and package covers.
-// Only the temporary composition goes under out/. Its imports resolve in the original project.
+// Generated placements and any converted dependencies live under out/ only.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -10,7 +10,11 @@ import { previewDoc, previewHint } from '../component-build.ts';
 import { readProjectComponents } from '../components.ts';
 import type { Context } from '../context.ts';
 import { trimRect, trimStills } from '../ink.ts';
-import { MG } from '../project.ts';
+import { convertProject } from './convert-project.ts';
+import { initProject } from '../projects.ts';
+import { parseTsx } from '../tsx-parse.ts';
+import { printTree, type TsxEl } from '../../core/tsx-tree.ts';
+import { MG, Project } from '../project.ts';
 import type { Still, Theme } from '../render.ts';
 import { tsxDefinition } from '../tsx-components.ts';
 
@@ -48,7 +52,7 @@ function ordered(files: Still[], frames: number[]) {
   });
 }
 
-export async function componentFrames(ctx: Context, name: string, o: Request): Promise<{ files: Still[]; errors: string[] }> {
+export async function componentStills(ctx: Context, name: string, o: Request): Promise<Still[]> {
   const def = tsxDefinition(ctx.project.dir, name);
   // The rendered file name depends on the request, never on a caller-supplied path.
   const theme = o.theme ?? 'light';
@@ -61,10 +65,11 @@ export async function componentFrames(ctx: Context, name: string, o: Request): P
     o.cover ? 'cover' : 'full',
     crypto.createHash('sha256').update(JSON.stringify(o)).digest('hex').slice(0, 16),
   );
+  const tmp = path.join(ctx.project.dir, 'out', 'tmp');
   if (def) {
     const dur = o.dur ?? 2;
     const frames = samples(o, dur);
-    const folder = path.join(ctx.outDir, 'tmp', 'compositions');
+    const folder = path.join(tmp, 'compositions');
     const file = path.join(folder, crypto.randomUUID() + '.tsx');
     const from = path.relative(folder, def.file).split(path.sep).join('/');
     if (/['"\\\r\n]/.test(from)) throw new Error('unsupported component import');
@@ -79,14 +84,7 @@ export async function componentFrames(ctx: Context, name: string, o: Request): P
     fs.mkdirSync(folder, { recursive: true });
     fs.writeFileSync(file, source);
     try {
-      const composition = path.relative(ctx.project.dir, file).split(path.sep).join('/');
-      const files = await ctx.renderer.stills({ composition }, [...new Set(frames)], { theme, outDir });
-      if (o.cover)
-        trimStills(
-          files.map((f) => f.file),
-          16 / 9,
-        );
-      return { files: ordered(files, frames), errors: [] };
+      return await renderPlacement(ctx, file, frames, theme, outDir, o.cover);
     } finally {
       fs.unlinkSync(file);
     }
@@ -104,17 +102,51 @@ export async function componentFrames(ctx: Context, name: string, o: Request): P
   const lint = lintDoc(MG.compile(doc, ctx.project.tokens()), { components }).filter((x) => COMPONENT_ERRORS.has(x.rule));
   if (lint.length) throw new Error(lint.map((x) => x.message).join('; '));
   const frames = samples(o, dur);
-  const stage = ctx.project.withStageComponents(doc);
-  const unique = [...new Set(frames)];
-  const r = await ctx.renderer.docStills(stage, unique, { theme, outDir });
-  if (o.cover) await cutSharp(r.files, (opts) => ctx.renderer.docStills(stage, unique, { theme, ...opts }), outDir + '-sharp');
-  return { files: ordered(r.files, frames), errors: r.errors };
+  await ctx.convertReady?.();
+  const dir = path.join(tmp, crypto.randomUUID());
+  const file = path.join(dir, 'compositions', name + '.tsx');
+  try {
+    initProject('Preview', dir);
+    const converted = await convertProject({ project: new Project(dir) }, { theme }, new Map([[name, doc]]), ctx);
+    const page = converted.pages.length ? path.join(dir, 'pages', name, 'index.html') : undefined;
+    return await renderPlacement(ctx, file, frames, theme, outDir, o.cover, page);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 }
 
-export async function componentStills(ctx: Context, name: string, o: Request) {
-  const { files, errors } = await componentFrames(ctx, name, o);
-  if (errors.length) throw new Error(`it threw while drawing: ${errors[0]}`);
-  return files;
+async function renderPlacement(ctx: Context, file: string, frames: number[], theme: Theme, outDir: string, cover?: boolean, page?: string) {
+  const relative = (file: string) => path.relative(ctx.project.dir, file).split(path.sep).join('/');
+  const unique = [...new Set(frames)];
+  const componentPage = page && relative(page);
+  const tree = parseTsx(fs.readFileSync(file, 'utf8'));
+  const root = tree.root[0]!;
+  if (componentPage) {
+    const relocate = (el: TsxEl) => {
+      if (el.tag === 'Html') el.attrs.src = JSON.stringify(componentPage);
+      el.children.forEach(relocate);
+    };
+    relocate(root);
+  }
+  const draw = async (folder: string, scale?: number) => {
+    fs.writeFileSync(file, printTree(tree));
+    return ctx.renderer.stills({ composition: relative(file) }, unique, { theme, outDir: folder, componentPage, scale });
+  };
+  const files = await draw(outDir);
+  if (cover)
+    await cutSharp(
+      files,
+      async ({ outDir, scale, clip }) => {
+        const x = -clip.x * scale,
+          y = -clip.y * scale;
+        root.attrs.width = '{' + Math.round(clip.w * scale) + '}';
+        root.attrs.height = '{' + Math.round(clip.h * scale) + '}';
+        root.children = [{ id: 'cover', tag: 'Group', attrs: { x: '{' + x + '}', y: '{' + y + '}', scale: '{' + scale + '}' }, children: root.children }];
+        return draw(outDir, scale);
+      },
+      outDir + '-sharp-' + crypto.randomUUID(),
+    );
+  return ordered(files, frames);
 }
 
 /** How wide a cut frame is drawn at least, when its part of the frame is narrower: a card's cover (the library's, the
@@ -128,7 +160,7 @@ const MAX_SCALE = 8;
  * keeps the plain cut. */
 async function cutSharp(
   files: { file: string }[],
-  draw: (o: { outDir: string; scale: number; clip: { x: number; y: number; w: number; h: number } }) => Promise<{ files: { file: string }[] }>,
+  draw: (o: { outDir: string; scale: number; clip: { x: number; y: number; w: number; h: number } }) => Promise<Still[]>,
   outDir: string,
 ) {
   const paths = files.map((f) => f.file);
@@ -137,17 +169,15 @@ async function cutSharp(
   if (rect && scale >= 1.5) {
     try {
       const sharp = await draw({ outDir, scale, clip: rect });
-      const size = sharp.files[0] && PNG.sync.read(fs.readFileSync(sharp.files[0].file));
+      const size = sharp[0] && PNG.sync.read(fs.readFileSync(sharp[0].file));
       // drawn as asked: the part alone, at the scale asked
-      if (size && sharp.files.length === paths.length && Math.abs(size.width - rect.w * scale) <= 2) {
-        sharp.files.forEach((f, k) => fs.renameSync(f.file, paths[k]!));
-        fs.rmSync(outDir, { recursive: true, force: true });
+      if (size && sharp.length === paths.length && Math.abs(size.width - rect.w * scale) <= 2) {
+        sharp.forEach((f, k) => fs.renameSync(f.file, paths[k]!));
         return;
       }
-    } catch {
-      // the plain cut below
+    } finally {
+      fs.rmSync(outDir, { recursive: true, force: true });
     }
-    fs.rmSync(outDir, { recursive: true, force: true });
   }
   trimStills(paths, 16 / 9);
 }

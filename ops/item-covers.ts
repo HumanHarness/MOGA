@@ -19,7 +19,7 @@ export type ItemCover = { kind: string; name: string; theme: 'light' | 'dark'; p
 /** A component's light and dark covers: the preview frame that shows the most of it (an entrance has
  * landed, an exit has not begun), so the card shows the component whole, cut to what it draws (a common trim: a
  * 16:9 box with a margin, drawn sharp), so a small one fills the card as it does the library's. A failure is a warning: it goes without one.
- * So is a component with no x-moga-preview, which the Hub shows over the whole frame with its defaults. */
+ * Both TSX imports and installed 0.x tags use the standalone TSX placement. */
 export async function coverOf(ctx: Context, tag: string, warnings: string[]): Promise<Record<string, Uint8Array> | undefined> {
   try {
     const covers: Record<string, Uint8Array> = {};

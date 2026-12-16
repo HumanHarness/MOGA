@@ -85,6 +85,8 @@ export type ConvertOptions = {
   tune?: Record<string, Record<string, unknown>>;
   /** a project's own components drawn live by the outside renderer, rather than baked */
   live?: boolean;
+  /** Temporary standalone pages load the stage sheets over HTTP, or the web build's bundled stylesheets. */
+  pageStyles?: 'stage' | string[];
   /** groups of shapes written as they were before explicit layers (test/explicit-frames.test.ts) */
   groups?: boolean;
   /** where the clips and pictures it names are, when not in `dir`: an older version written out apart from its
@@ -723,7 +725,7 @@ export async function convertComposition(o: ConvertOptions): Promise<ConvertResu
           : { type: 'string', default: typeof d === 'string' ? d : d === undefined ? '' : JSON.stringify(d) };
     }
     const repo = path.join(here, '..');
-    const rel = (f: string) => path.relative(into, path.join(repo, f));
+    const rel = (f: string) => (o.pageStyles === 'stage' ? '/' + f : path.relative(into, path.join(repo, f)));
     const faces = [
       'roboto/400',
       'roboto/500',
@@ -740,14 +742,14 @@ export async function convertComposition(o: ConvertOptions): Promise<ConvertResu
       'jetbrains-mono/400',
       'jetbrains-mono/500',
     ];
+    const styles = Array.isArray(o.pageStyles) ? o.pageStyles : [...faces.map((f) => rel(`node_modules/@fontsource/${f}.css`)), rel('runtime/m3e.css')];
     const config = { tag, props, theme, tokens: c.tokens, project: path.relative(into, path.resolve(dir)) + '/' };
     const page = `<!doctype html>
 <!-- <${tag}> drawn live by the engine's outside renderer: written by engine/convert.ts --live-components -->
 <html>
   <head>
     <meta charset="utf-8" />
-${faces.map((f) => `    <link rel="stylesheet" href="${rel(`node_modules/@fontsource/${f}.css`)}" />`).join('\n')}
-    <link rel="stylesheet" href="${rel('runtime/m3e.css')}" />
+${styles.map((href) => `    <link rel="stylesheet" href="${href.replace(/"/g, '&quot;')}" />`).join('\n')}
     <style>
       * { box-sizing: border-box; margin: 0; padding: 0; }
       html, body { width: 100%; height: 100%; overflow: hidden; background: transparent; }
