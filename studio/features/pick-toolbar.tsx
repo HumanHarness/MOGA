@@ -4,7 +4,7 @@
 // chat's composer. Picked on the frame, it sits under the picked box (over it when there is no room below), never over
 // a handle, and keeps out of the way while the box is moved, scaled or turned; picked anywhere else, it sits under where
 // the hand let go (over it when there is no room below). It stays inside the window.
-import { computed, signal, View } from 'nsh';
+import { computed, signal, untracked, View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { Button, IconButton } from '../ui/button';
 import { TOUCH } from '../ui/touch';
@@ -17,16 +17,27 @@ import { inlinePick } from './adjusted';
 import { AdjustToggle } from './adjust';
 import { comparing } from './compare';
 import { settingsOpen } from './settings-open';
-import { KeyActions } from './timeline-keys';
+import { KeyActions } from './key-actions';
 import { looping } from './preview-stage';
 import { pickedBoxes, transforming } from './transform-box';
 
 /** Where the hand last let go, in the window's points (not a signal: a press on the toolbar itself must not move it). */
 let lastUp: { x: number; y: number } | null = null;
 export const handNow = () => lastUp;
+/** What was picked when the hand went down, and a count of the let-gos that end a drag that picked as it went (the
+ * range bar): the toolbar goes to where that hand let go, not where the one before did. */
+let pickAtDown: unknown[] = [];
+const dragLetGo = signal(0);
+const pickNow = () => [untracked(selection), untracked(keyPicked)];
+/** The window's root hears every press go down, before the view under it does. */
+export const notePress = () => {
+  pickAtDown = pickNow();
+};
 /** The window's root hears every press let go, before the view under it does (so before the pick it makes). */
 export const noteHand = (p: { x: number; y: number }) => {
-  if (Number.isFinite(p.x) && Number.isFinite(p.y)) lastUp = p;
+  if (!Number.isFinite(p.x) || !Number.isFinite(p.y)) return;
+  lastUp = p;
+  if (pickNow().some((v, i) => v !== pickAtDown[i])) dragLetGo.set(untracked(dragLetGo) + 1);
 };
 
 /** Where the frame was when the pointer was last on it: its top-left in the window's points and its points per frame
@@ -59,7 +70,8 @@ function pickedOnFrame(): Rect | null {
   if (!f || !at || !h) return null;
   if (h.x < at.x || h.y < at.y || h.x > at.x + at.w || h.y > at.y + at.h) return null;
   const pts = pickedBoxes().flatMap((b) => b.quad);
-  const r = selection()?.region;
+  const s = selection();
+  const r = s?.region ?? s?.box;
   const frame: Rect | null = pts.length
     ? (() => {
         const xs = pts.map((p) => p[0]);
@@ -80,7 +92,7 @@ const SIZE = TOUCH ? 'lg' : 'sm';
 export function PickToolbar() {
   const area = signal({ w: 0, h: 0 });
   // where the hand let go when what is picked last changed: worked out again only when the pick changes
-  const hand = computed(() => (selection(), keyPicked(), lastUp));
+  const hand = computed(() => (selection(), keyPicked(), dragLetGo(), lastUp));
   // what was picked on the frame follows the picked box as the stage draws it (moved, or the playhead moved)
   const onFrame = computed(() => (hand(), pickedOnFrame()));
   const size = signal({ w: 0, h: 0 });

@@ -7,7 +7,7 @@
 // Each project open is a window of its own (windows.ts), all drawn here from one engine: each window's components work
 // in its scope (scope.ts), so its project, tabs, conversation and layout are its own.
 import { SelectionToolbar } from './features/selection-toolbar';
-import { noteHand, PickToolbar } from './features/pick-toolbar';
+import { noteHand, notePress, PickToolbar } from './features/pick-toolbar';
 import { cleanup, computed, effect, mount, Storage, Text, untracked, View, type ViewRef } from 'nsh';
 import { ResizablePanel, ResizablePanelGroup, type ResizeHandleContext } from 'nsh/base';
 import { ClosingHint, handleState } from './ui/collapse';
@@ -511,6 +511,7 @@ function App() {
     <View
       class="flex-1 flex-row gap-(--panel-gap) bg-surface-container-highest p-(--panel-gap)"
       onLayout={bind((e) => windowSize.set({ width: e.bounds.size.width, height: e.bounds.size.height }))}
+      onTouchStartCapture={bind(() => notePress())}
       onTouchEndCapture={bind((e) => noteHand(unzoom({ x: e.pageX, y: e.pageY })))}
       onMouseMove={bind((e) => {
         noteActive();
