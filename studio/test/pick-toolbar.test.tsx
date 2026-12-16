@@ -71,11 +71,13 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.wait(800);
     // pressed in the frame's middle: what is there is picked, and the toolbar is off the hand and by the picked box
     const frame = app.layout('id:inspector')!;
-    await app.press('id:inspector');
+    await app.drag('id:inspector', { x: 0, y: 0 });
     await app.waitFor('id:pick-toolbar', { timeout: 5000 });
     await app.wait(600);
     const bar = app.layout('id:pick-toolbar')!;
     const [hx, hy] = [frame.x + frame.width / 2, frame.y + frame.height / 2];
     expect(hx >= bar.x && hx <= bar.x + bar.width && hy >= bar.y && hy <= bar.y + bar.height).toBe(false);
+    // under the picked box (the whole frame here), else over it
+    expect(bar.y >= frame.y + frame.height - 2 || bar.y + bar.height <= frame.y + 2).toBe(true);
     await app.screenshot(out(`pick-toolbar-frame-${colorScheme}`));
   });

@@ -59,8 +59,14 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.drag('id:timeline-range-bar', { x: -bar.width / 8, y: 0 });
     await app.wait(300);
     expect(Math.abs(app.layout('id:timeline-work-area')!.width - (bar.width * 3) / 8)).toBeLessThan(12);
-    // a press off it that does not move lets it go
-    await app.press('id:timeline-range-bar', { position: { x: bar.width - 8, y: bar.height / 2 } });
+    // a drag inside it moves it whole, as far as the start of the film
+    await app.drag('id:timeline-range-bar', { x: -bar.width / 2, y: 0 });
+    await app.wait(300);
+    const moved = app.layout('id:timeline-work-area')!;
+    expect(Math.abs(moved.x - bar.x)).toBeLessThan(2);
+    expect(Math.abs(moved.width - (bar.width * 3) / 8)).toBeLessThan(12);
+    // a press off it (the bar's middle, now past its end) that does not move lets it go
+    await app.drag('id:timeline-range-bar', { x: 0, y: 0 });
     await app.waitUntil(() => !app.layout('id:timeline-work-area'), { timeout: 3000 });
     expect(app.layout('id:timeline-lanes-work-area')).toBeNull();
   });
