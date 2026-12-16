@@ -72,6 +72,7 @@ import { arrange, GroupHeader, GroupLane, type PanelRow } from './timeline-group
 import { TREE_STEP } from './timeline-tree';
 import { SourceSpans } from './timeline-source';
 import { lit } from './feedback-lit';
+import { layerName } from './labels';
 
 export const TIMELINE = 'timeline';
 const LANE = 32;
@@ -701,7 +702,7 @@ function Clip(props: {
         </View>
       </If>
       <MiddleText
-        text={c.name ?? c.element.slice(c.element.lastIndexOf('/') + 1)}
+        text={c.name ?? layerName(c.element)}
         class={`text-(length:--type-label-small) leading-(--type-label-small-line) ${picked() ? 'font-semibold text-background' : look().on}`}
       />
       {/* its own sound turned off (set_layers muted): a crossed speaker at its right end */}
