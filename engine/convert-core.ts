@@ -52,6 +52,8 @@ export type ConvertHost = {
   read(file: string): Uint8Array | null;
   /** a folder's entries, each with whether it is a folder; null when there is no folder there */
   list(folder: string): { name: string; dir: boolean }[] | null;
+  /** Hash a copy with the package format's paths when the original example files are unavailable. */
+  packageHash?(files: Record<string, Uint8Array>): string;
   /** a project component's page module (ops/components.ts moduleCode) */
   moduleCode(tag: string): string;
   /** the component host page's script (runtime/component-host.ts, bundled for a page) */
@@ -581,11 +583,15 @@ export async function convertComposition(o: ConvertOptions): Promise<ConvertResu
     }
     const seed = Number(props0.seed);
     if (seed) params.push(`param:__seed={${seed}}`);
-    hostPage(
-      tag,
-      c,
-      params.map((a) => a.slice('param:'.length, a.indexOf('='))),
-    );
+    try {
+      hostPage(
+        tag,
+        c,
+        params.map((a) => a.slice('param:'.length, a.indexOf('='))),
+      );
+    } catch (e) {
+      throw new Error(`${w.name}/${l.id}: cannot preserve component <${tag}>: ${e instanceof Error ? e.message : String(e)}`, { cause: e });
+    }
     w.line(depth, `<Html id=${attr_(l.id)} ${place.join(' ')} ${box.join(' ')} src=${attr_(`components/${tag}/index.html`)} ${params.join(' ')} />`);
     return true;
   }
@@ -1568,7 +1574,8 @@ ${faces.map((f) => `    <link rel="stylesheet" href="${rel(`node_modules/@fontso
         break;
       }
       case 'component': {
-        if (p0.tag === 'm3e-shape') m3eShape(w, l, depth, place, P, n0, n1, t0);
+        if (useProjectSource(String(p0.tag))) html(w, l, depth, place, n0, n1);
+        else if (p0.tag === 'm3e-shape') m3eShape(w, l, depth, place, P, n0, n1, t0);
         else if (p0.tag === 'm3e-loading-indicator') loader(w, l, depth, place, P, n0, n1, t0);
         else if (p0.tag === 'm3e-icon-button') iconButton(w, l, depth, place, P, n0, n1, t0);
         else if (p0.tag === 'm3e-text-field') textField(w, l, depth, place, P, n0, n1, t0);
@@ -1583,15 +1590,12 @@ ${faces.map((f) => `    <link rel="stylesheet" href="${rel(`node_modules/@fontso
         else if (p0.tag === 'taste-card') tasteCard(w, l, depth, place, P, n0, n1, t0);
         else if (p0.tag === 'web-preview') webPreview(w, l, depth, place, P, n0, n1, t0);
         else if (p0.tag === 'studio-window') studioWindow(w, l, depth, place, P, n0, n1, t0);
-        else if (p0.tag === 'kiko-agent' && !kikoTranslates(P(n0)) && fs.existsSync(path.join(dir, 'components', 'kiko-agent')))
-          html(w, l, depth, place, n0, n1);
         else if (p0.tag === 'kiko-agent') kikoAgent(w, l, depth, place, P, n0, n1, t0);
         else if (transitionKit.has(String(p0.tag))) transition(w, l, depth, place, P, n0, n1, t0);
         else if (p0.tag === 'subtitle-track') subtitleTrack(w, l, depth, place, P, n0, n1, t0);
         else if (libraryFile(String(p0.tag))) {
           libraryComponent(w, l, depth, place, P, n0, n1, t0);
-        } else if (fs.existsSync(path.join(dir, 'components', String(p0.tag)))) html(w, l, depth, place, n0, n1);
-        else why(`component <${p0.tag}>`);
+        } else why(`component <${p0.tag}>`);
         break;
       }
       case 'adjustment': {
@@ -1692,10 +1696,7 @@ ${faces.map((f) => `    <link rel="stylesheet" href="${rel(`node_modules/@fontso
     w.line(depth, '</Group>');
   }
 
-  /** The engine's own TSX of a project component (engine/library/<pack>/<tag>.tsx), when the component is the official
-   * one of that pack: imported from `@moga/<pack>` (moga.json records it, as a bundle's item or a package of its own),
-   * or the very files of the pack's example (examples/<pack>/components/<tag>). Another component under the same tag
-   * (someone's own `bar-chart`) is drawn as it is. */
+  /** Native translations apply to the matching source, including its schema and helper files. */
   function libraryFile(tag: string): string | null {
     if (tag in officialFiles) return officialFiles[tag]!;
     const root = path.resolve(here, 'library');
@@ -1706,7 +1707,7 @@ ${faces.map((f) => `    <link rel="stylesheet" href="${rel(`node_modules/@fontso
     }
     return (officialFiles[tag] = found);
   }
-  const officialFiles: Record<string, string | null> = {};
+  const officialFiles: Record<string, string | null> = Object.create(null);
   /** Every file under a folder by its path in it, as ops/packages.ts folderFiles reads one (dot files and node_modules
    * left out). */
   function folderFiles(root: string): Record<string, Uint8Array> {
@@ -1723,17 +1724,42 @@ ${faces.map((f) => `    <link rel="stylesheet" href="${rel(`node_modules/@fontso
     return out;
   }
   const same = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((x, i) => x === b[i]);
+  const checkedSources = new Map<string, boolean>();
   function isOfficial(pack: string, tag: string): boolean {
-    const config = o.config as { bundles?: Record<string, { items?: Record<string, string> }>; packages?: Record<string, { name?: string }> };
-    if (config.bundles?.[`@moga/${pack}`]?.items?.[`component:${tag}`] != null) return true;
-    if (config.packages?.[tag]?.name === `@moga/${pack}`) return true;
+    const key = pack + '/' + tag;
+    if (!checkedSources.has(key)) checkedSources.set(key, matchesSource(pack, tag));
+    return checkedSources.get(key)!;
+  }
+
+  function matchesSource(pack: string, tag: string): boolean {
     const mine = path.join(dir, 'components', tag);
     const theirs = path.resolve(here, '../examples', pack, 'components', tag);
-    if (!fs.existsSync(mine) || !fs.existsSync(theirs)) return false;
-    const a = folderFiles(mine),
-      b = folderFiles(theirs);
+    if (!fs.existsSync(mine)) return false;
+    const a = folderFiles(mine);
     const names = Object.keys(a);
-    return names.length === Object.keys(b).length && names.every((n) => b[n] && same(a[n]!, b[n]!));
+    if (!names.length) return false;
+    if (fs.existsSync(theirs)) {
+      const b = folderFiles(theirs);
+      return names.length === Object.keys(b).length && names.every((n) => b[n] && same(a[n]!, b[n]!));
+    }
+    // The web version has the engine library without the examples. A package hashes relative paths,
+    // a bundle item includes its components/<tag>/ prefix. Neither the tag nor the package name proves identity.
+    const config = o.config as { bundles?: Record<string, { items?: Record<string, string> }>; packages?: Record<string, { name?: string; hash?: string }> };
+    const name = pack === 'sample' ? '@m3e/' + tag.slice(4) : '@moga/' + pack;
+    const item = config.bundles?.[name]?.items?.['component:' + tag];
+    if (item) return host.packageHash?.(Object.fromEntries(names.map((n) => ['components/' + tag + '/' + n, a[n]!]))) === item;
+    const pkg = config.packages?.[tag];
+    return pkg?.name === name && !!pkg.hash && host.packageHash?.(a) === pkg.hash;
+  }
+
+  function useProjectSource(tag: string): boolean {
+    // Some old built-ins supply only a schema. Their native translation reads those defaults directly.
+    const files = host.list(path.join(dir, 'components', tag));
+    if (!files?.some((f) => !f.dir && /^component\.[jt]sx?$/.test(f.name))) return false;
+    if (tag.startsWith('m3e-')) return !isOfficial('sample', tag);
+    if (tag === 'expressive-shape' || tag === 'shape-beat') return !isOfficial('components', tag);
+    if (tag === 'subtitle-track') return !isOfficial('motion', tag);
+    return !transitionKit.has(tag) && !libraryFile(tag);
   }
 
   /** A component's parameters as its file declares them (`name: { type: 'number', default: 0.2, … }`). */
@@ -4041,13 +4067,6 @@ ${faces.map((f) => `    <link rel="stylesheet" href="${rel(`node_modules/@fontso
     return best;
   }
 
-  /** Whether kikoAgent draws this kiko as the stage does: the ball without an antenna (a cube or an antenna is baked). */
-  function kikoTranslates(p: Record<string, any>) {
-    const a = (k: string) => p['attr:' + k] ?? (p.attrs as Record<string, unknown> | undefined)?.[k];
-    const n = (k: string, d: number) => (a(k) === undefined || a(k) === null || a(k) === '' || !Number.isFinite(Number(a(k))) ? d : Number(a(k)));
-    return n('round', 0) >= 0.5 && n('antenna', 1) <= 0.01;
-  }
-
   /**
    * A <kiko-agent> from basics, as its component.js draws it: a black ball turned in 3D (yaw, pitch, roll) and projected
    * each frame, alive on its own (breathing, swaying, glancing, blinking on a seeded schedule), squashed and stretched,
@@ -4430,6 +4449,7 @@ ${faces.map((f) => `    <link rel="stylesheet" href="${rel(`node_modules/@fontso
     (globalThis as { HTMLElement?: unknown }).HTMLElement ??= class {};
     const kits = new Map<string, { mod: any; cover: any; defaults: Record<string, unknown> }>();
     for (const tag of ['wipe-panels', 'shape-reveal', 'tile-dissolve', 'ink-reveal', 'light-sweep', 'whip-blur']) {
+      if (!isOfficial('transitions', tag)) continue;
       const at = path.join(lib, tag);
       if (!fs.existsSync(path.join(at, 'component.ts')) || !fs.existsSync(path.join(at, 'cover.ts'))) continue;
       const schema = fs.existsSync(path.join(at, 'schema.json')) ? JSON.parse(fs.readFileSync(path.join(at, 'schema.json'), 'utf8')) : {};

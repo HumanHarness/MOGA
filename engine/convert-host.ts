@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { contentHash, sha } from '../ops/package-format.ts';
 import { moduleCode } from '../ops/components.ts';
 import type { ConvertHost } from './convert-core.ts';
 
@@ -21,6 +22,7 @@ export function nodeHost(dir: string, repo: string): ConvertHost {
       const st = fs.statSync(folder, { throwIfNoEntry: false });
       return st?.isDirectory() ? fs.readdirSync(folder, { withFileTypes: true }).map((e) => ({ name: e.name, dir: e.isDirectory() })) : null;
     },
+    packageHash: (files) => contentHash(Object.fromEntries(Object.entries(files).map(([name, bytes]) => [name, sha(bytes)]))),
     moduleCode: (tag) => moduleCode(path.resolve(dir), tag),
     hostJs() {
       if (hostJs) return hostJs;
