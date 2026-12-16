@@ -642,7 +642,8 @@ function stillOf(composition: string, t: number): string | undefined {
   const file = signal<string | undefined>(undefined);
   cache.set(k, file);
   // perf: once per still (by project, composition, time and theme)
-  void rpc('still', { composition, theme, t: [t] }, here())
+  // a chip's picture: kept as a cover (ops/covers.ts), at a card's width
+  void rpc('still', { composition, theme, t: [t], cover: true, width: 640 }, here())
     .then(([f]) => file.set(f?.file))
     .catch(() => undefined);
   return file();

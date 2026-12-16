@@ -50,7 +50,8 @@ export async function compositionCover(ctx: Context, composition: string, warnin
     const t = [0.25, 0.5, 0.75, 0.95].map((f) => +(dur * f).toFixed(3));
     const shots = {} as Record<'light' | 'dark', Uint8Array[]>;
     for (const theme of ['light', 'dark'] as const) {
-      const stills = (await runOperation('still', { composition, t, theme }, ctx)) as { file: string }[];
+      // kept as covers (ops/covers.ts): publishing again draws only what changed
+      const stills = (await runOperation('still', { composition, t, theme, cover: true }, ctx)) as { file: string }[];
       shots[theme] = stills.map((s) => new Uint8Array(fs.readFileSync(path.resolve(ctx.project.dir, s.file))));
     }
     const ink = t.map((_, i) => inkOf(shots.light[i]).ink + inkOf(shots.dark[i]).ink);

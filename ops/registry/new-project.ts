@@ -16,7 +16,7 @@ import { toTrash } from '../trash.ts';
 import { exclusive } from '../history.ts';
 import { compositionNames } from '../tsx-list.ts';
 import { range } from './inputs.ts';
-import { shrunk } from '../covers.ts';
+import { thumbOf } from '../thumb.ts';
 import { writeFileAtomic } from '../write-atomic.ts';
 import { sendCover } from '../cloud.ts';
 import { stopTurnsIn, workingIn } from '../../agent/working.ts';
@@ -72,7 +72,7 @@ export const project_cover = rpcOperation('project_cover', {
       const whole = path.join(dir, projects.COVER_FILE(theme));
       fs.mkdirSync(path.dirname(whole), { recursive: true });
       if (png !== whole) fs.copyFileSync(png, whole);
-      fs.writeFileSync(path.join(dir, projects.COVER_CARD(theme)), await shrunk(fs.readFileSync(whole), projects.COVER_CARD_WIDTH));
+      fs.writeFileSync(path.join(dir, projects.COVER_CARD(theme)), await thumbOf(fs.readFileSync(whole), projects.COVER_CARD_WIDTH));
       cover[theme] = projects.COVER_CARD(theme);
     };
     if (picked && 'media' in picked && fs.existsSync(path.resolve(dir, picked.media))) {
