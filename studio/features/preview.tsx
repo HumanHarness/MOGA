@@ -55,7 +55,7 @@ import { PresenceStack } from './presence';
 import { FollowChip } from './follow';
 import { LASSO_STEP, Outline, outlineBox, pickTool } from './preview-pick';
 import { frameCursor, TransformBox, transformCancel, transformCursor, transformMove, transformPress, transformRelease } from './transform-box';
-import { cameraCancel, cameraMove, cameraPress, cameraRelease, cameraTool, hasCamera } from './camera-tool';
+import { cameraCancel, cameraMiddle, cameraMiddleUp, cameraMove, cameraPress, cameraRelease, cameraTool, cameraWheel, hasCamera } from './camera-tool';
 import { MotionPathView } from './motion-path';
 import { t as tr } from 'nsh/i18n';
 import { TokensPane } from './tokens';
@@ -70,6 +70,7 @@ import { tsxShown } from './stage-page';
 import { canvasHover } from './element-hover';
 import { SLOW_MS, copyDiagnosis, failed, hit, loadProgress, post, ready, retry, slow, st, stageHtml, trace, pickAt, stageOwner } from './preview-stage';
 import { clickTarget, enterTarget, pickedNow } from './frame-pick';
+import { editTextAt, finishTextEdit, TextEditor } from './text-edit';
 import { Outlines, regionNow } from './preview-outlines';
 scopeEffect(() => {
   const s = selection();
@@ -155,7 +156,8 @@ function PickedRegion(props: { width: number }) {
 /**
  * The frame is a canvas, as in Figma and After Effects (docs/decisions/feedback.md#picking-on-the-frame): hover
  * outlines what a click would pick: the topmost thing seen under the pointer (a veil lets it through), as its outermost
- * group or at the level of what is picked; a double click goes a level in (or opens an element holding nothing there);
+ * group or at the level of what is picked; a double click goes a level in (or opens an element holding nothing there;
+ * on a text it edits the words where they are drawn, text-edit.tsx);
  * Ctrl/⌘ picks the element drawn there; 选择图层 in the right-click menu lists the whole stack. A drag draws a marquee, or with the lasso tool a freehand outline, and picks every
  * component it touches but one that covers all of it (a background filling the frame), with the region. Shift adds to
  * what is picked (docs/decisions/studio.md#selection-model), a click on nothing lets everything go.
@@ -209,7 +211,7 @@ function Canvas(props: {
       const target = clickTarget(r, !!(keys?.platform || keys?.control));
       if (!target) return (selection.set(null), null);
       selectElement(r.scene, target.layer, target.box, keys?.shift ? { shift: true } : undefined, !only && !keys?.shift);
-      return { scene: r.scene, layer: target.layer, answer: r };
+      return { scene: r.scene, layer: target.layer, box: target.box, answer: r };
     });
   };
   const marquee = async (b: Region, drawn: [number, number][]) => {
@@ -239,6 +241,8 @@ function Canvas(props: {
   // a press on the picked elements' transform box is its drag: a move, a scale, a turn, the anchor (transform-box.tsx)
   let transforming = false;
   const grant = (e: Point, guided = false) => {
+    // a press on the frame outside the text being edited finishes it (text-edit.tsx)
+    finishTextEdit();
     if (!guided) props.onDown?.();
     if (!guided) noteFrame({ x: e.pageX, y: e.pageY }, { x: e.locationX, y: e.locationY }, k());
     began = Date.now();
@@ -296,7 +300,9 @@ function Canvas(props: {
         w.run(() => {
           const inner = enterTarget(item.answer);
           if (inner) pickLayer(item.answer.scene, inner.layer, inner.box);
-          else openLayer(item.scene, item.layer);
+          // on a text, the double click edits it where it is drawn (text-edit.tsx), as After Effects does
+          if (editTextAt(item.answer, inner ?? item)) return;
+          if (!inner) openLayer(item.scene, item.layer);
         });
       });
     }
@@ -313,21 +319,25 @@ function Canvas(props: {
     <RightMenu items={previewMenu} onOpenChange={(open) => open && pickUnderPointer()} class="absolute" style={area()}>
       <View
         class="absolute inset-0"
-        // a middle-button drag moves the canvas, wherever on it it starts (preview-zoom.tsx)
+        // a middle-button drag pans the camera with a camera tool on and Alt held (camera-tool.tsx), else moves the
+        // canvas, wherever on it it starts (preview-zoom.tsx)
         onMouseMove={bind((m) => {
           if (layoutDragging()) return;
           const e = atFrame(m);
           frameCursor.set(transformCursor(e.position.x, e.position.y, k())); // over a handle, its shape (transform-box.tsx)
-          if (props.zoom?.middle(e) || e.pressedButton || playing() || from()) return;
+          if (cameraMiddle(e, k(), props.width) || props.zoom?.middle(e) || e.pressedButton || playing() || from()) return;
           noteFrame(e.pagePosition, e.position, k());
           hover.move(e.position.x, e.position.y);
         })}
+        onMouseUp={bind(cameraMiddleUp)}
         onMouseLeave={bind(() => (frameCursor.set(null), hover.leave()))}
         style={{ cursor: cameraTool() !== 'select' && hasCamera() ? dragCursor(false) : (frameCursor() ?? ARROW) }}
         onPinch={bind((e: PinchEvent) => props.zoom?.pinch(atFrame(e)))}
         // a wheel moves the canvas, Ctrl/⌘ + wheel zooms it (preview-view.ts); Alt + a mouse wheel steps a frame a notch
         // (wheel-scrub.ts)
         onWheel={bind((e) => {
+          // with a camera tool on, Alt + the wheel up and down dollies (camera-tool.tsx)
+          if (cameraWheel(atFrame(e), k(), props.width)) return;
           if (props.zoom?.wheel(atFrame(e))) return;
           const t = wheelScrub(e, playhead(), duration(), props.width, timeline()?.fps ?? 30);
           if (t === null) return;
@@ -637,6 +647,8 @@ export function PreviewPane() {
                         <MotionPathView width={shown().image.width} />
                         <TransformBox width={shown().image.width} />
                         <CropFrame k={shown().image.width / (timeline()?.width ?? 1920)} />
+                        {/* the field a text is edited in, over the outlines and handles around it (text-edit.tsx) */}
+                        <TextEditor k={shown().image.width / (timeline()?.width ?? 1920)} width={shown().image.width} height={shown().image.height} />
                         {/* until then, the frame at its own size: what is coming, and when it is slow or fails, why, with a retry
                     and the details to report; above the canvas so its buttons take presses */}
                         <If when={!ready()}>

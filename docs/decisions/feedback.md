@@ -185,6 +185,14 @@ Where elements overlap, a click on the frame picks as After Effects and Figma do
   both picks at that level, as Figma keeps a selection's level. A **double click** goes one level in; on an element
   holding nothing there it opens it, as before. **Ctrl/⌘-click** picks the element drawn there directly (deep select);
   Shift adds and takes out as anywhere else.
+- **Text is edited where it is drawn**, as in After Effects (Vain, #1720): a double click whose element (the one it
+  picked or went into) is a `<Text>`, a layer whose text node drew there, or a placed component whose text comes from
+  a string input opens a field beside the text's box with its words. Each key is tuned on the stage, so the frame shows
+  the engine's own typesetting while typing; ⌘/Ctrl+Enter or a press elsewhere writes it once, as the tab column's field
+  does (a keyframed text sets the keyframe at the playhead), and Escape lets it go. A text worked out by an expression,
+  or written inside a component rather than by its input, is not edited there: the field says where to change it
+  (`core/tsx-text.ts`, `studio/features/text-edit.tsx`). The field sits beside the box rather than over it, so a turned,
+  scaled or per-unit animated text is always seen as the engine draws it.
 - **Nested compositions** are picked whole, as After Effects picks a precomp: nothing a composition placed in the one
   shown draws is picked on its frame, by a click, Ctrl/⌘ or 选择图层; the element placing it stands for it, and a
   double click on it opens it in its own tab. That is what nesting is for (Vain, #1668). The engine marks what is
