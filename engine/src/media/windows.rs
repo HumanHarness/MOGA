@@ -29,7 +29,7 @@ use std::sync::Arc;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use windows::Win32::Foundation::HMODULE;
-use windows::Win32::Foundation::{CloseHandle, GENERIC_ALL, HANDLE};
+use windows::Win32::Foundation::{CloseHandle, HANDLE};
 use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_HARDWARE;
 use windows::Win32::Graphics::Direct3D::Fxc::D3DCompile;
 use windows::Win32::Graphics::Direct3D::{
@@ -38,7 +38,7 @@ use windows::Win32::Graphics::Direct3D::{
 use windows::Win32::Graphics::Direct3D11::{
     D3D11_BIND_DECODER, D3D11_BIND_SHADER_RESOURCE, D3D11_BIND_UNORDERED_ACCESS, D3D11_BOX,
     D3D11_CPU_ACCESS_READ, D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_CREATE_DEVICE_VIDEO_SUPPORT,
-    D3D11_FENCE_FLAG_SHARED, D3D11_MAP_FLAG_DO_NOT_WAIT, D3D11_MAP_READ, D3D11_MAPPED_SUBRESOURCE,
+    D3D11_FENCE_FLAG_NONE, D3D11_MAP_FLAG_DO_NOT_WAIT, D3D11_MAP_READ, D3D11_MAPPED_SUBRESOURCE,
     D3D11_RESOURCE_MISC_SHARED, D3D11_RESOURCE_MISC_SHARED_NTHANDLE, D3D11_SDK_VERSION,
     D3D11_SHADER_RESOURCE_VIEW_DESC, D3D11_SHADER_RESOURCE_VIEW_DESC_0, D3D11_TEX2D_SRV,
     D3D11_TEX2D_UAV, D3D11_TEXTURE2D_DESC, D3D11_UAV_DIMENSION_TEXTURE2D,
@@ -69,7 +69,8 @@ use windows::Win32::Media::MediaFoundation::{
 };
 use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
-use windows::core::{BOOL, GUID, HSTRING, Interface};
+use windows::Win32::System::Threading::{CreateEventW, INFINITE, WaitForSingleObject};
+use windows::core::{GUID, HSTRING, Interface};
 
 /// Frames this far ahead of the last one are reached by decoding forward; farther, by seeking.
 const AHEAD: usize = 48;
@@ -206,24 +207,24 @@ pub fn allow_sharing() {
     SHARING.store(!off, Ordering::Release);
 }
 
-/// The fence the decoders' device signals once a frame is split into a [`Shared`] one, shared through an NT handle
-/// with the renderer's device, whose queue waits on it before sampling the frame (`crate::windows_surface`). The
-/// clip's thread hands the frame over as soon as the split is queued: waiting for the split on the CPU, polling an event
-/// query, held each clip's thread about 26 ms a frame with six 4K clips on BEAR-PC (#1633).
-pub struct Fence {
-    pub handle: HANDLE,
+/// The fence the decoders' device signals once a frame is split into a [`Shared`] one. A clip's thread waits for its
+/// split blocked on an event the fence sets ([`Clip::share`]), where it polled an event query in a loop before (#1633).
+/// The wait itself stays: the frame is handed over only once it is written, so a frame not done yet is not yet "ready"
+/// to the reader and the renderer never waits for it (a renderer queue waiting on the fence on the GPU instead held
+/// every present behind the decoders and played six 4K clips at 37 fps against 113, #1633).
+struct Fence {
     fence: ID3D11Fence,
     /// the value last signalled; raised only while the device is held, so the context signals them in order
     last: AtomicU64,
 }
 
-// the fence is on the multithread-protected device, and the handle is only read
+// the fence is on the multithread-protected device
 unsafe impl Send for Fence {}
 unsafe impl Sync for Fence {}
 
-/// The decoders' device's [`Fence`], made once; None with no hardware device or one that cannot share a fence
-/// (`ID3D11Device5`, Windows 10 1703).
-pub fn decoder_fence() -> Option<&'static Fence> {
+/// The decoders' device's [`Fence`], made once; None with no hardware device or one without fences (`ID3D11Device5`,
+/// Windows 10 1703).
+fn decoder_fence() -> Option<&'static Fence> {
     static FENCE: OnceLock<Option<Fence>> = OnceLock::new();
     FENCE
         .get_or_init(|| {
@@ -233,15 +234,10 @@ pub fn decoder_fence() -> Option<&'static Fence> {
                 g.device
                     .cast::<ID3D11Device5>()
                     .ok()?
-                    .CreateFence(0, D3D11_FENCE_FLAG_SHARED, &mut fence)
-                    .ok()?;
-                let fence = fence?;
-                let handle = fence
-                    .CreateSharedHandle(None, GENERIC_ALL.0, windows::core::PCWSTR::null())
+                    .CreateFence(0, D3D11_FENCE_FLAG_NONE, &mut fence)
                     .ok()?;
                 Some(Fence {
-                    handle,
-                    fence,
+                    fence: fence?,
                     last: AtomicU64::new(0),
                 })
             }
@@ -267,8 +263,6 @@ pub struct Shared {
     pub height: u32,
     /// Y′, then CbCr
     pub planes: [Plane; 2],
-    /// the value the decoders' [`Fence`] reaches once the frame in it is written: what the renderer's queue waits for
-    pub written: AtomicU64,
 }
 
 /// One plane of a [`Shared`] frame.
@@ -380,7 +374,6 @@ impl Shared {
                 Plane::new(device, (width, height), DXGI_FORMAT_R8_UNORM)?,
                 Plane::new(device, (width / 2, height / 2), DXGI_FORMAT_R8G8_UNORM)?,
             ],
-            written: AtomicU64::new(0),
         })
     }
 
@@ -554,6 +547,17 @@ impl Split {
 }
 
 /// The decoders' device held by this thread ([`ID3D11Multithread`]), let go when dropped.
+/// An event of the clip's own ([`Clip::done`]), closed with it.
+struct Event(HANDLE);
+
+impl Drop for Event {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = CloseHandle(self.0);
+        }
+    }
+}
+
 struct Held(ID3D11Multithread);
 
 impl Held {
@@ -1025,6 +1029,7 @@ fn open_video(path: &Path, on_gpu: bool, overlap: bool) -> Result<Box<dyn Decode
         staging: None,
         ring: Vec::new(),
         split: None,
+        done: None,
         stop: super::Stop::default(),
     }))
 }
@@ -1053,6 +1058,8 @@ struct Clip {
     ring: Vec<Arc<Shared>>,
     /// where a frame is split into the planes it is handed over in
     split: Option<Split>,
+    /// set by the decoders' [`Fence`] once this clip's last split is done, for its thread to wait on
+    done: Option<Event>,
     /// set once the reader decoding it went ([`Decoder::cancel_with`])
     stop: super::Stop,
 }
@@ -1242,13 +1249,24 @@ impl Clip {
                 bottom: h,
                 back: 1,
             };
-            // the renderer's queue waits for this value before it samples the frame: nothing waits for it here
-            let _held = Held::new(&device)?;
-            split.run(&context, &tex, slice, &area, shader, &shared);
-            let value = fence.last.fetch_add(1, Ordering::AcqRel) + 1;
-            signal.Signal(&fence.fence, value).map_err(mf)?;
-            context.Flush();
-            shared.written.store(value, Ordering::Release);
+            let value = {
+                let _held = Held::new(&device)?;
+                split.run(&context, &tex, slice, &area, shader, &shared);
+                let value = fence.last.fetch_add(1, Ordering::AcqRel) + 1;
+                signal.Signal(&fence.fence, value).map_err(mf)?;
+                context.Flush();
+                value
+            };
+            // the renderer's device sees the texture only once this device has written it: waited for here, on the
+            // clip's own thread, asleep, without holding the device the other clips' decoders share
+            if self.done.is_none() {
+                self.done = Some(Event(
+                    CreateEventW(None, false, false, windows::core::PCWSTR::null()).map_err(mf)?,
+                ));
+            }
+            let done = self.done.as_ref().unwrap().0;
+            fence.fence.SetEventOnCompletion(value, done).map_err(mf)?;
+            WaitForSingleObject(done, INFINITE);
         }
         let mut p = Picture::new(self.size.0, self.size.1, layout, Vec::new(), self.turn);
         p.shared = Some(shared);
