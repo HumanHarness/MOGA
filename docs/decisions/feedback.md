@@ -307,13 +307,12 @@ own way of working, so it is kept per person and per project, never in the proje
 each keep theirs, and every piece of feedback still says who handed it and to which agent.
 
 The panel keeps the conversation's id (`chat`), so layouts, the rail's order and what a person took off the rail carry
-over. A saved layout with 批注 and no conversation shows 反馈 where 批注 was; a person who had taken the conversation off
-the rail but kept 批注 keeps 反馈 on it and starts with an agent outside MOGA.
+over. 批注's own place in a saved layout goes, as any retired panel's does; nothing else of the old panel is read
+(1.0 keeps compatibility only in the project and user-data migration).
 
 Enforced by: `studio/features/feedback-hub.tsx` (the panel, its header), `studio/features/hub-view.ts` (the side
 last turned to; quoting into the composer brings the conversation forward), `agentMode` and `hubShown` in
-`studio/features/agent-access.tsx` (the choice per person and project, and the side it leaves showing), `Batch` in `studio/features/hand-feedback.tsx`, the migration in `restore` and the
-rail's hidden list in `studio/panels.tsx`. `studio/test/feedback-hub.test.tsx`, `studio/test/feedback-panel.test.tsx`.
+`studio/features/agent-access.tsx` (the choice per person and project, and the side it leaves showing), `Batch` in `studio/features/hand-feedback.tsx`, `RETIRED` in `studio/panels.tsx`. `studio/test/feedback-hub.test.tsx`, `studio/test/feedback-panel.test.tsx`.
 Each person's choice is kept on the device for now; following it across their devices waits for account settings.
 
 ## Migration

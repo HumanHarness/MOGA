@@ -202,7 +202,7 @@ function Foot() {
         supporting={held() ? tr('hub.batch_hint') : undefined}
         onPress={() => open.set(!open())}
         trailing={<Icon name={open() ? 'chevron-down' : 'chevron-up'} size={18} tone="muted-foreground" />}
-        testID="feedback-batch"
+        pressID="feedback-batch"
       />
       <If when={open() && !focusedItem()}>
         <Batch done={() => open.set(false)} class="gap-(--space-2) pt-(--space-2)" style={{ maxHeight: 360 }} testID="feedback-batch-list" />

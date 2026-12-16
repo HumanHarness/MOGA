@@ -104,16 +104,7 @@ export const railHidden = signal<string[]>([]);
 void Storage.getItem(HIDDEN_KEY).then((v) => {
   try {
     const ids = v ? (JSON.parse(v) as unknown) : null;
-    if (!Array.isArray(ids)) return;
-    const kept = ids.filter((x): x is string => typeof x === 'string');
-    // 批注 joined the conversation as 反馈 (feedback-hub.tsx): a person who took the conversation off the rail but kept
-    // 批注 worked with an agent outside MOGA. 反馈 stays on their rail, and that is the agent they start with
-    // (agent-access.tsx, where a choice already made wins).
-    if (kept.includes('chat') && !kept.includes('feedback')) {
-      void Storage.getItem('moga.chat-agent-choice').then((c) => (c ? undefined : Storage.setItem('moga.chat-agent-choice', 'mcp')));
-      railHidden.set(kept.filter((x) => x !== 'chat'));
-      void Storage.setItem(HIDDEN_KEY, JSON.stringify(railHidden()));
-    } else railHidden.set(kept.filter((x) => x !== 'feedback'));
+    if (Array.isArray(ids)) railHidden.set(ids.filter((x): x is string => typeof x === 'string'));
   } catch {
     /* a broken entry: every switch shows */
   }
@@ -233,10 +224,7 @@ onScope((w) => {
 function restore(v: string | null, borrowed = false) {
   if (!v) return;
   try {
-    // 批注 joined the conversation as 反馈 (feedback-hub.tsx, which keeps the conversation's id): a layout that had
-    // 批注 without the conversation shows 反馈 where 批注 was; with both, 批注's place goes (RETIRED)
-    const merged = v.includes('"feedback"') && !v.includes('"chat"') ? v.replaceAll('"feedback"', '"chat"') : v;
-    const l = JSON.parse(merged) as {
+    const l = JSON.parse(v) as {
       layout?: Node | null;
       fronts?: Record<string, string>;
       sizes?: Record<string, number[]>;

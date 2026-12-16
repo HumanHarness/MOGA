@@ -38,14 +38,15 @@ function ModeMenu() {
   return (
     <Picker
       compact
+      wide
       chevron={false}
       align="end"
       size="sm"
       label={tr('hub.mode')}
       value={agentMode()}
       items={[
-        { value: 'builtin', title: tr('hub.mode_builtin'), icon: 'message-square' },
-        { value: 'mcp', title: tr('hub.mode_mcp'), icon: 'bot' },
+        { value: 'builtin', title: tr('hub.mode_builtin'), icon: 'bot' },
+        { value: 'mcp', title: tr('hub.mode_mcp'), icon: 'plug' },
       ]}
       onChange={(v) => setAgentMode(v as AgentMode)}
       testID="hub-mode"

@@ -13,7 +13,7 @@ import { ListRow } from '../ui/list';
 import type { RpcInput, RpcResults } from '../../core/operation-rpc.ts';
 import { here, scoped, type Win } from '../scope';
 import { rpc, type Note } from '../api';
-import { composition, noteAt, quote, refresh, shownNotes, timeline } from '../store';
+import { composition, noteAt, noteComposition, quote, refresh, shownNotes, timeline } from '../store';
 import { onRail } from '../panels';
 import { span } from './draft';
 import { agentMode } from './agent-access';
@@ -75,7 +75,7 @@ function Row(props: { n: Note; index: number; count: number }) {
       icon="message-square-plus"
       headline={n.text}
       // a picture or a text has no clock: no time, and a press opens the comment over it (its circled part drawn again)
-      supporting={`${n.layer ?? n.track ?? (composition() || n.on?.slice(n.on.indexOf(':') + 1))}${timeline() ? ` · ${span(n.t, n.to)}` : ''}${said()}`}
+      supporting={`${n.layer ?? n.track ?? n.on?.slice(n.on.indexOf(':') + 1) ?? noteComposition()}${timeline() ? ` · ${span(n.t, n.to)}` : ''}${said()}`}
       onPress={() => (timeline() ? seek(n.t) : noteFocused.set(n.id))}
       trailing={
         <>
