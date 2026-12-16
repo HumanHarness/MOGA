@@ -112,7 +112,7 @@ export type Still = {
   frame: number;
   t: number;
   file: string;
-  /** what it drew as boxes, said as a warning: characters no face it was given has */
+  /** the characters it drew as boxes, which no face it was given has: add a font that has them */
   noGlyph?: string;
 };
 /** A box on a frame, in its own pixels. */

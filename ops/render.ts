@@ -31,15 +31,7 @@ export type { Job, JobStatus, Progress } from './render-jobs.ts';
 
 export type Theme = 'light' | 'dark';
 export type StagePage = Page & { errors: string[] };
-export type Still = {
-  frame: number;
-  t: number;
-  file: string;
-  /** words before its time in a sheet's band */
-  label?: string;
-  /** the characters it drew as boxes: no face it was given has them */
-  noGlyph?: string;
-};
+export type Still = { frame: number; t: number; file: string; /** words before its time in a sheet's band */ label?: string; noGlyph?: string };
 export type DocStills = { theme?: Theme; outDir: string; scale?: number /* px a CSS px */; clip?: Crop };
 export type VideoResult = {
   out: string;
