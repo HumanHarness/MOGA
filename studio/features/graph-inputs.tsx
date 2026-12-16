@@ -15,6 +15,7 @@ import { pickTsx } from './tsx-picked';
 import { reveal, revealAttribute } from './tsx-nodes';
 import { byName, focusParam, params, shown } from './params';
 import { mappedValue, readMap } from '../../core/tsx-mapping.ts';
+import { mappingInputValue } from './mapping-value';
 import { showMapping } from './graph-focus';
 import { graphMapping } from './graph-mapping';
 
@@ -32,10 +33,8 @@ function endpoint(e: Dependency['to']) {
   const src = 'el' in at ? at.el.attrs[e.attr] : undefined;
   const m = src && readMap(src);
   if (m) {
-    const source = byName().get(m.element + '/' + m.attr);
-    if (source && params()) {
-      return name(e) + ' = ' + Number(mappedValue(m, Number(shown(params()!, source))).toFixed(3));
-    }
+    const n = mappedValue(m, mappingInputValue(m));
+    if (Number.isFinite(n)) return name(e) + ' = ' + Number(n.toFixed(3));
   }
   const v = x && params() ? shown(params()!, x) : 'el' in at ? at.el.attrs[e.attr] : undefined;
   return name(e) + (v === undefined ? '' : ' = ' + String(v).slice(0, 65));

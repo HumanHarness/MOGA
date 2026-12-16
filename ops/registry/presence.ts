@@ -1,6 +1,10 @@
+import { attributeSchema, comparisonSchema } from '../../core/place-link.ts';
 // Who is on this project on this computer (docs/decisions/studio.md#presence): the people's Studio windows and the agents
 // calling operations. presence lists them; presence_set is how a Studio window says it is there and where; show_in_studio
 // is how an agent points the person's Studio at what it means.
+import { readTsx } from '../tsx-nodes.ts';
+import { findElement } from '../../core/tsx-attr.ts';
+import { instanceAttrs } from '../../core/tsx-inputs.ts';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -21,7 +25,7 @@ export { callStarts } from '../presence-agent.ts';
 type Source = Omit<ComparisonSource, 'version'> & { version?: string };
 
 /** Pin a current composition only if the version already holds those bytes. Showing never records an edit. */
-function comparison(project: Project, sources: Source[]): ComparisonSource[] {
+export function comparison(project: Project, sources: Source[]): ComparisonSource[] {
   const names = new Set(compositionNames(project));
   const latest = head(project);
   const seen = new Set<string>();
@@ -53,6 +57,26 @@ function comparison(project: Project, sources: Source[]): ComparisonSource[] {
   });
 }
 
+export function checkProperty(project: Project, i: Record<string, unknown>) {
+  if (i.attr === undefined && i.element === undefined) return;
+  if (
+    typeof i.element !== 'string' ||
+    !i.element ||
+    i.element.length > 512 ||
+    typeof i.composition !== 'string' ||
+    !compositionNames(project).includes(i.composition) ||
+    i.asset ||
+    i.reference ||
+    i.diff ||
+    i.guide ||
+    i.compare
+  )
+    throw Error('Give a composition and an element path for this link');
+  const { tree } = readTsx(project.dir, 'compositions/' + i.composition + '.tsx');
+  const found = findElement(tree, i.element);
+  if ('why' in found) throw Error(found.why);
+  if (i.attr !== undefined && (typeof i.attr !== 'string' || !Object.hasOwn(instanceAttrs(found.el, tree), i.attr))) throw Error('Unknown TSX attribute');
+}
 export const PRESENCE_OPERATIONS: Operation[] = [
   {
     name: 'presence',
@@ -94,33 +118,8 @@ export const PRESENCE_OPERATIONS: Operation[] = [
       type: 'object',
       properties: {
         composition: S.composition,
-        compare: {
-          type: 'array',
-          minItems: 2,
-          maxItems: 4,
-          description:
-            'Compare distinct composition, branch and version combinations side by side, starting at t. Give explicit versions for replay from chat.',
-          items: {
-            type: 'object',
-            required: ['composition'],
-            additionalProperties: false,
-            properties: {
-              composition: { type: 'string', minLength: 1, description: 'Composition name from this project, without the file extension' },
-              branch: {
-                type: 'string',
-                pattern: '^\\S(?:.*\\S)?$',
-                maxLength: 120,
-                description: 'TSX project branch from fork_branch. Give its version from read_branch, or omit version to pin its head.',
-              },
-              version: {
-                type: 'string',
-                minLength: 1,
-                description: 'Full version from the named branch or history. Without a branch, now uses live files, omission pins saved files or uses now.',
-              },
-              title: { type: 'string', pattern: '\\S', description: 'Short name to show beside this composition and version' },
-            },
-          },
-        },
+        compare: comparisonSchema,
+        attr: attributeSchema,
         asset: { type: 'string', description: 'Asset name, instead of composition' },
         t: { type: 'number', minimum: 0, description: 'Second to go to' },
         element: { type: 'string', description: 'An element to pick (an element id is the same in every composition nested in it)' },
@@ -168,6 +167,7 @@ export const PRESENCE_OPERATIONS: Operation[] = [
       },
     },
     run: (ctx, i) => {
+      if (i.attr !== undefined) checkProperty(ctx.project, i);
       if (i.compare) {
         if (Object.keys(i).some((key) => key !== 'compare' && key !== 't')) throw new Error('give compare with only an optional t');
         i.compare = comparison(ctx.project, i.compare);

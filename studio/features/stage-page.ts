@@ -28,6 +28,8 @@ export const engineRefused = scoped<{ composition: string; reason: string } | nu
  * the phone app, where the app hands the stage its document), unless the engine refused it; the DOM stage otherwise. */
 export const stagePage = scopedComputed(() =>
   (!handsDoc() && !!tsxShown()) ||
+  // a reference video drawn natively, frame by frame, as a composition of its own (ops/engine-preview.ts referencePreview)
+  (supportsNativePreview && nativePreview() && enginePreview() && !handsDoc() && !!reference()) ||
   (enginePreview() && !handsDoc() && !!composition() && !reference() && !asset() && engineRefused()?.composition !== composition())
     ? 'engine-stage'
     : 'stage',

@@ -6,14 +6,53 @@
 //   local=<project id>           the project on this computer (p…), tried first, so a reload needs no network
 //   c=<composition> | a=<asset> | r=<reference video>   the tab in front (one of them)
 //   diff=<version> | diff=<from>..<to>   a change looked at before and after: a version against the one before it, or two versions
+//   element=<TSX path> & attr=<input>   focus a composition's node or its input
+//   compare=<JSON>                two to four saved compositions in order, pinned to versions
 //   t=<seconds>                  where the playhead stands
 // Anything else in the address is left alone. Every value is checked here, since anyone can make a link.
+
+import type { ComparisonSource } from './history.ts';
+export const comparisonSchema = {
+  type: 'array',
+  minItems: 2,
+  maxItems: 4,
+  description: 'Compare distinct composition, branch and version combinations side by side, starting at t. Give explicit versions for replay from chat.',
+  items: {
+    type: 'object',
+    required: ['composition'],
+    additionalProperties: false,
+    properties: {
+      composition: { type: 'string', minLength: 1, description: 'Composition name from this project, without the file extension' },
+      branch: {
+        type: 'string',
+        pattern: '^\\S(?:.*\\S)?$',
+        maxLength: 120,
+        description: 'TSX project branch from fork_branch. Give its version from read_branch, or omit version to pin its head.',
+      },
+      version: {
+        type: 'string',
+        minLength: 1,
+        description: 'Full version from the named branch or history. Without a branch, now uses live files, omission pins saved files or uses now.',
+      },
+      title: { type: 'string', pattern: '\\S', description: 'Short name to show beside this composition and version' },
+    },
+  },
+} as const;
+export const attributeSchema = {
+  type: 'string',
+  minLength: 1,
+  maxLength: 128,
+  description: 'A TSX attribute on element. Open its mapping in the graph when driven.',
+} as const;
 
 export type PlaceTab = { kind: 'composition' | 'asset' | 'reference'; name: string };
 export type Place = {
   project?: string;
   local?: string;
   tab?: PlaceTab;
+  element?: string;
+  attr?: string;
+  compare?: ComparisonSource[];
   diff?: { from?: string; to: string };
   t?: number;
 };
@@ -27,9 +66,41 @@ const CLOUD = /^pj[a-z2-7]{20}$/;
 const LOCAL = /^p[0-9a-f]{10}$/;
 const VERSION = /^[A-Za-z0-9_-]{1,64}$/;
 const TAB_KEYS = { c: 'composition', a: 'asset', r: 'reference' } as const;
-const KEYS = ['project', 'local', 'c', 'a', 'r', 'diff', 't'];
+const KEYS = ['project', 'local', 'c', 'a', 'r', 'diff', 't', 'element', 'attr', 'compare'];
 /** A name a tab shows: a composition's or asset's name, a reference's path. Never empty, never a line break. */
 const fine = (s: string | null): s is string => !!s && s.length <= 512 && ![...s].some((ch) => ch.charCodeAt(0) < 32);
+
+function grid(raw: string | null): ComparisonSource[] | undefined {
+  if (!raw || raw.length > 16384) return;
+  try {
+    const values: unknown = JSON.parse(raw);
+    if (!Array.isArray(values) || values.length < 2 || values.length > 4) return;
+    const seen = new Set<string>();
+    const out: ComparisonSource[] = [];
+    for (const v of values) {
+      if (
+        !v ||
+        typeof v.composition !== 'string' ||
+        !fine(v.composition) ||
+        v.composition.split('/').some((x: string) => !x || x === '.' || x === '..') ||
+        v.composition.includes('\\') ||
+        typeof v.version !== 'string' ||
+        !VERSION.test(v.version) ||
+        v.version === 'now'
+      )
+        return;
+      if (v.branch !== undefined && (typeof v.branch !== 'string' || !fine(v.branch) || v.branch.trim() !== v.branch || [...v.branch].length > 120)) return;
+      if (v.title !== undefined && (typeof v.title !== 'string' || !fine(v.title) || !v.title.trim())) return;
+      const key = JSON.stringify([v.composition, v.branch, v.version]);
+      if (seen.has(key)) return;
+      seen.add(key);
+      out.push({ composition: v.composition, version: v.version, ...(v.branch ? { branch: v.branch } : {}), ...(v.title ? { title: v.title } : {}) });
+    }
+    return out;
+  } catch {
+    return;
+  }
+}
 
 /** The place an address names (an empty place when it names none, or is no address). */
 export function parsePlace(href: string | null | undefined): Place {
@@ -56,6 +127,14 @@ export function parsePlace(href: string | null | undefined): Place {
     const parts = diff.split('..');
     if (parts.length <= 2 && parts.every((x) => VERSION.test(x))) out.diff = parts.length === 2 ? { from: parts[0]!, to: parts[1]! } : { to: parts[0]! };
   }
+  const compare = grid(q.get('compare'));
+  const element = q.get('element'),
+    attr = q.get('attr');
+  if (compare && !out.diff && !out.tab) out.compare = compare;
+  if (out.tab?.kind === 'composition' && !out.diff && fine(element) && element.split('/').every((k) => k && k !== '.' && k !== '..')) {
+    out.element = element;
+    if (fine(attr) && attr.length <= 128) out.attr = attr;
+  }
   const t = Number(q.get('t'));
   if (q.has('t') && Number.isFinite(t) && t >= 0) out.t = +t.toFixed(3);
   return out;
@@ -71,6 +150,11 @@ export function placeHref(base: string, p: Place): string {
   if (p.project) u.searchParams.set('project', p.project);
   if (p.local) u.searchParams.set('local', p.local);
   if (p.tab) u.searchParams.set(p.tab.kind === 'composition' ? 'c' : p.tab.kind === 'asset' ? 'a' : 'r', p.tab.name);
+  if (p.compare && !p.diff && !p.tab) u.searchParams.set('compare', JSON.stringify(p.compare));
+  if (p.element && p.tab?.kind === 'composition' && !p.diff) {
+    u.searchParams.set('element', p.element);
+    if (p.attr) u.searchParams.set('attr', p.attr);
+  }
   if (p.diff) u.searchParams.set('diff', p.diff.from ? `${p.diff.from}..${p.diff.to}` : p.diff.to);
   if (p.t !== undefined) u.searchParams.set('t', String(+p.t.toFixed(3)));
   return u.href;

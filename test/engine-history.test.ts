@@ -115,7 +115,9 @@ export default (<Composition id="main" width={1280} height={720} fps={30} durati
   assert.equal(c!.version, d!.version);
   await show([{ composition, branch: 'A' }, b, c, d]);
   assert.deepEqual(notice().compare, sources);
+  const links = (await registry.run('link', { compare: [{ composition, branch: 'A' }, b, c, d], t: 1.5 }, ctx)) as { desktop: string };
   await edit('A', a!.version, 55);
+  assert.deepEqual(JSON.parse(new URL(links.desktop).searchParams.get('compare')!), sources);
   await show(sources);
   assert.deepEqual(notice().compare, sources);
   for (const [i, { branch, version }] of sources.entries()) {

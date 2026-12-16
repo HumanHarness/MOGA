@@ -5,7 +5,7 @@
 // (stage-view.tsx), each version of a compare (compare.tsx) and a Hub item before it is imported (market-stage.tsx),
 // each with a renderer of its own. Picking and following are asked of the engine's protocol session the renderer holds
 // (`asks`, answered with `answer`), as the engine page asks its worker: `follow`, `pick`, `hit`, `drawn`, `near`,
-// `values` and `solo`. Not yet: `tune`, sound.
+// `values` and `solo`. A tune is set in the source the renderer loaded, as the engine page sets it. Not yet: sound.
 import { cleanup, gpuView, signal, untracked, type WebViewRef } from 'nsh';
 import { nearestOver } from '../../core/near.ts';
 import { pickAnswer, type Under } from '../../core/pick-under.ts';
@@ -14,14 +14,37 @@ import { base } from '../api';
 import { bind, here } from '../scope';
 
 type Rate = { num: number; den: number };
-type Loaded = { width: number; height: number; fps: number; rate: Rate; duration: number; pickable: Record<string, string>; tracks: boolean };
+type Loaded = {
+  width: number;
+  height: number;
+  fps: number;
+  rate: Rate;
+  duration: number;
+  pickable: Record<string, string>;
+  tracks: boolean;
+};
 /** core/preview-boxes.ts `PreviewBox`, as the engine answers it: the local box's corners in frame pixels. */
 type EngineBox = { id: string; quad: [number, number][]; visible: boolean; within?: string[] };
 type Ask = { id: number; ask: object };
 type Answer = { id: number; answer?: unknown; error?: string };
+/** Values tuned by hand and not yet written, by element and prop (preview-stage.ts `Tuned`). */
+type Tuned = Record<string, Record<string, unknown>>;
+/** A tune as the renderer takes it: the values, and the load's source fetched with them, for a tune it cannot set in
+ * the source it holds. */
+type Tune = { over: Tuned | null; url: string; asWritten: boolean };
 const makeStage = () =>
   gpuView<
-    { load: string | null; t: number; plays: number; playing: boolean; request: number; follow: string[]; asks: Ask[]; realTime: boolean | null },
+    {
+      load: string | null;
+      t: number;
+      plays: number;
+      playing: boolean;
+      request: number;
+      follow: string[];
+      asks: Ask[];
+      realTime: boolean | null;
+      tune: Tune | null;
+    },
     {
       loaded: Loaded;
       error: { message: string };
@@ -30,10 +53,11 @@ const makeStage = () =>
       shown: { request: number; t: number };
       answer: Answer;
       waiting: { waiting: boolean };
+      tuned: { error?: string };
     }
   >('moga/stage', {
-    props: ['load', 't', 'plays', 'playing', 'request', 'follow', 'asks', 'realTime'],
-    events: ['loaded', 'error', 'time', 'ended', 'shown', 'answer', 'waiting'],
+    props: ['load', 't', 'plays', 'playing', 'request', 'follow', 'asks', 'realTime', 'tune'],
+    events: ['loaded', 'error', 'time', 'ended', 'shown', 'answer', 'waiting', 'tuned'],
   });
 /** Made the first time it is shown: only where the native preview runs (macOS), never on the web. */
 let made: ReturnType<typeof makeStage> | null = null;
@@ -44,13 +68,14 @@ type Msg = {
   type: string;
   /** a "pace" message's choice: real time, exact, or null for the composition's own */
   realTime?: boolean | null;
+  /** a reference video, drawn as a composition of its own (/api/engine-source?reference=) */
+  reference?: string;
   t?: number;
   to?: number;
   request?: number;
   seq?: number;
   composition?: string;
   tsx?: string;
-  tune?: unknown;
   /** a Hub package and one of its items (`component:<tag>`, `composition:<name>`), played before it is imported */
   package?: string;
   item?: string;
@@ -70,21 +95,25 @@ type Msg = {
   hidden?: string[];
   max?: number;
   wants?: { id: string; attr: string }[];
+  /** a load's or a `tune` message's values tuned and not yet written */
+  tune?: Tuned | null;
 };
 
 /** What `/api/engine-source` is asked for a load, as the engine page asks it (runtime/engine-stage.ts `source`): a
- * composition (in TSX, or converted) or a Hub package's item, each at a version or on a branch when named. */
+ * composition (in TSX, or converted), a reference video, or a Hub package's item, each at a version or on a branch when named. */
 function sourceUrl(m: Msg): string {
-  const what: Record<string, string> = m.package
-    ? { package: m.package, item: m.item ?? '', ...(m.theme ? { theme: m.theme } : {}) }
-    : m.tsx
-      ? { tsx: m.tsx }
-      : { composition: m.composition ?? '', ...(m.theme ? { theme: m.theme } : {}) };
+  const what: Record<string, string> = m.reference
+    ? { reference: m.reference }
+    : m.package
+      ? { package: m.package, item: m.item ?? '', ...(m.theme ? { theme: m.theme } : {}) }
+      : m.tsx
+        ? { tsx: m.tsx }
+        : { composition: m.composition ?? '', ...(m.theme ? { theme: m.theme } : {}) };
   const q = new URLSearchParams({
-    ...(m.tsx && m.tune ? { tune: JSON.stringify(m.tune) } : {}),
     ...what,
     ...(m.version !== undefined ? { version: m.version } : {}),
     ...(m.branch !== undefined ? { branch: m.branch } : {}),
+    ...(m.tune ? { tune: JSON.stringify(m.tune) } : {}),
   });
   return `${base()}/api/engine-source?${q}`;
 }
@@ -127,6 +156,9 @@ export function EngineView(props: {
   const asks = signal<Ask[]>([]);
   /** how it plays, as the person chose (preview-stage.ts `realTimeChoice`), or null for the composition's own */
   const realTime = signal<boolean | null>(null);
+  const tuned = signal<Tune | null>(null);
+  /** the last load, which a tune redraws with its values */
+  let loaded: Msg | null = null;
   let seq: number | undefined;
   /** the version and branch the last load named, said again when it has loaded (as the engine page says what the
    * server answered: compare.tsx checks a version's side shows that version) */
@@ -164,7 +196,10 @@ export function EngineView(props: {
   }
 
   const rate = () => meta?.rate ?? { num: 30, den: 1 };
-  const at = (seconds: number) => ({ frame: frameOf(seconds, rate()), rate: rate() });
+  const at = (seconds: number) => ({
+    frame: frameOf(seconds, rate()),
+    rate: rate(),
+  });
   const owners = () => meta?.pickable ?? {};
   const withScenes = (got: { id: string; box: Box }[]) =>
     got.flatMap(({ id, box }) => {
@@ -230,7 +265,13 @@ export function EngineView(props: {
             first ||= d.scene;
             seen.add(d.element);
           }
-        return say({ type: 'hit', seq: m.seq, scene: first, layers: [...seen], boxes: {} });
+        return say({
+          type: 'hit',
+          seq: m.seq,
+          scene: first,
+          layers: [...seen],
+          boxes: {},
+        });
       }
       const got = await inRegion(typeof m.t === 'number' ? m.t : now);
       return say({
@@ -243,10 +284,23 @@ export function EngineView(props: {
     }
     if (m.type === 'values') {
       const wants = m.wants ?? [];
-      const got = await ask<unknown[]>({ op: 'values', at: at(typeof m.t === 'number' ? m.t : now), wants });
-      return say({ type: 'values', seq: m.seq, values: Object.fromEntries(wants.map(({ id, attr }, i) => [`${id}/${attr}`, got[i] ?? null])) });
+      const got = await ask<unknown[]>({
+        op: 'values',
+        at: at(typeof m.t === 'number' ? m.t : now),
+        wants,
+      });
+      return say({
+        type: 'values',
+        seq: m.seq,
+        values: Object.fromEntries(wants.map(({ id, attr }, i) => [`${id}/${attr}`, got[i] ?? null])),
+      });
     }
-    if (m.type === 'drawn') return say({ type: 'drawn', seq: m.seq, drawn: await drawnAt(typeof m.t === 'number' ? m.t : now) });
+    if (m.type === 'drawn')
+      return say({
+        type: 'drawn',
+        seq: m.seq,
+        drawn: await drawnAt(typeof m.t === 'number' ? m.t : now),
+      });
     if (m.type === 'near') {
       const times = timesOf(m);
       const frames = await Promise.all(times.map(drawnAt));
@@ -274,7 +328,11 @@ export function EngineView(props: {
       }
       if (m.type === 'load') {
         seq = m.seq;
-        pinned = { ...(m.version !== undefined ? { version: m.version } : {}), ...(m.branch !== undefined ? { branch: m.branch } : {}) };
+        loaded = m;
+        pinned = {
+          ...(m.version !== undefined ? { version: m.version } : {}),
+          ...(m.branch !== undefined ? { branch: m.branch } : {}),
+        };
         playing.set(false);
         // its number first: each load is answered, the same source again too
         load.set(`${m.seq ?? 0} ${sourceUrl(m)}`);
@@ -288,6 +346,13 @@ export function EngineView(props: {
         t.set(now);
         plays.set(untracked(plays) + 1);
         playing.set(true);
+      } else if (m.type === 'tune') {
+        // a version is drawn as it was written, never tuned (as the engine page draws it)
+        if (!loaded || loaded.version !== undefined) return;
+        const over = m.tune ?? null;
+        loaded = { ...loaded, tune: over };
+        // a new object each time: the same values again are drawn again too
+        tuned.set({ over, url: sourceUrl(loaded), asWritten: !!loaded.tsx });
       } else if (m.type === 'pace') {
         realTime.set(typeof m.realTime === 'boolean' ? m.realTime : null);
       } else if (m.type === 'pause') {
@@ -296,7 +361,12 @@ export function EngineView(props: {
         playing.set(false);
         say({ type: 'time', t: now });
       } else {
-        handle(m).catch((err: unknown) => say({ type: 'error', message: String((err as Error)?.message ?? err) }));
+        handle(m).catch((err: unknown) =>
+          say({
+            type: 'error',
+            message: String((err as Error)?.message ?? err),
+          }),
+        );
       }
     },
   } as unknown as WebViewRef;
@@ -320,6 +390,7 @@ export function EngineView(props: {
       follow={followIds()}
       asks={asks()}
       realTime={realTime()}
+      tune={tuned()}
       onLoaded={bind((d: Loaded) => {
         meta = d;
         say({
@@ -345,6 +416,9 @@ export function EngineView(props: {
         say(d.boxes && follow.length ? { type: 'time', t: d.t, boxes: withScenes(toBoxes(d.boxes)) } : { type: 'time', t: d.t });
       })}
       onAnswer={bind(answered)}
+      onTuned={bind((d: { error?: string }) => {
+        if (d.error !== undefined) say({ type: 'error', message: d.error });
+      })}
       onWaiting={bind((d: { waiting: boolean }) => say({ type: 'waiting', waiting: d.waiting }))}
       onEnded={bind(() => {
         playing.set(false);

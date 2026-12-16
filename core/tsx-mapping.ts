@@ -1,10 +1,12 @@
+import { bezier } from './core.ts';
+import type { MappingCurve } from './mapping-input.ts';
 import { controls, rangeOf } from './tool-bindings.ts';
 import { instanceAttrs, trackKind } from './tsx-inputs.ts';
 import { findElement } from './tsx-attr.ts';
 import type { TsxTree, TsxEl } from './tsx-tree.ts';
 import { dependencies } from './tsx-dependencies.ts';
 import { windowOf } from './tsx-time.ts';
-import type { Mapping, MappingInput, MappingPlan } from './mapping-input.ts';
+import type { Driver, Mapping, MappingInput, MappingPlan } from './mapping-input.ts';
 import { sourceOf, valueOf } from './tsx-values.ts';
 
 export type { Mapping } from './mapping-input.ts';
@@ -12,12 +14,24 @@ const id = /^[\w-]+$/;
 import { mapSource } from './mapping-input.ts';
 export { mapSource };
 export function readMap(src: string): Mapping | null {
-  if (/["'][^"']*\s[^"']*["']/.test(src.replace(/['"]\s*,\s*['"]/g, ','))) return null;
-  const s = src
+  if (Array.from(src.matchAll(/(['"])(.*?)\1/g)).some((match) => /\s/.test(match[2]!))) return null;
+  let s = src
     .replace(/\s+/g, '')
     .replaceAll('"', "'")
     .replace(/^\{(?:\(t\)|t)=>/, '')
     .replace(/\}$/, '');
+  const original = s;
+  let curve: MappingCurve | undefined;
+  const wrapper = /^([^*]+\*)ease\(('smooth'|'inQuad'|\[[^\]]+\]),(clamp\(.+\))\)$/.exec(s);
+  const step = /^([^*]+\*)\((clamp\(.+\))>=0\.5\?1:0\)$/.exec(s);
+  if (wrapper) {
+    const name = wrapper[2]!;
+    curve = name === "'smooth'" ? 'smooth' : name === "'inQuad'" ? 'quad' : (name.slice(1, -1).split(',').map(Number) as [number, number, number, number]);
+    s = wrapper[1]! + wrapper[3]!;
+  } else if (step) {
+    curve = 'step';
+    s = step[1]! + step[2]!;
+  }
   const number = String.raw`(-?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)`;
   const read = String.raw`prop\('([\w-]+)','([\w-]+)'\)`;
   const sample = new RegExp(`^${number}\\+${number}\\*(\\(1-)?${read}(\\))?$`).exec(s);
@@ -28,19 +42,62 @@ export function readMap(src: string): Mapping | null {
   }
   const full = new RegExp(String.raw`^${number}\+\(${number}-\(\1\)\)\*(clamp\()?\(\(${read}-\(${number}\)\)\/\(${number}-\(\6\)\)\)(,0,1\))?$`).exec(s);
   if (!full || !!full[3] !== !!full[8]) return null;
-  return { low: Number(full[1]), high: Number(full[2]), clamp: !!full[3], element: full[4]!, attr: full[5]!, min: Number(full[6]), max: Number(full[7]) };
+  const m = {
+    low: Number(full[1]),
+    high: Number(full[2]),
+    element: full[4]!,
+    attr: full[5]!,
+    min: Number(full[6]),
+    max: Number(full[7]),
+    clamp: !!full[3],
+    ...(curve ? { curve } : {}),
+  };
+  if (curve) {
+    try {
+      if (
+        mapSource(m)
+          .replace(/\s+/g, '')
+          .replace(/^\{\(t\)=>/, '')
+          .slice(0, -1) !== original
+      )
+        return null;
+    } catch {
+      return null;
+    }
+  }
+  return m;
 }
 
+const retimed = (el: TsxEl) => ['start', 'duration', 'time', 'offset', 'loop', 'speed', 'inPoint'].some((k) => k in el.attrs);
 export function drivers(tree: TsxTree) {
-  return controls(tree).flatMap((c) => {
+  const list: Driver[] = controls(tree).flatMap((c) => {
     const r = rangeOf(c);
     if (c.type !== 'slider' || typeof c.element !== 'string' || typeof c.attr !== 'string' || !r || !id.test(c.element) || !id.test(c.attr)) return [];
     const item = findElement(tree, c.element);
-    if (!('el' in item) || item.el.tag !== 'Null' || item.path.length !== 2 || c.attr !== 'value') return [];
+    if (!('el' in item) || item.el.tag !== 'Null' || retimed(item.el) || item.path.length !== 2 || c.attr !== 'value') return [];
     const src = instanceAttrs(item.el, tree)[c.attr];
     if (!src || trackKind(tree, item.el, c.attr, src) !== 'number') return [];
     return [{ element: c.element, attr: c.attr, min: r.min, max: r.max }];
   });
+  for (const el of tree.root[0]?.children ?? []) {
+    if (el.tag === 'Null' || !id.test(el.id) || retimed(el)) continue;
+    for (const [attr, src] of Object.entries(instanceAttrs(el, tree))) {
+      if (!id.test(attr)) continue;
+      const m = readMap(src);
+      if (!m && trackKind(tree, el, attr, src) !== 'number') continue;
+      const declared = tree.definitions?.[el.tag]?.inputs?.[attr];
+      const v = valueOf(src);
+      const values = m ? [m.low, m.high] : v.kind === 'keys' ? v.stops.map((k) => Number(k.value)) : v.kind === 'number' ? [v.n] : [];
+      let min = declared?.min ?? 0,
+        max = declared?.max ?? 1;
+      for (const n of values) {
+        if (declared?.min === undefined) min = Math.min(min, n);
+        if (declared?.max === undefined) max = Math.max(max, n);
+      }
+      if (min < max) list.push({ element: el.id, attr, min, max });
+    }
+  }
+  return list;
 }
 export function mapTargets(tree: TsxTree) {
   const out: { element: string; attr: string; src: string; expected: string | null; map: Mapping | null; locked: boolean }[] = [];
@@ -77,7 +134,10 @@ export function checkedMap(tree: TsxTree, element: string, attr: string, value: 
 
 export function mappedValue(m: Mapping, n: number) {
   const f = (n - m.min) / (m.max - m.min);
-  return m.low + (m.high - m.low) * (m.clamp ? Math.max(0, Math.min(1, f)) : f);
+  const u = m.clamp ? Math.max(0, Math.min(1, f)) : f;
+  const c = m.curve;
+  const progress = Array.isArray(c) ? bezier(u, c) : c === 'quad' ? u * u : c === 'smooth' ? u * u * (3 - 2 * u) : c === 'step' ? Number(u >= 0.5) : u;
+  return m.low + (m.high - m.low) * progress;
 }
 
 export function protectDriven(src: string | undefined, attr: string) {
@@ -91,7 +151,8 @@ function independentKeys(tree: TsxTree, target: string, m: Mapping) {
   const from = findElement(tree, m.element),
     to = findElement(tree, target);
   if ('why' in from || 'why' in to) throw Error('Mapping endpoint missing');
-  const src = from.el.attrs[m.attr];
+  if (m.curve && m.curve !== 'linear') throw Error('Keep the nonlinear mapping: converting only endpoints would change the motion');
+  const src = instanceAttrs(from.el, tree)[m.attr];
   const v = src ? valueOf(src) : null;
   if (!v || !(v.kind === 'number' || (v.kind === 'keys' && v.numeric))) throw Error('Expected a numeric control');
   const ends = [from, to].map((e) => windowOf(tree, e.path));
@@ -128,12 +189,17 @@ export function planMapping(tree: TsxTree, element: string, input: MappingInput)
   if (input.expected !== undefined && expected !== input.expected) throw Error('Source changed. Read element_params again.');
   if (input.action === 'keys') {
     if (!old) throw Error('No mapping to convert to keys');
-    if (['low', 'high', 'min', 'max', 'driver', 'clamp'].some((field) => field in input)) throw Error('Convert the existing mapping before changing keys');
+    if (['low', 'high', 'min', 'max', 'driver', 'driverAttr', 'curve', 'clamp'].some((field) => field in input))
+      throw Error('Convert the existing mapping before changing keys');
     return { element: path, attr: input.attr, expected, value: independentKeys(tree, path, old), before: old, after: null };
   }
-  const driver = drivers(tree).find((d) => d.element === (input.driver ?? old?.element));
-  if (!driver) throw Error('Choose a declared Null slider from drivers');
-  const keep = driver.element === old?.element ? old : null;
+  const attr = input.driverAttr ?? (input.driver === undefined || input.driver === old?.element ? old?.attr : undefined) ?? 'value';
+  const driver = drivers(tree).find((d) => d.element === (input.driver ?? old?.element) && d.attr === attr);
+  if (!driver) throw Error('Choose a slider or earlier numeric input from drivers');
+  const keep = driver.element === old?.element && driver.attr === old.attr ? old : null;
+  const choice = input.curve ?? old?.curve ?? 'linear';
+  if (Array.isArray(choice) && choice.length !== 4) throw Error('A Bézier curve needs four coordinates');
+  const curve: MappingCurve = Array.isArray(choice) ? [choice[0]!, choice[1]!, choice[2]!, choice[3]!] : choice;
   const after: Mapping = {
     element: driver.element,
     attr: driver.attr,
@@ -141,7 +207,8 @@ export function planMapping(tree: TsxTree, element: string, input: MappingInput)
     max: input.max ?? keep?.max ?? driver.max,
     low: input.low ?? old?.low ?? 0,
     high: input.high ?? old?.high ?? 1,
-    clamp: input.clamp ?? old?.clamp ?? true,
+    clamp: input.clamp ?? (curve !== 'linear' || (old?.clamp ?? true)),
+    ...(curve !== 'linear' ? { curve } : {}),
   };
   const value = mapSource(after);
   checkedMap(tree, path, input.attr, value);
