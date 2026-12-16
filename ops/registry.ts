@@ -71,16 +71,7 @@ import {
 import { notesOf, placeNotes } from './feedback.ts';
 import { opening } from './registry/feedback-recall.ts';
 import { notesFor, notesOnFor, unreadOn, whoOf, withUnread } from './inbox.ts';
-import {
-  componentFiles,
-  componentsDir,
-  checkTag,
-  readProjectComponents,
-  scaffold as scaffoldComponent,
-  componentPaths,
-  writeComponent,
-  SOURCES as COMPONENT_SOURCES,
-} from './components.ts';
+import { componentFiles, componentsDir, checkTag, readProjectComponents, componentPaths, writeComponent, SOURCES as COMPONENT_SOURCES } from './components.ts';
 import { listSites } from './sites.ts';
 import { prepareProxy } from './proxy.ts';
 import { listMedia, listReferences, mediaKind, probeReference, referenceFile } from './references.ts';
@@ -582,37 +573,11 @@ export const OPERATIONS: Operation[] = tsxRouted([
     },
   }),
   {
-    name: 'new_component',
-    fr: 'FR1',
-    description:
-      'Start a project component (components/<tag>/): a custom element the project owns, used like a kit component by a "component" element (props.tag). Writes a working component.js (default export: a class extending HTMLElement with renderAt(t, props, ctx), drawn once per frame, deterministically) and its schema.json (props as JSON Schema; x-m3e-animatable marks numbers that can be keyframed as "attr:<prop>", x-m3e-text words to translate). Edit both with put_component (in TypeScript or JSX if you like), then look at it with preview_component.',
-    mutates: true,
-    input: {
-      type: 'object',
-      required: ['tag'],
-      properties: {
-        tag: { type: 'string', description: 'Custom element name: lowercase, with a hyphen, e.g. price-ticker' },
-        description: { type: 'string' },
-        tags: TAGS_INPUT,
-      },
-    },
-    positional: ['tag'],
-    run: (ctx, i) => {
-      const f = componentFiles(ctx.project.dir, i.tag);
-      if (fs.existsSync(f.dir) && fs.readdirSync(f.dir).length) throw new Error(`component "${i.tag}" exists already (put_component changes it)`);
-      const { code, schema } = scaffoldComponent(i.tag, i.description);
-      const { $id: _id, ...plain } = schema;
-      writeComponent(ctx.project.dir, i.tag, { name: 'component.js', code, schema: plain });
-      tagMade(ctx.project, 'component', i.tag, i.tags);
-      return { tag: i.tag, files: componentPaths(ctx.project.dir, i.tag), props: schema.properties, code };
-    },
-  },
-  {
     name: 'put_component',
     idempotent: true,
     fr: 'FR1',
     description:
-      "Create or replace a project component's source and/or props schema (components/<tag>/component.<file>, schema.json). code: an ES module whose default export is the element class, in JavaScript, TypeScript or JSX (file: component.js, .ts, .tsx, .jsx; default: the one there, else .js). Anything but a plain component.js is bundled into one module by MOGA (esbuild): it may import its own files in the folder and packages from the project's node_modules; JSX makes real DOM elements (SVG inside <svg>) unless the file asks for React (/** @jsxRuntime automatic */ /** @jsxImportSource react */). MOGA defines the tag and calls renderAt(t, props, ctx) every frame with t in seconds from the element's start, props typed and filled from the schema's defaults (colour tokens resolved for the theme), ctx { fps, frame, width, height, theme, seed, colors }. Draw only from t and props (no timers, Date or Math.random), so any frame renders the same in any order. schema: { title, description, properties }; with more than 6 params, give each its x-moga-group (the visible part of the picture it changes), else the answer's review lists the ones without. Both are checked first, and the source must build: a failure leaves the component as it was, with the file, line and column at fault. check: true only checks (the build included) and changes nothing. Look at it with preview_component.",
+      "For 0.x compatibility only. Create or replace a DOM component's source and/or props schema (components/<tag>/component.<file>, schema.json). code: an ES module whose default export is the element class, in JavaScript, TypeScript or JSX (file: component.js, .ts, .tsx, .jsx; default: the one there, else .js). Anything but a plain component.js is bundled into one module by MOGA (esbuild): it may import its own files in the folder and packages from the project's node_modules; JSX makes real DOM elements (SVG inside <svg>) unless the file asks for React (/** @jsxRuntime automatic */ /** @jsxImportSource react */). MOGA defines the tag and calls renderAt(t, props, ctx) every frame with t in seconds from the element's start, props typed and filled from the schema's defaults (colour tokens resolved for the theme), ctx { fps, frame, width, height, theme, seed, colors }. Draw only from t and props (no timers, Date or Math.random), so any frame renders the same in any order. schema: { title, description, properties }; with more than 6 params, give each its x-moga-group (the visible part of the picture it changes), else the answer's review lists the ones without. Both are checked first, and the source must build: a failure leaves the component as it was, with the file, line and column at fault. check: true only checks (the build included) and changes nothing. Look at it with preview_component.",
     mutates: true,
     input: {
       type: 'object',

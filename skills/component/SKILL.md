@@ -1,11 +1,24 @@
 ---
 name: component
-description: Write a project component (components/<tag>/) when a video needs an element the project does not have yet, drawn frame by frame with M3 Expressive's springs, tokens and shapes.
+description: Reuse parameterized TSX content across compositions and maintain a 0.x component during conversion.
 ---
 
-A project component is a custom element the project owns. An element uses it by its tag (`"type": "component"`, `props.tag`), so it keyframes, lints, translates and is reused. Reach for one when keyframes on plain layers would be a pile of rects; reach for a code layer instead for WebGL, a library or physics.
+## Reuse TSX content
 
-1. `search` kind component first: use one the project has when it fits (M3 Expressive's `m3e-*` elements come as `@m3e/*` packages: `import_package`). Otherwise `new_component <tag>` (a lowercase name with a hyphen) and read what it wrote.
+1. Check the project's TSX files and installed packages for a definition you can use.
+2. For a new definition, write `components/<name>.tsx`. Declare `export const params` and default-export a
+   function that returns MOGA elements. For a whole sequence, reuse a composition from `compositions/`.
+3. Import the file at the top of the composition, for example `import Badge from '../components/badge.tsx'`.
+   Place `<Badge id="first" />` and `<Badge id="second" />` with distinct ids. Set values and keyframes on each
+   placement. Use `put_composition` with `tsx` for the composition and `look` to check both placements.
+4. Use `<Html>` when the content needs a browser. A TSX definition that draws MOGA elements needs no DOM class.
+
+## Maintaining a 0.x project before conversion
+
+Use the following only for existing DOM components. Run `convert_project` on a copy and inspect its report.
+Check the resulting TSX or generated HTML page at the same frames. Undo if anything is missing.
+
+1. Read the old definition with `list_components <tag>`. Its element names the tag in `props.tag`.
 2. Write `component.tsx` with `put_component <tag> --file component.tsx` (or `.ts`, `.jsx`, `.js`). The default export is a class extending `HTMLElement` with `renderAt(t, props, ctx)`:
    - `t`: seconds since the scene began. `props`: the schema's props, typed, defaults filled in, colour tokens resolved for the theme.
    - Draw only from `t`, `props` and `ctx`. No timers, `requestAnimationFrame`, `Date`, CSS transitions or animations, or `Math.random`: any frame must render the same in any order. Build the DOM once (the first call), then only change it.

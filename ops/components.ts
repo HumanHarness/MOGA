@@ -316,7 +316,7 @@ export function writeComponent(projectDir: string, tag: string, w: { name?: Sour
   const f = componentFiles(projectDir, tag);
   if (w.code === undefined && w.schema === undefined) throw new Error('give code, schema or both');
   if (!fs.existsSync(f.dir) && (w.code === undefined || w.schema === undefined))
-    throw new Error(`component "${tag}" does not exist: give both code and schema, or start it with new_component`);
+    throw new Error(`component "${tag}" does not exist: give both code and schema`);
   if (w.schema !== undefined) checkSchema(tag, w.schema);
   const name = w.name ?? f.name ?? 'component.js';
   if (w.code !== undefined) checkSource(tag, name, w.code);
@@ -347,52 +347,4 @@ export function writeComponent(projectDir: string, tag: string, w: { name?: Sour
     }
     if (!fs.readdirSync(f.dir).length) fs.rmSync(f.dir, { recursive: true });
   }
-}
-
-/** A new component to start from: a working, deterministic element and its schema (new_component). */
-export function scaffold(tag: string, description = ''): { code: string; schema: ComponentSchema } {
-  const cls = tag.replace(/(^|-)([a-z0-9])/g, (_, _d, c: string) => c.toUpperCase());
-  const code = `// <${tag}>: drawn by MOGA once per frame through renderAt(t, props, ctx).
-// Keep it deterministic: the same t and props must always draw the same picture (no Date, timers or
-// Math.random; use ctx.seed if you need noise). Colours come in props already resolved from tokens.
-export default class ${cls} extends HTMLElement {
-  connectedCallback() {
-    if (this.shadowRoot) return;
-    const root = this.attachShadow({ mode: 'open' });
-    root.innerHTML = \`<style>
-      :host { display: grid; place-items: center; width: 100%; height: 100%; }
-      .label { font: 600 64px/1.1 var(--md-sys-typeface-brand, sans-serif); }
-    </style><div class="label"></div>\`;
-    this.label = root.querySelector('.label');
-  }
-  // t: seconds since the layer's scene began; props: the schema's props with defaults filled in
-  renderAt(t, props, ctx) {
-    if (!this.label) this.connectedCallback();
-    this.label.textContent = props.label;
-    this.label.style.color = props.color;
-    this.label.style.opacity = String(props.progress);
-    this.label.style.transform = \`translateY(\${(1 - props.progress) * 40}px)\`;
-  }
-}
-`;
-  const schema: ComponentSchema = {
-    $id: `project:component/${tag}`,
-    title: tag,
-    description: description || `The project's own <${tag}>.`,
-    properties: {
-      label: { type: 'string', title: 'Label', description: 'Text it shows', default: 'Hello', 'x-m3e-text': true },
-      color: { type: 'string', title: 'Colour', description: 'Text colour (a colour token)', default: '{md.sys.color.primary}', 'x-m3e-token': 'color' },
-      progress: {
-        type: 'number',
-        title: 'Progress',
-        description: 'How far it has entered, 0 to 1',
-        default: 1,
-        minimum: 0,
-        maximum: 1,
-        multipleOf: 0.01,
-        'x-m3e-animatable': true,
-      },
-    },
-  };
-  return { code, schema };
 }
