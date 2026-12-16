@@ -1,5 +1,6 @@
 // The transform box's gestures on the frame (docs/decisions/timeline.md §7.19), as After Effects' selection tool has them: a
-// drag on an element moves it, on a handle scales it, just outside a corner turns it, on the anchor with ⌘ or Ctrl held
+// drag on an element moves it, on a handle scales it, just outside a corner or on the turn handle above the box turns it,
+// on the anchor with ⌘ or Ctrl held
 // (one element) moves the anchor alone. Several picked elements share one box and change around its centre. Pure: frame pixels in, the
 // change transform_elements writes and the boxes as they will be drawn out, whichever renderer drew them.
 import { apply, boundsOf, inQuad, invert, multiply, quadOf, type Mat, type PreviewBox, type Pt, type Quad } from './preview-boxes.ts';
@@ -54,12 +55,25 @@ function onBox(b: PreviewBox, [x, y]: Pt): Pt {
 
 export const anchorAt = (b: PreviewBox): Pt => onBox(b, [b.anchorX, b.anchorY]);
 
+/** The turn handle, `stem` frame pixels out from the middle of the box's top edge, square to it (it turns with the
+ * box), as Figma and Keynote put it: the way to turn that shows, beside the ring just outside a corner. */
+export function turnHandle(b: PreviewBox, stem: number): { from: Pt; at: Pt } {
+  const from = onBox(b, [b.w / 2, 0]);
+  const [tl, tr] = b.quad;
+  const len = dist(tl, tr) || 1;
+  // square to the top edge, away from the box (its quad runs clockwise on screen)
+  const out: Pt = [(tr[1] - tl[1]) / len, -(tr[0] - tl[0]) / len];
+  return { from, at: [from[0] + out[0] * stem, from[1] + out[1] * stem] };
+}
+
 /** What a press at p takes hold of, nearest first: with `pan` held (⌘ or Ctrl, After Effects' Pan Behind), the anchor
- * (one element); a handle; the body; the ring just outside a corner. tol: a handle's reach in frame pixels. */
-export function grab(boxes: readonly PreviewBox[], p: Pt, tol: number, pan = false): Grab | null {
+ * (one element); the turn handle `stem` out (none at 0); a handle; the body; the ring just outside a corner. tol: a
+ * handle's reach in frame pixels. */
+export function grab(boxes: readonly PreviewBox[], p: Pt, tol: number, pan = false, stem = 0): Grab | null {
   if (!boxes.length) return null;
   const b = handleBox(boxes);
   if (pan && boxes.length === 1 && dist(anchorAt(b), p) <= tol) return { kind: 'anchor' };
+  if (stem > 0 && dist(turnHandle(b, stem).at, p) <= tol) return { kind: 'rotate' };
   const near = handles(b, tol)
     .map((h) => ({ h, d: dist(h.at, p) }))
     .sort((x, y) => x.d - y.d)[0];
