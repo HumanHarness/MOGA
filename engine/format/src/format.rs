@@ -1604,6 +1604,14 @@ fn frag_line(e: &JSXElement, n: usize) -> Option<Span> {
     None
 }
 
+/// Where the attribute `name` of an element is written.
+fn attr_span(e: &JSXElement, name: &str) -> Option<Span> {
+    e.opening_element.attributes.iter().find_map(|a| match a {
+        JSXAttributeItem::Attribute(a) if attr_name(a) == name => Some(a.span),
+        _ => None,
+    })
+}
+
 fn has_attr(e: &JSXElement, name: &str) -> bool {
     e.opening_element
         .attributes
@@ -3773,6 +3781,25 @@ fn switch(nodes: &mut [Node], solo: bool, in_solo: bool, muted: bool) {
     }
 }
 
+/// A track composition's clips in the order they draw, once `switch` has read each track's switches onto them: track 1
+/// first, each track's clips as written. A track draws nothing itself, so its clips stand in its place; one switched off
+/// (or not solo while another is) passes that on, as its clips are what is not drawn.
+fn unfold_tracks(tracks: Vec<Node>) -> Vec<Node> {
+    let mut out = vec![];
+    for track in tracks {
+        let hidden =
+            matches!(track.props.get("when"), Some(Param::Fixed(Value::Num(v))) if *v == 0.0);
+        for mut clip in track.children {
+            if hidden {
+                clip.props.insert("when", Param::Fixed(Value::Num(0.0)));
+                clip.memo = Memo::default();
+            }
+            out.push(clip);
+        }
+    }
+    out
+}
+
 /// The layer switches (PLACE's last five), which a layer's node does not take.
 const SWITCHES: [&str; 5] = ["off", "solo", "muted", "locked", "label"];
 /// The label colours a `label` names (studio/ui/labels.ts LABELS).
@@ -4018,6 +4045,18 @@ const COMP: &[Spec] = &[
     p("theme", Type::Theme, false, None),
     p("seed", Type::Seed, false, None),
     p("variant", Type::Variant, false, None),
+    // "tracks": an editing composition whose clips sit on `<Track>`s (timeline.md, two kinds of composition)
+    p("timeline", Type::String, false, None),
+];
+/// a track of a track composition: a folder of clips with the track's switches, and nothing drawn or timed of its own
+/// (timeline.md, state); `sync` says whether a ripple moves it, for the operations only
+const TRACK: &[Spec] = &[
+    p("off", Type::Bool, false, None),
+    p("solo", Type::Bool, false, None),
+    p("muted", Type::Bool, false, None),
+    p("locked", Type::Bool, false, None),
+    p("sync", Type::Bool, false, None),
+    p("label", Type::String, false, None),
 ];
 const EASES: &[&str] = &["hold", "linear", "smooth", "bezier", "in", "out", "inOut"];
 const ALIGNS: &[&str] = &["left", "center", "right"];
@@ -4330,6 +4369,7 @@ const TAGS: &[&str] = &[
     "Text",
     "Group",
     "Layer",
+    "Track",
     "Row",
     "Column",
     "Note",
@@ -4625,6 +4665,8 @@ fn compile_file(
         broken: Default::default(),
         notes: Default::default(),
         top: String::new(),
+        tracks: None,
+        tracks_read: 0,
         abouts: vec![],
         parents: HashMap::new(),
         measures: vec![],
@@ -4815,6 +4857,10 @@ struct Compiler<'s, 'r> {
     notes: std::collections::HashSet<String>,
     /// the composition's id: what a `<Marker>` is written straight in
     top: String,
+    /// a track composition (`timeline="tracks"`) is being read: its frame rate, which overlaps and gaps are counted in
+    tracks: Option<f64>,
+    /// the `<Track>`s read so far: the first is track 1, the main track
+    tracks_read: usize,
     /// each name a `<Note>`'s `about` or a `<Section>`'s `of` gives, with the layer it is in (None: straight in the
     /// composition) and whether it is a section's,
     /// checked once the composition is read (`check_abouts`): a layer's note is about its nodes, the composition's
@@ -5542,6 +5588,23 @@ impl Compiler<'_, '_> {
         let scheme = Scheme::named(word("seed"), word("variant")).unwrap_or_default();
         let theme = word("theme").and_then(Theme::named).unwrap_or_default();
         self.top = id.clone().unwrap_or_else(|| "composition".into());
+        self.tracks_read = 0;
+        self.tracks = match word("timeline") {
+            None => None,
+            Some("tracks") => Some(num("fps", 30.0)),
+            Some(other) => {
+                let span = attr_span(e, "timeline").unwrap_or(e.opening_element.span);
+                self.error(
+                    "bad-value",
+                    &format!("`timeline` is \"tracks\" or left out (a layer composition), not \"{other}\""),
+                    span,
+                    Some(&self.top.clone()),
+                    Some("timeline"),
+                    Some("timeline=\"tracks\"".into()),
+                );
+                None
+            }
+        };
         let mut nodes = self.children(e, id.as_deref().unwrap_or("composition"));
         self.check_abouts(e);
         self.settle(&mut nodes, num("width", 1920.0));
@@ -5549,6 +5612,9 @@ impl Compiler<'_, '_> {
         drop_broken(&mut nodes, &self.broken);
         let solo = nodes.iter().any(holds_solo);
         switch(&mut nodes, solo, false, false);
+        if self.tracks.is_some() {
+            nodes = unfold_tracks(nodes);
+        }
         Some(Comp {
             id: id.unwrap_or_default(),
             width: num("width", 1920.0),
@@ -5875,6 +5941,166 @@ impl Compiler<'_, '_> {
         })
     }
 
+    /// A `<Track>` of a track composition: a folder of clips with the track's switches, which `switch` reads onto what it
+    /// holds; tracks draw bottom first, so in the order written, and a track's clips in time order (timeline.md §2, §3).
+    /// One clip at a time on a track (`track/overlap`, I5), written in time order (`track/order`, fixed by sorting them),
+    /// and no stretch of track 1 that shows the ground (`film/gap`).
+    fn track(&mut self, el: &JSXElement, parent: &str) -> Option<Node> {
+        let Some(fps) = self
+            .tracks
+            .filter(|_| parent == self.top && !self.in_component)
+        else {
+            let fix = if parent == self.top && !self.in_component {
+                "write timeline=\"tracks\" on the <Composition>"
+            } else {
+                "move it straight into a <Composition timeline=\"tracks\">"
+            };
+            self.error(
+                "track/place",
+                "<Track> goes straight in a <Composition timeline=\"tracks\">",
+                el.opening_element.name.span(),
+                Some(parent),
+                None,
+                Some(fix.into()),
+            );
+            return None;
+        };
+        self.tracks_read += 1;
+        let number = self.tracks_read;
+        let (id, mut props) = self.read_attrs(el, None, &[], TRACK.iter().collect());
+        props.remove("sync");
+        let id = id.unwrap_or_default();
+        let mut clips: Vec<(Span, Node)> = vec![];
+        let mut only_clips = true;
+        for ch in &el.children {
+            match ch {
+                JSXChild::Text(t) if t.value.trim().is_empty() => {}
+                JSXChild::Element(e) => match self.element(e, &id) {
+                    Some(n) => clips.push((e.span, n)),
+                    None => only_clips = false,
+                },
+                JSXChild::ExpressionContainer(c)
+                    if matches!(c.expression, JSXExpression::EmptyExpression(_)) =>
+                {
+                    only_clips = false
+                }
+                other => {
+                    only_clips = false;
+                    self.error(
+                        "not-literal",
+                        "a track holds its clips, each an element",
+                        other.span(),
+                        Some(&id),
+                        None,
+                        None,
+                    )
+                }
+            }
+        }
+        let end = self.clip.first().map_or(5.0, |c| c.1);
+        let frame = |t: f64| (t * fps).round() as i64;
+        let fixed = |n: &Node, k: &str| match n.props.get(k) {
+            Some(Param::Fixed(Value::Num(v))) => Some(*v),
+            _ => None,
+        };
+        // each clip's frames, from its start to its end (its container's when it has no duration)
+        let times: Vec<(i64, i64)> = clips
+            .iter()
+            .map(|(_, n)| {
+                let start = fixed(n, "start").unwrap_or(0.0);
+                let stop = fixed(n, "duration").map_or(end, |d| start + d);
+                (frame(start), frame(stop))
+            })
+            .collect();
+        let mut order: Vec<usize> = (0..clips.len()).collect();
+        order.sort_by_key(|&k| times[k].0);
+        if let Some(k) = (1..clips.len()).find(|&k| times[k].0 < times[k - 1].0) {
+            let (span, n) = &clips[k];
+            let mut d = self.diag(
+                Severity::Warning,
+                "track/order",
+                format!("`{}` starts before the clip written above it on track {number}: a track's clips are written in time order", n.id),
+                *span,
+            );
+            d.element = Some(n.id.clone());
+            d.suggestion = Some("write the track's clips in the order they play".into());
+            // the clips sorted, each keeping the space written after its place; only when nothing else is between them
+            if only_clips {
+                let src = |sp: Span| self.src[sp.start as usize..sp.end as usize].to_owned();
+                let mut text = String::new();
+                for (i, &k) in order.iter().enumerate() {
+                    text += &src(clips[k].0);
+                    if let Some((next, _)) = clips.get(i + 1) {
+                        text += &self.src[clips[i].0.end as usize..next.start as usize];
+                    }
+                }
+                let fix = Splice {
+                    start: clips[0].0.start,
+                    end: clips[clips.len() - 1].0.end,
+                    text,
+                };
+                d.fix = Some(fix.clone());
+                self.fixes.push(fix);
+            }
+            self.out.diagnostics.push(d);
+        }
+        let mut reach: Option<usize> = None;
+        let mut shown = 0;
+        for &k in &order {
+            let (from, to) = times[k];
+            if let Some(j) = reach
+                && from < times[j].1
+            {
+                let (span, n) = &clips[k];
+                let mut d = self.diag(
+                    Severity::Error,
+                    "track/overlap",
+                    format!(
+                        "`{}` overlaps `{}` on track {number} (`{id}`): a track plays one clip at a time",
+                        n.id, clips[j].1.id
+                    ),
+                    *span,
+                );
+                d.element = Some(n.id.clone());
+                d.suggestion = Some("trim one of them, or move it to another track".into());
+                self.out.diagnostics.push(d);
+            }
+            if number == 1 && from > shown {
+                self.film_gap(&clips[k].1.id, clips[k].0, shown, from, fps);
+            }
+            shown = shown.max(to);
+            if reach.is_none_or(|j| to > times[j].1) {
+                reach = Some(k);
+            }
+        }
+        if number == 1 && shown < frame(end) {
+            self.film_gap(&id, el.opening_element.span, shown, frame(end), fps);
+        }
+        Some(Node {
+            id,
+            kind: Kind::Group,
+            props,
+            children: clips.into_iter().map(|(_, n)| n).collect(),
+            parent: None,
+            memo: Memo::default(),
+        })
+    }
+
+    /// A stretch of the main track with no clip, where the film shows its ground (`film/gap`): a warning, as a gap may be
+    /// meant.
+    fn film_gap(&mut self, element: &str, span: Span, from: i64, to: i64, fps: f64) {
+        let s = |f: i64| fmt_num(f as f64 / fps);
+        let mut d = self.diag(
+            Severity::Warning,
+            "film/gap",
+            format!("track 1 shows nothing from {} s to {} s", s(from), s(to)),
+            span,
+        );
+        d.element = Some(element.to_owned());
+        d.suggestion = Some("close the gap, or fill it with a clip".into());
+        self.out.diagnostics.push(d);
+    }
+
     /// One element and what it holds.
     fn element(&mut self, el: &JSXElement, parent: &str) -> Option<Node> {
         let tag = tag_name(el);
@@ -5898,6 +6124,24 @@ impl Compiler<'_, '_> {
                 self.wire(el, tag == "Output");
                 return None;
             }
+        }
+        if tag == "Track" && !self.components.contains_key(&tag) {
+            return self.track(el, parent);
+        }
+        if self.tracks.is_some()
+            && parent == self.top
+            && !self.in_component
+            && !matches!(tag.as_str(), "Note" | "Section" | "Marker")
+        {
+            self.error(
+                "track/place",
+                &format!("<{tag}> is straight in a track composition, which holds only <Track>s"),
+                el.opening_element.name.span(),
+                Some(parent),
+                None,
+                Some("put it in a <Track>".into()),
+            );
+            return None;
         }
         if let Some(c) = self.components.get(&tag).cloned() {
             return self.instance(el, &tag, &c);
@@ -6495,9 +6739,19 @@ impl Compiler<'_, '_> {
         extra: &[Spec],
     ) -> (Option<String>, Props) {
         // a component's own parameters first: one named as a layer switch (`label`) is the parameter on its instance
-        let own = specs(kind);
-        let mut specs: Vec<&Spec> = extra.iter().collect();
-        specs.extend(own);
+        let mut all: Vec<&Spec> = extra.iter().collect();
+        all.extend(specs(kind));
+        self.read_attrs(e, kind, extra, all)
+    }
+
+    /// The attributes of an element that takes `specs`, read and checked.
+    fn read_attrs(
+        &mut self,
+        e: &JSXElement,
+        kind: Option<Kind>,
+        extra: &[Spec],
+        specs: Vec<&Spec>,
+    ) -> (Option<String>, Props) {
         let mut id = None;
         let mut props = Props::default();
         // the element's id first, so every other finding can name it
@@ -18731,5 +18985,197 @@ export default (
         assert!(codes.contains(&"switch-on-node"), "{codes:?}");
         assert!(codes.contains(&"switch-value"), "{codes:?}");
         assert_eq!(codes.len(), 2, "{:#?}", out.diagnostics);
+    }
+
+    /// Track compositions (timeline.md §1 to §3): `<Track>` is a folder of clips with its switches.
+    const TRACKS: &str = r##"export default (
+  <Composition id="c" timeline="tracks" width={100} height={100} duration={4}>
+    <Track id="main">
+      <Rect id="a" w={40} h={40} fill="#f00" start={0} duration={2} />
+      <Rect id="b" w={30} h={30} fill="#0f0" start={2} duration={2} />
+    </Track>
+    <Track id="over" label="teal">
+      <Ellipse id="e" w={20} h={20} fill="#00f" start={1} duration={2} />
+    </Track>
+    <Track id="music">
+      <Audio id="song" src="song.mp3" start={0} duration={4} />
+    </Track>
+  </Composition>
+);"##;
+
+    fn found<'a>(ns: &'a [Node], id: &str) -> Option<&'a Node> {
+        ns.iter().find_map(|n| {
+            if n.id == id {
+                Some(n)
+            } else {
+                found(&n.children, id)
+            }
+        })
+    }
+
+    #[test]
+    fn a_track_composition_draws_what_its_clips_written_flat_draw() {
+        let tracks = compile(TRACKS);
+        assert_eq!(tracks.errors(), 0, "{:#?}", tracks.diagnostics);
+        assert!(tracks.diagnostics.is_empty(), "{:#?}", tracks.diagnostics);
+        let flat = compile(
+            &TRACKS
+                .replace(r#" timeline="tracks""#, "")
+                .lines()
+                .filter(|l| !l.contains("Track"))
+                .collect::<Vec<_>>()
+                .join("\n"),
+        );
+        assert_eq!(flat.errors(), 0, "{:#?}", flat.diagnostics);
+        let (tracks, flat) = (tracks.comp.unwrap(), flat.comp.unwrap());
+        for t in [0.0, 0.5, 1.5, 2.5, 3.5] {
+            assert_eq!(
+                format!("{:?}", tracks.frame(t).items),
+                format!("{:?}", flat.frame(t).items),
+                "at {t} s"
+            );
+        }
+    }
+
+    #[test]
+    fn a_tracks_switches_leave_its_clips_out_and_silence_them() {
+        let with = |track: &str, extra: &str| {
+            let src = TRACKS.replace(
+                &format!(r#"<Track id="{track}""#),
+                &format!(r#"<Track id="{track}" {extra}"#),
+            );
+            let out = compile(&src);
+            assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+            out.comp.unwrap()
+        };
+        // each clip at a time inside it
+        let drawn = |c: &Comp| {
+            [("a", 1.0), ("b", 3.0), ("e", 2.0)]
+                .into_iter()
+                .filter(|(id, t)| {
+                    found(&c.nodes, id).unwrap().drawn(At {
+                        t: *t,
+                        ..At::default()
+                    })
+                })
+                .map(|(id, _)| id)
+                .collect::<Vec<_>>()
+        };
+        let silent = |c: &Comp| {
+            matches!(found(&c.nodes, "song").unwrap().props.get("volume"),
+                Some(Param::Fixed(Value::Num(v))) if *v == 0.0)
+        };
+        let all = with("main", "");
+        assert_eq!(drawn(&all), ["a", "b", "e"]);
+        assert!(!silent(&all));
+        let off = with("over", "off={true}");
+        assert_eq!(drawn(&off), ["a", "b"]);
+        assert!(!silent(&off));
+        assert!(silent(&with("music", "off={true}")));
+        // while a track is solo, only the solo tracks are drawn and heard
+        let solo = with("main", "solo={true}");
+        assert_eq!(drawn(&solo), ["a", "b"]);
+        assert!(silent(&solo));
+        let muted = with("music", "muted={true}");
+        assert_eq!(drawn(&muted), ["a", "b", "e"]);
+        assert!(silent(&muted));
+        // lock and sync are for the operations: nothing drawn changes
+        let kept = with("over", "locked={true} sync={false}");
+        assert_eq!(drawn(&kept), ["a", "b", "e"]);
+        assert!(!silent(&kept));
+    }
+
+    #[test]
+    fn a_track_plays_one_clip_at_a_time_in_the_order_written() {
+        let codes = |src: &str| {
+            compile(src)
+                .diagnostics
+                .iter()
+                .map(|d| (d.code, d.element.clone().unwrap_or_default()))
+                .collect::<Vec<_>>()
+        };
+        let overlap = TRACKS.replace(
+            r##"fill="#0f0" start={2} duration={2}"##,
+            r##"fill="#0f0" start={1.5} duration={2.5}"##,
+        );
+        assert_eq!(codes(&overlap), [("track/overlap", "b".to_string())]);
+        // a clip that starts on the frame the one before ends does not overlap it
+        let touching = TRACKS.replace("start={2} duration={2}", "start={1.99} duration={2.01}");
+        assert!(codes(&touching).is_empty(), "{:?}", codes(&touching));
+        // written out of order: said, and the fix writes them in order
+        let swapped = TRACKS.replace(
+            r##"      <Rect id="a" w={40} h={40} fill="#f00" start={0} duration={2} />
+      <Rect id="b" w={30} h={30} fill="#0f0" start={2} duration={2} />"##,
+            r##"      <Rect id="b" w={30} h={30} fill="#0f0" start={2} duration={2} />
+      <Rect id="a" w={40} h={40} fill="#f00" start={0} duration={2} />"##,
+        );
+        let out = compile(&swapped);
+        assert_eq!(codes(&swapped), [("track/order", "a".to_string())]);
+        assert_eq!(out.fixed.as_deref(), Some(TRACKS));
+    }
+
+    #[test]
+    fn the_main_track_says_where_it_shows_the_ground() {
+        let gap = TRACKS.replace(
+            r##"fill="#0f0" start={2} duration={2}"##,
+            r##"fill="#0f0" start={2.5} duration={1}"##,
+        );
+        let said: Vec<_> = compile(&gap)
+            .diagnostics
+            .into_iter()
+            .map(|d| (d.code, d.severity == Severity::Warning, d.message))
+            .collect();
+        assert_eq!(said.len(), 2, "{said:#?}");
+        assert!(
+            said.iter()
+                .all(|(code, warning, _)| *code == "film/gap" && *warning)
+        );
+        assert!(
+            said[0].2.contains("2 s to 2.5 s") && said[1].2.contains("3.5 s to 4 s"),
+            "{said:#?}"
+        );
+        // a gap on another track shows what is under it: nothing to say
+        let above = TRACKS.replace(r#"start={1} duration={2}"#, r#"start={2} duration={1}"#);
+        assert!(compile(&above).diagnostics.is_empty());
+    }
+
+    #[test]
+    fn tracks_are_only_straight_in_a_track_composition_and_hold_its_clips() {
+        let code = |src: &str| {
+            let out = compile(src);
+            out.diagnostics.iter().map(|d| d.code).collect::<Vec<_>>()
+        };
+        // a track in a layer composition
+        assert_eq!(
+            code(&TRACKS.replace(r#" timeline="tracks""#, "")),
+            ["track/place"; 3]
+        );
+        // a clip straight in a track composition
+        let loose = TRACKS.replace(
+            r#"    <Track id="over" label="teal">"#,
+            "    <Rect id=\"loose\" w={10} h={10} />\n    <Track id=\"over\" label=\"teal\">",
+        );
+        assert_eq!(code(&loose), ["track/place"]);
+        // a track in a track
+        let nested = TRACKS.replace(
+            r#"      <Audio id="song""#,
+            "      <Track id=\"inner\" />\n      <Audio id=\"song\"",
+        );
+        assert_eq!(code(&nested), ["track/place"]);
+        assert_eq!(
+            code(&TRACKS.replace(r#"timeline="tracks""#, r#"timeline="edit""#))[0],
+            "bad-value"
+        );
+        // a track has no place, time or effect of its own
+        assert_eq!(
+            code(&TRACKS.replace(r#"<Track id="main">"#, r#"<Track id="main" x={10}>"#)),
+            ["unknown-prop"]
+        );
+        // notes and markers sit beside the tracks
+        let noted = TRACKS.replace(
+            r#"    <Track id="main">"#,
+            "    <Marker id=\"m\" at={1} />\n    <Track id=\"main\">",
+        );
+        assert!(code(&noted).is_empty(), "{:?}", code(&noted));
     }
 }

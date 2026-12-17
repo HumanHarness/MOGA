@@ -10,7 +10,7 @@ import { isTsxPath } from '../../core/tsx-tree.ts';
 import { op } from '../api';
 import { here } from '../scope';
 import { playhead, refresh, tell, timelineComposition } from '../store';
-import { IconButton } from '../ui/button';
+import { IconButton, RowSwitch } from '../ui/button';
 import { menuOpener, RightMenu, type MenuEntries } from '../ui/menu';
 import { iconOfRow } from './timeline-looks';
 import { moveLayer } from './timeline-split';
@@ -95,11 +95,10 @@ export function DepthSwitches(props: { row: TimelineRow; hidden?: boolean }) {
     <If when={!props.hidden} else={<View class="h-8" />}>
       <View class="flex-row">
         {r.tsx?.depth ? (
-          <IconButton
+          <RowSwitch
             icon="box"
             label={r.tsx.depth === 'in' ? tr('timeline.switch_flat') : tr('timeline.switch_depth')}
-            size="sm"
-            selected={r.tsx.depth === 'in'}
+            on={r.tsx.depth === 'in'}
             onPress={flip}
             testID={`timeline-depth-${r.id}`}
           />
@@ -107,16 +106,15 @@ export function DepthSwitches(props: { row: TimelineRow; hidden?: boolean }) {
           <View class="h-8 w-8" />
         )}
         {r.tsx?.tag !== 'Audio' && r.tsx?.tag !== 'Null' ? (
-          <IconButton size="sm" icon="timer" label={tr('timeline.motion_blur')} selected={blurOn()} onPress={toggleBlur} testID={`timeline-blur-${r.id}`} />
+          <RowSwitch icon="timer" label={tr('timeline.motion_blur')} on={blurOn()} onPress={toggleBlur} testID={`timeline-blur-${r.id}`} />
         ) : (
           <View class="h-8 w-8" />
         )}
         <RightMenu class="" items={items} opener={opener}>
-          <IconButton
+          <RowSwitch
             icon="link"
             label={r.tsx?.parent ? tr('timeline.parent_of', { name: r.tsx.parent }) : tr('timeline.parent')}
-            size="sm"
-            selected={!!r.tsx?.parent}
+            on={!!r.tsx?.parent}
             onPress={opener.hold}
             testID={`timeline-parent-${r.id}`}
           />

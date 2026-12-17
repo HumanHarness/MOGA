@@ -31,6 +31,9 @@ export type PanelDef = {
   render: () => JSX.Element;
   /** Rail only: pinned to the bottom (settings). */
   bottom?: boolean;
+  /** What sits right after its title, at the left of its header (the timeline's search field), drawn with the header
+   * whichever tab is in front. */
+  lead?: () => JSX.Element;
   /** What sits at the right end of its header (counts, a button, the library's grid/list switch): drawn with the header,
    * whichever tab is in front. */
   actions?: () => JSX.Element;

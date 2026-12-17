@@ -90,6 +90,14 @@ texture was let go is copied from it again, and the CPU, which never reads a pre
 The buffer is mapped again once the picture is dropped and the GPU has read it. The buffers are bounded by the read-ahead
 budget (`AHEAD_BYTES`); a frame past it keeps its pixels and is uploaded from them as before.
 
+**Below in priority, never on slower cores (#1822).** On a computer with performance and efficiency cores the system
+sends work it judges to be in the background to the efficiency cores: Windows 11 throttles (EcoQoS) a process with no
+window in front, Apple runs utility quality of service there. On BEAR-PC (i5-12600KF) a 4K ProRes HQ frame split over
+the decoding pool decoded 15.9 times a second throttled, all of it on the 4 efficiency cores whatever the pool's size,
+and 74.5 with the throttling off. Decoders are what the player and an export wait on, so each keeps its lower priority
+and opts out: Windows' execution speed throttling off for each decoding thread and the ffmpeg process, user-initiated
+quality of service on Apple (under the drawing thread's user-interactive, above utility).
+
 **Places on the hardware decoder (#1656).** How many clips decode on the GPU follows the machine, not a fixed count
 (`media::places`). Video memory bounds the places: a clip gets one only while the adapter's budget holds the dozen
 frames it keeps (`QueryVideoMemoryInfo`). The decode engine's busy share caps them: on Windows a thread samples the
