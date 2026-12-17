@@ -51,7 +51,7 @@ import {
   type SlipDrag,
 } from './held-timing';
 import { iconOfClip, iconOfRow, labelOfClip, labelOfRow } from './timeline-looks';
-import { CameraFold, KEY_ROW, KeyChip, KeyHeader, KeyLane, KeyPopover, keyRowsOf, laneSlotOf, toggleOpen } from './timeline-keys';
+import { KEY_ROW, KeyChip, KeyPopover, keyRowsOf, laneSlotOf, toggleOpen } from './timeline-keys';
 import type { LaneSlot } from './key-pick';
 import { TimeRuler } from './timeline-ruler';
 import { WorkAreaBand } from './timeline-range';
@@ -69,8 +69,7 @@ import { AddButton } from './timeline-add';
 import { laneDrop } from './timeline-drop';
 import { DRAG_PX } from './param-looks';
 import { arrange, GroupHeader, GroupLane, type PanelRow } from './timeline-group';
-import { UnitsHeader, UnitsLane } from './timeline-units';
-import { isUnitsHead } from './unit-rows';
+import { KeyRowHeads, KeyRowLanes } from './timeline-key-rows';
 import { TREE_STEP } from './timeline-tree';
 import { SourceSpans } from './timeline-source';
 import { lit } from './feedback-lit';
@@ -199,9 +198,7 @@ function TimelinePane() {
                     return (
                       <>
                         {r.band ? <GroupHeader band={r.band} height={LANE} /> : <RowHeader row={r} slots={slots} />}
-                        {keyRowsOf(r).map((k) =>
-                          typeof k === 'string' ? <CameraFold row={r} group={k} /> : isUnitsHead(k) ? <UnitsHeader row={r} /> : <KeyHeader row={r} param={k} />,
-                        )}
+                        <KeyRowHeads row={r} />
                       </>
                     );
                   }}
@@ -226,15 +223,7 @@ function TimelinePane() {
                         ) : (
                           <Lane row={r} x={x} per={per} trackAt={trackAt} box={laneBoxGesture(r.id, lanes, per)} />
                         )}
-                        {keyRowsOf(r).map((k) =>
-                          typeof k === 'string' ? (
-                            <View style={{ height: KEY_ROW }} />
-                          ) : isUnitsHead(k) ? (
-                            <UnitsLane row={r} x={x} per={per} />
-                          ) : (
-                            <KeyLane row={r} param={k} x={x} per={per} lanes={lanes} />
-                          ),
-                        )}
+                        <KeyRowLanes row={r} x={x} per={per} lanes={lanes} />
                       </>
                     );
                   }}
