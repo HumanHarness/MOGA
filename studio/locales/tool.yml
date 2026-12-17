@@ -1182,6 +1182,16 @@ tool.set_param:
   de: 'Wert anpassen'
   fr: 'Ajuster une valeur'
   pt: 'Ajustar um valor'
+tool.set_speed:
+  en: 'Change speed'
+  zh: '调速度'
+  zh-Hant: '調速度'
+  ja: '速度を変更'
+  ko: '속도 변경'
+  es: 'Cambiar la velocidad'
+  de: 'Geschwindigkeit ändern'
+  fr: 'Changer la vitesse'
+  pt: 'Mudar a velocidade'
 tool.element_params:
   en: 'Read the values'
   zh: '读参数'
@@ -2002,6 +2012,16 @@ tool.timeline_rows:
   de: 'Zeitleiste lesen'
   fr: 'Lire la timeline'
   pt: 'Ler linha do tempo'
+tool.set_speed:
+  en: 'Set playback speed'
+  zh: '设置播放速度'
+  zh-Hant: '設定播放速度'
+  ja: '再生速度を設定'
+  ko: '재생 속도 설정'
+  es: 'Ajustar la velocidad de reproducción'
+  de: 'Wiedergabegeschwindigkeit einstellen'
+  fr: 'Régler la vitesse de lecture'
+  pt: 'Ajustar a velocidade de reprodução'
 tool.trim_elements:
   en: 'Trim elements'
   zh: '修剪元素'

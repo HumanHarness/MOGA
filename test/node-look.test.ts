@@ -16,7 +16,8 @@ test('each kind has its icon and its header colour', () => {
   assert.equal(nodeIcon(el('Section')), 'frame');
   assert.equal(nodeIcon(el('Rect')), 'square');
   // a camera and a null take the same icon in the timeline, the properties panel, menus and tabs (labels.ts reads it here)
-  assert.equal(nodeIcon(el('Camera')), 'camera');
+  assert.equal(nodeIcon(el('Camera')), 'movie-camera');
+  assert.equal(nodeLabel(el('Camera')), 'red');
   assert.equal(nodeIcon(el('Null')), 'crosshair');
   assert.equal(nodeIcon(el('Blur', { in: '{ref("a")}' })), 'droplet');
   assert.equal(nodeIcon(el('Vignette', { in: '{ref("a")}' })), 'wand-sparkles');
