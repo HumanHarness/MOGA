@@ -213,7 +213,7 @@ export async function apiTurn(api: Api, tools: Tools, i: TurnInput, on: (e: Turn
         }
         const r: { ok: boolean; text: string; images?: Image[] } = set.has(name)
           ? await tools.call(name, set.input(name, input)).catch((e: Error) => ({ ok: false, text: e.message }))
-          : { ok: false, text: `no operation "${name}": ${LOAD} lists them` };
+          : { ok: false, text: set.load([name]) };
         // a call through run with the wrong input learns the input from its answer, instead of a load_tools step
         if (viaRun && !r.ok && !set.remoteLoad && set.has(name)) r.text += `\n\n${set.load([name])}`;
         const call = { name, input, ok: r.ok };

@@ -412,11 +412,13 @@ export async function around<T>(
 }
 
 /**
- * Files changed since the last commit, without an operation: by a person (in an editor), or by an agent in a MOGA
- * conversation with its own tools (Edit, Write, bash), which is then that turn's change, attributed and undone like one.
+ * Files changed since the last commit, without an operation: by a person (in an editor), or by an agent with its own
+ * tools (Edit, Write, bash): one in a MOGA conversation, whose turn's change it is, or one connected from outside over
+ * MCP, which edits a composition as its file (issue #1905) and is its session's change. Either is attributed and
+ * undone like one of its operations.
  */
 function outsideOf(a?: Author): { author: Author; op: string; message: string } {
-  return a?.kind === 'agent' && a.by
+  return a?.kind === 'agent' && (a.by || a.session)
     ? { author: a, op: 'files', message: '用自己的工具改了文件' }
     : { author: { kind: 'person' }, op: 'outside', message: '在 MOGA 之外改的' };
 }

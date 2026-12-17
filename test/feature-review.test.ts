@@ -6,7 +6,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import { REPLACED, toolset } from '../agent/toolset.ts';
+import { toolset } from '../agent/toolset.ts';
 import { createMcpServer } from '../mcp/server.ts';
 import { registry } from '../ops/registry.ts';
 import { other, outputs } from './collaboration-operations.ts';
@@ -83,13 +83,7 @@ test('the harness and both MCP catalogs expose reviewed work and keep human deci
       assert.ok(!external.has(name) && !internal.has(name) && !agent.has(name), name + ' must remain personal');
       continue;
     }
-    let tool = name;
-    const visited = new Set<string>();
-    while (Object.hasOwn(REPLACED, tool)) {
-      assert.ok(!visited.has(tool), 'cyclic tool alias ' + name);
-      visited.add(tool);
-      tool = REPLACED[tool];
-    }
+    const tool = name;
     assert.ok(external.has(tool), name + ' needs an external MCP route via ' + tool);
     if (surface === 'both') {
       assert.ok(internal.has(tool) && agent.has(tool), name + ' needs an in-app route via ' + tool);

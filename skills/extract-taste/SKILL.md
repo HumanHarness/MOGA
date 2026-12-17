@@ -211,7 +211,7 @@ and every later turn holds it without reading the canvas again:
   Declare its text, colours and motion as parameters. Import it into a composition and key each placement
   independently. Use `look` in light and dark and compare with the canvas. The Palette, Fonts, Type scale
   and Application pieces stay in the canvas.
-- **Check it.** `list_tokens`, `taste`, then build a first shot and `look` at it beside the source.
+- **Check it.** `search { kind: "token" }`, `taste`, then build a first shot and `look` at it beside the source.
   Name what still differs.
 
 The source's pictures, names and logos never enter the project: not as media, tokens, components
