@@ -4,10 +4,17 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { LISTS, testArgs, testFiles, type List } from '../scripts/tests.ts';
+import { fastGroup, LISTS, testArgs, testFiles, type List } from '../scripts/tests.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
 const lists = Object.keys(LISTS) as List[];
+
+test('the two CI groups run every fast test file exactly once', () => {
+  const walks = fastGroup('monkey');
+  assert.equal(walks.length, 4);
+  assert.deepEqual([...walks, ...fastGroup('other')].sort(), testFiles('fast'));
+  assert.throws(() => fastGroup('unknown'));
+});
 
 test('every test file is in exactly one list', () => {
   const where = new Map<string, List[]>();
