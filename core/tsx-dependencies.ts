@@ -29,7 +29,7 @@ export function dependencies(tree: TsxTree) {
   const all = new Map<TsxEl, Place>();
   const visit = (node: TsxEl, path: string, owner?: string, local?: string) => {
     if (isNote(node)) return;
-    const layer = owner ?? (node.tag === 'Group' ? undefined : node.id);
+    const layer = owner ?? (node.tag === 'Group' || node.tag === 'Track' ? undefined : node.id);
     if (layer) {
       const place = { layer, path, local };
       all.set(node, place);
@@ -66,10 +66,10 @@ export function dependencies(tree: TsxTree) {
   return { edges: [...wires.values()], diagnostics: [...diagnostics] };
 }
 
-/** The layers of a composition: its root's elements, a `<Group>` (a timeline folder) opened, since the graph shows data,
- * not folders. */
+/** The layers of a composition: its root's elements, a `<Group>` (a timeline folder) or a `<Track>` opened, since the
+ * graph shows data, not folders. */
 export function compLayers(tree: TsxTree): TsxEl[] {
-  const open = (els: TsxEl[]): TsxEl[] => els.flatMap((e) => (e.tag === 'Group' ? open(e.children) : isNote(e) ? [] : [e]));
+  const open = (els: TsxEl[]): TsxEl[] => els.flatMap((e) => (e.tag === 'Group' || e.tag === 'Track' ? open(e.children) : isNote(e) ? [] : [e]));
   return open(tree.root[0]?.children ?? []);
 }
 

@@ -14,6 +14,7 @@ import { t as tr } from 'nsh/i18n';
 import { here, scoped, scopedComputed, scopeEffect } from '../scope';
 import { NoteField } from './note-field';
 import { ThreadMessage } from './thread-message';
+import { NoteFrames } from './note-frames';
 
 /** A note still waiting for an answer. */
 export const waiting = (n: Note) => n.status === 'open';
@@ -54,12 +55,13 @@ export function NoteDetail() {
   );
 }
 
-/** What is known of the opened note besides its words: its tags, how many changes moved it, how it was closed. */
+/** What is known of the opened note besides its words: the frame it was written on, its tags, how many changes moved it, how it was closed. */
 export function NoteFacts(props: { note?: Note | null }) {
   const n = () => (props.note === undefined ? focusedNote() : props.note);
   return (
     <If when={n()}>
       <View class="gap-(--space-2)">
+        <NoteFrames note={n()!} />
         <FeedbackTags note={n()!} />
         <If when={n()!.changed}>
           <Text class={small} testID="note-changed">

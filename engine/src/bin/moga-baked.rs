@@ -9,8 +9,8 @@
 //! `--fresh` decodes every frame into a new buffer with a new Zstandard context, to compare with keeping them;
 //! `--chunk-threads` decodes each frame's chunks (MOG2) on that many threads at once, for how soon one frame is back.
 //!
-//! `frames.txt` names one frame file per line, in the film's order. As the WebView stage does
-//! (runtime/preview-frames.ts), a read starts only when it can arrive before its frame is due, and never more than
+//! `frames.txt` names one frame file per line, in the film's order. A read starts
+//! only when it can arrive before its frame is due, and never more than
 //! `--threads` frames ahead at once. A frame not decoded when it is due is missed: the one before stays on screen.
 //! At the end it prints a JSON summary: frames shown and missed, and the median and 95th percentile of reading the
 //! file, decoding it, uploading it and drawing it.

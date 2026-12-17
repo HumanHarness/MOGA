@@ -308,8 +308,8 @@ export const prior = {
     'read_picture list_strings list_engines list_providers memory usage activity analytics list_prices indexed_folders',
   ].join(' '),
   external: [
-    'new_project cut_still bake proxy_demand jobs cancel export_project pack_project open_project chat_context',
+    'new_project cut_still proxy_demand jobs cancel export_project pack_project open_project chat_context',
     'wait_assignments list_assignments read_assignment pending_changes upload_part info list_fonts timeline_rows',
-    'list_skills bake_status logs list_projects working_projects prompt_preview',
+    'list_skills logs list_projects working_projects prompt_preview',
   ].join(' '),
 } satisfies Access;

@@ -238,9 +238,8 @@ function allCases(ctx: Context): Case[] {
 }
 
 // ---- a mark on a stretch keeps the stretch as a clip: rendered after the mark is saved, so marking stays instant
-const clipping = new Set<Promise<void>>();
-/** Resolves when every clip being kept has been written (tests, and a CLI run that should not exit early). */
-export const clipsSettled = () => Promise.allSettled(clipping).then(() => undefined);
+export { clipsSettled } from './registry/background.ts';
+import { keeping } from './registry/background.ts';
 
 /** The seconds a mark covers on its own clock, or undefined for a single frame. */
 async function stretchOf(ctx: Context, e: Example): Promise<{ from: number; to: number } | undefined> {
@@ -287,7 +286,7 @@ async function renderClip(ctx: Context, tg: Target, at: { from: number; to: numb
 
 /** Keeps how a fix looked: the stretch its elements are in, as the files hold them now (the change just kept). */
 function keepFixClip(ctx: Context, id: string, span: { composition: string; from: number; to: number }) {
-  const job = (async () => {
+  keeping(`keeping the fix clip of ${id}`, async () => {
     const lib = new Library(ctx.project);
     const n = lib.example(id).attempts?.length ?? 0;
     if (!n) return;
@@ -307,14 +306,12 @@ function keepFixClip(ctx: Context, id: string, span: { composition: string; from
     a.clip = rel(ctx, clip);
     lib.save(now);
     ctx.onChange?.({ op: 'review_change', input: { id, clip: true } });
-  })().catch((err) => console.error(`keeping the fix clip of ${id} failed: ${err instanceof Error ? err.message : err}`));
-  clipping.add(job);
-  void job.finally(() => clipping.delete(job));
+  });
 }
 
 /** Renders (or cuts, for a reference) the mark's stretch and keeps it next to the example; no-op for a single frame. */
 function keepClip(ctx: Context, e: Example) {
-  const job = (async () => {
+  keeping(`keeping the clip of ${e.id}`, async () => {
     const at = await stretchOf(ctx, e);
     if (!at) return;
     const lib = new Library(ctx.project);
@@ -361,9 +358,7 @@ function keepClip(ctx: Context, e: Example) {
     }
     lib.save({ ...now, clip: rel(ctx, clip), ...(strip ? { strip: rel(ctx, strip) } : {}) });
     ctx.onChange?.({ op: 'mark_example', input: { id: e.id, clip: true } });
-  })().catch((err) => console.error(`keeping the clip of ${e.id} failed: ${err instanceof Error ? err.message : err}`));
-  clipping.add(job);
-  void job.finally(() => clipping.delete(job));
+  });
 }
 
 function readElement(ctx: Context, name: string, id: string) {

@@ -186,8 +186,7 @@ pub(super) struct Reader {
     pinned: Vec<usize>,
     /// The cued opening pictures stay in the same cache while this reader is visible.
     opening: Vec<usize>,
-    /// how long a frame takes to decode, in milliseconds: a moving average, 0.8 of the old and 0.2 of the newest, as
-    /// the stage's read-ahead keeps it (runtime/preview-frames.ts)
+    /// how long a frame takes to decode, in milliseconds: a moving average, 0.8 of the old and 0.2 of the newest
     pub read_ms: f64,
     /// how many frames decode at once
     pub workers: usize,
@@ -251,6 +250,7 @@ impl Reader {
     pub fn open(
         backend: Arc<dyn Backend>,
         path: PathBuf,
+        colour: Option<crate::colour::Source>,
         project: Option<PathBuf>,
         overlap: bool,
     ) -> Result<Self, Error> {
@@ -264,9 +264,9 @@ impl Reader {
             super::cpu::lower();
             let open = |file: &std::path::Path| {
                 if overlap && project.is_some() {
-                    backend.open_preroll(file)
+                    backend.open_preroll(file, colour)
                 } else {
-                    backend.open_clip(file)
+                    backend.open_clip(file, colour)
                 }
             };
             match super::proxy::select(project.as_deref(), &path, open) {

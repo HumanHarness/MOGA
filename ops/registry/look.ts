@@ -66,7 +66,23 @@ export async function look(ctx: Context, i: In): Promise<{ file: string; frames:
     (i.reference && filePath(ctx.project.dir, String(i.reference))) ?? (media && mediaKind(media) === 'video' ? media : undefined) ?? e?.reference;
   let files: Still[];
   let name: string;
-  if (media && !ref) {
+  // a note or mark with no time asked for: the frames it kept, as the person saw them when writing it, the part they
+  // circled drawn on them in the annotation red
+  const kept = e?.still && !i.reference && !media && i.t === undefined && i.from === undefined && i.to === undefined && !i.element ? [e.still, e.stillEnd] : [];
+  if (kept[0]) {
+    name = `example-${e!.id}`;
+    const at = e!.stillEnd ? [e!.from ?? e!.t ?? 0, e!.to ?? 0] : [e!.t ?? e!.from ?? 0];
+    files = kept
+      .filter((f): f is string => !!f)
+      .map((f, k) => ({
+        frame: e!.composition ? toFrame(ctx, { composition: e!.composition }, at[k]) : 0,
+        t: at[k],
+        file: path.join(ctx.project.dir, f),
+        label: 'as written',
+        // a reference's judged frame has its region drawn on it already (referenceStill)
+        ...(e!.region && !e!.reference ? { region: e!.region } : {}),
+      }));
+  } else if (media && !ref) {
     if (mediaKind(media) !== 'image') throw new Error(`look shows pictures and videos; "${media}" is ${mediaKind(media) ?? 'neither'}`);
     name = path.basename(media);
     const file = path.join(ctx.outDir, 'tmp', 'look', `${name}.png`);
@@ -136,7 +152,7 @@ export const LOOK: Operation = {
   idempotent: true,
   fr: 'FR4',
   description:
-    'See a composition, asset, reference video, picture or video under media/, component or judged example as one image: at t one frame; at a list of times (t: [1, 4.5, "80f", …], up to 16) a contact sheet of exactly those frames; over a stretch (from/to, an element, or neither: the whole) a grid of frames, each with its time under it. One call with every time you want to check costs far less than one call per time. against (a commit: an edit answers its commit; "<commit>^" is the version just before it) lays the composition at that version beside it now at the same times (up to 6), one row each of before, after and diff (red where they differ), with the share of each frame that changed: check that an edit changed what it meant to and nothing else. To see a stretch move (and hear it), render only it: render { composition, from, to, quality: "draft", scale: 0.5 }.',
+    'See a composition, asset, reference video, picture or video under media/, component, or a judged example or note (example: its id; with no time given, the frame it kept as the person saw it when writing it) as one image: at t one frame; at a list of times (t: [1, 4.5, "80f", …], up to 16) a contact sheet of exactly those frames; over a stretch (from/to, an element, or neither: the whole) a grid of frames, each with its time under it. One call with every time you want to check costs far less than one call per time. against (a commit: an edit answers its commit; "<commit>^" is the version just before it) lays the composition at that version beside it now at the same times (up to 6), one row each of before, after and diff (red where they differ), with the share of each frame that changed: check that an edit changed what it meant to and nothing else. To see a stretch move (and hear it), render only it: render { composition, from, to, quality: "draft", scale: 0.5 }.',
   input: {
     type: 'object',
     properties: {
@@ -145,7 +161,7 @@ export const LOOK: Operation = {
       reference: S.reference,
       media: { type: 'string', description: 'A picture or video under media/, e.g. media/photo.webp (search kind media)' },
       ...componentFields,
-      example: { type: 'string', description: 'Judged example id' },
+      example: { type: 'string', description: 'A judged example or note id: with no t, from/to or element, the frame it kept when written' },
       t: {
         anyOf: [S.time, { type: 'array', items: S.time, minItems: 1, maxItems: 16 }],
         description: 'A time (2.5 or "80f"), or a JSON list of times ([0.5, 11], a list, not a string) for a contact sheet of those frames',
