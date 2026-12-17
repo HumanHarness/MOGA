@@ -98,7 +98,9 @@ export async function readComposition(dir: string, name: string): Promise<Read> 
   const all: Placed[] = [];
   const walk = (els: TsxEl[], from: number, until: number, parent?: string) => {
     for (const el of els) {
-      const attrs = Object.fromEntries(Object.entries(el.attrs).map(([k, v]) => [k, plain(v)]));
+      // a number written as a string ("200", "40px") reads as that number, as the engine reads it (lint number-as-string)
+      const asRead = (k: string, v: Plain) => (typeof v === 'string' && k !== 'text' && /^-?\d+(\.\d+)?(px)?$/.test(v.trim()) ? parseFloat(v) : v);
+      const attrs = Object.fromEntries(Object.entries(el.attrs).map(([k, v]) => [k, asRead(k, plain(v))]));
       const start = from + (typeof attrs.start === 'number' ? attrs.start : 0);
       const end = typeof attrs.duration === 'number' ? Math.min(start + attrs.duration, until) : until;
       const component = names.has(el.tag);
