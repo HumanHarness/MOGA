@@ -507,6 +507,7 @@
         "core/timeline-rpc.ts",
         "core/timeline-edit-rpc.ts",
         "core/key-shape.ts",
+        "core/text-animator.ts",
         "core/group-layers.ts",
         "ops/registry/",
         "ops/operation.ts",
