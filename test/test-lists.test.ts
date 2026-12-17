@@ -2,6 +2,7 @@
 // line names a file that is there, and each list is sorted, so a new test is never left out of every run.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import os from 'node:os';
 import fs from 'node:fs';
 import path from 'node:path';
 import { LISTS, testArgs, testFiles, type List } from '../scripts/tests.ts';
@@ -44,4 +45,48 @@ test('a list runs with its own flags, and named files alone', () => {
     testArgs('fast', ['test/ops.test.ts']).filter((a) => a.endsWith('.test.ts')),
     ['test/ops.test.ts'],
   );
+});
+
+test('pre-push retries the entry file of a wrapped failure and falls back to the full list on an incomplete report', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const { retryFiles } = await import('../scripts/check-report.ts');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'check-report-'));
+  const report = path.join(dir, 'report.json');
+  fs.writeFileSync(path.join(dir, 'helper.mjs'), "import {test} from 'node:test'; export const wrap = () => test('wrapped', () => { throw Error('bad') });");
+  fs.writeFileSync(path.join(dir, 'entry.mjs'), "import {wrap} from './helper.mjs'; wrap();");
+  fs.writeFileSync(path.join(dir, 'other.mjs'), "import {test} from 'node:test'; test('ok', () => {});");
+  const entries = ['entry.mjs', 'other.mjs'];
+  const run = (files: string[]) =>
+    spawnSync(
+      process.execPath,
+      [
+        '--test',
+        '--test-force-exit',
+        '--test-reporter=' + new URL('../scripts/check-report.ts', import.meta.url).href,
+        '--test-reporter-destination=' + report,
+        ...files,
+      ],
+      { cwd: dir, env: { ...process.env, NODE_TEST_CONTEXT: undefined }, encoding: 'utf8' },
+    );
+  const first = run(entries);
+  assert.equal(first.status, 1, first.stderr);
+  const failed = retryFiles(report, entries, first.status);
+  assert.deepEqual(failed, ['entry.mjs']);
+  assert.equal(run(failed).status, 1);
+  assert.deepEqual(retryFiles(report, entries, 1), entries);
+  assert.equal(run(['other.mjs']).status, 0);
+  assert.deepEqual(retryFiles(report, entries, 0), ['entry.mjs']);
+  assert.deepEqual(retryFiles(report, ['other.mjs'], 0), []);
+  assert.deepEqual(retryFiles(report, ['other.mjs'], 1), ['other.mjs']);
+  fs.writeFileSync(report, '{');
+  assert.deepEqual(retryFiles(report, entries, 0), entries);
+  assert.deepEqual(retryFiles(report, entries, 1), entries);
+});
+
+test('only completed files buy time for a busy suite and the deadline is bounded', async () => {
+  const { remaining } = await import('../scripts/check-report.ts');
+  assert.equal(remaining(0, 10, 0, 10), 0);
+  assert.equal(remaining(0, 10, 8, 10), 8);
+  assert.equal(remaining(0, 18, 8, 10), 0);
+  assert.equal(remaining(0, 30, 29, 10), 0);
 });

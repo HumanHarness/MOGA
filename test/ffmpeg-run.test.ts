@@ -84,3 +84,8 @@ test('a long encode that is moving is not ended; a failing one says what ffmpeg 
     return true;
   });
 });
+
+test('hardware startup is bounded until the first positive frame, independently of the stall window', async () => {
+  await assert.rejects(runFfmpeg(silent, ['-e', "console.error('frame=0'); setInterval(() => {}, 1000)"], { firstFrameMs: 500 }), /encoder did not start/);
+  await runFfmpeg(silent, ['-e', "console.error('frame=1'); setTimeout(() => {}, 1600)"], { firstFrameMs: 1500, stallMs: 5000 });
+});
