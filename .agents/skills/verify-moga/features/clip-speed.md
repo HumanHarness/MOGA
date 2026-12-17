@@ -8,7 +8,8 @@
 - Studio: a picked video's values show `speed` (1 where the file writes none), a number field with 0.5×, 1×, 2×, 3×, 4× and 5× chips under it (`tsx-value-<id>-speed-field`, `tsx-value-<id>-speed-speed-2`). Both write set_speed (keep source); a speed with keyframes is edited as any keyed number, with its diamond.
 - `freeze_frame { composition, element, at, duration = 2 }`: the frame at `at` held; the clip is cut there, a clip of the same file at speed 0 comes in, the rest comes on later. At the clip's first frame the whole clip comes later; at its end its last frame is held after it. Refused for a keyed speed or a remapped time.
 - Timeline: right-click a video clip with the playhead over it, 定格当前帧 (`menu-clip-freeze-<row id>`). A clip at speed 0, and a clip's stretch past the end of its file, are hatched and marked 定格 (`timeline-hold-<row id>`).
-- Not yet: sound at another speed (it stays silent, #1797).
+- Sound: a video's own sound and an `<Audio>` at another speed play along a time map (`Sound.map`), pitch kept (`pitch="keep"`, the default) or moved (`pitch="shift"`); silent where held (speed 0). The Studio's values show `pitch` once the speed is not 1.
+- Not yet: in the preview, a keyed speed or a remapped time is silent (an export hears it); the browser tab plays no sound at another speed.
 
 ## How to get to it (user POV)
 
@@ -29,4 +30,4 @@ Unit and operation checks: `node --test test/tsx-speed.test.ts test/tsx-freeze.t
 ## Gotchas
 
 - A speed written as an expression is read as it is now over the whole clip (no integral).
-- Sound: a video at another speed, or with a keyed speed, plays no sound until #1797.
+- Sound: a sound in a group at another speed is still not heard (`unheard` in the engine's track).

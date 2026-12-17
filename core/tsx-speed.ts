@@ -1,4 +1,4 @@
-// A clip's speed in a composition written in TSX (docs/decisions/media.md#speed): a `<Video>` set to play at another
+// A clip's speed in a composition written in TSX (docs/decisions/media.md#speed): a `<Video>` or `<Audio>` set to play at another
 // constant speed, as a person picks 2× in the Studio or an agent calls set_speed. Its source time is its speed
 // integrated over its own time (engine/format `Node::own_time`), so at a constant speed it plays `speed` source seconds a
 // second. Keeping its source, the clip shows the same stretch of its file in less or more time: it ends sooner or later
@@ -29,12 +29,13 @@ function scaleKeys(el: TsxEl, from: number, k: number): Record<string, string> {
   return attrs;
 }
 
-/** The tree with the video `element` playing at `speed`, keeping its source or its duration, or why it cannot. */
+/** The tree with the video or sound `element` playing at `speed`, keeping its source or its duration, or why it cannot. */
 export function setSpeed(tree: TsxTree, element: string, speed: number, keep: SpeedKeep = 'source'): AttrWritten {
   if (!Number.isFinite(speed) || speed < 0 || speed > MAX_SPEED) return refuse(`a speed is from 0 (a still frame) to ${MAX_SPEED}`);
   const f = findElement(tree, element);
   if ('why' in f) return refuse(f.why);
-  if (f.el.tag !== 'Video') return refuse(`\`${f.el.id}\` is a <${f.el.tag}>: only a <Video> plays at a speed of its own`);
+  if (f.el.tag !== 'Video' && f.el.tag !== 'Audio')
+    return refuse(`\`${f.el.id}\` is a <${f.el.tag}>: only a <Video> or an <Audio> plays at a speed of its own`);
   if (f.el.attrs.time !== undefined) return refuse(`\`${f.el.id}\`'s time is remapped (time): change its keyframes instead`);
   const written = numberOf(f.el, 'speed');
   if (written === null) return refuse(`\`${f.el.id}\`'s speed is keyed: change its keyframes, or take them away first`);

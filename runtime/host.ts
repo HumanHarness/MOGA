@@ -1,6 +1,6 @@
 // The stage's host channel (DP2): an app that shows the stage in a web view (the MOGA desktop app) drives it with
 // string messages and gets answers back. Nothing here runs in headless renders: it only listens.
-//   → { type: "load", composition | asset | tsx, lang?, theme?, motion?, bakeScale?, previewScale?, version?, doc?, tokens?, flat?, baking?, seq? }
+//   → { type: "load", composition | asset | tsx, lang?, theme?, motion?, previewScale?, version?, doc?, tokens?, flat?, baking?, seq? }
 //     Inline doc/tokens avoid a stage server; flat is an export. The current load replies with loaded (duration, fps,
 //     width, height) or error (message), echoing seq. A reference load instead takes reference and optional inline src;
 //     its video uses the decoder clock, replying with time and ended.
@@ -8,12 +8,10 @@
 //   → { type: "files", files: { <media/…>: dataUrl } }      the web version's media, once per page: kept as blob: URLs,
 //                                                            which the media paths of every document loaded after name
 //   → { type: "frame", t }                                   paints time t (and stops playing)
-//   → { type: "view", camera?, bakeScale? } fits the frame and picks the baked seconds for its size
+//   → { type: "view", camera? }                             fits the frame
 //   → { type: "play", t }                                    plays from t on the stage's clock   ← { type: "time", t } each
 //                                                            frame painted, { type: "ended" } at the end
 //   → { type: "pause" }                                      ← { type: "paused", t } the frame it stopped on
-//                                                            ← { type: "pace", second, frames, skipped, p95Ms, fps } as
-//                                                            each second of film played live is left (frame-pace.ts)
 //   → { type: "theme", theme }                               light or dark
 //   → { type: "compare-sound", t?, at?, request?, hand? }   follow the grid clock with this mix, or stop it if t is absent
 //   → { type: "volume", volume }                             how loud its sounds are heard, 0–1 (0: muted), at once;
@@ -64,17 +62,14 @@ import { groundsLast, nearestOver } from '../core/near.ts';
 import { elementColors } from '../core/element-colors.ts';
 import { quietMenu } from './quiet-menu.ts';
 import { drawnBox, visible } from './pick-box.ts';
-import type { HandedKeys } from './baked.ts';
 import { boxFrame } from './box-frame.ts';
 import type { PreviewBox } from '../core/preview-boxes.ts';
 import { fitView, paintedView } from './host-view.ts';
 import { backToFront } from './paint-order.ts';
-import type { Doc } from '../core/types.ts';
 import type { PreviewCamera } from './protocol.ts';
 import { setMotionLevel } from './depth.ts';
 import { reachedServer, served } from './footage.ts';
 import { answered, askVia } from './app-fetch.ts';
-import { pacer } from './frame-pace.ts';
 
 type Msg = {
   group?: string;
@@ -103,14 +98,10 @@ type Msg = {
   theme?: 'light' | 'dark';
   /** How the preview draws motion blur: full, fast or off (runtime/depth.ts). */
   motion?: string;
-  /** The size its baked seconds are made at: one of BAKE_SCALES (core/bake-scale.ts, runtime/baked.ts). */
-  bakeScale?: number;
-  parts?: import('../core/preview-frames.ts').PreviewFrames[] | null;
-  replace?: boolean;
-  /** The backing buffer scale of a live preview or its baked seconds. */
+  /** The backing buffer scale of a live preview, or of a web export's frames (`baking`). */
   previewScale?: number;
   baking?: boolean;
-  /** A frame captured individually: paint layers into the stage to limit memory in exports and baked previews. */
+  /** A frame captured individually: paint layers into the stage to limit memory in exports. */
   flat?: boolean;
   t?: number;
   /** A hit's or near's last frame: the layers in the region (or near the pick) on any frame from `t` to it. */
@@ -129,21 +120,14 @@ type Msg = {
   max?: number;
   /** The document and tokens, when the host has them (the web version); else they are fetched from the stage server. */
   doc?: any;
-  bakeDoc?: Doc;
   /** A load's number, echoed in its answer so the host can tell a late answer to an older load. */
   seq?: number;
-  /** load and baked: the host's document revision, so baked keys are taken only for the document they were worked out for. */
-  revision?: number;
-  /** baked: each second's key, from bake_status (runtime/baked.ts). */
-  bakeKeys?: HandedKeys;
   tokens?: any;
   /** volume: how loud the sounds are heard, 0–1.5. */
   volume?: number;
   /** tune (and a load): values tuned and not yet written, by element and prop; null: none. */
   tune?: Record<string, Record<string, unknown>> | null;
 };
-let loadedRevision: number | undefined;
-let handedKeys: { revision?: number; keys: HandedKeys } | undefined;
 type NshWindow = Window & { nsh?: { postMessage(data: string): void } };
 /** The name web/src/stage.ts gives the stage frames it makes. */
 const TAB_STAGE = 'moga-tab-stage';
@@ -158,11 +142,6 @@ const reply = (m: unknown) => {
   else if (w.nsh) w.nsh.postMessage(s);
   else if (parent !== window) parent.postMessage(s, '*');
 };
-
-document.getElementById('stage')?.addEventListener('moga:ram-only', (e) => reply({ type: 'ram-only', ...(e as CustomEvent).detail }));
-document.getElementById('stage')?.addEventListener('moga:frame-need', (e) => reply({ type: 'frame-need', ...(e as CustomEvent).detail }));
-document.getElementById('stage')?.addEventListener('moga:frame-missing', (e) => reply({ type: 'frame-missing', ...(e as CustomEvent).detail }));
-document.getElementById('stage')?.addEventListener('moga:baked', (e) => reply({ type: 'baked-second', ...(e as CustomEvent).detail }));
 
 /** Every element's main colours, from its props with tokens in the theme shown: the Studio's dots after its names. */
 function colorsNow() {
@@ -376,8 +355,6 @@ function sendBoxes() {
 /** The boxes last sent, and whether the stage is playing (each "time" carries them then). */
 let sent = '';
 let running = false;
-/** Counts the frames painted live while playing, and those skipped, second by second (frame-pace.ts), sent as "pace". */
-let pace: ReturnType<typeof pacer> | null = null;
 /** When play was asked for, and when the playing clock last drew a frame (ms; the heartbeat below). */
 let playAskedAt = 0,
   drewAt = 0;
@@ -472,23 +449,11 @@ async function handle(m: Msg) {
   if (m.type === 'compare-sound') return comparison.sync(m);
   if (m.type === 'load') comparison.load();
   if (m.type === 'volume' && typeof m.volume === 'number') return setVolume(m.volume);
-  if (m.type === 'frame-parts' && m.parts !== undefined) return window.MOGA.frameParts(m.parts, m.replace);
-  if (m.type === 'baked') {
-    // keys for a revision still on its way wait for its load: a page that took them early would play the last
-    // revision's baked seconds over an edit
-    if (m.bakeKeys) handedKeys = { revision: m.revision, keys: m.bakeKeys };
-    return window.MOGA.refreshBake(m.bakeKeys && m.revision === loadedRevision ? m.bakeKeys : undefined);
-  }
   if (m.type === 'files') return takeFiles(m.files ?? {});
   if (m.type === 'fetched') return answered(m as unknown as { id: number; status: number; data?: string });
-  // Accept the scale when its message arrives. A later resize wins while a document is in flight.
-  if ((m.type === 'view' || m.type === 'load') && m.bakeScale !== undefined) window.MOGA.setBakeScale(m.bakeScale);
   const ticket = m.type === 'load' ? ++loadGen : loadGen;
   if (m.type === 'load' || m.type === 'solo') window.MOGA.viewGroup(m.group ?? '');
   if (m.type === 'load') {
-    window.MOGA.setBakeScale(m.bakeScale);
-    loadedRevision = m.revision;
-    window.MOGA.refreshBake(handedKeys && handedKeys.revision === m.revision ? handedKeys.keys : null);
     referenceLoad?.abort();
     if (m.reference) {
       const controller = new AbortController();
@@ -522,10 +487,7 @@ async function handle(m: Msg) {
       m.type === 'pick' ? { type: 'pick', hover: !!m.hover, seq: m.seq, scene: '', layers: [] } : { type: 'hit', seq: m.seq, scene: '', layers: [] },
     );
   // where the frame is in this page: it moves and zooms the stage, or a reference video in its place (fit)
-  if (m.type === 'view') {
-    if (m.bakeScale !== undefined) window.MOGA.setBakeScale(m.bakeScale);
-    return fitView(video, m);
-  }
+  if (m.type === 'view') return fitView(video, m);
   if (video && m.type !== 'load') return;
   if (m.type === 'load') {
     const key = m.asset ? 'asset=' + encodeURIComponent(m.asset) : 'composition=' + encodeURIComponent(m.composition || '');
@@ -558,8 +520,6 @@ async function handle(m: Msg) {
       await window.MOGA.load(doc, tokens, {
         wait: CLIP_WAIT,
         live: true,
-        cache: !m.flat && !m.version,
-        bakeDoc: !m.flat ? (m.bakeDoc ?? (files.size ? m.doc : undefined)) : undefined,
         previewScale: m.flat && !m.baking ? undefined : m.previewScale,
         at: t,
         previewKey: JSON.stringify([key, at, m.theme, m.flat, m.motion, m.previewScale]),
@@ -593,7 +553,6 @@ async function handle(m: Msg) {
     frameRequest = m.request;
     t = m.t;
     running = false;
-    pace?.stop();
     window.MOGA.pause();
     drawSoon();
   } else if (m.type === 'play' && typeof m.t === 'number') {
@@ -602,18 +561,13 @@ async function handle(m: Msg) {
     t = m.t;
     running = true;
     playAskedAt = performance.now();
-    pace?.stop();
-    const fps = window.MOGA.compiled.meta.fps;
-    const timed = (pace = pacer(fps, (p) => reply({ type: 'pace', ...p, fps })));
-    window.MOGA.play(t, (at, live) => {
+    window.MOGA.play(t, (at) => {
       if (at === null) {
         running = false;
-        timed.stop();
         return reply({ type: 'ended' });
       }
       t = at;
       drewAt = performance.now();
-      timed.frame(at, live ?? true, drewAt);
       diag.tally.frames++;
       // a code layer shows itself again as its window opens (runtime.ts), so a solo set is put back on every frame
       if (solo.length || hidden.length) applySolo();
@@ -627,7 +581,6 @@ async function handle(m: Msg) {
     });
   } else if (m.type === 'pause') {
     running = false;
-    pace?.stop();
     t = window.MOGA.pause();
     reply({ type: 'paused', t });
   } else if (m.type === 'theme' && m.theme) {

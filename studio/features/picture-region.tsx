@@ -13,23 +13,20 @@ import { noteFocused } from './feedback';
 type Size = { width: number; height: number };
 
 /** Where the picture sits in its box (object-contain): its scale and its top-left corner. */
-function fitted(box: Size, pic: Size) {
+export function fitted(box: Size, pic: Size) {
   const k = Math.min(box.width / pic.width, box.height / pic.height) || 1;
   return { k, x: (box.width - pic.width * k) / 2, y: (box.height - pic.height * k) / 2 };
 }
 
-/** The edged box both the drawing and a part already picked use: a clear fill, a solid 2 pt edge. */
-function Box(props: { r: Region; fill: string; testID: string }) {
+/** The edged box both the drawing and a part already picked use: a solid 2 pt edge in the annotation red and nothing
+ * inside, so the colours in it are seen as they are. */
+export function Box(props: { r: Region; testID: string }) {
   return (
-    <View
-      class={`absolute ${props.fill}`}
-      style={{ left: props.r.x, top: props.r.y, width: props.r.w, height: props.r.h, pointerEvents: 'none' }}
-      testID={props.testID}
-    >
-      <View class="absolute inset-x-0 top-0 h-0.5 bg-primary" />
-      <View class="absolute inset-x-0 bottom-0 h-0.5 bg-primary" />
-      <View class="absolute inset-y-0 left-0 w-0.5 bg-primary" />
-      <View class="absolute inset-y-0 right-0 w-0.5 bg-primary" />
+    <View class="absolute" style={{ left: props.r.x, top: props.r.y, width: props.r.w, height: props.r.h, pointerEvents: 'none' }} testID={props.testID}>
+      <View class="absolute inset-x-0 top-0 h-0.5 bg-annotation" />
+      <View class="absolute inset-x-0 bottom-0 h-0.5 bg-annotation" />
+      <View class="absolute inset-y-0 left-0 w-0.5 bg-annotation" />
+      <View class="absolute inset-y-0 right-0 w-0.5 bg-annotation" />
     </View>
   );
 }
@@ -88,10 +85,10 @@ export function PictureRegion(props: { src: string; name: string }) {
     >
       <Image src={props.src} class="h-full w-full object-contain" accessibilityLabel={props.name} onLoad={(e) => pic.set(e.size)} testID="media-image" />
       <If when={drawn() && (drawn()!.w >= DRAG_SLOP || drawn()!.h >= DRAG_SLOP)}>
-        <Box r={drawn()!} fill="bg-primary/20" testID="marquee" />
+        <Box r={drawn()!} testID="marquee" />
       </If>
       <If when={!drawn() && shown() && fit()}>
-        <Box r={onScreen(shown()!)} fill="bg-primary/12" testID="picked-region" />
+        <Box r={onScreen(shown()!)} testID="picked-region" />
       </If>
     </View>
   );
