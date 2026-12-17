@@ -448,8 +448,10 @@ export function EngineView(props: {
         say(d.boxes && follow.length ? { type: 'time', t: d.t, boxes: withScenes(toBoxes(d.boxes)) } : { type: 'time', t: d.t });
       })}
       onAnswer={bind(answered)}
-      onTuned={bind((d: { error?: string }) => {
-        if (d.error !== undefined) say({ type: 'error', message: d.error });
+      onTuned={bind(async (d: { error?: string }) => {
+        if (d.error !== undefined) return say({ type: 'error', message: d.error });
+        // drawn with values held and not yet written (a drag): the followed elements' outlines move with them
+        if (follow.length) say({ type: 'boxes', t: now, boxes: await followed() });
       })}
       onWaiting={bind((d: { waiting: boolean }) => say({ type: 'waiting', waiting: d.waiting }))}
       onEnded={bind(() => {
