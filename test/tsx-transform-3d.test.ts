@@ -28,6 +28,7 @@ test('a layer shows x, y and one rotation flat, and x, y, z, a depth scale and r
     ['x', '{300}'],
     ['y', '{200}'],
     ['z', '{0}'],
+    ['originZ', '{0}'],
     ['scale', '{1}'],
     ['scaleZ', '{1}'],
     ['rotateX', '{0}'],

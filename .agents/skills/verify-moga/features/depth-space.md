@@ -29,3 +29,11 @@ Ask the agent for a shot that flies through depth, or edit the camera from the C
 - `z` in a depth space is px (hundreds to thousands); in a flat composition it is a small stacking number. A document only becomes a depth space when its camera gets a lens.
 - A shared nested composition's own camera, ground, transition and adjustment elements are not drawn.
 - An adjustment element still grades what is before it in element order, not by depth.
+
+## TSX layer depth
+
+In a copy of `engine/fixture/projects/kiko`, open `depth`. Expand the card's properties and use the cube
+on its row or in the timeline's 3D column. In 2D verify one rotation. In 3D verify X, Y, Z and origin Z.
+Undo, redo, seek into the gap at 1.5 s and reopen. Compare the keyed turn and flat caption. The repeatable
+macOS journey is `node scripts/test-kiko.ts --depth` (also `--dark`). Read `element_params` on the card at
+0, 1.5 and 2 s over CLI, HTTP and MCP. Expect camera, default-50mm and camera. The gap stays in `camera_rig`.

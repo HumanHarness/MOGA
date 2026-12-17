@@ -882,6 +882,35 @@ mod tests {
         assert!(under(&comp, 835.0, 360.0, &[]).is_empty());
     }
 
+    #[test]
+    fn explicit_depth_uses_a_virtual_lens_only_in_gaps_and_picks_the_pivoted_plane() {
+        let build = |attrs: &str| {
+            compile(&format!(
+                r##"export default (
+            <Composition id="film" width={{720}} height={{480}} fps={{30}} duration={{4}}>
+              <Camera id="cam" x={{360}} y={{240}} lens={{1000}} duration={{1}} />
+              <Rect id="card" x={{360}} y={{240}} w={{100}} h={{100}} fill="#e33" {attrs}/>
+            </Composition>);"##
+            ))
+            .comp
+            .unwrap()
+        };
+        let quad = |a: &str, t| build(a).boxes(t, &["card"], None).remove(0).quad;
+        let turn = "threeD originZ={150} rotateY={60}";
+        let q = quad(turn, 0.);
+        assert_eq!(q, quad(turn, 2.));
+        assert_eq!(quad("rotateY={60}", 2.), quad("", 2.));
+        assert_eq!(
+            quad("threeD={false} z={500} rotateY={60} originZ={150}", 0.),
+            quad("", 0.)
+        );
+        // Local centre shifts left by sin(60)*150, towards the camera by 75.
+        let x = 360. - 150. * 60_f64.to_radians().sin() * 1000. / 925.;
+        assert!(q[0][0] < x && x < q[1][0]);
+        assert_eq!(under(&build(turn), x, 240., &[]), [["card"]]);
+        assert!(under(&build(turn), 360., 240., &[]).is_empty());
+    }
+
     /// The elements holding each thing under a point, front to back.
     fn under(comp: &crate::format::Comp, x: f64, y: f64, hidden: &[&str]) -> Vec<Vec<String>> {
         comp.hit(0.0, x, y, &[], hidden, None)

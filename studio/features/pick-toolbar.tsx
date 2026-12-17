@@ -1,3 +1,4 @@
+import { previewFormat } from './preview-format';
 // A pick shows a small toolbar (docs/decisions/feedback.md#pick-toolbar): the actions of that pick and then 批注 (C)
 // and 引用 (⇧C). Elements: hide, focus, crop, 调整; keyframes: ease, 曲线, copy, delete; a stretch of time alone: loop.
 // Nothing else opens on a pick: 批注 opens the words (selection-toolbar.tsx) on what is picked, 引用 puts it in the
@@ -9,7 +10,7 @@ import { t as tr } from 'nsh/i18n';
 import { Button, IconButton } from '../ui/button';
 import { TOUCH } from '../ui/touch';
 import { unzoom } from '../ui/zoom';
-import { launching, selection, timeline } from '../store';
+import { launching, selection } from '../store';
 import { isFocused, pickedHidden, pickedTracks, quoteSelection, sayAboutIt, subject, toggleFocus, toggleHide, workArea, writing } from './feedback';
 import { CropToggle } from './crop-trim';
 import { keyPicked } from './key-picked';
@@ -72,7 +73,7 @@ export const noteFrame = (page: { x: number; y: number }, at: { x: number; y: nu
 type Rect = { x: number; y: number; w: number; h: number };
 
 /** The frame's size in frame pixels, as the preview draws it (1920 × 1080 until the composition's timeline is read). */
-const frameSize = () => ({ w: timeline()?.width ?? 1920, h: timeline()?.height ?? 1080 });
+const frameSize = () => ({ w: previewFormat()?.width ?? 1920, h: previewFormat()?.height ?? 1080 });
 
 /** The frame in the window's points (null: not laid out yet). */
 export function frameRect(): Rect | null {

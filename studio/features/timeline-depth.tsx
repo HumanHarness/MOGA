@@ -1,6 +1,5 @@
 // A TSX layer's 3D switch and parent on its timeline row (docs/decisions/camera.md, points 5, 6 and 9; issue 1637):
-// under a camera in its container a layer is in depth (seen by the camera as a plane, placed by z and turned by
-// rotateX and rotateY) or flat (`fixed`, drawn on the frame in front of the lens), a cube pressed to switch it as After
+// a layer in depth uses its active camera or the default lens. The cube switches threeD, keeping all keys. As After
 // Effects' 3D layer switch; and the layer beside it it follows, picked from a menu as After Effects' parent column
 // (set_parent, which keeps it where it is). Each a press, written at once.
 import { t as tr } from 'nsh/i18n';
@@ -40,12 +39,12 @@ export function DepthSwitches(props: { row: TimelineRow; hidden?: boolean }) {
   const composition = () => timelineComposition() ?? '';
   const flip = () => {
     const c = composition();
-    // flat is `fixed`; in depth is the default, so the attribute goes
+    // Keep legacy fixed and the dormant transform intact. Undo restores the original source.
     void write('set_tsx_attr', {
       path: isTsxPath(c) ? c : `compositions/${c}.tsx`,
       element: r.id,
-      attr: 'fixed',
-      value: r.tsx?.depth === 'in' ? '{true}' : null,
+      attr: 'threeD',
+      value: r.tsx?.depth === 'in' ? '{false}' : '{true}',
     });
   };
   const blur = r.tsx?.blur;

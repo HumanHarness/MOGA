@@ -1,3 +1,4 @@
+import { previewFormat } from './preview-format';
 // The motion path on the frame (docs/decisions/timeline.md §7.20, TB36), as After Effects draws it: for the one picked
 // element whose x or y has keyframes, the line its anchor travels between its first and last keyframe, a dot at every
 // frame (close together where it moves slowly, apart where fast) and a square at each keyframe. A square dragged moves
@@ -11,7 +12,7 @@ import { t as tr } from 'nsh/i18n';
 import { apply, type PreviewBox, type Pt } from '../../core/preview-boxes.ts';
 import { rpc } from '../api';
 import { here, scoped, scopedComputed } from '../scope';
-import { playhead, selection, timeline, timelineComposition } from '../store';
+import { playhead, selection, timelineComposition } from '../store';
 import type { Point } from '../ui/spot';
 import { DRAG_SLOP } from './double-press';
 import { cancelPath, dropPath, holdPath, type AxisKey, type MotionPath, type PathDrag } from './held-path';
@@ -159,7 +160,7 @@ export function pathRelease(): boolean {
 /** The path over the frame (width: the frame's on screen). While a square is dragged, the stretches either side of it
  * bend to its new place. */
 export function MotionPathView(props: { width: number; area?: { x: number; y: number; w: number; h: number } }) {
-  const k = () => props.width / (timeline()?.width ?? 1920);
+  const k = () => props.width / (previewFormat()?.width ?? 1920);
   // each keyframe's square also as a view, named for tests (the frame's press finds it: pathPress)
   // (not moved while dragged: a view drawn anew would lose the pointer; the canvas draws the square where it goes)
   const squares = () => (motionPath()?.keys ?? []).map((key, i) => ({ i, x: key.at[0] * k(), y: key.at[1] * k() }));

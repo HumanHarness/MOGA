@@ -174,7 +174,7 @@ function axis(tag: string, attr: string): string | undefined {
   }
   const m = /^(scale|rotate|origin|padding)([XYZ])$/.exec(attr);
   if (!m) return;
-  if (m[1] !== 'scale' && m[1] !== 'rotate' && !ENGINE.has(tag)) return;
+  if (m[1] !== 'scale' && m[1] !== 'rotate' && attr !== 'originZ' && !ENGINE.has(tag)) return;
   const base: Key =
     m[1] === 'scale'
       ? 'attr.scale'
@@ -231,4 +231,10 @@ export function namedParams<P extends ElementParams>(p: P, locale: string): P {
   };
   named.set(p, { locale, out });
   return out;
+}
+
+/** In depth the same planar rotation is the Z axis. Keep the usual label in 2D. */
+export function rotationLabel(name: string, deep: boolean) {
+  if (!deep || !['rotate', 'rotateX', 'rotateY'].includes(name)) return undefined;
+  return tr('attr.rotate') + ' ' + (name.slice('rotate'.length) || 'Z');
 }

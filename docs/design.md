@@ -270,6 +270,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `core/pen-edit.ts`
   - `core/camera-moves.ts`
   - `core/parent-space.ts`
+  - `core/layer-depth.ts`
   - `core/scale-lock.ts`
   - `runtime/reference.ts`
   - `runtime/quiet-menu.ts`
