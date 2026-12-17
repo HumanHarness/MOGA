@@ -316,7 +316,7 @@ The view a composition is seen through: where it looks, how far it is zoomed or 
 _Avoid_: viewport
 
 **Target**:
-The point a camera looks at, wherever it moves: a point in the world or an element it follows (After Effects' point of interest). A camera with a target is a two-node camera; one without looks where it is turned.
+The point a camera looks at, wherever it moves: a point in the world or an element it follows (After Effects' point of interest). A camera with a target is a two-node camera. A one-node camera uses manual rotation or follows its motion path (`orient="path"`).
 _Avoid_: point of interest, aim, look-at
 
 **Null**:

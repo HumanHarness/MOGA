@@ -2002,6 +2002,16 @@ tool.timeline_rows:
   de: 'Zeitleiste lesen'
   fr: 'Lire la timeline'
   pt: 'Ler linha do tempo'
+tool.set_speed:
+  en: 'Set playback speed'
+  zh: '设置播放速度'
+  zh-Hant: '設定播放速度'
+  ja: '再生速度を設定'
+  ko: '재생 속도 설정'
+  es: 'Ajustar la velocidad de reproducción'
+  de: 'Wiedergabegeschwindigkeit einstellen'
+  fr: 'Régler la vitesse de lecture'
+  pt: 'Ajustar a velocidade de reprodução'
 tool.trim_elements:
   en: 'Trim elements'
   zh: '修剪元素'

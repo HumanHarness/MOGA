@@ -40,11 +40,15 @@ export const editInputs = {
             element: {
               type: 'string',
               description:
-                'Element id or name (timeline lists them); "@camera" is the composition\'s camera, "<nested composition>@camera" that one\'s (props and keyframes only)',
+                'TSX Camera layer id or element id (timeline lists them). For JSON, "@camera" is the composition\'s camera, "<nested composition>@camera" that one\'s (props and keyframes only)',
             },
             name: { type: ['string', 'null'], description: 'A new name for it, unique in the composition; null removes it' },
             mapping: mappingInput,
-            props: { type: 'object', description: 'Props to set, e.g. { x: 120, opacity: 0.8, text: "Hi" }' },
+            props: {
+              type: 'object',
+              description:
+                'Props to set, e.g. { x: 120, opacity: 0.8, text: "Hi" }. TSX Camera: key position with [{at,value:[x,y,z]}]. Use {orient:"path",target:null} to follow motion, {orient:null,target:[x,y,z]} to aim, or both null for manual rotation.',
+            },
             start: time,
             end: time,
             dur: { ...time, description: 'In a sequence: how long this part lasts; later parts move with it' },

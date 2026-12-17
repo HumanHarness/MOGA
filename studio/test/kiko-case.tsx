@@ -551,8 +551,8 @@ export function checkControls(server: string, colorScheme: 'dark' | 'light', reo
   );
 }
 
-export function checkOrbit(server: string, colorScheme: 'dark' | 'light', reopen: boolean, multi = false) {
-  const kind = multi ? 'multi' : 'orbit';
+export function checkOrbit(server: string, colorScheme: 'dark' | 'light', reopen: boolean, multi = false, along = false) {
+  const kind = along ? 'path' : multi ? 'multi' : 'orbit';
   test(
     'Kiko camera orbit ' + (reopen ? 'reopen' : 'edit'),
     async () => {
@@ -605,6 +605,59 @@ export function checkOrbit(server: string, colorScheme: 'dark' | 'light', reopen
         await app.wait(700);
         await shot(reopen ? 'saved' : 'selected');
         expect(app.shows('id:timeline-covered-orbit-1')).toBe(true);
+        if (along) {
+          await press('camera-lens-orbit');
+          await press('camera-transform-orbit');
+          await shot(reopen ? 'verified' : 'manual');
+          expect(app.shows(reopen ? '沿运动路径朝向' : '手动旋转')).toBe(true);
+          if (!reopen) {
+            // Replayable Studio interleavings on either side of the cut. All actions must be reachable.
+            let seed = colorScheme === 'light' ? 1641 : 1746;
+            let current = '手动旋转';
+            const modes = { manual: '手动旋转', target: '对准目标', path: '沿运动路径朝向' };
+            for (let round = 0; round < 2; round++) {
+              const actions = ['manual', 'target', 'path', 'f9', 'f10', 'f11'] as const;
+              const deck = [...actions];
+              while (deck.length) {
+                seed = (seed * 16807) % 2147483647;
+                const action = deck.splice(seed % deck.length, 1)[0]!;
+                if (action === 'f9' || action === 'f10' || action === 'f11') {
+                  await app.keyboard.press(action);
+                  await app.wait(250);
+                } else {
+                  await press('camera-orient-orbit-' + action);
+                  current = modes[action];
+                }
+                await app.waitFor(current, { timeout: 5000 });
+                expect(app.shows('id:tsx-refused')).toBe(false);
+              }
+            }
+            await app.keyboard.press('f11');
+            await press('camera-orient-orbit-manual');
+            await press('camera-orient-orbit-target');
+            await shot('target');
+            expect(app.shows('对准目标')).toBe(true);
+            await press('camera-orient-orbit-path');
+            await shot('inactive');
+            expect(app.shows('沿运动路径朝向')).toBe(true);
+            await press('playbar-undo');
+            await shot('undo-target');
+            expect(app.shows('对准目标')).toBe(true);
+            await press('camera-orient-orbit-manual');
+            await app.keyboard.press('f9');
+            await shot('manual-frame');
+            expect(app.shows('手动旋转')).toBe(true);
+            await press('camera-orient-orbit-path');
+            await shot('path-frame');
+            expect(app.shows('沿运动路径朝向')).toBe(true);
+          }
+          await app.keyboard.press('f10');
+          await shot(reopen ? 'seek' : 'resume');
+          await app.keyboard.press('f9');
+          await shot(reopen ? 'back' : 'back-before-reopen');
+          expect(app.shows('id:tsx-refused')).toBe(false);
+          return;
+        }
         if (!reopen) {
           const field = colorScheme === 'dark' ? 'camera-orbit-mm' : 'tsx-value-orbit-lens-field';
           await press(field);

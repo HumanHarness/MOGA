@@ -24,7 +24,7 @@ import { Button, IconButton } from '../ui/button';
 import { PropertyRow } from './param-rows';
 import { Branch, NODE_HEIGHT } from './preview-branch';
 import { Row } from './tsx-tree-row';
-import { nodeIcon, nodeLabel } from './node-look';
+import { cameraMark, nodeIcon, nodeLabel } from './node-look';
 import { iconsOnly } from './tab-layout';
 import { editTsx, tsxState, tsxOpen, tsxFormat } from './tsx-open';
 import { DrivenField } from './graph-focus';
@@ -546,6 +546,7 @@ function LayerRow(props: { layer: TsxEl }) {
     <View>
       <Row
         icon={props.layer.tag === 'Layer' ? 'layers' : nodeIcon(props.layer)}
+        tone={props.layer.tag === 'Camera' ? cameraMark.tone : undefined}
         keys={count(props.layer.id)}
         only={keys()}
         onKeys={() => showKeys(props.layer.id)}
