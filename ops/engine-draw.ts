@@ -81,7 +81,7 @@ function runsOf(frames: number[]): { from: number; to: number; step: number }[] 
 }
 
 /** PNGs of these frames of a TSX composition, named as the renderer names stills (f00012.png). */
-export async function engineStills(dir: string, rel: string, frames: number[], o: { theme?: Theme; outDir: string }): Promise<Still[]> {
+export async function engineStills(dir: string, rel: string, frames: number[], o: { theme?: Theme; outDir: string; transparent?: boolean }): Promise<Still[]> {
   const file = path.join(dir, rel);
   const { fps, pages } = await formatOf(file);
   fs.mkdirSync(o.outDir, { recursive: true });
@@ -91,7 +91,21 @@ export async function engineStills(dir: string, rel: string, frames: number[], o
   try {
     for (const run of runsOf(frames)) {
       const r = await gpu(
-        ['--source', file, '--media', dir, '--from', String(run.from), '--to', String(run.to), '--step', String(run.step), '--out', tmp],
+        [
+          '--source',
+          file,
+          '--media',
+          dir,
+          '--from',
+          String(run.from),
+          '--to',
+          String(run.to),
+          '--step',
+          String(run.step),
+          '--out',
+          tmp,
+          ...(o.transparent ? ['--no-ground'] : []),
+        ],
         pages,
         dir,
       );
