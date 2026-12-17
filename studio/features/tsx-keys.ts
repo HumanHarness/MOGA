@@ -53,8 +53,9 @@ export function propertyControl(tree: TsxTree | null | undefined, element: strin
 }
 
 /** The file's node values with keyframes, as the row's values: a number's, a colour's or a text's, in the file's order.
- * Include resting numbers in the inspector for first-key focus. Expressions and springs remain read-only on the row. */
-export function tsxParams(path: string, tree: TsxTree, includeResting = false): Params {
+ * Include resting numbers in the inspector for first-key focus. Expressions and springs remain read-only on the row.
+ * `named` says what a person calls an attribute of a tag (attr-labels.ts attrLabel); unset, it is named as written. */
+export function tsxParams(path: string, tree: TsxTree, includeResting = false, named: (tag: string, attr: string) => string = (_, attr) => attr): Params {
   const fps = rootNumber(tree, 'fps', 30);
   const params: Param[] = [];
   // A parameter exposed by several controls still has just one track. The row uses
@@ -78,7 +79,7 @@ export function tsxParams(path: string, tree: TsxTree, includeResting = false): 
       params.push({
         name,
         prop: attr,
-        label: binding.owner !== undefined ? (title ?? element) : element + ' · ' + attr,
+        label: binding.owner !== undefined ? (title ?? element) : element + ' · ' + named(found.el.tag, attr),
         type: 'number',
         value: track.stops[0]?.value ?? track.base,
         owner: binding.owner,
@@ -114,7 +115,7 @@ export function tsxParams(path: string, tree: TsxTree, includeResting = false): 
       params.push({
         name: nameOf(node),
         prop: attr,
-        label: [layer, n.id, attr].filter(Boolean).join(' · '),
+        label: [layer, n.id, named(n.tag, attr)].filter(Boolean).join(' · '),
         type,
         value: resting(v)!,
         keyable: true,
