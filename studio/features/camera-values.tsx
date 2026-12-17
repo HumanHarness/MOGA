@@ -1,4 +1,5 @@
 // The Camera layer's two property groups in the preview tab. The shared row keeps the same key and reference actions.
+import { numberPrecision } from '../../core/number-precision.ts';
 import { type JSX, signal, Text, View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import type { TsxEl } from '../../core/tsx-tree.ts';
@@ -112,6 +113,7 @@ function LensUnits(props: { node: TsxEl; name: string; src: string }) {
           min={0.01}
           max={label === '°' ? 179.99 : 100000}
           step={0.01}
+          decimals={numberPrecision(label === '°' ? 'angle' : 'lens').decimals}
           onChange={(n) => draft.set(n)}
           onEnd={(n) => {
             draft.set(null);

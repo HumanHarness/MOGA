@@ -23,6 +23,7 @@ import {
   unitDelays,
 } from '../../core/text-animator.ts';
 import { isTsxPath } from '../../core/tsx-tree.ts';
+import { TO_OUTLINE, TO_UNITS, type TextConversion } from '../../core/text-convert.ts';
 import { op } from '../api';
 import { here, scoped } from '../scope';
 import { playhead, refresh, tell } from '../store';
@@ -96,6 +97,21 @@ export function unitsWriter(element: string, composition: () => string, w = here
   };
 }
 
+/** A text turned into nodes (convert_text): a <Units> over it, or an <Outline> around it. */
+export type UnitsConvert = (to: TextConversion) => Promise<unknown>;
+
+/** Converts `element` of `composition`, then reads the file again; a refusal says why. */
+export function unitsConverter(element: string, composition: () => string, w = here()): UnitsConvert {
+  return (to) => {
+    const c = untracked(composition);
+    const path = isTsxPath(c) ? c : `compositions/${c}.tsx`;
+    return op('convert_text', { path, element, to }, w).then(
+      () => w.run(refresh),
+      (e: unknown) => w.run(() => tell(String((e as Error)?.message ?? e))),
+    );
+  };
+}
+
 /** The stagger dragged for `element` let go of. */
 export const draftDone = (element: string) => {
   const d = { ...staggerDraft() };
@@ -112,6 +128,7 @@ export function UnitsHeader(props: {
   id: string;
   animator: () => Animator | null;
   write: UnitsWrite;
+  convert: UnitsConvert;
   locked?: () => boolean;
   height: number;
   indent: number;
@@ -177,9 +194,25 @@ export function UnitsHeader(props: {
       })),
     ];
   };
+  // the text as nodes: each unit drawn by a node of its own, or its glyphs one path (docs/decisions/text-animators.md §6)
   const menu = (): MenuEntries =>
     a()?.split
       ? [
+          {
+            label: tr('timeline.units_to_nodes'),
+            icon: 'workflow',
+            disabled: locked(),
+            onSelect: () => void props.convert(TO_UNITS),
+            testID: `menu-${test('to-nodes')}`,
+          },
+          {
+            label: tr('timeline.units_to_outline'),
+            icon: 'spline',
+            disabled: locked(),
+            onSelect: () => void props.convert(TO_OUTLINE),
+            testID: `menu-${test('to-outline')}`,
+          },
+          { type: 'separator' as const },
           {
             label: tr('timeline.units_remove'),
             icon: 'trash',
@@ -191,7 +224,7 @@ export function UnitsHeader(props: {
       : [];
   return (
     <View class="flex-row items-center gap-(--space-1)" style={{ height: props.height, paddingLeft: props.indent }} testID={test('head')}>
-      {/* its name right-clicked takes the animator away; menus are not nested, so + keeps its own */}
+      {/* its name right-clicked turns the text into nodes or takes the animator away; menus are not nested, so + keeps its own */}
       <RightMenu class="min-w-0 flex-1" items={menu} testID={test('name')}>
         <View class="flex-row items-center gap-(--space-1)">
           <Icon name="type" size={14} tone="muted-foreground" />

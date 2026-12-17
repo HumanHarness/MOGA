@@ -238,6 +238,7 @@ test/note-frame-files.test.ts
 test/note-on.test.ts
 test/note-where.test.ts
 test/notes.test.ts
+test/number-precision.test.ts
 test/operation-words.test.ts
 test/ops-motion.test.ts
 test/ops.test.ts

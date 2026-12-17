@@ -7,6 +7,7 @@
 // pick toolbar then carries their ease, curves, copy and delete (KeyActions). Resting on a keyframe opens a popover under
 // it with its own value, ease and delete.
 // Design: docs/decisions/timeline.md#keyframe-rows.
+import { numberPrecision } from '../../core/number-precision.ts';
 import { keyShape, type KeyShape } from '../../core/key-shape.ts';
 import { optics } from './tsx-transform-3d';
 import { paramLabel } from './attr-labels';
@@ -406,7 +407,8 @@ function KeyValue(props: { row: TimelineRow; param: KeyParam }) {
         value={Number(v()) || 0}
         min={props.param.min ?? -1e6}
         max={props.param.max ?? 1e6}
-        step={stepOf(props.param)}
+        step={numberPrecision(props.param.prop, stepOf(props.param)).step}
+        decimals={numberPrecision(props.param.prop, stepOf(props.param)).decimals}
         onChange={(n) => keyHeld().hold(a, n)}
         onEnd={(n) => {
           keyHeld().hold(a, n);
@@ -485,7 +487,8 @@ export function KeyPopover(props: { x: (t: number) => number }) {
             value={Number(v()) || 0}
             min={key()!.param.min ?? -1e6}
             max={key()!.param.max ?? 1e6}
-            step={stepOf(key()!.param)}
+            step={numberPrecision(key()!.param.prop, stepOf(key()!.param)).step}
+            decimals={numberPrecision(key()!.param.prop, stepOf(key()!.param)).decimals}
             onChange={(n) => keyHeld().hold(a(), n)}
             onEnd={(n) => {
               const x = a();
