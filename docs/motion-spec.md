@@ -45,6 +45,33 @@ The literal object has seven optional fields.
 
 Each contour starts over after trimming. On a closed contour the two ends meet at its first point. If the two lengths overlap, both shorten in proportion until they meet at full width. Dashes follow one taper across the contour, including gaps. Caps and joins use the local width.
 
+## Text marks and paths in a MOGA TSX composition
+
+These attributes apply to the MOGA engine's `Text` element. Web component hosts need no changes.
+
+```tsx
+<Text
+  id="words"
+  text="red and blue"
+  marks={[
+    { text: 'red', color: '#f00' },
+    { text: 'blue', color: '#00f' },
+  ]}
+  path={ref('line')}
+  align="left"
+  pathOffset="50px"
+  baselineShift={8}
+/>
+```
+
+Each entry colours the first match of its text. Repeat an entry's text to colour the next occurrence.
+Earlier entries win where matches overlap. Use `mark`, `markColor` and `markProgress` for a single animated
+highlight. The array takes precedence for glyph colours. Use `typed` to reveal characters.
+
+Reference a path in the same `Layer`. The alignment point stays 50 local pixels along the path as it changes.
+For a fraction of the current length use `pathOffset={0.25}`. The baseline moves 8 pixels along each glyph's
+local normal, down on a path running to the right. A negative shift moves the other way.
+
 ## 1. A component is a folder
 
 ```

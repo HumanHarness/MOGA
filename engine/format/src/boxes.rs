@@ -160,6 +160,30 @@ fn shape(item: &Item, text: &dyn Fn(&Item) -> [f64; 2]) -> Option<(Place, Rect, 
         | Item::Shader { place, w, h, .. }
         | Item::Outside { place, w, h, .. }
         | Item::Video { place, w, h, .. } => sized(place, *w, *h),
+        Item::Text {
+            place,
+            path: Some(_),
+            ..
+        } => {
+            // Path glyphs are already in the parent's space. Only the text's opacity still applies.
+            let outline = crate::format::text_outline(item);
+            if outline.is_empty() {
+                return None;
+            }
+            let b = outline.bounding_box();
+            let p = Place {
+                x: b.x0,
+                y: b.y0,
+                anchor_x: Some(0.0),
+                anchor_y: Some(0.0),
+                rotate: 0.0,
+                scale: 1.0,
+                scale_x: 1.0,
+                scale_y: 1.0,
+                opacity: place.opacity,
+            };
+            sized(&p, b.width(), b.height())
+        }
         Item::Text { place, .. } => {
             let [w, h] = text(item);
             sized(place, w, h)
@@ -495,8 +519,14 @@ fn paint(item: &Item) -> f64 {
             style,
             ..
         } => a(fill).max(stroke(s, style.width)),
-        Item::Text { color, units, .. } => {
-            let c = crate::color(color).map_or(0.0, |c| c[3] as f64);
+        Item::Text {
+            color,
+            units,
+            marks,
+            ..
+        } => {
+            let base = crate::color(color).map_or(0.0, |c| c[3] as f64);
+            let c = marks.iter().map(|m| m.color[3] as f64).fold(base, f64::max);
             if units.is_empty() {
                 c
             } else {

@@ -33,6 +33,7 @@ const PX = new Set([
   'blur',
   'unitBlur',
   'unitY',
+  'baselineShift',
   'size',
   'gap',
   'gapY',
