@@ -89,8 +89,8 @@ function looked(colour: string, rgb: [number, number, number]): number[] {
   const text = fs.readFileSync(path.join(import.meta.dirname, '..', 'core', 'colour-luts', `${colour}.cube`), 'utf8');
   const n = Number(/LUT_3D_SIZE (\d+)/.exec(text)![1]);
   const rows = text
-    .split('\n')
-    .filter((l) => /^[\d.]+ [\d.]+ [\d.]+$/.test(l))
+    .split(/\r?\n/)
+    .filter((l) => /^[-\d.]+ [-\d.]+ [-\d.]+$/.test(l))
     .map((l) => l.split(' ').map(Number));
   const at = (r: number, g: number, b: number) => rows[r + n * (g + n * b)]!;
   const p = rgb.map((v) => Math.min(Math.max(v, 0), 1) * (n - 1));
@@ -144,7 +144,7 @@ function looked(colour: string, rgb: [number, number, number]): number[] {
       [fr - fb, c(1, 1, 0)],
       [fb, c111],
     ]);
-  return out.map((v) => Math.round(v * 255));
+  return out.map((v) => Math.max(0, Math.min(255, Math.round(255 * (v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055)))));
 }
 
 /** R′G′B′ as the engine reads a Log clip's BT.709 Y′CbCr codes (Planes::codes): Y′ over 1023 whatever the range,

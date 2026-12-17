@@ -125,6 +125,7 @@ const filterPath = (p: string) =>
 export function logLook(file: string, colour: string, before: string): string {
   const v = probeMedia(file).video;
   // beside ops/ in the repository and in the npm package, whose dist/moga.js holds this module (REPO, ops/project.ts)
+  if (!/^[a-z0-9-]+$/.test(colour)) throw new Error(`no colour interpretation ${colour}`);
   const lut = path.resolve(import.meta.dirname, '..', 'core', 'colour-luts', `${colour}.cube`);
   if (!fs.existsSync(lut)) throw new Error(`no colour interpretation ${colour}`);
   const ycbcr = !v?.format || !/^(rgb|bgr|gbr|argb|abgr|rgba|bgra|gray|ya|pal)/.test(v.format);
@@ -143,12 +144,18 @@ export function logLook(file: string, colour: string, before: string): string {
           `br=${row(2)[0]}:bg=${row(2)[1]}:bb=${row(2)[2]}`,
         ].join(':')
       : '';
+  const srgb = 'maxval*if(lte(val/maxval,0.0031308),12.92*val/maxval,1.055*pow(val/maxval,1/2.4)-0.055)';
   return [
     ...(ycbcr ? [`setparams=range=pc:colorspace=${matrix}`] : []),
     before,
-    'format=gbrp16le',
+    'format=gbrpf32le',
     ...(widen ? [widen] : []),
     `lut3d=file=${filterPath(lut)}:interp=tetrahedral`,
+    // The result is RGB. Carrying the source Y′CbCr matrix into swscale's float-to-integer
+    // conversion can turn pure red into orange. Clip only here, after interpolation.
+    'setparams=colorspace=gbr',
+    'format=gbrp16le',
+    `lutrgb=r='${srgb}':g='${srgb}':b='${srgb}'`,
     'format=rgb24',
   ].join(',');
 }

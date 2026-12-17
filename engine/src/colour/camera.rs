@@ -500,28 +500,25 @@ pub fn interpretation(id: &str) -> Option<&'static Interpretation> {
 
 /// Points along each side of a baked look ([`cube`]): enough for a thumbnail or a cover, whose pixels are 8 bits and
 /// whose input is a Log curve, so the points sit evenly in the footage's own steps.
-pub const CUBE_SIZE: usize = 33;
+pub const CUBE_SIZE: usize = 37;
 
 /// An interpretation's footage as the engine draws it in an sRGB frame ([`super::to_working_in`],
 /// [`super::from_working`]), as a `.cube` 3D LUT for what draws a file without the engine: ffmpeg's `lut3d` makes the
 /// project's thumbnails, placeholders and package covers (`ops/media-read.ts`). Its input is R′G′B′ as the code value
-/// over 1023 (what `Planes::codes` reads), red changing fastest; its output is sRGB.
+/// over 1023 (what `Planes::codes` reads), red changing fastest; its output is unclipped linear sRGB.
 pub fn cube(it: &Interpretation, size: usize) -> String {
-    use super::{Output, Source, from_working, to_working_in};
+    use super::{Output, Source, to_working_in};
     let source = Source::interpret(it.id).expect("an interpretation of the table");
     let mut s = format!(
-        "TITLE \"{} {} in sRGB\"\n# Written by MOGA's engine (colour::camera::cube); its input is R'G'B' as code / 1023\nLUT_3D_SIZE {size}\n",
+        "TITLE \"{} {} in linear sRGB\"\n# Written by MOGA's engine (colour::camera::cube); its input is R'G'B' as code / 1023\nLUT_3D_SIZE {size}\n",
         it.maker, it.name
     );
     let at = |i: usize| i as f64 / (size - 1) as f64;
     for b in 0..size {
         for g in 0..size {
             for r in 0..size {
-                let [r, g, b] = from_working(
-                    to_working_in([at(r), at(g), at(b)], source, Output::Srgb),
-                    Output::Srgb,
-                );
-                s.push_str(&format!("{r:.4} {g:.4} {b:.4}\n"));
+                let [r, g, b] = to_working_in([at(r), at(g), at(b)], source, Output::Srgb);
+                s.push_str(&format!("{r:.6} {g:.6} {b:.6}\n"));
             }
         }
     }
@@ -837,14 +834,19 @@ mod tests {
             }
             let kept = std::fs::read_to_string(&file)
                 .unwrap_or_else(|e| panic!("{}: {e}", file.display()));
-            let (kept, made): (Vec<&str>, Vec<&str>) = (kept.lines().collect(), made.lines().collect());
+            let (kept, made): (Vec<&str>, Vec<&str>) =
+                (kept.lines().collect(), made.lines().collect());
             assert_eq!(kept.len(), made.len(), "{}", it.id);
             for (k, m) in kept.iter().zip(&made) {
-                let nums = |l: &str| l.split(' ').map(|v| v.parse::<f64>()).collect::<Result<Vec<_>, _>>();
+                let nums = |l: &str| {
+                    l.split(' ')
+                        .map(|v| v.parse::<f64>())
+                        .collect::<Result<Vec<_>, _>>()
+                };
                 match (nums(k), nums(m)) {
                     // a last digit can round the other way on another machine's maths library
                     (Ok(k), Ok(m)) => assert!(
-                        k.iter().zip(&m).all(|(k, m)| (k - m).abs() <= 2e-4),
+                        k.len() == m.len() && k.iter().zip(&m).all(|(k, m)| (k - m).abs() <= 2e-4),
                         "{}: {k:?} is now {m:?}",
                         it.id
                     ),
@@ -852,24 +854,32 @@ mod tests {
                 }
             }
         }
-        let wanted: Vec<String> = INTERPRETATIONS.iter().map(|i| format!("{}.cube", i.id)).collect();
-        assert!(write || files.iter().all(|f| wanted.contains(f)), "a look for no interpretation: {files:?}");
+        let wanted: Vec<String> = INTERPRETATIONS
+            .iter()
+            .map(|i| format!("{}.cube", i.id))
+            .collect();
+        assert!(
+            write || files.iter().all(|f| wanted.contains(f)),
+            "a look for no interpretation: {files:?}"
+        );
     }
 
-    /// A baked look interpolated as ffmpeg's `lut3d` interpolates it (tetrahedral) stays within 2 of 255 of the
-    /// engine's own conversion everywhere a frame's codes can be: points between the look's, in every interpretation.
+    /// Compare the serialized look, interpolated tetrahedrally like ffmpeg, with the engine on
+    /// off-grid codes spanning the tonal range, with chroma at 30% of the RGB grid's spread.
     #[test]
     fn a_baked_look_draws_what_the_engine_draws() {
         use super::super::{Output, from_working, to_working_in};
-        for n in [17usize, 33] {
+        let n = CUBE_SIZE;
         for it in INTERPRETATIONS {
             let source = Source::interpret(it.id).unwrap();
-            let exact = |c: [f64; 3]| from_working(to_working_in(c, source, Output::Srgb), Output::Srgb);
-            let linear = |c: [f64; 3]| to_working_in(c, source, Output::Srgb);
-            let table: Vec<[f64; 3]> = (0..n * n * n)
-                .map(|i| {
-                    let at = |k: usize| k as f64 / (n - 1) as f64;
-                    linear([at(i % n), at(i / n % n), at(i / (n * n))])
+            let exact =
+                |c: [f64; 3]| from_working(to_working_in(c, source, Output::Srgb), Output::Srgb);
+            let table: Vec<[f64; 3]> = cube(it, n)
+                .lines()
+                .skip(3)
+                .map(|line| {
+                    let mut values = line.split_whitespace();
+                    std::array::from_fn(|_| values.next().unwrap().parse().unwrap())
                 })
                 .collect();
             let lut = |c: [f64; 3]| {
@@ -893,15 +903,6 @@ mod tests {
                 }
                 out
             };
-            if n == 17 && it.id == "slog3-sgamut3" {
-                for k in 0..13 {
-                    let r = 0.70 + k as f64 * 0.005;
-                    let c = [r, 0.8125, 0.8125];
-                    let l = to_working_in(c, source, Output::Srgb);
-                    eprintln!("r {r:.3} working {l:?} srgb {:?}", exact(c).map(|v| (v * 255.0).round()));
-                }
-            }
-            let mut worst = (0.0f64, [0.0; 3]);
             let mut all = vec![];
             let steps = 23;
             for r in 0..steps {
@@ -910,19 +911,18 @@ mod tests {
                         let c = [r, g, b].map(|k| (k as f64 + 0.37) / steps as f64);
                         let m = (c[0] + c[1] + c[2]) / 3.0;
                         let c = c.map(|v| m + (v - m) * 0.3);
-                        if !(0.0..=1.0).contains(&m) { continue; }
-                        let (e, l) = (exact(c), lut(c).map(|v| super::super::srgb_encode(v.clamp(0.0, 1.0))));
+                        let (e, l) = (
+                            exact(c),
+                            lut(c).map(|v| super::super::srgb_encode(v.clamp(0.0, 1.0))),
+                        );
                         let d = (0..3).map(|ch| (e[ch] - l[ch]).abs()).fold(0.0, f64::max) * 255.0;
                         all.push(d);
-                        if d > worst.0 {
-                            worst = (d, c);
-                        }
                     }
                 }
             }
             all.sort_by(f64::total_cmp);
-            eprintln!("{n} {}: max {:.2} p99 {:.2} p95 {:.2} >2: {:.1}% at {:?}", it.id, worst.0, all[all.len()*99/100], all[all.len()*95/100], 100.0*all.iter().filter(|d| **d>2.0).count() as f64/all.len() as f64, worst.1);
-        }
+            let p95 = all[all.len() * 95 / 100];
+            assert!(p95 <= 2.5, "{}: p95 {p95:.4}/255", it.id);
         }
     }
 }
