@@ -11,7 +11,11 @@
 //! Every conversion here is linear algebra on fixed matrices plus a transfer function; the GPU does the same in WGSL
 //! ([`wgsl`] writes the constants from these functions, so the two never drift).
 
-/// A set of RGB primaries; all three use D65 white, so no chromatic adaptation is ever needed between them.
+pub mod camera;
+
+/// A set of RGB primaries. Every one uses D65 white, so no chromatic adaptation is ever needed between them: the
+/// cameras' own gamuts are D65 too (Canon's Cinema Gamut included; the ACES configs' "D55" in its name is the
+/// illuminant its input transform was made for, not its white).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Primaries {
@@ -20,8 +24,26 @@ pub enum Primaries {
     Bt709,
     /// Display P3 (SMPTE EG 432-1, P3-D65)
     DisplayP3,
-    /// BT.2020 / BT.2100
+    /// BT.2020 / BT.2100; also Apple Log's and Fujifilm's F-Gamut
     Bt2020,
+    /// Sony S-Gamut3
+    SGamut3,
+    /// Sony S-Gamut3.Cine
+    SGamut3Cine,
+    /// Panasonic V-Gamut
+    VGamut,
+    /// Canon Cinema Gamut
+    CinemaGamut,
+    /// ARRI Wide Gamut 3 (ALEXA Wide Gamut)
+    ArriWideGamut3,
+    /// ARRI Wide Gamut 4
+    ArriWideGamut4,
+    /// Apple Wide Gamut (Apple Log 2)
+    AppleWideGamut,
+    /// DJI D-Gamut
+    DGamut,
+    /// Fujifilm F-Gamut C
+    FGamutC,
 }
 
 /// How encoded values map to light.
@@ -37,6 +59,18 @@ pub enum Transfer {
     Pq,
     /// ARIB STD-B67 (BT.2100 HLG), shown on a 1000 cd/m² display
     Hlg,
+    /// Camera Log curves ([`camera`]), each decoded to scene-linear light with an 18 % grey card at 0.18. No file's
+    /// tags say these; a colour interpretation does ([`camera::INTERPRETATIONS`]).
+    SLog3,
+    VLog,
+    CanonLog2,
+    CanonLog3,
+    LogC3,
+    LogC4,
+    AppleLog,
+    DLog,
+    FLog,
+    FLog2,
 }
 
 /// A picture's or clip's own colour, from its tags.
@@ -95,10 +129,12 @@ impl Source {
     }
 
     /// The peak its tone mapping into SDR starts from, cd/m²: a PQ clip's own ([`Source::peak`]), never under reference
-    /// white; HDR_PEAK for one that does not say, and for HLG (its display's).
+    /// white; HDR_PEAK for one that does not say, and for HLG (its display's); LOG_PEAK for camera Log.
     pub fn peak(self) -> f64 {
         if self.transfer == Transfer::Pq && self.peak > 0 {
             (self.peak as f64).max(REFERENCE_WHITE)
+        } else if self.is_log() {
+            LOG_PEAK
         } else {
             HDR_PEAK
         }
@@ -112,6 +148,20 @@ impl Source {
     /// Whether its values go past SDR white and need more than 8 bits to keep (PQ, HLG).
     pub fn is_hdr(self) -> bool {
         matches!(self.transfer, Transfer::Pq | Transfer::Hlg)
+    }
+
+    /// Whether it is camera Log footage: scene light, highlights far past SDR white.
+    pub fn is_log(self) -> bool {
+        self.transfer.is_log()
+    }
+
+    /// A colour interpretation's transfer and primaries, by its id ([`camera::INTERPRETATIONS`]).
+    pub fn interpret(id: &str) -> Option<Self> {
+        camera::interpretation(id).map(|i| Self {
+            primaries: i.primaries,
+            transfer: i.transfer,
+            peak: 0,
+        })
     }
 
     /// The two numbers the picture shader reads: transfer, then primaries. A PQ clip's own peak rides in the transfer's
@@ -304,7 +354,22 @@ impl Transfer {
             Self::Linear => 1.0,
             Self::Pq => 2.0,
             Self::Hlg => 3.0,
+            Self::SLog3 => 4.0,
+            Self::VLog => 5.0,
+            Self::CanonLog2 => 6.0,
+            Self::CanonLog3 => 7.0,
+            Self::LogC3 => 8.0,
+            Self::LogC4 => 9.0,
+            Self::AppleLog => 10.0,
+            Self::DLog => 11.0,
+            Self::FLog => 12.0,
+            Self::FLog2 => 13.0,
         }
+    }
+
+    /// Whether it is a camera Log curve.
+    pub fn is_log(self) -> bool {
+        self.id() >= 4.0
     }
 }
 
@@ -314,15 +379,33 @@ impl Primaries {
             Self::Bt709 => 0.0,
             Self::DisplayP3 => 1.0,
             Self::Bt2020 => 2.0,
+            Self::SGamut3 => 3.0,
+            Self::SGamut3Cine => 4.0,
+            Self::VGamut => 5.0,
+            Self::CinemaGamut => 6.0,
+            Self::ArriWideGamut3 => 7.0,
+            Self::ArriWideGamut4 => 8.0,
+            Self::AppleWideGamut => 9.0,
+            Self::DGamut => 10.0,
+            Self::FGamutC => 11.0,
         }
     }
 
-    /// The red, green and blue chromaticities (x, y).
-    fn xy(self) -> [[f64; 2]; 3] {
+    /// The red, green and blue chromaticities (x, y), as each standard or maker's white paper gives them.
+    pub(crate) fn xy(self) -> [[f64; 2]; 3] {
         match self {
             Self::Bt709 => [[0.640, 0.330], [0.300, 0.600], [0.150, 0.060]],
             Self::DisplayP3 => [[0.680, 0.320], [0.265, 0.690], [0.150, 0.060]],
             Self::Bt2020 => [[0.708, 0.292], [0.170, 0.797], [0.131, 0.046]],
+            Self::SGamut3 => [[0.730, 0.280], [0.140, 0.855], [0.100, -0.050]],
+            Self::SGamut3Cine => [[0.766, 0.275], [0.225, 0.800], [0.089, -0.087]],
+            Self::VGamut => [[0.730, 0.280], [0.165, 0.840], [0.100, -0.030]],
+            Self::CinemaGamut => [[0.740, 0.270], [0.170, 1.140], [0.080, -0.100]],
+            Self::ArriWideGamut3 => [[0.684, 0.313], [0.221, 0.848], [0.0861, -0.102]],
+            Self::ArriWideGamut4 => [[0.7347, 0.2653], [0.1424, 0.8576], [0.0991, -0.0308]],
+            Self::AppleWideGamut => [[0.725, 0.301], [0.221, 0.814], [0.068, -0.076]],
+            Self::DGamut => [[0.71, 0.31], [0.21, 0.88], [0.09, -0.08]],
+            Self::FGamutC => [[0.7347, 0.2653], [0.0263, 0.9737], [0.1173, -0.0224]],
         }
     }
 
@@ -351,11 +434,12 @@ impl Primaries {
     }
 
     /// The luma coefficients (Kr, Kb) of the Y′CbCr matrix that goes with them: BT.709's for BT.709 and Display P3
-    /// (as Apple and every P3 video in the wild are tagged), BT.2020 non-constant luminance for BT.2020.
+    /// (as Apple and every P3 video in the wild are tagged), BT.2020 non-constant luminance for BT.2020. A camera's
+    /// own gamut has no matrix of its own: cameras record it with BT.709's, as they tag it.
     pub fn luma(self) -> (f64, f64) {
         match self {
-            Self::Bt709 | Self::DisplayP3 => (0.2126, 0.0722),
             Self::Bt2020 => (0.2627, 0.0593),
+            _ => (0.2126, 0.0722),
         }
     }
 }
@@ -449,12 +533,7 @@ impl Output {
     /// already what this output wants (sRGB 8-bit), then the working space to this output's primaries, by rows.
     pub(crate) fn uniform(self) -> [f32; 16] {
         let m = self.primaries().from_working();
-        let id = match self.transfer() {
-            Transfer::Srgb => 0.0,
-            Transfer::Linear => 1.0,
-            Transfer::Pq => 2.0,
-            Transfer::Hlg => 3.0,
-        };
+        let id = self.transfer().id();
         let same = if self == Self::Srgb { 1.0 } else { 0.0 };
         let mut u = [0.0f32; 16];
         u[0] = id;
@@ -476,6 +555,10 @@ pub const HLG_GAMMA: f64 = 1.2;
 /// The peak HDR footage that does not say its own (Source::peak) is taken to reach when it is tone mapped into SDR,
 /// cd/m²: HDR10's usual mastering display (the one MOGA's own PQ films say they were mastered on) and HLG's display.
 pub const HDR_PEAK: f64 = 1000.0;
+/// The peak camera Log footage is taken to reach when it is tone mapped into SDR, cd/m²: past what any Log curve here
+/// records at a normal exposure (S-Log3's top code is about 38 × reference white), so their highlights roll off instead
+/// of clipping. FilmCraft takes the same; checked against real footage before it is relied on.
+pub const LOG_PEAK: f64 = 4000.0;
 
 pub type Mat3 = [[f64; 3]; 3];
 
@@ -598,6 +681,9 @@ fn light(rgb: [f64; 3], transfer: Transfer) -> [f64; 3] {
             let k = HLG_PEAK * y.max(0.0).powf(HLG_GAMMA - 1.0) / REFERENCE_WHITE;
             e.map(|v| v * k)
         }
+        // scene light taken as the working space's light: grey at 0.18, reference white's 1.0 a little over 90 %
+        // reflectance
+        _ => rgb.map(|v| camera::decode(v, transfer)),
     }
 }
 
@@ -629,11 +715,12 @@ pub fn tone_map(l: [f64; 3], peak: f64) -> [f64; 3] {
     l.map(|v| v * k)
 }
 
-/// An encoded RGB value in `source` to the working space as a frame in `out` draws it: HDR footage in an SDR output
-/// (sRGB's curve: sRGB, Display P3) is tone mapped (`tone_map`) on its way in, as the shaders' source_to_working does.
+/// An encoded RGB value in `source` to the working space as a frame in `out` draws it: HDR and camera Log footage in an
+/// SDR output (sRGB's curve: sRGB, Display P3) is tone mapped (`tone_map`) on its way in, as the shaders'
+/// source_to_working does. A Log value is `code / 1023` ([`camera`]).
 pub fn to_working_in(rgb: [f64; 3], source: Source, out: Output) -> [f64; 3] {
     let l = light(rgb, source.transfer);
-    let l = if source.is_hdr() && out.transfer() == Transfer::Srgb {
+    let l = if (source.is_hdr() || source.is_log()) && out.transfer() == Transfer::Srgb {
         tone_map(l, source.peak())
     } else {
         l
@@ -659,6 +746,8 @@ pub fn from_working(w: [f64; 3], out: Output) -> [f64; 3] {
             let k = yd.powf((1.0 - HLG_GAMMA) / HLG_GAMMA);
             d.map(|v| hlg_oetf(v * k))
         }
+        // no output is written in a camera's Log; its curve, should one be
+        log => rgb.map(|v| camera::encode(v, log)),
     }
 }
 
@@ -882,6 +971,30 @@ mod tests {
             to_working_in([0.5; 3], srgb, Output::Srgb),
             to_working([0.5; 3], srgb)
         );
+    }
+
+    #[test]
+    fn camera_log_highlights_roll_off_into_sdr_and_are_kept_in_hdr() {
+        let slog3 = Source::interpret("slog3-sgamut3cine").unwrap();
+        // S-Log3's top code: about 38× reference white of scene light
+        let top = to_working([1.0; 3], slog3);
+        assert!(top.iter().all(|v| *v > 30.0), "{top:?}");
+        let sdr = to_working_in([1.0; 3], slog3, Output::Srgb);
+        assert!(sdr.iter().all(|v| *v <= 1.0 + 1e-6), "{sdr:?}");
+        for out in [Output::Pq, Output::Hlg, Output::ExtendedLinear] {
+            assert_eq!(to_working_in([1.0; 3], slog3, out), top, "{out:?}");
+        }
+        // grey (code 420) is under the knee: the same in SDR as in HDR, scene light as it was
+        let grey = [420.0 / 1023.0; 3];
+        let g = to_working_in(grey, slog3, Output::Srgb);
+        let scene = to_working(grey, slog3);
+        assert!(
+            (0..3).all(|c| close(g[c], scene[c], 1e-9)),
+            "{g:?} vs {scene:?}"
+        );
+        assert!(g.iter().all(|v| close(*v, 0.18, 1e-3)), "{g:?}");
+        assert_eq!(slog3.peak(), LOG_PEAK);
+        assert!(slog3.is_log() && !slog3.is_hdr());
     }
 
     #[test]
