@@ -434,6 +434,42 @@ mod tests {
     }
 
     #[test]
+    fn a_track_s_clips_are_heard_and_a_muted_track_is_not() {
+        let out = crate::format::compile(
+            r#"export default (
+  <Composition id="c" timeline="tracks" width={100} height={100} duration={4}>
+    <Track id="main">
+      <Video id="clip" src="clip.mp4" w={100} h={100} start={0} duration={4} speed={2} />
+    </Track>
+    <Track id="music">
+      <Audio id="song" src="song.mp3" start={0} duration={4} />
+    </Track>
+    <Track id="quiet" muted>
+      <Audio id="hush" src="hush.mp3" start={0} duration={4} />
+    </Track>
+  </Composition>
+);"#,
+        );
+        let t = track(out.comp.as_ref().expect("compiles"));
+        let ids: Vec<_> = t.sounds.iter().map(|s| s.id.as_str()).collect();
+        assert_eq!(ids, ["clip", "song"]);
+        assert_eq!(t.sounds[0].map, vec![(0.0, 0.0), (4.0, 8.0)]);
+        // a track switched off is not heard, and while one is solo only it is
+        let heard = |src: &str| {
+            let out = crate::format::compile(src);
+            let t = track(out.comp.as_ref().expect("compiles"));
+            t.sounds.into_iter().map(|s| s.id).collect::<Vec<_>>()
+        };
+        let film = |music: &str| {
+            format!(
+                "export default (\n  <Composition id=\"c\" timeline=\"tracks\" width={{100}} height={{100}} duration={{4}}>\n    <Track id=\"main\"><Audio id=\"a\" src=\"a.wav\" start={{0}} duration={{4}} /></Track>\n    <Track id=\"music\"{music}><Audio id=\"bgm\" src=\"b.wav\" start={{0}} duration={{4}} /></Track>\n  </Composition>\n);"
+            )
+        };
+        assert_eq!(heard(&film(" off")), ["a"]);
+        assert_eq!(heard(&film(" solo")), ["bgm"]);
+    }
+
+    #[test]
     fn a_sound_on_a_faster_clock_plays_along_its_map() {
         // the group runs at 2 from 1 s: its sound reads its file twice as fast, from where the group starts
         let t = track_of(

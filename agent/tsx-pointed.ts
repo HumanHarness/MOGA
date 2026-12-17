@@ -20,6 +20,7 @@ import type { Project } from '../ops/project.ts';
  * elements, or only its format; auto: the source when the conversation's first message on it points at nothing, its
  * format alone when it points at something); values: each keyed attribute of a picked element at the moment, with the
  * keys around it (off: the compiler that gives them is async and composing is not, so only the A/B bench fills VALUES).
+ * mention: what an @-mentioned TSX composition brings besides its header (its source, cut as composition-now cuts it).
  * The defaults are what scripts/agent-pointed-ab.ts and scripts/agent-context-ab.ts measured cheapest (issue #1749). */
 export type PointStyle = {
   source: 'picked' | 'all' | 'none';
@@ -29,6 +30,7 @@ export type PointStyle = {
   dedupe: boolean;
   index: 'whole' | 'outline' | 'none' | 'auto';
   values: boolean;
+  mention: 'header' | 'source';
 };
 export const POINT_STYLE: PointStyle = {
   source: 'picked',
@@ -38,6 +40,7 @@ export const POINT_STYLE: PointStyle = {
   dedupe: true,
   index: 'auto',
   values: false,
+  mention: 'source',
 };
 
 /** Each keyed attribute of an element at a moment, as the compiler gives it (ops/tsx-compile.ts tsxProps): filled before

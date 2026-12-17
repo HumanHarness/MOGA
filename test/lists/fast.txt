@@ -29,6 +29,7 @@ test/change-lock.test.ts
 test/changelog.test.ts
 test/chat-index.test.ts
 test/chat-store-rpc.test.ts
+test/chat-tsx.test.ts
 test/chat-turn-rpc.test.ts
 test/chat.test.ts
 test/cloud-cover.test.ts
@@ -390,6 +391,7 @@ test/tsx-speed.test.ts
 test/tsx-sync-monkey.test.ts
 test/tsx-text.test.ts
 test/tsx-time.test.ts
+test/tsx-tracks.test.ts
 test/tsx-transform-3d.test.ts
 test/tsx-transform.test.ts
 test/tsx-tree.test.ts

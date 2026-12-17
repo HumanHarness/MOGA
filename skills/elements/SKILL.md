@@ -1,7 +1,7 @@
 ---
 name: elements
 kind: guide
-description: The project has no composition to copy from yet (a new or empty project). Read first for the shape of a composition and what each element takes, so you build at once instead of searching MOGA's source.
+description: How a composition is written, each element and what it takes, and a layer's nodes and effects (Draw, Output, Blur, Glow, Shadow, Grade, text on a path, Units, path operations). Read it before you write a kind of element, node or effect this project does not use yet, instead of searching MOGA's source.
 ---
 
 A composition is a TSX file, `compositions/<name>.tsx`: what `put_composition { name, tsx }` writes and `get_composition { name }` reads. Do not read MOGA's own source or examples to find the format: build from this, and `lint { composition }` names any attribute that is wrong, with the nearest one that is right.
@@ -111,7 +111,36 @@ Every drawn element also takes `start` and `duration`, the placement above and t
 | `Repeat`                          | `count`, `columns`, `gap`; inside it, `i` is the copy's index (`x={i * 120}`, `rand(i)`)                                                                                                       |
 | `Camera`                          | a depth space: `lens`, `zoom`, `roll`, `aperture`, `focusDistance`, `target`; what it holds is drawn at its `z`                                                                                |
 | `Html`                            | `src` (a page), `w`, `h`, `param:<name>` for each value the page declares                                                                                                                      |
-| `Grade`, `Blur`, `Glow`, `Shadow` | effects on what they hold                                                                                                                                                                      |
+| `Grade`, `Blur`, `Glow`, `Shadow` | effects: in a `<Layer>`, see below                                                                                                                                                             |
+
+## A layer's nodes and effects
+
+A `<Layer>` holds nodes, not a tree: shapes and texts first, then `<Draw in={[ref("a"), ref("b")]}>` naming what is drawn (bottom first), then the effects, each taking the picture before it in `in`, then `<Output in={ref(…)}>` naming what the layer shows (Draw, or the last effect).
+
+```tsx
+<Layer id="title">
+  <Text id="head" text="Hello" size={96} x={960} y={540} />
+  <Draw id="title-draw" in={[ref('head')]} />
+  <Blur id="soft" in={ref('title-draw')} radius={4} />
+  <Glow
+    id="shine"
+    in={ref('soft')}
+    radius={[
+      { at: 0, value: 0 },
+      { at: 1.5, value: 20 },
+    ]}
+    color="#8af"
+    opacity={0.8}
+  />
+  <Output id="title-out" in={ref('shine')} />
+</Layer>
+```
+
+- Effects and what they take: `Blur` (`radius`), `Glow` (`radius`, `color`, `opacity`), `Shadow` (`blur`, `color`, `x`, `y`, `opacity`), `Grade` with `in` (`exposure`, `contrast`, `saturation`, `temperature`, `tint`, `blur`, `lut`, `lutMix`), `Displace` (`map={ref(node)}`, `x`, `y`). Each value takes keyframes or `(t) => …`.
+- `write_tsx_nodes { path, layer, edit: { edit: "add", node: { id, tag: "Glow", attrs: { radius: "{20}" } } } }` puts an effect after the last one and points Output at it; `inputs: ["<draw or effect id>"]` puts it right after that picture instead. A shape added the same way goes into Draw. `edit: "value"` changes one attribute, `delete` takes a node or effect out and keeps the chain whole.
+- A node another node takes is not in Draw: `<Union in={[ref("a"), ref("b")]}>` (or `Subtract`, `Intersect`, `Xor`), `<Trim in={ref("p")}>`, `<Outline in={ref("t")}>`; a side input (`path`, `of`, `from`, `map`) leaves it where it is.
+- Text along a path: a `<Path id="arc" d="M 360 600 Q 960 200 1560 600" />` in the layer (not in Draw), then `path={ref("arc")}` on the `<Text>` (see text animators above).
+- `lint { composition }` names a wire that is wrong (an unused node, a picture Output cannot show, an effect below what takes it).
 
 An outline animates as After Effects animates a path: keyframe `d` with the same anchors in every key (`d={[{ at: 0, value: "M0 0 L100 0 L100 100 Z" }, { at: 1, value: "M0 0 Q140 40 100 100 L0 80 Z", ease: "out" }]}`), and each anchor and handle moves from key to key. A line may become a curve; the number of anchors and whether each subpath is closed must stay the same, otherwise compile refuses it (`outline-keys`): to turn one outline into a different one, use `<Morph>`.
 
