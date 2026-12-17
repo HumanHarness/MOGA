@@ -1,5 +1,6 @@
 // The files under media/ as the agent is told them in a mode's prompt: one line each, with its length and what it
 // shows where someone described it; a kept model's folder or any other kept file is one line (ops/kept-files.ts).
+import { halfCopy } from '../ops/rel.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Project } from '../ops/project.ts';
@@ -13,6 +14,7 @@ export function mediaLines(project: Project): string {
   const all = readDescriptions(project);
   const walk = (d: string) => {
     for (const e of fs.existsSync(d) ? fs.readdirSync(d, { withFileTypes: true }) : []) {
+      if (halfCopy(e.name)) continue;
       const f = path.join(d, e.name);
       const kept = keptLine(project.dir, f); // a model's folder, one line; any other kept file with its size
       if (kept) out.push(kept);

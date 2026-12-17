@@ -6,7 +6,7 @@ import path from 'node:path';
 import type { ImportedFile } from '../../core/file-import-rpc.ts';
 import { filesIn, modelIn } from '../kept-files.ts';
 import { idOf } from '../media-ids.ts';
-import { relPath } from '../rel.ts';
+import { halfCopy, relPath } from '../rel.ts';
 import { sameBytes } from './file-bytes.ts';
 
 /** What marks a folder as a project's source: linked as a codebase, never copied. */
@@ -20,6 +20,19 @@ export const codebaseOf = (c: unknown): ImportedFile => {
   return { kind: 'codebase', name, path: p };
 };
 
+/** An old folder a replace moved aside and never finished swapping (<name>.old-<pid>), back in its place when nothing
+ * took it; one left beside a finished swap is removed. */
+function putBack(to: string) {
+  const parent = path.dirname(to);
+  const base = path.basename(to);
+  for (const e of fs.existsSync(parent) ? fs.readdirSync(parent) : []) {
+    if (!(e.startsWith(base + '.old-') && halfCopy(e))) continue;
+    const aside = path.join(parent, e);
+    if (fs.existsSync(to)) fs.rmSync(aside, { recursive: true, force: true });
+    else fs.renameSync(aside, to);
+  }
+}
+
 /** Copies a folder under media/<its name>/ and answers its main file (a model, else its largest file) with the folder
  * and how many files it holds. The same folder again is the one already there; another of that name is refused unless
  * replace. Each file gets its id, so an element still finds it after the folder is moved. */
@@ -29,6 +42,7 @@ export async function importFolder(dir: string, from: string, replace = false): 
   const files = filesIn(from);
   if (!files.length) throw new Error(`${name} holds no files`);
   const to = path.join(dir, 'media', name);
+  putBack(to);
   const rel = relPath(dir, to);
   const same = () => {
     const there = filesIn(to);
@@ -44,8 +58,13 @@ export async function importFolder(dir: string, from: string, replace = false): 
       fs.mkdirSync(path.dirname(path.join(tmp, f)), { recursive: true });
       await fs.promises.copyFile(path.join(from, f), path.join(tmp, f), fs.constants.COPYFILE_FICLONE);
     }
-    fs.rmSync(to, { recursive: true, force: true });
+    // the old folder goes aside before the copy takes its place, and only then away: a stop between the two leaves
+    // the old one aside, put back by the next import (putBack), so an id never names a file that is gone
+    // (formal/note-files: IdsResolve)
+    const aside = `${to}.old-${process.pid}`;
+    if (fs.existsSync(to)) fs.renameSync(to, aside);
     fs.renameSync(tmp, to);
+    fs.rmSync(aside, { recursive: true, force: true });
   } else if (!same()) throw new Error(`${rel} exists already (replace=true to replace it)`);
   const size = (f: string) => fs.statSync(path.join(to, f)).size;
   const main = modelIn(files) ?? [...files].sort((a, b) => size(b) - size(a))[0]!;

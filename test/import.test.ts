@@ -437,3 +437,27 @@ test('a file a message or a note names by its id is found where it is now, after
   // the message's mention says where the file is now
   assert.match(words, /kind="media" path="media\/refs\/mood\.png" type="image"/);
 });
+
+test('half a folder copy is never listed or uploaded, and an old folder a stopped replace left aside is put back', async () => {
+  const { leftOut } = await import('../ops/cloud.ts');
+  const media = path.join(ctx.project.dir, 'media');
+  // a copy still being written, as a stop part way leaves it
+  fs.mkdirSync(path.join(media, `rig.part-${process.pid}/tex`), { recursive: true });
+  fs.writeFileSync(path.join(media, `rig.part-${process.pid}/tex/skin.png`), 'half');
+  const listed = (await run('list_media', {})) as { path: string }[];
+  assert.ok(!listed.some((m) => m.path.includes('.part-')), 'the library does not list it');
+  assert.equal(leftOut(`media/rig.part-${process.pid}/tex/skin.png`), true, 'an upload leaves it out');
+  assert.equal(leftOut('media/rig/tex/skin.png'), false);
+  // a replace stopped after moving the old folder aside and before the copy took its place
+  const from = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'moga-drop-')), 'rig');
+  fs.mkdirSync(from);
+  fs.writeFileSync(path.join(from, 'rig.glb'), 'v1');
+  const first = await run('import_file', { path: from });
+  fs.renameSync(path.join(media, 'rig'), path.join(media, 'rig.old-4242'));
+  assert.ok(!((await run('list_media', {})) as { path: string }[]).some((m) => m.path.startsWith('media/rig')), 'neither is listed meanwhile');
+  // the next import puts it back first, so the same folder again is the one there, with its id
+  const again = await run('import_file', { path: from });
+  assert.equal(again.id, first.id);
+  assert.equal(fs.existsSync(path.join(media, 'rig.old-4242')), false);
+  fs.rmSync(path.join(media, `rig.part-${process.pid}`), { recursive: true, force: true });
+});

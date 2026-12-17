@@ -9,7 +9,7 @@ import { addedToClip, onClipGone, usedClip } from './footage-cache.ts';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { relPath } from './rel.ts';
+import { halfCopy, relPath } from './rel.ts';
 import { ffmpeg, runFfmpeg } from './ffmpeg.ts';
 import { probeMedia } from './media-read.ts';
 import { fpsLabel, nearestFrame, rateArg } from '../core/rate.ts';
@@ -47,10 +47,12 @@ export function listMedia(dir: string): Media[] {
   const walk = (d: string) => {
     for (const e of fs.readdirSync(d, { withFileTypes: true })) {
       const f = path.join(d, e.name);
+      // a copy still being written, file or folder, is not one yet (halfCopy)
+      if (halfCopy(e.name)) continue;
       if (e.isDirectory()) walk(f);
       else {
-        // what MOGA does not read itself is kept as a file (a model, its textures); a copy still being written is not one yet
-        if (e.name.startsWith('.') || /\.part-\d+$/.test(e.name)) continue;
+        // what MOGA does not read itself is kept as a file (a model, its textures)
+        if (e.name.startsWith('.')) continue;
         const k = kindInMedia(e.name);
         if (k !== 'video') out.push({ path: relPath(dir, f), name: e.name, kind: k, bytes: fs.statSync(f).size });
       }
