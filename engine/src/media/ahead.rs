@@ -146,10 +146,14 @@ fn work(mut decoder: Box<dyn Decoder>, wanted: &Wanted, turns: &Turns, put: &Sen
             decoder.frame(i)
         };
         drop(turn);
-        if put
-            .send((i, got, t.elapsed().as_secs_f64() * 1000.0))
-            .is_err()
-        {
+        let ms = t.elapsed().as_secs_f64() * 1000.0;
+        // here, below the drawing, rather than on the drawing thread as it uploads it
+        #[cfg(not(target_arch = "wasm32"))]
+        let got = got.map(|mut pic| {
+            super::staging::stage(&mut pic);
+            pic
+        });
+        if put.send((i, got, ms)).is_err() {
             return;
         }
     }
