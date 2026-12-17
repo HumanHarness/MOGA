@@ -10,7 +10,7 @@ description: Reuse parameterized TSX content across compositions and maintain a 
    function that returns MOGA elements. For a whole sequence, reuse a composition from `compositions/`.
 3. Import the file at the top of the composition, for example `import Badge from '../components/badge.tsx'`.
    Place `<Badge id="first" />` and `<Badge id="second" />` with distinct ids. Set values and keyframes on each
-   placement. Use `put_composition` with `tsx` for the composition and `look` to check both placements.
+   placement. Write the composition's file and `look` to check both placements.
 4. Use `<Html>` when the content needs a browser. A TSX definition that draws MOGA elements needs no DOM class.
 
 ## Converting a 0.x project

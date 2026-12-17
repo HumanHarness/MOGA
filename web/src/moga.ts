@@ -3,14 +3,14 @@
 import path from 'node:path';
 import fs from './node/fs.ts';
 import { useComponentHost } from '../../engine/convert-host.ts';
-import { Project, REPO } from '../../ops/project.ts';
+import { Project } from '../../ops/project.ts';
 // web/src/engine-draw.ts in the bundle (vite.config.ts tabModules)
 import { stageCss } from './engine-draw.ts';
 import { EngineRenderer } from '../../ops/engine-draw.ts';
-import { Chats } from '../../agent/chat.ts';
 import { registry } from '../../ops/registry.ts';
 import { idOf, listProjects, onClosed, openProject } from '../../ops/projects.ts';
 import type { Context } from '../../ops/context.ts';
+import { openChats } from '../../ops/open-chats.ts';
 // the tab's engine module (agent/engines.ts is swapped for it in the bundle, so this is the same instance)
 import { bindEngine } from './engines.ts';
 import { boot, ensureProject, flush, HOME, hubSession, keepThrough, loadLibrary, PROJECT, resumeMirror, unloadedProjects } from './store.ts';
@@ -92,7 +92,7 @@ export function contextOf(dir: string): Context {
       project,
       // a TSX composition's stills and videos drawn by MOGA's engine in the tab, the rest by the stage
       renderer: new EngineRenderer(project),
-      chats: new Chats(project, REPO),
+      chats: openChats(project),
       outDir: path.join(dir, 'out'),
       surface: 'http',
       // a project still in JSON is converted to TSX before its first operation, as moga serve converts it

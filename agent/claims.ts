@@ -7,7 +7,7 @@ import type { Project } from '../ops/project.ts';
 
 type ChatFile = { id: string; title?: string; parent?: string; owns?: string[]; resolved?: string };
 
-function chatsOf(p: Project): ChatFile[] {
+function chatsOf(p: Pick<Project, 'dir'>): ChatFile[] {
   const d = path.join(p.dir, 'chats');
   if (!fs.existsSync(d)) return [];
   return fs.readdirSync(d).flatMap((f) => {
@@ -41,7 +41,7 @@ export function elementsNamed(input: unknown): string[] {
 
 /** Why `chat` may not make this change, or undefined: an element it names is owned by another open assignment of the
  * same orchestrator. */
-export function refused(p: Project, chat: string, input: unknown): string | undefined {
+export function refused(p: Pick<Project, 'dir'>, chat: string, input: unknown): string | undefined {
   const all = chatsOf(p);
   const me = all.find((c) => c.id === chat);
   if (!me?.parent) return undefined;
