@@ -215,6 +215,40 @@ composition is read: an element `off` is not drawn nor heard, with all it holds;
 is drawn and heard only when it is solo, is in a solo one, or holds one (so the solo one's containers still draw it);
 `muted` silences it and all it holds. `locked` (the operations refuse to change it) and `label` change nothing drawn.
 
+<a id="tracks"></a>
+
+**A track composition holds `<Track>`s (Vain, 2026-12-17; #1859).** An editing composition
+([timeline: two kinds](timeline.md#kinds)) says `timeline="tracks"` on its `<Composition>` and holds only `<Track>`
+elements, bottom track first, beside what is never drawn (notes, sections, markers). A `<Track>` holds its clips in the
+order they play; a clip is any element with its own `start` and `duration` (a video also takes `offset` and `speed`):
+
+```tsx
+<Composition id="vlog" timeline="tracks" width={1920} height={1080} fps={30}>
+  <Track id="main">
+    <Video id="a1" src="media/take1.mp4" start={0} duration={4.2} offset={0} />
+    <Video id="a2" src="media/take1.mp4" start={4.2} duration={6.8} offset={5.1} />
+  </Track>
+  <Track id="music">
+    <Audio id="bgm" src="media/music.mp3" start={0} volume={0.3} />
+  </Track>
+</Composition>
+```
+
+- A track takes `id` and the track's switches only: `off`, `solo`, `muted`, `locked`, `label`, and `sync={false}` for a
+  track a ripple leaves alone. It has no place, effect or time of its own (`unknown-prop`): it is a folder, as a group is
+  ([#1847](https://github.com/HumanHarness/MOGA/issues/1847)). Its number ("track 1") is its place in the file, never
+  written; the first is the main track.
+- The file order is the draw order: track 1 first, so a higher track draws on top, and on a track its clips as written.
+  The compiler reads a track's switches onto its clips as it does a group's ([switches](#switches)): an `off` track's
+  clips are neither drawn nor heard, while a track is `solo` only the solo tracks are, and a `muted` track's clips are
+  silent, a video's own sound too. `locked` and `sync` are for the operations and change nothing drawn.
+- Ripple, insert and overwrite are arguments of the operations; the file keeps only the times they give.
+- Checks: `track/overlap` (error: two clips of one track overlap, counted in whole frames, so a clip may start on the
+  frame the one before it ends), `track/order` (warning: clips not written in time order; its fix writes them in
+  order), `film/gap` (warning: a stretch of track 1 with no clip shows the ground; a gap may be meant), and
+  `track/place` (error: a `<Track>` anywhere but straight in a track composition, or anything drawn straight in one).
+  `timeline` other than `"tracks"` is `bad-value`; a layer composition leaves it out.
+
 <a id="presets"></a>
 
 **A layer's graph is saved and shared as a preset (VeReach, 2026-12-13; [graph view](graph-view.md)).** A preset is
