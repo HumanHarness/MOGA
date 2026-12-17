@@ -6,7 +6,8 @@
 // a reel of two shots stacked in one place that play one after the other (studio/test/nested-pick.test.tsx).
 // `--comparison` includes the two versions of the press in the saved reply (studio/test/reply-comparison.test.tsx).
 // `--tracks` adds `cut`, a track composition of two tracks (studio/test/timeline-move-track.test.tsx).
-//   node scripts/studio-seed.ts [--reference <video>] [--lang en] [--nested] [--tracks]   then   node cli/moga.ts serve --project <dir> --port 8790
+// `--units` adds `type`, a text with a text animator and one without (studio/test/timeline-units.test.tsx).
+//   node scripts/studio-seed.ts [--reference <video>] [--lang en] [--nested] [--tracks] [--units]   then   node cli/moga.ts serve --project <dir> --port 8790
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -328,6 +329,28 @@ if (process.argv.includes('--nested')) {
 if (process.argv.includes('--tracks')) {
   await run('put_composition', { name: 'cut', composition: cut(L) });
   await run('put_composition', { name: 'street', composition: street(L) });
+}
+if (process.argv.includes('--units')) {
+  const tsx = `export default (
+  <Composition id="type" width={1920} height={1080} fps={30} duration={4}>
+    <Rect id="ground" w={1920} h={1080} x={960} y={540} fill="{md.sys.color.surface}" />
+    <Text
+      id="title"
+      text="让每个字依次出现"
+      size={140}
+      x={960}
+      y={480}
+      color="{md.sys.color.on-surface}"
+      split="auto"
+      stagger={0.06}
+      unitY={[{ at: 0.3, value: 60 }, { at: 0.8, value: 0, ease: 'out(3)' }]}
+      unitOpacity={[{ at: 0.3, value: 0 }, { at: 0.6, value: 1 }]}
+    />
+    <Text id="kicker" text="Text animators" size={56} x={960} y={680} color="{md.sys.color.primary}" />
+  </Composition>
+);
+`;
+  await run('put_composition', { name: 'type', tsx });
 }
 // The revert-row test compares edits made after the Studio upgrade, at the paths it can revert today.
 if (process.argv.includes('--review-changes')) {

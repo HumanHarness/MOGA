@@ -1,7 +1,8 @@
 import { Picker } from '../ui/select';
 import { choices } from '../../core/tsx-inputs.ts';
 import { Text, View, signal, untracked } from 'nsh';
-import { playhead } from '../store';
+import { composition, playhead } from '../store';
+import { colorOf, tokenTitle } from './choices';
 import type { propertyControl } from './tsx-keys';
 import { setParam, filtered, focusParam, params, shown, type Param } from './params';
 import { tsxState } from './tsx-open';
@@ -107,8 +108,8 @@ export function Field(props: {
     return (
       <ColorValue
         value={now()}
-        color={now()}
-        title={now()}
+        color={colorOf(now(), composition())}
+        title={/^\{[^{}]+\}$/.test(now()) ? tokenTitle(now()) : now()}
         presets={[]}
         onMove={(c) => {
           if (!keyed) holdTsx(held, c);
