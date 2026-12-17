@@ -2,10 +2,11 @@
 // shows 4–6 s is drawn solid from 4 to 6 and pale over the rest (docs/decisions/timeline.md#clips).
 import { View } from 'nsh';
 import type { RowClip, TimelineRow } from '../../core/timeline-edit-rpc.ts';
-import { LOOK, type Label } from '../ui/labels';
+import type { Look } from '../ui/labels';
 import { moveDraft } from './held-timing';
+import { ROW_GAP } from './timeline-folder';
 
-export function SourceSpans(props: { row: TimelineRow; x: (t: number) => number; label: (c: RowClip) => Label }) {
+export function SourceSpans(props: { row: TimelineRow; x: (t: number) => number; look: (c: RowClip) => Look }) {
   return (
     <>
       {props.row.clips.map((c) => {
@@ -17,8 +18,8 @@ export function SourceSpans(props: { row: TimelineRow; x: (t: number) => number;
         };
         return s ? (
           <View
-            class={`absolute top-0 bottom-0 rounded-(--radius-xs) ${LOOK[props.label(c)].pale}`}
-            style={{ left: props.x(s.start + by()), width: props.x(s.end) - props.x(s.start), pointerEvents: 'none' }}
+            class={`absolute rounded-(--radius-xs) ${props.look(c).pale}`}
+            style={{ top: ROW_GAP / 2, bottom: ROW_GAP / 2, left: props.x(s.start + by()), width: props.x(s.end) - props.x(s.start), pointerEvents: 'none' }}
             testID={`timeline-source-${c.element}`}
           />
         ) : null;

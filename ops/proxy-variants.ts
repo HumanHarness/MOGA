@@ -26,14 +26,21 @@ const formats = {
 const formatOf = (encoder: Encoder): ProxyFormat => (encoder === 'prores_ks' ? 'prores' : encoder === 'dnxhd' ? 'dnxhr' : 'h264');
 const sizes: ProxySize[] = [720, 540, 1080];
 
-export function proxyArgs(f: string, to: string, timeBase: string, encoder: Encoder = 'libx264', size: ProxySize = 720): string[] {
+/**
+ * ffmpeg's arguments for a proxy of `f`. A source in full range (`fullRange`) keeps it in an H.264 proxy, which tags it:
+ * its values are not squeezed into limited range, so a clip in camera Log, whose curve is read from its code values
+ * as recorded (engine/src/yuv.rs `Planes::codes`), reads the same from its proxy. ProRes and DNxHR proxies are limited
+ * range whatever is asked (their encoders' own), so a full-range source's values are squeezed into it there.
+ */
+export function proxyArgs(f: string, to: string, timeBase: string, encoder: Encoder = 'libx264', size: ProxySize = 720, fullRange = false): string[] {
   const format = formatOf(encoder);
   const { pixFmt, tag } = formats[format];
   const long = (size * 16) / 9;
   // The filter sees the upright picture after autorotation. Scale adjusts SAR
   // for the rounding to even dimensions, keeping the displayed aspect ratio.
   const ratio = `min(1,min(if(gte(dar,1),${long},${size})/iw,if(gte(dar,1),${size},${long})/ih))`;
-  const scale = `scale='2*trunc(iw*${ratio}/2)':'2*trunc(ih*${ratio}/2)'`;
+  const range = fullRange && format === 'h264' ? ':out_range=pc' : '';
+  const scale = `scale='2*trunc(iw*${ratio}/2)':'2*trunc(ih*${ratio}/2)'${range}`;
   const pixel = encoder === 'h264_vaapi' ? 'format=nv12,hwupload' : `format=${pixFmt}`;
   return [
     '-v',

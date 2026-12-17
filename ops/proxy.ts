@@ -40,7 +40,7 @@ async function encode(v: ProxyVariant, tmp: string, control: ProxyControl, sourc
   const run = async (encoder: Encoder) => {
     signal.throwIfAborted();
     progress('encoding', 0, total);
-    await runFfmpeg('ffmpeg', proxyArgs(v.source, tmp, source.timeBase, encoder, v.spec.size), {
+    await runFfmpeg('ffmpeg', proxyArgs(v.source, tmp, source.timeBase, encoder, v.spec.size, source.fullRange), {
       signal,
       background: true,
       progress: (n) => progress('encoding', n, total),

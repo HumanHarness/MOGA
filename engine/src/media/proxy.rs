@@ -260,7 +260,11 @@ mod tests {
         fn name(&self) -> &'static str {
             "test"
         }
-        fn open_clip(&self, path: &Path) -> Result<Box<dyn Decoder>, Error> {
+        fn open_clip(
+            &self,
+            path: &Path,
+            _: Option<crate::colour::Source>,
+        ) -> Result<Box<dyn Decoder>, Error> {
             let value = fs::read(path).unwrap()[0];
             Ok(Box::new(File(
                 value,

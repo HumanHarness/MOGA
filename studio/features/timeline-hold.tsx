@@ -5,7 +5,7 @@
 import { Canvas, Text, token, View, type CanvasRenderingContext2D } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import type { RowClip } from '../../core/timeline-edit-rpc.ts';
-import { LOOK, type Label } from '../ui/labels';
+import type { Look } from '../ui/labels';
 
 /** Wide enough to say what it is. */
 const WORDS_PX = 36;
@@ -24,8 +24,8 @@ function hatch(cx: CanvasRenderingContext2D, w: number, h: number, ink: string) 
   cx.stroke();
 }
 
-export function HoldSpans(props: { clip: RowClip; x: (t: number) => number; label: Label; picked: boolean }) {
-  const look = () => LOOK[props.label];
+export function HoldSpans(props: { clip: RowClip; x: (t: number) => number; look: Look; picked: boolean }) {
+  const look = () => props.look;
   return (
     <>
       {(props.clip.holds ?? []).map((h) => {

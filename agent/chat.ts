@@ -15,7 +15,6 @@ import { elementsAbout, keysTags, mentionAttrs, noteOnTag, notesOf, type Keys } 
 import { elementTimeAttrs, whereAttrs, whereOf } from '../ops/where.ts';
 import { tsxElementRef, tsxPointed, tsxShown, POINT_STYLE, type Shown } from './tsx-pointed.ts';
 import { tsxWhere } from '../ops/tsx-where.ts';
-import { tsxSource, tsxSummary } from '../ops/tsx-list.ts';
 import { motionOf, trailOf } from './pointed-context.ts';
 import * as versions from '../ops/history.ts';
 import { thisDevice, type Device } from '../ops/device.ts';
@@ -47,7 +46,7 @@ import { Assignments } from './assignments.ts';
 import { Held, type Later } from './held.ts';
 import { lateAnswer, questionMs, recommended } from './ask.ts';
 export { checkClaims } from './claims.ts';
-import { compositionNow, isPointed, pickLists, tsxShownLines } from './composition-index.ts';
+import { compositionNow, isPointed, pickLists, tsxMention, tsxShownLines } from './composition-index.ts';
 import { failure, type Failure } from './limits.ts';
 import { projectNow } from './project-now.ts';
 import { startWorking, stopWorking } from './working.ts';
@@ -506,9 +505,8 @@ export class Chats {
         return `<${tag} kind="asset" name="${r.id}" type="${a.type ?? ''}" description="${esc(a.description ?? '')}">${verdicts(es)}\n</${tag}>`;
       }
       if (r.kind === 'composition') {
-        const tsx = tsxSource(this.project, r.id) !== null ? tsxSummary(this.project, r.id) : undefined;
-        if (tsx)
-          return `<${tag} kind="composition" name="${r.id}" file="compositions/${r.id}.tsx" title="${esc(tsx.title)}" size="${tsx.width}x${tsx.height}" duration="${tsx.duration}" elements="${tsx.elements}" open-notes="${tsx.openNotes}"/>`;
+        const tsx = tsxMention(this.project, r.id, tag, !r.focus);
+        if (tsx) return tsx;
         const raw = this.project.get('compositions', r.id) as { meta?: { title?: string } };
         const open = notesOf(this.project, r.id).filter((n) => !n.mark && n.status === 'open').length;
         return `<${tag} kind="composition" name="${r.id}" title="${esc(raw.meta?.title ?? r.id)}" open-notes="${open}"/>`;
@@ -593,7 +591,7 @@ export class Chats {
   private guidesNote(): string {
     const guides = this.skills().filter((s) => s.kind === 'guide');
     if (!guides.length) return '';
-    return `Guides. Before you build a new film or a new part of one, read the one or two guides that fit it, in one call (run lookup { ref: ["skill:<name>", …] }), and follow them. Skip them for an edit to what is there.\n${guides.map((g) => `- ${g.name}: ${g.description}`).join('\n')}`;
+    return `Guides. Before you build a new film or a new part of one, or write a kind of element, node or effect this project does not use yet, read the one or two guides that fit it, in one call (run lookup { ref: ["skill:<name>", …] }), and follow them. Skip them for a change to what is there.\n${guides.map((g) => `- ${g.name}: ${g.description}`).join('\n')}`;
   }
 
   /** What the agent is told about the product's codebases, when the project links any. */

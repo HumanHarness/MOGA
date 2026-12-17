@@ -41,6 +41,7 @@ import { copyPicked, duplicatePicked, pasteElements } from './features/timeline-
 import { groupPicked, ungroupPicked } from './features/timeline-group';
 import { nextCameraTool } from './features/camera-tool';
 import { setParamsView, snapping } from './features/params';
+import { fitTime, zoomTimeIn, zoomTimeOut } from './features/timeline-view';
 import { spaceOverPreview } from './features/preview-zoom';
 import { spaceOverGraph } from './features/graph-select';
 import { spaceOverCurve } from './features/curve-tools';
@@ -327,6 +328,31 @@ export const ACTIONS: Action[] = [
     // the magnet (the play bar's and the timeline's): drags stop at the playhead, edges, keyframes and whole seconds
     keys: 's',
     run: () => setParamsView({ snap: !snapping() }),
+  },
+  // the timeline's time zoom (timeline-view.ts), as the keys of §7.6: = in, - out, \ the whole composition
+  {
+    id: 'time-zoom-in',
+    get label() {
+      return tr('shortcut.time_zoom_in');
+    },
+    keys: 'plus',
+    run: zoomTimeIn,
+  },
+  {
+    id: 'time-zoom-out',
+    get label() {
+      return tr('shortcut.time_zoom_out');
+    },
+    keys: 'minus',
+    run: zoomTimeOut,
+  },
+  {
+    id: 'time-zoom-fit',
+    get label() {
+      return tr('shortcut.time_zoom_fit');
+    },
+    keys: '\\',
+    run: fitTime,
   },
   {
     id: 'delete',
