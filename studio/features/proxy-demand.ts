@@ -4,7 +4,7 @@ import { requestOperation } from '../operation-client';
 import { onInputStart, pressing, working } from '../background';
 import { here, scoped, scopedComputed } from '../scope';
 import { playhead, playing, timelineComposition } from '../store';
-import { bakeDetails } from './preview-quality';
+import { fittedSize } from './preview-quality';
 import { rows, rowsOf } from './timeline-rows';
 
 type Demand = RpcInput<'proxy_demand'>;
@@ -105,7 +105,7 @@ export function watchDemand(window: string, active: () => boolean, measured: (si
     if (busy && sent?.busy && now - at < 1000) return;
     const changed = film !== previous || busy !== sent?.busy || plays !== sent?.playing || f.late !== sent?.late || missing !== f.missing.size;
     if (!changed && (plays || busy ? now - at < 1000 : t === head)) return;
-    const size = busy ? undefined : bakeDetails();
+    const size = busy ? undefined : fittedSize();
     const demand: Demand = {
       window,
       busy,
@@ -113,8 +113,8 @@ export function watchDemand(window: string, active: () => boolean, measured: (si
       late: f.late,
       fps: film.fps,
       clips: busy ? [] : nextClips(t),
-      width: size?.fittedWidth,
-      height: size?.fittedHeight,
+      width: size?.width,
+      height: size?.height,
       ...f.sample,
     };
     previous = film;

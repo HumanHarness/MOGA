@@ -10,7 +10,6 @@ import { PNG } from 'pngjs';
 import pixelmatch from 'pixelmatch';
 import { chromium } from 'playwright';
 import { createContext } from '../ops/context.ts';
-import { bakeSegmentKeyer, bakeVariant } from '../core/bake-key.ts';
 import { createStageHandler, listen } from '../ops/stage-server.ts';
 import { frame as previewFrame } from '../studio/features/preview-view.ts';
 import { tmpProject } from './helpers.ts';
@@ -143,35 +142,6 @@ test('a kept component keeps the style it gave its own element: its words stay c
   // a load of the same composition (a theme, a look or an edit) keeps the element
   await load(t, 'centred');
   assert.equal(await left(), fresh);
-});
-
-test('a resized preview reads the new bake size and keeps the frame on screen', async (t) => {
-  await step(t, () => page.goto(stage));
-  await load(t, 'centred');
-  const before = await frame(t, 0);
-  const { c, theme } = await step(t, () => page.evaluate(() => ({ c: window.MOGA.compiled, theme: window.MOGA.theme })));
-  const half = bakeSegmentKeyer(c, theme, 'full', 0.5)(0);
-  const full = bakeSegmentKeyer(c, theme, 'full', 1)(0);
-  await step(t, async () => {
-    await page.route('**/baked/index.json', (r) => r.fulfill({ json: { version: 3, segments: [full, half] } }));
-    await page.route('**/footage?**', (r) => r.fulfill({ status: 404 }));
-    try {
-      const old = await page.locator('[data-own] span').elementHandle();
-      const index = page.waitForResponse('**/baked/index.json');
-      const requested = page.waitForRequest((r) => new URL(r.url()).pathname.endsWith('/footage'));
-      // the Studio hands the keys bake_status worked out (runtime/baked.ts); here, the half-size second's
-      await page.evaluate((keys) => window.MOGA.refreshBake(keys), { variant: bakeVariant(theme, 'full', 0.5, 1, ''), seconds: { 0: half } });
-      await page.evaluate(() => postMessage(JSON.stringify({ type: 'view', x: 0, y: 0, width: innerWidth, height: innerHeight, bakeScale: 0.5 }), '*'));
-      await (await index).finished();
-      await page.evaluate(() => window.MOGA.scrub(0));
-      assert.equal(new URL((await requested).url()).searchParams.get('src'), `out/baked/${half}.mp4`);
-      assert.ok(await old?.evaluate((el) => el.isConnected));
-      assert.equal(diff(before, PNG.sync.read(await page.screenshot())), 0);
-    } finally {
-      await page.unroute('**/baked/index.json');
-      await page.unroute('**/footage?**');
-    }
-  });
 });
 
 test('a panel release keeps the same framing whether the viewport or its view message resizes first', async (t) => {

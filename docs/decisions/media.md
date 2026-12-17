@@ -246,8 +246,7 @@ The proposal:
   and the picture path in `gpu.rs` (`Kind::Picture`, its textures), `moga-media`, `media-check.ts`,
   `encode-compare.ts`, and `ops/render.ts`'s engine route.
 - The engine work owns everything else in `engine/` and how its window enters the Studio.
-- The live-or-bake work owns the stage's read-ahead and baked frames (`runtime/preview-frames.ts`,
-  `runtime/frame-budget.ts`, `ops/preview-rgba.ts`, `ops/registry/bake*`).
+- The live-or-bake work owns the baked frames' file (`ops/preview-rgba.ts`, MOG2).
 - Frame time (section 5) is this work's on both sides: `engine/format/src/time.rs`, `still_frames`, and in TypeScript
   `framesOf`, compile's `toFrames` and `fps` in the schema; the time evaluation work uses them. Its rule for read-ahead, which the engine
   mirrors: keep a running average of how long one read takes, and while playing start reads only for frames at least
