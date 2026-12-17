@@ -30,11 +30,11 @@ export function denseTree(src: string, parsed?: TsxTree, foldGraphs = false): Ts
   }
 }
 
-function focusedRows(root: TsxEl, selected: Set<TsxEl>) {
+function focusedRows(root: TsxEl, selected: (el: TsxEl) => boolean) {
   const indices: number[] = [];
   let index = 0;
   function visit(el: TsxEl) {
-    if (selected.has(el)) indices.push(index);
+    if (selected(el)) indices.push(index);
     index++;
     el.children.forEach(visit);
   }
@@ -62,7 +62,9 @@ function selection(src: string, q: Selection, tree = tsxReader().tree(src)): Row
     return f.el;
   };
   const selected = new Set(q.elements?.map(resolve));
-  const lines = tsxReader().lines(src, properties(q) ? focusedRows(root, selected) : undefined);
+  const discover = q.elements ? undefined : q.attrs;
+  const picked = (el: TsxEl) => (discover ? el !== root && discover.every((name) => Object.hasOwn(el.attrs, name)) : selected.has(el));
+  const lines = tsxReader().lines(src, properties(q) ? focusedRows(root, picked) : undefined);
   const track = q.track === undefined ? undefined : resolve(q.track);
   if (track && track.tag !== 'Track') throw new Error(`${q.track} is not a Track`);
   const rows: Row[] = [];
@@ -71,7 +73,7 @@ function selection(src: string, q: Selection, tree = tsxReader().tree(src)): Row
     const w = windowOf(tree, layer ?? (hasTime(el) ? line.path : line.path.slice(0, -1)));
     const start = 'why' in w ? parentStart : Math.max(parentStart, w.start);
     const time = 'why' in w ? '?' : `${+start.toFixed(6)}–${+w.end.toFixed(6)}s`;
-    const matches = inside || selected.has(el);
+    const matches = inside || picked(el);
     const here = onTrack || el === track;
     // When an expression determines the time, keep the candidate and mark its time unknown.
     const overlap = !range || 'why' in w || Math.max(from, frame(start)) < Math.min(to, frame(w.end));
@@ -82,7 +84,7 @@ function selection(src: string, q: Selection, tree = tsxReader().tree(src)): Row
       lines: line,
       time,
       matched,
-      selected: selected.has(el),
+      selected: picked(el),
       node: !!layer,
       include: matched || (el === root && !range && !q.track && !selected.size),
     };
@@ -92,7 +94,7 @@ function selection(src: string, q: Selection, tree = tsxReader().tree(src)): Row
     }
     return row.include;
   };
-  visit(root, !selected.size, !track, 0);
+  visit(root, !selected.size && !discover, !track, 0);
   return rows;
 }
 
@@ -113,8 +115,8 @@ function summary({ el, lines, time }: Row, graph: boolean) {
 export function overview(src: string, q: Selection = {}, max = 12_000, tree?: TsxTree): string {
   const exact = properties(q);
   if (exact) {
-    if (q.detail === 'overview' || q.detail === 'graph') throw new Error('Use attrs or localAt without overview or graph.');
-    if (!q.elements?.length) throw new Error('Select elements for properties, e.g. elements:["ball"], attrs:["x"], localAt:2.5');
+    if (!q.elements && (!q.attrs || (q.from === undefined && q.to === undefined)))
+      throw new Error('Select elements or find properties by time, e.g. from:6, to:10, attrs:["x"]');
     if (q.attrs !== undefined && (!Array.isArray(q.attrs) || !q.attrs.length || q.attrs.some((k) => typeof k !== 'string' || !k)))
       throw new Error('attrs takes a nonempty list of attribute names');
     if (q.localAt !== undefined && !Number.isFinite(q.localAt)) throw new Error('localAt takes a time in seconds from the layer start');
@@ -124,7 +126,7 @@ export function overview(src: string, q: Selection = {}, max = 12_000, tree?: Ts
   if (exact)
     return propertyRows(
       src,
-      rows.filter((r) => r.matched && r.selected).map((r) => r.lines),
+      rows.filter((r) => r.matched && r.selected),
       q,
       max,
     );

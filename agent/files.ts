@@ -93,7 +93,9 @@ export const FILE_TOOLS: Tool[] = [
         from: num('Start seconds inclusive'),
         to: num('End seconds exclusive'),
         detail: { type: 'string', enum: DETAILS },
-        attrs: ids('Only these attributes on the selected elements, e.g. x, start or param:look'),
+        attrs: ids(
+          'Only these attributes, e.g. x, start or param:look. With from/to and no elements find all having these attributes. Overrides detail and paging.',
+        ),
         localAt: num('Show nearby keys in seconds from each layer start, including on its nodes'),
         offset: num('First source line (1-based)'),
         column: num('First column at offset (1-based)'),
@@ -264,8 +266,7 @@ function run(name: string, a: Record<string, any>, cwd: string, chat?: string): 
       const summary = focused || (a.detail !== undefined && a.detail !== 'full');
       const composition = tsxCompositionOf(cwd, file);
       if ((filtered || summary) && !composition) throw new Error('Timeline filters require compositions/<name>.tsx');
-      if (focused && a.detail === 'full') throw new Error('Omit attrs and localAt to read full source.');
-      if (summary && paged) throw new Error('Use detail="full" for source lines or omit offset, column and limit.');
+      // The most specific request wins. Only source reads use line and column pagination.
       if (summary || (filtered && !paged && !a.detail)) return overview(source, a, FILE_MAX);
       const tree = composition && !a.detail && !paged && denseTree(source, undefined, true);
       if (tree) {

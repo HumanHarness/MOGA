@@ -302,6 +302,13 @@ test('read narrows a timeline by track, clip id and half-open frame range, then 
     [...time.text.matchAll(/ id="([^"]+)"/g)].map((m) => m[1]),
     ['feed', 'main', 'now', 'other', 'otherNow'],
   );
+  assert.equal((await read({ ...range, detail: 'overview', offset: 1 })).text, time.text);
+  const byTime = await read({ ...range, attrs: ['start', 'src'], offset: 125, limit: 1 });
+  assert.ok(byTime.ok, byTime.text);
+  assert.match(byTime.text, /"element":"main\/now","time":"6–10s".*"attr":"start".*"oldText":"start=\{6\}"/);
+  assert.match(byTime.text, /old.webp/);
+  assert.doesNotMatch(byTime.text, /otherNow|past|later|value:|missing/);
+  assert.equal((await read({ ...range, track: 'other', attrs: ['src'] })).text, '[No matching elements]');
   assert.doesNotMatch((await read({ ...range, track: 'main' })).text, /otherNow/);
   assert.equal((await read({ ...range, track: 'other', elements: ['now'] })).text, '[No matching elements]');
   for (const args of [{ elements: ['now'] }, { elements: ['main/now'] }, { track: 'main', ...range }]) {
@@ -309,7 +316,7 @@ test('read narrows a timeline by track, clip id and half-open frame range, then 
     assert.equal(result.text, '     3\t' + clip);
   }
   assert.equal((await read({ offset: 3, limit: 1 })).text.split('\n')[0], '     3\t' + src.split('\n')[2]);
-  for (const args of [{ elements: [] }, { elements: ['missing'] }, { track: 'now' }, { from: -1 }, { from: 6, to: 6.001 }, { detail: 'overview', offset: 1 }]) {
+  for (const args of [{ elements: [] }, { elements: ['missing'] }, { track: 'now' }, { from: -1 }, { from: 6, to: 6.001 }]) {
     assert.equal((await read(args)).ok, false, JSON.stringify(args));
   }
   const edited = await tools.call('edit', { path: file, edits: [{ oldText: clip, newText: clip.replace('old.webp', 'new.webp') }] });
@@ -400,18 +407,19 @@ test('read opens one graph, then one property at a time without changing the tim
   assert.match(keysOnly.text, /value:0/);
   assert.doesNotMatch(keysOnly.text, /value:90|"attr":"w"/);
   const exact = await read({ ...q, attrs: ['x'], localAt: 0.5 });
+  for (const detail of ['full', 'overview', 'graph', 'properties', 'keyframes']) {
+    const result = await read({ ...q, attrs: ['x'], localAt: 0.5, detail, limit: 3, offset: 900, column: 1 });
+    assert.equal(result.text, exact.text);
+  }
+  assert.equal((await read({ elements: ['badge'], detail: 'graph', offset: 1 })).text, graph.text);
+  const byTime = await read({ from: 6, to: 7, attrs: ['w', 'x'], localAt: 0.5 });
+  assert.match(byTime.text, /"element":"badge\/dot","time":"5–14s"/);
+  assert.doesNotMatch(byTime.text, /other|paint|intro/);
   assert.match(exact.text, /value:5\}/);
   assert.match(exact.text, /"repeated":true/);
   assert.doesNotMatch(exact.text, /"oldText"|value:89\}|other/);
   assert.equal((await read({ ...q, attrs: ['x'], localAt: 0.5, from: 14, to: 16 })).text, '[No matching elements]');
-  for (const args of [
-    { attrs: ['x'] },
-    { elements: ['dot'], attrs: ['x'] },
-    { ...q, attrs: [] },
-    { ...q, attrs: ['x'], detail: 'full' },
-    { ...q, localAt: '1' },
-    { ...q, detail: 'graph', offset: 1 },
-  ]) {
+  for (const args of [{ attrs: ['x'] }, { elements: ['dot'], attrs: ['x'] }, { ...q, attrs: [] }, { ...q, localAt: '1' }]) {
     assert.equal((await read(args)).ok, false, JSON.stringify(args));
   }
 });
@@ -454,4 +462,36 @@ test('read returns unique, editable UTF-8 source for a repeated attribute and a 
   assert.ok(changed.ok, changed.text);
   assert.equal(fs.readFileSync(p, 'utf8'), src.replace('0.7', '0.55').replace('start={2} w={98}', 'start={3} w={98}'));
   assert.equal((await tools.call('edit', { path: file, edits })).ok, false);
+});
+
+test('read groups overlapping quotes and disambiguates a short shared curve for one batch edit', async () => {
+  const dir = project();
+  const file = 'compositions/zoom.tsx';
+  const layer = (id: string, fill: string, y: number) =>
+    `<Layer id="${id}" y={${y}} scale={[{at:0,value:1},{at:1,value:16,ease:"inCubic"}]}>
+      <Rect id="dot" fill="${fill}" x={-140} y={-140} />
+      <Draw id="draw" in={[ref("dot")]} /><Output id="out" in={ref("draw")} />
+    </Layer>`;
+  const mark = layer('mark', '#123456', 10);
+  const src = `export default <Composition id="zoom" duration={3}>${layer('tile', '#ff0000', 20)}${mark}</Composition>`;
+  fs.mkdirSync(path.join(dir, 'compositions'));
+  fs.writeFileSync(path.join(dir, file), src);
+  const tools = fileTools(input(dir));
+  const read = async (args: object) => {
+    const result = await tools.call('read', { path: file, ...args });
+    assert.ok(result.ok, result.text);
+    const lines = result.text.split('\n').slice(1);
+    assert.equal(lines.length, 1, result.text);
+    return JSON.parse(lines[0]!);
+  };
+  const xy = await read({ elements: ['mark/dot'], attrs: ['y', 'x'] });
+  assert.deepEqual(xy.properties.map((p: { attr: string }) => p.attr).sort(), ['x', 'y']);
+  assert.equal(xy.oldText, 'fill="#123456" x={-140} y={-140}');
+  const scale = await read({ elements: ['mark'], attrs: ['scale'], localAt: 1 });
+  assert.match(scale.oldText, /y=\{10\} scale=/);
+  const adjust = (text: string) => text.replace('x={-140} y={-140}', 'x={-132} y={-144}').replace('value:16', 'value:14');
+  const edits = [xy, scale].map(({ oldText }) => ({ oldText, newText: adjust(oldText) }));
+  const result = await tools.call('edit', { path: file, edits });
+  assert.ok(result.ok, result.text);
+  assert.equal(fs.readFileSync(path.join(dir, file), 'utf8'), src.replace(mark, adjust(mark)));
 });
