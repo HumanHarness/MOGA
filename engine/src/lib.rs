@@ -35,6 +35,7 @@ pub use moga_format::paint;
 pub mod protocol;
 pub use moga_format::scene;
 pub use moga_format::shader;
+pub use moga_format::sounds;
 pub mod shapes;
 pub mod svg;
 pub use moga_format::time;

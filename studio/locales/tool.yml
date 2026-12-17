@@ -2902,3 +2902,13 @@ tool.revert:
   de: 'Änderung zurücknehmen'
   fr: 'Annuler la modification'
   pt: 'Reverter alteração'
+tool.export_frame:
+  en: 'Export picture'
+  zh: '导出图片'
+  zh-Hant: '匯出圖片'
+  ja: '画像を書き出す'
+  ko: '이미지 내보내기'
+  es: 'Exportar imagen'
+  de: 'Bild exportieren'
+  fr: "Exporter l'image"
+  pt: 'Exportar imagem'

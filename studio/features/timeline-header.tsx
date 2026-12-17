@@ -92,7 +92,7 @@ export function ColumnHeads() {
           <Head icon="box" label={tr('timeline.switch_depth')} id="depth" />
         </If>
         <If when={columnShown('blur')}>
-          <Head icon="timer" label={tr('timeline.motion_blur')} id="blur" />
+          <Head icon="motion-blur" label={tr('timeline.motion_blur')} id="blur" />
         </If>
         <If when={columnShown('parent')}>
           <Head icon="link" label={tr('timeline.parent')} id="parent" />

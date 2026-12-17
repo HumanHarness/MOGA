@@ -19,6 +19,9 @@
 //! With --observe, --ax-layout 50..150 varies the texture sharing budget for all traversals (100 is normal).
 //! --no-layer-batching keeps sibling passes separate for an observed reference draw.
 //!
+//! `--no-ground` leaves the composition's background out, so the PNGs `--out` writes are transparent there (a frame
+//! exported as a picture, ops/registry/export-frame.ts).
+//!
 //! `--repeat N` draws the whole list N more times without reading pixels back, for a throughput figure.
 //!
 //!   moga-gpu --source film.tsx --encode out.mp4 [--encoder auto|hardware|ffmpeg] [--codec h264|h265]
@@ -211,6 +214,8 @@ fn run() -> Result<(), String> {
     let mut step = 1usize;
     // print each frame's display list (its items, as Debug) instead of drawing it
     let mut items = false;
+    // the composition's background left out, so --out writes transparent PNGs there (an exported picture)
+    let mut no_ground = false;
     let mut observe = false;
     let mut no_layer_batching = false;
     let mut ax_layout = None;
@@ -234,6 +239,7 @@ fn run() -> Result<(), String> {
             "--check" => check = true,
             "--summary" => summary = true,
             "--items" => items = true,
+            "--no-ground" => no_ground = true,
             // a turned camera sees elements facing it, not as planes at an angle (camera.md A/B row 1)
             "--facing" => moga_gpu::format::FACING.with(|f| f.set(true)),
             "--faces" => faces = args.next(),
@@ -421,6 +427,14 @@ fn run() -> Result<(), String> {
     }
     if list.is_empty() {
         return Err("no frames".into());
+    }
+    if no_ground {
+        if export.path.is_some() {
+            return Err("--no-ground is for --out: a video keeps no transparency".into());
+        }
+        for line in &mut list {
+            line.frame.ground = None;
+        }
     }
     // Painting tolerates missing media for preview. Check the whole selected range
     // before opening an encoder, which can replace a previous export immediately.

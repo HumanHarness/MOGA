@@ -2,6 +2,7 @@
 import { componentCards, covers } from '../covers.ts';
 import { rpcOperation } from '../operation.ts';
 import { componentStills } from './component-frames.ts';
+import { EXPORT_FRAME } from './export-frame.ts';
 import { fpsOf, needTarget, stillsDir, rel, target, toFrame } from './inputs.ts';
 
 export const STILL = rpcOperation('still', {
@@ -26,3 +27,6 @@ export const STILL = rpcOperation('still', {
     return files.map(({ frame, t, file, noGlyph }) => ({ frame, t: +t.toFixed(3), file: rel(ctx, file), ...(noGlyph ? { noGlyph } : {}) }));
   },
 });
+
+/** A frame as a picture: the Agent's and cards' PNG stills, and the person's exported PNG, JPEG or WebP. */
+export const PICTURES = [STILL, EXPORT_FRAME];

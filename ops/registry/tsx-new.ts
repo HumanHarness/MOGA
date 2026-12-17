@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { RpcInput } from '../../core/operation-rpc.ts';
 import { CLEAR } from '../../core/ground.ts';
+import { durationSeconds } from '../../core/rate.ts';
 import { printTree } from '../../core/tsx-tree.ts';
 import type { Context } from '../context.ts';
 import { parseTsx } from '../tsx-parse.ts';
@@ -36,7 +37,8 @@ export function tsxNewComposition(ctx: Context, rel: string, i: RpcInput<'new_co
   if (fs.existsSync(path.join(ctx.project.dir, rel))) throw new Error(`composition "${i.name}" exists already`);
   const size = formatSize(i, { width: 1920, height: 1080 });
   evenSides(size);
-  const meta = { ...size, fps: i.fps ?? 30, duration: i.duration ?? 5 };
+  const fps = i.fps ?? 30;
+  const meta = { ...size, fps, duration: durationSeconds(i.duration ?? 5, fps) };
   const attrs = [
     `id=${JSON.stringify(i.name)}`,
     ...Object.entries(meta).map(([k, v]) => `${k}={${v}}`),

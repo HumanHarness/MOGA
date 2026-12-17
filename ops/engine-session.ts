@@ -174,7 +174,7 @@ export const sessionStills = (
   dir: string,
   rel: string,
   frames: number[],
-  o: { theme?: string; outDir: string; width?: number },
+  o: { theme?: string; outDir: string; width?: number; transparent?: boolean },
   drawPage?: (page: PageWanted) => Effect.Effect<Buffer, Error, Scope.Scope>,
 ): Effect.Effect<SessionStill[] | null, Error> =>
   Effect.scoped(
@@ -188,7 +188,7 @@ export const sessionStills = (
           const out: SessionStill[] = [];
           for (const f of frames) {
             const at = { frame: f, rate: loaded.rate };
-            const request = { op: 'pixels', at, ...(o.width ? { width: o.width } : {}) };
+            const request = { op: 'pixels', at, ...(o.width ? { width: o.width } : {}), ...(o.transparent ? { ground: false } : {}) };
             let a = yield* fail(`frame ${f}`, yield* e.ask(request));
             if (drawPage && a.json.pages) {
               for (const w of a.json.pages as PageWanted[]) {
