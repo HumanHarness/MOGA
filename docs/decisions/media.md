@@ -83,9 +83,12 @@ at each GPU call (10.7 frames/s, 248 ms at p95). Uploading with `Queue::write_te
 thread a copy of each frame into a staging buffer wgpu made for it, and the submit the allocation and release of that
 buffer (8–12 ms and 10–28 ms a frame at 4K). Now the worker that decoded a frame copies it into a buffer of the
 renderer's device that stays allocated (`media::staging`: mapped for writing, rows padded to 256 bytes), and the
-renderer only records a copy from it, with every picture's copies and conversions in one submission a frame; the buffer
-is mapped again once the GPU has read it. The buffers are bounded by the read-ahead budget (`AHEAD_BYTES`); a frame
-staged past it, or drawn by another renderer, is uploaded from its pixels as before.
+renderer only records a copy from it, with every picture's copies and conversions in one submission a frame. The
+buffer then holds the frame in place of its pixels, which go back to the decoder's pool at once, so a frame read ahead
+is held once (#1822: staged alongside its pixels, it had cost 300–600 MB more on BEAR-PC); a frame drawn again after its
+texture was let go is copied from it again, and the CPU, which never reads a preview frame, reads it back from the GPU.
+The buffer is mapped again once the picture is dropped and the GPU has read it. The buffers are bounded by the read-ahead
+budget (`AHEAD_BYTES`); a frame past it keeps its pixels and is uploaded from them as before.
 
 **Places on the hardware decoder (#1656).** How many clips decode on the GPU follows the machine, not a fixed count
 (`media::places`). Video memory bounds the places: a clip gets one only while the adapter's budget holds the dozen
