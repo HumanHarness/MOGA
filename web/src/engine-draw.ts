@@ -23,7 +23,7 @@ import { baseOf } from './stage-doc.ts';
 import { hasPage, page } from './page-link.ts';
 import { CANNOT_DRAW_PAGES, drawPagesHere, pagesDoneHere } from './pages-host.ts';
 import { heardFor, type PlacedSound } from '../../core/sound-track.ts';
-import { fileSource, floatSamplesOf } from './media-read.ts';
+import { fileSource, floatSamplesOf, inputOf } from './media-read.ts';
 import { probe } from './media.ts';
 import { Renderer, type Progress, type Still, type Theme, type VideoResult } from './render.ts';
 
@@ -199,13 +199,23 @@ async function png(rgba: Uint8Array, width: number, height: number): Promise<Uin
 
 /** PNGs of these frames of a TSX composition, named as the renderer names stills (f00012.png): at its own size, or
  * at most `width` wide, shrunk on the GPU before it is read back (a cover). */
-export function engineStills(project: string, rel: string, frames: number[], o: { theme?: Theme; outDir: string; width?: number }): Promise<Still[]> {
+export function engineStills(
+  project: string,
+  rel: string,
+  frames: number[],
+  o: { theme?: Theme; outDir: string; width?: number; transparent?: boolean },
+): Promise<Still[]> {
   return oneAtATime(async () => {
     const { e, meta } = await loaded(project, rel);
     fs.mkdirSync(o.outDir, { recursive: true });
     const out: Still[] = [];
     for (const frame of frames) {
-      const a = await e.ask({ op: 'pixels', at: { frame, rate: meta.rate }, ...(o.width ? { width: o.width } : {}) });
+      const a = await e.ask({
+        op: 'pixels',
+        at: { frame, rate: meta.rate },
+        ...(o.width ? { width: o.width } : {}),
+        ...(o.transparent ? { ground: false } : {}),
+      });
       const got = a.answer as { width: number; height: number; error?: string };
       if (got.error || !a.bytes) throw new Error(`the engine could not draw frame ${frame}: ${got.error ?? 'no pixels'}`);
       drewAll(rel);
@@ -235,13 +245,14 @@ export function engineVideo(project: string, rel: string, o: VideoItem['options'
     const range = o.range;
     const size = sized(meta.width, meta.height, o.scale ?? 1);
     // each sound's file decoded once, at the mixer's 48 kHz stereo, and heard until it ends
-    const track = (await e.ask({ op: 'sounds' })).answer as { sounds: PlacedSound[]; unheard?: string[] };
-    if (track.unheard?.length) console.warn(`not heard in ${rel}, as its clock runs at another speed: ${track.unheard.join(', ')}`);
+    const track = (await e.ask({ op: 'sounds' })).answer as { sounds: PlacedSound[] };
     const decoded = new Map<string, Float32Array>();
-    const sounds = await heardFor(track.sounds, async (src) => {
+    const sounds = await heardFor(track.sounds, async ({ src, video }) => {
       let pcm = decoded.get(src);
       if (!pcm) {
         if (!fs.existsSync(fileOf(src))) throw new Error(`sound ${src} not found`);
+        // a video's own sound: its file may have none
+        if (video && !(await inputOf(fileOf(src)).getPrimaryAudioTrack())) return 0;
         pcm = await floatSamplesOf(fileOf(src), { rate: 48_000, channels: 2 });
         decoded.set(src, pcm);
       }
@@ -285,7 +296,11 @@ export function engineVideo(project: string, rel: string, o: VideoItem['options'
 
 /** The tab's renderer, with a TSX composition's stills and videos drawn by the engine. */
 export class EngineRenderer extends Renderer {
-  override stills(target: Target, frames: number[], o: { theme?: Theme; outDir: string; scale?: number; width?: number }): Promise<Still[]> {
+  override stills(
+    target: Target,
+    frames: number[],
+    o: { theme?: Theme; outDir: string; scale?: number; width?: number; transparent?: boolean },
+  ): Promise<Still[]> {
     const rel = tsxTarget(this.project.dir, target);
     return rel ? engineStills(this.project.dir, rel, frames, o) : super.stills(target, frames, o);
   }

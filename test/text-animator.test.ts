@@ -19,6 +19,9 @@ import {
   staggerTo,
   unitCount,
   unitDelays,
+  unitMarks,
+  PRESETS,
+  presetSets,
 } from '../core/text-animator.ts';
 
 /** The engine's delays for 8 units shuffled by staggerSeed 3, 0.1 s apart (format.rs, the same test). */
@@ -129,4 +132,61 @@ test('a text animator added and taken away through set_tsx_attrs, grouped by ele
   await sets(removeAnimator(after.params.map((p) => p.name)));
   const gone = await read();
   assert.deepEqual(gone.params.map((p) => p.name).filter(isAnimatorAttr), []);
+});
+
+test('the preview numbers units in the order they start and marks the ones moving at the playhead', () => {
+  // from the middle out, 5 units 0.5 s apart, keyed from 0 to 1 s on a text starting at 2 s
+  const delays = unitDelays(5, 0.5, 'center');
+  const at = (t: number) => unitMarks(delays, [0, 1], 2, t);
+  assert.deepEqual(
+    at(2.2).map((m) => m.order),
+    [3, 2, 1, 2, 3],
+  );
+  assert.deepEqual(
+    at(2.2).map((m) => m.moving),
+    [false, false, true, false, false],
+  );
+  // at 3.2 s the middle has landed, its neighbours move and the ends have started
+  assert.deepEqual(
+    at(3.2).map((m) => m.moving),
+    [true, true, false, true, true],
+  );
+  // one keyframe alone moves nothing
+  assert.ok(unitMarks(delays, [0.5], 2, 2.5).every((m) => !m.moving));
+});
+
+test("each preset is written as the text's own animator, replacing the one it had, and lints clean", async () => {
+  const dir = tmpProject();
+  fs.mkdirSync(path.join(dir, 'compositions'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'compositions', 'film.tsx'), SOURCE);
+  const ctx = createContext(dir);
+  const read = async () => (await registry.run('element_params', { composition: 'film', element: 'title' }, ctx)) as ElementParams;
+  const sets = (s: { attr: string; value: string | null }[]) =>
+    registry.run('set_tsx_attrs', { path: 'compositions/film.tsx', sets: s.map((x) => ({ element: 'title', ...x })) }, ctx);
+  // something to replace: a stagger from the end and a unit value no preset writes in that way
+  await sets([...addUnitValue(new Set(), 'unitScale', 0), { attr: 'staggerFrom', value: '"end"' }]);
+  for (const p of PRESETS) {
+    const before = new Set((await read()).params.map((x) => x.name));
+    await sets(presetSets(before, p.id, 0.5));
+    const by = Object.fromEntries((await read()).params.map((x) => [x.name, x]));
+    const animator = Object.keys(by).filter(isAnimatorAttr).sort();
+    const wrote = [
+      'split',
+      'stagger',
+      ...(p.from ? ['staggerFrom'] : []),
+      ...(p.mask ? ['unitMask'] : []),
+      ...(p.originY !== undefined ? ['unitOriginY'] : []),
+      ...(p.glyphs ? ['glyphs'] : []),
+      ...p.keys.map((k) => k.attr),
+    ].sort();
+    assert.deepEqual(animator, wrote, p.id);
+    for (const k of p.keys)
+      assert.deepEqual(
+        by[k.attr]!.stops!.map((s) => +s.t.toFixed(3)),
+        k.keys.map(([dt]) => +(0.5 + dt).toFixed(3)),
+        `${p.id} ${k.attr}`,
+      );
+    const lint = (await registry.run('lint', { composition: 'film' }, ctx)) as { issues: { rule: string; message?: string }[] };
+    assert.ok(!lint.issues.some((i) => /compile|unknown|bad-value/.test(i.rule)), `${p.id}: ${JSON.stringify(lint.issues)}`);
+  }
 });

@@ -2,8 +2,9 @@
 // written as elements of the file. A text (centred) and a shape (a rectangle a quarter of the frame) last to end; a
 // picture (<Image>, fitted and centred) 3 s; a video and a sound (<Video>, <Audio>) their whole file; a TSX composition
 // is imported and drawn by its tag, for its own length. Each where the one before ends (layout after) or all at start
-// (stack), just above row or on top. An adjustment element and an empty new composition are refused. One change, one
-// undo. Part of the operation registry (DP6).
+// (stack), just above row or on top; in a track composition on a track (default the top unlocked one), up to a free one
+// when it is taken, or over what lies there (overwrite) or pushing it on (insert): core/tsx-tracks.ts. An adjustment
+// element and an empty new composition are refused. One change, one undo. Part of the operation registry (DP6).
 import path from 'node:path';
 import { editTree } from '../../core/tsx-edits.ts';
 import { freeId, type TsxTree } from '../../core/tsx-tree.ts';
@@ -18,6 +19,7 @@ import { mediaTable } from '../media-ids.ts';
 import { tsxOf } from './tsx-read.ts';
 import { fpsOf } from './tsx-timeline.ts';
 import { coded } from '../../core/error-code.ts';
+import { addTrack, freeClipId, inOrder, isTrackTree, land, lanes, laneOf, overlapIn, trackId, unlocked } from '../../core/tsx-tracks.ts';
 
 type Item = { kind?: string; media?: string; composition?: string };
 type Made = { tag: string; want: string; attrs: Record<string, unknown>; seconds: number | null; top?: { id: string; src: string } };
@@ -28,10 +30,25 @@ const round = (n: number) => +n.toFixed(4);
 export async function tsxAddElements(
   ctx: Context,
   rel: string,
-  i: { items: Item[]; start: number; end?: number; layout?: 'after' | 'stack'; text?: string; track?: string; row?: string },
+  i: {
+    items: Item[];
+    start: number;
+    end?: number;
+    layout?: 'after' | 'stack';
+    text?: string;
+    track?: string;
+    row?: string;
+    overwrite?: boolean;
+    insert?: boolean;
+  },
 ) {
-  if (i.track !== undefined) throw new Error('track is for track compositions: in a TSX composition give row');
   let tree: TsxTree = readTsx(ctx.project.dir, rel).tree;
+  const tracks = isTrackTree(tree);
+  if (!tracks && (i.track !== undefined || i.overwrite || i.insert))
+    throw new Error('track, overwrite and insert are for track compositions: in a layer composition give row');
+  if (tracks && i.row !== undefined) throw new Error('row is for layer compositions: in a track composition give track');
+  if (i.overwrite && i.insert) throw new Error('overwrite or insert, one of them');
+  if ((i.overwrite || i.insert) && i.layout === 'stack') throw new Error('stack puts them all at one time: overwrite and insert lay them one after another');
   const root = tree.root[0]!;
   const num = (a: string) => {
     const v = root.attrs[a] === undefined ? null : valueOf(root.attrs[a]);
@@ -83,24 +100,66 @@ export async function tsxAddElements(
   const fps = fpsOf(tree);
   let at = i.row !== undefined ? root.children.findIndex((c) => c.id === i.row) + 1 : root.children.length;
   if (i.row !== undefined && at === 0) throw new Error(`no element "${i.row}" at the top of ${rel}: add above a top element`);
+  // a track composition: the track they go on, the given one or else the top unlocked one (a new one when there is none)
+  const newTracks: string[] = [];
+  let onto: string | undefined;
+  if (tracks) {
+    const ls = lanes(tree);
+    if (i.track !== undefined) unlocked(laneOf(ls, i.track));
+    onto = i.track ?? [...ls].reverse().find((l) => !l.locked)?.id;
+    if (onto === undefined) {
+      onto = trackId(tree, 'v');
+      tree = addTrack(tree, ls.length, onto);
+      newTracks.push(onto);
+    }
+  }
+  const how = i.overwrite ? 'overwrite' : i.insert ? 'insert' : 'free';
+  const removed: string[] = [];
+  const changed: string[] = [];
   let next = i.start;
   const answer: TimedElement[] = [];
   for (const m of made) {
     if (m.top && !tree.tops.some((t) => t.id === m.top!.id)) tree = { ...tree, tops: [...tree.tops, m.top] };
-    const taken = new Set(tree.root[0]!.children.map((c) => c.id));
-    const id = freeId(m.want.replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^[^A-Za-z]+/, '') || m.tag.toLowerCase(), taken);
+    const want = m.want.replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^[^A-Za-z]+/, '') || m.tag.toLowerCase();
+    // on a track an id is unique in the composition, so a clip is named by it alone (I2)
+    const id = onto !== undefined ? freeClipId(tree, want) : freeId(want, new Set(tree.root[0]!.children.map((c) => c.id)));
     const start = round(Math.round((i.layout === 'stack' ? i.start : next) * fps) / fps);
     const length = round(Math.max(1, Math.round((m.seconds ?? LASTS) * fps)) / fps);
     const attrs = Object.fromEntries(Object.entries(m.attrs).map(([k, v]) => [k, attrSource(v)]));
-    tree = ok(editTree(tree, { edit: 'add', parent: root.id, element: { tag: m.tag, id, attrs }, at: at++ }));
-    for (const [attr, v] of [
-      ['start', start],
-      ['duration', length],
-    ] as const)
-      tree = ok(editTree(tree, { edit: 'attr', element: `${root.id}/${id}`, attr, value: attrSource(v) }));
+    attrs.start = attrSource(start);
+    attrs.duration = attrSource(length);
+    if (onto !== undefined) {
+      tree = ok(editTree(tree, { edit: 'add', parent: `${root.id}/${onto}`, element: { tag: m.tag, id, attrs } }));
+      const l = land(tree, id, onto, how);
+      tree = l.tree;
+      removed.push(...l.removed);
+      changed.push(...l.changed);
+      if (l.added) newTracks.push(l.added);
+    } else tree = ok(editTree(tree, { edit: 'add', parent: root.id, element: { tag: m.tag, id, attrs }, at: at++ }));
     next = start + length;
     answer.push({ element: id, start, end: round(start + length) } as TimedElement);
   }
+  if (tracks) {
+    tree = inOrder(tree);
+    const overlap = overlapIn(tree);
+    if (overlap) throw new Error(`${overlap}: add them on a free stretch, or overwrite or insert`);
+  }
   writeTsxTree(ctx.project.dir, rel, tree);
-  return { elements: answer };
+  const added = new Set(answer.map((a) => a.element));
+  const moved = [...new Set(changed)].filter((id) => !added.has(id) && !removed.includes(id));
+  return {
+    elements: answer,
+    ...(newTracks.length ? { tracks: newTracks } : {}),
+    ...(removed.length ? { removed } : {}),
+    ...(moved.length ? { moved: moved.map((element) => timedOf(tree, element)) } : {}),
+  };
+}
+
+/** A clip's window now, in seconds on the composition's clock. */
+function timedOf(tree: TsxTree, element: string): TimedElement {
+  const fps = fpsOf(tree);
+  const c = lanes(tree)
+    .flatMap((l) => l.clips)
+    .find((x) => x.id === element)!;
+  return { element, start: round(c.from / fps), end: round(c.to / fps) };
 }

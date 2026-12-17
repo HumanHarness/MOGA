@@ -12,6 +12,7 @@ import { forget, renamed } from '../organize.ts';
 import { readTsx, graphPath, writeTsxTree } from '../tsx-nodes.ts';
 import { dropMade, dropMarks } from './made.ts';
 import { evenSides, formatSize } from './editing.ts';
+import { durationSeconds } from '../../core/rate.ts';
 import { attrSource, ok } from './tsx-elements.ts';
 import { IMPORT, tsxFiles, tsxOf, tsxUsedIn } from './tsx-read.ts';
 import { printTree } from '../../core/tsx-tree.ts';
@@ -46,7 +47,11 @@ export function tsxGetComposition(ctx: Context, rel: string, i: { name: string; 
   return { path: f.path.join('/'), tsx: { id: f.el.id, tag: f.el.tag, attrs: f.el.attrs, children: f.el.children.map((c) => c.id) } };
 }
 
-export function tsxSetFormat(ctx: Context, rel: string, i: { format?: string; orientation?: string; width?: number; height?: number; fps?: number }) {
+export function tsxSetFormat(
+  ctx: Context,
+  rel: string,
+  i: { format?: string; orientation?: string; width?: number; height?: number; fps?: number; duration?: number | string },
+) {
   let tree = readTsx(ctx.project.dir, rel).tree;
   const root = tree.root[0]!;
   const num = (a: string, d: number) => {
@@ -55,10 +60,12 @@ export function tsxSetFormat(ctx: Context, rel: string, i: { format?: string; or
   };
   const size = formatSize(i, { width: num('width', 1920), height: num('height', 1080) });
   evenSides(size);
-  const meta = { width: size.width, height: size.height, fps: i.fps ?? num('fps', 30) };
+  const fps = i.fps ?? num('fps', 30);
+  // a duration in frames counts them at the new rate
+  const meta = { width: size.width, height: size.height, fps, ...(i.duration !== undefined ? { duration: durationSeconds(i.duration, fps) } : {}) };
   for (const [attr, v] of Object.entries(meta)) tree = ok(editTree(tree, { edit: 'attr', element: root.id, attr, value: attrSource(v) }));
   writeTsxTree(ctx.project.dir, rel, tree);
-  return { composition: nameOf(rel), meta: { ...meta, duration: num('duration', 0) } };
+  return { composition: nameOf(rel), meta: { duration: num('duration', 0), ...meta } };
 }
 
 export async function tsxDeleteComposition(ctx: Context, rel: string, i: { name: string; examples?: 'keep' | 'delete' }) {

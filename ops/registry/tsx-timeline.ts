@@ -1,8 +1,9 @@
 // The timeline operations on a TSX composition (compositions/<name>.tsx): move_elements, trim_elements, split_element,
 // delete_elements, move_keyframes, delete_keyframes and ease_keyframes, as tree edits of the file (core/tsx-time.ts,
-// core/tsx-edits.ts) printed back canonically. Same inputs and answers as on a JSON composition; what only a track
-// composition has (tracks, overwrite, insert, ripple) is refused, as a TSX composition is a layer composition. Part of
-// the operation registry (DP6).
+// core/tsx-edits.ts) printed back canonically. Same inputs and answers as on a JSON composition. On a track composition
+// (`timeline="tracks"`) ops/registry/tsx-tracks.ts takes them instead, with track, overwrite, insert and ripple; here, on
+// a layer composition, those are refused. Part of the operation
+// registry (DP6).
 import { toFrames } from '../../core/core.ts';
 import type { TimedElement } from '../../core/timeline-edit-rpc.ts';
 import { editTree } from '../../core/tsx-edits.ts';
@@ -42,7 +43,7 @@ function apply(ctx: Context, rel: string, edits: (tree: TsxTree) => TimeEdit[] |
 }
 
 /** Each element's window now, on the composition's clock. */
-function windows(tree: TsxTree, names: string[]): TimedElement[] {
+export function windows(tree: TsxTree, names: string[]): TimedElement[] {
   return names.map((n) => {
     const f = findElement(tree, n);
     if ('why' in f) throw refused(f);

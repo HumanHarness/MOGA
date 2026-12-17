@@ -13,6 +13,7 @@ import { hovered } from './element-hover';
 import { elementIcon, elementLabel, layerName } from './labels';
 import { pickLabels } from './pick-labels';
 import { JustChanged, OthersOnStage } from './presence-stage';
+import { UnitsOnStage } from './preview-units';
 import { followed, followList, picksKey } from './stage-follow';
 
 /** What a circled region holds at the frame shown, by element. */
@@ -70,6 +71,7 @@ export function Outlines(props: { width: number }) {
       <OthersOnStage boxes={all()} k={k()} frame={frame()} />
       <JustChanged boxes={all()} k={k()} frame={frame()} />
       <LitOnStage boxes={all()} k={k()} />
+      <UnitsOnStage boxes={all()} k={k()} />
       {/* a circled region: what is in it on the frame shown, which changes as the playhead moves through its stretch */}
       {Object.entries(regionNow()).map(([name, b]) => (
         <Box

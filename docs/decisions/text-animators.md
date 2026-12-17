@@ -115,11 +115,17 @@ dragged sets the stagger for those steps.
 
 <a id="preview"></a>
 
-While the 逐字动画 group or one of its rows is picked, the preview draws each unit's box faintly with its order number
-(1, 2, 3 in the order they start, so a random order reads at a glance), the units moving at the playhead outlined in
-the primary colour. The engine reports the units' boxes for the frame it drew (with the text's other boxes, in the
+While a picked text's 逐字动画 group shows on the timeline (its layer open with an animator), or one of its unit
+keyframes is picked, the preview edges each unit's box thinly with its order number on a chip under it
+(1, 2, 3 in the order they start, so a random order reads at a glance), the units moving at the playhead in solid
+primary. Edges and chips are what a picked box is drawn with: no tint over the glyphs, and they read on a light frame
+in the dark theme too. The engine reports the units' boxes for the frame it drew (with the text's other boxes, in the
 same answer). The boxes are an overlay of the preview canvas ([preview canvas](https://github.com/HumanHarness/MOGA/issues/1760)),
-drawn outside the frame too. _Phase 2._
+drawn outside the frame too. The engine's `PreviewBox` carries `units`: each unit's rest box (the text's own
+`unit_runs`, measured by the painter) moved by its look's `unitY` and scaled by its `unitScale` about the box's middle,
+mapped to the frame as the text's own box is. The Studio numbers them and finds the moving ones itself from the
+animator it already reads (`unitMarks`: each unit's delay and the unit keyframes' span), so the engine answer stays
+geometry. The DOM stage says no units, so nothing is drawn over it.
 
 ## 6. Presets and the node level
 
@@ -127,7 +133,9 @@ drawn outside the frame too. _Phase 2._
 
 - **Presets.** **+** also lists named animators (上升, 弹出, 模糊聚焦, 翻转, 打字, 解码), the kinetic-type pack's moves
   written as a text's own split, stagger and unit keyframes at the playhead, so they can be changed afterwards like any
-  keyframes. _Phase 3._
+  keyframes. A preset takes the text's animator's place (`core/text-animator.ts` `PRESETS`, `presetSets`): what it does
+  not write is taken away, so applying one after another never mixes them. Decode keys `unitGlyph` through the
+  preset's own `glyphs`, then to -1 (the character itself). _Phase 3, done._
 - **To nodes.** The group's menu offers 转为逐字节点: the text becomes a `<Units>` over it with the same moves as node
   keyframes, for per-unit fonts, fills, rotation or anything else a node takes; and 转为轮廓 wraps it in `<Outline>`.
   `<Units>` and `<Outline>` already show on the timeline as child rows of the tree and in the graph view as boxes; an

@@ -43,6 +43,34 @@ export const frameInputs = {
       width: COVER_WIDTH,
     },
   },
+  export_frame: {
+    type: 'object',
+    required: ['composition'],
+    properties: {
+      composition,
+      t: { ...time, default: 0, description: 'The frame to export: seconds (2.5), frames ("75f") or beats ("4b"). Default: the first frame.' },
+      format: {
+        enum: ['png', 'jpeg', 'webp'],
+        default: 'png',
+        description: 'png: lossless, keeps transparency; jpeg: smallest for photos, no transparency; webp: small, keeps transparency',
+      },
+      transparent: {
+        type: 'boolean',
+        default: false,
+        description:
+          'Leave out the composition\'s background and keep the alpha channel (png or webp). A composition whose background is "transparent" keeps its alpha in png and webp on its own',
+      },
+      quality: { type: 'integer', minimum: 1, maximum: 100, default: 92, description: 'jpeg and webp: 1 (smallest) to 100 (best)' },
+      scale: { type: 'number', exclusiveMinimum: 0, maximum: 1, default: 1, description: "The picture's size against the composition's: 0.5 is half as wide" },
+      theme: renderFields.theme,
+      lang: renderFields.lang,
+      out: {
+        type: 'string',
+        description: "Where to write it (its extension the format's: .png, .jpg or .webp). Default: out/frames/<composition>-f<frame>.<ext>",
+      },
+      absolute_out: { type: 'boolean', description: 'Return the saved file’s absolute path in out (default: project-relative).' },
+    },
+  },
   reference_frame: {
     type: 'object',
     properties: {
@@ -113,8 +141,23 @@ export type Region = { x: number; y: number; w: number; h: number };
 /** What a ref names, in brief and in full. */
 export type OpenedRef = RefBrief & { detail: unknown };
 
+/** A frame written as a picture file. */
+export type ExportedFrame = {
+  out: string;
+  format: 'png' | 'jpeg' | 'webp';
+  frame: number;
+  t: number;
+  width: number;
+  height: number;
+  bytes: number;
+  /** whether the picture keeps an alpha channel */
+  alpha: boolean;
+  noGlyph?: string;
+};
+
 export type FrameResults = {
   still: Still[];
+  export_frame: ExportedFrame;
   reference_frame: { reference: string; t: number; region?: Region; file: string };
   cut_still: { file: string }[];
   lookup: OpenedRef | OpenedRef[];

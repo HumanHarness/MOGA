@@ -106,3 +106,93 @@ test('readbacks while a preview rests never let go of its clip', async () => {
   // the paused frame's clip is decoded for it
   assert.ok(decoded.length > 0);
 });
+
+// A clip in camera Log, once interpreted, comes in as its decoder's own planes at their depth, range and sampling
+// (protocol.rs `Ycbcr`), its code values as recorded: the browser's RGBA would expand limited range and clip, and
+// round to 8 bits. Interpreting it lets the clip go, so it is opened again and its timing handed in again.
+test('an interpreted clip comes in as its own planes, code for code', async () => {
+  // a 2×2 10-bit 4:2:2 frame in full range, its samples in the low bits as WebCodecs gives them
+  const y = [64, 512, 940, 1019],
+    cb = [100, 200],
+    cr = [300, 400];
+  const frame = {
+    format: 'I422P10',
+    colorSpace: { fullRange: true },
+    visibleRect: { width: 2, height: 2 },
+    allocationSize: () => 16,
+    async copyTo(dst: Uint8Array) {
+      const v = new DataView(dst.buffer, dst.byteOffset);
+      [...y, cb[0]!, cb[1]!, cr[0]!, cr[1]!].forEach((s, i) => v.setUint16(i * 2, s, true));
+      return [
+        { offset: 0, stride: 4 },
+        { offset: 8, stride: 2 },
+        { offset: 12, stride: 2 },
+      ];
+    },
+    close() {},
+  };
+  class Input {
+    async getPrimaryVideoTrack() {
+      return { rotation: 0, canDecode: async () => true, computeDuration: async () => 0.1, getColorSpace: async () => ({}) };
+    }
+    dispose() {}
+  }
+  class EncodedPacketSink {
+    async *packets() {
+      yield { timestamp: 0, type: 'key' };
+    }
+  }
+  class VideoSampleSink {
+    async *samplesAtTimestamps(stamps: AsyncIterable<number>) {
+      for await (const _ of stamps) yield { toVideoFrame: () => frame, close() {} };
+    }
+  }
+  const { mediabunnyFrom } = await import('../runtime/engine-media.ts');
+  mediabunnyFrom(async () => ({ Input, EncodedPacketSink, VideoSampleSink, ALL_FORMATS: [] }) as never);
+  const asked: { req: Record<string, unknown>; bytes?: Uint8Array }[] = [];
+  const driver = mediaDriver(
+    async (req, bytes) => {
+      asked.push({ req, bytes: bytes?.slice() });
+      return { answer: null };
+    },
+    (src) => src,
+    () => {},
+    { files: { blob: async () => new Blob(), source: (src) => src as never } },
+  );
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+  const settle = async () => {
+    for (let i = 0; i < 20; i++) await tick();
+  };
+  const clips = () => asked.filter((a) => a.req.op === 'clip').length;
+  driver.want([{ src: 'log.mp4', frames: [], waited: true, open: true }]);
+  await settle();
+  assert.equal(clips(), 1);
+
+  await driver.interpret('log.mp4', 'slog3-sgamut3cine');
+  assert.deepEqual(asked.at(-1)!.req, {
+    op: 'interpret',
+    src: 'log.mp4',
+    colour: 'slog3-sgamut3cine',
+  });
+  // as the engine, which let go of the clip, asks for it again
+  driver.want([{ src: 'log.mp4', frames: [], waited: true, open: true }]);
+  await settle();
+  assert.equal(clips(), 2);
+  driver.want([{ src: 'log.mp4', frames: [0], waited: true }]);
+  await settle();
+  const handed = asked.find((a) => a.req.op === 'frame')!;
+  assert.deepEqual(handed.req.ycbcr, {
+    matrix: 'bt709',
+    sixteen: true,
+    fullRange: true,
+    sampling: '422',
+  });
+  const v = new DataView(handed.bytes!.buffer);
+  const samples = Array.from({ length: 8 }, (_, i) => v.getUint16(i * 2, true) >> 6);
+  // Y′ rows, then Cb and Cr interleaved
+  assert.deepEqual(samples, [...y, cb[0], cr[0], cb[1], cr[1]]);
+  // the same again is no change
+  const n = asked.length;
+  await driver.interpret('log.mp4', 'slog3-sgamut3cine');
+  assert.equal(asked.length, n);
+});

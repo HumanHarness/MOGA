@@ -17,7 +17,10 @@ use std::path::{Path, PathBuf};
 
 /// A clip in an MP4 or QuickTime file whose video is ProRes or DNxHD/HR, opened; None for any other file, which another
 /// decoder takes.
-pub(super) fn open(path: &Path) -> Option<Result<Box<dyn Decoder>, Error>> {
+pub(super) fn open(
+    path: &Path,
+    interpretation: Option<crate::colour::Source>,
+) -> Option<Result<Box<dyn Decoder>, Error>> {
     let src = FileReader::open(path).ok()?;
     let file = craft_media::isobmff::open(&src).ok()?;
     let track = file.track_of_kind(craft_media::isobmff::TrackKind::Video)?;
@@ -26,7 +29,10 @@ pub(super) fn open(path: &Path) -> Option<Result<Box<dyn Decoder>, Error>> {
         CodecId::Dnxhd => Codec::Dnx,
         _ => return None,
     };
-    Some(Clip::new(path, src, file, track, codec).map(|c| Box::new(c) as Box<dyn Decoder>))
+    Some(
+        Clip::new(path, src, file, track, codec, interpretation)
+            .map(|c| Box::new(c) as Box<dyn Decoder>),
+    )
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -63,6 +69,8 @@ struct Clip {
     /// H.273 code points of its primaries, transfer and matrix and its range from its `colr` box, for a frame whose
     /// header does not say
     colr: Option<([u8; 3], bool)>,
+    /// its colour interpretation, said in place of its tags ([`super::Backend::open_clip`])
+    interpretation: Option<crate::colour::Source>,
     /// the ProRes frame decoded last, whose buffers the next one is decoded into
     prores: Option<craft_video::prores::Frame>,
     /// a compressed sample's bytes, read into the same buffer each time
@@ -81,6 +89,7 @@ impl Clip {
         file: craft_media::isobmff::Mp4File,
         track: usize,
         codec: Codec,
+        interpretation: Option<crate::colour::Source>,
     ) -> Result<Self, Error> {
         let t = &file.tracks[track];
         if t.samples.is_empty() || t.timescale == 0 {
@@ -129,6 +138,7 @@ impl Clip {
             order,
             timing: timing_of(samples),
             colr,
+            interpretation,
             prores: None,
             sample: Vec::new(),
             pool: Pool::default(),
@@ -148,7 +158,7 @@ impl Clip {
     }
 
     /// Packs a frame's planes as its picture lays them out ([`Layout::Yuv`], 16 bits a sample, the value in the top
-    /// bits; an RGB frame's as 16-bit RGBA) into a buffer of the pool.
+    /// bits; an RGB frame's as 16-bit RGBA): into the buffer its renderer copies from, else a buffer of the pool.
     fn picture(&self, f: Planar) -> Result<Picture, Error> {
         let (w, h) = f.size;
         let [primaries, transfer, matrix] = f.tags;
@@ -158,7 +168,9 @@ impl Clip {
             Some((c, full)) if !said(primaries) && !said(transfer) && !said(matrix) => (c, full),
             _ => (f.tags, false),
         };
-        let colour = colour_of(tags[0], tags[1]);
+        let colour = self
+            .interpretation
+            .unwrap_or_else(|| colour_of(tags[0], tags[1]));
         let shift = 16 - u32::from(f.depth);
         let top = |v: u16| v << shift;
         let full = |v: u16| {
@@ -189,36 +201,55 @@ impl Clip {
                 alpha: f.alpha.is_some(),
             })
         };
-        let mut px = self.pool.take(layout.bytes(w, h));
-        let out = px.as_chunks_mut::<2>().0;
         let [a, b, c] = f.planes;
-        if f.rgb {
-            // G, B, R planes into R, G, B, A
-            for (i, o) in out.as_chunks_mut::<4>().0.iter_mut().enumerate() {
-                let alpha = f.alpha.map_or(65535, |p| full(p[i]));
-                *o = [top(c[i]), top(a[i]), top(b[i]), alpha].map(u16::to_le_bytes);
-            }
-        } else {
-            let n = (w * h) as usize;
-            let (luma, rest) = out.split_at_mut(n);
-            for (o, &v) in luma.iter_mut().zip(a) {
-                *o = top(v).to_le_bytes();
-            }
-            let cn = b.len();
-            let (chroma, alpha) = rest.split_at_mut(cn * 2);
-            for ((o, &cb), &cr) in chroma.as_chunks_mut::<2>().0.iter_mut().zip(b).zip(c) {
-                *o = [top(cb).to_le_bytes(), top(cr).to_le_bytes()];
-            }
-            if let Some(p) = f.alpha {
-                for (o, &v) in alpha.iter_mut().zip(p) {
-                    *o = full(v).to_le_bytes();
+        let (w, cw) = (w as usize, f.sampling.chroma(w, h).0 as usize);
+        // straight into the buffer the renderer copies from, when it does (`staging::pack`)
+        let mut p = super::staging::pack(
+            f.size.0,
+            h,
+            layout,
+            f.alpha.is_none(),
+            &self.pool,
+            |plane, y, row| {
+                let out = row.as_chunks_mut::<2>().0;
+                match plane {
+                    // G, B, R planes into R, G, B, A
+                    _ if f.rgb => {
+                        let at = y * w;
+                        for (i, o) in out.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+                            let alpha = f.alpha.map_or(65535, |p| full(p[at + i]));
+                            *o = [top(c[at + i]), top(a[at + i]), top(b[at + i]), alpha]
+                                .map(u16::to_le_bytes);
+                        }
+                    }
+                    0 => {
+                        for (o, &v) in out.iter_mut().zip(&a[y * w..(y + 1) * w]) {
+                            *o = top(v).to_le_bytes();
+                        }
+                    }
+                    1 => {
+                        let at = y * cw;
+                        for ((o, &cb), &cr) in out
+                            .as_chunks_mut::<2>()
+                            .0
+                            .iter_mut()
+                            .zip(&b[at..at + cw])
+                            .zip(&c[at..at + cw])
+                        {
+                            *o = [top(cb).to_le_bytes(), top(cr).to_le_bytes()];
+                        }
+                    }
+                    _ => {
+                        let alpha = f.alpha.expect("a third plane is alpha");
+                        for (o, &v) in out.iter_mut().zip(&alpha[y * w..(y + 1) * w]) {
+                            *o = full(v).to_le_bytes();
+                        }
+                    }
                 }
-            }
-        }
-        let mut p = Picture::new(w, h, layout, px, self.turn);
+            },
+        );
+        p.turn = self.turn;
         p.colour = colour;
-        p.opaque = f.alpha.is_none();
-        p.pool = Some(self.pool.clone());
         Ok(p)
     }
 }
@@ -408,7 +439,7 @@ mod tests {
             ],
         );
         let mut clip = super::super::ffmpeg::Ffmpeg::default()
-            .open_clip(&path)
+            .open_clip(&path, None)
             .unwrap();
         assert_eq!(clip.backend(), Some("craft"));
         assert_eq!(clip.timing().times.len(), 30);
@@ -449,7 +480,7 @@ mod tests {
             ],
         );
         let mut clip = super::super::ffmpeg::Ffmpeg::default()
-            .open_clip(&path)
+            .open_clip(&path, None)
             .unwrap();
         let p = clip.frame(2).unwrap();
         let Layout::Yuv(packed) = p.layout else {
@@ -476,14 +507,15 @@ mod tests {
             &["-c:v", "dnxhd", "-profile:v", "dnxhr_hqx"],
         );
         let mut clip = super::super::ffmpeg::Ffmpeg::default()
-            .open_clip(&path)
+            .open_clip(&path, None)
             .unwrap();
         assert_eq!(clip.backend(), Some("craft"));
         assert_eq!(clip.timing().times.len(), 25);
         for i in [20, 3, 4, 0] {
             let p = clip.frame(i).unwrap();
-            // Y′ in the top 10 bits of 16: frame i was coded at 8 × i + 16
-            let y = u16::from_le_bytes([p.pixels[0], p.pixels[1]]) >> 6;
+            // Y′ in the top 10 bits of 16: frame i was coded at 8 × i + 16 (read back when it went straight to the GPU)
+            let px = p.packed();
+            let y = u16::from_le_bytes([px[0], px[1]]) >> 6;
             assert!(
                 y.abs_diff(i as u16 * 8 + 16) <= 1,
                 "frame {i} came back as Y′ {y}"
@@ -496,6 +528,6 @@ mod tests {
     #[test]
     fn other_codecs_are_left_to_ffmpeg() {
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../examples/sample/media/app.webm");
-        assert!(open(&path).is_none());
+        assert!(open(&path, None).is_none());
     }
 }

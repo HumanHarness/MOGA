@@ -29,6 +29,7 @@ test/change-lock.test.ts
 test/changelog.test.ts
 test/chat-index.test.ts
 test/chat-store-rpc.test.ts
+test/chat-tsx.test.ts
 test/chat-turn-rpc.test.ts
 test/chat.test.ts
 test/cloud-cover.test.ts
@@ -316,6 +317,7 @@ test/settings-rpc.test.ts
 test/sfx.test.ts
 test/shapes.test.ts
 test/share-rpc.test.ts
+test/sound-heard.test.ts
 test/source-packages.test.ts
 test/space-audit.test.ts
 test/space-personal.test.ts
@@ -350,6 +352,7 @@ test/timeline-split.test.ts
 test/timeline-track.test.ts
 test/timeline-transform.test.ts
 test/timeline-tree.test.ts
+test/timeline-zoom.test.ts
 test/tokens.test.ts
 test/tool-bindings.test.ts
 test/tool-console.test.ts
@@ -390,6 +393,9 @@ test/tsx-speed.test.ts
 test/tsx-sync-monkey.test.ts
 test/tsx-text.test.ts
 test/tsx-time.test.ts
+test/tsx-track-ops.test.ts
+test/tsx-tracks-monkey.test.ts
+test/tsx-tracks.test.ts
 test/tsx-transform-3d.test.ts
 test/tsx-transform.test.ts
 test/tsx-tree.test.ts

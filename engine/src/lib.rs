@@ -35,6 +35,7 @@ pub use moga_format::paint;
 pub mod protocol;
 pub use moga_format::scene;
 pub use moga_format::shader;
+pub use moga_format::sounds;
 pub mod shapes;
 pub mod svg;
 pub use moga_format::time;
@@ -3059,7 +3060,11 @@ mod hold_tests {
         fn turns(&self) -> std::sync::Arc<media::Turns> {
             media::Turns::new(4)
         }
-        fn open_clip(&self, path: &Path) -> Result<Box<dyn Decoder>, Error> {
+        fn open_clip(
+            &self,
+            path: &Path,
+            _: Option<crate::colour::Source>,
+        ) -> Result<Box<dyn Decoder>, Error> {
             let n = 300;
             let timing = Timing {
                 times: (0..n).map(|i| i as f64 / 30.0).collect(),

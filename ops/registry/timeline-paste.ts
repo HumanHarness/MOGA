@@ -63,6 +63,7 @@ export const TIMELINE_PASTE_OPERATIONS: Operation[] = [
       'Copy elements into a composition (the same one, as a duplicate, or another: from), as ⌘D and ⌘C ⌘V on the timeline do: new elements with new ids, their keyframes with them, keeping their times to each other, the earliest at at (seconds; default where the last of them ends). Media, assets and nested compositions they use are referenced, never copied. Track compositions: each goes on its own track (or track); one that lands on another element of its track is refused, unless free moves it up to the nearest track free for it (a new track on top when none is), as the Studio pastes, or overwrite takes out what it covers. base: the version it was worked out on. Answers each copy and what overwrite changed.',
     mutates: true,
     run(ctx, i) {
+      if (i.insert) throw new Error('insert is for a TSX track composition: this one is in JSON (overwrite or free)');
       const target = ctx.project.get('compositions', i.composition) as Doc;
       const fromName = i.from ?? i.composition;
       const source = fromName === i.composition ? target : (ctx.project.get('compositions', fromName) as Doc);

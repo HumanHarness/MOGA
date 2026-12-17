@@ -17,7 +17,11 @@ impl Backend for MediaCodec {
         "mediacodec"
     }
 
-    fn open_clip(&self, path: &Path) -> Result<Box<dyn Decoder>, Error> {
+    fn open_clip(
+        &self,
+        path: &Path,
+        _: Option<crate::colour::Source>,
+    ) -> Result<Box<dyn Decoder>, Error> {
         Err(err(format!(
             "{}: video on Android (MediaCodec) is not written yet",
             path.display()

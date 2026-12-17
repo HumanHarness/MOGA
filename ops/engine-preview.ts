@@ -7,8 +7,7 @@ import { projectSheet } from './project-fonts.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { isTsxPath, printTree, type TsxEl, type TsxTree } from '../core/tsx-tree.ts';
-import { tsxSounds } from '../core/tsx-sounds.ts';
-import type { Compiled, Sound } from '../core/types.ts';
+import type { Compiled } from '../core/types.ts';
 import { engineSource, type Tune } from './engine-render.ts';
 import { probeMedia } from './media-read.ts';
 import { referenceFile } from './references.ts';
@@ -61,7 +60,7 @@ export function tsxPreview(
   parse: (text: string) => TsxTree,
   tune?: Tune | null,
   read?: (rel: string) => string,
-): EngineFiles & { pickable?: Record<string, string>; sounds?: Sound[] } {
+): EngineFiles & { pickable?: Record<string, string> } {
   const file = path.resolve(dir, rel);
   if (!isTsxPath(rel) || path.relative(dir, file).startsWith('..') || (!read && !fs.existsSync(file)))
     throw coded('composition/missing', { name: path.basename(rel, '.tsx') }, `no TSX composition ${rel}`);
@@ -89,7 +88,7 @@ export function tsxPreview(
     }
   };
   if (root) walk([root]);
-  return { ...got, pickable, sounds: tsxSounds(tree) };
+  return { ...got, pickable };
 }
 
 const findEl = (els: TsxEl[], id: string): TsxEl | undefined => {
@@ -117,25 +116,27 @@ export function referencePreview(
   dir: string,
   ref: string,
   linked: string[],
-): { entry: string; files: Record<string, string>; pickable: Record<string, string>; sounds: Sound[] } {
+): { entry: string; files: Record<string, string>; pickable: Record<string, string> } {
   if (path.isAbsolute(ref) && !linked.map((r) => path.resolve(dir, r)).includes(path.resolve(ref))) throw new Error(`reference "${ref}" is not linked`);
   const file = referenceFile(dir, ref);
   const probe = probeMedia(file);
   const v = probe.video;
   if (!v || !probe.duration) throw new Error(`reference "${ref}" has no video to play`);
   const fps = v.fps ?? 30;
+  // named from the project when it is in it, as the engine's sound track then names it, and the stage server reads a
+  // sound only from there (studio/ext/moga-native/src/sound.rs)
+  const rel = path.relative(dir, file).split(path.sep).join('/');
+  const src = rel.startsWith('../') || path.isAbsolute(rel) ? file.split(path.sep).join('/') : rel;
   const entry = path.join(path.resolve(dir), 'out', 'engine', 'reference.tsx');
   const text = [
     'export default (',
     `  <Composition id="reference" width={${v.width}} height={${v.height}} fps={${fps}} duration={${probe.duration}}>`,
-    `    <Video id="reference-video" src={${JSON.stringify(file.split(path.sep).join('/'))}} x={${v.width / 2}} y={${v.height / 2}} w={${v.width}} h={${v.height}} />`,
+    `    <Video id="reference-video" src={${JSON.stringify(src)}} x={${v.width / 2}} y={${v.height / 2}} w={${v.width}} h={${v.height}} />`,
     '  </Composition>',
     ');',
     '',
   ].join('\n');
-  const rel = path.relative(dir, file).split(path.sep).join('/');
-  const sounds: Sound[] = probe.audio && rel.startsWith('media/') ? [{ id: 'reference-video', src: rel, video: true, at: 0, in: 0, dur: probe.duration }] : [];
-  return { entry, files: { [entry]: text }, pickable: {}, sounds };
+  return { entry, files: { [entry]: text }, pickable: {} };
 }
 
 /** The folders the Studio's native preview reads itself (studio/ext/moga-native/src/stage.rs, #1499): the runtime
