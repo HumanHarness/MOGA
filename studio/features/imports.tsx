@@ -23,24 +23,32 @@ import { tell } from '../store';
 import { follows } from './download-key';
 import { moveJob, over, type JobState } from './import-job';
 
-/** What a file became in the project (import_file's answer): media of a kind, an asset, a skill. */
-export type Imported = Pick<ImportedFile, 'kind' | 'name' | 'path'>;
-/** What an imported file is, as a reference a message can take along (a skill goes as /name instead). */
+/** What a file became in the project (import_file's answer): media of a kind (with its id), an asset, a skill. */
+export type Imported = Pick<ImportedFile, 'kind' | 'name' | 'path'> & { id?: string };
+/** What an imported file is, as a reference a message can take along (a skill goes as /name instead). A media file is
+ * named by its id, so the message or note still finds it after it is renamed or filed elsewhere. */
 export function refOfImport(x: Imported): Ref | null {
+  const id = x.id ?? x.path;
   switch (x.kind) {
     case 'skill':
       return null;
     case 'video':
-      return { kind: 'reference', id: x.path, label: x.name };
+      return { kind: 'reference', id, label: x.name };
     case 'image':
     case 'audio':
     case 'subtitle':
     case 'lut':
-      return { kind: 'media', id: x.path, label: x.name };
+      return { kind: 'media', id, label: x.name };
     default:
       return { kind: x.kind, id: x.name, label: x.name };
   }
 }
+
+/** Where files added in a message or a note are filed in the library: a folder named in the interface's language,
+ * made the first time it is needed; from then on an ordinary folder. */
+export const toFeedback = (): ImportTo => ({ folder: tr('library.feedback_folder') });
+/** Where an import is filed in the library (import_file folder); none: at the top, as the library's own imports. */
+export type ImportTo = { folder?: string };
 
 /** Where a job's thing comes from: a file's bytes, a file copied from where it is, MOGA Hub, another project, or the
  * web a project was opened from (its media, which come after it: fetch_media). */
@@ -232,7 +240,7 @@ export async function sendBytes(file: Source, w: Win, p?: Progress): Promise<{ d
 type FileToImport = { name: string; file: Source | null } | { name: string; path: string };
 
 /** Picked, dropped and pasted files form one ordered batch in the project that received them. */
-export async function importFiles(files: FileToImport[]): Promise<ImportedFile[]> {
+export async function importFiles(files: FileToImport[], to: ImportTo = {}): Promise<ImportedFile[]> {
   const w = here();
   const current = stillInProject(w);
   const ids = queue(
@@ -254,7 +262,7 @@ export async function importFiles(files: FileToImport[]): Promise<ImportedFile[]
         const source = 'path' in f ? { path: f.path } : { name: f.name, ...(await sendBytes(f.file!, w, p)) };
         if (!current()) throw new Error('The project changed during the import');
         p.state('saving');
-        return rpc('import_file', source, w);
+        return rpc('import_file', { ...source, ...to }, w);
       },
       (x) => x.kind,
     )
@@ -279,29 +287,32 @@ function pathFiles(uris: string[]): FileToImport[] {
     return { name: path.split(/[\\/]/).pop() ?? path, path };
   });
 }
-export const importPaths = (uris: string[]) => importFiles(pathFiles(uris));
+export const importPaths = (uris: string[], to?: ImportTo) => importFiles(pathFiles(uris), to);
 
 /** The composer can receive both clipboard bytes and file URIs in one paste. */
-export const importPaste = (files: { name: string; data: Uint8Array }[], uris: string[]) =>
-  importFiles([
-    ...files.map(({ name, data }) => ({ name, file: { size: data.length, arrayBuffer: async () => data.slice().buffer as ArrayBuffer } })),
-    ...pathFiles(uris),
-  ]);
+export const importPaste = (files: { name: string; data: Uint8Array }[], uris: string[], to?: ImportTo) =>
+  importFiles(
+    [
+      ...files.map(({ name, data }) => ({ name, file: { size: data.length, arrayBuffer: async () => data.slice().buffer as ArrayBuffer } })),
+      ...pathFiles(uris),
+    ],
+    to,
+  );
 export const importBytes = (name: string, bytes: Uint8Array) => importPaste([{ name, data: bytes }], []);
 
-async function pick(choose: () => Promise<FileToImport[]>): Promise<Imported[]> {
+async function pick(choose: () => Promise<FileToImport[]>, to?: ImportTo): Promise<ImportedFile[]> {
   const w = here();
   const current = stillInProject(w);
   try {
     const files = await choose();
-    return files.length && current() ? await w.run(() => importFiles(files)) : [];
+    return files.length && current() ? await w.run(() => importFiles(files, to)) : [];
   } catch (e) {
     if (current()) w.run(() => tellError(tr('library.import_error', { why: (e as Error).message }), e));
     return [];
   }
 }
-export const importPicked = () => pick(chooseFiles);
-export const importPickedPhotos = () => pick(choosePhotos);
+export const importPicked = (to?: ImportTo) => pick(chooseFiles, to);
+export const importPickedPhotos = (to?: ImportTo) => pick(choosePhotos, to);
 /** Picks photos from the system photo library; HEIC and other non-web formats are converted to JPEG natively. */
 export async function choosePhotos() {
   const got = await Files.pickImages({ multiple: true, format: 'compatible' });

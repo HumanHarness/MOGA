@@ -175,3 +175,44 @@ test('a command that may write waits for the project lock; one that only reads d
   assert.equal(write.ok, true, write.text);
   assert.deepEqual(order, ['read', 'change', 'write']);
 });
+
+test('a write or edit that would leave a TSX composition unreadable is refused with where and why, and changes nothing', async () => {
+  const dir = project();
+  const tools = fileTools(input(dir));
+  const good = '<Composition id="a" width={100} height={100} fps={30} duration={1}>\n  <Rect id="box" w={10} h={10} fill="#fff" />\n</Composition>';
+  const text = `export default (\n  ${good.replace(/\n/g, '\n  ')}\n);\n`;
+  assert.ok((await tools.call('write', { path: 'compositions/a.tsx', content: text })).ok);
+  const cut = await tools.call('edit', { path: 'compositions/a.tsx', edits: [{ oldText: 'fill="#fff" />', newText: 'fill="#fff"' }] });
+  assert.equal(cut.ok, false);
+  assert.match(cut.text, /^compositions\/a\.tsx would not read as a composition, so nothing changed:\n- line \d+, column \d+: /);
+  assert.equal(fs.readFileSync(path.join(dir, 'compositions/a.tsx'), 'utf8'), text);
+  assert.equal((await tools.call('write', { path: 'compositions/a.tsx', content: 'export default 1;' })).ok, false);
+  // a change that keeps it readable goes in; other .tsx files are not compositions
+  assert.ok((await tools.call('edit', { path: 'compositions/a.tsx', edits: [{ oldText: 'w={10}', newText: 'w={20}' }] })).ok);
+  assert.ok((await tools.call('write', { path: 'notes/x.tsx', content: 'not tsx at all <' })).ok);
+});
+
+test("Claude Code's Write, Edit and MultiEdit on a TSX composition are refused the same way, before they land", async () => {
+  const { claudeTsxRefusal } = await import('../agent/tsx-guard.ts');
+  const dir = project();
+  const file = path.join(dir, 'compositions/a.tsx');
+  fs.mkdirSync(path.dirname(file));
+  fs.writeFileSync(
+    file,
+    'export default (\n  <Composition id="a" width={100} height={100} fps={30} duration={1}>\n    <Rect id="box" w={10} h={10} />\n  </Composition>\n);\n',
+  );
+  assert.equal(claudeTsxRefusal(dir, 'Edit', { file_path: file, old_string: 'w={10}', new_string: 'w={20}' }), '');
+  assert.match(claudeTsxRefusal(dir, 'Edit', { file_path: file, old_string: ' />', new_string: '' }), /would not read as a composition/);
+  assert.match(
+    claudeTsxRefusal(dir, 'MultiEdit', {
+      file_path: 'compositions/a.tsx',
+      edits: [
+        { old_string: 'w={10}', new_string: 'w={20}' },
+        { old_string: '</Composition>', new_string: '' },
+      ],
+    }),
+    /would not read as a composition/,
+  );
+  assert.match(claudeTsxRefusal(dir, 'Write', { file_path: file, content: '<' }), /would not read as a composition/);
+  assert.equal(claudeTsxRefusal(dir, 'Write', { file_path: path.join(dir, 'notes.md'), content: '<' }), '');
+});

@@ -49,6 +49,7 @@ const SCHEMAS: Record<string, { description: string; parameters: unknown }> = {
             required: ['element'],
             properties: {
               element: { type: 'string', description: 'Element id' },
+              order: { enum: ['front', 'forward', 'backward', 'back'] },
               mapping: mappingInput,
               props: { type: 'object', description: 'Attributes by name, e.g. { "title": "Hi", "side": "right" }' },
               start: time,
@@ -76,7 +77,12 @@ const SCHEMAS: Record<string, { description: string; parameters: unknown }> = {
     parameters: {
       type: 'object',
       required: ['name'],
-      properties: { name: { type: 'string', description: 'Composition name' }, element: { type: 'string', description: 'Element id' } },
+      properties: {
+        name: { type: 'string', description: 'Composition name' },
+        element: { type: 'string', description: 'Element id' },
+        cameras: { type: 'boolean', description: 'Read Camera layers and cuts' },
+        frame: { type: 'integer', minimum: 0 },
+      },
     },
   },
 };
@@ -119,6 +125,7 @@ ${CLOSING}`;
 const TOOLS = `- A composition is a TSX file: export default (<Composition id width height fps duration background>…</Composition>), each element a tag with an id and attributes. The message has <composition-now> with the file as it is: trust it.
 - Reference a property with link {composition, element, attr, t}, or a saved change with link {composition, diff}. For a comparison give link {compare,t} with 2-4 explicit saved versions in order. These open from a chip in chat.
 - Choose driver and driverAttr together from drivers for an earlier numeric instance input. curve can be linear, quad, smooth, step or four Bézier coordinates. Keep the curve unless requested.
+- For TSX cuts use get_composition {name, cameras:true, frame} for active id, gaps and effective [start,end) frames. Use element to inspect one Camera even while another films. Target its id with edit_elements.
 - For an orbit in TSX put a Null at the subject, key its rotateY and parent a Camera to it with local x/y zero and z equal to lens in pixels. scaleZ changes the orbit radius. Link to the Null’s rotateY at a key frame.
 - For shared TSX controls, add_null with controls (type and default), inspect element_params, then link_value with element, attr and source {element, attr}. For several inputs use expression e.g. prop("rig","turn") + prop("rig","bias"). Keep keys, pass expected when replacing a link. Use link to cite the edited attribute.
 - For TSX control mappings read element_params first. Apply requested edits directly with edit_elements. Use proposeMapping only when the user asks for a preview. To change the output range preserve the control and its keys: pass mapping with attr, high and expected in edit_elements (or proposeMapping in element_params for a preview). Never replace a driven attribute with props or keyframes.

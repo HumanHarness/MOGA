@@ -29,6 +29,7 @@ test/carry-over.test.ts
 test/cef-download.test.ts
 test/change-lock.test.ts
 test/changelog.test.ts
+test/chat-index.test.ts
 test/chat-store-rpc.test.ts
 test/chat-turn-rpc.test.ts
 test/chat.test.ts
@@ -336,6 +337,7 @@ test/tabs-gone.test.ts
 test/tags.test.ts
 test/take-recording.test.ts
 test/test-lists.test.ts
+test/text-animator.test.ts
 test/time-view.test.ts
 test/timeline-add.test.ts
 test/timeline-audio.test.ts
@@ -385,6 +387,7 @@ test/tsx-read.test.ts
 test/tsx-refactor-sync.test.ts
 test/tsx-review.test.ts
 test/tsx-sync-monkey.test.ts
+test/tsx-text.test.ts
 test/tsx-time.test.ts
 test/tsx-transform-3d.test.ts
 test/tsx-transform.test.ts

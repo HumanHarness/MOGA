@@ -37,6 +37,12 @@ pub mod baked;
     not(target_os = "ios"),
     not(target_os = "android")
 ))]
+mod craft;
+#[cfg(all(
+    not(target_arch = "wasm32"),
+    not(target_os = "ios"),
+    not(target_os = "android")
+))]
 pub mod ffmpeg;
 #[cfg(all(
     feature = "libav",
@@ -78,14 +84,11 @@ pub enum Layout {
     /// 8-bit Y′CbCr 4:2:0, limited range, in this matrix: Y′ rows (width bytes each), then Cb and Cr interleaved at half
     /// width and height (rounded up). A video decoder's own output, turned into RGB on the GPU (`crate::yuv`).
     Nv12(YuvMatrix),
-    /// Y′CbCr 4:2:0 laid out as [`Layout::Nv12`] but of what NV12 does not describe: 16 bits a sample, little-endian,
-    /// the value in the top bits (P010, 10-bit video), or full range. A decoder's own output of a clip of more than 8
-    /// bits or in its own colour, turned into 16-bit RGB on the GPU (`crate::yuv`) as NV12 is.
-    Yuv420 {
-        matrix: YuvMatrix,
-        sixteen: bool,
-        full_range: bool,
-    },
+    /// Y′CbCr that NV12 does not describe, laid out as [`crate::yuv::Packed`] says: 16 bits a sample (little-endian, the
+    /// value in the top bits: P010 for 10-bit video), full range, 4:2:2 or 4:4:4 chroma, or an alpha plane. A decoder's
+    /// own output (Media Foundation's P010, ProRes and DNx from `craft`), turned into RGB on the GPU (`crate::yuv`) as
+    /// NV12 is.
+    Yuv(crate::yuv::Packed),
 }
 
 /// The matrix a Y′CbCr picture was made with.
@@ -110,13 +113,12 @@ impl YuvMatrix {
 }
 
 impl Layout {
-    /// Bytes a pixel of an RGB layout; a Y′CbCr one's luma sample (its pixels take 1.5 times that: see
-    /// [`Layout::bytes`]).
+    /// Bytes a pixel of an RGB layout; a Y′CbCr one's sample (its pixels take more: see [`Layout::bytes`]).
     pub fn bytes_per_pixel(self) -> u32 {
         match self {
             Self::Rgba16 => 8,
             Self::Nv12(_) => 1,
-            Self::Yuv420 { sixteen, .. } => 1 + u32::from(sixteen),
+            Self::Yuv(p) => 1 + u32::from(p.planes.sixteen),
             _ => 4,
         }
     }
@@ -124,28 +126,51 @@ impl Layout {
     /// Bytes a picture of `w` × `h` takes.
     pub fn bytes(self, w: u32, h: u32) -> usize {
         match self {
-            Self::Nv12(_) | Self::Yuv420 { .. } => {
-                ((w * h + w.div_ceil(2) * 2 * h.div_ceil(2)) * self.bytes_per_pixel()) as usize
-            }
+            Self::Nv12(_) => (w * h + w.div_ceil(2) * 2 * h.div_ceil(2)) as usize,
+            Self::Yuv(p) => p.bytes(w, h),
             _ => (w * h * self.bytes_per_pixel()) as usize,
         }
     }
 
-    /// How a Y′CbCr layout's planes are read (`crate::yuv`); None for an RGB one.
-    pub fn yuv(self) -> Option<crate::yuv::Planes> {
-        match self {
-            Self::Nv12(matrix) => Some(crate::yuv::Planes::nv12(matrix)),
-            Self::Yuv420 {
-                matrix,
-                sixteen,
-                full_range,
-            } => Some(crate::yuv::Planes {
+    /// Y′CbCr 4:2:0 that NV12 does not describe (a decoder's P010, or full range), its chroma spread linearly as NV12's
+    /// is.
+    pub fn yuv420(matrix: YuvMatrix, sixteen: bool, full_range: bool) -> Self {
+        Self::Yuv(crate::yuv::Packed {
+            planes: crate::yuv::Planes {
                 matrix,
                 sixteen,
                 full_range,
                 chroma: crate::yuv::Chroma::Linear,
+            },
+            sampling: crate::yuv::Sampling::S420,
+            alpha: false,
+        })
+    }
+
+    /// How a Y′CbCr layout's planes are laid out and read (`crate::yuv`); None for an RGB one.
+    pub fn yuv(self) -> Option<crate::yuv::Packed> {
+        match self {
+            Self::Nv12(matrix) => Some(crate::yuv::Packed {
+                planes: crate::yuv::Planes::nv12(matrix),
+                sampling: crate::yuv::Sampling::S420,
+                alpha: false,
             }),
+            Self::Yuv(p) => Some(p),
             _ => None,
+        }
+    }
+}
+
+/// 16-bit RGBA rows (rgba64le) with each colour multiplied by its alpha, in place ([`Picture::premultiplied`]).
+pub fn premultiply16(rgba: &mut [u8]) {
+    for p in rgba.as_chunks_mut::<8>().0 {
+        let a = u16::from_le_bytes([p[6], p[7]]) as u64;
+        if a < 65535 {
+            for i in 0..3 {
+                let c = u16::from_le_bytes([p[2 * i], p[2 * i + 1]]) as u64;
+                let m = ((c * a + 32767) / 65535) as u16;
+                p[2 * i..2 * i + 2].copy_from_slice(&m.to_le_bytes());
+            }
         }
     }
 }
@@ -329,19 +354,11 @@ impl Picture {
                     return packed;
                 }
                 let mut out = packed.into_owned();
-                for p in out.as_chunks_mut::<8>().0 {
-                    let a = u16::from_le_bytes([p[6], p[7]]) as u64;
-                    if a < 65535 {
-                        for i in 0..3 {
-                            let c = u16::from_le_bytes([p[2 * i], p[2 * i + 1]]) as u64;
-                            let m = ((c * a + 32767) / 65535) as u16;
-                            p[2 * i..2 * i + 2].copy_from_slice(&m.to_le_bytes());
-                        }
-                    }
-                }
+                premultiply16(&mut out);
                 Cow::Owned(out)
             }
-            Layout::Nv12(_) | Layout::Yuv420 { .. } => packed,
+            // turned into RGB on the GPU, alpha and all
+            Layout::Nv12(_) | Layout::Yuv(_) => packed,
         }
     }
 

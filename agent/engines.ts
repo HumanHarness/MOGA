@@ -19,6 +19,7 @@ import { fileTools, joinTools } from './files.ts';
 import { active, listModels, readProviders } from './providers.ts';
 import { fromClaudeCode, fromCodex } from '../ops/usage.ts';
 import { CLI } from '../ops/project.ts';
+import { claudeTsxRefusal } from './tsx-guard.ts';
 
 export type EngineId = 'api' | 'claude' | 'codex' | 'deepseek';
 export type { Ask, ToolCall, TurnEvent, TurnInput, TurnResult } from './turn.ts';
@@ -264,6 +265,20 @@ async function claudeTurn(i: TurnInput, on: (e: TurnEvent) => void): Promise<Tur
       // the product's codebases are part of the workspace: reading its components and tokens needs no question
       ...(i.dirs?.length ? { additionalDirectories: i.dirs } : {}),
       permissionMode: 'default',
+      // a Write or Edit that would leave a composition unreadable is refused with where and why (tsx-guard.ts)
+      hooks: {
+        PreToolUse: [
+          {
+            matcher: 'Write|Edit|MultiEdit',
+            hooks: [
+              async (h) => {
+                const why = h.hook_event_name === 'PreToolUse' ? claudeTsxRefusal(i.projectDir, h.tool_name, h.tool_input) : '';
+                return why ? { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: why } } : {};
+              },
+            ],
+          },
+        ],
+      },
       // what their settings would ask them about goes ahead; Claude Code's own questions to the person
       // (AskUserQuestion), shown as options they tap, their picks handed back as its answers
       canUseTool: async (tool, input) => {

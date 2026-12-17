@@ -185,6 +185,14 @@ Where elements overlap, a click on the frame picks as After Effects and Figma do
   both picks at that level, as Figma keeps a selection's level. A **double click** goes one level in; on an element
   holding nothing there it opens it, as before. **Ctrl/⌘-click** picks the element drawn there directly (deep select);
   Shift adds and takes out as anywhere else.
+- **Text is edited where it is drawn**, as in After Effects (Vain, #1720): a double click whose element (the one it
+  picked or went into) is a `<Text>`, a layer whose text node drew there, or a placed component whose text comes from
+  a string input opens a field beside the text's box with its words. Each key is tuned on the stage, so the frame shows
+  the engine's own typesetting while typing; ⌘/Ctrl+Enter or a press elsewhere writes it once, as the tab column's field
+  does (a keyframed text sets the keyframe at the playhead), and Escape lets it go. A text worked out by an expression,
+  or written inside a component rather than by its input, is not edited there: the field says where to change it
+  (`core/tsx-text.ts`, `studio/features/text-edit.tsx`). The field sits beside the box rather than over it, so a turned,
+  scaled or per-unit animated text is always seen as the engine draws it.
 - **Nested compositions** are picked whole, as After Effects picks a precomp: nothing a composition placed in the one
   shown draws is picked on its frame, by a click, Ctrl/⌘ or 选择图层; the element placing it stands for it, and a
   double click on it opens it in its own tab. That is what nesting is for (Vain, #1668). The engine marks what is
@@ -249,6 +257,20 @@ a target naming nothing, a path outside the composition, or a time.from that is 
 `keysTags` gives each note's and quoted moment's keyframes to the agent; 引用 and ⇧C quote the picked keyframes
 (`quoteSelection` in `studio/features/feedback.ts`). `test/feedback-carry.test.ts`, `test/chat.test.ts`,
 `studio/test/key-note.test.tsx`.
+
+<a id="agent-tsx-cite"></a>
+
+In a composition written in TSX, the prompt cites what was pointed at the way a code tool cites a selection: the file
+and the lines that write each picked element (`compositions/teaser.tsx#L47-57`), with what the source does not say
+(its time on the film's clock, the part of it inside the picked range, its own time). Only picked elements bring their
+lines; the others on screen are listed one line each (name, tag, label, lines, time), folded to id and label when many.
+The composition's source itself comes once per conversation: in full when the first message points at nothing (the
+agent will build or edit from it), as its header alone when the first message points at something (the agent reads
+more on demand); later turns get only what changed since the agent's last turn, so the prompt prefix stays cached.
+
+Enforced by: `ops/tsx-where.ts`, `agent/tsx-pointed.ts`, `agent/composition-index.ts` (`indexFor`), the conversation's
+`seen` index in `agent/chat.ts`. `test/note-where.test.ts`, `test/chat.test.ts`; measured with
+`scripts/agent-pointed-ab.ts` and `scripts/agent-context-ab.ts` (issue #1749).
 
 ## 12. Every piece of feedback belongs to one composition, on that composition's own clock
 

@@ -1,4 +1,5 @@
 import { rigControls } from '../../core/tsx-inputs.ts';
+import { isAnimatorAttr, UNIT_VALUES } from '../../core/text-animator.ts';
 import { reads } from '../../core/tsx-dependencies.ts';
 // The read operations on a TSX composition (compositions/<name>.tsx): what `timeline`, `elements_at` and `lint`
 // answer for one, from the engine's compiler (ops/tsx-compile.ts) instead of the JSON document's renderer. Same
@@ -20,7 +21,7 @@ import { drivers, earlier, planMapping, readMap } from '../../core/tsx-mapping.t
 import { layerRef, valueOf } from '../../core/tsx-values.ts';
 import { isClock } from '../../core/tsx-time.ts';
 import { videoPath } from '../media-ids.ts';
-import { compileTsx, tsxBoxesAt, tsxProps, type TsxProp, type TsxBox, type TsxDiagnostic, type TsxElement } from '../tsx-compile.ts';
+import { tsxCameras, compileTsx, tsxBoxesAt, tsxProps, type TsxProp, type TsxBox, type TsxDiagnostic, type TsxElement } from '../tsx-compile.ts';
 import { parseTsx } from '../tsx-parse.ts';
 import { geometry } from './place.ts';
 import type { Lint } from '../../core/chat-rpc.ts';
@@ -243,6 +244,12 @@ function paramType(p: TsxProp | undefined): { type: ParamType; keyable: boolean 
   }
 }
 
+/** A text animator's unit value's step and unit, as the group's rows show them. */
+const unitLook = (name: string) => {
+  const u = UNIT_VALUES.find((x) => x.attr === name);
+  return u ? { step: u.step, ...(u.unit ? { unit: u.unit } : {}) } : {};
+};
+
 /** `element_params` for a TSX composition: each attribute written on the element, in the order written, with its type,
  * its value where it rests (as the compiler works it out; its source when it is not one value), and its numeric
  * keyframes ({ t, v }, as the file writes their times). With t (seconds from the element's start), now: each value
@@ -294,6 +301,8 @@ export async function tsxElementParams(
         label: name,
         ...(mapping ? { mapping, expected: src } : type === 'number' && available.length && v.kind === 'number' ? { expected: el.attrs[name] ?? null } : {}),
         ...(control ? { control, group: control.group, min: control.min, max: control.max, options: control.options } : {}),
+        // a text's animator is one group (docs/decisions/text-animators.md), its unit values with their steps and units
+        ...(!control && el.tag === 'Text' && isAnimatorAttr(name) ? { group: 'units', ...unitLook(name) } : {}),
         ...(reads(src).some((r) => r.call === 'prop')
           ? {
               expected: src,
@@ -416,6 +425,7 @@ const UNFILMED = new Set(['Camera', 'Null', 'Audio']);
 export async function tsxTimelineRows(ctx: Context, rel: string): Promise<TimelineRows> {
   const c = (await compiled(ctx, rel)).composition;
   const root = parseTsx(fs.readFileSync(path.join(ctx.project.dir, rel), 'utf8')).root[0]!;
+  const plan = root.children.some((el) => el.tag === 'Camera') ? await tsxCameras(ctx.project.dir, rel) : null;
   const rows: TimelineRow[] = [];
   const groups: NonNullable<TimelineRows['groups']> = [];
   const keyed = (el: TsxEl) => Object.values(el.attrs).some((src) => valueOf(src).kind === 'keys');
@@ -459,6 +469,16 @@ export async function tsxTimelineRows(ctx: Context, rel: string): Promise<Timeli
       const filmed = written.some((x) => x.tag === 'Camera') && !UNFILMED.has(el.tag);
       const fixed = el.attrs.fixed === undefined ? null : valueOf(el.attrs.fixed);
       const follows = layerRef(el.attrs.parent);
+      const camera = up.length === 1 && el.tag === 'Camera' ? plan?.cameras.find((c) => c.id === el.id) : undefined;
+      const angle = el.attrs[el.tag === 'Camera' ? 'shutter' : 'motionBlur'];
+      const blurOff = valueOf(el.attrs.motionBlurOff ?? '{false}');
+      const blur =
+        angle !== undefined || el.attrs.motionBlurOff !== undefined
+          ? {
+              off: blurOff.kind === 'switch' && blurOff.on,
+              own: camera ? camera.local.shutter > 0 : !!angle && Number(angle.slice(1, -1)) !== 0,
+            }
+          : null;
       rows.push({
         id,
         label: el.id,
@@ -468,6 +488,8 @@ export async function tsxTimelineRows(ctx: Context, rel: string): Promise<Timeli
           tag: el.tag,
           children: kids.map((k) => k.id),
           keyed: keyed(el),
+          ...(camera ? { filming: camera.effective } : {}),
+          ...(blur ? { blur } : {}),
           ...(filmed ? { depth: fixed?.kind === 'switch' && fixed.on ? ('flat' as const) : ('in' as const) } : {}),
           ...(follows ? { parent: follows } : {}),
         },

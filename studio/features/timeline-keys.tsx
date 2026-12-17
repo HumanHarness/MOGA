@@ -8,6 +8,8 @@
 // it with its own value, ease and delete.
 // Design: docs/decisions/timeline.md#keyframe-rows.
 import { keyShape, type KeyShape } from '../../core/key-shape.ts';
+import { optics } from './tsx-transform-3d';
+import { cameraLabel } from './camera-values';
 import { signal, Text, untracked, View, type GestureResponderEvent } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import type { ElementParams } from '../../core/params.ts';
@@ -16,6 +18,7 @@ import { op, rpc } from '../api';
 import { here, scoped } from '../scope';
 import { keyParams, loadKeys, opened, rows, type Opened } from './timeline-rows';
 import { TREE_STEP, tsxKeyToggle } from './timeline-tree';
+import { textKeyRows } from './unit-rows';
 import { panelMoments, snapLine } from './timeline-snapping';
 import { SNAP_PX, snapBy } from './timeline-snap';
 import { playhead, refresh, tell, timelineComposition } from '../store';
@@ -37,7 +40,7 @@ import { keyLit, lit } from './feedback-lit';
 export type KeyParam = ElementParams['params'][number];
 
 /** A diamond's size, and how far a key row's header is indented under its layer's (px). */
-const INDENT = 28;
+export const INDENT = 28;
 /** A keyframe row's height: its number field (28) with room above and below. */
 export const KEY_ROW = 34;
 /** A diamond's press target (px). */
@@ -67,11 +70,41 @@ export function toggleOpen(id: string, how: Opened, w = here()) {
 }
 
 /** The values a layer shows rows for, opened as it is: those it can animate, or those with keyframes. */
-export function keyRowsOf(r: TimelineRow): KeyParam[] {
+type CameraSection = 'transform' | 'lens';
+const folded = scoped<Record<string, boolean>>({});
+export function CameraFold(props: { row: TimelineRow; group: CameraSection }) {
+  const id = props.row.id + '/' + props.group;
+  const closed = () => folded()[id];
+  return (
+    <Press
+      class="flex-row items-center gap-(--space-2) pl-(--space-6) hover:bg-accent"
+      style={{ height: KEY_ROW }}
+      onPress={() => folded.set({ ...folded(), [id]: !closed() })}
+      testID={`timeline-${props.group}-${props.row.id}`}
+    >
+      <Icon name={closed() ? 'chevron-right' : 'chevron-down'} size={14} tone="muted-foreground" />
+      <Text class="text-(length:--type-label-medium) font-semibold text-foreground">
+        {props.group === 'lens' ? tr('timeline.camera_lens') : tr('timeline.camera_transform')}
+      </Text>
+    </Press>
+  );
+}
+export function keyRowsOf(r: TimelineRow): (KeyParam | CameraSection)[] {
   const how = opened()[r.id];
   const p = keyParams()[r.id];
   if (!how || !p) return [];
-  return p.params.filter((x) => x.keyable && (how === 'all' || x.stops?.length));
+  // a text's animator is a group of its own, after its other values (unit-rows.ts)
+  if (p.tag === 'Text') return textKeyRows(p, how === 'all');
+  const keys = p.params.filter((x) => x.keyable && (how === 'all' || x.stops?.length));
+  if (r.tsx?.tag !== 'Camera' || how !== 'all') return keys;
+  const list: (KeyParam | CameraSection)[] = [];
+  for (const group of ['transform', 'lens'] as const) {
+    const groupKeys = keys.filter((k) => optics.has(k.name) === (group === 'lens'));
+    if (!groupKeys.length) continue;
+    list.push(group);
+    if (!folded()[r.id + '/' + group]) list.push(...groupKeys);
+  }
+  return list;
 }
 
 /** The keyframe chip's words: how many values have keyframes, and how many keyframes. */
@@ -108,7 +141,7 @@ export function KeyHeader(props: { row: TimelineRow & { depth?: number }; param:
   return (
     <View
       class="flex-row items-center gap-(--space-1)"
-      style={{ height: KEY_ROW, paddingLeft: INDENT + (props.row.depth ?? 0) * TREE_STEP }}
+      style={{ height: KEY_ROW, paddingLeft: INDENT + ((props.row.depth ?? 0) + (props.param.group === 'units' ? 1 : 0)) * TREE_STEP }}
       testID={`timeline-key-head-${id}`}
     >
       {/* its name pressed picks all its keyframes, as in After Effects */}
@@ -120,7 +153,10 @@ export function KeyHeader(props: { row: TimelineRow & { depth?: number }; param:
         class="min-w-0 flex-1 rounded-(--radius-xs) hover:bg-accent"
         testID={`timeline-key-name-${id}`}
       >
-        <MiddleText text={props.param.label} class="text-(length:--type-label-medium) leading-(--type-label-medium-line) text-muted-foreground" />
+        <MiddleText
+          text={props.row.tsx?.tag === 'Camera' ? cameraLabel(props.param.name) : props.param.label}
+          class="text-(length:--type-label-medium) leading-(--type-label-medium-line) text-muted-foreground"
+        />
       </Press>
       <KeyValue row={props.row} param={props.param} />
       <View class="flex-row">

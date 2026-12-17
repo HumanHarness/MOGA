@@ -348,7 +348,8 @@ export type WhereElement = {
   /** Its kind (text, image, video, component, composition…). */
   type: string;
   name?: string;
-  /** JSON Pointer to it in compositions/<composition>.json, what edit_elements and JSON Patch take. */
+  /** JSON Pointer to it in compositions/<composition>.json, what edit_elements and JSON Patch take; in a composition
+   * written in TSX, its file and the lines that write it (`compositions/<name>.tsx#L7-9`). */
   pointer: string;
   /** The nested compositions it sits in, outermost first ([] at the composition's top level). */
   nesting: string[];

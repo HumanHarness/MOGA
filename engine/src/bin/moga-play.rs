@@ -260,9 +260,9 @@ impl App {
         if self.start.is_none() && self.clips {
             let comp = &self.comp;
             let until = Instant::now() + std::time::Duration::from_secs(2);
-            let ready = self.painter.cue(0.0, PREROLL, until, |p, s| {
-                comp.frame_with(s, &mut |item, span| p.laid(item, span, None))
-            });
+            let ready = self
+                .painter
+                .cue(0.0, PREROLL, until, |p, s| comp.frame_lay(s, &mut *p));
             if !ready {
                 eprintln!("moga-play: the first half second was not decoded within 2 s");
             }
@@ -281,9 +281,7 @@ impl App {
             }
         }
         let painter = &mut self.painter;
-        let mut frame = self
-            .comp
-            .frame_with(t, &mut |item, span| painter.laid(item, span, None));
+        let mut frame = self.comp.frame_lay(t, &mut *painter);
         // drawn at the window's size: the composition scaled to fit
         let k = (r.config.width as f64 / frame.width).min(r.config.height as f64 / frame.height);
         frame.items.insert(
@@ -318,10 +316,8 @@ impl App {
                     break;
                 }
                 let at = (t + lead) % comp.duration;
-                let soon = comp.frame_with(at, &mut |item, span| painter.laid(item, span, None));
-                painter.preroll_from(t, at, &soon, |p, s| {
-                    comp.frame_with(s, &mut |item, span| p.laid(item, span, None))
-                });
+                let soon = comp.frame_lay(at, &mut *painter);
+                painter.preroll_from(t, at, &soon, |p, s| comp.frame_lay(s, &mut *p));
             }
         }
         let sample_ms = now.elapsed().as_secs_f64() * 1e3;
