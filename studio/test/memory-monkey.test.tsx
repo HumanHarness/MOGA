@@ -46,7 +46,13 @@ test('memory per kind of gesture', async () => {
   if (!app.shows('id:timeline-row-v1')) await app.press('id:rail-timeline');
   if (IDS) {
     const all: string[] = [];
-    const walk = (ns: Node[]) => ns.forEach((n) => (n.testID && all.push(`${n.testID}${n.hidden ? '(h)' : ''}${n.clipped ? '(c)' : ''} ${Math.round(n.frame.width)}x${Math.round(n.frame.height)}`), walk(n.children)));
+    const walk = (ns: Node[]) =>
+      ns.forEach(
+        (n) => (
+          n.testID && all.push(`${n.testID}${n.hidden ? '(h)' : ''}${n.clipped ? '(c)' : ''} ${Math.round(n.frame.width)}x${Math.round(n.frame.height)}`),
+          walk(n.children)
+        ),
+      );
     walk(app.layoutTree() as Node[]);
     throw new Error('IDS\n' + all.filter((x) => /^(timeline|tab)/.test(x)).join('\n'));
   }
@@ -108,8 +114,7 @@ test('memory per kind of gesture', async () => {
     const warm = await run();
     const first = await run();
     const second = await run();
-    const row = (m: ReturnType<typeof memory>) =>
-      `heap ${mb(m.jsHeap)} MB, objects ${m.jsObjects}, nodes ${m.nodes}/${m.nodeIds}, rss ${mb(m.rss)} MB`;
+    const row = (m: ReturnType<typeof memory>) => `heap ${mb(m.jsHeap)} MB, objects ${m.jsObjects}, nodes ${m.nodes}/${m.nodeIds}, rss ${mb(m.rss)} MB`;
     report.push(`[memory] ${kind} start   ${row(start)}`);
     report.push(`[memory] ${kind} warm    ${row(warm)}`);
     report.push(`[memory] ${kind} run 1   ${row(first)}`);
