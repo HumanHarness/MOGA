@@ -1,6 +1,6 @@
 # Live or bake: measured on the Mac mini
 
-> **Recorded, no longer runnable as a whole.** The scripts that drove the WebKit capture helper (moga-capture) were removed with it when the engine took over baking (#1501, docs/decisions/studio.md#baked-frames). The numbers below stay as measured; the remaining scripts still run.
+> **Recorded, no longer runnable as a whole.** The scripts that drove the WebKit capture helper (moga-capture) were removed with it when the engine took over baking (#1501), and the DOM stage's own bake was removed on 2026-12-17 (docs/decisions/studio.md#baked-frames): the scripts that play the stage's baked seconds no longer find them. The numbers below stay as measured; they are the record MOG2 (ops/preview-rgba.ts) was chosen on.
 
 All five runs play live within budget in the desktop stage. In 100 of 100 seconds, the p95 frame time was at most 19 ms, against the light limit of 20 ms (0.6 × 33.3 ms at 30 fps). The design's rule "bake only the heavy seconds" would bake nothing here. Today these films bake 12.6 GiB of lossless frames. Reading one baked frame costs about 18 ms at 1080p and 73 ms at 4K before it reaches the screen. Most of that is zstd and the row restore in the server's one thread, and HTTP carries about a fifth. The 3-frame trial in the bake helper and the `profile` operation both overstate the live cost 4–46×, so neither can classify a second with the live thresholds.
 

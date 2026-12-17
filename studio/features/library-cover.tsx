@@ -66,10 +66,8 @@ export function CutPicture(props: { url: string; box: Region; frame: { w: number
 
 // ---- what a person is looking at now goes first
 /** The pictures on screen in the palette, by the key their frame is kept under (several cards may show one): they go
- * ahead of every other piece of background work but a bake that play waits on, and start without waiting for the
- * Studio to be quiet. */
+ * ahead of every other piece of background work, and start without waiting for the Studio to be quiet. */
 const soon = perScope(() => new Map<string, number>());
-/** Above a bake ahead of the playhead (5000 and less: bake-preview.ts), under one that play waits on (10000 less). */
 export const SOON = 9000;
 /** Whether a frame kept under `k` is wanted on screen now. */
 export const isSoon = (k: string) => (soon().get(k) ?? 0) > 0;

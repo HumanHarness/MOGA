@@ -1,7 +1,7 @@
 // How much disk each of MOGA's caches may take, decided in one place. Every cache can be made again from the project,
 // so each keeps under its cap by letting go of what was used longest ago:
-// - out/baked/engine/: the preview's frames the engine baked (ops/engine-baked.ts), the Studio's Settings cap or 2 GiB,
-//   never past 1 GiB in a browser tab, whose storage is the device's own (web/src/budget.ts); the frames `<Html>`
+// - out/baked/engine/: the preview's frames the engine baked (ops/engine-baked.ts), 2 GiB, never past 1 GiB in a
+//   browser tab, whose storage is the device's own (web/src/budget.ts); the frames `<Html>`
 //   pages gave (out/baked/pages/, kept by the engine itself) 1 GiB beside it;
 // - out/footage/: the stills, proxies and decoded sound of video and sound layers (ops/footage-cache.ts), as After
 //   Effects' and Premiere's disk cache: 10 % of the disk, 4–64 GiB (MOGA_FOOTAGE_CACHE_MB sets it);
@@ -20,18 +20,15 @@ export const GIB = 2 ** 30;
 /** A cache file asked for this recently is in use (a render reading it, the stage playing it): never swept. */
 export const IN_USE_MS = 5 * 60_000;
 
-/** What out/baked/engine/ holds unless the Studio says (Settings). */
+/** What out/baked/engine/ holds. */
 export const BAKE_BUDGET = 2 * GIB;
-/** out/baked/ in a browser tab, whatever the Settings ask. */
+/** out/baked/ in a browser tab. */
 export const TAB_BUDGET = GIB;
 /** The frames `<Html>` pages gave, kept in out/baked/pages/ by the engine (engine/src/outside/cache.rs); the frames
  * used longest ago go first. */
 export const PAGE_FRAME_BUDGET = GIB;
-/** The bytes out/baked/ may hold: `keep` GiB when the Studio sets it, else BAKE_BUDGET; in a tab at most TAB_BUDGET. */
-export const bakeBudget = (keep: number | undefined, inTab = false) => {
-  const budget = keep ? keep * GIB : BAKE_BUDGET;
-  return inTab ? Math.min(budget, TAB_BUDGET) : budget;
-};
+/** The bytes out/baked/engine/ may hold: BAKE_BUDGET, in a tab at most TAB_BUDGET. */
+export const bakeBudget = (inTab = false) => (inTab ? Math.min(BAKE_BUDGET, TAB_BUDGET) : BAKE_BUDGET);
 
 /** A share of the disk holding `dir`, rounded down to 256 MiB, within [least, most]; `env` (MB) sets it outright. */
 function diskShare(dir: string, share: number, least: number, most: number, env: string): number {

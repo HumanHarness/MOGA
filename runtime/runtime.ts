@@ -4,7 +4,6 @@
 // class, defined here before the build); M3 Expressive's (<m3e-button>…) come into a project as packages like any other.
 // Extras: window.MOGA.load(doc, tokens), .setTheme(). Render-level lint lives in inspect.ts, injected only by checks.
 // Loaded as a module; the stage server strips the types (see protocol.ts for the window contract).
-import { bakedPlayer } from './baked.ts';
 import { Runs, paintRun, type Painter } from './batch.ts';
 import { previewClips } from './preview-clips.ts';
 import { layerWindows, LAZY, mounted, park, unpark, unparkAll } from './window-dom.ts';
@@ -605,7 +604,7 @@ type Theme = 'light' | 'dark';
   /** video layers whose frame was not decoded yet in the last frame painted */
   let held = 0;
   /** Plays from time t; onFrame hears each frame painted, and the end (null). Resolves once the clock has started. */
-  async function play(from: number, onFrame?: (t: number | null, live?: boolean) => void) {
+  async function play(from: number, onFrame?: (t: number | null) => void) {
     stopClock();
     clearTimeout(idle);
     const gen = ++playGen;
@@ -637,9 +636,8 @@ type Theme = 'light' | 'dark';
       requestAnimationFrame(step);
       if (n !== last) {
         last = n;
-        // a baked stretch draws its pictures over the page, which is not painted meanwhile (runtime/baked.ts)
         previewFrame(n / fps);
-        onFrame?.(n / fps, !baked.visible());
+        onFrame?.(n / fps);
       }
     };
     requestAnimationFrame(step);
@@ -669,15 +667,14 @@ type Theme = 'light' | 'dark';
    */
   async function show(t: number, wait: number, current: () => boolean) {
     const paint = scrub(t);
-    if (baked.visible()) return;
     const end = performance.now() + wait;
     const until = (ok: () => boolean) =>
       new Promise<void>((done) => {
         const tick = () => (!current() || ok() || performance.now() > end ? done() : setTimeout(tick, 8));
         tick();
       });
-    await until(() => baked.visible() || clips.isReady());
-    if (!current() || baked.visible()) return;
+    await until(() => clips.isReady());
+    if (!current()) return;
     if (clips.usesStills()) {
       const first = previewFrame(lastT);
       if (first) await within(first, end - performance.now());
@@ -690,7 +687,7 @@ type Theme = 'light' | 'dark';
     scrubbing = true;
     keep();
     clips.begin();
-    if (previewPicture(t, false)) return;
+    lastT = t;
     return paintLive(t);
   }
   /** Stops playing; the stage settles on the still of the frame it was on. Returns that time. */
@@ -722,45 +719,13 @@ type Theme = 'light' | 'dark';
       }
     },
   });
-  let previewing = false;
-  let filtered = false;
-  let tuning = false;
-  let bakeDocument: Compiled;
   let liveTime = -1;
-  let bakeRepaint = false;
-  const baked = bakedPlayer(
-    stage,
-    local,
-    () => scale,
-    () => {
-      if (bakeRepaint || !previewing || playing) return;
-      bakeRepaint = true;
-      requestAnimationFrame(() => {
-        bakeRepaint = false;
-        if (previewing && !playing) scrub(lastT);
-      });
-    },
-    (second, key, ok) => stage.dispatchEvent(new CustomEvent('moga:baked', { detail: { second, key, ok } })),
-  );
-  function previewPicture(t: number, play: boolean) {
-    lastT = t;
-    previewing = true;
-    if (filtered || tuning) baked.stop();
-    else if (baked.frame(t, play)) {
-      held = 0;
-      if (kept.size && liveTime !== t) paintLive(t);
-      return true;
-    }
-    return false;
-  }
   function previewFrame(t: number) {
     clips.begin();
-    if (previewPicture(t, playing)) return;
+    lastT = t;
     return paintLive(t);
   }
   function renderFrame(t: number) {
-    previewing = false;
-    baked.stop();
     lastT = t;
     return paintLive(t);
   }
@@ -776,17 +741,12 @@ type Theme = 'light' | 'dark';
   function release() {
     clearTimeout(idle);
     scrubbing = false;
-    baked.release();
     clips.release();
   }
   // A live load time-boxes first paint for slow media; renders wait for every clip.
   const loads = new StageLoads();
   let target: string | undefined;
-  async function load(
-    doc: Doc,
-    tokens: TokenTree,
-    { wait, live, at, progress, previewKey, previewScale, bakeDoc, cache = true, isCurrent = () => true }: LoadOptions = {},
-  ) {
+  async function load(doc: Doc, tokens: TokenTree, { wait, live, at, progress, previewKey, previewScale, isCurrent = () => true }: LoadOptions = {}) {
     const load = loads.begin(isCurrent);
     const { current } = load;
     try {
@@ -795,8 +755,6 @@ type Theme = 'light' | 'dark';
         if (current()) progress?.(++done, LOAD_STEPS);
       };
       pause();
-      previewing = false;
-      baked.stop();
       const loading = playGen;
       const next = compile(doc, tokens);
       step();
@@ -831,9 +789,6 @@ type Theme = 'light' | 'dark';
       liveLoad = !!live;
       scale = nextScale;
       step();
-      bakeDocument = bakeDoc && live && cache ? compile(bakeDoc, tokens) : C;
-      useBake = !!live && cache;
-      selectBake();
       if (at !== undefined) lastT = Math.min(at, duration(C));
       if (live) void renderFrame(lastT);
       step();
@@ -852,14 +807,9 @@ type Theme = 'light' | 'dark';
       throw error;
     }
   }
-  let useBake = false;
-  function selectBake() {
-    baked.use(bakeDocument, theme, useBake, viewedGroup(C)?.id ?? '');
-  }
   function setTheme(th: Theme) {
     theme = th;
     if (!view) return;
-    selectBake();
     view.style();
     previewFrame(lastT);
   }
@@ -869,22 +819,13 @@ type Theme = 'light' | 'dark';
   if (diag.on) (window as unknown as { MOGA_DIAG: object }).MOGA_DIAG = { trace: diag.trace, summary: diag.summary };
   window.MOGA = {
     load,
-    setBakeScale: baked.setScale,
     setTheme,
-    refreshBake: baked.refresh,
     refreshProxy: clips.release,
-    frameParts: baked.frameParts,
     inspectFrame(at = lastT) {
       if (view && liveTime !== at) paintLive(at);
     },
-    tune(over) {
-      tune(over);
-      tuning = !!over && Object.keys(over).length > 0;
-    },
-    viewGroup(id) {
-      viewGroup(id);
-      baked.setGroup(id);
-    },
+    tune,
+    viewGroup,
     keep(ids: string[]) {
       kept = new Set(ids);
     },
@@ -893,10 +834,7 @@ type Theme = 'light' | 'dark';
       return { ...diag.tally };
     },
     costs: diag.costsSince,
-    ungrade(off) {
-      ungrade(off);
-      filtered = !!off && !viewedGroup(C);
-    },
+    ungrade,
     play,
     pause,
     scrub,

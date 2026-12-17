@@ -95,15 +95,21 @@ is undone with the tab's other edits.
 
 <a id="order"></a>
 
-Two values of the text join `stagger`, in the engine first ([nodes](nodes.md)), then in the header:
+Three values of the text join `stagger`, in the engine (`engine/format` TEXT spec, `unit_delays`) and in the header:
 
-- `staggerFrom`: `start` (default), `end`, `center`, `edges`, `random` (with `seed`): which unit goes first, as After
-  Effects' range direction and Randomize Order.
-- `staggerEase`: how the delays spread over the units, a curve from the first unit's delay to the last's (linear by
-  default; `in(2)` bunches the early units together and spreads the late ones), as the range selector's ease high and
-  low.
+- `staggerFrom`: `start` (default), `end`, `center`, `edges`, `random`: which unit goes first, as After Effects' range
+  direction and Randomize Order. `center` and `edges` count steps from the middle, so they take half as many; an even
+  count's two middle units go together.
+- `staggerSeed`: which shuffle `random` takes (0 unless set); the header's 重新打乱 writes the next one.
+- `staggerEase`: how the delays spread over the steps, a curve from 0 to 1 as a key's ease writes one (a named curve,
+  `cubic-bezier(…)` or an easing token; linear by default; `in` bunches the early units together and spreads the late
+  ones), as the range selector's ease high and low. A hold, a spring or handles are refused: they are no spread.
 
-The cascade bar draws the ticks where they fall. _Phase 2, `area:engine` then `area:studio`._
+Unit `i` starts `stagger × steps × ease(rank(i) / steps)` after the first, so the first and the last unit stay where an
+even spread puts them. The header puts both in one 顺序与分布 menu next to the stagger, offering linear, in, out and inOut
+as words; any other curve written in the source is kept. The cascade bar's ticks are where the units start
+(`core/text-animator.ts` unitDelays, the engine's arithmetic and shuffle, checked against the same cases), and its end
+dragged sets the stagger for those steps.
 
 ## 5. The preview shows the units
 
@@ -136,5 +142,5 @@ decode draws from: a text field; a `mark`: words picked on the preview).
 
 1. The timeline's 逐字动画 group (§2): header, rows, cascade bar with its `stagger` drag, **+**, removal; the catalogue
    in core and `group: "units"` in `element_params`.
-2. The element's values (§3), order and spread (§4), units on the preview (§5).
+2. The element's values (§3, done), order and spread (§4, done), units on the preview (§5).
 3. Presets, to nodes, to outline (§6).

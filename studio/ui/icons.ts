@@ -214,6 +214,9 @@ import lock from '../icons/lock.svg';
 import mousePointer2 from '../icons/mouse-pointer-2.svg';
 import rotate3d from '../icons/rotate-3d.svg';
 import move3d from '../icons/move-3d.svg';
+import arrowRightLeft from '../icons/arrow-right-left.svg';
+import shuffle from '../icons/shuffle.svg';
+import chartSpline from '../icons/chart-spline.svg';
 import trackComposition from '../icons/track-composition.svg';
 import trackRow from '../icons/track-row.svg';
 import starFilled from '../icons/star-filled.svg';
@@ -452,6 +455,9 @@ export const ICONS = {
   'mouse-pointer-2': mousePointer2,
   'rotate-3d': rotate3d,
   'move-3d': move3d,
+  'arrow-right-left': arrowRightLeft,
+  shuffle: shuffle,
+  'chart-spline': chartSpline,
   'track-composition': trackComposition,
   'track-row': trackRow,
   'star-filled': starFilled,
