@@ -1,4 +1,5 @@
 import { type JSX, signal, Text, View } from 'nsh';
+import { numberPrecision } from '../../core/number-precision.ts';
 import { t as tr } from 'nsh/i18n';
 import { Button, IconButton } from '../ui/button';
 import { Picker } from '../ui/select';
@@ -72,6 +73,7 @@ export function RigField(p: { el: TsxEl; name: string; control: RigControl; id: 
           min={p.control.min ?? -100000}
           max={p.control.max ?? 100000}
           step={0.1}
+          decimals={numberPrecision(p.name, 0.1).decimals}
           testID={p.id + (i < 0 ? '' : i)}
           onChange={(v) => drag.set(v)}
           onEnd={(v) => {

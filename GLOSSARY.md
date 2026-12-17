@@ -556,6 +556,14 @@ _Avoid_: assignee, owner, turn (a chat's)
 
 ### Working on a project
 
+**Canvas** (画布):
+The preview's upper part in the Studio, as After Effects' composition panel and Figma's canvas: a surface that zooms and moves, with the frame on it. Elements can be placed and dragged anywhere on it; outside the frame their content is not drawn, but a picked one keeps its outline and handles there, and picking it in the timeline or a tab shows them again ([decision](docs/decisions/studio.md), "The preview is a canvas").
+_Avoid_: viewport, pasteboard, 预览区域, 洞
+
+**Frame** (画面):
+The composition's own rectangle on the canvas (its `width` × `height`, 1920 × 1080 say): the only place its content is drawn, the hole the video is seen through.
+_Avoid_: 画面框, comp area, safe area (that is a guide inside it)
+
 **Operation**:
 One thing MOGA can do, reachable the same way from the command line, an agent and the Studio.
 _Avoid_: tool (for this), command, endpoint, API
