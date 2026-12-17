@@ -479,7 +479,14 @@ pub trait Backend: Send + Sync {
     fn fed(&self) -> bool {
         false
     }
-    fn open_clip(&self, path: &Path) -> Result<Box<dyn Decoder>, Error>;
+    /// A clip's decoder. `colour`, when said (a colour interpretation, [`Media::interpret`]), is the clip's colour in
+    /// place of its tags': its frames carry it, and are read as it needs (a camera Log clip's in all its bits, as its
+    /// Y′CbCr planes, which the renderer reads as code values: `yuv::Planes::reading`).
+    fn open_clip(
+        &self,
+        path: &Path,
+        colour: Option<crate::colour::Source>,
+    ) -> Result<Box<dyn Decoder>, Error>;
     /// At capacity, leave an incoming cut for the next sample. A seat may free
     /// as the previous cut retires. Visible clips can always open in software.
     fn can_preroll(&self) -> bool {
@@ -495,8 +502,12 @@ pub trait Backend: Send + Sync {
         true
     }
     /// The incoming element can overlap a full screen of outgoing decoders until the cut.
-    fn open_preroll(&self, path: &Path) -> Result<Box<dyn Decoder>, Error> {
-        self.open_clip(path)
+    fn open_preroll(
+        &self,
+        path: &Path,
+        colour: Option<crate::colour::Source>,
+    ) -> Result<Box<dyn Decoder>, Error> {
+        self.open_clip(path, colour)
     }
     fn open_picture(&self, path: &Path) -> Result<Picture, Error> {
         decode_picture(&crate::files::read(path).map_err(err)?)
@@ -873,6 +884,8 @@ pub struct Media {
     requested: HashMap<Stream, (u64, crate::clock::Instant)>,
     retiring: Vec<std::thread::JoinHandle<()>>,
     pictures: HashMap<String, Result<Arc<Picture>, Error>>,
+    /// colour interpretations by src ([`Media::interpret`])
+    interpretations: HashMap<String, crate::colour::Source>,
     /// frames drawn so far, counted by [`Media::next_frame`]
     frame: u64,
     /// pictures a host handed in (the web's page decodes with WebCodecs): by src and still
@@ -936,6 +949,7 @@ impl Media {
             retiring: Vec::new(),
             frame: 0,
             pictures: HashMap::new(),
+            interpretations: HashMap::new(),
             given: HashMap::new(),
             luts: HashMap::new(),
             svgs: HashMap::new(),
@@ -992,9 +1006,35 @@ impl Media {
             .map_err(|e| err(format!("cannot read original video {src}: {e}")))
     }
 
+    /// What `src` was recorded in when its tags do not say (a colour interpretation, `colour::camera`), or None to go
+    /// by its tags again: its clips and picture open again with it, and frames the host decodes take it. The host says
+    /// it for each file the project interprets, under the src the film names it by.
+    pub fn interpret(&mut self, src: &str, colour: Option<crate::colour::Source>) {
+        let before = match colour {
+            Some(c) => self.interpretations.insert(src.to_owned(), c),
+            None => self.interpretations.remove(src),
+        };
+        if before == colour {
+            return;
+        }
+        self.clips.retain(|key, _| key.src != src);
+        self.opening.retain(|key, _| key.src != src);
+        self.pictures.remove(src);
+        self.given.retain(|(s, _), _| s != src);
+    }
+
+    /// `picture` in `src`'s colour interpretation, if it has one.
+    fn interpreted(&self, src: &str, mut picture: Picture) -> Picture {
+        if let Some(c) = self.interpretations.get(src) {
+            picture.colour = *c;
+        }
+        picture
+    }
+
     /// A picture the host decoded itself, for `src` (a picture: `still` -1; a clip: the still it shows).
     pub fn insert(&mut self, src: &str, still: i64, picture: Picture) {
         self.unopened.remove(&Stream::file(src));
+        let picture = self.interpreted(src, picture);
         self.given
             .insert((src.to_owned(), still), Arc::new(picture));
     }
@@ -1055,6 +1095,7 @@ impl Media {
             src: src.into(),
             element,
         };
+        let picture = self.interpreted(src, picture);
         match self.clips.get_mut(&key) {
             Some(Ok(Clip {
                 decoder: Source::Fed(f),
@@ -1246,8 +1287,9 @@ impl Media {
         let (done, opened) = std::sync::mpsc::channel();
         let (backend, path) = (self.backend.clone(), self.path(&key.src));
         let project = (self.pace == Pace::Live).then(|| self.root.clone());
+        let colour = self.interpretations.get(&key.src).copied();
         let opening = move || {
-            let _ = done.send(ahead::Reader::open(backend, path, project, overlap));
+            let _ = done.send(ahead::Reader::open(backend, path, colour, project, overlap));
         };
         // No thread available: open on first draw.
         if crate::parallel::spawn("moga-open".into(), opening).is_ok() {
@@ -1483,7 +1525,10 @@ impl Media {
             return Err(err(PENDING));
         }
         if !self.pictures.contains_key(src) {
-            let got = self.backend.open_picture(&self.path(src)).map(Arc::new);
+            let got = self
+                .backend
+                .open_picture(&self.path(src))
+                .map(|p| Arc::new(self.interpreted(src, p)));
             self.pictures.insert(src.to_owned(), got);
         }
         self.pictures[src].clone()
@@ -1520,12 +1565,13 @@ impl Media {
         }
         if !self.clips.contains_key(key) {
             let path = self.path(src);
+            let colour = self.interpretations.get(src).copied();
             let got = match (self.pace, self.frames.get(src)) {
                 (Pace::Asked, Some(f)) => Ok(Source::Asked(f.decoder())),
                 (_, Some(f)) => {
                     ahead::Reader::frames(f.clone()).map(|r| Source::Ahead(Box::new(r)))
                 }
-                (Pace::Asked, None) => self.backend.open_clip(&path).map(Source::Asked),
+                (Pace::Asked, None) => self.backend.open_clip(&path, colour).map(Source::Asked),
                 _ => match self.opening.remove(key) {
                     // being opened for a coming cut: wait for it there
                     Some(opened) => opened
@@ -1534,6 +1580,7 @@ impl Media {
                     None => ahead::Reader::open(
                         self.backend.clone(),
                         path,
+                        colour,
                         (self.pace == Pace::Live).then(|| self.root.clone()),
                         false,
                     ),
@@ -1606,7 +1653,8 @@ impl Media {
                 self.entering.0 += 1;
                 return Err(err(PENDING));
             }
-            let mut decoder = self.backend.open_clip(&self.path(src))?;
+            let colour = self.interpretations.get(src).copied();
+            let mut decoder = self.backend.open_clip(&self.path(src), colour)?;
             let frames = still_frames(decoder.timing(), rate);
             let index = frames
                 .get(k.max(0) as usize)
@@ -1890,7 +1938,11 @@ mod tests {
         fn turns(&self) -> Arc<ahead::Turns> {
             self.turns.clone()
         }
-        fn open_clip(&self, _: &Path) -> Result<Box<dyn Decoder>, Error> {
+        fn open_clip(
+            &self,
+            _: &Path,
+            _: Option<crate::colour::Source>,
+        ) -> Result<Box<dyn Decoder>, Error> {
             Ok(Box::new(CountedClip(
                 at(30.0, self.n),
                 self.ms,
@@ -1932,7 +1984,11 @@ mod tests {
         fn name(&self) -> &'static str {
             "freed"
         }
-        fn open_clip(&self, _: &Path) -> Result<Box<dyn Decoder>, Error> {
+        fn open_clip(
+            &self,
+            _: &Path,
+            _: Option<crate::colour::Source>,
+        ) -> Result<Box<dyn Decoder>, Error> {
             std::thread::sleep(std::time::Duration::from_millis(self.ms));
             Ok(Box::new(FreedClip(
                 at(30.0, 100),
@@ -2470,7 +2526,11 @@ mod tests {
             fn fed(&self) -> bool {
                 true
             }
-            fn open_clip(&self, _: &Path) -> Result<Box<dyn Decoder>, Error> {
+            fn open_clip(
+                &self,
+                _: &Path,
+                _: Option<crate::colour::Source>,
+            ) -> Result<Box<dyn Decoder>, Error> {
                 panic!("never opened here")
             }
             fn open_picture(&self, _: &Path) -> Result<Picture, Error> {
@@ -2538,6 +2598,30 @@ mod tests {
             m.next_frame();
         }
         assert_eq!(m.clips.len(), 1);
+
+        // a colour interpretation: what was handed in before is asked for again, and what comes takes it
+        m.host_preview = false;
+        let log = crate::colour::Source::interpret("vlog-vgamut").unwrap();
+        m.interpret("p.png", Some(log));
+        assert_eq!(m.picture("p.png").unwrap_err().0, PENDING);
+        m.insert("p.png", -1, px(7));
+        assert_eq!(m.picture("p.png").unwrap().colour, log);
+        m.interpret("a.mp4", Some(log));
+        m.next_frame();
+        assert_eq!(m.still("a.mp4", 0, 30.0).unwrap_err().0, PENDING);
+        let timing = Timing {
+            times: vec![0.0],
+            end: 1.0 / 30.0,
+        };
+        m.feed("a.mp4", timing);
+        m.put_frame("a.mp4", 0, px(1)).unwrap();
+        m.next_frame();
+        assert_eq!(m.still("a.mp4", 0, 30.0).unwrap().colour, log);
+        // said again, it stays; taken back, the tags count again
+        m.interpret("a.mp4", Some(log));
+        assert_eq!(m.still("a.mp4", 0, 30.0).unwrap().colour, log);
+        m.interpret("a.mp4", None);
+        assert_eq!(m.still("a.mp4", 0, 30.0).unwrap_err().0, PENDING);
     }
 
     #[test]
@@ -2719,7 +2803,11 @@ mod tests {
             fn can_preroll(&self) -> bool {
                 false
             }
-            fn open_clip(&self, _: &Path) -> Result<Box<dyn Decoder>, Error> {
+            fn open_clip(
+                &self,
+                _: &Path,
+                _: Option<crate::colour::Source>,
+            ) -> Result<Box<dyn Decoder>, Error> {
                 Ok(Box::new(CountedClip(at(30., 60), 0, Default::default())))
             }
         }

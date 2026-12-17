@@ -251,6 +251,7 @@ impl Reader {
     pub fn open(
         backend: Arc<dyn Backend>,
         path: PathBuf,
+        colour: Option<crate::colour::Source>,
         project: Option<PathBuf>,
         overlap: bool,
     ) -> Result<Self, Error> {
@@ -264,9 +265,9 @@ impl Reader {
             super::cpu::lower();
             let open = |file: &std::path::Path| {
                 if overlap && project.is_some() {
-                    backend.open_preroll(file)
+                    backend.open_preroll(file, colour)
                 } else {
-                    backend.open_clip(file)
+                    backend.open_clip(file, colour)
                 }
             };
             match super::proxy::select(project.as_deref(), &path, open) {

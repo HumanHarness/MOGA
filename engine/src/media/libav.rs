@@ -13,6 +13,7 @@
 //! decoded is placed by its own time, so a decoder that drops or repeats a frame never shifts the ones after it.
 
 use super::{Backend, Decoder, Error, Layout, Picture, Pool, Timing, YuvMatrix, err, timing_of};
+use crate::yuv::{Chroma, Packed, Planes, Sampling};
 use ffmpeg_sys_next as ff;
 use std::ffi::{CStr, CString, c_int};
 use std::os::unix::ffi::OsStringExt;
@@ -214,8 +215,12 @@ impl Backend for Libav {
         "libav"
     }
 
-    fn open_clip(&self, path: &Path) -> Result<Box<dyn Decoder>, Error> {
-        Clip::open(path, self.hardware, false).map(|c| Box::new(c) as Box<dyn Decoder>)
+    fn open_clip(
+        &self,
+        path: &Path,
+        colour: Option<crate::colour::Source>,
+    ) -> Result<Box<dyn Decoder>, Error> {
+        Clip::open(path, colour, self.hardware, false).map(|c| Box::new(c) as Box<dyn Decoder>)
     }
 
     fn can_preroll(&self) -> bool {
@@ -230,8 +235,12 @@ impl Backend for Libav {
             || super::places::software().offer(clip)
     }
 
-    fn open_preroll(&self, path: &Path) -> Result<Box<dyn Decoder>, Error> {
-        Clip::open(path, self.hardware, true).map(|c| Box::new(c) as Box<dyn Decoder>)
+    fn open_preroll(
+        &self,
+        path: &Path,
+        colour: Option<crate::colour::Source>,
+    ) -> Result<Box<dyn Decoder>, Error> {
+        Clip::open(path, colour, self.hardware, true).map(|c| Box::new(c) as Box<dyn Decoder>)
     }
 }
 
@@ -257,7 +266,8 @@ struct Clip {
     size: (u32, u32),
     turn: u8,
     colour: crate::colour::Source,
-    nv12: Option<YuvMatrix>,
+    /// decoded as its planes (`Layout::Nv12`; camera Log's as `Layout::Yuv`, 16 bits), or as RGBA
+    planes: Option<Layout>,
     /// the frame the decoder puts out next, when it is decoding on from a known place
     next: Option<usize>,
     /// the demuxer reached its end and the decoder was asked to drain
@@ -287,7 +297,12 @@ impl Drop for Clip {
 }
 
 impl Clip {
-    fn open(path: &Path, hardware: Hardware, overlap: bool) -> Result<Self, Error> {
+    fn open(
+        path: &Path,
+        interpretation: Option<crate::colour::Source>,
+        hardware: Hardware,
+        overlap: bool,
+    ) -> Result<Self, Error> {
         static QUIET: OnceLock<()> = OnceLock::new();
         QUIET.get_or_init(|| unsafe { ff::av_log_set_level(ff::AV_LOG_ERROR) });
         let shown = path.display().to_string();
@@ -311,7 +326,7 @@ impl Clip {
             size: (0, 0),
             turn: 0,
             colour: crate::colour::Source::default(),
-            nv12: None,
+            planes: None,
             next: None,
             drained: false,
             pool: Pool::default(),
@@ -402,6 +417,8 @@ impl Clip {
             .filter(|m| m.has_luminance != 0 && m.max_luminance.den != 0)
             .map(|m| m.max_luminance.num as f64 / m.max_luminance.den as f64);
             clip.colour = clip.colour.with_light(cll, mastering);
+            // what a person said it was recorded in, over its tags
+            clip.colour = interpretation.unwrap_or(clip.colour);
             // as the ffmpeg process: 8-bit 4:2:0 in limited range as NV12, its matrix as tagged, untagged BT.601
             let space = name(ff::av_color_space_name((*par).color_space));
             let matrix = match space.as_deref() {
@@ -415,18 +432,49 @@ impl Clip {
             >((*par).format)));
             let range = name(ff::av_color_range_name((*par).color_range));
             let (cw, ch) = clip.size;
-            clip.nv12 = matrix.filter(|_| {
-                clip.colour.is_srgb()
-                    && matches!(pix.as_deref(), Some("yuv420p" | "nv12"))
-                    && range.as_deref() != Some("pc")
-                    && cw % 2 == 0
-                    && ch % 2 == 0
-            });
+            let even = cw % 2 == 0 && ch % 2 == 0;
+            let pix = pix.as_deref().unwrap_or("");
+            clip.planes = if clip.colour.is_log() {
+                // camera Log as its planes, in all their bits and its own range (swscale keeps it, from Y′CbCr to
+                // Y′CbCr), which the renderer reads as code values (yuv::Planes::reading); its matrix as tagged
+                let matrix = match space.as_deref() {
+                    Some("bt2020nc" | "bt2020c") => YuvMatrix::Bt2020,
+                    _ => matrix.unwrap_or(YuvMatrix::Bt709),
+                };
+                let sampling = if pix.contains("444") {
+                    Sampling::S444
+                } else if pix.contains("422") && even {
+                    Sampling::S422
+                } else {
+                    Sampling::S420
+                };
+                Some(Layout::Yuv(Packed {
+                    planes: Planes {
+                        matrix,
+                        sixteen: true,
+                        full_range: range.as_deref() == Some("pc"),
+                        chroma: Chroma::Linear,
+                        codes: false,
+                    },
+                    sampling,
+                    alpha: false,
+                }))
+            } else {
+                matrix
+                    .filter(|_| {
+                        clip.colour.is_srgb()
+                            && matches!(pix, "yuv420p" | "nv12")
+                            && range.as_deref() != Some("pc")
+                            && even
+                    })
+                    .map(Layout::Nv12)
+            };
             // read once per file (#1542)
             let path = std::path::PathBuf::from(&clip.path);
             let timing = super::scanned("libav", &path, || clip.scan())?;
             clip.timing = timing;
-            clip.open_decoder(hardware == Hardware::Auto && clip.nv12.is_some(), overlap)?;
+            let nv12 = matches!(clip.planes, Some(Layout::Nv12(_)));
+            clip.open_decoder(hardware == Hardware::Auto && nv12, overlap)?;
         }
         Ok(clip)
     }
@@ -752,6 +800,11 @@ impl Clip {
         let layout = self.layout();
         let (out, planes): (ff::AVPixelFormat, usize) = match layout {
             Layout::Nv12(_) => (ff::AVPixelFormat::AV_PIX_FMT_NV12, 2),
+            Layout::Yuv(p) => match p.sampling {
+                Sampling::S420 => (ff::AVPixelFormat::AV_PIX_FMT_P016LE, 2),
+                Sampling::S422 => (ff::AVPixelFormat::AV_PIX_FMT_P216LE, 2),
+                Sampling::S444 => (ff::AVPixelFormat::AV_PIX_FMT_P416LE, 2),
+            },
             Layout::Rgba16 => (ff::AVPixelFormat::AV_PIX_FMT_RGBA64LE, 1),
             _ => (ff::AVPixelFormat::AV_PIX_FMT_RGBA, 1),
         };
@@ -792,14 +845,18 @@ impl Clip {
                 );
             }
             let bpp = layout.bytes_per_pixel() as usize;
-            let luma = (w * h) as usize;
+            let luma = (w * h) as usize * bpp;
             let mut dst = [ptr::null_mut::<u8>(); 4];
             let mut stride = [0 as c_int; 4];
             dst[0] = buf.as_mut_ptr();
             stride[0] = (w as usize * bpp) as c_int;
             if planes == 2 {
+                // Cb and Cr interleaved, at the chroma plane's width
+                let cw = layout
+                    .yuv()
+                    .map_or(w.div_ceil(2), |p| p.sampling.chroma(w, h).0);
                 dst[1] = buf.as_mut_ptr().add(luma);
-                stride[1] = w as c_int;
+                stride[1] = (cw as usize * 2 * bpp) as c_int;
             }
             let r = ff::sws_scale(
                 self.sws,
@@ -827,8 +884,8 @@ impl Clip {
     }
 
     fn layout(&self) -> Layout {
-        if let Some(m) = self.nv12 {
-            Layout::Nv12(m)
+        if let Some(l) = self.planes {
+            l
         } else if self.colour.is_srgb() {
             Layout::Rgba8
         } else {
@@ -1017,10 +1074,10 @@ mod tests {
         let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
         let path = sample("app.webm");
         let mut reference = super::super::ffmpeg::Ffmpeg::default()
-            .open_clip(&path)
+            .open_clip(&path, None)
             .unwrap();
         for hardware in [Hardware::Off, Hardware::Auto] {
-            let mut clip = Libav { hardware }.open_clip(&path).unwrap();
+            let mut clip = Libav { hardware }.open_clip(&path, None).unwrap();
             assert_eq!(clip.timing().times, reference.timing().times);
             for i in [0, 1, 2, 30, 5, 89, 31, 0] {
                 let a = clip.frame(i).unwrap();
@@ -1053,13 +1110,13 @@ mod tests {
         let names = ["app.webm", "studio-take.webm", "app.webm"];
         let mut clips: Vec<_> = names
             .iter()
-            .map(|n| Libav::default().open_clip(&sample(n)).unwrap())
+            .map(|n| Libav::default().open_clip(&sample(n), None).unwrap())
             .collect();
         let mut refs: Vec<_> = names
             .iter()
             .map(|n| {
                 super::super::ffmpeg::Ffmpeg::default()
-                    .open_clip(&sample(n))
+                    .open_clip(&sample(n), None)
                     .unwrap()
             })
             .collect();
@@ -1123,12 +1180,12 @@ mod tests {
         let mut hw = Libav {
             hardware: Hardware::Auto,
         }
-        .open_clip(&path)
+        .open_clip(&path, None)
         .unwrap();
         let mut sw = Libav {
             hardware: Hardware::Off,
         }
-        .open_clip(&path)
+        .open_clip(&path, None)
         .unwrap();
         assert_eq!(sw.backend(), Some("libav"));
         let on_device = !devices().is_empty();
