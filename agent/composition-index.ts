@@ -42,18 +42,28 @@ function tsxOutline(project: Project, name: string): string {
  * nothing (a film from scratch, an edit said in words) and only the format when it quotes or mentions something. */
 export const indexFor = (pointed: boolean): 'whole' | 'outline' | 'none' => (POINT_STYLE.index === 'auto' ? (pointed ? 'none' : 'whole') : POINT_STYLE.index);
 
+/** A TSX composition's source as the prompt carries it: whole, or cut at TSX_SHOWN with how to read the rest. */
+export function tsxShownSource(name: string, src: string): string {
+  return src.length > TSX_SHOWN ? `${src.slice(0, TSX_SHOWN)}\n… (cut: read_tsx { path: "compositions/${name}.tsx" } reads it whole)` : src.trimEnd();
+}
+
+/** An @-mentioned TSX composition: its header and, when the person pointed at it (not the one they are on, which
+ * comes as composition-now), its source, as an open tab's comes (POINT_STYLE.mention). null when it is not TSX. */
+export function tsxMention(project: Project, name: string, tag: string, pointed: boolean): string | null {
+  const src = tsxSource(project, name);
+  if (src === null) return null;
+  const s = tsxSummary(project, name);
+  const head = `<${tag} kind="composition" name="${name}" file="compositions/${name}.tsx" title="${s.title.replace(/"/g, "'")}" size="${s.width}x${s.height}" duration="${s.duration}" elements="${s.elements}" open-notes="${s.openNotes}"`;
+  return pointed && POINT_STYLE.mention === 'source' ? `${head}>\n${tsxShownSource(name, src)}\n</${tag}>` : `${head}/>`;
+}
+
 function tsxNow(project: Project, name: string, src: string, pointed: boolean): string {
   const index = indexFor(pointed);
   const s = tsxSummary(project, name);
-  const cut = src.length > TSX_SHOWN;
   const head = `<composition-now name="${name}" format="tsx" file="compositions/${name}.tsx" size="${s.width}x${s.height}" fps="${s.fps}" duration="${s.duration}" lines="${src.split('\n').length}"${s.openNotes ? ` open-feedback="${s.openNotes}"` : ''}`;
   if (index === 'none') return `${head}/>`;
   if (index === 'outline') return [`${head} outline="each element: id, label, lines, time">`, tsxOutline(project, name), '</composition-now>'].join('\n');
-  return [
-    `${head}>`,
-    cut ? `${src.slice(0, TSX_SHOWN)}\n… (cut: read_tsx { path: "compositions/${name}.tsx" } reads it whole)` : src.trimEnd(),
-    '</composition-now>',
-  ].join('\n');
+  return [`${head}>`, tsxShownSource(name, src), '</composition-now>'].join('\n');
 }
 
 /** Whether a message quotes or mentions something beyond the composition the person is on (indexFor). */

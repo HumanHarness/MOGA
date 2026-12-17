@@ -1,4 +1,4 @@
-// While a person drags a panel's edge, no cover or baked frame starts (ui/collapse.tsx holdWhile): in Safari the stage
+// While a person drags a panel's edge, no cover starts (ui/collapse.tsx holdWhile): in Safari the stage
 // that draws them shares the page's thread, and a drag that stutters is felt at once. Let go, the work goes on.
 // Needs the headless desktop (dragAndHold): nsh test test/drag-hold.test.tsx
 import { expect, open, test } from 'nsh/test';
