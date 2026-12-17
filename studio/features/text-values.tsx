@@ -12,7 +12,7 @@ import { valueOf } from '../../core/tsx-values.ts';
 import { Branch } from './preview-branch';
 import { editTsx, tsxState } from './tsx-open';
 import { IN_HEAD } from './unit-rows';
-import { animatorOf, UnitsHeader, type UnitsWrite } from './units-header';
+import { animatorOf, UnitsHeader, type UnitsConvert, type UnitsWrite } from './units-header';
 
 export type RowProps = { last: boolean; tag: string; layer: string; node: string; name: string; src: string; label?: string; step?: boolean };
 
@@ -44,6 +44,7 @@ export function TextValues(props: {
   };
   const animator = () => animatorOf(props.node.id, new Set(Object.keys(props.node.attrs)), (attr) => literal(props.sources[attr]), start());
   const write: UnitsWrite = (sets) => editTsx({ sets: sets.map((s) => ({ element: props.node.id, attr: s.attr, value: s.value })) });
+  const convert: UnitsConvert = (to) => editTsx({ convert: { element: props.node.id, to } });
   const last = (n: string, list: string[], after: boolean) => !after && !props.more && list.at(-1) === n;
   return (
     <View>
@@ -55,7 +56,7 @@ export function TextValues(props: {
       <If when={headed()}>
         <Branch last={!props.more && units().length === 0}>
           <View class="ml-(--space-8)">
-            <UnitsHeader id={props.node.id} animator={animator} write={write} height={40} indent={0} scope="tsx" />
+            <UnitsHeader id={props.node.id} animator={animator} write={write} convert={convert} height={40} indent={0} scope="tsx" />
           </View>
         </Branch>
       </If>

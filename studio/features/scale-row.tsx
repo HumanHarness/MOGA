@@ -96,6 +96,7 @@ export function ScaleRow(props: { last: boolean; node: TsxEl; sources: Record<st
                         min={-1e6}
                         max={1e6}
                         step={0.1}
+                        decimals={1}
                         onChange={(n) => edit(axis(), n, false, begin())}
                         onEnd={(n) => {
                           edit(axis(), n, true, begin());

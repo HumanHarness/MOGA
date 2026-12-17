@@ -1,4 +1,4 @@
-// Moving time on the preview: held and dragged sideways on the empty space around the frame, the playhead moves (a
+// Moving time on the preview: held and dragged sideways on the empty space of its lower part (around the play bar), the playhead moves (a
 // drag across the frame's width is the whole film, as the wheel); vertical travel does nothing. The play bar's hint
 // says how time moves. Headless (touches): nsh test test/preview-drag-time.test.tsx, against a freshly seeded demo
 // (node scripts/studio-seed.ts).
@@ -12,7 +12,7 @@ const seconds = (v: string | null) => {
   return m ? +m[1]! * 60 + +m[2]! : NaN;
 };
 
-test('a sideways drag around the frame moves time; up and down does not', async () => {
+test('a sideways drag below the canvas moves time; up and down does not', async () => {
   const app = await open('../App.tsx', {
     width: 1600,
     height: 1000,
@@ -27,16 +27,15 @@ test('a sideways drag around the frame moves time; up and down does not', async 
   await app.type('id:clock', '2');
   await app.submit('id:clock');
   await app.wait(300);
-  const around = app.layout('id:preview-around')!;
+  const below = app.layout('id:preview-below')!;
   const frame = app.layout('id:stage-frame')!;
-  // below the frame, on the empty space: a quarter of the frame's width to the right is a quarter of the film
-  const at = { x: frame.x + frame.width / 2 - around.x, y: frame.y + frame.height + 20 - around.y };
-  expect(at.y).toBeLessThan(around.height);
+  // the lower part's padding left of the play bar: a quarter of the frame's width to the right is a quarter of the film
+  const at = { x: 8, y: below.height / 2 };
   await app.touch([
     {
       id: 1,
       actions: [
-        { type: 'down', target: 'id:preview-around', position: at },
+        { type: 'down', target: 'id:preview-below', position: at },
         { type: 'move', position: { x: at.x + frame.width / 8, y: at.y } },
         { type: 'move', position: { x: at.x + frame.width / 4, y: at.y + 30 } },
         { type: 'up' },
@@ -49,7 +48,7 @@ test('a sideways drag around the frame moves time; up and down does not', async 
   await app.touch([
     {
       id: 2,
-      actions: [{ type: 'down', target: 'id:preview-around', position: at }, { type: 'move', position: { x: at.x, y: at.y - 40 } }, { type: 'up' }],
+      actions: [{ type: 'down', target: 'id:preview-below', position: at }, { type: 'move', position: { x: at.x, y: at.y - 40 } }, { type: 'up' }],
     },
   ]);
   await app.wait(200);

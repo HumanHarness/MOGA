@@ -107,7 +107,7 @@ export function DepthSwitches(props: { row: TimelineRow; hidden?: boolean }) {
           <View class="h-8 w-8" />
         )}
         {!columnShown('blur') ? null : r.tsx?.tag !== 'Audio' && r.tsx?.tag !== 'Null' ? (
-          <RowSwitch icon="timer" label={tr('timeline.motion_blur')} on={blurOn()} onPress={toggleBlur} testID={`timeline-blur-${r.id}`} />
+          <RowSwitch icon="motion-blur" label={tr('timeline.motion_blur')} on={blurOn()} onPress={toggleBlur} testID={`timeline-blur-${r.id}`} />
         ) : (
           <View class="h-8 w-8" />
         )}

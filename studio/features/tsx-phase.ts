@@ -9,6 +9,7 @@ import type { RpcInput } from '../../core/operation-rpc.ts';
 import type { NodeEdit } from '../../core/node-edits.ts';
 import type { GraphFile } from '../../core/node-places.ts';
 import type { TsxTree } from '../../core/tsx-tree.ts';
+import type { TextConversion } from '../../core/text-convert.ts';
 
 /** One edit of one layer's nodes, or (layer null) of the notes and sections written straight in the composition, as
  * write_tsx_nodes takes it. */
@@ -37,6 +38,8 @@ export type TsxEdit =
   | AttrEdit
   | AttrsEdit
   | { bake: { element: string; control: number; before: string } }
+  /** A <Text> as a <Units> over it or an <Outline> around it (convert_text). */
+  | { convert: { element: string; to: TextConversion } }
   | { gesture: import('../../core/tool-panel.ts').Gesture }
   | { consoleTake: import('../../core/tool-console.ts').ConsoleEdit };
 

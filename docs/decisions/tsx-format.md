@@ -248,6 +248,12 @@ order they play; a clip is any element with its own `start` and `duration` (a vi
   order), `film/gap` (warning: a stretch of track 1 with no clip shows the ground; a gap may be meant), and
   `track/place` (error: a `<Track>` anywhere but straight in a track composition, or anything drawn straight in one).
   `timeline` other than `"tracks"` is `bad-value`; a layer composition leaves it out.
+- A JSON track composition converts to this form (`engine/convert-core.ts` `tracks`, #1845): a `<Track>` for each of its
+  tracks, bottom first, with the track's switches (`sync={false}` too) and its clips in time order, each with its own
+  switches; the converter compiles with every switch on and writes them as the document has them, in any composition.
+  A video's sound stays in its clip. What the document breaks is kept and reported, not dropped: clips that overlap on a
+  track go on a track of their own just above it, anything on no track on a track of its own under the others. A
+  track's `name` has no place (a track is named by its place) and is reported, as are a video's sound volume and fades.
 
 <a id="presets"></a>
 
@@ -409,8 +415,10 @@ migrating it.
    source and schema. If that source cannot build, stop the conversion and name the affected placement.
    Check the conversion report for missing sources and unsupported behavior before accepting the result.
 2. **Verify each placement.** Compare ids, default and overridden values, timing, animated values and frames
-   before and after conversion. The original JSON is kept in `archive/json/`. Undo the conversion as one change
-   if the result differs. Keep the original source and package files until the converted copy works on its own.
+   before and after conversion. The original JSON is kept in `archive/json/`. If the result differs, go back to
+   before the conversion from the history (`restore` with `before`): undo stops at it, as at any migration MOGA makes
+   (`convert_project`, `separate_compositions`), so a few quick undos never take a project back to an older format.
+   Keep the original source and package files until the converted copy works on its own.
 3. **Move the remaining callers.** The 0.x DOM writer has been removed. Move listing, preview and parameter inspection to TSX
    definitions and instances. Move package import, export, Hub previews and sample projects off the DOM folder
    contract. Verify old packages can still be converted on import, including on a clean machine.

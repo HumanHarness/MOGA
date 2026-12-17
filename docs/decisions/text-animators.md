@@ -133,11 +133,22 @@ geometry. The DOM stage says no units, so nothing is drawn over it.
 
 - **Presets.** **+** also lists named animators (上升, 弹出, 模糊聚焦, 翻转, 打字, 解码), the kinetic-type pack's moves
   written as a text's own split, stagger and unit keyframes at the playhead, so they can be changed afterwards like any
-  keyframes. _Phase 3._
-- **To nodes.** The group's menu offers 转为逐字节点: the text becomes a `<Units>` over it with the same moves as node
-  keyframes, for per-unit fonts, fills, rotation or anything else a node takes; and 转为轮廓 wraps it in `<Outline>`.
-  `<Units>` and `<Outline>` already show on the timeline as child rows of the tree and in the graph view as boxes; an
-  expression of `p.*` shows as its formula there. _Phase 3._
+  keyframes. A preset takes the text's animator's place (`core/text-animator.ts` `PRESETS`, `presetSets`): what it does
+  not write is taken away, so applying one after another never mixes them. Decode keys `unitGlyph` through the
+  preset's own `glyphs`, then to -1 (the character itself). _Phase 3, done._
+- **To nodes.** The group's name right-clicked offers 转为逐字节点 and 转为轮廓 (`convert_text`,
+  `core/text-convert.ts`). 转为逐字节点 makes the text a `<Units>` over it: the text's place and time move onto the
+  `<Units>` (it draws its units in its own place), its look stays on the text, and each unit value becomes the value of
+  a unit `<Text>` with no words of its own (unitY → y, unitOpacity → opacity, unitScale → scale, unitBlur → blur,
+  unitRotateX → rotateX, unitWeight → weight), keyed as `{ keys, expr: (value, t, p) => valueAt(t - delay) }`. The
+  delay is the animator's order and spread written in `p` (`p.i * 0.05`, the middle out as
+  `floor(abs(2 * p.i - (p.n - 1)) / 2)`, in/out/inOut as cubics of the rank); a shuffle or a curve written as a token
+  has no such expression, so each unit's delay is written out, which needs the units counted (refused for lines).
+  Nothing on the frame moves, and the units can then take fonts, fills or turns of their own. A mask, a turn about the
+  baseline (`unitOriginY`) and a scramble have no node attribute: the conversion is refused until they are taken away.
+  转为轮廓 wraps the text in an `<Outline>` filled with its colour and stroked with its stroke, taking its time, opacity
+  and switches; an outline is one path, so the animator is taken away. `<Units>` and `<Outline>` show on the timeline as
+  child rows of the tree and in the graph view as boxes. _Phase 3, done._
 
 **Why no bespoke panel per effect.** After Effects gives each effect its own controls; MOGA's effects on a text are
 values and nodes, each described by its spec (type, range, unit, the name a person reads). The controls are made from
@@ -149,4 +160,4 @@ decode draws from: a text field; a `mark`: words picked on the preview).
 1. The timeline's 逐字动画 group (§2): header, rows, cascade bar with its `stagger` drag, **+**, removal; the catalogue
    in core and `group: "units"` in `element_params`.
 2. The element's values (§3, done), order and spread (§4, done), units on the preview (§5).
-3. Presets, to nodes, to outline (§6).
+3. Presets, to nodes, to outline (§6, done).

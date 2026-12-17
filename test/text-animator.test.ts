@@ -1,6 +1,7 @@
 // A text's animator as the Studio's 逐字动画 group reads and writes it (core/text-animator.ts,
 // docs/decisions/text-animators.md): units counted as the engine counts them, the cascade and the stagger its end sets,
-// element_params grouping a text's animator, and + and remove written through set_tsx_attrs, compiled by the engine.
+// element_params grouping a text's animator, + and remove written through set_tsx_attrs, compiled by the engine, and a
+// text turned into nodes (convert_text).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -20,7 +21,11 @@ import {
   unitCount,
   unitDelays,
   unitMarks,
+  PRESETS,
+  presetSets,
 } from '../core/text-animator.ts';
+import { delaySource } from '../core/text-convert.ts';
+import type { TsxTree } from '../core/tsx-tree.ts';
 
 /** The engine's delays for 8 units shuffled by staggerSeed 3, 0.1 s apart (format.rs, the same test). */
 const RANDOM_3 = [0.3, 0.4, 0.5, 0.7, 0.1, 0.2, 0.6, 0];
@@ -151,4 +156,97 @@ test('the preview numbers units in the order they start and marks the ones movin
   );
   // one keyframe alone moves nothing
   assert.ok(unitMarks(delays, [0.5], 2, 2.5).every((m) => !m.moving));
+});
+
+test("each preset is written as the text's own animator, replacing the one it had, and lints clean", async () => {
+  const dir = tmpProject();
+  fs.mkdirSync(path.join(dir, 'compositions'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'compositions', 'film.tsx'), SOURCE);
+  const ctx = createContext(dir);
+  const read = async () => (await registry.run('element_params', { composition: 'film', element: 'title' }, ctx)) as ElementParams;
+  const sets = (s: { attr: string; value: string | null }[]) =>
+    registry.run('set_tsx_attrs', { path: 'compositions/film.tsx', sets: s.map((x) => ({ element: 'title', ...x })) }, ctx);
+  // something to replace: a stagger from the end and a unit value no preset writes in that way
+  await sets([...addUnitValue(new Set(), 'unitScale', 0), { attr: 'staggerFrom', value: '"end"' }]);
+  for (const p of PRESETS) {
+    const before = new Set((await read()).params.map((x) => x.name));
+    await sets(presetSets(before, p.id, 0.5));
+    const by = Object.fromEntries((await read()).params.map((x) => [x.name, x]));
+    const animator = Object.keys(by).filter(isAnimatorAttr).sort();
+    const wrote = [
+      'split',
+      'stagger',
+      ...(p.from ? ['staggerFrom'] : []),
+      ...(p.mask ? ['unitMask'] : []),
+      ...(p.originY !== undefined ? ['unitOriginY'] : []),
+      ...(p.glyphs ? ['glyphs'] : []),
+      ...p.keys.map((k) => k.attr),
+    ].sort();
+    assert.deepEqual(animator, wrote, p.id);
+    for (const k of p.keys)
+      assert.deepEqual(
+        by[k.attr]!.stops!.map((s) => +s.t.toFixed(3)),
+        k.keys.map(([dt]) => +(0.5 + dt).toFixed(3)),
+        `${p.id} ${k.attr}`,
+      );
+    const lint = (await registry.run('lint', { composition: 'film' }, ctx)) as { issues: { rule: string; message?: string }[] };
+    assert.ok(!lint.issues.some((i) => /compile|unknown|bad-value/.test(i.rule)), `${p.id}: ${JSON.stringify(lint.issues)}`);
+  }
+});
+
+// 转为逐字节点 and 转为轮廓 (docs/decisions/text-animators.md §6): the text's moves kept as nodes
+test("a unit's delay as an expression of p is the delay the engine gives it", () => {
+  const run = (src: string, i: number, n: number) =>
+    new Function('p', 'floor', 'abs', 'max', 'pow', `return ${src};`)({ i, n }, Math.floor, Math.abs, Math.max, Math.pow) as number;
+  for (const n of [1, 2, 5, 8])
+    for (const from of ['start', 'end', 'center', 'edges', 'random'])
+      for (const ease of ['linear', 'in', 'out', 'inOut']) {
+        const src = delaySource(0.1, from, ease, 3, n)!;
+        const want = unitDelays(n, 0.1, from, 3, ease);
+        want.forEach((d, i) => assert.ok(Math.abs(run(src, i, n) - d) < 1e-6, `${n} ${from} ${ease} unit ${i}: ${src}`));
+      }
+  assert.equal(delaySource(0.1, 'random', 'linear', 3, null), null, 'a shuffle of units not counted cannot be written');
+  assert.equal(delaySource(0.1, 'center', 'linear', 0, null), 'floor(abs(2 * p.i - (p.n - 1)) / 2) * 0.1', 'an order by p needs no count');
+});
+
+const ANIMATED = `export default (
+  <Composition id="film" width={1280} height={720} fps={30} duration={3}>
+    <Group id="g">
+      <Text id="title" text="让它 move 起来" size={96} x={640} y={300} color="#f5a524" start={0.2} opacity={0.9} split="auto" stagger={0.05} staggerFrom="center" unitY={[{ at: 0, value: 40 }, { at: 0.4, value: 0, ease: 'out(3)' }]} unitScale={0.9} />
+      <Text id="flip" text="Flip" size={96} x={640} y={500} split="auto" unitOriginY={0.85} unitRotateX={[{ at: 0, value: -90 }, { at: 0.6, value: 0 }]} />
+      <Text id="plain" text="Still" size={48} x={640} y={600} />
+    </Group>
+  </Composition>
+);
+`;
+
+test('a text becomes a <Units> playing its animator as node keyframes, or an <Outline>, and lints clean', async () => {
+  const dir = tmpProject();
+  fs.mkdirSync(path.join(dir, 'compositions'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'compositions', 'film.tsx'), ANIMATED);
+  const ctx = createContext(dir);
+  const convert = (element: string, to: string) => registry.run('convert_text', { path: 'compositions/film.tsx', element, to }, ctx);
+  const made = (await convert('title', 'units')) as { tree: TsxTree; units: string; unit: string };
+  assert.deepEqual([made.units, made.unit], ['title-units', 'title-unit']);
+  const units = made.tree.root[0]!.children[0]!.children[0]!;
+  assert.equal(units.tag, 'Units');
+  // its place and time on the <Units>, its look on the text, its moves on the unit child
+  assert.deepEqual(Object.keys(units.attrs).sort(), ['opacity', 'split', 'start', 'x', 'y']);
+  assert.deepEqual(
+    units.children.map((c) => c.id),
+    ['title', 'title-unit'],
+  );
+  assert.deepEqual(Object.keys(units.children[0]!.attrs).sort(), ['color', 'size', 'text']);
+  const unit = units.children[1]!.attrs;
+  assert.equal(unit.scale, '{0.9}');
+  assert.match(unit.y!, /keys: \[\{at: 0, value: 40\}, \{at: 0\.4, value: 0, ease: 'out\(3\)'\}\], expr: \(value, t, p\) => valueAt\(t - \(floor\(abs/);
+  await assert.rejects(convert('flip', 'units'), /turns its units about a point below their middle \(unitOriginY\)/);
+  await assert.rejects(convert('plain', 'units'), /has no animator/);
+  const outlined = (await convert('flip', 'outline')) as { tree: TsxTree; outline: string; dropped: string[] };
+  assert.deepEqual(outlined.dropped.sort(), ['split', 'unitOriginY', 'unitRotateX']);
+  const outline = outlined.tree.root[0]!.children[0]!.children[1]!;
+  assert.deepEqual([outline.tag, outline.id, outline.attrs.fill], ['Outline', 'flip-outline', '"#000"']);
+  assert.deepEqual(Object.keys(outline.children[0]!.attrs).sort(), ['size', 'text', 'x', 'y']);
+  const lint = (await registry.run('lint', { composition: 'film' }, ctx)) as { issues: { rule: string; message?: string }[] };
+  assert.deepEqual(lint.issues, []);
 });
