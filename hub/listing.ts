@@ -65,7 +65,8 @@ export const card = (r: Row, base: string) => {
     // a cover the publisher chose stands for both themes; otherwise the ones packed with the version
     previews: r.cover
       ? { light: `${base}/v1/${String(r.cover)}`, dark: `${base}/v1/${String(r.cover)}` }
-      : Object.fromEntries(previews.map((p) => [p.replace('.png', ''), `${base}/v1/previews/${r.hash}/${p}`])),
+      : Object.fromEntries(previews.filter((p) => p.endsWith('.png')).map((p) => [p.replace('.png', ''), `${base}/v1/previews/${r.hash}/${p}`])),
+    ...(previews.includes('clip.mp4') ? { clip: `${base}/v1/previews/${r.hash}/clip.mp4` } : {}),
     ...(r.cover ? { cover: true } : {}),
     // the same covers 640 pixels wide as WebP, for a card (ops/thumb.ts); none for one published before them
     ...thumbsOf(r, base),

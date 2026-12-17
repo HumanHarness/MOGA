@@ -68,6 +68,7 @@ export type HubCard = {
   publisher?: { name: string; avatar?: string };
   updated: string;
   /** light and dark covers (the settled last frame), when the package has them */
+  clip?: string;
   previews: Record<string, string>;
   /** each cover's blurred stand-in by theme (a ThumbHash in base64, ops/placeholder.ts), shown until it loads */
   placeholders?: Record<string, string>;

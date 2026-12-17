@@ -549,3 +549,11 @@ In Studio, open a TSX composition and right-click a layer in the preview tree to
 The entry draws relative to the original frame centre. Its preview begins when the selected layer first appears and lasts for its visible duration. Keys keep their local times. The source records the original start and frame dimensions in `meta.placement`. It keeps referenced layers, including parents, group masks and controls, in source order. Inspect those dependencies before sharing. A visible parent still draws. The package carries selected node positions and frames beside the definition when available. The installation keeps a copy in `packages/<name>/`. Opening the package creates an editable composition that places that definition. Two placements have independent clocks.
 
 Only referenced TSX definitions and supported local pictures and colour looks travel. Use a project package for video, sound, browser pages and dependencies requiring a project. Unsupported paths, missing files, retimed ancestor groups or an invalid standalone definition stop export. Opening a Marketplace preview uses a separate temporary project.
+
+## Layer previews
+
+When previews are enabled, `pack_layer` draws the reviewed placement from the isolated source snapshot. It writes an H.264 preview beside the source archive at half of the 1920 × 1080 preview resolution, at the original frame rate for up to six seconds. The clip has a 4 MiB upload limit. This keeps old readers compatible and avoids fetching video in a source import. A missing renderer or an oversized clip produces a warning. Set `preview: false` to omit the covers and movie.
+
+`hub_publish` uploads the clip to `/v1/previews/<hash>/clip.mp4` as the publisher. The listing advertises it separately as `clip`, even with a custom cover. Reading a byte range does not count as an import. The Marketplace can play this version when rendering is unavailable. Local edits apply only to a live copy.
+
+A local HTML layer can carry a self-contained page of up to 2 MiB. Keep its images and styles inline. Pages with linked files and external URLs, video and sound require a project package. Review the dependency list before publishing.

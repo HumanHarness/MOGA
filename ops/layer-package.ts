@@ -15,6 +15,7 @@ import { NAME, VERSION, fileName, readAny, MAX_BYTES, MAX_FILES, SOURCE_COMPONEN
 import { packSource, type SourceMeta } from './source-packages.ts';
 import { createContext, type Context } from './context.ts';
 import { initProject } from './projects.ts';
+import { runOperation } from './operation.ts';
 import { coverOf } from './item-covers.ts';
 
 type PickLayer = { composition: string; element: string };
@@ -79,6 +80,9 @@ function selection(tree: TsxTree, id: string) {
       if (n.tag === 'Track') return children;
       return [{ ...n, children }];
     }
+    // HTML uses the enclosing clip length for its clock. After extraction a component
+    // compiles without that outer timeline, so preserve the source length explicitly.
+    if (n.tag === 'Html' && n.attrs.duration === undefined) n.attrs.duration = '{' + (until - at) + '}';
     return [n];
   };
   const nodes = root.children.flatMap((n) => keep(n, 0, format.duration));
@@ -112,7 +116,7 @@ function selection(tree: TsxTree, id: string) {
 
 function checkedPath(dir: string, rel: string) {
   if (
-    !/^(components|compositions|packages|media)\//.test(rel) ||
+    !/^(components|compositions|packages|media|pages)\//.test(rel) ||
     rel.split('/').some((p) => !p || p.startsWith('.') || p === 'node_modules') ||
     /[\\:\0]/.test(rel)
   )
@@ -157,9 +161,12 @@ async function prepare(dir: string, pick: PickLayer, name?: string) {
   const scoped = name ?? '@local/' + tag;
   if (!scoped.startsWith('@') || !NAME.test(scoped)) throw new Error('Expected @scope/name');
   const seen = new Set<string>();
+  const hash = crypto.createHash('sha256');
   let size = 0;
   function collect(file: string, tree: TsxTree, out: string) {
     if (seen.has(file)) return;
+    // Hash the reviewed source before a publication name changes paths and line wrapping.
+    hash.update(JSON.stringify([file, printTree(tree)]));
     active.add(file);
     seen.add(file);
     if (seen.size > MAX_FILES) throw new Error('Too many dependencies');
@@ -171,14 +178,26 @@ async function prepare(dir: string, pick: PickLayer, name?: string) {
         if (src === undefined) continue;
         const value = valueOf(src);
         const asset = value.kind === 'text' ? value.text.replace(/^\//, '') : '';
-        if (!/^(?:media|packages)\/[a-zA-Z0-9_@. /-]+\.(?:png|jpg|jpeg|webp|avif|gif|cube)$/i.test(asset))
+        const page = n.tag === 'Html' && key === 'src' && /^(?:pages|packages)\/[a-zA-Z0-9_@. /-]+\.html$/i.test(asset);
+        if (!page && !/^(?:media|packages)\/[a-zA-Z0-9_@. /-]+\.(?:png|jpg|jpeg|webp|avif|gif|cube)$/i.test(asset))
           throw new Error('External resource ' + file + ' / ' + n.id + '.' + key + ' requires a project package');
         const dest = 'deps/' + asset;
         if (!assets.has(asset)) {
           const source = checkedPath(dir, asset);
           size += fs.statSync(source).size;
           if (size > MAX_BYTES || assets.size + seen.size >= MAX_FILES) throw new Error('Layer exceeds the source package limits');
-          resources.set(dest, fs.readFileSync(source));
+          const bytes = fs.readFileSync(source);
+          // Only a single portable page can run in the Marketplace's sandbox. Refuse linked assets
+          // before publishing instead of displaying an incomplete page from a relocated folder.
+          if (
+            page &&
+            (bytes.byteLength > 2 * 1024 * 1024 ||
+              /(?:\b(?:src|href|poster|srcset)\s*=\s*|\burl\(\s*|@import\s+|\b(?:fetch|import)\(\s*)["']?(?!["'\s]|data:|#)[^\s"')]+/i.test(
+                bytes.toString('utf8'),
+              ))
+          )
+            throw Error('HTML must be a self-contained page up to 2 MiB: ' + asset);
+          resources.set(dest, bytes);
           assets.add(asset);
         }
         n.attrs[key] = JSON.stringify('packages/' + scoped + '/' + dest);
@@ -211,9 +230,6 @@ async function prepare(dir: string, pick: PickLayer, name?: string) {
   const check = await compileTsxSources(entry, sources);
   const errors = check.diagnostics.filter((d) => d.severity === 'error');
   if (errors.length || !check.composition) throw new Error('Cannot export ' + pick.element + ': ' + errors.map((d) => d.message).join('; '));
-  const hash = crypto.createHash('sha256');
-  // A publisher chooses the package name after review. Only the generated resource prefix changes.
-  for (const [file, text] of files) hash.update(JSON.stringify([file, text.replaceAll('packages/' + scoped + '/deps/', 'packages/@local/' + tag + '/deps/')]));
   for (const [file, bytes] of resources) hash.update(JSON.stringify([file, crypto.createHash('sha256').update(bytes).digest('hex')]));
   const revision = hash.digest('hex');
   return { top, meta, files, resources, plan: { tag, start, ...preview, layers, dependencies: [...seen].slice(1).concat([...assets]), revision } };
@@ -249,7 +265,8 @@ export async function packLayer(ctx: Context, i: Options) {
       fs.writeFileSync(file, text);
     }
     const warnings: string[] = [];
-    const previews = i.preview === false ? undefined : await coverOf(createContext(tmp), name + '/' + plan.tag + '.tsx', warnings);
+    const isolated = createContext(tmp);
+    const previews = i.preview === false ? undefined : await coverOf(isolated, name + '/' + plan.tag + '.tsx', warnings);
     const { bytes, manifest } = packSource(
       folder,
       { name, version, title: i.title ?? i.element, description: i.description ?? '', license: i.license, tags: i.tags },
@@ -260,7 +277,27 @@ export async function packLayer(ctx: Context, i: Options) {
     fs.mkdirSync(out, { recursive: true });
     const file = path.join(out, fileName(manifest));
     fs.writeFileSync(file, bytes);
+    let clip: string | undefined;
+    if (i.preview !== false) {
+      try {
+        // Render only the reviewed snapshot. A clip lives beside the archive, so older clients can still import it.
+        const duration = Math.min(6, plan.duration);
+        const source = componentSource('../packages/' + name + '/' + plan.tag + '.tsx', { duration, fps: plan.fps });
+        fs.writeFileSync(path.join(tmp, 'compositions', 'preview.tsx'), source);
+        const video = path.join(tmp, 'preview.mp4');
+        await runOperation('render', { composition: 'preview', out: video, scale: 0.5, quality: 'draft' }, isolated);
+        if (fs.statSync(video).size > 4 * 1024 * 1024) throw Error('clip exceeds 4 MiB');
+        const dest = path.join(out, manifest.hash + '.mp4');
+        fs.copyFileSync(video, dest);
+        clip = dest;
+      } catch (e) {
+        warnings.push('Packed without a video preview: ' + (e as Error).message);
+      } finally {
+        await isolated.renderer.close();
+      }
+    }
     return {
+      ...(clip ? { clip } : {}),
       file,
       bytes: bytes.length,
       name,
