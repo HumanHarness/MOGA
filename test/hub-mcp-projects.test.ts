@@ -265,6 +265,9 @@ test("an agent makes a cloud project and edits it with MOGA's own operations; ev
   // the rest through load_tools and run; what needs a machine says where it runs
   const names = (await tool(token, 'load_tools')).structuredContent.operations as string[];
   assert.ok(names.includes('set_format') && !['render', 'undo', 'doctor', 'show_in_studio', 'cloud_sync'].some((n) => names.includes(n)));
+  assert.ok(names.includes('nest_composition') && names.includes('use_template'));
+  const nested = await tool(token, 'run', { project: made.project, op: 'nest_composition', input: { composition: 'main', nested: 'title' } });
+  assert.equal(nested.structuredContent.element, 'title');
   // lint here draws no frame unless asked (there is no browser), and says so in its schema
   const lint = (await rpc(token, 'tools/list')).body.result.tools.find((t: { name: string }) => t.name === 'lint');
   assert.equal(lint.inputSchema.properties.render.default, false);

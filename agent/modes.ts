@@ -85,7 +85,7 @@ A film of several parts: one <Group id start duration> per part, end to end, eac
 ${CLOSING}`;
 }
 
-const TOOLS = `- A composition is a TSX file, compositions/<name>.tsx: export default (<Composition id width height fps duration background>…</Composition>), each element a tag with an id and attributes. The message has <composition-now> with the file as it is: trust it.
+const TOOLS = `- A composition is a TSX file, compositions/<name>.tsx: export default (<Composition id width height fps duration background>…</Composition>), each element a tag with an id and attributes. The message has <composition-now> with source or a timeline summary. Read the relevant elements for exact text if keys are folded.
 - Change it with edit: every change in one call (attributes, start and duration, keyframes, elements added or removed, order), each oldText quoted exactly from the file; keep the ids of what you do not remove. write only a new file or a whole rewrite. Each write answers what the compiler refuses in it: fix that next.
 - Use element_params to find an element's values and keys.
 - Reference a property with link {composition, element, attr, t}, or a saved change with link {composition, diff}. For a comparison give link {compare,t} with 2-4 explicit saved versions in order. These open from a chip in chat.

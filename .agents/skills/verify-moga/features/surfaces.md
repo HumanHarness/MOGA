@@ -5,7 +5,7 @@
 - CLI: `node cli/moga.ts <op>` (kebab-case names), `help <op>`.
 - HTTP: `POST /api/ops/<op_name>` on `moga serve`, the only way the Studio reaches MOGA.
 - MCP: `moga mcp` over stdio, only the operations in `agent/tools.json` and `OUTSIDE_OPS` in `agent/toolset.ts`, each with annotations (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`) from the operation's `mutates`, `writes`, `destructive`, `idempotent` and `openWorld` (also `npx -y moga-studio mcp` from the npm package).
-- The agent's own toolset (`agent/toolset.ts`) is a subset of the same operations.
+- The agent's own toolset (`agent/toolset.ts`) includes the file tools. Its `read` accepts composition filters. Outside MCP clients supply their own file tools.
 
 ## How to get to it (user POV)
 
@@ -26,6 +26,10 @@ printf '%s\n' \
 ```
 
 Proof for a new operation: it shows in `node cli/moga.ts --help`, and answers over HTTP with the same result. Verify the agent cannot call it by name, through `load_tools` or inside `run` unless approved. An external agent reads and edits `compositions/<name>.tsx` with its own tools and calls `lint` after writing. Check that `pending_changes` names the client. Directories such as Glama grade each tool's description, parameters and annotations from `tools/list`: say what it returns, when to use it instead of a sibling, and describe every parameter.
+
+### Read and edit a dense composition
+
+Run `node --import ./test/home.ts --test test/files.test.ts test/chat-tsx.test.ts test/toolset.test.ts test/mcp.test.ts`. The built-in agent opens a composition with baked motion, quotes a clip and mentions the composition. Check for key counts in place of the arrays. Read the interval from 6 to 10 seconds on one track. The result excludes clips ending at 6, starting at 10 and on other tracks. Read the matching id with `detail: "full"` and replace its source. Even when two clips share a line, the other clip and every key stay intact. Verify that `nest_composition` and `use_template` are unavailable through the agent and local MCP.
 
 ## Gotchas
 

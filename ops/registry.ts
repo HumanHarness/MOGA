@@ -2060,7 +2060,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
     name: 'promote_example',
     fr: 'FR1',
     description:
-      'Make a good example reusable under a name: an element becomes an asset (component level), or a clip template when it is a nested composition; a range or frame becomes a clip template; a track a track template; a whole composition a composition template. Use templates with use_template.',
+      'Make a good example reusable under a name: an element becomes an asset (component level), or a clip template when it is a nested composition; a range or frame becomes a clip template; a track a track template; a whole composition a composition template. Read a template in library/templates/<name>.json.',
     mutates: true,
     input: { type: 'object', required: ['id', 'name'], properties: { id: { type: 'string' }, name: S.name, description: { type: 'string' } } },
     positional: ['id', 'name'],
@@ -2604,7 +2604,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
   rpcOperation('lookup', {
     fr: 'FR1',
     description:
-      "Open what a ref names, in full: a lint or taste rule (its doc, bound and cases), the taste, a piece of feedback (its note, thread and attempts), an earlier change (who, why, the feedback it answered, what it was based on and each field before and after), an asset, a composition's outline, a template, a reference or media file, a skill, a token (its value, name and where it is used), a component, a website, a codebase. search finds refs in brief; open only the few that matter. Several refs at once: ref takes a list. Name the ones a change follows in basis on that change.",
+      'Open what a ref names, in full: a lint or taste rule (its doc, bound and cases), the taste, a piece of feedback (its note, thread and attempts), an earlier change (who, why, the feedback it answered, what it was based on and each field before and after), an asset, a composition (TSX path or JSON outline), a template, a reference or media file, a skill, a token (its value, name and where it is used), a component, a website, a codebase. search finds refs in brief; open only the few that matter. Several refs at once: ref takes a list. Name the ones a change follows in basis on that change.',
     positional: ['ref'],
     run: (ctx, i) => {
       // a list sent as its JSON text is the list
