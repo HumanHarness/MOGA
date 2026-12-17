@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { PNG } from 'pngjs';
 import { COMPONENT_ERRORS, lintDoc } from '../../core/lint.ts';
-import { componentSource, FPS } from './component-source.ts';
+import { componentSource } from './component-source.ts';
 import { previewDoc, previewHint } from '../component-build.ts';
 import { readProjectComponents } from '../components.ts';
 import type { Context } from '../context.ts';
@@ -33,12 +33,12 @@ type Request = {
 
 export const componentKey = (name: string) => 'component-' + crypto.createHash('sha256').update(name).digest('hex').slice(0, 24);
 
-function samples(o: Request, dur: number) {
-  const end = Math.max(1, Math.round(dur * FPS));
-  const frame = (t: Time) => Math.max(0, Math.min(end - 1, Math.round(MG.toFrames(t, FPS))));
+function samples(o: Request, dur: number, fps = 30) {
+  const end = Math.max(1, Math.round(dur * fps));
+  const frame = (t: Time) => Math.max(0, Math.min(end - 1, Math.round(MG.toFrames(t, fps))));
   if (o.t !== undefined) return (Array.isArray(o.t) ? o.t : [o.t]).map(frame);
   const a = frame(o.from ?? 0);
-  const b = Math.max(a, Math.min(end, Math.round(MG.toFrames(o.to ?? dur, FPS))) - 1);
+  const b = Math.max(a, Math.min(end, Math.round(MG.toFrames(o.to ?? dur, fps))) - 1);
   const n = o.count ?? 6;
   return n === 1 ? [Math.round((a + b) / 2)] : [...new Set(Array.from({ length: n }, (_, k) => Math.round(a + ((b - a) * k) / (n - 1))))];
 }
@@ -67,8 +67,9 @@ export async function componentStills(ctx: Context, name: string, o: Request): P
   );
   const tmp = path.join(ctx.project.dir, 'out', 'tmp');
   if (def) {
-    const dur = o.dur ?? 2;
-    const frames = samples(o, dur);
+    const { fps } = def.timing;
+    const duration = o.dur ?? def.timing.duration;
+    const frames = samples(o, duration, fps);
     const folder = path.join(tmp, 'compositions');
     const file = path.join(folder, crypto.randomUUID() + '.tsx');
     const from = path.relative(folder, def.file).split(path.sep).join('/');
@@ -80,7 +81,7 @@ export async function componentStills(ctx: Context, name: string, o: Request): P
         return ` ${k}={${JSON.stringify(v)}}`;
       })
       .join('');
-    const source = componentSource(from, dur, theme, attrs);
+    const source = componentSource(from, { duration, fps }, theme, attrs);
     fs.mkdirSync(folder, { recursive: true });
     fs.writeFileSync(file, source);
     try {
