@@ -572,6 +572,7 @@ pub struct Node {
     pub memo: Memo,
 }
 
+mod cameras;
 mod controls;
 
 impl Compiler<'_, '_> {
@@ -3610,6 +3611,7 @@ const PLACE: &[Spec] = &[
     p("when", Type::Number, true, None),
     // motion blur: smeared along its move while a shutter is open this many degrees of a frame (180: half a frame)
     p("motionBlur", Type::Number, false, Some((0.0, 720.0))),
+    p("motionBlurOff", Type::Bool, false, None),
     // Gaussian blur, its standard deviation in its own units (CSS `filter: blur()`)
     p("blur", Type::Number, true, Some((0.0, 1e3))),
     // follows another layer of its container (by id), as After Effects' parenting: placed in its space, turned and
@@ -10380,6 +10382,9 @@ impl Node {
         ) {
             return None;
         }
+        if self.bool("motionBlurOff") {
+            return None;
+        }
         let own = self.num("motionBlur", t, 0.0);
         let (angle, prev_cam) = if own > 0.0 {
             (own, t.cam_prev.or(t.cam))
@@ -13153,7 +13158,10 @@ fn stroke_outline(seen: &[(f64, f64, f64)]) -> BezPath {
 fn filming(children: &[Node], t: At) -> Option<&Node> {
     children.iter().rev().find(|c| {
         let start = c.num("start", t, 0.0);
-        c.kind == Kind::Camera && t.t >= start && t.t < start + c.num("duration", t, f64::INFINITY)
+        c.kind == Kind::Camera
+            && c.drawn(t)
+            && t.t + 1e-9 >= start
+            && t.t + 1e-9 < start + c.num("duration", t, f64::INFINITY)
     })
 }
 
@@ -13203,7 +13211,11 @@ fn camera(c: &Node, siblings: &[Node], t: At) -> Cam {
         lens,
         zoom: c.num("zoom", t, 1.0),
         roll,
-        shutter: c.num("shutter", t, 0.0),
+        shutter: if c.bool("motionBlurOff") {
+            0.
+        } else {
+            c.num("shutter", t, 0.0)
+        },
         aperture: c.num("aperture", t, 0.0),
         // in focus: `focusDistance` ahead of the eye along its view axis (default `lens`: life size), as a depth
         focus: eye[2] - c.num("focusDistance", t, lens),

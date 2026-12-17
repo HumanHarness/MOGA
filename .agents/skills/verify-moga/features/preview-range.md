@@ -89,3 +89,11 @@ camera. Inspect the captures in out/studio-nsh/kiko-orbit-*. Verify at 3 s that 
 original camera films again. For a manual parent edit, use the timeline parent menu
 to preserve framing on a static rig. Choose Keep local values to retain animated keys.
 Compare projected corners and world poses with test/tsx-camera-moves.test.ts.
+
+### Kiko camera cuts
+
+Run `node scripts/test-kiko.ts --multi` and repeat with `--dark`. Select orbit under detail at frame 45,
+edit its lens to 780 px (26 mm in dark), jump to the cut at 60 and undo. Check the blur switch retains
+120 degrees, fold Transform and Lens, change camera order, trim detail and undo. Reopen the project
+and step to the gap. Compare 29/30, 59/60 and 89/90 against the orbit, detail and camera-free frames.
+Run test/tsx-camera-moves.test.ts for the corresponding operation and timeline assertions.

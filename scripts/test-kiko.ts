@@ -18,7 +18,8 @@ const file = 'compositions/acceptance.tsx';
 const fanout = process.argv.includes('--fanout');
 const rig = process.argv.includes('--controls');
 const trace = fanout || process.argv.includes('--trace');
-const orbit = process.argv.includes('--orbit');
+const multi = process.argv.includes('--multi');
+const orbit = multi || process.argv.includes('--orbit');
 const check = orbit ? 'checkOrbit' : rig ? 'checkControls' : trace ? 'checkTrace' : process.argv.includes('--mapping') ? 'checkMapping' : 'checkKiko';
 const mapping = process.argv.includes('--mapping');
 const theme = process.argv.includes('--dark') ? 'dark' : 'light';
@@ -47,8 +48,8 @@ export default (
     <Null id="pivot" x={540} y={270} rotateX={-6}
       rotateY={[{at:0,value:-24},{at:1,value:24},{at:2,value:28},{at:4,value:-24}]}
       scaleZ={[{at:0,value:1.1},{at:1,value:0.95},{at:2,value:0.92},{at:4,value:1.1}]} />
-    <Camera id="orbit" parent="pivot" x={0} y={0} z={900} lens={900} />
-    <Camera id="detail" x={540} y={244} z={660} lens={1000} start={1.6} duration={0.8} />
+    <Camera id="orbit" ${multi ? 'duration={3} shutter={120} ' : ''}parent="pivot" x={0} y={0} z={900} lens={900} />
+    <Camera id="detail" x={540} y={244} z={660} lens={1000} ${multi ? 'target={[540,244,0]} start={1} duration={1} focusDistance={660}' : 'start={1.6} duration={0.8}'} />
   </Composition>
 );
 `
@@ -146,7 +147,7 @@ try {
     for (const reopen of [false, true]) {
       fs.writeFileSync(
         entry,
-        `import { ${check} } from './kiko-case';\n${check}('http://127.0.0.1:${address.port}', '${theme}', ${reopen}${trace ? ', ' + fanout : ''});\n`,
+        `import { ${check} } from './kiko-case';\n${check}('http://127.0.0.1:${address.port}', '${theme}', ${reopen}${multi ? ', true' : trace ? ', ' + fanout : ''});\n`,
         {
           flag: 'wx',
         },
@@ -163,6 +164,33 @@ try {
       }
       const result = await compileTsx(dir, file);
       assert(result.composition, JSON.stringify(result.diagnostics));
+      if (multi) {
+        for (const [frame, active] of [
+          [29, 'orbit'],
+          [30, 'detail'],
+          [59, 'detail'],
+          [60, 'orbit'],
+          [89, 'orbit'],
+          [90, null],
+        ] as const) {
+          const plan = (await registry.run(
+            'get_composition',
+            { name: 'acceptance', cameras: true, frame },
+            ctx,
+          )) as import('../core/parent-space.ts').CameraPlan;
+          assert.equal(plan.active, active);
+          assert.deepEqual(plan.cameras[0]!.effective, [
+            [0, 30],
+            [60, 90],
+          ]);
+          assert.deepEqual(plan.gaps, [[90, 120]]);
+          assert.equal(plan.cameras[0]!.local.lens, 900);
+          assert.equal(plan.cameras[1]!.local.lens, 1000);
+          assert.equal(plan.cameras[0]!.local.shutter, 120);
+          assert.equal(plan.cameras[0]!.local.motionBlurOff, false);
+        }
+        continue;
+      }
       if (orbit) {
         assert.match(fs.readFileSync(entryFile, 'utf8'), /id="orbit"[^>]*rotateY=\{-[\d.]+\}/);
         for (const [at, expected] of [
@@ -250,7 +278,7 @@ try {
     }
     const capture = path.join(
       out,
-      orbit ? 'orbit-kiko' : rig ? 'controls-kiko' : trace ? (fanout ? 'fanout-kiko' : 'chain-kiko') : mapping ? 'mapped-kiko' : 'kiko',
+      multi ? 'multi-kiko' : orbit ? 'orbit-kiko' : rig ? 'controls-kiko' : trace ? (fanout ? 'fanout-kiko' : 'chain-kiko') : mapping ? 'mapped-kiko' : 'kiko',
     );
     fs.cpSync(path.join(repo, 'engine/fixture/projects/kiko'), capture, { recursive: true });
     fs.cpSync(path.join(dir, 'components'), path.join(capture, 'components'), { recursive: true });

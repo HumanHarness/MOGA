@@ -551,8 +551,8 @@ export function checkControls(server: string, colorScheme: 'dark' | 'light', reo
   );
 }
 
-export function checkOrbit(server: string, colorScheme: 'dark' | 'light', reopen: boolean) {
-  const kind = 'orbit';
+export function checkOrbit(server: string, colorScheme: 'dark' | 'light', reopen: boolean, multi = false) {
+  const kind = multi ? 'multi' : 'orbit';
   test(
     'Kiko camera orbit ' + (reopen ? 'reopen' : 'edit'),
     async () => {
@@ -564,6 +564,7 @@ export function checkOrbit(server: string, colorScheme: 'dark' | 'light', reopen
         width: 1500,
         height: 1100,
         storage: {
+          ...(multi ? { 'moga.tabs': JSON.stringify({ width: 330 }) } : {}),
           'moga.server': server,
           'moga.native-preview': 'true',
           'moga.launcher': 'off',
@@ -594,6 +595,58 @@ export function checkOrbit(server: string, colorScheme: 'dark' | 'light', reopen
       if (app.shows('id:error-notice-close')) await press('error-notice-close');
 
       await app.waitFor('id:timeline-head-row-orbit', { timeout: 10000 });
+      if (multi) {
+        await shot(reopen ? 'reopened' : 'start');
+        await press('timeline-next-cut');
+        await shot('cut');
+        await app.keyboard.press('f11');
+        await app.wait(600);
+        await app.drag('id:timeline-clip-orbit', { x: 0, y: 0 });
+        await app.wait(700);
+        await shot(reopen ? 'saved' : 'selected');
+        expect(app.shows('id:timeline-covered-orbit-1')).toBe(true);
+        if (!reopen) {
+          const field = colorScheme === 'dark' ? 'camera-orbit-mm' : 'tsx-value-orbit-lens-field';
+          await press(field);
+          await app.waitFor('id:' + field + '-input');
+          for (let i = 0; i < 7; i++) await app.keyboard.press('backspace');
+          await app.type('id:' + field + '-input', colorScheme === 'dark' ? '26' : '780');
+          await app.submit('id:' + field + '-input');
+          await shot('edited');
+          expect(app.shows('780.00')).toBe(true);
+          await press('timeline-next-cut');
+          await shot('resume');
+          await press('playbar-undo');
+          await shot('undo');
+          await press('timeline-blur-orbit');
+          await shot('blur');
+          await press('timeline-blur-orbit');
+          await press('camera-lens-orbit');
+          await press('camera-transform-orbit');
+          await shot('transform');
+          await press('timeline-open-orbit');
+          await shot('groups');
+          await press('timeline-transform-orbit');
+          await shot('fold');
+          await press('timeline-open-orbit');
+          await press('timeline-prev-cut');
+          await app.drag('id:timeline-clip-orbit', { x: 0, y: 0 });
+          await app.keyboard.press('mod+]');
+          await app.wait(750);
+          await shot('reorder');
+          expect(app.shows('id:timeline-covered-detail-1')).toBe(true);
+          await press('playbar-undo');
+          await app.drag('id:timeline-tail-detail', { x: -68, y: 0 });
+          await shot('trim');
+          await press('playbar-undo');
+        } else {
+          await press('timeline-next-cut');
+          await press('timeline-next-cut');
+          await shot('gap');
+        }
+        expect(app.shows('id:tsx-refused')).toBe(false);
+        return;
+      }
       await shot(reopen ? 'reopened' : 'start');
       await app.keyboard.press('f7');
       await app.wait(800);
