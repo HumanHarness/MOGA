@@ -18,7 +18,11 @@ impl Backend for WebCodecs {
         true
     }
 
-    fn open_clip(&self, path: &Path) -> Result<Box<dyn Decoder>, Error> {
+    fn open_clip(
+        &self,
+        path: &Path,
+        _: Option<crate::colour::Source>,
+    ) -> Result<Box<dyn Decoder>, Error> {
         Err(err(format!(
             "{}: on the web the page decodes a clip and hands its frames in",
             path.display()

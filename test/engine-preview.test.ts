@@ -32,7 +32,7 @@ test('the engine page can pick each element of a scene, named with its scene', (
   assert.deepEqual(pickable(compiled), { title: 'opening', logo: 'opening', end: 'close' });
 });
 
-test('a reference video is a composition of its own size, rate and length that draws it whole, with its sound', () => {
+test('a reference video is a composition of its own size, rate and length that draws it whole, its file named from the project', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-ref-'));
   fs.mkdirSync(path.join(dir, 'media'));
   const clip = path.join(dir, 'media', 'clip.mp4');
@@ -53,14 +53,11 @@ test('a reference video is a composition of its own size, rate and length that d
     'yuv420p',
     clip,
   ]);
-  const { entry, files, sounds } = referencePreview(dir, 'media/clip.mp4', []);
+  const { entry, files } = referencePreview(dir, 'media/clip.mp4', []);
   const text = files[entry]!;
   assert.match(text, /<Composition id="reference" width=\{320\} height=\{180\} fps=\{25\} duration=\{2(\.\d+)?\}>/);
-  assert.match(text, /<Video id="reference-video" src=\{"[^"]+\/media\/clip\.mp4"\} x=\{160\} y=\{90\} w=\{320\} h=\{180\} \/>/);
-  assert.deepEqual(
-    sounds.map((s) => [s.id, s.src, s.video]),
-    [['reference-video', 'media/clip.mp4', true]],
-  );
+  // named from the project, as the engine's sound track then names its sound, which the stage server reads
+  assert.match(text, /<Video id="reference-video" src=\{"media\/clip\.mp4"\} x=\{160\} y=\{90\} w=\{320\} h=\{180\} \/>/);
   // an absolute path outside the project is drawn only when the project links it
   assert.throws(() => referencePreview(dir, path.join(os.tmpdir(), 'elsewhere.mp4'), []), /not linked/);
   fs.rmSync(dir, { recursive: true, force: true });

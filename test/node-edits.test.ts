@@ -373,3 +373,26 @@ test('an effect deleted leaves the chain from Draw to Output whole: what took it
   assert.deepEqual(broken(both.layer), []);
   assert.equal(parseTsx(printTree(withLayer(tree, both.layer))).root.length, 1);
 });
+
+test('an effect added goes after the last picture and Output shows it; one given a picture goes right after it', () => {
+  let l = addNode(newLayer('card'), { id: 'bg', tag: 'Rect', attrs: { fill: '"#fff"' } });
+  assert.ok(l.ok);
+  const blur = addNode(l.layer, { id: 'soft', tag: 'Blur', attrs: { radius: '{4}' } });
+  assert.ok(blur.ok);
+  const glow = addNode(blur.layer, { id: 'shine', tag: 'Glow', attrs: { radius: '{20}' } });
+  assert.ok(glow.ok);
+  assert.deepEqual(
+    glow.layer.children.map((c) => `${c.id}<${refsOf(c.attrs.in)?.join(',') ?? ''}`),
+    ['bg<', 'card-draw<bg', 'soft<card-draw', 'shine<soft', 'card-out<shine'],
+  );
+  assert.deepEqual(graphOf(glow.layer).drawn, ['bg'], 'an effect is never in Draw');
+  assert.deepEqual(broken(glow.layer), []);
+  const first = addNode(glow.layer, { id: 'shade', tag: 'Shadow' }, ['card-draw']);
+  assert.ok(first.ok);
+  assert.deepEqual(
+    first.layer.children.filter(isEffect).map((c) => `${c.id}<${refsOf(c.attrs.in)?.join(',')}`),
+    ['shade<card-draw', 'soft<shade', 'shine<soft'],
+  );
+  assert.ok(!addNode(glow.layer, { id: 'x', tag: 'Glow' }, ['bg']).ok, 'a shape is no picture an effect takes');
+  assert.ok(!addNode(glow.layer, { id: 'x', tag: 'Glow' }, ['soft', 'shine']).ok, 'an effect takes one picture');
+});

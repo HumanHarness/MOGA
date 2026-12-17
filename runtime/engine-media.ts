@@ -4,12 +4,13 @@
 // mediabunny (demuxing a byte range at a time), says when a clip's frames are (`clip`), decodes the frames asked for
 // with the browser's VideoDecoder (through mediabunny's VideoSampleSink) and hands each in (`frame`), and a picture
 // decoded by the browser (`picture`), or an SVG or a grade's .cube table as it is (`file`, the web side of the files
-// seam, crate::files). A frame goes in as the decoder's own Y′CbCr planes (NV12) where the native
-// backends would take it so (8-bit 4:2:0, limited range, BT.709 or BT.601: untagged is BT.601, as ffmpeg's), and the
-// engine turns it into RGB in its shader as natively, so every browser shows the colours a render shows; anything
-// else, or `planes: false`, as the browser's own conversion to RGBA. A clip decodes on one stream (one decoder) that
-// each ask extends forward, so playing decodes each frame once from the key frame it started at; it seeks again only
-// when the frame asked for is behind the frames it is decoding, or past a key frame they do not reach.
+// seam, crate::files). A frame goes in as the decoder's own Y′CbCr planes where the native backends would take it so
+// (NV12 for 8-bit 4:2:0 in limited range, BT.709 or BT.601: untagged is BT.601, as ffmpeg's; a clip in camera Log,
+// `interpret`, at its own depth, range and sampling), and the engine turns it into RGB in its shader as natively, so
+// every browser shows the colours a render shows; anything else, or `planes: false`, as the browser's own conversion
+// to RGBA. A clip decodes on one stream (one decoder) that each ask extends forward, so playing decodes each frame
+// once from the key frame it started at; it seeks again only when the frame asked for is behind the frames it is
+// decoding, or past a key frame they do not reach.
 import type { Input, Source, VideoSampleSink } from 'mediabunny';
 
 /** What the engine asks for, as `draw` and `pixels` answer it. */
@@ -113,42 +114,99 @@ function rgba(draw: (ctx: OffscreenCanvasRenderingContext2D) => void, w: number,
 type Buffers = { src?: Uint8Array; out?: Uint8Array };
 const sized = (b: Uint8Array | undefined, n: number) => (b?.length === n ? b : new Uint8Array(n));
 
-/** A frame's Y′CbCr planes as NV12 (Y′ rows, then Cb and Cr interleaved), with its matrix as the file tags it
- * (`tagged`: a browser fills in BT.709 for an untagged frame, where ffmpeg and the native backends take BT.601); null
- * when it is not 8-bit 4:2:0 in limited range with a matrix the engine knows, or the browser will not copy its planes. */
-async function nv12(
+/** How a frame's Y′CbCr planes are laid out, as the engine's `frame` takes them (engine/src/protocol.rs `Ycbcr`). */
+type Ycbcr = { matrix: 'bt709' | 'bt601' | 'bt2020'; sixteen: boolean; fullRange: boolean; sampling: '420' | '422' | '444' };
+
+/** The planar formats a frame's planes are copied from: bits a sample and chroma sampling (NV12 interleaves its chroma). */
+const FORMATS: Record<string, { depth: number; sampling: Ycbcr['sampling'] }> = {
+  I420: { depth: 8, sampling: '420' },
+  NV12: { depth: 8, sampling: '420' },
+  I420P10: { depth: 10, sampling: '420' },
+  I420P12: { depth: 12, sampling: '420' },
+  I422: { depth: 8, sampling: '422' },
+  I422P10: { depth: 10, sampling: '422' },
+  I422P12: { depth: 12, sampling: '422' },
+  I444: { depth: 8, sampling: '444' },
+  I444P10: { depth: 10, sampling: '444' },
+  I444P12: { depth: 12, sampling: '444' },
+};
+
+/**
+ * A frame's Y′CbCr planes (Y′ rows, then Cb and Cr interleaved, 8 bits a sample or 16 with the value in the top
+ * bits), as the engine takes them where a native backend would take the decoder's own planes too:
+ * - a clip in camera Log (`interpreted`) at its own depth, range and sampling, so its code values come in as recorded,
+ *   none cut off or rounded to 8 bits (a browser's RGBA expands limited range and clips); the matrix as the file tags
+ *   it, or BT.709 when untagged, as natively;
+ * - any other clip as NV12 when it is 8-bit 4:2:0 in limited range, with its matrix as the file tags it (`tagged`: a
+ *   browser fills in BT.709 for an untagged frame, where ffmpeg and the native backends take BT.601).
+ * Null otherwise (the browser's RGBA then), or when the browser will not copy its planes.
+ */
+async function ycbcr(
   frame: VideoFrame,
   tagged: VideoColorSpaceInit,
+  interpreted: boolean,
   keep: Buffers,
-): Promise<{ bytes: Uint8Array; w: number; h: number; matrix: 'bt709' | 'bt601' } | null> {
-  const cs = frame.colorSpace;
-  const m = tagged.matrix;
-  const matrix = m === 'bt709' ? 'bt709' : m == null || m === 'smpte170m' || m === 'bt470bg' ? 'bt601' : null;
+): Promise<{ bytes: Uint8Array; w: number; h: number; ycbcr: Ycbcr } | null> {
+  // wider than the DOM types say: mediabunny reads BT.2020 too, as the WebCodecs spec names it
+  const m: string | null | undefined = tagged.matrix;
+  const matrix =
+    m === 'bt709'
+      ? 'bt709'
+      : m === 'smpte170m' || m === 'bt470bg'
+        ? 'bt601'
+        : m === 'bt2020-ncl' && interpreted
+          ? 'bt2020'
+          : m == null
+            ? interpreted
+              ? 'bt709'
+              : 'bt601'
+            : null;
+  const format = FORMATS[frame.format ?? ''];
+  const fullRange = !!frame.colorSpace.fullRange;
   const { width: w, height: h } = frame.visibleRect ?? { width: frame.displayWidth, height: frame.displayHeight };
-  if (!matrix || cs.fullRange || (frame.format !== 'I420' && frame.format !== 'NV12') || w % 2 || h % 2) return null;
+  if (!matrix || !format || w % 2 || h % 2) return null;
+  if (!interpreted && (format.depth > 8 || format.sampling !== '420' || fullRange)) return null;
+  const { depth, sampling } = format;
+  const cw = sampling === '444' ? w : w / 2,
+    ch = sampling === '420' ? h / 2 : h;
   try {
     const src = (keep.src = sized(keep.src, frame.allocationSize()));
     const planes = await frame.copyTo(src);
-    const cw = w / 2,
-      ch = h / 2;
-    const out = (keep.out = sized(keep.out, w * h + cw * 2 * ch));
-    const y = planes[0]!;
-    for (let r = 0; r < h; r++) out.set(src.subarray(y.offset + r * y.stride, y.offset + r * y.stride + w), r * w);
-    if (frame.format === 'NV12') {
-      const uv = planes[1]!;
-      for (let r = 0; r < ch; r++) out.set(src.subarray(uv.offset + r * uv.stride, uv.offset + r * uv.stride + cw * 2), w * h + r * cw * 2);
+    const size = depth > 8 ? 2 : 1;
+    const out = (keep.out = sized(keep.out, (w * h + cw * ch * 2) * size));
+    if (depth === 8) {
+      const y = planes[0]!;
+      for (let r = 0; r < h; r++) out.set(src.subarray(y.offset + r * y.stride, y.offset + r * y.stride + w), r * w);
+      if (frame.format === 'NV12') {
+        const uv = planes[1]!;
+        for (let r = 0; r < ch; r++) out.set(src.subarray(uv.offset + r * uv.stride, uv.offset + r * uv.stride + cw * 2), w * h + r * cw * 2);
+      } else {
+        const u = planes[1]!,
+          v = planes[2]!;
+        for (let r = 0; r < ch; r++) {
+          const row = w * h + r * cw * 2;
+          for (let c = 0; c < cw; c++) {
+            out[row + 2 * c] = src[u.offset + r * u.stride + c]!;
+            out[row + 2 * c + 1] = src[v.offset + r * v.stride + c]!;
+          }
+        }
+      }
     } else {
-      const u = planes[1]!,
-        v = planes[2]!;
+      // samples are 16-bit little-endian with the value in the low bits; the engine takes it in the top bits
+      const shift = 16 - depth;
+      const at = new DataView(src.buffer, src.byteOffset, src.byteLength);
+      const o = new DataView(out.buffer, out.byteOffset, out.byteLength);
+      const [y, u, v] = [planes[0]!, planes[1]!, planes[2]!];
+      for (let r = 0; r < h; r++) for (let c = 0; c < w; c++) o.setUint16((r * w + c) * 2, at.getUint16(y.offset + r * y.stride + c * 2, true) << shift, true);
       for (let r = 0; r < ch; r++) {
         const row = w * h + r * cw * 2;
         for (let c = 0; c < cw; c++) {
-          out[row + 2 * c] = src[u.offset + r * u.stride + c]!;
-          out[row + 2 * c + 1] = src[v.offset + r * v.stride + c]!;
+          o.setUint16((row + 2 * c) * 2, at.getUint16(u.offset + r * u.stride + c * 2, true) << shift, true);
+          o.setUint16((row + 2 * c + 1) * 2, at.getUint16(v.offset + r * v.stride + c * 2, true) << shift, true);
         }
       }
     }
-    return { bytes: out, w, h, matrix };
+    return { bytes: out, w, h, ycbcr: { matrix, sixteen: depth > 8, fullRange, sampling } };
   } catch {
     return null;
   }
@@ -184,6 +242,8 @@ export function mediaDriver(
     if (!res.ok) throw new Error(`${res.status}`);
     return res.blob();
   };
+  /** Each clip's colour interpretation (colour::camera's ids) when its tags do not say what it was recorded in. */
+  const interpretations = new Map<string, string>();
   const pictures = new Set<string>();
   // what could not be opened or decoded, and why: never waited for again
   const broken = new Map<string, string>();
@@ -393,7 +453,7 @@ export function mediaDriver(
             continue;
           }
           const frame = planes ? sample.toVideoFrame() : null;
-          const yuv = frame ? await nv12(frame, clip.tagged, buffers) : null;
+          const yuv = frame ? await ycbcr(frame, clip.tagged, interpretations.has(src), buffers) : null;
           frame?.close();
           if (gone()) {
             sample.close();
@@ -402,7 +462,7 @@ export function mediaDriver(
           s.handing = index;
           if (yuv) {
             sample.close();
-            await ask({ op: 'frame', src, preview, index, width: yuv.w, height: yuv.h, nv12: yuv.matrix, turn: clip.turn }, yuv.bytes);
+            await ask({ op: 'frame', src, preview, index, width: yuv.w, height: yuv.h, ycbcr: yuv.ycbcr, turn: clip.turn }, yuv.bytes);
           } else {
             // as stored, not turned: the engine turns it
             const vf = sample.toVideoFrame();
@@ -492,5 +552,28 @@ export function mediaDriver(
       });
     }
   }
-  return { want, exact, refreshProxy };
+  /**
+   * Says what `src` was recorded in when its tags do not say: a colour interpretation's id (such as
+   * `slog3-sgamut3cine`), or null to go by its tags again. Its frames then come in as their own planes (`ycbcr`). The
+   * engine lets go of the clip and asks for it again, so it is opened again here too.
+   */
+  async function interpret(src: string, colour: string | null) {
+    if ((interpretations.get(src) ?? null) === colour) return;
+    if (colour) interpretations.set(src, colour);
+    else interpretations.delete(src);
+    await ask({ op: 'interpret', src, colour });
+    for (const [key, clip] of clips) {
+      if ((JSON.parse(key) as [string, string?])[0] !== src) continue;
+      clips.delete(key);
+      opening.delete(key);
+      previews.delete(key);
+      broken.delete(key);
+      void clip.then((c) => {
+        if (c?.stream) stop(c.stream);
+        c?.input.dispose();
+      });
+    }
+    changed();
+  }
+  return { want, exact, refreshProxy, interpret };
 }

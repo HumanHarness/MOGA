@@ -2,7 +2,7 @@
 // its answers under the names the elements were picked by (preview-stage.ts asks and hands the answers here).
 import { untracked } from 'nsh';
 import type { Region } from '../api';
-import type { PreviewBox } from '../../core/preview-boxes.ts';
+import type { PreviewBox, Quad } from '../../core/preview-boxes.ts';
 import { selection, type ElementPick } from '../store';
 import { scoped } from '../scope';
 import { picksOf } from './feedback';
@@ -11,8 +11,9 @@ import { landedPicks } from './presence-changed';
 import { litPicks } from './feedback-lit';
 
 /** Where each picked element is drawn on the frame shown, as the stage says after every frame: the outlines follow
- * them as the playhead moves, and one not on screen has none. `key` names the picks it answers for. */
-export type FollowedBox = { scene: string; layer: string; box: Region; frame?: PreviewBox };
+ * them as the playhead moves, and one not on screen has none. `key` names the picks it answers for. The engine's stage
+ * gives each box as drawn (`frame`), the web's engine stage a split text's `units` alone. */
+export type FollowedBox = { scene: string; layer: string; box: Region; frame?: PreviewBox; units?: Quad[] };
 export const followed = scoped<{ key: string; boxes: FollowedBox[] } | null>(null);
 export const picksKey = (picks: ElementPick[]) => picks.map((k) => `${k.scene}/${k.layer}`).join('|');
 /** What the stage follows: this window's picks, then others' picks and changes (presence.tsx) and lit feedback, each once. */

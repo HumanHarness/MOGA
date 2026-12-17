@@ -3760,7 +3760,7 @@ fn holds_solo(n: &Node) -> bool {
 
 /// The layer switches read once the composition is: an element off, or (while any is solo, `solo`) neither solo, in a
 /// solo one, nor holding one, is not drawn (`when` 0) nor heard; one muted, or in a muted one, is not heard (an
-/// `<Audio>`'s `volume` 0). `locked` and `label` are for people and the operations, and change nothing drawn.
+/// `<Audio>`'s or a `<Video>`'s sound, `volume` 0). `locked` and `label` are for people and the operations, and change nothing drawn.
 fn switch(nodes: &mut [Node], solo: bool, in_solo: bool, muted: bool) {
     for n in nodes {
         let own = n.bool("solo");
@@ -3770,7 +3770,7 @@ fn switch(nodes: &mut [Node], solo: bool, in_solo: bool, muted: bool) {
             n.props.insert("when", Param::Fixed(Value::Num(0.0)));
         }
         let quiet = muted || hidden || n.bool("muted");
-        if quiet && n.kind == Kind::Audio {
+        if quiet && matches!(n.kind, Kind::Audio | Kind::Video) {
             n.props.insert("volume", Param::Fixed(Value::Num(0.0)));
         }
         if hidden || quiet {
@@ -10224,7 +10224,18 @@ impl Comp {
             paths: &self.paths,
             measure,
         };
-        crate::boxes::boxes(&frame, &marks, ids, &|i: &Item| cx.text_size(i))
+        let units = |i: &Item| match i {
+            Item::Text {
+                text,
+                split: Some(split),
+                ..
+            } => unit_runs(text, split, |r| cx.span_box(i, r))
+                .into_iter()
+                .map(|u| u.at)
+                .collect(),
+            _ => vec![],
+        };
+        crate::boxes::boxes(&frame, &marks, ids, &|i: &Item| cx.text_size(i), &units)
     }
 
     /// What is drawn under a frame point at `t`, front to back, as solo and hide show it ([`crate::boxes::hit`]).
