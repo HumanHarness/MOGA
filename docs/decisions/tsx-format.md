@@ -248,6 +248,12 @@ order they play; a clip is any element with its own `start` and `duration` (a vi
   order), `film/gap` (warning: a stretch of track 1 with no clip shows the ground; a gap may be meant), and
   `track/place` (error: a `<Track>` anywhere but straight in a track composition, or anything drawn straight in one).
   `timeline` other than `"tracks"` is `bad-value`; a layer composition leaves it out.
+- A JSON track composition converts to this form (`engine/convert-core.ts` `tracks`, #1845): a `<Track>` for each of its
+  tracks, bottom first, with the track's switches (`sync={false}` too) and its clips in time order, each with its own
+  switches; the converter compiles with every switch on and writes them as the document has them, in any composition.
+  A video's sound stays in its clip. What the document breaks is kept and reported, not dropped: clips that overlap on a
+  track go on a track of their own just above it, anything on no track on a track of its own under the others. A
+  track's `name` has no place (a track is named by its place) and is reported, as are a video's sound volume and fades.
 
 <a id="presets"></a>
 
