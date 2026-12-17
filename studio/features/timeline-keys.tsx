@@ -18,6 +18,7 @@ import { op, rpc } from '../api';
 import { here, scoped } from '../scope';
 import { keyParams, loadKeys, opened, rows, type Opened } from './timeline-rows';
 import { TREE_STEP, tsxKeyToggle } from './timeline-tree';
+import { textKeyRows } from './unit-rows';
 import { panelMoments, snapLine } from './timeline-snapping';
 import { SNAP_PX, snapBy } from './timeline-snap';
 import { playhead, refresh, tell, timelineComposition } from '../store';
@@ -39,7 +40,7 @@ import { keyLit, lit } from './feedback-lit';
 export type KeyParam = ElementParams['params'][number];
 
 /** A diamond's size, and how far a key row's header is indented under its layer's (px). */
-const INDENT = 28;
+export const INDENT = 28;
 /** A keyframe row's height: its number field (28) with room above and below. */
 export const KEY_ROW = 34;
 /** A diamond's press target (px). */
@@ -95,6 +96,8 @@ export function keyRowsOf(r: TimelineRow): (KeyParam | CameraSection)[] {
   const how = opened()[r.id];
   const p = keyParams()[r.id];
   if (!how || !p) return [];
+  // a text's animator is a group of its own, after its other values (unit-rows.ts)
+  if (p.tag === 'Text') return textKeyRows(p, how === 'all');
   const keys = p.params.filter((x) => x.keyable && (how === 'all' || x.stops?.length));
   if (r.tsx?.tag !== 'Camera' || how !== 'all') return keys;
   const list: (KeyParam | CameraSection)[] = [];
@@ -141,7 +144,7 @@ export function KeyHeader(props: { row: TimelineRow & { depth?: number }; param:
   return (
     <View
       class="flex-row items-center gap-(--space-1)"
-      style={{ height: KEY_ROW, paddingLeft: INDENT + (props.row.depth ?? 0) * TREE_STEP }}
+      style={{ height: KEY_ROW, paddingLeft: INDENT + ((props.row.depth ?? 0) + (props.param.group === 'units' ? 1 : 0)) * TREE_STEP }}
       testID={`timeline-key-head-${id}`}
     >
       {/* its name pressed picks all its keyframes, as in After Effects */}

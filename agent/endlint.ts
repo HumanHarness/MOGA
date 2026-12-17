@@ -24,8 +24,19 @@ function layersOf(input: unknown): string[] | null {
   return null;
 }
 
-/** Notes what a call changed; true when it changed a composition. */
+/** File tools that write: ours (files.ts) and Claude Code's, which name the file by path or file_path. */
+const FILE_WRITES = /^(write|edit|Write|Edit|MultiEdit)$/;
+
+/** Notes what a call changed; true when it changed a composition. A file tool's change to a composition written in
+ * TSX may touch any of its elements. */
 export function touch(touched: Touched, name: string, input: unknown): boolean {
+  if (FILE_WRITES.test(name)) {
+    const file = rec(input).path ?? rec(input).file_path;
+    const c = typeof file === 'string' ? /(?:^|[\\/])compositions[\\/]([^\\/]+)\.tsx$/.exec(file)?.[1] : undefined;
+    if (!c) return false;
+    touched.set(c, null);
+    return true;
+  }
   const c = rec(input).composition;
   if (!EDITS.test(name) || typeof c !== 'string') return false;
   const ls = layersOf(input);

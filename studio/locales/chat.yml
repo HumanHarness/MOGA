@@ -431,6 +431,16 @@ chat.media.image:
   de: 'Bild'
   fr: 'Image'
   pt: 'Imagem'
+chat.media.file:
+  en: 'File'
+  zh: '文件'
+  zh-Hant: '檔案'
+  ja: 'ファイル'
+  ko: '파일'
+  es: 'Archivo'
+  de: 'Datei'
+  fr: 'Fichier'
+  pt: 'Arquivo'
 chat.media.lut:
   en: 'Look'
   zh: '调色风格'
