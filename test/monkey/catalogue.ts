@@ -3,6 +3,7 @@
 // sequences of enabled operations through the real registry, and checks the frame keys after each one; the same
 // sequences feed the cold-render oracle and the model (docs/decisions/render-graph.md, "Operations as states and
 // actions").
+import { basename as base } from 'node:path';
 import { cannotCollapse } from '../../core/collapse.ts';
 import { PLACEMENT_PROPS } from '../../core/placement.ts';
 import { propsOf, type PropType } from '../../core/props.ts';
@@ -236,7 +237,6 @@ export const LUTS: Record<string, string> = {
 export type FileKind = 'video' | 'image' | 'lut';
 /** What a file is, by its extension. */
 export const kindOfFile = (f: string): FileKind => (f.endsWith('.mp4') ? 'video' : f.endsWith('.cube') ? 'lut' : 'image');
-const base = (f: string) => f.slice(f.lastIndexOf('/') + 1);
 /** Names import brings a new file in under, and where it puts each (a colour look goes to media/luts/). */
 const NEW = ['new.mp4', 'new.png', 'new.cube'];
 const newAt = (n: string) => (kindOfFile(n) === 'lut' ? 'media/luts/' : 'media/') + n;

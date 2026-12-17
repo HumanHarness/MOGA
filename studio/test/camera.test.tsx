@@ -29,17 +29,40 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.press('id:settings-camera-on');
     await app.waitFor('id:camera-feed', { timeout: 10000 });
     await app.waitFor('id:rail-camera', { timeout: 5000 });
-    await app.waitFor('id:camera-zoom-in', { timeout: 5000 });
     await app.wait(3000);
-    // the body is the picture alone: the choice of camera and the mirror are in the header
+    const more = 'id:header-more-camera';
+    const menu = 'id:header-menu-camera';
+    const reveal = async (id: string) => {
+      if (!app.shows(id)) {
+        await app.press(more);
+        await app.waitFor(id);
+      }
+    };
+    const close = async () => {
+      if (app.shows(menu)) {
+        await app.keyboard.press('escape');
+        await app.waitUntil(() => !app.shows(menu));
+      }
+    };
+    const act = async (id: string) => {
+      await reveal(id);
+      await app.press(id);
+      await close();
+    };
     const panel = app.layout('id:panel-camera')!;
     const tile = app.layout('id:camera-feed')!;
     for (const id of ['camera-device', 'camera-mirror', 'camera-zoom-in', 'camera-zoom-out']) {
-      const b = app.layout(`id:${id}`)!;
-      expect(b.y).toBeGreaterThan(panel.y - 1);
-      expect(b.y + b.height).toBeLessThan(tile.y);
+      const visible = app.shows('id:' + id);
+      await reveal('id:' + id);
+      const b = app.layout('id:' + id)!;
+      const box = visible ? panel : app.layout(menu)!;
+      expect(b.x >= box.x && b.x + b.width <= box.x + box.width).toBe(true);
+      expect(b.y >= box.y && b.y + b.height <= (visible ? tile.y : box.y + box.height)).toBe(true);
+      await close();
     }
+    await reveal('id:camera-zoom-in');
     expect(app.shows('label:1×')).toBe(true);
+    await close();
     await app.screenshot(out(`camera-panel-${colorScheme}`));
 
     // dragged by its handle to the window's right edge: a tall, narrow column, and the picture still whole in it
@@ -53,10 +76,12 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.screenshot(out(`camera-moved-${colorScheme}`));
 
     // zoomed in, the picture is cut to the whole body (taller than the 4:3 tile was) and covers it
-    await app.press('id:camera-zoom-in');
-    await app.press('id:camera-zoom-in');
+    await act('id:camera-zoom-in');
+    await act('id:camera-zoom-in');
     await app.wait(300);
+    await reveal('id:camera-zoom-in');
     expect(app.shows('label:2×')).toBe(true);
+    await close();
     const mask = app.layout('id:camera-feed')!;
     expect(mask.height).toBeGreaterThan(feed.height + 1);
     const covers = () => {
@@ -78,7 +103,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     const dragged = covers();
     expect(Math.round(dragged.x - before.x)).toBe(40);
     expect(Math.round(dragged.y - before.y)).toBe(0);
-    await app.press('id:camera-mirror');
+    await act('id:camera-mirror');
     await app.wait(200);
     const flipped = covers();
     await app.drag('id:camera-pan', { x: 40, y: 0 });
@@ -90,18 +115,20 @@ for (const colorScheme of ['light', 'dark'] as const) {
     const edge = covers();
     expect(Math.round(edge.x)).toBe(Math.round(mask.x));
     expect(Math.round(edge.y)).toBe(Math.round(mask.y));
-    await app.press('id:camera-mirror');
+    await act('id:camera-mirror');
 
     // back out to 1×: the whole picture again, nothing to drag
-    await app.press('id:camera-zoom-out');
-    await app.press('id:camera-zoom-out');
+    await act('id:camera-zoom-out');
+    await act('id:camera-zoom-out');
     await app.wait(300);
+    await reveal('id:camera-zoom-in');
     expect(app.shows('label:1×')).toBe(true);
+    await close();
     expect(Math.round((app.layout('id:camera-feed')!.width / app.layout('id:camera-feed')!.height) * 3)).toBe(4);
 
     // fill: at 1× the picture is cropped to the tall column and fills it; the crop pans sideways, never past an edge
     const tile1 = app.layout('id:camera-feed')!;
-    await app.press('id:camera-fit');
+    await act('id:camera-fit');
     await app.wait(300);
     const body = app.layout('id:camera-feed')!;
     expect(body.height).toBeGreaterThan(tile1.height + 1);
@@ -113,13 +140,14 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.wait(200);
     const p1 = app.layout('id:camera-picture')!;
     expect(Math.round(p1.x + p1.width)).toBe(Math.round(body.x + body.width));
-    await app.press('id:camera-fit');
+    await act('id:camera-fit');
     await app.wait(300);
     expect(Math.round(app.layout('id:camera-feed')!.height)).toBe(Math.round(tile1.height));
 
     // the choice of camera is a menu of the header's switch, each camera an icon and its name
+    await reveal('id:camera-device');
     await app.press('id:camera-device');
     await app.wait(300);
     await app.screenshot(out(`camera-devices-${colorScheme}`));
-  }, 60000);
+  }, 120000);
 }

@@ -192,7 +192,7 @@ export function snapshot(dir: string) {
   const walk = (d: string) => {
     for (const e of fs.readdirSync(d, { withFileTypes: true })) {
       const p = path.join(d, e.name);
-      const rel = path.relative(dir, p);
+      const rel = path.relative(dir, p).split(path.sep).join('/');
       if (rel.startsWith('.moga') || rel.startsWith('history') || rel.startsWith('.')) continue;
       if (e.isDirectory()) walk(p);
       else out[rel] = fs.readFileSync(p, 'utf8');

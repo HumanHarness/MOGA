@@ -3,6 +3,7 @@
 // language the film is not drawn in, conversations, linked codebases, taste rules, documents, kept sites nothing
 // uses, and clean. Each is `silent`: test/monkey.test.ts holds the film's keys after it to the keys before. A kept
 // site let go is not: its colours leave the tokens, and a frame's key holds every token.
+import { fileURLToPath } from 'node:url';
 import { LABELS } from '../../core/labels.ts';
 import { flat, OUTSIDE, pick, type Operation, type Scope } from './catalogue.ts';
 import { SITES } from './fixture.ts';
@@ -236,4 +237,4 @@ export const QUIET: Operation[] = [
 ];
 
 /** A folder of this repository with no design tokens or components, linked as the product's codebase. */
-export const CODEBASE = new URL('../../design', import.meta.url).pathname;
+export const CODEBASE = fileURLToPath(new URL('../../design', import.meta.url));
