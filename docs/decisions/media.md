@@ -88,7 +88,10 @@ buffer then holds the frame in place of its pixels, which go back to the decoder
 is held once (#1822: staged alongside its pixels, it had cost 300–600 MB more on BEAR-PC); a frame drawn again after its
 texture was let go is copied from it again, and the CPU, which never reads a preview frame, reads it back from the GPU.
 The buffer is mapped again once the picture is dropped and the GPU has read it. The buffers are bounded by the read-ahead
-budget (`AHEAD_BYTES`); a frame past it keeps its pixels and is uploaded from them as before.
+budget (`AHEAD_BYTES`); a frame past it keeps its pixels and is uploaded from them as before. A decoder that packs its frames row by row
+(craft's ProRes and DNx, libav's NV12 and 4:2:0 frames) packs them straight into such a buffer (`staging::pack`), one
+pass over the frame instead of a pack and a copy: 4K ProRes HQ from 39.5 to 34.2 ms a frame decoded, packed and staged
+on a 4-core Linux container (#1822).
 
 **Below in priority, never on slower cores (#1822).** On a computer with performance and efficiency cores the system
 sends work it judges to be in the background to the efficiency cores: Windows 11 throttles (EcoQoS) a process with no

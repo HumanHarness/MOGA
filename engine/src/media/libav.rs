@@ -661,51 +661,55 @@ impl Clip {
             };
             let (w, h) = self.size;
             let layout = self.layout();
-            let mut buf = self.pool.take(layout.bytes(w, h));
             let f = &*src;
             let same = f.width as u32 == w && f.height as u32 == h;
             let format = f.format;
-            if same
+            // a frame decoded without an alpha plane (any but ProRes 4444, VP9 or HEVC with alpha) is opaque
+            let desc =
+                ff::av_pix_fmt_desc_get(std::mem::transmute::<c_int, ff::AVPixelFormat>(format));
+            let opaque = !desc.is_null() && (*desc).flags & ff::AV_PIX_FMT_FLAG_ALPHA as u64 == 0;
+            // the decoder's row of plane `i`
+            let line = |i: usize, y: usize, n: usize| {
+                std::slice::from_raw_parts(f.data[i].add(y * f.linesize[i] as usize), n)
+            };
+            // straight into the buffer the renderer copies from, when it does (`staging::pack`)
+            let mut p = if same
                 && matches!(layout, Layout::Nv12(_))
                 && format == ff::AVPixelFormat::AV_PIX_FMT_NV12 as c_int
             {
-                copy_plane(f.data[0], f.linesize[0], w as usize, h as usize, &mut buf);
-                let luma = (w * h) as usize;
-                copy_plane(
-                    f.data[1],
-                    f.linesize[1],
-                    w as usize,
-                    h as usize / 2,
-                    &mut buf[luma..],
-                );
+                super::staging::pack(w, h, layout, opaque, &self.pool, |plane, y, row| {
+                    row.copy_from_slice(line(plane, y, row.len()))
+                })
             } else if same
                 && matches!(layout, Layout::Nv12(_))
                 && format == ff::AVPixelFormat::AV_PIX_FMT_YUV420P as c_int
             {
-                copy_plane(f.data[0], f.linesize[0], w as usize, h as usize, &mut buf);
-                let luma = (w * h) as usize;
-                let (cw, ch) = (w as usize / 2, h as usize / 2);
-                for y in 0..ch {
-                    let u =
-                        std::slice::from_raw_parts(f.data[1].add(y * f.linesize[1] as usize), cw);
-                    let v =
-                        std::slice::from_raw_parts(f.data[2].add(y * f.linesize[2] as usize), cw);
-                    let row = &mut buf[luma + y * cw * 2..luma + (y + 1) * cw * 2];
-                    for x in 0..cw {
-                        row[2 * x] = u[x];
-                        row[2 * x + 1] = v[x];
+                super::staging::pack(w, h, layout, opaque, &self.pool, |plane, y, row| {
+                    if plane == 0 {
+                        row.copy_from_slice(line(0, y, row.len()));
+                        return;
                     }
-                }
+                    let cw = row.len() / 2;
+                    for ((o, &u), &v) in row
+                        .as_chunks_mut::<2>()
+                        .0
+                        .iter_mut()
+                        .zip(line(1, y, cw))
+                        .zip(line(2, y, cw))
+                    {
+                        *o = [u, v];
+                    }
+                })
             } else {
+                let mut buf = self.pool.take(layout.bytes(w, h));
                 self.scale(src, &mut buf)?;
-            }
-            let mut p = Picture::new(w, h, layout, buf, self.turn);
-            // a frame decoded without an alpha plane (any but ProRes 4444, VP9 or HEVC with alpha) is opaque
-            let desc =
-                ff::av_pix_fmt_desc_get(std::mem::transmute::<c_int, ff::AVPixelFormat>(format));
-            p.opaque = !desc.is_null() && (*desc).flags & ff::AV_PIX_FMT_FLAG_ALPHA as u64 == 0;
+                let mut p = Picture::new(w, h, layout, buf, self.turn);
+                p.opaque = opaque;
+                p.pool = Some(self.pool.clone());
+                p
+            };
+            p.turn = self.turn;
             p.colour = self.colour;
-            p.pool = Some(self.pool.clone());
             Ok(p)
         }
     }

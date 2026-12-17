@@ -148,7 +148,7 @@ impl Clip {
     }
 
     /// Packs a frame's planes as its picture lays them out ([`Layout::Yuv`], 16 bits a sample, the value in the top
-    /// bits; an RGB frame's as 16-bit RGBA) into a buffer of the pool.
+    /// bits; an RGB frame's as 16-bit RGBA): into the buffer its renderer copies from, else a buffer of the pool.
     fn picture(&self, f: Planar) -> Result<Picture, Error> {
         let (w, h) = f.size;
         let [primaries, transfer, matrix] = f.tags;
@@ -189,36 +189,55 @@ impl Clip {
                 alpha: f.alpha.is_some(),
             })
         };
-        let mut px = self.pool.take(layout.bytes(w, h));
-        let out = px.as_chunks_mut::<2>().0;
         let [a, b, c] = f.planes;
-        if f.rgb {
-            // G, B, R planes into R, G, B, A
-            for (i, o) in out.as_chunks_mut::<4>().0.iter_mut().enumerate() {
-                let alpha = f.alpha.map_or(65535, |p| full(p[i]));
-                *o = [top(c[i]), top(a[i]), top(b[i]), alpha].map(u16::to_le_bytes);
-            }
-        } else {
-            let n = (w * h) as usize;
-            let (luma, rest) = out.split_at_mut(n);
-            for (o, &v) in luma.iter_mut().zip(a) {
-                *o = top(v).to_le_bytes();
-            }
-            let cn = b.len();
-            let (chroma, alpha) = rest.split_at_mut(cn * 2);
-            for ((o, &cb), &cr) in chroma.as_chunks_mut::<2>().0.iter_mut().zip(b).zip(c) {
-                *o = [top(cb).to_le_bytes(), top(cr).to_le_bytes()];
-            }
-            if let Some(p) = f.alpha {
-                for (o, &v) in alpha.iter_mut().zip(p) {
-                    *o = full(v).to_le_bytes();
+        let (w, cw) = (w as usize, f.sampling.chroma(w, h).0 as usize);
+        // straight into the buffer the renderer copies from, when it does (`staging::pack`)
+        let mut p = super::staging::pack(
+            f.size.0,
+            h,
+            layout,
+            f.alpha.is_none(),
+            &self.pool,
+            |plane, y, row| {
+                let out = row.as_chunks_mut::<2>().0;
+                match plane {
+                    // G, B, R planes into R, G, B, A
+                    _ if f.rgb => {
+                        let at = y * w;
+                        for (i, o) in out.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+                            let alpha = f.alpha.map_or(65535, |p| full(p[at + i]));
+                            *o = [top(c[at + i]), top(a[at + i]), top(b[at + i]), alpha]
+                                .map(u16::to_le_bytes);
+                        }
+                    }
+                    0 => {
+                        for (o, &v) in out.iter_mut().zip(&a[y * w..(y + 1) * w]) {
+                            *o = top(v).to_le_bytes();
+                        }
+                    }
+                    1 => {
+                        let at = y * cw;
+                        for ((o, &cb), &cr) in out
+                            .as_chunks_mut::<2>()
+                            .0
+                            .iter_mut()
+                            .zip(&b[at..at + cw])
+                            .zip(&c[at..at + cw])
+                        {
+                            *o = [top(cb).to_le_bytes(), top(cr).to_le_bytes()];
+                        }
+                    }
+                    _ => {
+                        let alpha = f.alpha.expect("a third plane is alpha");
+                        for (o, &v) in out.iter_mut().zip(&alpha[y * w..(y + 1) * w]) {
+                            *o = full(v).to_le_bytes();
+                        }
+                    }
                 }
-            }
-        }
-        let mut p = Picture::new(w, h, layout, px, self.turn);
+            },
+        );
+        p.turn = self.turn;
         p.colour = colour;
-        p.opaque = f.alpha.is_none();
-        p.pool = Some(self.pool.clone());
         Ok(p)
     }
 }
