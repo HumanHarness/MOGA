@@ -33,7 +33,7 @@ function wav(): Buffer {
   return b;
 }
 
-test('add_sound puts an <Audio> under a TSX composition, for its time in a clock group', async () => {
+test('add_sound puts an <Audio> under a TSX composition, with its own time', async () => {
   const dir = tmpProject();
   fs.mkdirSync(path.join(dir, 'compositions'), { recursive: true });
   fs.mkdirSync(path.join(dir, 'media'), { recursive: true });
@@ -44,10 +44,7 @@ test('add_sound puts an <Audio> under a TSX composition, for its time in a clock
   const r = await run('add_sound', { composition: 'film', src: 'media/Theme Song.wav', at: 2, in: 1.5, volume: 0.8, fadeOut: 1 });
   assert.deepEqual([r.element.id, r.element.start, r.element.end], ['theme-song', 2, 8]);
   const text = fs.readFileSync(path.join(dir, 'compositions', 'film.tsx'), 'utf8');
-  assert.match(
-    text,
-    /<Group id="theme-song@time" duration=\{6\} start=\{2\}>\n\s*<Audio id="theme-song" fadeOut=\{1\} offset=\{1.5\} src="media\/Theme Song.wav" volume=\{0.8\} \/>/,
-  );
+  assert.match(text, /<Audio id="theme-song" duration=\{6\} fadeOut=\{1\} offset=\{1.5\} src="media\/Theme Song.wav" start=\{2\} volume=\{0.8\} \/>/);
   await assert.rejects(run('add_sound', { composition: 'film', src: 'media/none.wav' }), /no file at media\/none.wav/);
   await assert.rejects(run('add_sound', { composition: 'film', src: 'media/Theme Song.wav', id: 'theme-song' }), /already an element/);
   await run('undo', {});

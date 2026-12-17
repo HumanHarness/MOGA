@@ -58,7 +58,7 @@ export function Field(props: {
   if (props.control().speed && v.kind === 'number') return <SpeedField at={props.at} v={v} id={props.id} />;
   if (v.kind === 'number' || (v.kind === 'keys' && v.numeric)) {
     const tree = untracked(tsxState).tree;
-    const offset = props.param?.node?.offset ?? (tree ? attributeOffset(tree, props.at.node, name) : 0);
+    const offset = props.param?.node?.offset ?? (tree ? attributeOffset(tree, props.at.node) : 0);
     const focus = () => {
       if (props.param && filtered() !== props.param.name) focusParam(props.param.name);
     };
