@@ -20,7 +20,7 @@ const madeFor = (tl: unknown) => {
   return made.stills;
 };
 
-/** Above baking a second ahead (bake-preview.ts: 5000 down), below what bake, then play waits for (10000 down). */
+/** Above routine background work, below the library's on-screen covers (library-cover.tsx SOON). */
 const PRIORITY = 7000;
 
 /** The stage drew the frame at `t` (frame-owed.ts shown): its picture is made when the Studio is next quiet, unless it

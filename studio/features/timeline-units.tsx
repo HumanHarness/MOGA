@@ -45,7 +45,7 @@ export function UnitsLane(props: { row: TimelineRow; x: (t: number) => number; p
   const a = () => animatorFrom(keyParams()[id]);
   const span = () => {
     const now = a();
-    return now?.split ? cascade(now.times, now.stagger, now.units ?? 1) : null;
+    return now?.split ? cascade(now.times, now.delays) : null;
   };
   const at = (t: number) => props.x((a()?.start ?? 0) + t);
   const locked = () => !!props.row.locked || !!props.row.layer?.locked;
@@ -70,7 +70,7 @@ export function UnitsLane(props: { row: TimelineRow; x: (t: number) => number; p
     const now = a();
     if (!now?.units || locked()) return;
     const to = to0 + (inContent(e).pageX - x0) * props.per();
-    staggerDraft.set({ ...staggerDraft(), [id]: staggerTo(now.times, now.units, to) });
+    staggerDraft.set({ ...staggerDraft(), [id]: staggerTo(now.times, now.units, to, now.from) });
   };
   const release = () => {
     const d = staggerDraft()[id];

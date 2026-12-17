@@ -16,14 +16,14 @@ export const SPEED_OPERATIONS: Operation[] = [
   {
     name: 'set_speed',
     fr: 'FR1',
-    description: `Play a video element at another constant speed (0 to ${MAX_SPEED}: 2 is twice as fast, 0.5 half, 0 one still frame), as an editor's speed control does. keep "source" (default) shows the same stretch of its file, so it ends sooner or later: its duration changes and its keyframes are drawn together or apart with it (After Effects' time stretch); keep "duration" keeps its length and shows more or less of the file. A speed that changes over time is keyframes on its speed (edit_elements keyframes speed: its source time is the speed integrated over time, so a ramp eases and a stretch at 0 holds a frame), and a remapped time is its time; both are refused here. Answers its window and speed.`,
+    description: `Play a video or audio element at another constant speed (0 to ${MAX_SPEED}: 2 is twice as fast, 0.5 half, 0 one still frame), as an editor's speed control does. keep "source" (default) shows the same stretch of its file, so it ends sooner or later: its duration changes and its keyframes are drawn together or apart with it (After Effects' time stretch); keep "duration" keeps its length and shows more or less of the file. A speed that changes over time is keyframes on its speed (edit_elements keyframes speed: its source time is the speed integrated over time, so a ramp eases and a stretch at 0 holds a frame), and a remapped time is its time; both are refused here. Answers its window and speed.`,
     mutates: true,
     input: {
       type: 'object',
       required: ['composition', 'element', 'speed'],
       properties: {
         composition: { type: 'string', description: 'The composition (written in TSX)' },
-        element: { type: 'string', description: 'The video element, by id' },
+        element: { type: 'string', description: 'The video or audio element, by id' },
         speed: { type: 'number', minimum: 0, maximum: MAX_SPEED, description: '1 as recorded, 2 twice as fast, 0.5 half, 0 a still frame' },
         keep: { type: 'string', enum: ['source', 'duration'], description: 'What stays: the stretch of the file it shows (default), or its length' },
       },

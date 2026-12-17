@@ -31,7 +31,6 @@ import { SoundFrame } from './sound-frame';
 import { DocStage } from './preview-document';
 import { TabSide } from './tab-column';
 import { ExportButton } from './export';
-import { BakeCount, BakePlayButton } from './bake-play';
 import { PreviewQuality } from './preview-quality-menu';
 import { CompareBar, CompareStage, compareFrame, comparing } from './compare';
 import { ExitCompare, RevertButton } from './history';
@@ -145,20 +144,20 @@ function PickedRegion(props: { width: number }) {
         when={s()!.path}
         else={
           <View
-            class="absolute bg-primary/12"
+            class="absolute"
             style={{ left: s()!.region!.x * k(), top: s()!.region!.y * k(), width: s()!.region!.w * k(), height: s()!.region!.h * k(), pointerEvents: 'none' }}
             testID="picked-region"
           >
-            {/* the marquee's own solid 2 pt edge, so it stays as drawn while the playhead moves through its stretch */}
-            <View class="absolute inset-x-0 top-0 h-0.5 bg-primary" />
-            <View class="absolute inset-x-0 bottom-0 h-0.5 bg-primary" />
-            <View class="absolute inset-y-0 left-0 w-0.5 bg-primary" />
-            <View class="absolute inset-y-0 right-0 w-0.5 bg-primary" />
+            {/* the marquee's own solid 2 pt edge in the annotation red, so it stays as drawn while the playhead moves through its stretch */}
+            <View class="absolute inset-x-0 top-0 h-0.5 bg-annotation" />
+            <View class="absolute inset-x-0 bottom-0 h-0.5 bg-annotation" />
+            <View class="absolute inset-y-0 left-0 w-0.5 bg-annotation" />
+            <View class="absolute inset-y-0 right-0 w-0.5 bg-annotation" />
           </View>
         }
       >
-        {/* the region stays as it was drawn (a box, or a lasso), in the same fill and edge */}
-        <Outline points={s()!.path!.map(([x, y]) => [x * k(), y * k()] as [number, number])} fill={0.12} testID="picked-region" />
+        {/* the region stays as it was drawn (a box, or a lasso), in the same edge */}
+        <Outline points={s()!.path!.map(([x, y]) => [x * k(), y * k()] as [number, number])} testID="picked-region" />
       </If>
     </If>
   );
@@ -355,19 +354,15 @@ function Canvas(props: { width: number; height: number; onDown?: () => void; zoo
         testID="inspector"
       >
         <If when={trail().length >= 2}>
-          <Outline points={trail()} fill={0.2} testID="lasso" />
+          <Outline points={trail()} testID="lasso" />
         </If>
         <If when={!trail().length && box() && (box()!.w >= DRAG_SLOP || box()!.h >= DRAG_SLOP)}>
-          {/* a clear fill with a solid 2 pt edge, so it reads over any frame, light or dark */}
-          <View
-            class="absolute bg-primary/20"
-            style={{ left: box()!.x, top: box()!.y, width: box()!.w, height: box()!.h, pointerEvents: 'none' }}
-            testID="marquee"
-          >
-            <View class="absolute inset-x-0 top-0 h-0.5 bg-primary" />
-            <View class="absolute inset-x-0 bottom-0 h-0.5 bg-primary" />
-            <View class="absolute inset-y-0 left-0 w-0.5 bg-primary" />
-            <View class="absolute inset-y-0 right-0 w-0.5 bg-primary" />
+          {/* a solid 2 pt edge in the annotation red and nothing inside: a tint over it would change the colours being judged */}
+          <View class="absolute" style={{ left: box()!.x, top: box()!.y, width: box()!.w, height: box()!.h, pointerEvents: 'none' }} testID="marquee">
+            <View class="absolute inset-x-0 top-0 h-0.5 bg-annotation" />
+            <View class="absolute inset-x-0 bottom-0 h-0.5 bg-annotation" />
+            <View class="absolute inset-y-0 left-0 w-0.5 bg-annotation" />
+            <View class="absolute inset-y-0 right-0 w-0.5 bg-annotation" />
           </View>
         </If>
       </View>
@@ -555,11 +550,8 @@ const FRAME_TOP = 16;
  * it is --space-5 here and the body's --space-3, or the column's own --space-3 (tab-column.tsx). */
 const FRAME_LEFT = 24;
 const FRAME_RIGHT = 16;
-/** How wide the control row must be for 批注 to say its name; narrower, it is its icon, as tall as play beside it. Where
- * the preview bakes, bake, then play sits between them (40 px and a gap). */
-const ROW_WORDS = WEB ? 480 : 532;
-/** The room the right group must have free at its left for how far a bake, then play is (BakeCount, "55 / 55 秒"). */
-const COUNT_ROOM = 88;
+/** How wide the control row must be for 批注 to say its name; narrower, it is its icon, as tall as play beside it. */
+const ROW_WORDS = 480;
 
 /** An action's name with its keys as this platform writes them, for a tooltip; the name alone when it has none. */
 const withKeys = (label: string, id: string) => (keyLabel(id) ? tr('preview.with_keys', { label, keys: keyLabel(id) }) : label);
@@ -570,7 +562,6 @@ export function PreviewPane() {
   const jump = signal('');
   const rowWidth = signal(0);
   /** The right group's free room at its left (its controls sit at its right end). */
-  const restRoom = signal(0);
   // the frame fits the room it has, by width and by height, at the composition's aspect
   const room = signal({ width: 0, height: 0 });
   // zoomed in, the frame grows past its box up to the whole room and is cut to it (preview-zoom.tsx)
@@ -675,10 +666,6 @@ export function PreviewPane() {
                       <If when={tsxShown() && !comparing() && ready()}>
                         <TakeButton tool={take} />
                       </If>
-                      {/* bake the seconds from here on, then play them at the film's rate (bake-play.tsx) */}
-                      <If when={!soundTab()}>
-                        <BakePlayButton />
-                      </If>
                       {/* 批注 (item-notes.tsx); nothing to write on a project this device only views (a link's view, a reader) */}
                       <If when={(composition() || noteOn()) && !viewOnlyNow()}>
                         <CommentButton words={rowWidth() >= ROW_WORDS} />
@@ -708,13 +695,7 @@ export function PreviewPane() {
                       </If>
                     </View>
                     <View class="min-w-0 shrink grow flex-row items-center justify-end" testID="tool-row-rest">
-                      {/* how many seconds bake, then play has baked, over the room left of the group, if there is enough
-                      (bake-play.tsx): laid over it, so showing it moves nothing */}
-                      <BakeCount room={restRoom() >= COUNT_ROOM} />
-                      <View
-                        class="min-w-0 shrink flex-row flex-wrap items-center justify-end gap-(--space-3)"
-                        onLayout={(e) => restRoom.set(e.bounds.origin.x)}
-                      >
+                      <View class="min-w-0 shrink flex-row flex-wrap items-center justify-end gap-(--space-3)">
                         {/* an element's tab with keyframes: snapping time to them on and off (param-keys.tsx) */}
                         <SnapToggle />
                         {/* the curve area under the track opened and shut (curve-area.tsx) */}
