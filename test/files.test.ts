@@ -291,7 +291,8 @@ test('read narrows a timeline by track, clip id and half-open frame range, then 
   const tools = fileTools(input(dir));
   const read = (args: Record<string, unknown> = {}) => tools.call('read', { path: file, ...args });
   const all = await read();
-  assert.match(all.text, /x=\[110 keys\]/);
+  assert.doesNotMatch(all.text, /x=|110 keys/);
+  assert.match((await read({ elements: ['now'], detail: 'properties' })).text, /"attr":"x".*"keys":110/);
   assert.doesNotMatch(all.text, /value:/);
   const range = { from: 6, to: 10 };
   const time = await read(range);
@@ -371,4 +372,86 @@ test('filtered full pages resume on the same source line without repeating a sib
   assert.equal(first.text, '     1\t' + a + '\n[read on with offset 1, column ' + column + ']');
   const last = await tools.call('read', { ...q, offset: 1, column });
   assert.equal(last.text, '     1\t' + b);
+});
+
+test('read opens one graph, then one property at a time without changing the timeline clock', async () => {
+  const dir = project();
+  const file = 'compositions/deep.tsx';
+  const keys = Array.from({ length: 91 }, (_, i) => `{at:${i / 10},value:${i}}`).join(',');
+  const layer = (id: string, start: number) =>
+    `<Layer id="${id}" start={${start}} duration={9} x={[${keys}]}><Rect id="dot" w={88} x={[${keys}]} /><Draw id="paint" in={[ref("dot")]} /><Output id="out" in={ref("paint")} /></Layer>`;
+  const src = `export default <Composition id="deep" duration={24} fps={30}><Text id="intro" text="你好 🌟" />${layer('badge', 5)}${layer('other', 14)}</Composition>`;
+  fs.mkdirSync(path.join(dir, 'compositions'));
+  fs.writeFileSync(path.join(dir, file), src);
+  const tools = fileTools(input(dir));
+  const read = (args: Record<string, unknown> = {}) => tools.call('read', { path: file, ...args });
+  const time = await read();
+  assert.match(time.text, /5–14s badge/);
+  assert.doesNotMatch(time.text, /\bdot\b|value:|\bx=|paint/);
+  const graph = await read({ elements: ['badge'], detail: 'graph' });
+  assert.match(graph.text, /5–14s badge\/dot/);
+  assert.match(graph.text, /badge\/paint .*ref\("dot"\)/);
+  assert.doesNotMatch(graph.text, /other|value:|w=\{88/);
+  const q = { elements: ['badge/dot'], from: 5, to: 7 };
+  const props = await read({ ...q, detail: 'properties' });
+  assert.match(props.text, /"attr":"x".*"keys":91/);
+  assert.doesNotMatch(props.text, /value:/);
+  const keysOnly = await read({ ...q, detail: 'keyframes' });
+  assert.match(keysOnly.text, /value:0/);
+  assert.doesNotMatch(keysOnly.text, /value:90|"attr":"w"/);
+  const exact = await read({ ...q, attrs: ['x'], localAt: 0.5 });
+  assert.match(exact.text, /value:5\}/);
+  assert.match(exact.text, /"repeated":true/);
+  assert.doesNotMatch(exact.text, /"oldText"|value:89\}|other/);
+  assert.equal((await read({ ...q, attrs: ['x'], localAt: 0.5, from: 14, to: 16 })).text, '[No matching elements]');
+  for (const args of [
+    { attrs: ['x'] },
+    { elements: ['dot'], attrs: ['x'] },
+    { ...q, attrs: [] },
+    { ...q, attrs: ['x'], detail: 'full' },
+    { ...q, localAt: '1' },
+    { ...q, detail: 'graph', offset: 1 },
+  ]) {
+    assert.equal((await read(args)).ok, false, JSON.stringify(args));
+  }
+});
+
+test('read returns unique, editable UTF-8 source for a repeated attribute and a nested key', async () => {
+  const dir = project(),
+    file = 'compositions/b.tsx';
+  fs.mkdirSync(path.join(dir, 'compositions'));
+  const stop = '{ "at": 1.5, /* } ☕ */ value: 0.7, spring: {bounce: 0.3, duration: 0.2} }';
+  const src = `export default <Composition id="b" duration={20}>
+  <Text id="other" text="🌟" start={2} w={42}/><Html id="target" start={2} w={98}
+    param:look={[{at:-0.2,value:0},\r\n${stop}, {at:2,value:1}]} />
+ </Composition>`;
+  const p = path.join(dir, file);
+  fs.writeFileSync(p, src);
+  const tools = fileTools(input(dir));
+  const read = async (localAt: number) => {
+    const r = await tools.call('read', { path: file, elements: ['target'], attrs: ['start', 'param:look'], localAt });
+    assert.ok(r.ok, r.text);
+    return r.text
+      .split('\n')
+      .slice(1)
+      .map((s) => JSON.parse(s));
+  };
+  const [time, key] = await read(1.5);
+  assert.equal(key.oldText, stop);
+  assert.match(time.oldText, /start=\{2\}/);
+  assert.ok(time.oldText.length > 'start={2}'.length);
+  assert.equal(src.split(time.oldText).length, 2);
+  const [, between] = await read(1.6);
+  assert.equal(between.noKeyAt, 1.6);
+  assert.equal(between.oldText, undefined);
+  assert.ok(between.nearby.includes(stop));
+  assert.equal((await read(-0.2))[1].oldText, '{at:-0.2,value:0}');
+  const edits = [
+    { oldText: key.oldText, newText: stop.replace('0.7', '0.55') },
+    { oldText: time.oldText, newText: time.oldText.replace('start={2}', 'start={3}') },
+  ];
+  const changed = await tools.call('edit', { path: file, edits });
+  assert.ok(changed.ok, changed.text);
+  assert.equal(fs.readFileSync(p, 'utf8'), src.replace('0.7', '0.55').replace('start={2} w={98}', 'start={3} w={98}'));
+  assert.equal((await tools.call('edit', { path: file, edits })).ok, false);
 });

@@ -85,7 +85,8 @@ test('the first message, mentions and selections fold large keyframe lists', asy
     tsx,
   )) as { quotes: string[]; refs: string[] };
   for (const text of [opening, shown.quotes[0]!, shown.refs[0]!]) {
-    assert.match(text, /pic7.*180 keys/);
+    assert.match(text, /21–24s pictures\/pic7/);
+    assert.doesNotMatch(text, /180 keys/);
     assert.doesNotMatch(text, /at:\s*0\.016667/);
   }
   assert.doesNotMatch(shown.quotes[0]!, /pic0/);

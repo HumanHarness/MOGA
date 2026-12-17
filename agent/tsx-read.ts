@@ -4,28 +4,49 @@ import { findElement } from '../core/tsx-attr.ts';
 import { hasTime, isFolder, numberOf, windowOf } from '../core/tsx-time.ts';
 import type { TsxEl, TsxLines, TsxTree } from '../core/tsx-tree.ts';
 import { tsxReader } from '../core/tsx-reader.ts';
-import { stopsOf } from '../core/tsx-values.ts';
+import { propertyRows } from './tsx-properties.ts';
 
-type Selection = { elements?: string[]; track?: string; from?: number; to?: number };
-type Row = { el: TsxEl; lines: TsxLines; time: string; include: boolean; matched: boolean };
+type Selection = {
+  elements?: string[];
+  track?: string;
+  from?: number;
+  to?: number;
+  detail?: 'overview' | 'graph' | 'properties' | 'keyframes';
+  attrs?: string[];
+  localAt?: number;
+};
+type Row = { el: TsxEl; lines: TsxLines; time: string; include: boolean; matched: boolean; selected: boolean; node: boolean };
 
-/** At 1,024 characters in a single keyframe list the default view shows the timeline. Small animations still fit in one edit. */
-export function denseTree(src: string, parsed?: TsxTree): TsxTree | undefined {
-  if (src.length < 1024 || !/\bat["']?\s*:/.test(src)) return undefined;
+/** Preserve numbered source for small, simple files. A graph or long payload opens folded. */
+export function denseTree(src: string, parsed?: TsxTree, foldGraphs = false): TsxTree | undefined {
+  if (src.length < 1024 && !(foldGraphs && src.includes('<Layer'))) return undefined;
   const dense = (el: TsxEl): boolean =>
-    Object.values(el.attrs).some((v) => v.length >= 1024 && /^\{\s*\[/.test(v) && /\bat["']?\s*:/.test(v)) || el.children.some(dense);
+    (foldGraphs && el.tag === 'Layer' && el.children.length > 0) || Object.values(el.attrs).some((v) => v.length >= 1024) || el.children.some(dense);
   try {
     const tree = parsed ?? tsxReader().tree(src);
-    return tree.root[0]?.tag === 'Composition' && tree.root.some(dense) ? tree : undefined;
+    return tree.root[0]?.tag === 'Composition' && ((foldGraphs && src.length > 12_000) || tree.root.some(dense)) ? tree : undefined;
   } catch {
     return undefined;
   }
 }
 
+function focusedRows(root: TsxEl, selected: Set<TsxEl>) {
+  const indices: number[] = [];
+  let index = 0;
+  function visit(el: TsxEl) {
+    if (selected.has(el)) indices.push(index);
+    index++;
+    el.children.forEach(visit);
+  }
+  visit(root);
+  return Uint32Array.from(indices);
+}
+
+const properties = (q: Selection) => q.detail === 'properties' || q.detail === 'keyframes' || q.attrs !== undefined || q.localAt !== undefined;
+
 function selection(src: string, q: Selection, tree = tsxReader().tree(src)): Row[] {
   const root = tree.root[0];
   if (root?.tag !== 'Composition') throw new Error('Expected a TSX composition. Read the source without filters.');
-  const lines = tsxReader().lines(src);
   const fps = numberOf(root, 'fps') || 30;
   const frame = (s: number) => Math.round(s * fps);
   const range = q.from !== undefined || q.to !== undefined;
@@ -41,12 +62,13 @@ function selection(src: string, q: Selection, tree = tsxReader().tree(src)): Row
     return f.el;
   };
   const selected = new Set(q.elements?.map(resolve));
+  const lines = tsxReader().lines(src, properties(q) ? focusedRows(root, selected) : undefined);
   const track = q.track === undefined ? undefined : resolve(q.track);
   if (track && track.tag !== 'Track') throw new Error(`${q.track} is not a Track`);
   const rows: Row[] = [];
-  const visit = (el: TsxEl, inside: boolean, onTrack: boolean, parentStart: number) => {
+  const visit = (el: TsxEl, inside: boolean, onTrack: boolean, parentStart: number, layer?: string[]) => {
     const line = lines[rows.length]!;
-    const w = windowOf(tree, hasTime(el) ? line.path : line.path.slice(0, -1));
+    const w = windowOf(tree, layer ?? (hasTime(el) ? line.path : line.path.slice(0, -1)));
     const start = 'why' in w ? parentStart : Math.max(parentStart, w.start);
     const time = 'why' in w ? '?' : `${+start.toFixed(6)}–${+w.end.toFixed(6)}s`;
     const matches = inside || selected.has(el);
@@ -55,10 +77,18 @@ function selection(src: string, q: Selection, tree = tsxReader().tree(src)): Row
     const overlap = !range || 'why' in w || Math.max(from, frame(start)) < Math.min(to, frame(w.end));
     const matched =
       here && matches && overlap && !(range && (isFolder(el) || ['Note', 'Section', 'Marker'].includes(el.tag))) && (el !== root || selected.has(el));
-    const row = { el, lines: line, time, matched, include: matched || (el === root && !range && !q.track && !selected.size) };
+    const row = {
+      el,
+      lines: line,
+      time,
+      matched,
+      selected: selected.has(el),
+      node: !!layer,
+      include: matched || (el === root && !range && !q.track && !selected.size),
+    };
     rows.push(row);
     for (const child of el.children) {
-      if (visit(child, matches, here, start)) row.include = true;
+      if (visit(child, matches, here, start, el.tag === 'Layer' ? line.path : layer)) row.include = true;
     }
     return row.include;
   };
@@ -66,28 +96,48 @@ function selection(src: string, q: Selection, tree = tsxReader().tree(src)): Row
   return rows;
 }
 
-function summary({ el, lines, time }: Row): string {
-  const attrs: string[] = [];
-  for (const [name, value] of Object.entries(el.attrs)) {
-    const keys = stopsOf(value);
-    if (keys) attrs.push(`${name}=[${keys.length} keys]`);
-    else if (value.length > 120) attrs.push(`${name}=…`);
-    else attrs.push(`${name}=${value}`);
-  }
+function summary({ el, lines, time }: Row, graph: boolean) {
   const where = lines.from === lines.to ? lines.from : `${lines.from}-${lines.to}`;
-  return `${where} ${time} ${lines.path.slice(1).join('/') || el.id} <${el.tag} id="${el.id}"${attrs.length ? ' ' + attrs.join(' ') : ''}>`;
+  const wires = graph
+    ? ['in', 'of', 'map']
+        .flatMap((k) => {
+          const v = el.attrs[k];
+          return v ? [` ${k}=${v.length <= 240 ? v : '…'}`] : [];
+        })
+        .join('')
+    : '';
+  const folded = !graph && el.tag === 'Layer' && el.children.length ? ` [${el.children.length} nodes]` : '';
+  return `${where} ${time} ${lines.path.slice(1).join('/') || el.id} <${el.tag} id="${el.id}"${wires}>${folded}`;
 }
 
 export function overview(src: string, q: Selection = {}, max = 12_000, tree?: TsxTree): string {
+  const exact = properties(q);
+  if (exact) {
+    if (q.detail === 'overview' || q.detail === 'graph') throw new Error('Use attrs or localAt without overview or graph.');
+    if (!q.elements?.length) throw new Error('Select elements for properties, e.g. elements:["ball"], attrs:["x"], localAt:2.5');
+    if (q.attrs !== undefined && (!Array.isArray(q.attrs) || !q.attrs.length || q.attrs.some((k) => typeof k !== 'string' || !k)))
+      throw new Error('attrs takes a nonempty list of attribute names');
+    if (q.localAt !== undefined && !Number.isFinite(q.localAt)) throw new Error('localAt takes a time in seconds from the layer start');
+  }
   const rows = selection(src, q, tree);
+  if (!rows[0]?.include) return '[No matching elements]';
+  if (exact)
+    return propertyRows(
+      src,
+      rows.filter((r) => r.matched && r.selected).map((r) => r.lines),
+      q,
+      max,
+    );
+  const graph = q.detail === 'graph';
   const out = [
-    '[Timeline summary. Line numbers and composition seconds. Layer x/y are centres. Never paste this summary. For exact text, read detail="full" with elements, track + from/to, or offset + limit. Find a single key with grep on its local at time.]',
+    graph
+      ? '[Graph. Use elements with a node path and detail="properties" for values.]'
+      : '[Timeline summary. Lines and composition seconds. Use elements with detail="graph" for nodes, detail="properties" for values, attrs + localAt for a key, or detail="full" for source. Never paste a summary.]',
   ];
   let size = out[0]!.length;
-  if (!rows[0]?.include) return '[No matching elements]';
   for (const row of rows) {
-    if (!row.include) continue;
-    const text = summary(row);
+    if (!row.include || (!graph && row.node && !row.selected)) continue;
+    const text = summary(row, graph);
     if ((size += text.length + 1) > max - 100) {
       out.push('[More elements omitted. Narrow by track, elements or from/to.]');
       break;
