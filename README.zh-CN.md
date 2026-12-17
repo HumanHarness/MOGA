@@ -283,6 +283,25 @@ Studio 是人看片和评判的地方。播放视频，在画面上点选或圈�
   <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/library-media-zh-light.webp" alt="媒体" width="100%">
 </picture>
 
+#### 对比 Log 还原前后的色彩
+
+首次导入视频时，如果 Studio 识别出相机元数据，通知会显示文件名和自动套用的预设。多条视频自动套用预设时，Studio 会合并通知。你可以在素材库里查看每个文件的预设。
+
+1. 在素材库中打开视频或图片。如果是视频，暂停在想对比的那一帧。
+2. 在导入通知或预览上方的调色板菜单里选择**使用原始色彩**。这会清除该素材的预设，工程里所有用到它的合成都会随之改变，渲染和导出也会生效。源文件保持不变。
+3. 在接下来的通知里选择**恢复预设**，对比同一帧的效果。如果通知已消失，可以打开预览上方的 **Log 色彩解读**，或在素材库中右键点击文件，重新选择预设。
+
+对于图片和未识别出预设的视频，请按拍摄设置同时核对**曲线和色域**。例如，Sony S-Log3 可搭配 S-Gamut3 或 S-Gamut3.Cine。如果素材在导入前已做过 Log 还原，请保留**使用原始色彩**，避免重复转换。再次导入同一素材会保留你的选择。
+
+自动识别支持 ARRI 和 Fujifilm MXF 中的部分相机元数据，以及 Sony MP4、MOV 或 M4V 中的 S-Log3 元数据。按路径导入时，请把 Sony 的 XML 和视频放在同一目录，例如 `C0765M01.XML` 和 `C0765.MP4`。
+
+在工程目录运行第一条命令可套用 Sony S-Log3 / S-Gamut3.Cine，运行第二条可清除预设。请把 `media/clip.mp4` 换成你的素材路径，并按拍摄设置选择[预设 ID](core/colour-interpretations.json)。
+
+```sh
+moga interpret_media media/clip.mp4 slog3-sgamut3cine
+moga interpret_media --input '{"media":"media/clip.mp4","colour":null}'
+```
+
 ### 历史
 
 每次改动都是一个版本：谁改的、改了什么，可以对比、恢复或回到它之前。

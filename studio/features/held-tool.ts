@@ -17,6 +17,7 @@ export function toolHeld(key: string, element: string, at: PadTarget, show: (p: 
 export function heldInputs<T>(key: string, draw: (value: T) => Parameters<typeof tuneAll>[0], reset: () => void, write: () => Promise<boolean>): Adapter {
   return {
     key,
+    frame: 'tuned',
     doc: () => null,
     draw: (value) => tuneAll(draw(value as T)),
     write,

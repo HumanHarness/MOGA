@@ -283,6 +283,32 @@ Video, pictures, audio, subtitles, code and websites brought into the project.
   <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/library-media-en-light.webp" alt="Media" width="100%">
 </picture>
 
+#### Compare camera Log footage with its original colours
+
+When the Studio recognises camera metadata on first import, a notice names the video and the preset it applied.
+If several videos get presets, you see one summary. Check each file’s preset in the library.
+
+1. Open the video or picture in the library. For a video, pause on a frame you want to compare.
+2. Choose **Use original colours** in the import notice or in the palette menu above the preview.
+   This clears the preset everywhere the project uses that file, including renders and exports. The source file stays unchanged.
+3. Choose **Restore preset** in the next notice to compare the same frame. If the notice has gone, open
+   **Log interpretation** above the preview or right-click the file in the library and select the preset again.
+
+For pictures and videos without a detected preset, match **both** the curve and the gamut to the camera settings.
+For example, Sony S-Log3 can use S-Gamut3 or S-Gamut3.Cine. If the footage already has a Log conversion baked in,
+leave it on **Use original colours**. Importing the same file again preserves your choice.
+
+Automatic detection covers supported ARRI and Fujifilm MXF metadata and Sony S-Log3 metadata in MP4, MOV or M4V.
+When importing by path, keep Sony’s XML beside the video (for example, `C0765M01.XML` beside `C0765.MP4`).
+
+From the project directory, use the first command to apply Sony S-Log3 / S-Gamut3.Cine and the second to clear it.
+Replace `media/clip.mp4` with your file’s path and choose a [preset ID](core/colour-interpretations.json).
+
+```sh
+moga interpret_media media/clip.mp4 slog3-sgamut3cine
+moga interpret_media --input '{"media":"media/clip.mp4","colour":null}'
+```
+
 ### History
 
 Every change is a version: who made it, what it touched, compare it, restore it, or go back to before it.

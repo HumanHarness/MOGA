@@ -25,6 +25,10 @@ export const HELD: Record<HeldState, HeldState[]> = {
 export type Adapter = {
   /** Which value: two adapters with the same key hold the same value. */
   key: string;
+  /** What holding it does to the picture: `tuned`, its draw tunes the stage (preview-stage.ts `tune`), which sets the
+   * values in the composition drawn so the picture follows the hand on its next frame (docs/decisions/studio.md#held-values);
+   * or why the picture does not change while it is held, said so every new kind of value decides it. */
+  frame: 'tuned' | { not: string };
   /** What the document has now: letting go at it writes nothing. */
   doc(): unknown;
   /** The row and the stage show v (the stage once a display frame at most). */
