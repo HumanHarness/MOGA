@@ -29,6 +29,9 @@
 //! `--codec prores` writes ProRes 422 HQ (a .mov); `--10bit` HEVC Main 10 for SDR.
 //! `--prioritize-speed` asks Apple's HEVC encoder to favour speed at a possible cost in quality.
 //!
+//! `--interpret <src>=<id>` says what a clip or picture the film names by `src` was recorded in, when its tags do not
+//! say (a colour interpretation, engine/src/colour/camera.rs, such as `slog3-sgamut3cine`); repeat it for each file.
+//!
 //! `--colour srgb|p3|pq|hlg` is the colour space frames leave in (engine/src/colour.rs): sRGB 8-bit (and BT.709 video)
 //! unless set; Display P3; BT.2100 PQ or HLG (10-bit HEVC or ProRes). PNGs in any but sRGB are 16-bit, tagged with a
 //! cICP chunk.
@@ -214,6 +217,8 @@ fn run() -> Result<(), String> {
     let mut summary = false;
     let mut export = Export::default();
     let (mut media_root, mut media_backend) = (None::<String>, None::<String>);
+    // colour interpretations (`--interpret <src>=<id>`), by src
+    let mut interpretations = Vec::new();
     let mut outside = None::<String>;
     // html/unexact: draw the frames again in reverse order and fail on any that differs
     let mut unexact = false;
@@ -253,6 +258,13 @@ fn run() -> Result<(), String> {
             a if export.arg(a, &mut args)? => {}
             "--media" => media_root = args.next(),
             "--media-backend" => media_backend = args.next(),
+            "--interpret" => {
+                let v = args.next().ok_or("--interpret <src>=<id>")?;
+                let (src, id) = v.rsplit_once('=').ok_or("--interpret <src>=<id>")?;
+                let colour = moga_gpu::colour::Source::interpret(id)
+                    .ok_or_else(|| format!("--interpret: no colour interpretation {id}"))?;
+                interpretations.push((src.to_owned(), colour));
+            }
             "--outside" => outside = args.next(),
             "--unexact" => unexact = true,
             "--page-cache" => page_cache = args.next(),
@@ -348,22 +360,24 @@ fn run() -> Result<(), String> {
             })
         })
         .unwrap_or_else(|| ".".into());
-    painter.media = Some(
-        moga_gpu::media::Media::new(
-            backend,
-            media_root
-                .or_else(|| {
-                    source.as_ref().and_then(|s| {
-                        std::path::Path::new(s)
-                            .parent()
-                            .map(|p| p.to_string_lossy().into_owned())
-                    })
+    let mut media = moga_gpu::media::Media::new(
+        backend,
+        media_root
+            .or_else(|| {
+                source.as_ref().and_then(|s| {
+                    std::path::Path::new(s)
+                        .parent()
+                        .map(|p| p.to_string_lossy().into_owned())
                 })
-                .unwrap_or_else(|| ".".into()),
-        )
-        // every frame, in order: the next few decode while one is drawn and encoded
-        .pace(moga_gpu::media::Pace::Every),
-    );
+            })
+            .unwrap_or_else(|| ".".into()),
+    )
+    // every frame, in order: the next few decode while one is drawn and encoded
+    .pace(moga_gpu::media::Pace::Every);
+    for (src, colour) in interpretations {
+        media.interpret(&src, Some(colour));
+    }
+    painter.media = Some(media);
     // a source finds the stage's faces itself (no faces list): runtime/ above the source or the working folder
     if faces.is_none()
         && let Some(chars) = &chars

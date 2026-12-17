@@ -114,7 +114,7 @@ export function Box(p: {
 }
 
 /** A box's solid edge, `t` thick, inside it: four fills along its sides. */
-function Edge(p: { at: { x: number; y: number; w: number; h: number }; t: number; fill: string; testID?: string }) {
+export function Edge(p: { at: { x: number; y: number; w: number; h: number }; t: number; fill: string; testID?: string }) {
   return (
     <View class="absolute" style={{ left: p.at.x, top: p.at.y, width: p.at.w, height: p.at.h, pointerEvents: 'none' }} testID={p.testID}>
       <View class={`absolute inset-x-0 top-0 ${p.fill}`} style={{ height: p.t }} />
