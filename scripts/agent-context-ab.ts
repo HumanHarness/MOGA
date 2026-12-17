@@ -9,6 +9,9 @@
 //   <index>@header  that arm, with an @-mentioned composition's header alone instead of its source (issue #1791)
 //   node scripts/agent-context-ab.ts [reps=2] [arms=whole,outline,bare,auto]   (OPENCODE_GO_API_KEY; NODE_USE_ENV_PROXY=1)
 //   BENCH_MODELS=deepseek-v4.1-flash,deepseek-v4-pro,glm-5.3-flash   BENCH_TASKS=review,words   BENCH_TIMEOUT=300
+//   Tasks: review, words, build, other on the tobs teaser; section, nodes, arc, range, keys, cut on teaser-slash; nested
+//   (a moment in a nested composition) and media (a library picture) on examples/sample. BENCH_CHECK=1 runs no model:
+//   it checks each task against the unchanged fixture, which must come out not done.
 //   BENCH_PROVIDER=openrouter (OPENROUTER_API_KEY) with OpenRouter's ids: deepseek/deepseek-v4.1-flash,deepseek/deepseek-v4-pro,z-ai/glm-5.3-flash
 // Writes out/bench/agent-context-ab.json: per conversation done, why not, and per message seconds, requests, tool
 // calls, input, cached and output tokens and its price.
@@ -24,12 +27,16 @@ import { Project } from '../ops/project.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { PROVIDERS } from '../agent/providers.ts';
-import { isKeys, readComposition, type Placed, type Read } from './bench-tsx.ts';
+import { isKeys, num, readComposition, type Placed, type Read } from './bench-tsx.ts';
+import { isPath, refsOf } from '../core/node-edits.ts';
+import type { TsxEl } from '../core/tsx-tree.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
 const VIA = PROVIDERS.find((p) => p.id === (process.env.BENCH_PROVIDER || 'opencode-go'))!;
-const key = process.env[VIA.env!];
-if (!key) throw new Error(`set ${VIA.env}`);
+// BENCH_CHECK=1 checks the tasks against their fixtures, BENCH_CHECK=<project dir> against that project, and runs no model
+const CHECK = process.env.BENCH_CHECK;
+const key = process.env[VIA.env!] ?? '';
+if (!key && !CHECK) throw new Error(`set ${VIA.env}`);
 const REPS = Number(process.argv[2]) || 2;
 const ARMS = (process.argv[3] || 'whole,outline,bare,auto').split(',');
 const MODELS = (
@@ -42,19 +49,36 @@ const OUT = path.resolve(process.env.BENCH_OUT || path.join(REPO, 'out/bench/age
 // each model's list price, $ per million tokens, as the provider gives it
 type Price = { input: number; read: number; output: number };
 const PRICES: Record<string, Price> = {};
-{
-  const r = await fetch(`${VIA.url}/models`, { headers: { authorization: `Bearer ${key}` } });
+if (!CHECK) {
+  const r = await fetch(`${VIA.url}/models`, {
+    headers: { authorization: `Bearer ${key}` },
+  });
   type Listed = {
     id: string;
-    cost?: { text?: { input?: { price: number; cache?: { read?: number } }; output?: { price: number } } };
+    cost?: {
+      text?: {
+        input?: { price: number; cache?: { read?: number } };
+        output?: { price: number };
+      };
+    };
     pricing?: { prompt: string; completion: string; input_cache_read?: string };
   };
   for (const m of ((await r.json()) as { data: Listed[] }).data) {
     const c = m.cost?.text;
-    if (c?.input && c.output) PRICES[m.id] = { input: c.input.price, read: c.input.cache?.read ?? c.input.price, output: c.output.price };
+    if (c?.input && c.output)
+      PRICES[m.id] = {
+        input: c.input.price,
+        read: c.input.cache?.read ?? c.input.price,
+        output: c.output.price,
+      };
     // OpenRouter: $ per token
     const p = m.pricing;
-    if (p) PRICES[m.id] = { input: +p.prompt * 1e6, read: +(p.input_cache_read ?? p.prompt) * 1e6, output: +p.completion * 1e6 };
+    if (p)
+      PRICES[m.id] = {
+        input: +p.prompt * 1e6,
+        read: +(p.input_cache_read ?? p.prompt) * 1e6,
+        output: +p.completion * 1e6,
+      };
   }
   for (const m of MODELS) if (!PRICES[m]) throw new Error(`no price for ${m}`);
 }
@@ -69,17 +93,59 @@ const keys = (p: Placed, k: string) => (isKeys(p.attrs[k]) ? (p.attrs[k] as { at
 const near = (a: number, b: number, tol: number) => Math.abs(a - b) <= tol;
 const SUB = 'intro/intro-look/intro-frame/intro-world/sub';
 
-type Turn = { text: string; quotes?: Quote[]; refs?: Ref[]; note?: { t: number; element?: string; text: string } };
-type Task = { id: string; turns: Turn[]; done: (r: { teaser: Read; slash: Read }) => string | true };
+type Turn = {
+  text: string;
+  quotes?: Quote[];
+  refs?: Ref[];
+  note?: { t: number; element?: string; text: string };
+};
+type Reads = Record<string, Read>;
+type Task = {
+  id: string;
+  /** the project it works on: examples/tobs or examples/sample, converted to TSX */
+  project?: 'tobs' | 'sample';
+  /** the composition open in the Studio */
+  open?: string;
+  /** the compositions its check reads, after the conversation and (base) in the fixture */
+  reads?: string[];
+  turns: Turn[];
+  done: (r: Reads, base: Reads) => string | true;
+};
 const miss = (...xs: (string | false)[]) => xs.filter(Boolean).join('; ') || true;
+/** Where an element's keyframes start on the composition's clock, or its start when it has none. */
+const keyedFrom = (p: Placed) => {
+  const ats = Object.values(p.attrs).flatMap((v) => (isKeys(v) ? [v[0]!.at] : []));
+  return p.start + (ats.length ? Math.min(...ats) : 0);
+};
+/** When an element first shows: the latest of its own and its ancestors' first keyframe (or start). */
+function shows(r: Read, p: Placed): number {
+  const byEl = new Map<TsxEl, Placed>(r.all.map((q) => [q.el, q]));
+  const parentOf = new Map<TsxEl, TsxEl>();
+  for (const q of r.all) for (const c of q.el.children) parentOf.set(c, q.el);
+  let t = keyedFrom(p);
+  for (let e = parentOf.get(p.el); e; e = parentOf.get(e)) t = Math.max(t, keyedFrom(byEl.get(e)!));
+  return t;
+}
+const texts = (r: Read, has: string) => r.all.filter((p) => p.tag === 'Text' && String(p.attrs.text ?? '').includes(has));
+const inChip = (r: Read, id: string) => r.all.find((p) => p.id === id && p.parent === 'chip-world');
+const KICKER = 'teaser-slash/intro/intro-look/intro-frame/intro-world/kicker';
 const TASKS: Task[] = [
   {
     // a review: each message points at something
     id: 'review',
     turns: [
-      { text: '这条横线长出来太慢了，快一倍。', quotes: [{ kind: 'moment', composition: 'teaser', t: 0.3, layers: ['kicker'] }] },
-      { text: '处理一下这条批注。', note: { t: 1, element: SUB, text: '副标题颜色换成 primary' } },
-      { text: '字号改成 40。', refs: [{ kind: 'layer', id: 'url', composition: 'teaser' }] },
+      {
+        text: '这条横线长出来太慢了，快一倍。',
+        quotes: [{ kind: 'moment', composition: 'teaser', t: 0.3, layers: ['kicker'] }],
+      },
+      {
+        text: '处理一下这条批注。',
+        note: { t: 1, element: SUB, text: '副标题颜色换成 primary' },
+      },
+      {
+        text: '字号改成 40。',
+        refs: [{ kind: 'layer', id: 'url', composition: 'teaser' }],
+      },
     ],
     done: ({ teaser }) => {
       const w = keys(el(teaser, 'kicker'), 'w');
@@ -105,7 +171,9 @@ const TASKS: Task[] = [
     // something new, then a change to it
     id: 'build',
     turns: [
-      { text: '在片尾之前插入一段 2 秒的新段落：浅色背景，画面中间一行大字「现在就试试」。片尾往后顺延 2 秒。' },
+      {
+        text: '在片尾之前插入一段 2 秒的新段落：浅色背景，画面中间一行大字「现在就试试」。片尾往后顺延 2 秒。',
+      },
       { text: '这段的大字换成 primary 颜色。' },
     ],
     done: ({ teaser }) => {
@@ -123,12 +191,204 @@ const TASKS: Task[] = [
     // on one composition, about another in the library
     id: 'other',
     turns: [
-      { text: '把这个合成里 chip 那一段的大标题改成「一句话，交给小队」。', refs: [{ kind: 'composition', id: 'teaser-slash' }] },
+      {
+        text: '把这个合成里 chip 那一段的大标题改成「一句话，交给小队」。',
+        refs: [{ kind: 'composition', id: 'teaser-slash' }],
+      },
       { text: '再把它往下移 30 像素。' },
     ],
-    done: ({ slash }) => {
+    done: ({ 'teaser-slash': slash }) => {
       const a = el(slash, 'say').attrs;
       return miss(a.text !== '一句话，交给小队' && `text ${a.text}`, a.y !== 200 && `y ${a.y}`);
+    },
+  },
+  // ---- harder work on bigger projects (issue #1791 follow-up): new sections, layer nodes, nested compositions, ranges,
+  // keyframes, the media library and a restructure, each as a person would ask it
+  {
+    // a new section built from words, then its timing tuned
+    id: 'section',
+    open: 'teaser-slash',
+    reads: ['teaser-slash'],
+    turns: [
+      {
+        text: '在片尾之前插入一段 4 秒的新段落：浅色背景，上方大标题「三步搞定」逐字出现，下面三张卡片「描述」「生成」「审阅」依次弹出。片尾和之后的内容往后顺延 4 秒。',
+      },
+      { text: '三张卡片的出场间隔改成 0.15 秒。' },
+    ],
+    done: ({ 'teaser-slash': r }) => {
+      const title = texts(r, '三步搞定')[0];
+      const cards = ['描述', '生成', '审阅'].map((w) => texts(r, w).find((p) => !String(p.attrs.text).includes('三步')));
+      const at = cards.map((c) => (c ? shows(r, c) : NaN)).sort((a, b) => a - b);
+      const end = el(r, 'endcard');
+      return miss(
+        !title && 'no 三步搞定',
+        !!title && title.attrs.split === undefined && 'title not split',
+        cards.some((c) => !c) && `cards ${cards.map((c) => !!c)}`,
+        !(near(at[1]! - at[0]!, 0.15, 0.04) && near(at[2]! - at[1]!, 0.15, 0.04)) && `cards show at ${at.map((t) => t.toFixed(2))}`,
+        !near(end.start, 13.333, 0.1) && `endcard at ${end.start}`,
+        !near(r.length, 16.667, 0.1) && `${r.length} s long`,
+      );
+    },
+  },
+  {
+    // effect nodes in a layer, one of them animated
+    id: 'nodes',
+    open: 'teaser-slash',
+    reads: ['teaser-slash'],
+    turns: [
+      {
+        text: '给开场那一层加个效果：先轻微模糊 4 像素，再加一层发光，发光半径从 0 慢慢涨到 20。',
+        refs: [{ kind: 'layer', id: 'intro-world', composition: 'teaser-slash' }],
+      },
+    ],
+    done: ({ 'teaser-slash': r }) => {
+      const kids = el(r, 'intro-world').el.children;
+      const blur = kids.find((k) => k.tag === 'Blur');
+      const glow = kids.find((k) => k.tag === 'Glow');
+      const out = kids.find((k) => k.tag === 'Output');
+      // what Output shows, back along each node's `in`
+      const shown = new Set<string>();
+      for (let ids = refsOf(out?.attrs.in) ?? []; ids.length;) {
+        const id = ids.shift()!;
+        if (shown.has(id)) continue;
+        shown.add(id);
+        ids.push(...(refsOf(kids.find((k) => k.id === id)?.attrs.in) ?? []));
+      }
+      const radius = glow ? r.all.find((p) => p.el === glow)!.attrs.radius : undefined;
+      const grows = isKeys(radius)
+        ? near(num(radius, 'min')!, 0, 0.5) && near(num(radius, 'max')!, 20, 0.5)
+        : /\(t\)|\bt\b/.test(String(radius)) && /20/.test(String(radius));
+      return miss(
+        !blur && 'no Blur',
+        !glow && 'no Glow',
+        !!blur && !shown.has(blur.id) && 'Output does not show the Blur',
+        !!glow && !shown.has(glow.id) && 'Output does not show the Glow',
+        !!glow && !grows && `glow radius ${JSON.stringify(radius)}`,
+      );
+    },
+  },
+  {
+    // a text node on a path
+    id: 'arc',
+    open: 'teaser-slash',
+    reads: ['teaser-slash'],
+    turns: [
+      {
+        text: '开场的大标题改成沿一条向上拱起的弧线排列。',
+        refs: [{ kind: 'layer', id: 'headline', composition: 'teaser-slash' }],
+      },
+    ],
+    done: ({ 'teaser-slash': r }) => {
+      const head = el(r, 'headline');
+      const on = refsOf(head.el.attrs.path)?.[0];
+      const path = on ? el(r, 'intro-world').el.children.find((k) => k.id === on) : undefined;
+      return miss(!on && `headline path ${head.el.attrs.path}`, !!on && !(path && isPath(path.tag)) && `path ${on} is ${path?.tag ?? 'missing'}`);
+    },
+  },
+  {
+    // a moment in a nested composition: the text lives in the component's own file
+    id: 'nested',
+    project: 'sample',
+    open: 'moga-promo',
+    reads: ['el-outro'],
+    turns: [
+      {
+        text: '最后这句标语改成「说出来，画出来，就做出来」。',
+        quotes: [
+          {
+            kind: 'moment',
+            composition: 'moga-promo',
+            t: 92,
+            layers: ['s14-el-outro'],
+          },
+        ],
+      },
+    ],
+    done: ({ 'el-outro': r }) =>
+      miss(
+        el(r, 'made').attrs.text !== '说出来，画出来，就做出来' && `made ${el(r, 'made').attrs.text}`,
+        !!texts(r, '让创作跟上思路').length && 'old slogan left',
+      ),
+  },
+  {
+    // a time range, nothing picked in it
+    id: 'range',
+    open: 'teaser-slash',
+    reads: ['teaser-slash'],
+    turns: [
+      {
+        text: '这一段里的元素出场都晚 0.3 秒。',
+        quotes: [{ kind: 'moment', composition: 'teaser-slash', t: 6.2, to: 8.2 }],
+      },
+    ],
+    done: ({ 'teaser-slash': r }, { 'teaser-slash': b }) =>
+      miss(
+        ...['say', 'skill', 'send'].map((id) => {
+          const now = inChip(r, id);
+          const was = inChip(b, id)!;
+          return !(now && near(shows(r, now) - shows(b, was), 0.3, 0.05)) && `${id} ${now ? (shows(r, now) - shows(b, was)).toFixed(2) : 'gone'} s later`;
+        }),
+      ),
+  },
+  {
+    // keyframes picked on the timeline
+    id: 'keys',
+    open: 'teaser-slash',
+    reads: ['teaser-slash'],
+    turns: [
+      {
+        text: '这个弹簧太软了，换成更硬、不回弹的。',
+        quotes: [
+          {
+            kind: 'moment',
+            composition: 'teaser-slash',
+            t: 0.5,
+            keys: [{ keys: KICKER, value: 'w', at: [0.166667, 0.528667] }],
+          },
+        ],
+      },
+    ],
+    done: ({ 'teaser-slash': r }, { 'teaser-slash': b }) => {
+      const now = el(r, 'kicker').el.attrs.w ?? '';
+      const damping = /damping:\s*([\d.]+)/.exec(now);
+      return miss(
+        now === el(b, 'kicker').el.attrs.w && 'w unchanged',
+        /expressive\.spatial|back|elastic|bounce/i.test(now) && `still springy: ${now}`,
+        !!damping && +damping[1]! < 1 && `damping ${damping[1]}`,
+        !/220/.test(now) && `w ${now}`,
+      );
+    },
+  },
+  {
+    // a picture from the media library, named by what it shows
+    id: 'media',
+    project: 'sample',
+    open: 'promo',
+    reads: ['promo'],
+    turns: [{ text: '把明信片那张图换成素材库里的街景照片。' }],
+    done: ({ promo }) => miss(el(promo, 'postcard-postcard').attrs.src !== 'media/street.webp' && `src ${el(promo, 'postcard-postcard').attrs.src}`),
+  },
+  {
+    // a section taken out, what follows closes the gap
+    id: 'cut',
+    open: 'teaser-slash',
+    reads: ['teaser-slash'],
+    turns: [
+      {
+        text: '把「/ 调用 Skill」那一段（slash）整段删掉，后面的段落往前补上，总时长跟着缩短。',
+      },
+    ],
+    done: ({ 'teaser-slash': r }) => {
+      const chip = r.all.find((p) => p.id === 'chip');
+      const end = r.all.find((p) => p.id === 'endcard');
+      return miss(
+        r.all.some((p) => p.id === 'slash' || p.id === 'slash-world') && 'slash still there',
+        !chip && 'no chip',
+        !end && 'no endcard',
+        !!chip && !(chip.start >= 2.6 && chip.start <= 3.2) && `chip at ${chip.start}`,
+        !!chip && !!end && !near(end.start - chip.start, 3.333, 0.1) && `endcard ${end.start} after chip ${chip.start}`,
+        !!end && !near(r.length, end.start + 3.333, 0.1) && `${r.length} s long, endcard at ${end.start}`,
+      );
     },
   },
 ];
@@ -137,12 +397,13 @@ const TASKS: Task[] = [
 const realFetch = globalThis.fetch;
 globalThis.fetch = (async (url: Parameters<typeof fetch>[0], init?: RequestInit) => {
   for (let k = 0; ; k++) {
-    const r = await realFetch(url, { ...init, signal: AbortSignal.any([...(init?.signal ? [init.signal] : []), AbortSignal.timeout(180_000)]) }).catch(
-      (e: Error) => {
-        if (k >= 2 || init?.signal?.aborted) throw e;
-        return undefined;
-      },
-    );
+    const r = await realFetch(url, {
+      ...init,
+      signal: AbortSignal.any([...(init?.signal ? [init.signal] : []), AbortSignal.timeout(180_000)]),
+    }).catch((e: Error) => {
+      if (k >= 2 || init?.signal?.aborted) throw e;
+      return undefined;
+    });
     if (!r) continue;
     if (r.status !== 429 || k >= 5) return r;
     await new Promise((ok) => setTimeout(ok, 15_000));
@@ -164,22 +425,59 @@ ENGINES.deepseek.turn = (i, on) => {
     },
   };
   return apiTurn(
-    { url: VIA.url, key, model: i.model ?? DEEPSEEK.model, provider: VIA.id, ...(VIA.headers ? { headers: VIA.headers } : {}) },
+    {
+      url: VIA.url,
+      key,
+      model: i.model ?? DEEPSEEK.model,
+      provider: VIA.id,
+      ...(VIA.headers ? { headers: VIA.headers } : {}),
+    },
     measured,
     i,
     (e) => {
       if (e.kind === 'usage')
-        requests.push({ input: e.usage.input + e.usage.cacheRead + e.usage.cacheWrite, cached: e.usage.cacheRead, output: e.usage.output ?? 0 });
+        requests.push({
+          input: e.usage.input + e.usage.cacheRead + e.usage.cacheWrite,
+          cached: e.usage.cacheRead,
+          output: e.usage.output ?? 0,
+        });
       on(e);
     },
   );
 };
 
-const fixture = path.join(os.tmpdir(), 'moga-pointed-ab-fixture');
-if (!fs.existsSync(path.join(fixture, 'compositions', 'teaser-slash.tsx'))) {
-  fs.rmSync(fixture, { recursive: true, force: true });
-  fs.cpSync(path.join(REPO, 'examples/tobs'), fixture, { recursive: true, filter: (s) => !s.includes(`${path.sep}out`) });
-  await registry.run('convert_project', {}, createContext(fixture));
+// each example project once converted to TSX, as a person's project is after the migration
+const FIXTURES = {
+  tobs: 'moga-pointed-ab-fixture',
+  sample: 'moga-scenes-sample',
+} as const;
+async function fixtureOf(project: keyof typeof FIXTURES): Promise<string> {
+  const dir = path.join(os.tmpdir(), FIXTURES[project]);
+  if (fs.existsSync(path.join(dir, 'compositions', project === 'tobs' ? 'teaser-slash.tsx' : 'moga-promo.tsx'))) return dir;
+  fs.rmSync(dir, { recursive: true, force: true });
+  fs.cpSync(path.join(REPO, 'examples', project), dir, {
+    recursive: true,
+    filter: (s) => !s.includes(`${path.sep}out`),
+  });
+  await registry.run('convert_project', {}, createContext(dir));
+  return dir;
+}
+const readAll = async (dir: string, names: string[]): Promise<Reads> =>
+  Object.fromEntries(await Promise.all(names.map(async (n) => [n, await readComposition(dir, n)] as const)));
+
+if (CHECK) {
+  for (const task of TASKS.filter((t) => !process.env.BENCH_TASKS || process.env.BENCH_TASKS.split(',').includes(t.id))) {
+    const fixture = await fixtureOf(task.project ?? 'tobs');
+    const reads = task.reads ?? ['teaser', 'teaser-slash'];
+    let done: string | true;
+    try {
+      done = task.done(await readAll(CHECK === '1' ? fixture : CHECK, reads), await readAll(fixture, reads));
+    } catch (e) {
+      done = `check threw: ${e instanceof Error ? e.message : e}`;
+    }
+    console.log(`${task.id.padEnd(8)} ${done === true ? 'done' : `not done — ${done}`}`);
+  }
+  process.exit(0);
 }
 
 const report: Record<string, any>[] = [];
@@ -192,11 +490,13 @@ for (let rep = 0; rep < REPS; rep++)
         const [index, mention] = arm.split('@') as [typeof POINT_STYLE.index, string | undefined];
         POINT_STYLE.index = index;
         POINT_STYLE.mention = mention === 'header' ? 'header' : 'source';
+        const fixture = await fixtureOf(task.project ?? 'tobs');
+        const reads = task.reads ?? ['teaser', 'teaser-slash'];
         const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-context-ab-'));
         fs.cpSync(fixture, dir, { recursive: true });
         const ctx = createContext(dir);
         const chats = new Chats(new Project(dir), REPO);
-        const chat = chats.create({ engine: 'deepseek', model }, 'teaser');
+        const chat = chats.create({ engine: 'deepseek', model }, task.open ?? 'teaser');
         const p = PRICES[model]!;
         const turns: Record<string, unknown>[] = [];
         for (const turn of task.turns) {
@@ -242,7 +542,7 @@ for (let rep = 0; rep < REPS; rep++)
         }
         let done: string | true;
         try {
-          done = task.done({ teaser: await readComposition(dir, 'teaser'), slash: await readComposition(dir, 'teaser-slash') });
+          done = task.done(await readAll(dir, reads), await readAll(fixture, reads));
         } catch (e) {
           done = `check threw: ${e instanceof Error ? e.message : e}`;
         }
