@@ -179,6 +179,30 @@ test('a number, a yes/no or a list of numbers sent as text is the value it says;
   assert.equal(unquoteJson({ scale: 'big' }, schema), null);
 });
 
+test("the fields of objects in a list, or of an object, sent as text are the values they say (cut's ranges)", () => {
+  const range = { type: 'object', properties: { from: { type: 'number' }, to: { type: 'number' }, note: { type: 'string' } } };
+  const schema = { properties: { ranges: { type: 'array', items: range }, window: range } };
+  assert.deepEqual(
+    unquoteJson(
+      {
+        ranges: [
+          { from: '4.12', to: '5.1' },
+          { from: 9, to: 9.7 },
+        ],
+      },
+      schema,
+    ),
+    {
+      ranges: [
+        { from: 4.12, to: 5.1 },
+        { from: 9, to: 9.7 },
+      ],
+    },
+  );
+  assert.deepEqual(unquoteJson({ window: { from: '1', to: '2', note: '3' } }, schema), { window: { from: 1, to: 2, note: '3' } });
+  assert.equal(unquoteJson({ ranges: [{ from: 4, to: 5 }] }, schema), null);
+});
+
 test('a value of the wrong type is refused naming the type wanted and what came', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-types-'));
   fs.writeFileSync(path.join(dir, 'moga.json'), '{ "name": "demo" }\n');
