@@ -10,6 +10,10 @@
 //! picture and copies from it each time ([`take`]); when the picture is dropped, the buffer is mapped again once the
 //! GPU has read it and goes back for the next frame.
 //!
+//! A decoder that packs its frames row by row packs them straight into such a buffer ([`pack`]): each row is packed
+//! where it stays in cache and written out once, where packing into its pixels and staging those after cost two passes
+//! over the frame (#1822: 6 ms each for a 4K ProRes HQ frame, a sixth of its decode).
+//!
 //! Each renderer shares its device ([`share`]); frames are staged for the device shared last, the preview's. A frame
 //! staged when the buffers were all in use keeps its pixels and is uploaded from them as before. A staged picture read
 //! on the CPU ([`Picture::packed`], or drawn by another renderer) is read back from its buffer ([`Staged::read`]): the
@@ -53,14 +57,39 @@ impl Ring {
         if pic.pixels.is_empty() || pic.pixels.len() != pic.layout.bytes(pic.width, pic.height) {
             return;
         }
-        let sizes = planes(pic, self.norm16);
-        if sizes.is_empty() {
+        if !uploaded(pic.layout, pic.opaque, self.norm16) {
             return;
         }
+        let pixels = &pic.pixels;
+        let mut from = 0;
+        let Some(staged) = self.write(pic.layout, pic.width, pic.height, |_, _, mut row| {
+            let n = row.len();
+            row.copy_from_slice(&pixels[from..from + n]);
+            from += n;
+        }) else {
+            return;
+        };
+        let pixels = std::mem::take(&mut pic.pixels);
+        if let Some(pool) = &pic.pool {
+            pool.give(pixels);
+        }
+        pic.staged = Some(staged);
+    }
+
+    /// A buffer of this ring with `write` run on each row of a `layout` picture's planes, in order (`write(plane, y,
+    /// row)`); None when the buffers take the whole budget.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn write(
+        self: &Arc<Self>,
+        layout: Layout,
+        width: u32,
+        height: u32,
+        mut write: impl FnMut(usize, usize, wgpu::WriteOnly<'_, [u8]>),
+    ) -> Option<Staged> {
         let mut offset = 0u64;
-        let planes: Vec<Plane> = sizes
-            .iter()
-            .map(|&(width, height, texel)| {
+        let planes: Vec<Plane> = rows(layout, width, height)
+            .into_iter()
+            .map(|(width, height, texel)| {
                 let pitch = (width * texel).next_multiple_of(ROW);
                 let plane = Plane {
                     offset,
@@ -73,35 +102,26 @@ impl Ring {
                 plane
             })
             .collect();
-        let Some(buffer) = self.buffer(offset) else {
-            return;
-        };
+        let buffer = self.buffer(offset)?;
         {
             let mut view = buffer
                 .slice(..offset)
                 .get_mapped_range_mut()
                 .expect("a free staging buffer is mapped");
-            let mut from = 0;
-            for plane in &planes {
+            for (i, plane) in planes.iter().enumerate() {
                 let row = plane.row as usize;
                 for y in 0..plane.height as usize {
                     let at = plane.offset as usize + y * plane.pitch as usize;
-                    view.slice(at..at + row)
-                        .copy_from_slice(&pic.pixels[from..from + row]);
-                    from += row;
+                    write(i, y, view.slice(at..at + row));
                 }
             }
         }
-        let pixels = std::mem::take(&mut pic.pixels);
-        if let Some(pool) = &pic.pool {
-            pool.give(pixels);
-        }
-        pic.staged = Some(Staged {
+        Some(Staged {
             ring: self.clone(),
             state: Mutex::new(Some((buffer, true))),
             planes,
             size: offset,
-        });
+        })
     }
 
     /// Its free buffers, and the bytes all its buffers take.
@@ -181,20 +201,14 @@ pub struct Plane {
     pub height: u32,
 }
 
-/// The planes a picture is uploaded as, each `(width, height, bytes a texel)`, in the order its pixels hold them: none
-/// when the renderer does not upload its bytes as they are (converted or premultiplied on the CPU first).
-fn planes(pic: &Picture, norm16: bool) -> Vec<(u32, u32, u32)> {
-    let (w, h) = (pic.width, pic.height);
-    match pic.layout {
-        Layout::Rgba8 | Layout::Bgra8 if pic.opaque => vec![(w, h, 4)],
-        Layout::Rgba16 if pic.opaque && norm16 => vec![(w, h, 8)],
-        Layout::Rgba8 | Layout::Bgra8 | Layout::Rgba16 => vec![],
+/// The rows a picture's pixels pack, plane by plane, each plane's `(width, height, bytes a texel)`: Y′, Cb and Cr
+/// interleaved, then alpha for Y′CbCr; the one plane else.
+fn rows(layout: Layout, w: u32, h: u32) -> Vec<(u32, u32, u32)> {
+    match layout {
+        Layout::Rgba8 | Layout::Bgra8 | Layout::Rgba16 => vec![(w, h, layout.bytes_per_pixel())],
         Layout::Nv12(_) | Layout::Yuv(_) => {
-            let packed = pic.layout.yuv().unwrap();
+            let packed = layout.yuv().unwrap();
             let b = 1 + u32::from(packed.planes.sixteen);
-            if b == 2 && !norm16 {
-                return vec![];
-            }
             let (cw, ch) = packed.sampling.chroma(w, h);
             let mut planes = vec![(w, h, b), (cw, ch, 2 * b)];
             if packed.alpha {
@@ -203,6 +217,67 @@ fn planes(pic: &Picture, norm16: bool) -> Vec<(u32, u32, u32)> {
             planes
         }
     }
+}
+
+/// Whether the renderer uploads a picture's bytes as they are (else it converts or premultiplies them on the CPU
+/// first, and they are not staged).
+fn uploaded(layout: Layout, opaque: bool, norm16: bool) -> bool {
+    match layout {
+        Layout::Rgba8 | Layout::Bgra8 => opaque,
+        Layout::Rgba16 => opaque && norm16,
+        Layout::Nv12(_) | Layout::Yuv(_) => !layout.yuv().unwrap().planes.sixteen || norm16,
+    }
+}
+
+/// A `layout` picture of `width` × `height` whose pixels `fill` packs, row by row in the order the picture holds them
+/// ([`rows`]): `fill(plane, y, row)` writes row `y` of `plane` into `row`. When the shared device's renderer uploads
+/// such a picture as it is, the rows go straight into one of its buffers, as [`stage`] would have copied them: one
+/// pass over the frame's bytes instead of a pack and a copy (#1822). Else they are packed into a buffer of `pool`.
+pub fn pack(
+    width: u32,
+    height: u32,
+    layout: Layout,
+    opaque: bool,
+    pool: &super::Pool,
+    mut fill: impl FnMut(usize, usize, &mut [u8]),
+) -> Picture {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let ring = SHARED
+            .lock()
+            .unwrap()
+            .clone()
+            .filter(|r| uploaded(layout, opaque, r.norm16));
+        // each row packed where it stays in cache, then written out once: mapped memory may be write-combined, where
+        // the scattered writes a pack makes are slow
+        let mut scratch = Vec::new();
+        if let Some(staged) = ring.and_then(|r| {
+            r.write(layout, width, height, |i, y, mut row| {
+                scratch.resize(row.len(), 0);
+                fill(i, y, &mut scratch);
+                row.copy_from_slice(&scratch);
+            })
+        }) {
+            let mut p = Picture::new(width, height, layout, Vec::new(), 0);
+            p.opaque = opaque;
+            p.pool = Some(pool.clone());
+            p.staged = Some(staged);
+            return p;
+        }
+    }
+    let mut px = pool.take(layout.bytes(width, height));
+    let mut at = 0;
+    for (i, (w, h, texel)) in rows(layout, width, height).into_iter().enumerate() {
+        let row = (w * texel) as usize;
+        for y in 0..h as usize {
+            fill(i, y, &mut px[at..at + row]);
+            at += row;
+        }
+    }
+    let mut p = Picture::new(width, height, layout, px, 0);
+    p.opaque = opaque;
+    p.pool = Some(pool.clone());
+    p
 }
 
 /// A frame's pixels in a buffer of the renderer's device, in place of the picture's own: mapped as its decoder wrote

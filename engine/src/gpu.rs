@@ -2547,6 +2547,47 @@ mod tests {
         assert!(gpu[(w - 1) * 4..w * 4].iter().take(3).any(|&c| c > 20));
     }
 
+    /// A picture packed row by row is the bytes its rows were packed with, whether they went straight into a buffer
+    /// of the shared device (an NV12 one always does) or into its pool's.
+    #[test]
+    fn a_picture_packed_row_by_row_holds_its_rows() {
+        use crate::media::{Layout, Pool, YuvMatrix, staging};
+        use crate::yuv::{Chroma, Packed, Planes, Sampling};
+        let instance = wgpu::Instance::default();
+        let (_, device, queue) = pollster::block_on(device(&instance, None)).unwrap();
+        let _ring = staging::share(&device, &queue);
+        let yuv16 = Layout::Yuv(Packed {
+            planes: Planes {
+                matrix: YuvMatrix::Bt709,
+                sixteen: true,
+                full_range: false,
+                chroma: Chroma::Bicubic,
+                codes: false,
+            },
+            sampling: Sampling::S422,
+            alpha: true,
+        });
+        // odd sizes: rows no multiple of the 256 bytes a copy's rows start at, chroma rounded up
+        for (layout, opaque, (w, h)) in [
+            (Layout::Nv12(YuvMatrix::Bt709), true, (101u32, 31u32)),
+            (yuv16, false, (99, 30)),
+        ] {
+            let byte = |plane: usize, y: usize, x: usize| (plane * 71 + y * 13 + x * 7) as u8;
+            let mut want = Vec::new();
+            let p = staging::pack(w, h, layout, opaque, &Pool::default(), |plane, y, row| {
+                for (x, b) in row.iter_mut().enumerate() {
+                    *b = byte(plane, y, x);
+                }
+                want.extend_from_slice(row);
+            });
+            assert_eq!(want.len(), layout.bytes(w, h), "{layout:?}");
+            if matches!(layout, Layout::Nv12(_)) {
+                assert!(p.staged.is_some() && p.pixels.is_empty());
+            }
+            assert!(p.packed() == want, "{layout:?}");
+        }
+    }
+
     /// A frame its decoder staged (`media::staging`), its rows padded in the buffer, gives its pixels back to its pool
     /// and draws as the same frame uploaded from them, again once its texture was let go; the CPU reads its pixels
     /// from the buffer, before and after the GPU took it; once it is dropped its buffer comes back, and the next frame
