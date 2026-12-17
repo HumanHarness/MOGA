@@ -27,7 +27,7 @@ const REPO = path.resolve(import.meta.dirname, '..');
 const key = process.env.OPENCODE_GO_API_KEY;
 if (!key) throw new Error('set OPENCODE_GO_API_KEY');
 const REPS = Number(process.argv[2]) || 2;
-const ARMS = (process.argv[3] || 'whole,outline,bare,auto').split(',') as PointStyle['index'][];
+const ARMS = (process.argv[3] || 'whole,outline,bare,auto').split(',');
 const MODELS = (process.env.BENCH_MODELS || 'deepseek-v4.1-flash,deepseek-v4-pro,glm-5.3-flash').split(',');
 const TIMEOUT = Number(process.env.BENCH_TIMEOUT || 300) * 1000;
 const OUT = path.resolve(process.env.BENCH_OUT || path.join(REPO, 'out/bench/agent-context-ab.json'));
@@ -170,7 +170,10 @@ for (let rep = 0; rep < REPS; rep++)
   for (const model of MODELS)
     for (const task of TASKS.filter((t) => !process.env.BENCH_TASKS || process.env.BENCH_TASKS.split(',').includes(t.id)))
       for (const arm of ARMS) {
-        POINT_STYLE.index = arm;
+        // an arm is an index style, with @header to give an @-mentioned composition its header alone (issue #1791)
+        const [index, mention] = arm.split('@') as [typeof POINT_STYLE.index, string | undefined];
+        POINT_STYLE.index = index;
+        POINT_STYLE.mention = mention === 'header' ? 'header' : 'source';
         const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-context-ab-'));
         fs.cpSync(fixture, dir, { recursive: true });
         const ctx = createContext(dir);

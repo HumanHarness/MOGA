@@ -754,7 +754,7 @@ test('on a composition written in TSX, a moment, a note and a mention cite the f
   );
   assert.match(
     shown.refs[1],
-    /^<mention kind="composition" name="teaser" file="compositions\/teaser\.tsx" title="Tobs teaser" size="1920x1080" duration="10\.666667" elements="\d+" open-notes="1"\/>$/,
+    /^<mention kind="composition" name="teaser" file="compositions\/teaser\.tsx" title="Tobs teaser" size="1920x1080" duration="10\.666667" elements="\d+" open-notes="1">\nexport const meta = [^\n]*\n[\s\S]*\n… \(cut: read_tsx \{ path: "compositions\/teaser\.tsx" \} reads it whole\)\n<\/mention>$/,
   );
   const { POINT_STYLE } = await import('../agent/tsx-pointed.ts');
   const c = tsx.chats.create('deepseek', 'teaser');
