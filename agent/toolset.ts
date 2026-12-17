@@ -235,6 +235,8 @@ export const AREAS: [string, string[]][] = [
       'link_codebase',
       'lookup',
       'read_document',
+      'transcribe',
+      'transcript',
       'remove',
       'folder',
       'tag',
