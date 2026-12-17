@@ -433,22 +433,35 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("moga-log-codes-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("log.mp4");
+        // the codes as raw 10-bit planes, their range and colour said of the input, so nothing converts them on the
+        // way into the file: made by a filter graph with its colour given for the output, ffmpeg 8 stored code 1009 as
+        // 943 (limited range's white, past which a range expansion cuts off)
+        let raw = dir.join("log.yuv");
+        let (y, c) = (
+            (0..16).flat_map(|_| (0..64u16).map(|x| 64 + x * 15)),
+            std::iter::repeat_n(512u16, 32 * 8 * 2),
+        );
+        let bytes: Vec<u8> = y.chain(c).flat_map(u16::to_le_bytes).collect();
+        std::fs::write(&raw, bytes.repeat(6)).unwrap();
         let made = Command::new("ffmpeg")
-            .args(["-v", "error", "-y", "-f", "lavfi", "-i"])
-            .arg("nullsrc=s=64x16:r=30:d=0.2,format=yuv420p10le,geq=lum='64+X*15':cb=512:cr=512")
+            .args([
+                "-v",
+                "error",
+                "-y",
+                "-f",
+                "rawvideo",
+                "-pix_fmt",
+                "yuv420p10le",
+            ])
+            .args(["-s", "64x16", "-r", "30", "-color_range", "tv"])
+            .args(["-color_primaries", "bt709", "-color_trc", "bt709"])
+            .args(["-colorspace", "bt709", "-i"])
+            .arg(&raw)
             .args([
                 "-c:v",
                 "libx265",
                 "-x265-params",
                 "lossless=1:log-level=error:pools=1",
-            ])
-            .args([
-                "-color_primaries",
-                "bt709",
-                "-color_trc",
-                "bt709",
-                "-colorspace",
-                "bt709",
             ])
             .arg(&path)
             .status()
@@ -458,7 +471,15 @@ mod tests {
         let stored = Command::new("ffmpeg")
             .args(["-v", "error", "-i"])
             .arg(&path)
-            .args(["-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "yuv420p10le", "-"])
+            .args([
+                "-frames:v",
+                "1",
+                "-f",
+                "rawvideo",
+                "-pix_fmt",
+                "yuv420p10le",
+                "-",
+            ])
             .output()
             .unwrap()
             .stdout;
