@@ -1964,6 +1964,7 @@ pub enum Value {
     Path(Arc<BezPath>, u64),
     /// points in space, x y z (z 0 when left out)
     Points(Arc<Vec<[f64; 3]>>),
+    Dash(Arc<[f64]>),
 }
 
 #[derive(Debug, Clone)]
@@ -3686,6 +3687,9 @@ pub enum Type {
     Layout,
     PathData,
     Points,
+    LineCap,
+    LineJoin,
+    Dash,
     Split,
     /// which of a split text's units goes first: one of `ORDERS`
     Order,
@@ -3845,11 +3849,17 @@ const LABELS: [&str; 8] = [
 ];
 /// how a drawn element's picture mixes with what is under it (a group's `blend`, on one element)
 const BLEND: Spec = p("blend", Type::Blend, true, None);
-const BOOLEAN: &[Spec] = &[DRAW[0], DRAW[1], DRAW[2], DRAW[3], DRAW[4], DRAW[5]];
-const DRAW: [Spec; 6] = [
+const DRAW: &[Spec] = &[
     paint("fill"),
     paint("stroke"),
     p("strokeWidth", Type::Number, true, Some((0.0, 1e4))),
+    p("lineCap", Type::LineCap, false, None),
+    p("lineJoin", Type::LineJoin, false, None),
+    p("miterLimit", Type::Number, false, Some((1.0, f64::MAX))),
+    p("dash", Type::Dash, false, None),
+    p("dashOffset", Type::Number, true, Some((f64::MIN, f64::MAX))),
+];
+const PATH_OPS: &[Spec] = &[
     p("trimStart", Type::Number, true, Some((0.0, 1.0))),
     p("trimEnd", Type::Number, true, Some((0.0, 1.0))),
     p("offset", Type::Number, true, Some((-1e4, 1e4))),
@@ -3869,43 +3879,19 @@ const RECT: &[Spec] = &[
     CORNERS[1],
     CORNERS[2],
     CORNERS[3],
-    DRAW[0],
-    DRAW[1],
-    DRAW[2],
-    DRAW[3],
-    DRAW[4],
-    DRAW[5],
 ];
 const ELLIPSE: &[Spec] = &[
     p("w", Type::Number, true, Some((0.0, 1e5))),
     p("h", Type::Number, true, Some((0.0, 1e5))),
-    DRAW[0],
-    DRAW[1],
-    DRAW[2],
-    DRAW[3],
-    DRAW[4],
-    DRAW[5],
 ];
 const POLYGON: &[Spec] = &[
     p("sides", Type::Number, true, Some((3.0, 256.0))),
     p("radius", Type::Number, true, Some((0.0, 1e5))),
-    DRAW[0],
-    DRAW[1],
-    DRAW[2],
-    DRAW[3],
-    DRAW[4],
-    DRAW[5],
 ];
 const STAR: &[Spec] = &[
     p("points", Type::Number, true, Some((2.0, 256.0))),
     p("radius", Type::Number, true, Some((0.0, 1e5))),
     p("inner", Type::Number, true, Some((0.0, 1.0))),
-    DRAW[0],
-    DRAW[1],
-    DRAW[2],
-    DRAW[3],
-    DRAW[4],
-    DRAW[5],
 ];
 /// any outline, as SVG path data, in its own units around (0, 0); or a line through `points`, which may lie in depth:
 /// seen through a container's perspective camera each point is projected, and the stroke is as thick as its distance
@@ -3913,23 +3899,9 @@ const STAR: &[Spec] = &[
 const PATH: &[Spec] = &[
     p("d", Type::PathData, true, None),
     p("points", Type::Points, false, None),
-    DRAW[0],
-    DRAW[1],
-    DRAW[2],
-    DRAW[3],
-    DRAW[4],
-    DRAW[5],
 ];
 /// one outline turning into the next: its children are paths, `progress` runs from 0 (the first) to n − 1 (the last)
-const MORPH: &[Spec] = &[
-    p("progress", Type::Number, true, Some((-1e4, 1e4))),
-    DRAW[0],
-    DRAW[1],
-    DRAW[2],
-    DRAW[3],
-    DRAW[4],
-    DRAW[5],
-];
+const MORPH: &[Spec] = &[p("progress", Type::Number, true, Some((-1e4, 1e4)))];
 /// a page or component drawn by an outside renderer: what it is (`src`), its box, and where its baked frames are
 /// (`frames`, a path with `{n}` for the frame number, five digits)
 /// a page, drawn at its own time, `offset` seconds in
@@ -4002,9 +3974,6 @@ const TRIM: &[Spec] = &[
     p("end", Type::Number, true, Some((0.0, 1.0))),
     p("offset", Type::Number, true, None),
     p("each", Type::Bool, false, None),
-    DRAW[0],
-    DRAW[1],
-    DRAW[2],
 ];
 const TEXT: &[Spec] = &[
     p("text", Type::String, true, None),
@@ -4260,6 +4229,24 @@ const AUDIO: &[Spec] = &[
     p("pitch", Type::Pitch, false, None),
 ];
 
+fn makes_path(kind: Kind) -> bool {
+    matches!(
+        kind,
+        Kind::Rect
+            | Kind::Ellipse
+            | Kind::Polygon
+            | Kind::Star
+            | Kind::Path
+            | Kind::Morph
+            | Kind::Union
+            | Kind::Intersect
+            | Kind::Subtract
+            | Kind::Xor
+            | Kind::Outline
+            | Kind::Trim
+    )
+}
+
 fn specs(kind: Option<Kind>) -> Vec<&'static Spec> {
     let own: &[Spec] = match kind {
         None => COMP,
@@ -4274,13 +4261,12 @@ fn specs(kind: Option<Kind>) -> Vec<&'static Spec> {
         Some(Kind::Audio) => AUDIO,
         Some(Kind::Repeat) => REPEAT,
         Some(Kind::Units) => UNITS,
-        Some(Kind::Outline) => BOOLEAN,
         Some(Kind::Trim) => TRIM,
         Some(Kind::Image) => IMAGE,
         Some(Kind::Shader) => SHADER,
         Some(Kind::Video) => VIDEO,
         Some(Kind::Html) => HTML,
-        Some(Kind::Union | Kind::Intersect | Kind::Subtract | Kind::Xor) => BOOLEAN,
+        Some(Kind::Outline | Kind::Union | Kind::Intersect | Kind::Subtract | Kind::Xor) => &[],
         Some(Kind::Text) => TEXT,
         Some(Kind::Group) => GROUP,
         Some(Kind::Row | Kind::Column) => ROW,
@@ -4292,6 +4278,12 @@ fn specs(kind: Option<Kind>) -> Vec<&'static Spec> {
         Some(Kind::Solver) => SOLVER,
         Some(Kind::Instances) => INSTANCES,
         Some(Kind::Shadow) => SHADOW,
+    };
+    // Trim has its own start, end and offset. All path makers share the same paint.
+    let (draw, ops): (&[Spec], &[Spec]) = match kind {
+        Some(Kind::Trim) => (DRAW, &[]),
+        Some(k) if makes_path(k) => (DRAW, PATH_OPS),
+        _ => (&[], &[]),
     };
     let place: &[Spec] = if kind.is_some() { PLACE } else { &[] };
     // what draws a picture of its own blends it with what is under it, as a group does (a group has its own `blend`)
@@ -4326,6 +4318,8 @@ fn specs(kind: Option<Kind>) -> Vec<&'static Spec> {
     place
         .iter()
         .chain(own.iter())
+        .chain(draw)
+        .chain(ops)
         .chain(blend.iter())
         .chain(
             time.iter()
@@ -7300,7 +7294,7 @@ impl Compiler<'_, '_> {
                     }
                 }
             }
-            Type::Bool | Type::Layout => {
+            Type::Bool | Type::Layout | Type::Dash => {
                 self.type_error(span, spec, el, &format!("\"{v}\""));
                 None
             }
@@ -7373,7 +7367,9 @@ impl Compiler<'_, '_> {
                     None
                 }
             },
-            Type::Blend
+            Type::LineCap
+            | Type::LineJoin
+            | Type::Blend
             | Type::BlendSpace
             | Type::Mask
             | Type::Fit
@@ -7386,6 +7382,14 @@ impl Compiler<'_, '_> {
             | Type::Seed
             | Type::Variant => {
                 let (names, what): (&[&str], _) = match spec.ty {
+                    Type::LineCap => (
+                        &["butt", "round", "square"],
+                        "lineCap is butt, round or square",
+                    ),
+                    Type::LineJoin => (
+                        &["miter", "round", "bevel"],
+                        "lineJoin is miter, round or bevel",
+                    ),
                     Type::BlendSpace => {
                         (&["linear", "srgb"], "composition blend is linear or srgb")
                     }
@@ -7481,6 +7485,22 @@ impl Compiler<'_, '_> {
         if let Some((lo, hi)) = spec.range
             && !(lo..=hi).contains(&n)
         {
+            if hi == f64::MAX {
+                let expected = if lo == f64::MIN {
+                    "a finite number".to_owned()
+                } else {
+                    format!("a finite number of at least {}", fmt_num(lo))
+                };
+                self.error(
+                    "out-of-range",
+                    &format!("`{}` must be {expected}", spec.name),
+                    span,
+                    Some(el),
+                    Some(spec.name),
+                    None,
+                );
+                return;
+            }
             let mut d = self.diag(
                 Severity::Error,
                 "out-of-range",
@@ -7767,6 +7787,41 @@ impl Compiler<'_, '_> {
             }
             Expression::ArrayExpression(arr) if spec.ty == Type::Motion => {
                 self.keys(arr, spec, el, path)
+            }
+            Expression::ArrayExpression(arr) if spec.ty == Type::Dash => {
+                let lengths: Option<Vec<_>> = arr
+                    .elements
+                    .iter()
+                    .map(|e| {
+                        e.as_expression()
+                            .and_then(number)
+                            .filter(|n| n.is_finite() && *n >= 0.0)
+                    })
+                    .collect();
+                let Some(mut lengths) = lengths else {
+                    self.type_error(arr.span, spec, el, "an invalid dash pattern");
+                    return None;
+                };
+                // CSS repeats an odd list twice. A zero cycle is a solid stroke, never a dash iterator.
+                if lengths.len() % 2 == 1 {
+                    lengths.extend_from_within(..);
+                }
+                let period = lengths.iter().sum::<f64>();
+                if !period.is_finite() {
+                    self.error(
+                        "bad-value",
+                        "the dash period must be finite",
+                        arr.span,
+                        Some(el),
+                        Some(spec.name),
+                        None,
+                    );
+                    return None;
+                }
+                if period == 0.0 {
+                    lengths.clear();
+                }
+                Some(Param::Fixed(Value::Dash(lengths.into())))
             }
             Expression::ArrayExpression(arr) if spec.ty == Type::Points => {
                 let mut out = vec![];
@@ -10150,6 +10205,9 @@ fn type_name(t: Type) -> &'static str {
         Type::Bool => "true or false",
         Type::Layout => "a layout target as ref(…)",
         Type::PathData => "SVG path data",
+        Type::LineCap => "butt, round or square",
+        Type::LineJoin => "miter, round or bevel",
+        Type::Dash => "list of finite, non-negative lengths",
         Type::Points => "a list of points, [x, y] or [x, y, z]",
         Type::Motion => "a point, [x, y] or [x, y, z], or its keys: [{ at, value: [x, y, z] }]",
         Type::Align => "alignment",
@@ -11835,22 +11893,10 @@ impl Node {
 
     /// an outline: a path maker, a path combiner, or a group (a placed component too) of nothing but outlines
     fn is_path(&self) -> bool {
-        match self.kind {
-            Kind::Rect
-            | Kind::Ellipse
-            | Kind::Polygon
-            | Kind::Star
-            | Kind::Path
-            | Kind::Morph
-            | Kind::Union
-            | Kind::Intersect
-            | Kind::Subtract
-            | Kind::Xor
-            | Kind::Outline
-            | Kind::Trim => true,
-            Kind::Group => !self.children.is_empty() && self.children.iter().all(Node::is_path),
-            _ => false,
-        }
+        makes_path(self.kind)
+            || (self.kind == Kind::Group
+                && !self.children.is_empty()
+                && self.children.iter().all(Node::is_path))
     }
 
     /// each child as a path, in this element's space, and a key for all of them
@@ -13087,6 +13133,50 @@ impl Node {
         }
     }
 
+    fn stroke_style(&self, t: At) -> kurbo::Stroke {
+        let word = |name| match self.prop(name) {
+            Some(Param::Fixed(Value::Str(s))) => Some(s.as_str()),
+            _ => None,
+        };
+        let cap = match word("lineCap") {
+            Some("butt") => kurbo::Cap::Butt,
+            Some("square") => kurbo::Cap::Square,
+            _ => kurbo::Cap::Round,
+        };
+        let join = match word("lineJoin") {
+            Some("miter") => kurbo::Join::Miter,
+            Some("bevel") => kurbo::Join::Bevel,
+            _ => kurbo::Join::Round,
+        };
+        let style = kurbo::Stroke::new(self.num("strokeWidth", t, 2.0))
+            .with_caps(cap)
+            .with_join(join)
+            .with_miter_limit(self.num("miterLimit", t, 4.0).max(1.0));
+        if let Some(Param::Fixed(Value::Dash(lengths))) = self.prop("dash")
+            && !lengths.is_empty()
+        {
+            let offset = self.num("dashOffset", t, 0.0);
+            let phase = if offset.is_finite() {
+                offset.rem_euclid(lengths.iter().sum())
+            } else {
+                0.0
+            };
+            let mut style = style.with_dashes(phase, lengths.iter());
+            // Kurbo skips a zero-length segment. Give a dot a tangent at its dash precision,
+            // borrowing from the following gap so the pattern keeps its period.
+            if cap != kurbo::Cap::Butt {
+                for pair in style.dash_pattern.chunks_exact_mut(2) {
+                    if pair[0] == 0.0 {
+                        pair[0] = pair[1].min(1e-6);
+                        pair[1] -= pair[0];
+                    }
+                }
+            }
+            return style;
+        }
+        style
+    }
+
     fn draw(&self, t: At, cx: &Cx, items: &mut Vec<Item>, projected: bool) {
         let place = self.place(t);
         match self.kind {
@@ -13148,7 +13238,7 @@ impl Node {
                         path: Arc::new(path),
                         fill: Some(stroke.clone()),
                         stroke: None,
-                        stroke_width: 0.0,
+                        style: kurbo::Stroke::new(0.0),
                     });
                     if blur > 0.0 {
                         items.push(Item::Pop);
@@ -13172,7 +13262,7 @@ impl Node {
                     path: self.geometry(t, cx.paths).0,
                     fill: self.color("fill", t),
                     stroke: self.color("stroke", t),
-                    stroke_width: self.num("strokeWidth", t, 2.0),
+                    style: self.stroke_style(t),
                 });
             }
             Kind::Image => items.push(Item::Image {

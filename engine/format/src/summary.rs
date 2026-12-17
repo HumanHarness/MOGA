@@ -114,6 +114,7 @@ pub fn props(c: &Comp, id: &str, t: f64) -> Option<Vec<Prop>> {
                 Param::Fixed(Value::Bool(_)) => "switch",
                 Param::Fixed(Value::Path(..)) => "path",
                 Param::Fixed(Value::Points(_)) => "points",
+                Param::Fixed(Value::Dash(_)) => "dash",
                 Param::Keys(_) => "keys",
                 Param::Path(_) => "motion path",
                 Param::Expr(_) => "expression",
