@@ -35,10 +35,21 @@ jobs:
       - uses: ./.github/actions/format-wasm
         if: steps.paths.outputs.ci != 'false'
   check:
+    # Keep the required check green only when both groups pass.
+    needs: [changes, fast]
+    if: ${{ !cancelled() && needs.changes.outputs.ci != 'false' }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: test "${{ needs.fast.result }}" = success
+  fast:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.ci != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [other, monkey]
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -56,7 +67,9 @@ jobs:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
       - run: pnpm exec playwright install --only-shell chromium
-      - run: pnpm check:fast
+      - run: pnpm ${{ matrix.group == 'monkey' && 'test' || 'check:fast' }}
+        env:
+          MOGA_FAST_GROUP: ${{ matrix.group }}
   web:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.ci != 'false' }}
