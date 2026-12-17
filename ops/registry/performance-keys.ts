@@ -6,6 +6,7 @@ import { applyTake, MAX_POINTS, performanceKeys, type PerformanceInput } from '.
 import { rpcOperation, type Operation } from '../operation.ts';
 import { mapping, take } from '../../core/performance-rpc.ts';
 import { fingerprint } from '../../core/bake-key.ts';
+import { refused } from '../../core/error-code.ts';
 
 export const PERFORMANCE_KEYS: Operation = {
   name: 'performance_keys',
@@ -45,13 +46,13 @@ export const APPLY_TAKE = rpcOperation('apply_take', {
       return targets.map((target) => {
         const { element, attr } = target;
         const hit = findElement(tree, element);
-        if ('why' in hit) throw new Error(hit.why);
+        if ('why' in hit) throw refused(hit);
         if (!hit.parent) throw new Error('Choose an element inside the composition');
         const id = hit.path.join('/') + '.' + attr;
         if (seen.has(id)) throw new Error(`Cannot map ${id} twice`);
         seen.add(id);
         const span = windowOf(tree, hit.path);
-        if ('why' in span) throw new Error(span.why);
+        if ('why' in span) throw refused(span);
         if (i.take.to / 1000 > span.end - span.start + 1e-9) throw new Error(`The take exceeds the duration of ${element}`);
         const src = hit.el.attrs[attr];
         if (!Object.hasOwn(hit.el.attrs, attr)) throw new Error(`No such attribute: ${id}`);

@@ -14,6 +14,7 @@ import { evenSides, formatSize } from './editing.ts';
 import { tagMade } from './library-filing.ts';
 import { tsxFiles } from './tsx-read.ts';
 import { withMeta } from '../tsx-meta.ts';
+import { coded } from '../../core/error-code.ts';
 
 const fileOf = (name: string) => `compositions/${name}.tsx`;
 
@@ -29,12 +30,12 @@ export function putTsxOf(ctx: Context, i: { name: string; tsx?: string }): strin
 }
 
 function free(ctx: Context, name: string) {
-  if (ctx.project.list('compositions').includes(name)) throw new Error(`composition "${name}" exists already, in JSON`);
+  if (ctx.project.list('compositions').includes(name)) throw coded('composition/taken', { name }, `composition "${name}" exists already, in JSON`);
 }
 
 export function tsxNewComposition(ctx: Context, rel: string, i: RpcInput<'new_composition'>) {
   free(ctx, i.name);
-  if (fs.existsSync(path.join(ctx.project.dir, rel))) throw new Error(`composition "${i.name}" exists already`);
+  if (fs.existsSync(path.join(ctx.project.dir, rel))) throw coded('composition/taken', { name: i.name }, `composition "${i.name}" exists already`);
   const size = formatSize(i, { width: 1920, height: 1080 });
   evenSides(size);
   const fps = i.fps ?? 30;

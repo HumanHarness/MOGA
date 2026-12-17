@@ -37,6 +37,7 @@ import { clampMove, keyId, keyOf, keysInBox, pressed, type LaneSlot } from './ke
 import { cancelPicked, deletePickedKeys, dropPicked, easePicked, holdPicked, keyBox, keyCopying, keyPicked, keyShift, type PickedDrag } from './held-picked';
 import { DRAG_PX } from './param-looks';
 import { keyLit, lit } from './feedback-lit';
+import { errorWords } from './error-words';
 
 export type KeyParam = ElementParams['params'][number];
 
@@ -138,7 +139,7 @@ export function KeyHeader(props: { row: TimelineRow & { depth?: number }; param:
         : rpc('set_param', { composition: c, element, name, ...(tsx ? tsx.input : { t, ...(at ? { remove: true } : { split: true }) }) }, w);
     void done.then(
       () => w.run(refresh),
-      (e: unknown) => w.run(() => tell(String((e as Error)?.message ?? e))),
+      (e: unknown) => w.run(() => tell(errorWords(e))),
     );
   };
   const id = `${props.row.id}-${props.param.name}`;

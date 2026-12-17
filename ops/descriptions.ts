@@ -12,6 +12,7 @@ import type { Project } from './project.ts';
 import { componentsDir } from './components.ts';
 import { idOf, MEDIA_ID, MEDIA_REF, pathOf } from './media-ids.ts';
 import { normaliseTags, TAGS_PER_ITEM } from './tags.ts';
+import { coded } from '../core/error-code.ts';
 
 export type { Description, Span } from '../core/library.ts';
 export const DESCRIBED_KINDS = ['media', 'component', 'preset', 'asset', 'composition'] as const;
@@ -95,7 +96,7 @@ export function fingerprint(p: Project, ref: string): string {
     case 'media': {
       const at = MEDIA_ID.test(id) ? (pathOf(p.dir, id) ?? id) : id;
       const f = path.isAbsolute(at) ? at : path.join(p.dir, at);
-      if (!fs.existsSync(f) || fs.statSync(f).isDirectory()) throw new Error(`no media file "${id}"`);
+      if (!fs.existsSync(f) || fs.statSync(f).isDirectory()) throw coded('media/missing', { name: id }, `no media file "${id}"`);
       return fileHash(f);
     }
     case 'component': {
@@ -114,7 +115,7 @@ export function fingerprint(p: Project, ref: string): string {
     }
     case 'asset': {
       const a = p.assets()[id];
-      if (!a) throw new Error(`no asset "${id}"`);
+      if (!a) throw coded('asset/missing', { name: id }, `no asset "${id}"`);
       return sha(JSON.stringify(a));
     }
     case 'composition':

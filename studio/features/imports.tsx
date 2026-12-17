@@ -22,6 +22,7 @@ import { tellError } from '../error-notice';
 import { tell } from '../store';
 import { follows } from './download-key';
 import { moveJob, over, type JobState } from './import-job';
+import { errorWords } from './error-words';
 
 /** What a file became in the project (import_file's answer): media of a kind (with its id), an asset, a skill. */
 export type Imported = Pick<ImportedFile, 'kind' | 'name' | 'path'> & { id?: string };
@@ -308,7 +309,7 @@ async function pick(choose: () => Promise<FileToImport[]>, to?: ImportTo): Promi
     const files = await choose();
     return files.length && current() ? await w.run(() => importFiles(files, to)) : [];
   } catch (e) {
-    if (current()) w.run(() => tellError(tr('library.import_error', { why: (e as Error).message }), e));
+    if (current()) w.run(() => tellError(tr('library.import_error', { why: errorWords(e) }), e));
     return [];
   }
 }
@@ -438,7 +439,7 @@ export function importFromHub(c: { name: string; title: string }) {
     () => true,
     (e: Error & { cancelled?: boolean }) => {
       // stopped says nothing; a failure says why (its card's bar is gone)
-      if (!e.cancelled) w.run(() => tellError(e.message, e));
+      if (!e.cancelled) w.run(() => tellError(errorWords(e), e));
       return false;
     },
   );
@@ -450,7 +451,7 @@ export function importItemFromHub(pkg: string, item: string, title: string) {
   return downloading(`hub:${pkg}:${item}`, title, 0, () => rpc('hub_import', { name: pkg, items: [item] }, w), undefined).then(
     () => true,
     (e: Error & { cancelled?: boolean }) => {
-      if (!e.cancelled) w.run(() => tellError(e.message, e));
+      if (!e.cancelled) w.run(() => tellError(errorWords(e), e));
       return false;
     },
   );
@@ -466,7 +467,7 @@ export function openProjectFromHub(c: { name: string; title: string }, o: { as?:
     (e: Error & { cancelled?: boolean }) => {
       if (e.cancelled) return null;
       if (o.offline && /unreachable|offline|fetch failed|network/i.test(e.message)) w.run(() => tell(o.offline!));
-      else w.run(() => tellError(e.message, e));
+      else w.run(() => tellError(errorWords(e), e));
       return null;
     },
   );

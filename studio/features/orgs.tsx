@@ -21,6 +21,7 @@ import { loadOrgs, myOrgs, type Org, type OrgRole } from './org-data';
 import { openTeamFlow } from './team-flow';
 import { TEAM_MONTH, TEAM_YEAR, SEAT_GB } from './team-offer';
 import { account, loadAccount, requireSignIn } from './account';
+import { errorWords } from './error-words';
 
 /** The organization opened under its row, as hub_org read it. */
 const shown = signal<Org | null>(null);
@@ -36,7 +37,7 @@ async function act<T>(key: string, run: (w: Win) => Promise<T>, done?: (r: T) =>
     if (done) w.run(() => tell(done(r)));
     return r;
   } catch (e) {
-    w.run(() => tellError((e as Error).message, e));
+    w.run(() => tellError(errorWords(e), e));
   } finally {
     busy.set('');
   }

@@ -1,6 +1,7 @@
 // The Exports panel's files (features/export.tsx has the videos): what goes out written at once rather than rendered in
 // the queue, listed beside the videos. Also the panel's name and the keys both lists' rows share.
 import { t as tr } from 'nsh/i18n';
+import { errorWords } from './error-words';
 import { rpc, WEB } from '../api';
 import type { RpcInput } from '../../core/operation-rpc.ts';
 import { info, tellError } from '../store';
@@ -60,7 +61,7 @@ export async function exportFiles(items: { kind: Exclude<FileKind, 'frame'>; nam
     if (!dest) return;
     for (const item of items) await w.run(() => writeFileExport(item.kind, item.name, dest));
   } catch (e) {
-    w.run(() => tellError((e as Error).message, e));
+    w.run(() => tellError(errorWords(e), e));
   }
 }
 

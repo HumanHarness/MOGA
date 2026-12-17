@@ -3,7 +3,6 @@
 // against the version the timeline's rows were read at (a change made meanwhile elsewhere is refused and said), and the
 // stage keeps drawing it until it has loaded the write. Design: docs/decisions/timeline.md §7.19, §6 held gestures.
 import { untracked } from 'nsh';
-import { t as tr } from 'nsh/i18n';
 import type { PreviewBox } from '../../core/preview-boxes.ts';
 import { changed, placementOf, type Change } from '../../core/transform-gesture.ts';
 import { rpc } from '../api';
@@ -11,8 +10,8 @@ import { refresh, tell } from '../store';
 import { here, scoped } from '../scope';
 import type { Adapter } from './held-value';
 import { held } from './held-param';
-import { changedSince } from './held-timing';
 import { tuneAll, untune } from './preview-stage';
+import { errorWords } from './error-words';
 
 /** A drag of the picked elements' box: in which composition, at what moment, their boxes as pressed, and the version of
  * the rows it was pressed on. */
@@ -59,7 +58,7 @@ export function transformHeld(d: TransformDrag): Adapter {
         w,
       ).then(
         () => (void w.run(refresh), true),
-        (e: unknown) => (w.run(() => tell(changedSince(e) ? tr('timeline.changed_since') : String((e as Error)?.message ?? e))), false),
+        (e: unknown) => (w.run(() => tell(errorWords(e))), false),
       );
     },
     settle: (written) => untune(written),

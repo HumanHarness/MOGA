@@ -17,6 +17,7 @@ import { myOrgs } from './org-data';
 import { enter } from './home-data';
 import { busy, cloudStatusNow } from './cloud-sync';
 import { folderName, homeView, indexed, viewFolder, viewOrg } from './home-nav';
+import { errorWords } from './error-words';
 
 /** Where a new project goes: '' the MOGA home, `folder:<dir>`, `cloud` one's own space, `org:<id>` an organization's. */
 type Place = '' | `folder:${string}` | 'cloud' | `org:${string}`;
@@ -64,7 +65,7 @@ async function make() {
         : undefined;
     await w.run(() => (open.set(false), enter(p.id, save)));
   } catch (e) {
-    w.run(() => problem.set((e as Error).message));
+    w.run(() => problem.set(errorWords(e)));
   } finally {
     w.run(() => making.set(false));
   }

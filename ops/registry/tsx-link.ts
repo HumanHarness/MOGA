@@ -10,6 +10,7 @@ import { tsxOf } from './tsx-read.ts';
 import { attrSource } from './tsx-elements.ts';
 import type { Operation } from '../operation.ts';
 import { S } from './inputs.ts';
+import { refused } from '../../core/error-code.ts';
 
 export const controlSchema = {
   type: 'object',
@@ -58,7 +59,7 @@ export const linkValue: Operation = {
     if (!rel) throw Error('Open a TSX composition');
     const { tree, text } = readTsx(ctx.project.dir, rel);
     const where = findElement(tree, i.element);
-    if ('why' in where) throw Error(where.why);
+    if ('why' in where) throw refused(where);
     const { el, path } = where;
     const target = path.slice(1).join('/');
     const old = el.attrs[i.attr] ?? null;

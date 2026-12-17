@@ -34,6 +34,7 @@ import { LiveSync, type Agreed, type CopyRecord, type MediaMover, type Socket, t
 import { presenceLink, type PresenceLink } from './presence-live.ts';
 import { dropFramesOfGoneNotes } from './note-frame-files.ts';
 import { keptLink, linkOf, markUnmade, moveLink, unmade, type LinkState } from './project-link.ts';
+import { coded } from '../core/error-code.ts';
 
 export { LiveSync, type Agreed, type CopyRecord, type LiveSyncOptions, type MediaMover, type Socket, type SyncState, type SyncStatus } from './live-copy.ts';
 
@@ -518,7 +519,7 @@ export async function setLiveSync(
     );
   }
   if (running.get(dir)?.switched) throw new Error(OTHER_ACCOUNT);
-  if (!token()) throw new Error('sign in to MOGA Hub first (hub_sign_in): a synced project is kept under your account');
+  if (!token()) throw coded('account/signed_out', {}, 'sign in to MOGA Hub first (hub_sign_in): a synced project is kept under your account');
   if (room !== undefined && !ROOM.test(room)) throw new Error('room is 8 to 64 letters, digits, - or _');
   // local or left: joining until it is in its room; a failed save or join leaves it local
   const from = linkState(dir);

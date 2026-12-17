@@ -1,11 +1,11 @@
 // What a change says it follows must be there: the feedback it answers (an id made up would link the change to nothing)
 // and the refs it is based on, each kept as its full ref (a commit by its whole id). Run before the change is made.
-import type { Context } from '../context.ts';
 import { Library } from '../library.ts';
 import * as refs from '../refs.ts';
+import type { RefScope } from '../refs.ts';
 
 /** Throws when a feedback id or a basis ref names nothing; turns the basis into full refs, less what the feedback says. */
-export function checkChangeRefs(ctx: Context, who: { feedback?: string[]; basis?: string[] }) {
+export function checkChangeRefs(ctx: RefScope, who: { feedback?: string[]; basis?: string[] }) {
   if (who.feedback) {
     const lib = new Library(ctx.project);
     const missing = who.feedback.filter((id) => {

@@ -3,12 +3,11 @@
 // A playhead at or outside the element's edges, or an element it cannot split (locked, in a sequence, nested inline), is
 // refused by the operation and its words shown. Alt+[ and Alt+] trim the picked element's head or tail to the playhead
 // the same way (trim_elements to), as in Premiere.
-import { t as tr } from 'nsh/i18n';
 import { op, rpc } from '../api';
 import { here } from '../scope';
 import { playhead, refresh, selection, tell, timelineComposition } from '../store';
-import { changedSince } from './held-timing';
 import { rows } from './timeline-rows';
+import { errorWords } from './error-words';
 
 /** The picked element, the playhead's frame, and the rows' version; null when no element is picked. */
 function atPlayhead() {
@@ -24,7 +23,6 @@ function atPlayhead() {
     base: r?.version ? { base: r.version } : {},
   };
 }
-const said = (e: unknown) => (changedSince(e) ? tr('timeline.changed_since') : String((e as Error)?.message ?? e));
 
 /** Splits the picked element at the playhead's frame; false when no element is picked. */
 export function splitPicked(w = here()): boolean {
@@ -32,7 +30,7 @@ export function splitPicked(w = here()): boolean {
   if (!p) return false;
   void rpc('split_element', { composition: p.composition, element: p.element, at: p.at, ...p.base }, w).then(
     () => w.run(refresh),
-    (e: unknown) => w.run(() => tell(said(e))),
+    (e: unknown) => w.run(() => tell(errorWords(e))),
   );
   return true;
 }
@@ -43,7 +41,7 @@ export function trimToPlayhead(edge: 'head' | 'tail', w = here()): boolean {
   if (!p) return false;
   void rpc('trim_elements', { composition: p.composition, elements: [p.element], edge, to: p.at, ...p.base }, w).then(
     () => w.run(refresh),
-    (e: unknown) => w.run(() => tell(said(e))),
+    (e: unknown) => w.run(() => tell(errorWords(e))),
   );
   return true;
 }
@@ -54,6 +52,6 @@ export function moveLayer(order: 'forward' | 'backward', element = atPlayhead()?
   const base = rows()?.version;
   void op('edit_elements', { composition: timelineComposition(), elements: [{ element, order }], ...(base ? { base } : {}) }, w).then(
     () => w.run(refresh),
-    (e) => w.run(() => tell(said(e))),
+    (e) => w.run(() => tell(errorWords(e))),
   );
 }

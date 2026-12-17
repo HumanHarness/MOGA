@@ -2,10 +2,15 @@
 // would leave the composition unreadable (held on its copy, not drawn, not synced), so the change is refused with
 // where and why, and the file stays as it was. The agent learns it from the call's own answer, as from edit_tsx. Our
 // own write and edit (files.ts) check it, and so does Claude Code's Write, Edit and MultiEdit (engines.ts, a
-// PreToolUse hook); what a turn changed is linted, rendered, when it ends (endlint.ts).
+// PreToolUse hook). A change that reads but does not compile (an attribute the element does not take, a node wired
+// wrong) lands, as a person's half-done edit does, and the call's answer says what the compiler refused
+// (TurnInput.compiled, ops/open-chats.ts compileNote), so the agent fixes it in its next step instead of finding out
+// when the turn ends (issue #1856); what a turn changed is linted, rendered, when it ends (endlint.ts).
 import fs from 'node:fs';
 import path from 'node:path';
-import { checkTsx } from '../ops/tsx-parse.ts';
+import { checkTsx, parseTsx } from '../ops/tsx-parse.ts';
+import type { TsxEl } from '../core/tsx-tree.ts';
+import { refused } from './claims.ts';
 
 const rec = (v: unknown): Record<string, any> => (v && typeof v === 'object' ? (v as Record<string, any>) : {});
 
@@ -25,6 +30,52 @@ export function tsxRefusal(name: string, text: string): string {
     return `- line ${before.length}, column ${before.at(-1)!.length + 1}: ${w.message} (${w.code})`;
   });
   return `compositions/${name}.tsx would not read as a composition, so nothing changed:\n${where.join('\n')}`;
+}
+
+/** Each element of a TSX composition's text by its id, as itself (its tag, attributes and comments, not its children). */
+function ownOf(text: string): Map<string, string> {
+  const out = new Map<string, string>();
+  const walk = (els: TsxEl[]) =>
+    els.forEach(({ children, ...el }) => {
+      out.set(el.id, JSON.stringify(el));
+      walk(children);
+    });
+  walk(parseTsx(text).root);
+  return out;
+}
+
+/** The element ids of a project's TSX composition, or undefined when it has none in TSX. */
+export function tsxIds(projectDir: string, name: string): Set<string> | undefined {
+  const file = path.join(projectDir, 'compositions', `${name}.tsx`);
+  return fs.existsSync(file) ? new Set(ownOf(fs.readFileSync(file, 'utf8')).keys()) : undefined;
+}
+
+/** The ids of the elements a change from `before` to `after` adds, removes or changes in themselves (attributes,
+ * comments; a change inside an element is its child's). All of `after`'s when `before` is not a composition yet. */
+export function tsxChangedIds(before: string, after: string): string[] {
+  const b = (() => {
+    try {
+      return ownOf(before);
+    } catch {
+      return new Map<string, string>();
+    }
+  })();
+  const a = ownOf(after);
+  return [...new Set([...a.keys(), ...b.keys()])].filter((id) => a.get(id) !== b.get(id));
+}
+
+/** Why a conversation's change to a TSX composition may not land: an element it changes is owned by another open
+ * assignment of the same orchestrator (claims.ts), as MOGA's own operations are refused; '' when it may. */
+export function tsxClaimRefusal(projectDir: string, chat: string | undefined, file: string, after: string): string {
+  if (!chat || !tsxCompositionOf(projectDir, file)) return '';
+  let before = '';
+  try {
+    before = fs.readFileSync(path.resolve(projectDir, file), 'utf8');
+  } catch {
+    // a new composition: every element in it is new
+  }
+  const ids = tsxChangedIds(before, after);
+  return (ids.length && refused({ dir: projectDir }, chat, { elements: ids })) || '';
 }
 
 /** What Claude Code's Write, Edit or MultiEdit would leave in a TSX composition: its name and new text, or undefined
@@ -51,7 +102,8 @@ function claudeAfter(projectDir: string, tool: string, input: unknown): { name: 
 }
 
 /** Why Claude Code's call would break a TSX composition; '' when it would not, or is not such a call. */
-export function claudeTsxRefusal(projectDir: string, tool: string, input: unknown): string {
+export function claudeTsxRefusal(projectDir: string, tool: string, input: unknown, chat?: string): string {
   const after = claudeAfter(projectDir, tool, input);
-  return after ? tsxRefusal(after.name, after.text) : '';
+  if (!after) return '';
+  return tsxRefusal(after.name, after.text) || tsxClaimRefusal(projectDir, chat, `compositions/${after.name}.tsx`, after.text);
 }

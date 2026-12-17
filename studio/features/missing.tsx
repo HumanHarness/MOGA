@@ -15,6 +15,7 @@ import { info, notice, refresh, revision, reviseProject, tell } from '../store';
 import { tellError } from '../error-notice';
 import { here, scoped, scopedComputed, scopeEffect, type Win } from '../scope';
 import { sendBytes } from './imports';
+import { errorWords } from './error-words';
 export type { MissingFile, MissingUse } from '../../core/library.ts';
 
 /** What missing_media last said for this window's project. */
@@ -115,7 +116,7 @@ async function working(m: MissingFile, work: (w: Win, current: () => boolean) =>
         tell(said);
       });
   } catch (e) {
-    if (current()) w.run(() => tellError((e as Error).message, e));
+    if (current()) w.run(() => tellError(errorWords(e), e));
   } finally {
     w.run(() => busy.set(busy().filter((x) => x !== m.src)));
   }

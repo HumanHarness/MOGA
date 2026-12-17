@@ -3,14 +3,13 @@
 // x and y tuned, Comp::tune's `{ key: { at, value } }`); letting go writes one transform_elements at that keyframe's
 // time, against the version the timeline's rows were read at, and the stage keeps drawing it until it has loaded the
 // write. Design: docs/decisions/timeline.md §7.20, docs/decisions/studio.md#held-values.
-import { t as tr } from 'nsh/i18n';
 import { invert, type Mat, type Pt } from '../../core/preview-boxes.ts';
 import { rpc } from '../api';
 import { refresh, tell } from '../store';
 import { here } from '../scope';
 import type { Adapter } from './held-value';
 import { held } from './held-param';
-import { changedSince } from './held-timing';
+import { errorWords } from './error-words';
 import { tuneAll, untune } from './preview-stage';
 
 /** One axis's keyframe at a square: its prop, its moment as the source writes it (from the element's start) and value. */
@@ -58,7 +57,7 @@ export function pathHeld(d: PathDrag, show: (by: Pt) => void): Adapter {
         w,
       ).then(
         () => (void w.run(refresh), true),
-        (e: unknown) => (w.run(() => tell(changedSince(e) ? tr('timeline.changed_since') : String((e as Error)?.message ?? e))), false),
+        (e: unknown) => (w.run(() => tell(errorWords(e))), false),
       );
     },
     settle: (written) => untune(written),

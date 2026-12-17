@@ -26,6 +26,7 @@ import type { Context } from '../ops/context.ts';
 import { UIStream, type registry as Registry } from '../ops/registry.ts';
 import { pipeUIMessageStreamToResponse } from 'ai';
 import { serveStage, sendFile, json, listen } from '../ops/stage-server.ts';
+import { colourTable } from '../ops/media-ids.ts';
 import { enginePreview, nativeFolders, packSheets, pickable, referencePreview, tsxPreview } from '../ops/engine-preview.ts';
 import { branchSource } from '../ops/registry/branch-store.ts';
 import { versionProject, versionSource } from '../ops/engine-history.ts';
@@ -43,6 +44,7 @@ import { heard, remoteWrites } from '../ops/live-sync.ts';
 import { closePages, frame, pagesFor, pagesWaiting } from './pages.ts';
 import { bakedFramePath, bakedStamp, keptFrames, putBakedFrame, type BakedKind } from '../ops/engine-baked.ts';
 import { pageFolderHash } from '../ops/page-frames.ts';
+import { errorCode } from '../core/error-code.ts';
 
 export { listen };
 
@@ -144,12 +146,13 @@ export function servedProjects(make: (dir: string, id: string) => { handler: Req
 }
 
 /**
- * Answers a request that failed: { ok: false, error, ref } with the code, or, when its answer had already begun (a
- * stream, a file), ends it there, since a second head would throw and take the whole server down.
+ * Answers a request that failed: { ok: false, error, ref } with the status, and the error's code and values when it
+ * has them (core/error-code.ts); or, when its answer had already begun (a stream, a file), ends it there, since a
+ * second head would throw and take the whole server down.
  */
 export function failed(res: ServerResponse, code: number, e: unknown, ref: string) {
   if (res.headersSent) return void res.destroy();
-  json(res, code, { ok: false, error: (e as Error).message, ref });
+  json(res, code, { ok: false, error: (e as Error).message, ref, ...errorCode(e) });
 }
 
 /**
@@ -236,6 +239,7 @@ export function createHandler(
               ...referencePreview(project.dir, ref, project.config.references ?? []),
               sheets: packSheets(project.dir),
               ...nativeFolders(project.dir),
+              colours: colourTable(project.dir),
             });
           } catch (e) {
             return json(res, 404, { error: (e as Error).message });
@@ -246,7 +250,7 @@ export function createHandler(
         if (pkg !== null) {
           try {
             const { source, dir } = await marketSource(pkg, u.searchParams.get('item') ?? '', u.searchParams.get('theme') || undefined);
-            return json(res, 200, { ...source, sheets: packSheets(dir), ...nativeFolders(dir) });
+            return json(res, 200, { ...source, sheets: packSheets(dir), ...nativeFolders(dir), colours: colourTable(dir) });
           } catch (e) {
             return json(res, 404, { error: (e as Error).message });
           }
@@ -264,6 +268,7 @@ export function createHandler(
               ...(branch !== null ? { branch } : {}),
               sheets: packSheets(project.dir),
               ...nativeFolders(project.dir),
+              colours: colourTable(project.dir),
             });
           } catch (e) {
             return json(res, 404, { error: (e as Error).message });
@@ -288,6 +293,7 @@ export function createHandler(
           ...(version !== null ? { version } : {}),
           sheets: packSheets(project.dir),
           ...nativeFolders(project.dir),
+          colours: colourTable(project.dir),
           pickable: pickable(compiled),
         });
       }

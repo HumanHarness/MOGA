@@ -291,6 +291,16 @@ op.import_tokens:
   de: 'Tokens importiert'
   fr: 'Tokens importés'
   pt: 'Tokens importados'
+op.interpret_media:
+  en: 'Interpreted footage'
+  zh: '解读了素材色彩'
+  zh-Hant: '解讀了素材色彩'
+  ja: 'フッテージを解釈'
+  ko: '푸티지 해석함'
+  es: 'Metraje interpretado'
+  de: 'Footage interpretiert'
+  fr: 'Métrage interprété'
+  pt: 'Filmagem interpretada'
 op.set_media_info:
   en: 'Described media'
   zh: '填写素材信息'
@@ -541,6 +551,16 @@ op.move_track:
   de: 'Spur verschoben'
   fr: 'Piste déplacée'
   pt: 'Faixa movida'
+op.close_gaps:
+  en: 'Closed gaps'
+  zh: '删除空隙'
+  zh-Hant: '刪除空隙'
+  ja: '隙間を詰めた'
+  ko: '빈 곳 없앰'
+  es: 'Huecos cerrados'
+  de: 'Lücken geschlossen'
+  fr: 'Vides fermés'
+  pt: 'Lacunas fechadas'
 op.delete_track:
   en: 'Deleted track'
   zh: '删除轨道'

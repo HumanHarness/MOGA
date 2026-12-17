@@ -22,4 +22,4 @@ Settings → 面板 → 摄像头面板 → 开. The panel opens and gets a rail
 ## Gotchas
 
 - Zoom and pan change only the panel: nothing in MOGA records or captures the camera. A screen recording captures the panel as it is shown.
-- The desktop app draws the picture in a web view (`runtime/camera.html`); the web target uses the page's own `getUserMedia`. Both are framed by the same native box, so they zoom and pan alike.
+- The desktop app draws the picture in a GPU view of its own native code (`moga/camera`, `studio/ext/moga-native/src/camera/`: AVFoundation on macOS, Media Foundation on Windows); the web target uses the page's own `getUserMedia`. Both are framed by the same native box, so they zoom and pan alike.

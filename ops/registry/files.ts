@@ -6,7 +6,9 @@ import { sourceUses } from './source-uses.ts';
 import os from 'node:os';
 import { rpcOperation, type Operation } from '../operation.ts';
 import { findMedia, listMedia } from '../references.ts';
-import { idOf } from '../media-ids.ts';
+import { colourAt, idOf, MEDIA_REF, pathOf, setColour } from '../media-ids.ts';
+import { mediaTypeOf } from '../media-meta.ts';
+import { interpretation, INTERPRETATION_IDS } from '../../core/colour-interpretations.ts';
 import { reportTo } from '../download.ts';
 import { fetchLater, kindOf, mediaLater } from '../media-later.ts';
 import { mediaStates } from '../media-state.ts';
@@ -39,8 +41,40 @@ export const FILE_OPERATIONS: Operation[] = [
     fr: 'FR1',
     description:
       "Pictures, sounds and subtitle files under media/ (videos are search kind reference): path in the project (media/…), id (an element's src, a message or a note names it as media:<id>, which holds when the file moves), name, kind and size in bytes. These are what a person @-mentions by name in the Studio.",
-    run: (ctx) => listMedia(ctx.project.dir).map((m) => ({ ...m, id: idOf(ctx.project.dir, m.path) })),
+    run: (ctx) =>
+      listMedia(ctx.project.dir).map((m) => {
+        const colour = colourAt(ctx.project.dir, m.path);
+        return { ...m, id: idOf(ctx.project.dir, m.path), ...(colour ? { colour } : {}) };
+      }),
   }),
+  {
+    name: 'interpret_media',
+    mutates: true,
+    fr: 'FR1',
+    description: `Say what a video or picture was recorded in when its file does not say: a camera's Log curve and gamut (colour: ${INTERPRETATION_IDS.join(', ')}), as an editor's "interpret footage" does. Camera Log footage is tagged as plain BT.709 or not at all, so it draws flat and grey until it is interpreted; then every preview, render and export decodes it from the camera's codes into the film's colour, and a <Grade> or the maker's LUT works on its whole range. colour null goes by the file's own tags again. Kept with the file's id in library/media.json (a linked video too), so it follows the file when it moves. Returns the file, its path and its interpretation.`,
+    input: {
+      type: 'object',
+      required: ['media', 'colour'],
+      properties: {
+        media: { type: 'string', description: "The file: media:<id>, its path under media/, or a linked video's path" },
+        colour: { type: ['string', 'null'], enum: [...INTERPRETATION_IDS, null], description: 'A colour interpretation, or null for its own tags' },
+      },
+    },
+    positional: ['media', 'colour'],
+    run: (ctx, i) => {
+      const ref = String(i.media);
+      const id = MEDIA_REF.exec(ref)?.[1] ?? idOf(ctx.project.dir, ref.replace(/^media:/, ''));
+      const at = id ? pathOf(ctx.project.dir, id) : undefined;
+      if (!id || !at) throw new Error(`${ref} is not a file of this project (search kind media or reference lists them)`);
+      const type = mediaTypeOf(at);
+      if (type !== 'video' && type !== 'image') throw new Error(`${at} is not a video or a picture: only they are recorded in a colour`);
+      const colour = i.colour === null || i.colour === undefined ? null : String(i.colour);
+      const it = colour === null ? undefined : interpretation(colour);
+      if (colour !== null && !it) throw new Error(`no colour interpretation ${colour}: one of ${INTERPRETATION_IDS.join(', ')}`);
+      setColour(ctx.project.dir, id, colour);
+      return { media: `media:${id}`, path: at, colour, ...(it ? { name: `${it.maker} ${it.name}` } : {}) };
+    },
+  },
   {
     name: 'find_media',
     fr: 'FR1',

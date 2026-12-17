@@ -2,15 +2,14 @@
 // stage draws the camera moved (tuned, not written), worked out by core/camera-moves.ts from the rig read when it was
 // pressed; letting go writes one move_camera with the same move, and the stage keeps drawing it until it has loaded the
 // write. Design: docs/decisions/camera.md §10, timeline.md §6 held gestures.
-import { t as tr } from 'nsh/i18n';
 import { moved, ownOf, type Move, type Rig } from '../../core/camera-moves.ts';
 import { op } from '../api';
 import { here } from '../scope';
 import { refresh, tell } from '../store';
 import type { Adapter } from './held-value';
 import { held } from './held-param';
-import { changedSince } from './held-timing';
 import { tuneAll, untune } from './preview-stage';
+import { errorWords } from './error-words';
 
 const KEY = 'camera-tool';
 
@@ -57,7 +56,7 @@ function cameraHeld(d: CameraDrag): Adapter {
       if (!r || !v) return Promise.resolve(false);
       return op('move_camera', { composition: d.composition, camera: r.camera, at: d.at, ...(v as Move) }, w).then(
         () => (void w.run(refresh), true),
-        (e: unknown) => (w.run(() => tell(changedSince(e) ? tr('timeline.changed_since') : String((e as Error)?.message ?? e))), false),
+        (e: unknown) => (w.run(() => tell(errorWords(e))), false),
       );
     },
     settle: (written) => untune(written),

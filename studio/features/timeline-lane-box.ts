@@ -1,6 +1,6 @@
 // A box drawn from a layer or track lane's empty space on the timeline panel (docs/decisions/timeline.md §7.1): it picks
 // the elements whose clips it touches, with its left and right edges as their stretch (with Alt, only the stretch); a
-// press there that does not move lets the pick go.
+// press there that does not move lets the pick go, and on a track's gap picks the gap (timeline-gaps.ts).
 import type { GestureResponderEvent } from 'nsh';
 import { scoped } from '../scope';
 import { selection } from '../store';
@@ -10,6 +10,7 @@ import { clipsInBox, topOf, type LaneSlot } from './key-pick';
 import { rows } from './timeline-rows';
 import { DRAG_PX } from './param-looks';
 import { keyBox } from './held-picked';
+import { pickGap, pickedGap } from './timeline-gaps';
 
 /** A box being drawn from a lane's empty space, in points from the lanes' top-left (null: none); with Alt it picks only
  * its stretch. */
@@ -40,7 +41,13 @@ export function laneBoxGesture(row: string, lanes: () => readonly LaneSlot[], pe
     onResponderRelease: () => {
       const b = laneBox();
       laneBox.set(null);
-      if (!b) return selection.set(null);
+      pickedGap.set(null);
+      if (!b) {
+        // a press on a track's gap picks it (Delete closes it); anywhere else it lets the pick go
+        selection.set(null);
+        if (rows()?.layout === 'tracks') pickGap(row, origin.x * per());
+        return;
+      }
       const fps = rows()?.fps ?? 30;
       const frame = (x: number) => Math.round(Math.max(0, x * per()) * fps) / fps;
       const [t0, t1] = [frame(Math.min(b.x0, b.x1)), frame(Math.max(b.x0, b.x1))];

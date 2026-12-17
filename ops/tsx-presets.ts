@@ -9,6 +9,7 @@ import { applyPreset, presetBroken, presetFits, presetFromLayer, takesOf, type P
 import { layerOf, readTsx, writeLayer } from './tsx-nodes.ts';
 import { parseTsx } from './tsx-parse.ts';
 import { writeFileAtomic } from './write-atomic.ts';
+import { refused } from '../core/error-code.ts';
 
 const DIR = 'presets';
 /** The file of a preset named `name`. */
@@ -79,7 +80,7 @@ export function savePreset(
   const found = layerOf(tree, layerId);
   if (!found) throw new Error(`${p} has no <Layer> "${layerId}"`);
   const made = presetFromLayer(found.layer, name, how);
-  if (!made.ok) throw new Error(made.why);
+  if (!made.ok) throw refused(made);
   const out = presetPath(name);
   if (fs.existsSync(path.join(dir, out)) && !how.replace) throw new Error(`${out} is there already: save it under another name, or replace it`);
   // the composition's imports go along: a component its nodes name is found where it was

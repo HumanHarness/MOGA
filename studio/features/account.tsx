@@ -24,6 +24,7 @@ import { mode, tell, tellError } from '../store';
 import { Identity } from './identity';
 import { Creator } from './creator';
 import { avatarInitials, safeDisplayName } from './home-account';
+import { errorWords } from './error-words';
 
 export type { HubUser };
 
@@ -275,7 +276,7 @@ export function CoverPicker(props: {
       if (!img) return problem.set(tr('account.cover_clipboard_empty'));
       take(new Uint8Array(await (await fetch(img.url)).arrayBuffer()));
     } catch (e) {
-      problem.set((e as Error).message);
+      problem.set(errorWords(e));
     }
   };
   const shown = () => props.chosen?.url ?? props.current ?? '';
@@ -454,7 +455,7 @@ async function act<R>(c: MyPackage, run: (w: Win) => Promise<R>, said: (r: R) =>
     w.run(() => tell(said(r)));
     await loadMine(w);
   } catch (e) {
-    w.run(() => tellError((e as Error).message, e));
+    w.run(() => tellError(errorWords(e), e));
   } finally {
     busy.set('');
   }

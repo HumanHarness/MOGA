@@ -11,6 +11,7 @@ import { holder, type Adapter } from './held-value';
 import { nowOf } from './param-now';
 import { tune, untune } from './preview-stage';
 import { keyParams } from './timeline-rows';
+import { errorWords } from './error-words';
 
 /** This window's held key-row values. */
 export const keyHeld = perScope(() => holder());
@@ -53,7 +54,7 @@ export function keyAdapter(composition: string, element: string, name: string, a
       const keyed = !!p?.params.find((o) => o.name === name)?.stops?.length;
       return rpc('set_param', { composition, element, name, value: v, ...(keyed && p ? { t: local(p, at()) } : {}) }, w).then(
         () => (w.run(refresh), true),
-        (e: unknown) => (w.run(() => tell(String((e as Error)?.message ?? e))), false),
+        (e: unknown) => (w.run(() => tell(errorWords(e))), false),
       );
     },
     settle: (written) => untune(written),

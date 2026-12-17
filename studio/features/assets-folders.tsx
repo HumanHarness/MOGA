@@ -12,6 +12,7 @@ import { t as tr } from 'nsh/i18n';
 import { here, perScope, scoped, scopeEffect } from '../scope';
 import { browse, folder, items, keyOf, listing, newName, picked, renaming, scope, type Row } from './assets-library';
 import { dropOnTimeline } from './timeline-drop';
+import { errorWords } from './error-words';
 
 export const enter = (f: string) => {
   folder.set(f);
@@ -56,7 +57,7 @@ export async function renameFolder() {
   try {
     await rpc('rename_folder', { folder: from, to: parent ? `${parent}/${name}` : name });
   } catch (e) {
-    w.run(() => tellError(tr('library.rename_error', { why: (e as Error).message }), e));
+    w.run(() => tellError(tr('library.rename_error', { why: errorWords(e) }), e));
   }
   await w.run(() => browse());
 }
@@ -70,7 +71,7 @@ export async function askRenameFolder(f: { path: string; name: string }) {
   try {
     await rpc('rename_folder', { folder: f.path, to: parent ? `${parent}/${to}` : to });
   } catch (e) {
-    w.run(() => tellError(tr('library.rename_error', { why: (e as Error).message }), e));
+    w.run(() => tellError(tr('library.rename_error', { why: errorWords(e) }), e));
   }
   await w.run(() => browse());
 }
@@ -82,7 +83,7 @@ export async function moveFolder(from: string, to: string) {
     await rpc('rename_folder', { folder: from, to: to ? `${to}/${name}` : name });
     w.run(() => tell(tr('library.moved', { n: 1, to: to || tr('library.top') }), { label: tr('common.go_see'), run: () => enter(to) }));
   } catch (e) {
-    w.run(() => tellError(tr('library.rename_error', { why: (e as Error).message }), e));
+    w.run(() => tellError(tr('library.rename_error', { why: errorWords(e) }), e));
   }
   await w.run(() => browse());
 }
@@ -93,7 +94,7 @@ export async function removeFolder(f: { path: string; name: string }) {
     await rpc('remove_folder', { folder: f.path });
     w.run(() => tell(tr('library.folder_removed', { name: f.name })));
   } catch (e) {
-    w.run(() => tellError((e as Error).message, e));
+    w.run(() => tellError(errorWords(e), e));
   }
   await w.run(() => browse());
 }

@@ -3,6 +3,7 @@ import { findElement, isGroup } from '../core/core.ts';
 import type { Layer } from '../core/types.ts';
 import { labelsOf } from './labels.ts';
 import type { Project } from './project.ts';
+import { coded } from '../core/error-code.ts';
 
 /** The compositions defined in this document share its library folder. Each referenced document lists its own. */
 export function inlineLibraryRows(project: Project, composition: string, folder: string): LibraryRow[] {
@@ -37,7 +38,7 @@ export function compositionSource(project: Project, name: string) {
   const owner = separator < 0 ? name : name.slice(0, separator);
   const doc = project.get('compositions', owner);
   const element = separator < 0 ? null : findElement(doc, name.slice(separator + 1))?.el;
-  if (separator >= 0 && (!element || !isGroup(element))) throw new Error(`no composition "${name}"`);
+  if (separator >= 0 && (!element || !isGroup(element))) throw coded('composition/missing', { name }, `no composition "${name}"`);
   return {
     kind: 'composition',
     name,
