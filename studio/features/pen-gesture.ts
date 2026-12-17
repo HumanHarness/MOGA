@@ -14,13 +14,17 @@ import { tsxOpen } from './tsx-open';
 import { tsxPick } from './tsx-picked';
 
 const selected = scoped<{ key: string; ids: number[] } | null>(null);
-const target = scopedComputed(() => {
+export const pathPick = scopedComputed(() => {
   const open = tsxOpen(),
     s = selection(),
     pick = tsxPick();
   if (!open) return null;
-  const p = pick.kind === 'node' || pick.kind === 'layer' ? pick : s?.scope === 'layer' ? { kind: 'layer' as const, layer: s.layer } : null;
-  if (!p) return null;
+  return pick.kind === 'node' || pick.kind === 'layer' ? pick : s?.scope === 'layer' ? { kind: 'layer' as const, layer: s.layer } : null;
+});
+const target = scopedComputed(() => {
+  const p = pathPick(),
+    open = tsxOpen();
+  if (!p || !open) return null;
   const box = followed()?.boxes.find((b) => b.layer === p.layer)?.frame;
   return penTarget(open.tree, p, playhead(), box, () => tokenMap(tokenList(open.path)));
 });

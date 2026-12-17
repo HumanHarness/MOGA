@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { anchor, inLayer, pathAttrs } from '../core/pen.ts';
+import { anchor, defaultPen, inLayer, pathAttrs } from '../core/pen.ts';
 import { editTop, graphOf } from '../core/node-edits.ts';
 import { convertPath } from '../core/path-convert.ts';
 import { printTree } from '../core/tsx-tree.ts';
@@ -32,12 +32,29 @@ test('the pen places corners, symmetric handles, a broken handle and a constrain
   assert.equal(attrs.d, '"M-50 -10 C-50 -10 50 10 50 10"');
 });
 
+test('open paths keep the chosen stroke and a closed path can use either paint or both', async () => {
+  const points = [anchor([0, 0]), anchor([100, 10]), anchor([80, 60])];
+  const style = { ...defaultPen, fill: '#ccaa55', stroke: '#336699', strokeWidth: 2.5 };
+  for (const closed of [false, true])
+    for (const mode of ['both', 'stroke', 'fill']) {
+      const attrs = pathAttrs(points, closed, { ...style, strokeOn: mode !== 'fill', fillOn: mode !== 'stroke' });
+      assert.equal(attrs.fill, closed && mode !== 'stroke' ? '"#ccaa55"' : undefined);
+      assert.equal(attrs.stroke, !closed || mode !== 'fill' ? '"#336699"' : undefined);
+      assert.equal(attrs.strokeWidth, !closed || mode !== 'fill' ? '{2.5}' : undefined);
+      const tree = composition();
+      const r = editTop(tree.root[0]!, { edit: 'add', node: { tag: 'Path', id: 'path', attrs } });
+      assert.ok(r.ok);
+      await check(printTree({ ...tree, root: [r.layer] }));
+    }
+});
+
 for (const closed of [false, true])
   test(`one pen edit makes a wired layer at the playhead, closed=${closed}`, async () => {
     const tree = composition();
     const attrs = pathAttrs([anchor([10, 20], 30, 0), anchor([80, 90]), anchor([100, 50], 10, 10)], closed);
     assert.equal('fill' in attrs, closed);
-    assert.equal('strokeWidth' in attrs, !closed);
+    assert.equal(attrs.strokeWidth, '{4}');
+    assert.equal(attrs.stroke, '"{md.sys.color.primary}"');
     assert.equal(attrs.d.split('C').length, closed ? 4 : 3);
     assert.equal(attrs.d.endsWith('Z"'), closed);
     const r = editTop(tree.root[0]!, { edit: 'add', node: { tag: 'Path', id: 'path', attrs: { ...attrs, start: '{1}' } } });

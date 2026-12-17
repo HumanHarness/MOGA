@@ -63,6 +63,33 @@ test("undo leaves another device's later change to another attribute where it is
   assert.equal(attr('words', 'text'), '"Changed elsewhere"');
 });
 
+test('adding a stroke and its width is one undo, even when two layers use the same path id', async () => {
+  const path = 'compositions/layers.tsx';
+  const before = parseTsx(fs.readFileSync(file, 'utf8'));
+  const attrs = { d: '"M0 0 L100 0 L100 100 Z"', fill: '"#aaccee"' };
+  for (const id of ['firstPen', 'secondPen']) {
+    await run('write_tsx_nodes', { path, layer: null, edit: { edit: 'add', node: { id, tag: 'Path', attrs } } });
+  }
+  const drawn = parseTsx(fs.readFileSync(file, 'utf8'));
+  const element = drawn.root[0]!.id + '/secondPen/outline';
+  await run('set_tsx_attrs', {
+    path,
+    sets: [
+      { element, attr: 'stroke', value: '"#334477"' },
+      { element, attr: 'strokeWidth', value: '{2.5}' },
+    ],
+  });
+  const tree = parseTsx(fs.readFileSync(file, 'utf8'));
+  const paints = (id: string) => tree.root[0]!.children.find((l) => l.id === id)!.children.find((n) => n.id === 'outline')!.attrs;
+  assert.deepEqual(paints('firstPen'), attrs);
+  assert.deepEqual(paints('secondPen'), { ...attrs, stroke: '"#334477"', strokeWidth: '{2.5}' });
+  await run('undo', {});
+  assert.deepEqual(parseTsx(fs.readFileSync(file, 'utf8')), drawn);
+  await run('undo', {});
+  await run('undo', {});
+  assert.deepEqual(parseTsx(fs.readFileSync(file, 'utf8')), before);
+});
+
 test('one undo removes a finished path with its layer and wires, or restores a converted shape', async () => {
   const path = 'compositions/layers.tsx';
   const before = parseTsx(fs.readFileSync(file, 'utf8'));

@@ -1,5 +1,75 @@
 import { expect, open, test } from 'nsh/test';
 
+test('pen style presets stay local until a path closes', async () => {
+  const app = await open('./pen-entry.tsx', { width: 740, height: 580, colorScheme: 'light', locale: 'zh-CN' });
+  await app.waitFor('id:camera-tool-pen');
+  await app.keyboard.press('g');
+  await app.waitFor('id:pen-style');
+  await app.wait(250);
+  await app.press('id:pen-style');
+  await app.wait(300);
+  await app.screenshot('../out/pen/style-open.png');
+  await app.waitFor('id:pen-stroke-width');
+  await app.drag('id:pen-stroke-width', { x: 30 });
+  await app.press('id:pen-fill-toggle');
+  await app.waitUntil(() => !app.shows('id:pen-fill-color'));
+  await app.screenshot('../out/pen/style.png');
+  await app.keyboard.press('escape');
+  await app.waitUntil(() => !app.shows('id:pen-style-panel'));
+  await app.keyboard.press('f6');
+  await app.waitFor('id:pen-draft');
+  expect(app.requests().filter((r) => r.url.includes('/set_tsx_attr')).length).toBe(0);
+  await app.keyboard.press('f7');
+  await app.wait(150);
+  const writes = app.requests().filter((r) => r.url.endsWith('/write_tsx_nodes'));
+  expect(writes.length).toBe(1);
+  const attrs = JSON.parse(writes[0]!.body!).edit.node.attrs;
+  expect(attrs.strokeWidth !== '{4}').toBe(true);
+  expect(attrs.fill === undefined && attrs.d.includes('Z')).toBe(true);
+});
+
+for (const attr of ['fill', 'strokeWidth', 'stroke'])
+  test('pen style edits only ' + attr + ' on an existing path', async () => {
+    const app = await open('./pen-entry.tsx', { width: 740, height: 660, colorScheme: 'dark', locale: 'zh-CN' });
+    await app.waitFor('id:camera-tool-pen');
+    await app.keyboard.press('f12');
+    await app.waitFor('id:pen-style');
+    await app.press('id:pen-style');
+    await app.waitFor('id:pen-stroke-width');
+    const writes = () => app.requests().filter((r) => r.url.endsWith('/set_tsx_attr'));
+    if (attr === 'strokeWidth') await app.drag('id:pen-stroke-width', { x: 30 });
+    else if (attr === 'stroke') await app.press('id:pen-stroke-toggle');
+    else {
+      await app.press('id:pen-fill-color');
+      await app.waitFor('id:pen-fill-color-area');
+      await app.screenshot('../out/pen/style-picker.png');
+      expect(writes().length).toBe(0);
+      await app.drag('id:pen-fill-color-area', { x: 32, y: 15 });
+    }
+    await app.wait(200);
+    expect(writes().length).toBe(1);
+    const write = JSON.parse(writes()[0]!.body!);
+    expect(write.attr).toBe(attr);
+    expect(write.element).toBe(attr === 'stroke' ? 'pen/painted' : 'painted');
+    if (attr === 'stroke') expect(write.value).toBe(null);
+  });
+
+test('pen style adds stroke and width in one edit on a selected path', async () => {
+  const app = await open('./pen-entry.tsx', { width: 740, height: 580, locale: 'zh-CN' });
+  await app.waitFor('id:camera-tool-pen');
+  await app.keyboard.press('f8');
+  await app.waitFor('id:pen-style');
+  await app.press('id:pen-style');
+  await app.press('id:pen-stroke-toggle');
+  await app.wait(150);
+  const writes = app.requests().filter((r) => r.url.endsWith('/set_tsx_attrs'));
+  expect(writes.length).toBe(1);
+  const sets = JSON.parse(writes[0]!.body!).sets;
+  expect(sets[0].element).toBe('pen/curve');
+  expect(sets[0].attr).toBe('stroke');
+  expect(sets[1].value).toBe('{4}');
+});
+
 for (const [action, key, result] of [
   ['corner', 'f2', 'C120 80 220 140 220 140 C220 140'],
   ['delete', 'f3', 'M60 200 C120 80 380 250 460 150'],
@@ -29,6 +99,10 @@ test('the compact preview offers the pen without a camera', async () => {
   await app.press('id:preview-tools');
   await app.waitFor('id:camera-tool-pen');
   await app.press('id:camera-tool-pen');
+  await app.waitFor('id:pen-style');
+  await app.press('id:pen-style');
+  await app.waitFor('id:pen-fill-color');
+  await app.keyboard.press('escape');
   await app.keyboard.press('escape');
   await app.keyboard.press('f6');
   await app.waitFor('id:pen-draft');
@@ -82,4 +156,6 @@ for (const finish of ['enter', 'escape', 'f7', 'v'])
       const call = JSON.parse(writes()[0]!.body!);
       expect(call.edit.node.tag).toBe('Path');
       expect(call.edit.node.attrs.d.includes('Z')).toBe(finish === 'f7');
+      expect(call.edit.node.attrs.strokeWidth).toBe('{4}');
+      expect('fill' in call.edit.node.attrs).toBe(finish === 'f7');
     });

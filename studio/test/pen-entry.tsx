@@ -58,6 +58,14 @@ keymap.bind(
         place(558, 112);
       }),
     f7: () => editor.run(() => place(90, 246)),
+    f12: () =>
+      editor.run(() => {
+        const state = tsxState();
+        const root = state.tree!.root[0]!;
+        const attrs = { d: '"M60 200 L200 60 L300 150 Z"', fill: '"{md.sys.color.primary-container}"', stroke: '"{md.sys.color.primary}"', strokeWidth: '{4}' };
+        tsxState.set({ ...state, tree: { ...state.tree!, root: [{ ...root, children: [{ tag: 'Path', id: 'painted', attrs, children: [] }] }] } });
+        pickTsx({ kind: 'layer', layer: 'painted' });
+      }),
     f8: () =>
       editor.run(() => {
         const state = tsxState();

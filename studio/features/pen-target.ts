@@ -47,16 +47,23 @@ function placement(el: TsxEl, t: number, tokens: () => Tokens): Mat | null {
   return m.every(Number.isFinite) ? m : null;
 }
 
-export function penTarget(tree: TsxTree, pick: TsxPick, time: number, box?: PreviewBox, tokens: () => Tokens = () => ({})) {
+export function pickedPath(tree: TsxTree, pick: TsxPick) {
   if (pick.kind !== 'layer' && pick.kind !== 'node') return null;
   const root = tree.root[0]!,
     layer = root.children.find((c) => c.id === pick.layer);
-  if (!layer || (box && !box.flat)) return null;
+  if (!layer) return null;
   const paths = layer.children.filter((c) => c.tag === 'Path');
   const node =
     pick.kind === 'node' ? paths.find((c) => c.id === pick.node) : layer.tag === 'Path' ? layer : layer.tag === 'Layer' && paths.length === 1 ? paths[0] : null;
-  const src = node?.attrs.d;
-  if (!node || !src) return null;
+  return node ? { root, layer, node } : null;
+}
+
+export function penTarget(tree: TsxTree, pick: TsxPick, time: number, box?: PreviewBox, tokens: () => Tokens = () => ({})) {
+  const path = pickedPath(tree, pick);
+  if (!path || (box && !box.flat)) return null;
+  const { root, layer, node } = path;
+  const src = node.attrs.d;
+  if (!src) return null;
   const fps = formatOf(tree)?.fps || 30;
   const at = Math.round(time * fps) / fps;
   const span = windowOf(tree, [root.id, layer.id]);
