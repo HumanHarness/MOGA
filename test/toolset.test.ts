@@ -376,7 +376,7 @@ test('edit_elements is an edit: the end lint names its elements and keeps errors
 
 test('a lite conversation reads and edits the composition file, with compact schemas for what a file edit cannot do', () => {
   const s = toolset(all, '', undefined, 'compose');
-  const mode = ['add_null', 'edit', 'element_params', 'get_composition', 'link', 'link_value', 'read', 'write'];
+  const mode = ['add_null', 'edit', 'element_params', 'get_composition', 'link', 'link_value', 'load_tools', 'read', 'run', 'write'];
   assert.deepEqual(names(s).sort(), mode);
   assert.ok(!s.has('look') && !s.has(LOAD) && !s.has('edit_elements'));
   const edit = s.functions().find((f) => f.function.name === 'edit')!.function.parameters as { properties: Record<string, unknown> };
@@ -409,4 +409,75 @@ test('a params object is read as the literal it is; an expression in it is not r
   const { literalOf } = await import('../ops/tsx-components.ts');
   assert.deepEqual(literalOf('{ a: \'x\', "b": -0.05, c: [1, "two"], d: { e: true }, }'), { a: 'x', b: -0.05, c: [1, 'two'], d: { e: true } });
   assert.equal(literalOf('{ a: 1 + 2 }'), undefined);
+});
+
+test('camera lint follows the edited camera, including when only the subject is named', () => {
+  const touched: Touched = new Map();
+  const input = { composition: 'film', elements: ['kiko'] };
+  assert.equal(touch(touched, 'camera_rig', input), false);
+  assert.ok(touch(touched, 'look_at', { ...input, camera: 'orbit' }));
+  assert.deepEqual(touched.get('film'), new Set(['orbit']));
+  assert.ok(touch(touched, 'look_at', input));
+  assert.equal(touched.get('film'), null);
+});
+
+test('the API loop discovers poses on demand and never dispatches a hidden, nested or ambiguous call', async (t) => {
+  const asked: string[] = [];
+  const requests: [string, unknown][] = [
+    ['load_tools', { names: ['camera_rig'] }],
+    ['run', { name: 'camera_rig', input: { composition: 'film', camera: 'hero', at: 1 } }],
+    ['load_tools', { names: ['undo'] }],
+    ['run', { name: 'undo', input: {} }],
+    ['run', { name: 'run', input: { name: 'move_camera', input: {} } }],
+    ['run', { name: 'move_camera', input: {}, calls: [] }],
+  ];
+  const dispatch: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
+    const { tools, messages } = JSON.parse(String(init.body));
+    assert.equal(tools.length, 10);
+    const i = asked.length;
+    asked.push(messages.at(-1).content);
+    const req = requests[i];
+    return Response.json({
+      choices: [
+        {
+          message: req
+            ? {
+                role: 'assistant',
+                content: null,
+                tool_calls: [{ id: 'turn' + i, type: 'function', function: { name: req[0], arguments: JSON.stringify(req[1]) } }],
+              }
+            : { role: 'assistant', content: 'done' },
+        },
+      ],
+    });
+  });
+  await apiTurn(
+    { url: 'https://x', key: 'k', model: 'm', provider: 'opencode-go' },
+    {
+      list: async () => [...all.filter((t) => t.name !== 'camera_rig'), { name: 'run', inputSchema: {} }, { name: 'load_tools', inputSchema: {} }],
+      call: async (name, input) => {
+        dispatch.push(name);
+        return { ok: true, text: name === 'load_tools' ? 'camera_rig: pose schema' : JSON.stringify(input) };
+      },
+      close() {},
+    },
+    { system: 's', prompt: 'p', conversation: 'restricted-camera', mode: 'compose', projectDir: '', repo: '' },
+    () => {},
+  );
+  assert.deepEqual(dispatch, ['load_tools', 'camera_rig']);
+  assert.match(asked[1]!, /pose schema/);
+  assert.match(asked[2]!, /hero/);
+});
+
+test('local toolsets discover only available camera calculations and keep their schema list stable', () => {
+  for (const mode of ['compose', 'edit'] as const) {
+    const s = toolset(all, '', undefined, mode);
+    const before = names(s);
+    assert.ok(!before.includes('camera_rig') && !before.includes('move_camera'));
+    assert.match(s.load(['camera_rig']), /input: .*camera/);
+    assert.match(s.load(['undo']), /no such operation/);
+    assert.ok(!s.has('add_camera') && !s.has('undo') && !s.has('bash'));
+    assert.deepEqual(names(s), before);
+  }
 });
