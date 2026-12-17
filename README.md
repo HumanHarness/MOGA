@@ -403,7 +403,7 @@ claude mcp add moga -s user -- npx -y moga-studio@latest mcp
 
 For Codex, or any other MCP client, the command is `npx -y moga-studio@latest mcp` (`@latest` has npx fetch the newest MOGA when it starts, not the copy it cached the first time). Rendering needs Playwright's Chromium (`npx -y playwright@1.66.0 install chromium`, once) and ffmpeg on your `PATH`; `npx -y moga-studio doctor` checks both and prints the command for what is missing (`--fix` downloads Chromium). The [package page](https://www.npmjs.com/package/moga-studio) has the details.
 
-The server lists the tools an agent uses on almost every step (`get_composition`, `timeline`, `trail`, `element_params`, `edit_elements`, `edit_tsx`, `look`, `search`, `describe`, `inbox`), plus `load_tools`, which names the rest by area, and `run`, which calls any of them. An agent's context then holds a few thousand tokens of tools instead of tens of thousands. To list every operation as its own tool, set `MOGA_MCP_TOOLS=all`.
+The server lists the tools an agent uses on almost every step (`search`, `lookup`, `look`, `lint`, `describe`, `inbox`, `trail`, `get_composition`, `timeline`, `element_params`, `put_composition`); the agent changes a composition as its TSX file, with its own file tools, plus `load_tools`, which names the rest by area, and `run`, which calls any of them. An agent's context then holds a few thousand tokens of tools instead of tens of thousands. To list every operation as its own tool, set `MOGA_MCP_TOOLS=all`.
 
 Working in this repo, its `.mcp.json` already registers `moga mcp`, so Claude Code picks it up when you open it. To use your checkout in any folder: `claude mcp add moga -s user -- node <path-to-repo>/cli/moga.ts mcp`.
 
