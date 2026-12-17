@@ -13,6 +13,7 @@ import { setParamsView, snapping } from './params';
 import { AddButton } from './timeline-add';
 import { CutButtons } from './timeline-depth';
 import { rows } from './timeline-rows';
+import { shownColumns } from './timeline-foot';
 
 /** What the search field holds: rows whose name has it show. */
 export const query = scoped('');
@@ -69,15 +70,18 @@ export function ColumnHeads() {
   const tsx = () => rows()?.rows.some((r) => !!r.tsx) ?? false;
   return (
     <View class="flex-1 flex-row items-center" testID="timeline-col-heads">
-      <Head icon="eye" label={tr('timeline.switch_hide')} id="off" />
-      <Head icon="circle-dot" label={tr('timeline.switch_solo')} id="solo" />
-      <Head icon="lock" label={tr('timeline.switch_lock')} id="locked" />
-      <Head icon="volume-2" label={tr('timeline.switch_mute')} id="muted" />
-      <If when={tracks()}>
-        <Head icon="link" label={tr('timeline.switch_sync')} id="sync" />
+      {/* only the columns the bottom bar shows (timeline-foot.tsx) */}
+      <If when={shownColumns().states}>
+        <Head icon="eye" label={tr('timeline.switch_hide')} id="off" />
+        <Head icon="circle-dot" label={tr('timeline.switch_solo')} id="solo" />
+        <Head icon="lock" label={tr('timeline.switch_lock')} id="locked" />
+        <Head icon="volume-2" label={tr('timeline.switch_mute')} id="muted" />
+        <If when={tracks()}>
+          <Head icon="link" label={tr('timeline.switch_sync')} id="sync" />
+        </If>
       </If>
       <View class="flex-1" />
-      <If when={tsx()}>
+      <If when={tsx() && shownColumns().props}>
         <Head icon="box" label={tr('timeline.switch_depth')} id="depth" />
         <Head icon="timer" label={tr('timeline.motion_blur')} id="blur" />
         <Head icon="link" label={tr('timeline.parent')} id="parent" />

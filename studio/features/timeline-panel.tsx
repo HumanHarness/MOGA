@@ -10,13 +10,13 @@
 // empty space boxes elements with a stretch (timeline-lane-box.ts); the work area is a band behind the lanes.
 // A switch or a label is a press, written at once (set_layers); a new name is written on Enter (edit_elements). Rows come from timeline_rows (timeline-rows.ts).
 // Design: docs/decisions/timeline.md §7.8–7.12 and §7.17, docs/decisions/studio.md#timeline-panel.
-import { Scroll, signal, Text, untracked, View, type GestureResponderEvent, type ViewRef } from 'nsh';
+import { Scroll, signal, Text, untracked, View, type GestureResponderEvent, type PinchEvent, type ViewRef, type WheelEvent } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
 import type { RowClip, TimelineRow } from '../../core/timeline-edit-rpc.ts';
 import { rpc } from '../api';
 import { registerPanel } from '../panels';
-import { here, onScope, scoped } from '../scope';
+import { bind, here, onScope, scoped } from '../scope';
 import { playhead, refresh, selection, tell, timelineComposition } from '../store';
 import { IconButton } from '../ui/button';
 import { TRIM } from '../ui/cursors';
@@ -73,6 +73,8 @@ import { KeyRowHeads, KeyRowLanes } from './timeline-key-rows';
 import { TREE_STEP } from './timeline-tree';
 import { SourceSpans } from './timeline-source';
 import { lit } from './feedback-lit';
+import { shownColumns, TimelineFoot } from './timeline-foot';
+import { lanesRoom, pps, scrollPx, scrollTimeBy, shownLength, timeLength, timeWheel, viewFrom, zoomBy } from './timeline-view';
 import { layerName } from './labels';
 
 export const TIMELINE = 'timeline';
@@ -109,10 +111,12 @@ onScope(() => {
 const nameOf = (r: TimelineRow) => r.name ?? r.label;
 
 function TimelinePane() {
-  const width = signal(0);
   const tall = signal(0);
-  const length = () => Math.max(rows()?.duration ?? 0, 1e-3);
-  const x = (t: number) => (t / length()) * width();
+  const length = timeLength;
+  // time on the lanes (timeline-view.ts): their content is the whole composition at the zoom, `width` points wide, and
+  // is scrolled `scrollPx` points left inside the lanes' window, so a point inside it is a moment at any zoom
+  const width = () => length() * pps();
+  const x = (t: number) => t * pps();
   const shown = (): PanelRow[] => {
     const q = query().trim().toLowerCase();
     // group layers' rows over their layers (timeline-group.tsx); a search lists the layers alone
@@ -126,7 +130,7 @@ function TimelinePane() {
       { h: LANE, row: r.id, clips: r.clips },
       ...keyRowsOf(r).map((k) => (typeof k === 'string' ? { h: KEY_ROW } : laneSlotOf(r, k, KEY_ROW))),
     ]);
-  const per = () => length() / Math.max(1, width());
+  const per = () => 1 / pps();
   // a clip dragged up or down: the track (track composition) or layer row (layer composition, the row it takes in draw
   // order) under the hand, and how far down its lane is
   const trackAt = (from: string, dy: number): Pick<MoveTo, 'track' | 'dy'> => {
@@ -152,6 +156,14 @@ function TimelinePane() {
     }
     return { row: null, locked: false };
   };
+  // a moment the lanes' window shows
+  const inView = (t: number) => t >= viewFrom() && t <= viewFrom() + shownLength();
+  const wheel = (e: WheelEvent, at: number) => {
+    const m = timeWheel(e);
+    if (!m) return;
+    if ('zoom' in m) return zoomBy(m.zoom, Math.max(0, Math.min(lanesRoom(), at)));
+    scrollTimeBy(m.scroll);
+  };
   return (
     <If
       when={timelineComposition() && rows()?.rows.length}
@@ -164,9 +176,14 @@ function TimelinePane() {
             <ColumnHeads />
           </View>
           <View style={{ width: GAP }} />
-          <TimeRuler length={length} fps={() => rows()?.fps ?? 30} width={width} x={x} />
+          <TimeRuler length={length} fps={() => rows()?.fps ?? 30} width={width} x={x} scroll={scrollPx} />
         </View>
-        <View class="flex-1">
+        {/* a wheel here zooms or scrolls time (§7.16); it only listens around the rows' scroll, which still scrolls them */}
+        <View
+          class="flex-1"
+          onWheel={bind((e: WheelEvent) => wheel(e, e.position.x - headWidth() - GAP))}
+          onPinch={bind((e: PinchEvent) => zoomBy(1 + e.delta, e.position.x - headWidth() - GAP))}
+        >
           <View class="absolute top-0 bottom-0 left-0 rounded-(--radius-sm) bg-surface-container" style={{ width: headWidth(), pointerEvents: 'none' }} />
           <Scroll class="flex-1" testID="timeline-scroll">
             <View class="flex-row">
@@ -184,53 +201,59 @@ function TimelinePane() {
                 </Each>
               </View>
               <HeaderGap />
+              {/* the lanes' window on time, and inside it the whole composition at the zoom, scrolled to the stretch shown */}
               <View
-                class="relative flex-1"
-                onLayout={(e) => width.set(e.bounds.size.width)}
-                ref={(v: ViewRef) => laneDrop.set({ ref: v, at: (lx, ly) => ({ t: lx * (length() / Math.max(1, width())), ...rowAt(ly) }) })}
-                testID="timeline-lanes"
+                class="flex-1 overflow-hidden"
+                onLayout={(e) => lanesRoom.set(e.bounds.size.width)}
+                ref={(v: ViewRef) => laneDrop.set({ ref: v, at: (lx, ly) => ({ t: viewFrom() + lx / pps(), ...rowAt(ly) }) })}
+                testID="timeline-lanes-window"
               >
-                {/* the work area, behind the clips */}
-                <WorkAreaBand x={x} tint="bg-primary/8" testID="timeline-lanes-work-area" />
-                <Each of={shown()} key={rowKey}>
-                  {(row: () => PanelRow) => {
-                    const r = untracked(row);
-                    return (
-                      <>
-                        {r.band ? (
-                          <GroupLane band={r.band} x={x} per={per} height={LANE} />
-                        ) : (
-                          <Lane row={r} x={x} per={per} trackAt={trackAt} box={laneBoxGesture(r.id, lanes, per)} />
-                        )}
-                        <KeyRowLanes row={r} x={x} per={per} lanes={lanes} />
-                      </>
-                    );
-                  }}
-                </Each>
-                {/* a box being drawn to pick the keyframes inside it, or from a lane's empty space the elements it touches */}
-                <If when={drawnBox()}>
-                  {(b) => <View class="absolute rounded-(--radius-xs) bg-primary/15" style={{ ...b().at, pointerEvents: 'none' }} testID={b().id} />}
-                </If>
-                <KeyPopover x={x} />
+                <View class="relative" style={{ width: width(), marginLeft: -scrollPx() }} testID="timeline-lanes">
+                  {/* the work area, behind the clips */}
+                  <WorkAreaBand x={x} tint="bg-primary/8" testID="timeline-lanes-work-area" />
+                  <Each of={shown()} key={rowKey}>
+                    {(row: () => PanelRow) => {
+                      const r = untracked(row);
+                      return (
+                        <>
+                          {r.band ? (
+                            <GroupLane band={r.band} x={x} per={per} height={LANE} />
+                          ) : (
+                            <Lane row={r} x={x} per={per} trackAt={trackAt} box={laneBoxGesture(r.id, lanes, per)} />
+                          )}
+                          <KeyRowLanes row={r} x={x} per={per} lanes={lanes} />
+                        </>
+                      );
+                    }}
+                  </Each>
+                  {/* a box being drawn to pick the keyframes inside it, or from a lane's empty space the elements it touches */}
+                  <If when={drawnBox()}>
+                    {(b) => <View class="absolute rounded-(--radius-xs) bg-primary/15" style={{ ...b().at, pointerEvents: 'none' }} testID={b().id} />}
+                  </If>
+                  <KeyPopover x={x} />
+                </View>
               </View>
             </View>
           </Scroll>
           {/* the playhead's line down the whole panel, however few rows */}
-          <View
-            class="absolute top-0 bottom-0 w-px bg-primary"
-            style={{ left: headWidth() + GAP + x(playhead()), pointerEvents: 'none' }}
-            testID="timeline-playhead"
-          />
+          <If when={inView(playhead())}>
+            <View
+              class="absolute top-0 bottom-0 w-px bg-primary"
+              style={{ left: headWidth() + GAP + x(playhead()) - scrollPx(), pointerEvents: 'none' }}
+              testID="timeline-playhead"
+            />
+          </If>
           {/* where a drag snapped */}
-          <If when={snapLine() !== null}>
+          <If when={snapLine() !== null && inView(snapLine()!)}>
             <View
               class="absolute top-0 bottom-0 w-px bg-tertiary"
-              style={{ left: headWidth() + GAP + x(snapLine() ?? 0), pointerEvents: 'none' }}
+              style={{ left: headWidth() + GAP + x(snapLine() ?? 0) - scrollPx(), pointerEvents: 'none' }}
               testID="timeline-snap-line"
             />
           </If>
         </View>
-        <LaneCurves left={() => headWidth() + GAP} width={width} length={length} room={() => tall() * 0.55} />
+        <LaneCurves left={() => headWidth() + GAP} room={() => tall() * 0.55} />
+        <TimelineFoot />
       </View>
     </If>
   );
@@ -350,7 +373,7 @@ function RowHeader(props: { row: PanelRow; slots: () => Slot[] }) {
         <View
           class={`flex-1 flex-row items-center gap-(--space-1) rounded-(--radius-sm) ${r.layer?.off || r.off ? 'opacity-60' : ''} ${picked() ? look().fill : track ? '' : look().hover}`}
         >
-          {states}
+          <If when={shownColumns().states}>{states}</If>
           {/* a composition in TSX: a step in for each element it is in (timeline-tree.ts); a group layer's members one step */}
           <View style={{ width: r.tsx ? (r.depth ?? 0) * TREE_STEP : r.layer?.group ? TREE_STEP : 0 }} />
           <If when={!!r.layer} else={<View class="h-6 w-6" />}>
@@ -445,7 +468,7 @@ function RowHeader(props: { row: PanelRow; slots: () => Slot[] }) {
           </If>
           {/* a TSX row's property switches, right-aligned: its 3D switch, motion blur and parent; a group is a folder of
               rows and has none (docs/decisions/tsx-expressions.md#layers-and-nodes) */}
-          <If when={!!r.tsx && !isFolder(r) && labelling() !== r.id}>
+          <If when={!!r.tsx && !isFolder(r) && labelling() !== r.id && shownColumns().props}>
             <DepthSwitches row={r} />
           </If>
         </View>
