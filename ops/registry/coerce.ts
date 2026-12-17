@@ -3,7 +3,7 @@
 // when the call does not validate as sent; otherwise the refusal says what type the field wants.
 import type { In } from '../operation.ts';
 
-type Prop = { type?: unknown; enum?: unknown[]; items?: Prop; anyOf?: Prop[] };
+type Prop = { type?: unknown; enum?: unknown[]; items?: Prop; anyOf?: Prop[]; properties?: Record<string, Prop> };
 export type Schema = { properties?: Record<string, Prop> };
 
 /** Every JSON type a field's schema takes (its anyOf branches included). */
@@ -58,6 +58,22 @@ export function unquoteJson(i: In, schema?: Schema): In | null {
     // a list of numbers with some written as text
     if (Array.isArray(v) && v.some((x) => typeof x === 'string' && scalar(x, p?.items) !== undefined)) {
       out[k] = v.map((x) => (typeof x === 'string' ? (scalar(x, p?.items) ?? x) : x));
+      changed = true;
+      continue;
+    }
+    // objects, alone or in a list, whose own fields came as text ({ from: "4.1" } in ranges): taken the same way, field
+    // by field, from the schema of what they are
+    const inner = (x: unknown, q?: Prop) => (x && typeof x === 'object' && !Array.isArray(x) && q?.properties ? unquoteJson(x as In, q) : null);
+    if (Array.isArray(v) && p?.items?.properties) {
+      const items = v.map((x) => inner(x, p.items));
+      if (items.some(Boolean)) {
+        out[k] = v.map((x, j) => items[j] ?? x);
+        changed = true;
+      }
+      continue;
+    }
+    if (inner(v, p)) {
+      out[k] = inner(v, p);
       changed = true;
       continue;
     }

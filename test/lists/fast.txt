@@ -61,6 +61,7 @@ test/convert-monkey.test.ts
 test/convert-packaged.test.ts
 test/convert-pages.test.ts
 test/convert-project.test.ts
+test/convert-sound.test.ts
 test/convert-space.test.ts
 test/convert-track.test.ts
 test/cost-lint.test.ts
@@ -370,6 +371,7 @@ test/tsx-camera-moves.test.ts
 test/tsx-camera.test.ts
 test/tsx-code.test.ts
 test/tsx-compositions.test.ts
+test/tsx-cut.test.ts
 test/tsx-edit-elements.test.ts
 test/tsx-edits.test.ts
 test/tsx-elements.test.ts
