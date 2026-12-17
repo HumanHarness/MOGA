@@ -498,6 +498,33 @@ pub fn interpretation(id: &str) -> Option<&'static Interpretation> {
     INTERPRETATIONS.iter().find(|i| i.id == id)
 }
 
+/// Points along each side of a baked look ([`cube`]): enough for a thumbnail or a cover, whose pixels are 8 bits and
+/// whose input is a Log curve, so the points sit evenly in the footage's own steps.
+pub const CUBE_SIZE: usize = 37;
+
+/// An interpretation's footage as the engine draws it in an sRGB frame ([`super::to_working_in`],
+/// [`super::from_working`]), as a `.cube` 3D LUT for what draws a file without the engine: ffmpeg's `lut3d` makes the
+/// project's thumbnails, placeholders and package covers (`ops/media-read.ts`). Its input is R′G′B′ as the code value
+/// over 1023 (what `Planes::codes` reads), red changing fastest; its output is unclipped linear sRGB.
+pub fn cube(it: &Interpretation, size: usize) -> String {
+    use super::{Output, Source, to_working_in};
+    let source = Source::interpret(it.id).expect("an interpretation of the table");
+    let mut s = format!(
+        "TITLE \"{} {} in linear sRGB\"\n# Written by MOGA's engine (colour::camera::cube); its input is R'G'B' as code / 1023\nLUT_3D_SIZE {size}\n",
+        it.maker, it.name
+    );
+    let at = |i: usize| i as f64 / (size - 1) as f64;
+    for b in 0..size {
+        for g in 0..size {
+            for r in 0..size {
+                let [r, g, b] = to_working_in([at(r), at(g), at(b)], source, Output::Srgb);
+                s.push_str(&format!("{r:.6} {g:.6} {b:.6}\n"));
+            }
+        }
+    }
+    s
+}
+
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
     use super::super::{Primaries, Source, mul_vec, to_working};
@@ -782,5 +809,120 @@ mod tests {
             listed, here,
             "core/colour-interpretations.json lists another set"
         );
+    }
+
+    /// The looks ffmpeg draws thumbnails and covers with (`core/colour-luts/<id>.cube`) are this table's: one for every
+    /// interpretation, each what [`cube`] bakes now. `MOGA_WRITE_CUBES=1 cargo test` writes them again.
+    #[test]
+    fn the_baked_looks_are_these() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../core/colour-luts");
+        let write = std::env::var_os("MOGA_WRITE_CUBES").is_some();
+        if write {
+            std::fs::create_dir_all(&dir).unwrap();
+        }
+        let mut files: Vec<String> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        files.sort();
+        for it in INTERPRETATIONS {
+            let made = cube(it, CUBE_SIZE);
+            let file = dir.join(format!("{}.cube", it.id));
+            if write {
+                std::fs::write(&file, &made).unwrap();
+                continue;
+            }
+            let kept = std::fs::read_to_string(&file)
+                .unwrap_or_else(|e| panic!("{}: {e}", file.display()));
+            let (kept, made): (Vec<&str>, Vec<&str>) =
+                (kept.lines().collect(), made.lines().collect());
+            assert_eq!(kept.len(), made.len(), "{}", it.id);
+            for (k, m) in kept.iter().zip(&made) {
+                let nums = |l: &str| {
+                    l.split(' ')
+                        .map(|v| v.parse::<f64>())
+                        .collect::<Result<Vec<_>, _>>()
+                };
+                match (nums(k), nums(m)) {
+                    // a last digit can round the other way on another machine's maths library
+                    (Ok(k), Ok(m)) => assert!(
+                        k.len() == m.len() && k.iter().zip(&m).all(|(k, m)| (k - m).abs() <= 2e-4),
+                        "{}: {k:?} is now {m:?}",
+                        it.id
+                    ),
+                    _ => assert_eq!(k, m, "{}", it.id),
+                }
+            }
+        }
+        let wanted: Vec<String> = INTERPRETATIONS
+            .iter()
+            .map(|i| format!("{}.cube", i.id))
+            .collect();
+        assert!(
+            write || files.iter().all(|f| wanted.contains(f)),
+            "a look for no interpretation: {files:?}"
+        );
+    }
+
+    /// Compare the serialized look, interpolated tetrahedrally like ffmpeg, with the engine on
+    /// off-grid codes spanning the tonal range, with chroma at 30% of the RGB grid's spread.
+    #[test]
+    fn a_baked_look_draws_what_the_engine_draws() {
+        use super::super::{Output, from_working, to_working_in};
+        let n = CUBE_SIZE;
+        for it in INTERPRETATIONS {
+            let source = Source::interpret(it.id).unwrap();
+            let exact =
+                |c: [f64; 3]| from_working(to_working_in(c, source, Output::Srgb), Output::Srgb);
+            let table: Vec<[f64; 3]> = cube(it, n)
+                .lines()
+                .skip(3)
+                .map(|line| {
+                    let mut values = line.split_whitespace();
+                    std::array::from_fn(|_| values.next().unwrap().parse().unwrap())
+                })
+                .collect();
+            let lut = |c: [f64; 3]| {
+                let p = c.map(|v| v.clamp(0.0, 1.0) * (n - 1) as f64);
+                let i = p.map(|v| (v.floor() as usize).min(n - 2));
+                let f = [p[0] - i[0] as f64, p[1] - i[1] as f64, p[2] - i[2] as f64];
+                let at = |d: [usize; 3]| table[i[0] + d[0] + n * (i[1] + d[1] + n * (i[2] + d[2]))];
+                // the tetrahedron the point is in: walk from the low corner to the high one along the largest
+                // fraction first
+                let mut order = [0usize, 1, 2];
+                order.sort_by(|a, b| f[*b].total_cmp(&f[*a]));
+                let mut corner = [0usize; 3];
+                let mut out = at(corner).map(|v| v * (1.0 - f[order[0]]));
+                for (k, &axis) in order.iter().enumerate() {
+                    corner[axis] = 1;
+                    let w = f[axis] - if k < 2 { f[order[k + 1]] } else { 0.0 };
+                    let v = at(corner);
+                    for ch in 0..3 {
+                        out[ch] += w * v[ch];
+                    }
+                }
+                out
+            };
+            let mut all = vec![];
+            let steps = 23;
+            for r in 0..steps {
+                for g in 0..steps {
+                    for b in 0..steps {
+                        let c = [r, g, b].map(|k| (k as f64 + 0.37) / steps as f64);
+                        let m = (c[0] + c[1] + c[2]) / 3.0;
+                        let c = c.map(|v| m + (v - m) * 0.3);
+                        let (e, l) = (
+                            exact(c),
+                            lut(c).map(|v| super::super::srgb_encode(v.clamp(0.0, 1.0))),
+                        );
+                        let d = (0..3).map(|ch| (e[ch] - l[ch]).abs()).fold(0.0, f64::max) * 255.0;
+                        all.push(d);
+                    }
+                }
+            }
+            all.sort_by(f64::total_cmp);
+            let p95 = all[all.len() * 95 / 100];
+            assert!(p95 <= 2.5, "{}: p95 {p95:.4}/255", it.id);
+        }
     }
 }

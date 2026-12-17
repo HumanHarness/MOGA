@@ -11,6 +11,8 @@ import type { Tool, Tools } from './api-chat.ts';
 import type { FileChange, TurnInput, WriteChecks } from './turn.ts';
 import { around, exclusive, exclusiveDir } from '../ops/history.ts';
 import type { Project } from '../ops/project.ts';
+import { denseTree, excerpts, overview } from './tsx-read.ts';
+import { FILE_MAX } from './results.ts';
 import { tsxClaimRefusal, tsxCompositionOf, tsxRefusal } from './tsx-guard.ts';
 
 const WRITES = new Set(['write', 'edit']);
@@ -79,8 +81,22 @@ const CHANGE = {
 export const FILE_TOOLS: Tool[] = [
   {
     name: 'read',
-    description: `Read a text file, with line numbers. Up to ${MAX_LINES} lines or ${MAX_BYTES / 1000} KB at a time; pass offset (the first line, from 1) and limit to read further.`,
-    inputSchema: obj({ path: str(PATH), offset: num('Line to start at, from 1'), limit: num('How many lines') }, ['path']),
+    description:
+      'Numbered source. Dense TSX and filtered reads default to timeline overview with keyframes folded. Use detail="full" for exact text. Combine filters.',
+    inputSchema: obj(
+      {
+        path: str(PATH),
+        elements: ids('Layer or media element ids or paths, including descendants'),
+        track: str('Track id'),
+        from: num('Start seconds inclusive'),
+        to: num('End seconds exclusive'),
+        detail: { type: 'string', enum: ['overview', 'full'] },
+        offset: num('First source line (1-based)'),
+        column: num('First column at offset (1-based)'),
+        limit: num('Number of source lines'),
+      },
+      ['path'],
+    ),
   },
   {
     name: 'write',
@@ -197,6 +213,37 @@ function refuseBroken(cwd: string, file: string, text: string, chat?: string) {
   if (why) throw new Error(why);
 }
 
+// The model sees only FILE_MAX characters. Keep the continuation inside that limit even for
+// one long line. Columns, like JS string offsets, count UTF-16 units in the original source.
+function sourcePage(chunks: ReturnType<typeof excerpts>, a: { offset?: number; column?: number; limit?: number }): string {
+  if (!chunks.length) return '[No matching elements]';
+  const from = Math.max(1, Math.floor(Number(a.offset) || chunks[0]!.line));
+  const column = Math.max(1, Math.floor(Number(a.column) || 1));
+  const limit = Math.min(MAX_LINES, Math.max(1, Math.floor(Number(a.limit) || MAX_LINES)));
+  const out: string[] = [];
+  let remaining = FILE_MAX - 150;
+  for (const chunk of chunks) {
+    const lines = chunk.text.split('\n');
+    for (let i = Math.max(0, from - chunk.line); i < lines.length; i++) {
+      const n = chunk.line + i;
+      const first = i === 0 ? chunk.column : 1;
+      const col = n === from ? Math.max(first, column) : first;
+      if (col > first && col >= first + lines[i]!.length) continue;
+      const more = (c: number) => out.join('\n') + `\n[read on with offset ${n}${c === 1 ? '' : ', column ' + c}]`;
+      if (out.length >= limit) return more(col);
+      const prefix = String(n).padStart(6) + '\t';
+      const line = lines[i]!.slice(col - first);
+      if (out.length && prefix.length + line.length + 1 > remaining) return more(col);
+      let take = remaining - prefix.length - 1;
+      if (take < line.length && /[\uD800-\uDBFF]/.test(line[take - 1]!)) take--;
+      out.push(prefix + line.slice(0, take));
+      if (take < line.length) return more(col + take);
+      remaining -= prefix.length + line.length + 1;
+    }
+  }
+  return out.join('\n');
+}
+
 function run(name: string, a: Record<string, any>, cwd: string, chat?: string): string {
   const at = (p: unknown) => resolve(cwd, p);
   switch (name) {
@@ -205,17 +252,24 @@ function run(name: string, a: Record<string, any>, cwd: string, chat?: string): 
       if (fs.statSync(file).isDirectory()) throw new Error(`${a.path} is a folder; use ls`);
       const buf = fs.readFileSync(file);
       if (!isText(buf)) return `${a.path} is binary (${buf.length} bytes)`;
-      const lines = buf.toString('utf8').split('\n');
-      const from = Math.max(1, Math.floor(Number(a.offset) || 1));
-      const out: string[] = [];
-      let bytes = 0;
-      for (let n = from; n <= Math.min(lines.length, from - 1 + (Number(a.limit) || MAX_LINES)); n++) {
-        const line = `${String(n).padStart(6)}\t${lines[n - 1]}`;
-        if ((bytes += line.length + 1) > MAX_BYTES) break;
-        out.push(line);
+      const source = buf.toString('utf8');
+      const filtered = ['elements', 'track', 'from', 'to'].some((k) => a[k] !== undefined);
+      const paged = ['offset', 'limit', 'column'].some((k) => a[k] !== undefined);
+      if (a.detail !== undefined && !['full', 'overview'].includes(a.detail)) throw new Error('detail is overview or full');
+      const composition = tsxCompositionOf(cwd, file);
+      if ((filtered || a.detail === 'overview') && !composition) throw new Error('Timeline filters require compositions/<name>.tsx');
+      if (a.detail === 'overview' && paged) throw new Error('Use detail="full" for source lines or omit offset, column and limit for overview.');
+      if (a.detail === 'overview' || (filtered && !paged && !a.detail)) return overview(source, a, FILE_MAX);
+      const tree = composition && !a.detail && !paged && denseTree(source);
+      if (tree) {
+        try {
+          return overview(source, a, FILE_MAX, tree);
+        } catch {
+          /* A broken composition must still be readable for repair. */
+        }
       }
-      const last = from - 1 + out.length;
-      return out.join('\n') + (last < lines.length ? `\n[lines ${from}-${last} of ${lines.length}; read on with offset ${last + 1}]` : '');
+      const chunks = filtered ? excerpts(source, a) : [{ line: 1, column: 1, text: source }];
+      return sourcePage(chunks, a);
     }
     case 'write': {
       const file = at(a.path);
@@ -267,8 +321,17 @@ function run(name: string, a: Record<string, any>, cwd: string, chat?: string): 
         const buf = fs.readFileSync(f);
         if (!isText(buf)) continue;
         const lines = buf.toString('utf8').split('\n');
-        for (let n = 0; n < lines.length && hits.length < MAX_HITS; n++)
-          if (re.test(lines[n])) hits.push(`${rel(base, f)}:${n + 1}: ${lines[n].slice(0, 300)}`);
+        for (let n = 0; n < lines.length && hits.length < MAX_HITS; n++) {
+          const line = lines[n]!;
+          const match = re.exec(line);
+          if (!match) continue;
+          // A single line of baked keys can be longer than a whole read. Show the match itself.
+          let start = match.index + match[0].length <= 300 ? 0 : Math.max(0, match.index - 100);
+          if (start && /[\uDC00-\uDFFF]/.test(line[start]!)) start--;
+          let end = start + 300;
+          if (end < line.length && /[\uD800-\uDBFF]/.test(line[end - 1]!)) end--;
+          hits.push(`${rel(base, f)}:${n + 1}: ${start ? '…' : ''}${line.slice(start, end)}${line.length > end ? '…' : ''}`);
+        }
         if (hits.length >= MAX_HITS) break;
       }
       return hits.join('\n') || 'no matches';
@@ -304,7 +367,7 @@ function explain(e: NodeJS.ErrnoException, a: Record<string, any>, projectDir: s
   const p = String(a.path ?? '.');
   if (e.code === 'ENOENT') return `${p} does not exist (a relative path starts at the project folder, ${projectDir}; ls shows what is there)`;
   if (e.code === 'ENOTDIR') return `${p} is a file, not a folder; read it`;
-  if (e.code === 'EISDIR') return `${p} is a folder; use ls or find`;
+  if (e.code === 'EISDIR') return `${p} is a folder; use ls`;
   if (e instanceof SyntaxError) return `pattern is not a valid regular expression (${e.message}); pass literal: true to search for the text as it is`;
   return e.message;
 }

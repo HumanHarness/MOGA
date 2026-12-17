@@ -1,4 +1,5 @@
 // Run from the repository root with the pinned nsh on PATH. Use --dark for dark captures.
+import { kikoCameraTurn } from './kiko-camera-agent.ts';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
@@ -21,7 +22,18 @@ const trace = fanout || process.argv.includes('--trace');
 const along = process.argv.includes('--path');
 const multi = along || process.argv.includes('--multi');
 const orbit = multi || process.argv.includes('--orbit');
-const check = orbit ? 'checkOrbit' : rig ? 'checkControls' : trace ? 'checkTrace' : process.argv.includes('--mapping') ? 'checkMapping' : 'checkKiko';
+const agent = process.argv.includes('--agent');
+const check = agent
+  ? 'checkCameraAgent'
+  : orbit
+    ? 'checkOrbit'
+    : rig
+      ? 'checkControls'
+      : trace
+        ? 'checkTrace'
+        : process.argv.includes('--mapping')
+          ? 'checkMapping'
+          : 'checkKiko';
 const mapping = process.argv.includes('--mapping');
 const theme = process.argv.includes('--dark') ? 'dark' : 'light';
 process.env.MOGA_HOME = path.join(run, 'home');
@@ -86,7 +98,11 @@ if (along) {
     ),
   );
 }
+if (agent) fs.copyFileSync(path.join(repo, 'engine/fixture/projects/kiko', file), entryFile);
 const ctx = createContext(dir);
+// A Studio turn begins after projectForOpen has upgraded the fixture. A migration is an undo boundary.
+if (agent) await registry.run('separate_compositions', {}, ctx);
+const replyId = agent ? await kikoCameraTurn(ctx) : undefined;
 if (rig) {
   fs.writeFileSync(
     entryFile,
@@ -163,7 +179,7 @@ try {
     for (const reopen of [false, true]) {
       fs.writeFileSync(
         entry,
-        `import { ${check} } from './kiko-case';\n${check}('http://127.0.0.1:${address.port}', '${theme}', ${reopen}${along ? ', true, true' : multi ? ', true' : trace ? ', ' + fanout : ''});\n`,
+        `import { ${check} } from './kiko-case';\n${check}('http://127.0.0.1:${address.port}', '${theme}', ${reopen}${replyId ? ', ' + JSON.stringify(replyId) : along ? ', true, true' : multi ? ', true' : trace ? ', ' + fanout : ''});\n`,
         {
           flag: 'wx',
         },
@@ -180,6 +196,11 @@ try {
       }
       const result = await compileTsx(dir, file);
       assert(result.composition, JSON.stringify(result.diagnostics));
+      if (agent) {
+        const camera = (await registry.run('camera_rig', { composition: 'acceptance', camera: 'orbit', at: 2 }, ctx)) as { pose: { eye: number[] } };
+        assert.ok(Math.abs(camera.pose.eye[0]! - 990) < 0.01);
+        continue;
+      }
       if (multi) {
         for (const [frame, active] of [
           [29, 'orbit'],
@@ -190,8 +211,8 @@ try {
           [90, null],
         ] as const) {
           const plan = (await registry.run(
-            'get_composition',
-            { name: 'acceptance', cameras: true, frame },
+            'camera_rig',
+            { composition: 'acceptance', cuts: true, at: frame / 30 },
             ctx,
           )) as import('../core/parent-space.ts').CameraPlan;
           assert.equal(plan.active, active);
@@ -301,21 +322,23 @@ try {
     }
     const capture = path.join(
       out,
-      along
-        ? 'path-kiko'
-        : multi
-          ? 'multi-kiko'
-          : orbit
-            ? 'orbit-kiko'
-            : rig
-              ? 'controls-kiko'
-              : trace
-                ? fanout
-                  ? 'fanout-kiko'
-                  : 'chain-kiko'
-                : mapping
-                  ? 'mapped-kiko'
-                  : 'kiko',
+      agent
+        ? 'agent-kiko'
+        : along
+          ? 'path-kiko'
+          : multi
+            ? 'multi-kiko'
+            : orbit
+              ? 'orbit-kiko'
+              : rig
+                ? 'controls-kiko'
+                : trace
+                  ? fanout
+                    ? 'fanout-kiko'
+                    : 'chain-kiko'
+                  : mapping
+                    ? 'mapped-kiko'
+                    : 'kiko',
     );
     fs.cpSync(path.join(repo, 'engine/fixture/projects/kiko'), capture, { recursive: true });
     fs.cpSync(path.join(dir, 'components'), path.join(capture, 'components'), { recursive: true });

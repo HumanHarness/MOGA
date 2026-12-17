@@ -599,7 +599,7 @@ test('test events cannot alter a live/production paid plan, and disabling WAFFO_
   assert.deepEqual([prodView.plan, prodView.billing, prodView.test_checkout], ['free', undefined, undefined]);
 });
 
-test('operation-first hub_test_checkout and hub_me work through registry.run, and hub_test_checkout stays STUDIO_ONLY', async () => {
+test('operation-first hub_test_checkout and hub_me work through registry.run, and hub_test_checkout is not an agent tool', async () => {
   const { url, addUser, sendSub } = await makeHub({ WAFFO_TEST_ALLOW_USERS: 'user_op1' });
   await addUser('user_op1', 'OpUser', { expiredTrial: true });
   const other = await addUser('user_op2', 'Other', { expiredTrial: true });

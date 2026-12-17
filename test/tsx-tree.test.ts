@@ -247,8 +247,8 @@ test('tsxLines: every element of the tree, by its path, with the lines that writ
   }
   const text = 'export default (\n  <Composition id="c">\n    <Layer\n      id="l"\n      opacity={0.5}\n    />\n  </Composition>\n);\n';
   assert.deepEqual(tsxLines(text), [
-    { path: ['c'], tag: 'Composition', from: 2, to: 7, attrs: { id: [2, 2] } },
-    { path: ['c', 'l'], tag: 'Layer', from: 3, to: 6, attrs: { id: [4, 4], opacity: [5, 5] } },
+    { path: ['c'], tag: 'Composition', from: 2, to: 7, bytes: [text.indexOf('<Composition'), text.indexOf('</Composition>') + 14], attrs: { id: [2, 2] } },
+    { path: ['c', 'l'], tag: 'Layer', from: 3, to: 6, bytes: [text.indexOf('<Layer'), text.indexOf('/>') + 2], attrs: { id: [4, 4], opacity: [5, 5] } },
   ]);
   assert.throws(() => tsxLines('export default 3;'), TsxError);
 });

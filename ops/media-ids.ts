@@ -11,8 +11,8 @@ import { interpretation } from '../core/colour-interpretations.ts';
 import type { MediaInfo } from './media-meta.ts';
 import { relPath } from './rel.ts';
 import { coded } from '../core/error-code.ts';
-// a picture's blurred placeholder, which the library lists with its media (ops/placeholder.ts)
-export { withPlaceholders } from './placeholder.ts';
+import { recordedColour } from './camera-metadata.ts';
+import { placeholders } from './placeholder.ts';
 
 /** What a person said about a file, kept with its id (set_media_info): what it is for, its loop, tempo and key, and
  * who made it; a package carries it (media-meta.ts). */
@@ -138,7 +138,7 @@ function idAt(t: Table, r: string): string | undefined {
 
 /** The id of the file at p (media/x.webp, /media/x.webp or an absolute path), given one if it has none; undefined
  * when there is no such file. */
-export function idOf(dir: string, p: string): string | undefined {
+export function idOf(dir: string, p: string, importingVideo?: { original?: string }): string | undefined {
   const r = rel(dir, p);
   const had = idAt(mediaTable(dir), r);
   if (had) return had;
@@ -147,7 +147,9 @@ export function idOf(dir: string, p: string): string | undefined {
   const t = { ...mediaTable(dir) };
   const print = fingerprint(f);
   const id = newId(dir, t, r, print.hash);
-  t[id] = { path: r, ...print };
+  // Only the first import may infer an interpretation. A person may since have cleared it.
+  const colour = importingVideo && recordedColour(f, importingVideo.original);
+  t[id] = { path: r, ...print, ...(colour ? { colour } : {}) };
   save(dir, t);
   return id;
 }
@@ -386,4 +388,24 @@ export function setUpload(dir: string, rel: string, upload: MediaUpload | null):
   t[id] = upload ? { ...rest, upload } : rest;
   save(dir, t);
   return true;
+}
+
+type Listed = { kind: string; name: string; media?: string; duration?: number; placeholder?: string };
+
+/** The library's rows with their placeholders (ops/placeholder.ts), drawn in their colour interpretation: a
+ * picture's, and a video's of the frame 40% in (the one its card shows). One not worked out yet is, for a second and a
+ * half each listing; the rest come on a later one. */
+export async function withPlaceholders<T extends Listed>(rows: T[], dir: string, outDir: string): Promise<T[]> {
+  const ph = placeholders(outDir);
+  const until = Date.now() + 1500;
+  for (const r of rows) {
+    const video = r.kind === 'reference';
+    if (!video && !(r.kind === 'media' && r.media === 'image')) continue;
+    const f = path.resolve(dir, r.name);
+    const colour = colourAt(dir, f);
+    const p = Date.now() < until ? await ph.get(f, video ? +((r.duration ?? 0) * 0.4).toFixed(2) : 0, colour) : ph.peek(f, colour);
+    if (p) r.placeholder = p;
+  }
+  ph.save();
+  return rows;
 }

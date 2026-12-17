@@ -127,6 +127,11 @@ function named(c: ToolCall): Touch[] {
   const add = (id: string, kind: TouchKind, composition = comp) => {
     if (composition && isElement(id) && !out.some((t) => t.id === id && t.composition === composition)) out.push({ composition, id, kind });
   };
+  if (name === 'camera_rig' || name === 'move_camera' || name === 'look_at') {
+    add(str(i.camera), name === 'camera_rig' ? 'read' : 'edited');
+    if (name === 'look_at') for (const id of ids(i.elements)) add(id, 'read');
+    return out;
+  }
   if (name === 'read_item' && str(i.kind) === 'element') {
     // an element is named "<composition>#<element>"
     const parts = str(i.name).split('#');

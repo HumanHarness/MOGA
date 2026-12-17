@@ -4,7 +4,7 @@
 // change itself, so it gets what the edit found instead (lint, a reminder) and reads the document again if it must.
 export const MAX_RESULT = 12_000;
 /** The file tools page by themselves (read's offset and limit, grep's hit cap): theirs go in up to this. */
-const FILE_MAX = 30_000;
+export const FILE_MAX = 30_000;
 const FILE = new Set(['read', 'grep', 'find', 'ls', 'bash']);
 
 /** The answer as the model gets it: compact JSON, at most MAX_RESULT characters. */
@@ -28,7 +28,7 @@ function edited(v: unknown): unknown {
   const o = v as Record<string, unknown>;
   if (!Array.isArray(o.elements) || !('lint' in o || 'reminder' in o)) return v;
   const { elements, meta: _meta, version: _version, camera: _camera, ...rest } = o;
-  return { saved: `${elements.length} elements (get_composition reads it)`, ...rest };
+  return { saved: `${elements.length} elements (read its file)`, ...rest };
 }
 
 /** A reply said with the edit that finishes the request (toolset.ts REPLY) is written before that edit has made its

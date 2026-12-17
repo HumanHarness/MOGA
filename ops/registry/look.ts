@@ -9,7 +9,7 @@ import { componentKey, componentStills } from './component-frames.ts';
 import type { In, Operation } from '../operation.ts';
 import type { Context } from '../context.ts';
 import { MG } from '../project.ts';
-import { filePath } from '../media-ids.ts';
+import { colourAt, filePath } from '../media-ids.ts';
 import { describedRef, descriptionOf } from '../descriptions.ts';
 import * as history from '../history.ts';
 import { stageDocAt } from '../review.ts';
@@ -36,13 +36,15 @@ const gridFor = (n: number): [number, number] => {
 const spread = (from: number, to: number, n: number) =>
   n === 1 ? [Math.round((from + to) / 2)] : [...new Set(Array.from({ length: n }, (_, k) => Math.round(from + ((to - from) * k) / (n - 1))))];
 type Region = { x: number; y: number; w: number; h: number };
-type TabStill = (file: string, out: string, o?: { t?: number; region?: Region; crop?: boolean }) => Promise<string>;
+type TabStill = (file: string, out: string, o?: { colour?: string; t?: number; region?: Region; crop?: boolean }) => Promise<string>;
 /** The tab decodes pictures and video frames itself (web/src/render.ts mediaStill); the desktop asks ffmpeg. */
 const tabStill = (ctx: Context): TabStill | undefined => (ctx.renderer as { mediaStill?: TabStill }).mediaStill?.bind(ctx.renderer);
 /** A reference video's frame at t (seconds) written to out, its region boxed or (crop) cut out, on either target. */
 export async function referenceStill(ctx: Context, ref: string, t: number, out: string, o: { region?: Region; crop?: boolean } = {}): Promise<string> {
   const tab = tabStill(ctx);
-  return tab ? tab(referenceFile(ctx.project.dir, ref), out, { t, ...o }) : referenceFrame(ctx.project.dir, ref, t, out, o);
+  return tab
+    ? tab(referenceFile(ctx.project.dir, ref), out, { t, ...o, colour: colourAt(ctx.project.dir, ref) })
+    : referenceFrame(ctx.project.dir, ref, t, out, o);
 }
 
 /** look: what is asked for as one image (lookSheet), and the frames in it. */
@@ -88,7 +90,7 @@ export async function look(ctx: Context, i: In): Promise<{ file: string; frames:
     name = path.basename(media);
     const file = path.join(ctx.outDir, 'tmp', 'look', `${name}.png`);
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, await stillOf({ file: path.join(ctx.project.dir, media) }, { format: 'png' }));
+    fs.writeFileSync(file, await stillOf({ file: path.join(ctx.project.dir, media) }, { format: 'png', colour: colourAt(ctx.project.dir, media) }));
     files = [{ frame: 0, t: 0, file }];
   } else if (ref) {
     // a reference: its own seconds (or frames), at t, across from/to, or across all of it

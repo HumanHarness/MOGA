@@ -7,22 +7,23 @@ import { describedLine, descriptionOf, readDescriptions } from '../ops/descripti
 import { docLayers, flattenTokens, isGroup, layersOf, migrate, toFrames } from '../core/core.ts';
 import type { Layer, Time } from '../core/types.ts';
 import { tsxSource, tsxSummary } from '../ops/tsx-list.ts';
+import { denseTree, overview } from './tsx-read.ts';
 import { labelOf, POINT_STYLE } from './tsx-pointed.ts';
 import { tsxWhere } from '../ops/tsx-where.ts';
 
-/** How much of a TSX composition's source its index carries; past it, read_tsx reads the rest. */
+/** How much of a TSX composition's source its index carries; past it, read gives the rest. */
 export const TSX_SHOWN = 12_000;
 
 /** How many of a TSX composition's lines its index carries whole: 0 when it is not TSX, or when a POINT_STYLE that
  * repeats them (dedupe off) has what points into it give its lines anyway (agent/tsx-pointed.ts). */
 export function tsxShownLines(project: Project, name: string, pointed = false): number {
   const src = tsxSource(project, name);
-  if (src === null || !POINT_STYLE.dedupe || indexFor(pointed) !== 'whole') return 0;
+  if (src === null || !POINT_STYLE.dedupe || indexFor(pointed) !== 'whole' || denseTree(src)) return 0;
   return src.length <= TSX_SHOWN ? src.split('\n').length : src.slice(0, TSX_SHOWN).split('\n').length - 1;
 }
 
-/** A TSX composition's elements one line each, indented as they nest: the name edit_tsx takes, its tag and label, the
- * lines that write it and its stretch; read_tsx or the lines give the rest. */
+/** A TSX composition's elements one line each, indented as they nest: its id or path, its tag and label, the
+ * lines that write it and its stretch; read and the lines give the rest. */
 function tsxOutline(project: Project, name: string): string {
   try {
     const w = tsxWhere(project, name)!;
@@ -44,7 +45,9 @@ export const indexFor = (pointed: boolean): 'whole' | 'outline' | 'none' => (POI
 
 /** A TSX composition's source as the prompt carries it: whole, or cut at TSX_SHOWN with how to read the rest. */
 export function tsxShownSource(name: string, src: string): string {
-  return src.length > TSX_SHOWN ? `${src.slice(0, TSX_SHOWN)}\n… (cut: read_tsx { path: "compositions/${name}.tsx" } reads it whole)` : src.trimEnd();
+  const tree = denseTree(src);
+  if (tree) return overview(src, {}, TSX_SHOWN, tree);
+  return src.length > TSX_SHOWN ? `${src.slice(0, TSX_SHOWN)}\n… (cut: read compositions/${name}.tsx by line or element)` : src.trimEnd();
 }
 
 /** An @-mentioned TSX composition: its header and, when the person pointed at it (not the one they are on, which
@@ -72,7 +75,7 @@ export const isPointed = (m: { quotes?: unknown[]; refs?: { focus?: boolean }[] 
 /** The composition the person is on, as it is at this message: an index, not the document. Each nested
  * composition with its time and transition, and each element on one line (id, what it uses, its JSON Patch path, its text, its own props
  * in brief, motion presets, keyed props, open feedback); then the assets they use and the values of the tokens they
- * name. A pointed layer comes in full with its tag; get_composition { name, element } reads any part in full. */
+ * name. A pointed layer comes in full with its tag; the file holds every part in full. */
 export function compositionNow(project: Project, name: string, pointed = false): string {
   const tsx = tsxSource(project, name);
   if (tsx !== null) return tsxNow(project, name, tsx, pointed);

@@ -4,13 +4,17 @@ kind: guide
 description: How a composition is written, each element and what it takes, and a layer's nodes and effects (Draw, Output, Blur, Glow, Shadow, Grade, text on a path, Units, path operations). Read it before you write a kind of element, node or effect this project does not use yet, instead of searching MOGA's source.
 ---
 
-A composition is a TSX file, `compositions/<name>.tsx`: read it and change it as a file (`read`, `edit`, `write`; an agent over MCP has `put_composition` and `get_composition`). Each write answers what the compiler refuses in it. Do not read MOGA's own source or examples to find the format: build from this, and `lint { composition }` names any attribute that is wrong, with the nearest one that is right.
+A composition is a TSX file, `compositions/<name>.tsx`: use `read`, `edit` and `write`. Each write returns compile errors to fix next. Over MCP, use your own file tools and call `lint { composition }` after every write. Do not read MOGA's own source or examples to find the format: build from this, and `lint { composition }` names any attribute that is wrong, with the nearest one that is right.
 
-Write the whole composition in one write, not element by element. A complex, continuous scene (one long camera move, dense choreography, a diagram that grows) may instead be one page that draws the whole timeline: `<Html id src="media/scene.html" w h />`, whose `window.seek = (t) => { … }` draws time t. Each element is selectable and editable in the Studio and a page is one, so lay words people will change or translate over it as `<Text>` elements, and declare the values someone may tune (a colour, a speed) as the page's params, written `param:<name>="…"` on the element. When a part is worth reusing in another shot or film, make it its own component (skill:component) rather than copying it: films then build from parts like building blocks.
+For edits, MOGA’s built-in `read` can show a timeline with keyframes folded. Try `read { path: "compositions/film.tsx", track: "titles", from: 6, to: 10 }` for elements overlapping seconds 6 through 10 (end excluded). Use `elements: ["title2"]` for a layer or clip, or its path if ids repeat. Add `detail: "full"` for exact source to edit. Never write a summary back. For a single key, grep its local `at` time.
+
+Create a new composition in one write. A complex, continuous scene (one long camera move, dense choreography, a diagram that grows) may instead be one page that draws the whole timeline: `<Html id src="media/scene.html" w h />`, whose `window.seek = (t) => { … }` draws time t. Each element is selectable and editable in the Studio and a page is one, so lay words people will change or translate over it as `<Text>` elements, and declare the values someone may tune (a colour, a speed) as the page's params, written `param:<name>="…"` on the element. When a part is worth reusing in another shot or film, make it its own component (skill:component) rather than copying it: films then build from parts like building blocks.
 
 **Small parts at their own size.** A part smaller than the frame (an icon, a badge's pulse, a spinner) is never a full-frame layer: make it a composition of its own size and place it where it is used, once per use.
 
 ## A composition
+
+A new file creates a composition. Set even integer `width` and `height` values and an `fps` from 1 to 120. For 720p use 1280×720, 1080p 1920×1080, 2k 2560×1440 and 4k 3840×2160. For vertical, vertical-2k and vertical-4k swap the sides of 1080p, 2k and 4k respectively. Square is 1080×1080, portrait 1080×1350 and 4:3 1440×1080.
 
 ```tsx
 export const meta = { title: '钱，去哪了？' };

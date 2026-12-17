@@ -19,3 +19,5 @@ hub/engine/dist/
 .env.test-accounts
 engine/fixture/source/media/testsrc.webm
 engine/fixture/source/media/phone.mp4
+# the TSX format's Wasm, built by `pnpm install` (scripts/format-wasm.ts): generated, so never merged by hand (#1887)
+engine/format/dist/

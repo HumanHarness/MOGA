@@ -23,7 +23,15 @@ test('a new project is said to be empty, with nothing to read and where to start
   const s = projectNow(emptyProject());
   assert.match(s, /^<project-now compositions="0" assets="0" media="0">\nThis project is new and empty: /);
   assert.match(s, /Do not explore it\./);
-  assert.match(s, /start it: put_composition \{ name, tsx \} writes a composition whole/);
+  assert.match(s, /start it: write compositions\/<name>\.tsx/);
+});
+
+test('a project with media but no composition starts with a new TSX file', () => {
+  const p = emptyProject();
+  fs.writeFileSync(path.join(p.dir, 'media', 'title.png'), '');
+  const s = projectNow(p);
+  assert.match(s, /media="1"/);
+  assert.match(s, /Write compositions\/<name>\.tsx/);
 });
 
 test('a new project with only its empty main composition: build there, no new composition, nothing to explore', async () => {
@@ -44,9 +52,9 @@ test('a new project with only its empty main composition: build there, no new co
   );
   // its ground is transparent: the agent knows to give the film one
   assert.match(s, /Its background "transparent" paints nothing behind its elements \(an MP4 shows black there\)/);
-  assert.match(s, /do not call get_composition, search or look before you build\./);
-  assert.match(s, /build it in main: write it whole with put_composition \{ name: "main", tsx \}/);
-  assert.match(s, /Do not call new_composition\./);
+  assert.match(s, /do not read, search or look before you build\./);
+  assert.match(s, /build it in main: write compositions\/main\.tsx whole with write/);
+  assert.match(s, /Do not start another composition\./);
   // once main has an element, or something else is in the project, it is listed as any composition
   const doc = p.get('compositions', 'main') as { elements: unknown[] };
   p.put('compositions', 'main', { ...doc, elements: [{ id: 't', type: 'text', start: 0, end: 1, props: { text: '你好' } }] });
@@ -75,7 +83,7 @@ test('a first message on no composition carries <project-now>; on one, the compo
   assert.doesNotMatch(s, /<project-now/);
 });
 
-test('a new project opened in TSX: its empty main composition is shown as its source, built with put_composition tsx', async () => {
+test('a new project opened in TSX: its empty main composition is shown as its source, built by writing main.tsx', async () => {
   process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
   const { registry } = await import('../ops/registry.ts');
   const { createContext } = await import('../ops/context.ts');
@@ -89,5 +97,5 @@ test('a new project opened in TSX: its empty main composition is shown as its so
   );
   assert.ok(s.includes(fs.readFileSync(path.join(e.dir, 'compositions', 'main.tsx'), 'utf8').trimEnd()));
   assert.match(s, /Its background "transparent" paints nothing/);
-  assert.match(s, /build it in main: write it whole with put_composition \{ name: "main", tsx \}/);
+  assert.match(s, /build it in main: write compositions\/main\.tsx whole with write/);
 });

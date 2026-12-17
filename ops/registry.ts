@@ -16,7 +16,6 @@ import { idOf, logLine, logWords, moved, MEDIA_REF, pathOf, withColour, withPlac
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { Ajv, type ErrorObject } from 'ajv';
 import { rpcOperation, setRunner, type In, type Operation } from './operation.ts';
 import { ACCOUNT_ANYWHERE, PACKAGE_OPERATIONS } from './registry/packages.ts';
 import { HOME_OPERATIONS } from './registry/home.ts';
@@ -40,8 +39,8 @@ import { DOCUMENT_EXTS, importDocument, listDocuments } from './documents.ts';
 import { codebaseOf, importFolder, isCodebase } from './registry/import-folder.ts';
 import { LOOK, referenceStill } from './registry/look.ts';
 import { clipTimeline } from './registry/clip-timeline.ts';
-import { typeHint, unquoteJson, type Schema } from './registry/coerce.ts';
-export { unquoteJson };
+import { checkedInput, unquoteJson } from './registry/coerce.ts';
+export { unquoteJson, validator, inputErrors } from './registry/coerce.ts';
 import { S, background, langSuffix, needTarget, range, rel, stretch, target, toFrame } from './registry/inputs.ts';
 import { dropMade, dropMarks } from './registry/made.ts';
 import { MG, Project as ProjectDir, type Target } from './project.ts';
@@ -483,12 +482,9 @@ export const OPERATIONS: Operation[] = tsxRouted([
   },
   rpcOperation('get_composition', {
     fr: 'FR1',
-    description: 'Read a composition or one element. TSX cameras with frame gives active id, cuts and local and world pose.',
+    description: 'Read a composition or one element.',
     positional: ['name'],
-    run: (ctx, i) => {
-      if (i.cameras || i.frame !== undefined) throw new Error('Camera layers require a TSX composition');
-      return i.element ? readElement(ctx, i.name, i.element) : ctx.project.get('compositions', i.name);
-    },
+    run: (ctx, i) => (i.element ? readElement(ctx, i.name, i.element) : ctx.project.get('compositions', i.name)),
   }),
   ...FONT_OPERATIONS,
   rpcOperation('list_tokens', {
@@ -1224,7 +1220,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
     name: 'link_reference',
     fr: 'FR1',
     description:
-      'Use a video where it already is on disk as a reference, without copying it (kept in moga.json "references"). Returns it as search kind reference does, with its id and src ("media:<id>", what a video layer names it by).',
+      'Use a video where it already is on disk as a reference, without copying it (kept in moga.json "references"). On first link, explicit camera metadata sets the colour interpretation. Returns it as search kind reference does, with its id and src ("media:<id>", what a video layer names it by).',
     mutates: true,
     input: { type: 'object', required: ['path'], properties: { path: { type: 'string', description: 'Absolute path of the video' } } },
     positional: ['path'],
@@ -1236,9 +1232,9 @@ export const OPERATIONS: Operation[] = tsxRouted([
       cfg.references = [...new Set([...(cfg.references ?? []), r.path])];
       fs.writeFileSync(f, JSON.stringify(cfg, null, 2) + '\n');
       ctx.project.config.references = cfg.references;
+      const id = idOf(ctx.project.dir, r.path, { original: i.path })!;
       prepareProxy(ctx.project.dir, r.path);
-      const id = idOf(ctx.project.dir, r.path)!;
-      return { ...r, id, src: `media:${id}` };
+      return { ...withColour(ctx.project.dir, r), id, src: `media:${id}` };
     },
   },
   {
@@ -1313,7 +1309,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
   rpcOperation('import_file', {
     fr: 'FR1',
     description:
-      'Bring a file into the project, by what it is: a folder of code is linked as a codebase (link_codebase); a video given by path is linked where it is, never copied (copy=true copies it; it lists with search kind reference); a video given as data, an image, sound or subtitle file goes under media/ (search kind media lists it); an asset definition (.json: { description, type, props, anim }) becomes an asset of that name, checked as put_asset checks it; a skill (.md with a name and description in its front matter, or a SKILL.md) goes to skills/<name>/SKILL.md, for "/name"; a document (.pdf, .docx, .txt, any other .md: material to read, search kind document) has its words taken out by page under documents/<name>/, read with read_document; a composition or an asset exported as one file (<name>.moga.zip, export_item zip) is imported as import_item imports it; a component package (.mogapkg, pack_component) as import_package imports it; anything else (a 3D model such as .glb, .gltf, .fbx, .obj, .pmx, a texture, a font file, data) is kept as it is under media/ with kind file, and a folder that is not code (a model with its textures) is copied whole under media/, keeping its layout, for a code layer to load from /media/<path>. data is the file\'s bytes in base64, upload the id of a file sent in parts with upload_part, or path an absolute path to copy from. An existing file of that name is kept unless replace=true (the same bytes again import as the file already there). Returns { kind, name, path, id, src } for a media file (a folder: its main file, with folder and files: the folder and how many files it holds): an element names it by src ("media:<id>"), which still holds after the file is renamed or moved (move_media, or by hand on disk). folder files what came in in that library folder (made when new) unless the library had it already: the Studio files what a person adds to a message or a note in its 反馈 (Feedback) folder.',
+      'Bring a file into the project, by what it is: a folder of code is linked as a codebase (link_codebase); a video given by path is linked where it is, never copied (copy=true copies it; it lists with search kind reference); a video given as data, an image, sound or subtitle file goes under media/ (search kind media lists it); an asset definition (.json: { description, type, props, anim }) becomes an asset of that name, checked as put_asset checks it; a skill (.md with a name and description in its front matter, or a SKILL.md) goes to skills/<name>/SKILL.md, for "/name"; a document (.pdf, .docx, .txt, any other .md: material to read, search kind document) has its words taken out by page under documents/<name>/, read with read_document; a composition or an asset exported as one file (<name>.moga.zip, export_item zip) is imported as import_item imports it; a component package (.mogapkg, pack_component) as import_package imports it; anything else (a 3D model such as .glb, .gltf, .fbx, .obj, .pmx, a texture, a font file, data) is kept as it is under media/ with kind file, and a folder that is not code (a model with its textures) is copied whole under media/, keeping its layout, for a code layer to load from /media/<path>. data is the file\'s bytes in base64, upload the id of a file sent in parts with upload_part, or path an absolute path to copy from. An existing file of that name is kept unless replace=true (the same bytes again import as the file already there). On first import, explicit camera metadata sets the colour interpretation. Returns { kind, name, path, id, src, colour? } for a media file (a folder: its main file, with folder and files: the folder and how many files it holds): an element names it by src ("media:<id>"), which still holds after the file is renamed or moved (move_media, or by hand on disk). folder files what came in in that library folder (made when new) unless the library had it already: the Studio files what a person adds to a message or a note in its 反馈 (Feedback) folder.',
     mutates: true,
     run: filingImports(async (ctx, i) => {
       if (!i.data && !i.upload && !i.path) throw new Error('give the bytes (data or upload) or where the file is (path)');
@@ -1330,9 +1326,9 @@ export const OPERATIONS: Operation[] = tsxRouted([
       const read = ext === '.json' || DOCUMENT_EXTS.includes(ext) || ext === '.mogapkg' || base.toLowerCase().endsWith('.moga.zip');
       const media = mediaKind(base) ?? (read ? null : 'file');
       const named = (kind: MediaKind, p: string) => {
+        const id = idOf(ctx.project.dir, p, kind === 'video' ? { original: i.data || i.upload ? undefined : i.path } : undefined)!;
         if (kind === 'video' && !path.isAbsolute(p)) prepareProxy(ctx.project.dir, p);
-        const id = idOf(ctx.project.dir, p)!;
-        const r = { kind, name: base, path: p, id, src: `media:${id}` };
+        const r = withColour(ctx.project.dir, { kind, name: base, path: p, id, src: `media:${id}` });
         const fresh = (media === 'image' || media === 'video') && !descriptionOf(ctx.project, r.src);
         return (
           aboutImported(ctx.project, r, i) ??
@@ -2079,7 +2075,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
     name: 'promote_example',
     fr: 'FR1',
     description:
-      'Make a good example reusable under a name: an element becomes an asset (component level), or a clip template when it is a nested composition; a range or frame becomes a clip template; a track a track template; a whole composition a composition template. Use templates with use_template.',
+      'Make a good example reusable under a name: an element becomes an asset (component level), or a clip template when it is a nested composition; a range or frame becomes a clip template; a track a track template; a whole composition a composition template. Read a template in library/templates/<name>.json.',
     mutates: true,
     input: { type: 'object', required: ['id', 'name'], properties: { id: { type: 'string' }, name: S.name, description: { type: 'string' } } },
     positional: ['id', 'name'],
@@ -2623,7 +2619,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
   rpcOperation('lookup', {
     fr: 'FR1',
     description:
-      "Open what a ref names, in full: a lint or taste rule (its doc, bound and cases), the taste, a piece of feedback (its note, thread and attempts), an earlier change (who, why, the feedback it answered, what it was based on and each field before and after), an asset, a composition's outline, a template, a reference or media file, a skill, a token (its value, name and where it is used), a component, a website, a codebase. search finds refs in brief; open only the few that matter. Several refs at once: ref takes a list. Name the ones a change follows in basis on that change.",
+      'Open what a ref names, in full: a lint or taste rule (its doc, bound and cases), the taste, a piece of feedback (its note, thread and attempts), an earlier change (who, why, the feedback it answered, what it was based on and each field before and after), an asset, a composition (TSX path or JSON outline), a template, a reference or media file, a skill, a token (its value, name and where it is used), a component, a website, a codebase. search finds refs in brief; open only the few that matter. Several refs at once: ref takes a list. Name the ones a change follows in basis on that change.',
     positional: ['ref'],
     run: (ctx, i) => {
       // a list sent as its JSON text is the list
@@ -2924,23 +2920,6 @@ function commitOf(ctx: Context, op: string, i: In) {
   };
 }
 
-const ajv = new Ajv({ allErrors: true, useDefaults: true, strict: false });
-/** Ajv's errors in words a model fixes from: one line per field, an enum with its allowed values, and an anyOf
- * (one value or a list) said once rather than as each branch's failure. */
-export function inputErrors(errors: ErrorObject[] | null | undefined): string {
-  const by = new Map<string, string[]>();
-  for (const e of errors ?? []) {
-    const at = e.instancePath ? e.instancePath.slice(1).replace(/\//g, '.') : 'input';
-    const said =
-      e.keyword === 'enum'
-        ? `must be one of ${(e.params as { allowedValues: unknown[] }).allowedValues.map((v) => JSON.stringify(v)).join(', ')}`
-        : e.keyword === 'anyOf'
-          ? ''
-          : (e.message ?? e.keyword);
-    if (said && !(by.get(at) ?? []).includes(said)) by.set(at, [...(by.get(at) ?? []), said]);
-  }
-  return [...by].map(([at, said]) => `${at} ${said.join(', or ')}`).join('; ') || ajv.errorsText(errors);
-}
 /**
  * The input in the names every operation takes now: an element is named `element` (several, `elements`), whatever it is
  * (a layer, a nested composition). The old names, `layer`, `layers` and `scene`, are still read, so a caller or a
@@ -3017,7 +2996,6 @@ function byName(ctx: Context, op: string, i: In): In {
 }
 /** Operations that name the composition they read or change `name`. */
 const NAMES_A_COMPOSITION = new Set(['get_composition']);
-export const validator = (o: Operation) => (o.validate ??= ajv.compile(o.input)); // on first use: all at load took ~180 ms
 
 export const registry = {
   operations: OPERATIONS,
@@ -3071,13 +3049,7 @@ export const registry = {
       i = renamedArgs(i, op.input as { properties?: Record<string, any> }) ?? i;
       i = nestedTarget(ctx, name, i, op.input as { properties?: Record<string, any> });
       i = byName(ctx, name, i);
-      if (!validator(op)(i)) {
-        const why = `invalid input for ${name}: ${inputErrors(validator(op).errors)}${typeHint(i, op.input as Schema)}`;
-        // models often send a list, an object or a number as its JSON text (kind: "[\"rule\"]"): take it as what it says
-        const fixed = unquoteJson(i, op.input as Schema);
-        if (!fixed || !validator(op)(fixed)) throw new Error(why);
-        i = fixed;
-      }
+      i = checkedInput(op, i);
       const who = commitOf(ctx, name, op.mutates ? (mayWrite(ctx.project), checkClaims(ctx.project, ctx.by, i)) : i);
       checkChangeRefs(ctx, who);
       // an agent that sets back a value the person moved away from is reminded of that decision (not stopped)
