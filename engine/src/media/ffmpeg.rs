@@ -338,7 +338,9 @@ impl Clip {
                 // through its fast path, 10 to 20 dB from their decode on detailed footage (engine/footage-check.ts)
                 .args([
                     "-vf",
-                    &format!("{trim}scale={w}:{h}:flags=bicubic+accurate_rnd+full_chroma_int{range}"),
+                    &format!(
+                        "{trim}scale={w}:{h}:flags=bicubic+accurate_rnd+full_chroma_int{range}"
+                    ),
                 ])
                 .args(["-f", "rawvideo", "-pix_fmt"])
                 .arg(match self.layout() {

@@ -35,7 +35,8 @@ import { upOneLevel } from './features/used-in';
 import { deletePicked } from './features/delete-elements';
 import { deleteFocusedKey } from './features/key-edit';
 import { deletePickedKeys, keyPicked, pasteKeys } from './features/held-picked';
-import { cameraCuts } from './features/timeline-rows';
+import { cameraCuts, rows } from './features/timeline-rows';
+import { closePickedGap, toggleMagnetic } from './features/timeline-gaps';
 import { moveLayer, splitPicked, trimToPlayhead } from './features/timeline-split';
 import { copyPicked, duplicatePicked, pasteElements } from './features/timeline-paste';
 import { groupPicked, ungroupPicked } from './features/timeline-group';
@@ -289,6 +290,17 @@ export const ACTIONS: Action[] = [
     run: () => graphHere()?.layout(),
   },
   {
+    id: 'magnetic',
+    get label() {
+      return tr('shortcut.magnetic');
+    },
+    // the magnetic main track of a track composition's timeline (timeline-gaps.ts); over the graph view N adds a note
+    keys: 'n',
+    run: () => {
+      if (!graphHere() && rows()?.layout === 'tracks') toggleMagnetic((on) => setParamsView({ magnetic: on }));
+    },
+  },
+  {
     id: 'graph-note',
     get label() {
       return tr('graph.note_add');
@@ -380,7 +392,7 @@ export const ACTIONS: Action[] = [
     // keyframes picked on the timeline (held-picked.ts), else what is picked leaves the composition; one undo brings it
     // back
     keys: 'backspace',
-    run: () => void (deleteFocusedKey() || deletePickedKeys() || deletePicked()),
+    run: () => void (deleteFocusedKey() || deletePickedKeys() || closePickedGap() || deletePicked()),
   },
   {
     id: 'ripple-delete',
@@ -389,7 +401,7 @@ export const ACTIONS: Action[] = [
     },
     // what is picked leaves the composition and, in a track composition, what comes after closes the gap
     keys: 'shift+backspace',
-    run: () => void deletePicked({ ripple: true }),
+    run: () => void (closePickedGap() || deletePicked({ ripple: true })),
   },
   {
     id: 'layer-up',
@@ -683,11 +695,15 @@ export function bindShortcuts() {
       if (menu && MENU_ACTIONS.includes(a.id)) continue;
       const k = keysOf(a);
       // a shortcut the keymap runs was pressed on a keyboard of keys, which keyboard.ts tells the composers
-      if (shown(k))
-        (a.over ? over : a.always ? anywhere : a.repeat ? held : a.overClicked ? clicked : a.passThrough ? through : once)[k] = () => {
-          heardKeyboard();
-          a.run();
-        };
+      if (!shown(k)) continue;
+      const map = a.over ? over : a.always ? anywhere : a.repeat ? held : a.overClicked ? clicked : a.passThrough ? through : once;
+      // two actions on one key (N: the graph's note, the timeline's magnetic main track) each act only where they apply
+      const before = map[k];
+      map[k] = () => {
+        before?.();
+        heardKeyboard();
+        a.run();
+      };
     }
     const off = [
       keymap.bind(once, { when: 'notEditing' }),

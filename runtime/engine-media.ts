@@ -242,8 +242,10 @@ export function mediaDriver(
     if (!res.ok) throw new Error(`${res.status}`);
     return res.blob();
   };
-  /** Each clip's colour interpretation (colour::camera's ids) when its tags do not say what it was recorded in. */
+  /** Each clip's colour interpretation (colour::camera's ids) when its tags do not say what it was recorded in, by
+   * file (`fileOf`): a film names the same file as media/x.mov or /media/x.mov, as the engine finds it (Media::interpret). */
   const interpretations = new Map<string, string>();
+  const fileOf = (src: string) => src.replace(/^\/+/, '');
   const pictures = new Set<string>();
   // what could not be opened or decoded, and why: never waited for again
   const broken = new Map<string, string>();
@@ -453,7 +455,7 @@ export function mediaDriver(
             continue;
           }
           const frame = planes ? sample.toVideoFrame() : null;
-          const yuv = frame ? await ycbcr(frame, clip.tagged, interpretations.has(src), buffers) : null;
+          const yuv = frame ? await ycbcr(frame, clip.tagged, interpretations.has(fileOf(src)), buffers) : null;
           frame?.close();
           if (gone()) {
             sample.close();
@@ -558,12 +560,13 @@ export function mediaDriver(
    * engine lets go of the clip and asks for it again, so it is opened again here too.
    */
   async function interpret(src: string, colour: string | null) {
-    if ((interpretations.get(src) ?? null) === colour) return;
-    if (colour) interpretations.set(src, colour);
-    else interpretations.delete(src);
+    const f = fileOf(src);
+    if ((interpretations.get(f) ?? null) === colour) return;
+    if (colour) interpretations.set(f, colour);
+    else interpretations.delete(f);
     await ask({ op: 'interpret', src, colour });
     for (const [key, clip] of clips) {
-      if ((JSON.parse(key) as [string, string?])[0] !== src) continue;
+      if (fileOf((JSON.parse(key) as [string, string?])[0]) !== f) continue;
       clips.delete(key);
       opening.delete(key);
       previews.delete(key);

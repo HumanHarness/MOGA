@@ -12,6 +12,7 @@ import { refresh, tell, timelineComposition } from '../store';
 import { pickLayer } from './feedback';
 import { changedSince } from './held-timing';
 import { rows } from './timeline-rows';
+import { magneticOn } from './timeline-gaps';
 
 /** The timeline's lanes, while the panel shows: where they are, and the time and row under a point inside them. */
 export const laneDrop = scoped<{ ref: ViewRef; at: (x: number, y: number) => { t: number; row: string | null; locked: boolean } } | null>(null);
@@ -45,9 +46,11 @@ export async function dropOnTimeline(carried: LibraryRow[], p: { x: number; y: n
   }
   const at = lanes.at(lx, ly);
   const where = at.row === null || at.locked ? {} : r.layout === 'tracks' ? { track: at.row } : { row: at.row };
+  // with the magnetic main track on, what is dropped on track 1 pushes what it lands on later (timeline-gaps.ts)
+  const insert = r.layout === 'tracks' && at.row !== null && !at.locked && magneticOn(at.row) ? { insert: true } : {};
   await rpc(
     'add_elements',
-    { composition: name, items, start: Math.max(0, Math.round(at.t * r.fps) / r.fps), ...where, ...(r.version ? { base: r.version } : {}) },
+    { composition: name, items, start: Math.max(0, Math.round(at.t * r.fps) / r.fps), ...where, ...insert, ...(r.version ? { base: r.version } : {}) },
     w,
   ).then(
     async (out: { elements: TimedElement[] }) => {

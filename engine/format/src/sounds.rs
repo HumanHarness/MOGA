@@ -505,6 +505,21 @@ mod tests {
     }
 
     #[test]
+    fn a_video_s_own_sound_takes_its_volume_and_fades_as_a_sound_does() {
+        let t = track_of(
+            r#"<Video id="v" src="clip.mp4" w={100} h={100} duration={6} volume={0.4} fadeIn={1} fadeOut={2} />
+<Audio id="a" src="clip.mp4" duration={6} volume={0.4} fadeIn={1} fadeOut={2} />
+<Video id="k" src="clip.mp4" w={100} h={100} duration={6} volume={[{ at: 0, value: 0 }, { at: 2, value: 1, ease: "linear" }]} />
+<Audio id="j" src="clip.mp4" duration={6} volume={[{ at: 0, value: 0 }, { at: 2, value: 1, ease: "linear" }]} />"#,
+        );
+        assert_eq!(t.sounds.len(), 4, "{:?}", t.sounds);
+        let level = |s: &Sound| (s.volume, s.fade_in, s.fade_out, s.gain.clone());
+        assert_eq!(level(&t.sounds[0]), level(&t.sounds[1]));
+        assert_eq!(level(&t.sounds[2]), level(&t.sounds[3]));
+        assert!(!t.sounds[2].gain.is_empty());
+    }
+
+    #[test]
     fn a_sound_at_a_speed_of_its_own_plays_along_its_time_map() {
         let t = track_of(
             r#"<Audio id="fast" src="a.wav" start={1} offset={0.5} speed={2} pitch="shift" />

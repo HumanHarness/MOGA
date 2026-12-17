@@ -3944,6 +3944,10 @@ const VIDEO: &[Spec] = &[
     p("time", Type::Number, true, Some((0.0, 1e6))),
     // its own sound at another speed: its pitch kept (the default) or moved with its speed
     p("pitch", Type::Pitch, false, None),
+    // its own sound's level and fades, as an `<Audio>`'s (sounds.rs reads them on any element it hears)
+    p("volume", Type::Number, true, Some((0.0, 10.0))),
+    p("fadeIn", Type::Number, false, Some((0.0, 1e4))),
+    p("fadeOut", Type::Number, false, Some((0.0, 1e4))),
     // the track composition's track it is on: what a real-time preview holds while it is not decoded yet
     p("track", Type::String, false, None),
 ];

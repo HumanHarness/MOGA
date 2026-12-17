@@ -195,7 +195,6 @@ export const contracts = {
 // Each space-separated name is a deliberate decision, never inferred from a tool filter.
 // "person" includes the harness's private actions (account, approval and session management).
 // "external" is available to the person's MCP client but not to a model inside a chat.
-// "both" is what an agent gets (agent/tools.json): every other operation is the person's (issue #1905).
 type Access = Partial<Record<Surface, string>>;
 export const reviewed = {
   document: {
@@ -218,7 +217,7 @@ export const reviewed = {
       ' ',
     ),
     external: 'add_font',
-    person: 'clip_height clean import_package move_media delete_reference',
+    person: 'clip_height clean interpret_media import_package move_media delete_reference',
   },
   // an agent edits the composition's file (issue #1856): the element-by-element edits are the person's, in the Studio
   refactor: {
@@ -228,7 +227,7 @@ export const reviewed = {
   structure: {
     both: ['nest_composition nest_elements move_camera look_at split_element slip_elements separate_audio', 'bake_control use_template cut'].join(' '),
     person: [
-      'edit_elements set_props write_tsx_nodes set_tsx_attr set_tsx_attrs separate_compositions',
+      'edit_elements set_props write_tsx_nodes set_tsx_attr set_tsx_attrs close_gaps separate_compositions',
       'put_composition new_composition set_format set_label add_adjustment add_sound add_camera add_null',
       'link_value set_parent set_speed freeze_frame trim_elements move_elements delete_elements set_layers',
       'set_track add_track move_track delete_track group_elements ungroup_elements set_group paste_elements',

@@ -13,6 +13,8 @@
 //   taken away;
 // - everything else with a time of its own keeps it, its keys moved to count from its start;
 // - a group that still changes its children's speed is kept, its children read on its clock as before.
+// - a `<Track>`'s clips are kept as written: tracks came with 2.0, so they are on the composition's clock already
+//   (#1896); only a clock group on a track, as the converter times a clip, folds.
 //
 // The picture does not change: test/tsx-migrate.test.ts draws every case with the 1.0 rules (the engine before this
 // step, built by hand) and with 2.0's. What cannot be carried over is named in `notes`. Pure.
@@ -121,6 +123,12 @@ function retimeAttrs(el: TsxEl, d: number, only: (k: string) => boolean, ctx: Ct
 /** One element read on the new clock, and what it holds; a clock group answers what it held. */
 function element(el: TsxEl, f: Frame, ctx: Ctx): TsxEl[] {
   if (NOT_DRAWN.has(el.tag)) return [el];
+  // a track came with 2.0 (#1859), so its clips are already on the composition's clock: kept as written, but for the
+  // clock groups the converter times its clips with (engine/convert-core.ts), which fold as anywhere
+  if (el.tag === 'Track') {
+    const here = { ...ctx, path: [...ctx.path, el.id] };
+    return [{ ...el, children: el.children.flatMap((c) => (isClock(c) ? element(c, f, here) : [c])) }];
+  }
   const here = { ...ctx, path: [...ctx.path, el.id] };
   const start = numberOf(el, 'start');
   const duration = numberOf(el, 'duration');
