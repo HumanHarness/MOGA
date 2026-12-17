@@ -195,28 +195,34 @@ export function toggleKey(p: Params, x: Param) {
 
 /** Dragging time stops at keyframes near the pointer (the magnet in the tool row). Kept on this device. */
 export const snapping = signal(true);
+/** The magnetic main track (N, track compositions): track 1 edits without leaving gaps. Off at first, kept on this
+ * device (docs/decisions/timeline.md#state). */
+export const magnetic = signal(false);
 export const chipLimit = signal(5);
 /** The curve area under the play bar is open (curve-area.tsx). Kept on this device, closed at first. */
 export const curvesOpen = signal(false);
 /** The curve area's plot height (points), dragged by its grip (curve-tools.tsx). Kept on this device. */
 export const curveHeight = signal(PLOT_DEFAULT);
 const save = () =>
-  void Storage.setItem('moga.params', JSON.stringify({ chipLimit: chipLimit(), snap: snapping(), curves: curvesOpen(), curveH: curveHeight() })).catch(
-    () => {},
-  );
+  void Storage.setItem(
+    'moga.params',
+    JSON.stringify({ chipLimit: chipLimit(), snap: snapping(), magnetic: magnetic(), curves: curvesOpen(), curveH: curveHeight() }),
+  ).catch(() => {});
 void Storage.getItem('moga.params')
   .then((v) => {
     if (!v) return;
-    const s = JSON.parse(v) as { chipLimit?: number; snap?: boolean; curves?: boolean; curveH?: number };
+    const s = JSON.parse(v) as { chipLimit?: number; snap?: boolean; magnetic?: boolean; curves?: boolean; curveH?: number };
     if (s.chipLimit && [3, 5, 8].includes(s.chipLimit)) chipLimit.set(s.chipLimit);
     snapping.set(s.snap !== false);
+    magnetic.set(s.magnetic === true);
     curvesOpen.set(s.curves === true);
     if (typeof s.curveH === 'number') curveHeight.set(clampHeight(s.curveH));
   })
   .catch(() => {});
-export function setParamsView(s: { chipLimit?: number; snap?: boolean; curves?: boolean; curveH?: number }) {
+export function setParamsView(s: { chipLimit?: number; snap?: boolean; magnetic?: boolean; curves?: boolean; curveH?: number }) {
   if (s.chipLimit !== undefined) chipLimit.set(s.chipLimit);
   if (s.snap !== undefined) snapping.set(s.snap);
+  if (s.magnetic !== undefined) magnetic.set(s.magnetic);
   if (s.curves !== undefined) curvesOpen.set(s.curves);
   if (s.curveH !== undefined) curveHeight.set(clampHeight(s.curveH));
   save();

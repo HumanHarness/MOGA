@@ -176,6 +176,40 @@ export function trackDelete(ctx: Context, rel: string, i: { elements: string[]; 
   return { elements: [...ids], ...others(tree, changed, ids, []) };
 }
 
+/** The gaps of a track, in frames: from the composition's start or a clip's end to the next clip's start. */
+function gapsOf(lane: Lane): { from: number; to: number }[] {
+  const out: { from: number; to: number }[] = [];
+  let end = 0;
+  for (const c of lane.clips) {
+    if (c.from > end) out.push({ from: end, to: c.from });
+    end = Math.max(end, c.to);
+  }
+  return out;
+}
+
+/** Closes one gap of a track (the one at `at`), or all of them: what comes after moves earlier by the gap's length, on
+ * the track and every track that syncs, as a ripple delete of the gap would. */
+export function tsxCloseGaps(ctx: Context, rel: string, i: { track: string; at?: Time }) {
+  let tree = trackTree(ctx, rel, 'close_gaps');
+  const lane = laneOf(lanes(tree), i.track);
+  let gaps = gapsOf(lane);
+  if (i.at !== undefined) {
+    const at = framesOf(tree, i.at);
+    const g = gaps.find((x) => x.from <= at && at < x.to);
+    if (!g) throw new Error(`${trackName(lane)} has no gap at ${i.at}: a gap is a stretch between its start or a clip and the next clip`);
+    gaps = [g];
+  }
+  const changed = new Set<string>();
+  // latest first, so each shift is worked out on where the later clips already are
+  for (const g of [...gaps].sort((a, b) => b.from - a.from)) {
+    const shifted = shiftAfter(tree, lane.id, g.to, g.from - g.to, new Set());
+    tree = shifted.tree;
+    for (const id of shifted.changed) changed.add(id);
+  }
+  if (gaps.length) tree = finish(ctx, rel, tree, 'the ripple would run them into each other');
+  return { moved: timed(tree, changed) };
+}
+
 /** A track's id from the name asked for: a TSX track is called by its id. */
 function idFrom(name: string): string {
   const id = name.replace(/\s+/g, ' ').trim();

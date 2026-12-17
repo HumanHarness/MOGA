@@ -119,4 +119,14 @@ export const TIMELINE_TRACK_OPERATIONS: Operation[] = [
       return { tracks: ids(ctx.project.get('compositions', i.composition) as Doc), removed };
     },
   }),
+  rpcOperation('close_gaps', {
+    fr: 'FR1',
+    description:
+      "Close a gap on a track of a track composition, or every gap on it, as picking a gap on the timeline and pressing Delete does: what comes after the gap moves earlier by its length, on that track and every track that syncs (a ripple), in one change. A gap is a stretch from the composition's start or a clip's end to the next clip. Refused when the ripple would move something locked or run a clip into another (move that clip out of the gap, or turn off its track's sync). For a composition in TSX. base: the version it was worked out on. Answers the clips it moved.",
+    mutates: true,
+    run(ctx, i) {
+      trackDoc(ctx, i.composition, 'close_gaps');
+      throw new Error('close_gaps is for a track composition in TSX: convert this one to TSX first');
+    },
+  }),
 ];

@@ -541,6 +541,16 @@ op.move_track:
   de: 'Spur verschoben'
   fr: 'Piste déplacée'
   pt: 'Faixa movida'
+op.close_gaps:
+  en: 'Closed gaps'
+  zh: '删除空隙'
+  zh-Hant: '刪除空隙'
+  ja: '隙間を詰めた'
+  ko: '빈 곳 없앰'
+  es: 'Huecos cerrados'
+  de: 'Lücken geschlossen'
+  fr: 'Vides fermés'
+  pt: 'Lacunas fechadas'
 op.delete_track:
   en: 'Deleted track'
   zh: '删除轨道'
