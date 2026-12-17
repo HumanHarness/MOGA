@@ -9,6 +9,7 @@ import { tidyGroups } from '../../core/group-layers.ts';
 import { PLACEMENT_PROPS } from '../../core/placement.ts';
 import type { Compiled, Doc, Layer, LayerType } from '../../core/types.ts';
 import { propType, unknownProp } from '../../core/props.ts';
+import { coded } from '../../core/error-code.ts';
 
 /** How a layer names a file: "media:<id>", or its path while it is not on disk. */
 export const mediaRef = (dir: string, p: string) => {
@@ -220,7 +221,7 @@ export function paramTarget(c: Compiled, id: string, doc: Doc) {
   // a composition nested inline that the layer row switches leave out is not compiled, nor is anything in it
   if (MG.findElement(doc, id))
     throw new Error(`"${id}" is inside a composition the layer switches leave out (off, or not solo while another is): turn it on to edit it`);
-  throw new Error(`element "${id}" not found (elements: ${MG.elementIds(doc).slice(0, 30).join(', ')})`);
+  throw coded('element/missing', { id }, `element "${id}" not found (elements: ${MG.elementIds(doc).slice(0, 30).join(', ')})`);
 }
 
 /** An element of a document by its id (unique in a composition), to edit in place. */
@@ -234,7 +235,7 @@ export const elementOf = (doc: Doc, id: string): Layer => {
     return (owner.camera ??= {}) as Layer;
   }
   const f = MG.findElement(doc, id);
-  if (!f) throw new Error(`element "${id}" not found (elements: ${MG.elementIds(doc).slice(0, 30).join(', ')})`);
+  if (!f) throw coded('element/missing', { id }, `element "${id}" not found (elements: ${MG.elementIds(doc).slice(0, 30).join(', ')})`);
   return f.el;
 };
 /** The list a new element goes into: a nested composition's (into), or the composition's own. */

@@ -31,6 +31,7 @@ import type { ItemText } from '../../core/edit-rpc.ts';
 import type { LayerSwitches, TimelineRow, TimelineRows } from '../../core/timeline-edit-rpc.ts';
 import type { ElementParams, ParamType } from '../../core/params.ts';
 import type { CompositionUse, PlacedFrame, PlacedStretch, TimelineOverview, TimelineResult, TsxElementInfo } from '../../core/timeline-rpc.ts';
+import { refused } from '../../core/error-code.ts';
 
 type Time = number | string;
 export type TsxReadInput = {
@@ -173,7 +174,7 @@ export async function tsxTimeline(ctx: Context, rel: string, i: TsxReadInput): P
   if (i.element) {
     const tree = readTsx(ctx.project.dir, rel).tree;
     const found = findElement(tree, i.element);
-    if ('why' in found) throw new Error(found.why);
+    if ('why' in found) throw refused(found);
     whole = { path: found.path.join('/'), tsx: { id: found.el.id, tag: found.el.tag, attrs: found.el.attrs, ...by.get(found.el.id) } };
   }
   // an element alone: where it sits half-way through its time, so one call answers "where is it"
@@ -264,7 +265,7 @@ export async function tsxElementParams(
   const c = (await compiled(ctx, rel)).composition;
   const tree = readTsx(ctx.project.dir, rel).tree;
   const found = findElement(tree, i.element);
-  if ('why' in found) throw new Error(found.why);
+  if ('why' in found) throw refused(found);
   const el = found.el;
   const known = index(c.elements, c.duration).get(el.id);
   const start = known?.start ?? 0;
@@ -350,7 +351,7 @@ export function tsxItem(ctx: Context, kind: 'composition' | 'element', name: str
   }
   if (id === undefined) throw new Error(`an element is named "<composition>#<element>", not "${name}"`);
   const found = findElement(parseTsx(text), id);
-  if ('why' in found) throw new Error(found.why);
+  if ('why' in found) throw refused(found);
   // the element alone, printed in the file's one layout and taken out of the default export around it
   const lines = printTree({ $tsx: 1, tops: [], form: 'value', root: [found.el] }).split('\n');
   const body = lines.slice(lines.indexOf('export default (') + 1, lines.lastIndexOf(');'));

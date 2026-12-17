@@ -18,6 +18,7 @@ import { CODE_PARAMS, codeProps } from './code-params.ts';
 import { TAGS_INPUT, tagMade } from './library-filing.ts';
 import { NEST_ELEMENTS } from './nest-elements.ts';
 import { upgradeCompositions } from '../separate-compositions.ts';
+import { coded } from '../../core/error-code.ts';
 
 /**
  * Where time t of a nested composition plays in the composition holding it, through the element from `from` to `to`
@@ -98,7 +99,7 @@ export const COMPOSITION_OPERATIONS: Operation[] = [
     mutates: true,
     positional: ['name'],
     run: (ctx, i) => {
-      if (ctx.project.list('compositions').includes(i.name)) throw new Error(`composition "${i.name}" exists already`);
+      if (ctx.project.list('compositions').includes(i.name)) throw coded('composition/taken', { name: i.name }, `composition "${i.name}" exists already`);
       const size = formatSize(i, { width: 1920, height: 1080 });
       evenSides(size);
       const doc = mutateComposition(
@@ -238,7 +239,7 @@ export const COMPOSITION_OPERATIONS: Operation[] = [
       const plays = (i.start ?? 0) + Math.max(0, own - (i.in ?? 0)) / (i.rate ?? 1);
       const end = i.loop || i.hold || !(plays > 0) ? {} : { end: +plays.toFixed(3) };
       mutateComposition(ctx, i.composition, (d) => {
-        if (MG.findElement(d, id)) throw new Error(`${i.composition} has an element "${id}" already: pass another id`);
+        if (MG.findElement(d, id)) throw coded('element/taken', { id }, `${i.composition} has an element "${id}" already: pass another id`);
         listOf(d, i.into).push({ id, type: 'composition', ...end, props: props as Layer['props'] });
       });
       const c = ctx.project.compiled({ composition: i.composition });
@@ -370,7 +371,7 @@ export const COMPOSITION_OPERATIONS: Operation[] = [
       let element: Layer | undefined;
       mutateComposition(ctx, composition, (d) => {
         const ids = new Set(MG.elementIds(d));
-        if (wanted && ids.has(wanted)) throw new Error(`there is already an element "${wanted}"`);
+        if (wanted && ids.has(wanted)) throw coded('element/taken', { id: wanted }, `there is already an element "${wanted}"`);
         const base =
           wanted ||
           src
@@ -418,7 +419,7 @@ export const COMPOSITION_OPERATIONS: Operation[] = [
       mutateComposition(ctx, i.composition, (d) => {
         for (const id of ids) {
           const f = MG.findElement(d, id);
-          if (!f) throw new Error(`element "${id}" is not in ${i.composition}`);
+          if (!f) throw coded('element/missing', { id }, `element "${id}" is not in ${i.composition}`);
           if (i.into !== undefined) {
             if (i.into === id || (i.into && MG.isGroup(f.el) && MG.findElement({ elements: f.el.elements }, i.into)))
               throw new Error(`"${id}" cannot go into itself`);

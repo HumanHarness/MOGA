@@ -4,6 +4,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Doc } from '../../core/types.ts';
 import { previewDoc, previewHint } from '../component-build.ts';
+import { parseTsx } from '../tsx-parse.ts';
+import { previewTiming } from '../tsx-components.ts';
 import { componentSource } from './component-source.ts';
 import { componentFolders, type AnyManifest } from '../package-format.ts';
 import type { Project } from '../project.ts';
@@ -24,20 +26,18 @@ export async function packageCompositions(project: Project, m: AnyManifest, only
     for (let i = 2; taken.has(name.toLowerCase()); i++) name = `${tag}-${i}`;
     taken.add(name.toLowerCase());
     if (m.kind === 'source') {
-      const text = componentSource(`${m.name}/${tag}.tsx`, 2, theme);
       const rel = `compositions/${name}.tsx`;
       const file = path.join(dir, rel);
       // A package can import its own files only. Never resolve external paths from a downloaded definition.
       const root = `packages/${m.name}/`;
-      const { entry, files } = sourceFiles(file, {
-        root: dir,
-        read(f) {
-          if (f === rel) return text;
-          if (f !== 'moga.json' && (!f.startsWith(root) || !Object.hasOwn(m.files, f.slice(root.length))))
-            throw new Error(`${tag} imports a file outside its package: ${f}`);
-          return fs.readFileSync(path.join(dir, f), 'utf8');
-        },
-      });
+      const read = (f: string) => {
+        if (f !== 'moga.json' && (!f.startsWith(root) || !Object.hasOwn(m.files, f.slice(root.length))))
+          throw new Error(`${tag} imports a file outside its package: ${f}`);
+        return fs.readFileSync(path.join(dir, f), 'utf8');
+      };
+      const from = `${m.name}/${tag}.tsx`;
+      const text = componentSource(from, previewTiming(parseTsx(read('packages/' + from))), theme);
+      const { entry, files } = sourceFiles(file, { root: dir, read: (f) => (f === rel ? text : read(f)) });
       const result = await compileTsxSources(entry, files);
       const error = result.diagnostics.find((d) => d.severity === 'error');
       if (error || !result.composition) throw new Error(`${tag}.tsx cannot be opened: ${error?.message ?? 'invalid composition'}`);

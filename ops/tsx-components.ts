@@ -4,6 +4,7 @@
 // compose mode lists them).
 import fs from 'node:fs';
 import path from 'node:path';
+import { metaOf } from '../core/tsx-meta.ts';
 import { parseTsx } from './tsx-parse.ts';
 
 export type TsxParam = { type: string; default?: unknown; min?: number; max?: number };
@@ -101,18 +102,31 @@ function descriptionOf(src: string): string {
   return /^.*?[.!?](?=\s|$)/.exec(text)?.[0] ?? text;
 }
 
-function read(file: string, from: string): TsxComponent | null {
+// The format's composition limits apply independently. Metadata never sets an instance's placement.
+export function previewTiming(tree: ReturnType<typeof parseTsx>) {
+  const preview = metaOf(tree).preview;
+  const duration = preview && typeof preview === 'object' && 'duration' in preview && preview.duration;
+  const fps = preview && typeof preview === 'object' && 'fps' in preview && preview.fps;
+  return {
+    duration: typeof duration === 'number' && duration > 0 && duration <= 86400 ? duration : 2,
+    fps: typeof fps === 'number' && fps >= 1 && fps <= 240 ? fps : 30,
+  };
+}
+
+function read(file: string, from: string) {
   const src = fs.readFileSync(file, 'utf8');
   if (!/export const params\b/.test(src)) return null;
-  let top: string | undefined;
+  let tree: ReturnType<typeof parseTsx>;
   try {
-    top = parseTsx(src).tops.find((t) => /^export const params\s*=/.test(t.src))?.src;
+    tree = parseTsx(src);
   } catch {
     return null;
   }
+  const top = tree.tops.find((t) => /^export const params\s*=/.test(t.src))?.src;
   const params = top === undefined ? undefined : literalOf(top.replace(/^export const params\s*=\s*/, ''));
   if (!params || typeof params !== 'object' || Array.isArray(params)) return null;
-  return { tag: tagOf(file), from, description: descriptionOf(src), params: params as Record<string, TsxParam> };
+  const component: TsxComponent = { tag: tagOf(file), from, description: descriptionOf(src), params: params as Record<string, TsxParam> };
+  return { component, tree };
 }
 
 const files = (dir: string): string[] =>
@@ -125,7 +139,7 @@ const files = (dir: string): string[] =>
 /** The project's components a TSX composition can place, sorted by tag. */
 export function tsxComponents(projectDir: string): TsxComponent[] {
   return definitions(projectDir)
-    .map(({ file, from }) => read(file, from))
+    .map(({ file, from }) => read(file, from)?.component)
     .filter((c): c is TsxComponent => !!c)
     .sort((a, b) => a.tag.localeCompare(b.tag) || a.from.localeCompare(b.from));
 }
@@ -143,7 +157,7 @@ function definitions(projectDir: string) {
 export function tsxDefinition(dir: string, name: string) {
   if (!name.endsWith('.tsx')) return;
   const entry = definitions(dir).find((d) => d.from === name);
-  const component = entry && read(entry.file, entry.from);
-  if (!entry || !component) throw new Error(`unknown component "${name}"`);
-  return { ...component, file: entry.file };
+  const def = entry && read(entry.file, entry.from);
+  if (!entry || !def) throw new Error(`unknown component "${name}"`);
+  return { ...def.component, file: entry.file, timing: previewTiming(def.tree) };
 }

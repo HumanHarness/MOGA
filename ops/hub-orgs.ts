@@ -2,6 +2,7 @@
 // several people share, with its members, invitations, roles, seats and use. The operations are registry/orgs.ts.
 import { authed, call, token } from './hub.ts';
 import type { TestCheckoutResult } from './hub-billing.ts';
+import { coded } from '../core/error-code.ts';
 
 export type OrgRole = 'owner' | 'admin' | 'member';
 /** One of your organizations, as the list shows it. */
@@ -53,7 +54,7 @@ export type Org = {
 };
 
 const need = () => {
-  if (!token()) throw new Error('organizations need an account: sign in first (hub_sign_in)');
+  if (!token()) throw coded('account/signed_out', {}, 'organizations need an account: sign in first (hub_sign_in)');
 };
 const send = <T>(p: string, method: string, body?: unknown) => {
   need();

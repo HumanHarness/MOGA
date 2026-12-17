@@ -106,7 +106,7 @@ test('split_element: a nested composition shows on from where it stopped; the co
   assert.equal(el('reel', 'n').end, 1.5);
   await assert.rejects(run('split_element', { composition: 'reel', element: 'm', at: 4 }), /strictly inside/);
   await assert.rejects(run('split_element', { composition: 'reel', element: 'm', at: 6 }), /strictly inside/);
-  await assert.rejects(run('split_element', { composition: 'reel', element: 'k', at: 2 }), /locked/);
+  await assert.rejects(run('split_element', { composition: 'reel', element: 'k', at: 2 }), { code: 'element/on_locked_track', args: { id: 'k', n: 2 } });
 });
 
 test('split_element: refused on a locked element, and on a stale base when the element changed since', async () => {
@@ -118,7 +118,7 @@ test('split_element: refused on a locked element, and on a stale base when the e
       { id: 'b', type: 'shape', start: 0, end: 4, props: { x: 1 } },
     ],
   });
-  await assert.rejects(run('split_element', { composition: 'lk', element: 'a', at: 2 }), /locked/);
+  await assert.rejects(run('split_element', { composition: 'lk', element: 'a', at: 2 }), { code: 'element/locked', args: { id: 'a' } });
   const base = history.head(ctx.project)!.id;
   await run('trim_elements', { composition: 'lk', elements: ['b'], edge: 'tail', by: -1 });
   await assert.rejects(run('split_element', { composition: 'lk', element: 'b', at: 1, base }), /changed since/);

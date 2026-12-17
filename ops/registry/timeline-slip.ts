@@ -7,9 +7,10 @@ import { mutateComposition } from './editing.ts';
 import { MG, type Project } from '../project.ts';
 import { rpcOperation, type Operation } from '../operation.ts';
 import { measureMedia } from '../media-info.ts';
-import { trackLabels } from '../../core/tracks.ts';
+import { onLockedTrack } from '../../core/tracks.ts';
 import { checkBase, find, placeAll } from './timeline-edit.ts';
 import type { Doc, Layer, Time } from '../../core/types.ts';
+import { coded } from '../../core/error-code.ts';
 
 const SOURCES = new Set(['video', 'audio', 'composition']);
 
@@ -43,15 +44,14 @@ export const TIMELINE_SLIP_OPERATIONS: Operation[] = [
       const fr = (t: Time) => Math.round(MG.toFrames(t, fps, bpm) + 1e-9);
       const length = raw.meta?.duration !== undefined ? fr(raw.meta.duration) : c.frames;
       const placed = placeAll(raw, fps, bpm, length);
-      const labels = trackLabels(raw.tracks ?? []);
       const lockedTrack = new Set((raw.tracks ?? []).filter((t) => t.locked).map((t) => t.id));
       const ids = [...new Set(i.elements.map((ref) => find(placed, ref).el.id))];
       const plan = await Promise.all(
         ids.map(async (id) => {
           const { el, from, to } = placed.get(id)!;
           if (!SOURCES.has(el.type ?? '')) throw new Error(`"${id}" plays no source (a video, a sound or a composition): there is nothing to slip`);
-          if (el.locked) throw new Error(`"${id}" is locked: unlock it first (set_layers locked false)`);
-          if (el.track !== undefined && lockedTrack.has(el.track)) throw new Error(`"${id}" is on ${labels.get(el.track)}, which is locked`);
+          if (el.locked) throw coded('element/locked', { id }, `"${id}" is locked: unlock it first (set_layers locked false)`);
+          if (el.track !== undefined && lockedTrack.has(el.track)) throw onLockedTrack(raw.tracks ?? [], id, el.track);
           if ((el.anim ?? []).some((s) => s.prop === 'in')) throw new Error(`"${id}" has its in keyframed: change those keyframes instead`);
           const rate = Number(el.props?.rate ?? 1);
           const was = Number(el.props?.in ?? 0);

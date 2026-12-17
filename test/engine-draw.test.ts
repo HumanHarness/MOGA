@@ -244,6 +244,19 @@ export default function Card() {return <Rect id="box" w={size} h={120} fill="#ff
         assert.equal(f.frame, 30);
         return fs.readFileSync(path.join(dir, f.file));
       };
+      const component = '../components/timed.tsx';
+      fs.writeFileSync(
+        path.join(dir, 'components/timed.tsx'),
+        `export const meta = {"preview":{"duration":4,"fps":24}};
+export const params = {};
+export default function Timed() {return <Rect id="box" w={120} h={120} fill="#ff0000" />;}`,
+      );
+      const late = await run('look', { component, t: ['72f', 3.5, 4] });
+      assert.deepEqual(
+        late.frames.map((f: { frame: number }) => f.frame),
+        [72, 84, 95],
+      );
+      assert.equal((await run('still', { component, t: [3], dur: 1 }))[0].frame, 23);
       const a = await read(imports[0]!);
       const b = await read(imports[1]!);
       const card = await read(imports[0]!, { cover: true, width: 320 });

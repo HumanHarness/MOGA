@@ -98,7 +98,7 @@ async function prepare(pkg: Package, item: string, theme: 'light' | 'dark', make
   if (component && !SOURCE_COMPONENT.test(composition) && !TAG.test(composition)) throw new Error('invalid component name');
   const root = path.join(cacheRoot(), pkg.hash.slice(7, 23));
   // Source definitions share a pinned copy. Separate 0.x imports so conversions cannot overwrite a sibling's pages or package records.
-  const owner = pkg.kind === 'source' ? pkg.name : JSON.stringify([pkg.name, item]);
+  const owner = pkg.kind === 'source' ? JSON.stringify([pkg.name, 'preview-timing']) : JSON.stringify([pkg.name, item]);
   const dir = component ? path.join(root, 'tsx-' + theme, sha(owner).slice(0, 16)) : root;
   if (!fs.existsSync(path.join(dir, 'moga.json'))) {
     for (const sub of ['compositions', 'assets', 'media']) fs.mkdirSync(path.join(dir, sub), { recursive: true });

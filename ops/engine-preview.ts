@@ -12,6 +12,7 @@ import { engineSource, type Tune } from './engine-render.ts';
 import { probeMedia } from './media-read.ts';
 import { referenceFile } from './references.ts';
 import type { Target } from './project.ts';
+import { coded } from '../core/error-code.ts';
 
 export type EngineFiles = { entry: string; files: Record<string, string> } | { skipped: string };
 
@@ -61,7 +62,8 @@ export function tsxPreview(
   read?: (rel: string) => string,
 ): EngineFiles & { pickable?: Record<string, string> } {
   const file = path.resolve(dir, rel);
-  if (!isTsxPath(rel) || path.relative(dir, file).startsWith('..') || (!read && !fs.existsSync(file))) throw new Error(`no TSX composition ${rel}`);
+  if (!isTsxPath(rel) || path.relative(dir, file).startsWith('..') || (!read && !fs.existsSync(file)))
+    throw coded('composition/missing', { name: path.basename(rel, '.tsx') }, `no TSX composition ${rel}`);
   const got = sourceFiles(file, read ? { root: dir, read } : undefined);
   const tree = parse(got.files[got.entry]!);
   if (tune) {

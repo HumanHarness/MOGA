@@ -20,6 +20,7 @@ import { sharePublicly } from './public-share';
 import { folderName, indexed } from './home-nav';
 import { pickFolder } from './folder';
 import type { HubCard } from './online';
+import { errorWords } from './error-words';
 
 /** What the menu last did or why it could not, said under the projects: the start screen covers the window's toasts. */
 export const launchNote = scoped<{ text: string; error?: boolean } | null>(null);
@@ -225,7 +226,7 @@ export function cloudMenu(
   const move = (space: string, w = here()) =>
     void rpc('cloud_move', { id: p.id, space }, w).then(
       () => w.run(() => moved?.()),
-      (e: Error) => w.run(() => tellError(e.message, e)),
+      (e: Error) => w.run(() => tellError(errorWords(e), e)),
     );
   return [
     { label: tr('cloud.open'), icon: 'folder-open', onSelect: () => void open(), testID: `cloud-menu-open-${p.id}` },

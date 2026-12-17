@@ -30,6 +30,7 @@ import {
   type PackagePins,
   type Edit,
 } from '../branch-migrate.ts';
+import { coded, refused } from '../../core/error-code.ts';
 
 type Change = { path: string; element: string; attr: string; value: string | null };
 const successor = (head: string, e: Edit) => hash(JSON.stringify([head, e.path, e.hash]));
@@ -101,7 +102,7 @@ function lines(p: Project) {
 function load(p: Project, branch: string, version?: string): Line {
   const all = lines(p);
   const current = all.find((b) => b.branch === branch);
-  if (!current) throw new Error(`Unknown project branch "${branch}"`);
+  if (!current) throw coded('branch/unknown', { branch }, `Unknown project branch "${branch}"`);
   if (version === undefined || current.versions.includes(version)) return current;
   // A reference saved before concurrent edits met still uses the original name.
   // A generated name belongs only to the descendants of its split, including later forks.
@@ -224,7 +225,7 @@ export function setBranchAttr(p: Project, branch: string, expected: string, chan
     const { path: rel, element, attr, value } = change;
     const text = retained(p, state, rel)[rel]!;
     const result = setAttr(parseTsx(text), element, attr, value);
-    if (!result.ok) throw new Error(result.why);
+    if (!result.ok) throw refused(result);
     const next = printTree(result.tree);
     if (printTree(parseTsx(next)) !== next) throw new Error('Invalid TSX attribute value');
     const digest = hash(next);

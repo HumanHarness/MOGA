@@ -20,6 +20,7 @@ type Status = CloudSyncStatus;
 type Live = LiveState;
 
 import { status } from './project-access';
+import { errorWords } from './error-words';
 export { syncStatus } from './project-access';
 export type { Status as SyncStatus, Live as LiveStatus };
 /** The cloud project this window's project is saved to (pj…), once the sync status says (null before, or none). */
@@ -165,7 +166,7 @@ export async function syncAction<T>(work: (w: Win) => Promise<T>, done?: (r: T) 
     const r = await work(w);
     if (done && current()) w.run(() => tell(done(r)));
   } catch (e) {
-    if (current()) w.run(() => tellError((e as Error).message, e));
+    if (current()) w.run(() => tellError(errorWords(e), e));
   } finally {
     pending.set(false);
     if (current()) await load(w);

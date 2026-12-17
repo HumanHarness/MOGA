@@ -13,6 +13,7 @@ import { keyAt, sourceOf, valueOf, type Stop } from '../../core/tsx-values.ts';
 import type { Context } from '../context.ts';
 import { readTsx, writeTsxTree } from '../tsx-nodes.ts';
 import { nodeAttr } from './tsx-timeline.ts';
+import { refused } from '../../core/error-code.ts';
 
 /** A value as the operations take it (JSON) written as an attribute's source: a text as "text", anything else as an
  * expression; a keyframe list as the file writes one. */
@@ -52,7 +53,7 @@ export function attrSource(v: unknown): string {
 }
 
 export const ok = (w: ReturnType<typeof setAttr>): TsxTree => {
-  if (!w.ok) throw new Error(w.why);
+  if (!w.ok) throw refused(w);
   return w.tree;
 };
 
@@ -80,7 +81,7 @@ export function tsxSetParam(ctx: Context, rel: string, i: SetParamInput) {
   if (!names.length) throw new Error('set_param takes name (or names, to move several keyframes)');
   let tree = readTsx(ctx.project.dir, rel).tree;
   const f = findElement(tree, i.element);
-  if ('why' in f) throw new Error(f.why);
+  if ('why' in f) throw refused(f);
   // each name an attribute of the element, or `node/attr` of a node inside it
   const where = (name: string) => nodeAttr(tree, f.path.join('/'), name);
   if (i.remove || i.to !== undefined || (i.ease !== undefined && i.value === undefined)) {
@@ -138,7 +139,7 @@ export function tsxSetProps(
   for (const x of each)
     for (const [attr, v] of Object.entries(x.props)) {
       const f = findElement(tree, x.element);
-      if ('why' in f) throw new Error(f.why);
+      if ('why' in f) throw refused(f);
       protectDriven(f.el.attrs[attr], attr);
       if (v === null && !(attr in f.el.attrs)) continue;
       tree = ok(setAttr(tree, f.path.join('/'), attr, v === null ? null : attrSource(v)));

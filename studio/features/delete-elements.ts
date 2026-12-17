@@ -12,6 +12,7 @@ import { loadProject, refresh, selection, tell, tellError, timelineComposition, 
 import { picksOf } from './feedback';
 import { clearHover } from './element-hover';
 import { rows } from './timeline-rows';
+import { errorWords } from './error-words';
 import { magneticOn, trackOfElement } from './timeline-gaps';
 
 /** The element ids a delete would take out of the composition: the picked elements, or the nested composition picked. */
@@ -36,7 +37,7 @@ export async function deletePicked(how: { ripple?: boolean } = {}) {
   try {
     await rpc('delete_elements', { composition: name, elements: ids, ...(ripple ? { ripple } : {}), ...(r?.version ? { base: r.version } : {}) }, w);
   } catch (e) {
-    return w.run(() => tellError((e as Error).message, e));
+    return w.run(() => tellError(errorWords(e), e));
   }
   w.run(() => {
     clearHover();
@@ -54,7 +55,7 @@ async function undoDelete(w: Win) {
   try {
     await rpc('undo', {}, w);
   } catch (e) {
-    w.run(() => tellError((e as Error).message, e));
+    w.run(() => tellError(errorWords(e), e));
   }
   await w.run(loadProject);
 }

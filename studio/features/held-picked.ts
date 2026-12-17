@@ -11,10 +11,10 @@ import { composition, playhead, refresh, tell } from '../store';
 import { here, scoped } from '../scope';
 import type { Adapter } from './held-value';
 import { held } from './held-param';
-import { changedSince } from './held-timing';
 import { keyId, keyOf, keysInput, pastedKeys, pickedAfter, type CopiedKey } from './key-pick';
 import { keyPicked } from './key-picked';
 import { keyParams, rows } from './timeline-rows';
+import { errorWords } from './error-words';
 
 export { keyPicked } from './key-picked';
 /** How many frames over the picked keyframes are drawn while they are held or being written (0: where they are). */
@@ -27,8 +27,6 @@ export const keyBox = scoped<{ x0: number; y0: number; x1: number; y1: number } 
 export type PickedDrag = { composition: string; picked: ReadonlySet<string>; fps: number; version: string | null; copy?: boolean };
 /** The picked keyframes are being copied (Alt+drag): drawn where they were as well as where they go. */
 export const keyCopying = scoped(false);
-
-const said = (e: unknown) => (changedSince(e) ? tr('timeline.changed_since') : String((e as Error)?.message ?? e));
 
 export function pickedHeld(d: PickedDrag): Adapter {
   const w = here();
@@ -48,7 +46,7 @@ export function pickedHeld(d: PickedDrag): Adapter {
       const copy = d.copy ? { copy: true } : {};
       return rpc('move_keyframes', { composition: d.composition, keys: keysInput(d.picked, d.fps), by: n, ...copy, ...base }, w).then(
         () => (w.run(() => keyPicked.set(pickedAfter(d.picked, n))), true),
-        (e: unknown) => (w.run(() => tell(said(e))), false),
+        (e: unknown) => (w.run(() => tell(errorWords(e))), false),
       );
     },
     // the rows keep the picked keyframes drawn where they were let go until they have read the move back
@@ -77,7 +75,7 @@ export function easePicked(ease: unknown, w = here(), picked: ReadonlySet<string
   const base = r.version ? { base: r.version } : {};
   void rpc('ease_keyframes', { composition: composition(), keys: keysInput(picked, r.fps), ease, ...base }, w).then(
     () => w.run(refresh),
-    (e: unknown) => w.run(() => tell(said(e))),
+    (e: unknown) => w.run(() => tell(errorWords(e))),
   );
 }
 
@@ -89,7 +87,7 @@ export function deletePickedKeys(w = here(), picked: ReadonlySet<string> = keyPi
   const base = r.version ? { base: r.version } : {};
   void rpc('delete_keyframes', { composition: composition(), keys: keysInput(picked, r.fps), ...base }, w).then(
     () => w.run(refresh),
-    (e: unknown) => w.run(() => tell(said(e))),
+    (e: unknown) => w.run(() => tell(errorWords(e))),
   );
   return true;
 }
@@ -134,7 +132,7 @@ export function pasteKeys(w = here()): boolean {
     w,
   ).then(
     () => w.run(() => (keyPicked.set(new Set(keys.map(keyId))), refresh())),
-    (e: unknown) => w.run(() => tell(said(e))),
+    (e: unknown) => w.run(() => tell(errorWords(e))),
   );
   return true;
 }

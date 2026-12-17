@@ -8,6 +8,7 @@ import { groupTransform } from '../core/compiled-layers.ts';
 import { anchorValue } from '../core/placement.ts';
 import { MG } from './project.ts';
 import type { Compiled, Doc, Layer } from '../core/types.ts';
+import { coded } from '../core/error-code.ts';
 
 /** Position places the element's local anchor in its parent. Edges describe the resting, unrotated box before
  * scale. start and end are seconds on the top composition's clock. */
@@ -161,7 +162,7 @@ export function runScript(doc: Doc, c: Compiled, assets: Record<string, { motion
     inside: (id: string) => views.filter((e) => !e.isComposition && (e.in === id || isUnder(e.id as string, id))),
     el: (id: string) => {
       const v = byId.get(id);
-      if (!v) throw new Error(`element "${id}" not found`);
+      if (!v) throw coded('element/missing', { id }, `element "${id}" not found`);
       return v;
     },
     $: glob,

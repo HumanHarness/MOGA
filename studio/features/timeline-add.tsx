@@ -12,9 +12,9 @@ import { playhead, refresh, selection, tell, timelineComposition } from '../stor
 import { IconButton } from '../ui/button';
 import { menuOpener, RightMenu, type MenuEntries } from '../ui/menu';
 import { pickLayer } from './feedback';
-import { changedSince } from './held-timing';
 import { iconOfTrack } from './labels';
 import { rows } from './timeline-rows';
+import { errorWords } from './error-words';
 
 const KINDS = ['text', 'shape', 'adjustment', 'composition', 'camera', 'null'] as const;
 type Kind = (typeof KINDS)[number];
@@ -42,7 +42,7 @@ export function addElement(kind: Kind, w = here()) {
         await w.run(refresh);
         w.run(() => pickLayer('', out.element));
       },
-      (e: unknown) => w.run(() => tell(String((e as Error)?.message ?? e))),
+      (e: unknown) => w.run(() => tell(errorWords(e))),
     );
     return;
   }
@@ -62,7 +62,7 @@ export function addElement(kind: Kind, w = here()) {
       await w.run(refresh);
       w.run(() => pickLayer('', out.elements[0]!.element));
     },
-    (e: unknown) => w.run(() => tell(changedSince(e) ? tr('timeline.changed_since') : String((e as Error)?.message ?? e))),
+    (e: unknown) => w.run(() => tell(errorWords(e))),
   );
 }
 
