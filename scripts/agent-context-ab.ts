@@ -466,12 +466,16 @@ globalThis.fetch = (async (url: Parameters<typeof fetch>[0], init?: RequestInit)
 let requests: { input: number; cached: number; output: number }[] = [];
 let tools: string[] = [];
 // How the agent edits (issue #1856), the arm's `~` part: A the toolset of today; B the file tools alone, as an agent
-// outside MOGA edits over MCP; C reading views, the structural edit_tsx and a text edit. Every arm gets each write's
+// outside MOGA edits over MCP; C reading views, the structural edit_tsx and a text edit; D and E, B with the track
+// tools (issue #1865). Every arm gets each write's
 // compile errors in the call's answer.
 const SURFACES: Record<string, string[] | undefined> = {
   A: undefined,
   B: ['read', 'edit', 'write', 'grep', 'ls', 'search', 'lookup', 'look', 'lint'],
   C: ['read', 'edit', 'get_composition', 'timeline', 'edit_tsx', 'search', 'lookup', 'look', 'lint'],
+  // B with what a file does not hold (issue #1865): D the clips' source ranges and the pauses, read-only; E those and cut
+  D: ['read', 'edit', 'write', 'grep', 'ls', 'search', 'lookup', 'look', 'lint', 'track_view', 'find_silence'],
+  E: ['read', 'edit', 'write', 'grep', 'ls', 'search', 'lookup', 'look', 'lint', 'track_view', 'find_silence', 'cut'],
 };
 let surface: string[] | undefined;
 let projectDir = '';
@@ -623,7 +627,7 @@ for (let rep = 0; rep < REPS; rep++)
         // ~C for how the agent edits (issue #1856)
         const [pointed, way = 'A'] = arm.split('~') as [string, string | undefined];
         const [index, mention] = pointed.split('@') as [typeof POINT_STYLE.index, string | undefined];
-        if (!(way in SURFACES)) throw new Error(`no edit surface ${way}: A, B or C`);
+        if (!(way in SURFACES)) throw new Error(`no edit surface ${way}: A to E`);
         surface = SURFACES[way];
         POINT_STYLE.index = index;
         POINT_STYLE.mention = mention === 'header' ? 'header' : 'source';

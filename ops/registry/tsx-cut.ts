@@ -3,7 +3,7 @@
 // (find_silence), to hand to cut. core/tsx-cut.ts and core/quiet.ts do the work. Part of the operation registry (DP6).
 import fs from 'node:fs';
 import path from 'node:path';
-import { levelAt, levelsOf, quietRanges } from '../../core/quiet.ts';
+import { levelAt, levelsOf, quietLevel, quietRanges } from '../../core/quiet.ts';
 import { cutSource, sourceOf, trackView, type SourceRange } from '../../core/tsx-cut.ts';
 import { findElement } from '../../core/tsx-attr.ts';
 import { clipOf, fpsOf, isTrackTree } from '../../core/tsx-tracks.ts';
@@ -115,14 +115,17 @@ export const TRACK_CUT_OPERATIONS: Operation[] = [
     name: 'find_silence',
     fr: 'FR1',
     description:
-      "Where a clip's sound is quiet, in seconds of its source file, ready for cut's ranges: the stretches below level (dB, default -40) for at least min seconds (default 0.5), with pad seconds of quiet left at each side (default 0.1). Also answers the clip's noise floor and speech level (dB, the 10th and 90th percentile), to pick a level between them. Read-only.",
+      "Where a clip's sound is quiet, in seconds of its source file, ready for cut's ranges: the stretches below level (dB) for at least min seconds (default 0.5), with pad seconds of quiet left at each side (default 0.1). Without level, it is worked out from the clip: half way between its noise floor and its speech level (the 10th and 90th percentile of its loudness). Answers the level used, the noise floor and speech level, to set level when a pause is missed (raise it) or a soft word is taken (lower it). Read-only.",
     input: {
       type: 'object',
       required: ['composition', 'clip'],
       properties: {
         composition: COMPOSITION,
         clip: CLIP,
-        level: { type: 'number', description: 'Quieter than this is silence, in dB below full scale (default -40)' },
+        level: {
+          type: 'number',
+          description: 'Quieter than this is silence, in dB below full scale (default: from the clip, between its noise floor and speech)',
+        },
         min: { type: 'number', description: 'The shortest silence, in seconds (default 0.5)' },
         pad: { type: 'number', description: 'Seconds of silence kept at each side (default 0.1)' },
       },
@@ -131,18 +134,21 @@ export const TRACK_CUT_OPERATIONS: Operation[] = [
       const i = input as { composition: string; clip: string; level?: number; min?: number; pad?: number };
       const { tree } = trackFile(ctx, i, 'find_silence');
       const p = played(ctx, tree, i.clip);
-      const o = { window: WINDOW, level: i.level ?? -40, min: i.min ?? 0.5, pad: i.pad ?? 0.1 };
-      if (!(o.min >= 0) || !(o.pad >= 0)) throw new Error('min and pad are seconds, 0 or more');
+      const [min, pad] = [i.min ?? 0.5, i.pad ?? 0.1];
+      if (!(min >= 0) || !(pad >= 0)) throw new Error('min and pad are seconds, 0 or more');
       const pcm = await samplesOf(p.file, { rate: RATE, channels: 1, from: p.src.offset, seconds: p.seconds });
       if (!pcm.length) throw new Error(`${p.src.file} has no sound where \`${p.clip.id}\` plays it`);
       const levels = levelsOf(pcm, Math.round(RATE * WINDOW));
+      const [noise, speech] = [levelAt(levels, 0.1), levelAt(levels, 0.9)];
+      const o = { window: WINDOW, level: i.level ?? quietLevel(noise, speech), min, pad };
       const quiet = quietRanges(levels, o).map((r) => ({ from: +(p.src.offset + r.from).toFixed(3), to: +(p.src.offset + r.to).toFixed(3) }));
       return {
         clip: p.clip.id,
         file: p.src.file,
         played: [+p.src.offset.toFixed(3), +(p.src.offset + p.seconds).toFixed(3)],
-        noise: levelAt(levels, 0.1),
-        speech: levelAt(levels, 0.9),
+        level: o.level,
+        noise,
+        speech,
         quiet,
         seconds: +quiet.reduce((n, r) => n + r.to - r.from, 0).toFixed(3),
       };

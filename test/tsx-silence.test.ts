@@ -7,13 +7,17 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { project } from './tsx-cut-project.ts';
 
-/** Six seconds of a tone, silent from 1 to 2 s and from 3.4 to 4 s, with a picture. */
-function talk(dir: string) {
+/** Six seconds of a tone, silent from 1 to 2 s and from 3.4 to 4 s, with a picture; with `hiss` (an amplitude), over
+ * a noise floor that loud, as a room or a cheap microphone records it. */
+function talk(dir: string, hiss = 0) {
   fs.mkdirSync(path.join(dir, 'media'), { recursive: true });
+  const tone = "[1:a]volume='if(between(t,1,2)+between(t,3.4,4),0,1)':eval=frame";
   // prettier-ignore
   execFileSync('ffmpeg', [
     '-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=gray:s=64x36:r=30:d=6', '-f', 'lavfi', '-i', 'sine=frequency=300:duration=6',
-    '-af', "volume='if(between(t,1,2)+between(t,3.4,4),0,1)':eval=frame", '-shortest', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac',
+    '-f', 'lavfi', '-i', `anoisesrc=d=6:a=${hiss || 0.0001}`,
+    '-filter_complex', hiss ? `${tone}[t];[t][2:a]amix=inputs=2:normalize=0[a]` : `${tone}[a]`,
+    '-map', '0:v', '-map', '[a]', '-shortest', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac',
     path.join(dir, 'media', 'talk.mp4'),
   ]);
 }
@@ -42,4 +46,17 @@ test("find_silence: the quiet stretches of a clip's sound in its file's seconds,
   const r = await p.run('cut', { clip: 'talk', ranges: s.quiet });
   assert.equal(r.parts.length, 3);
   assert.ok(r.seconds > 0 && r.seconds < 1.5, String(r.seconds));
+});
+
+test('find_silence: without a level, the pauses over a loud noise floor are found from the clip; a level given is kept', async () => {
+  const p = project();
+  talk(p.dir, 0.05);
+  const s = await p.run('find_silence', { clip: 'talk' });
+  // the room's hiss is louder than a fixed -40 dB: the level comes from the clip, between its noise and its speech
+  assert.ok(s.noise > -40, `the noise floor ${s.noise} dB is above -40`);
+  assert.ok(s.level > s.noise && s.level < s.speech, `level ${s.level} between ${s.noise} and ${s.speech}`);
+  assert.equal(s.quiet.length, 2, JSON.stringify(s));
+  const fixed = await p.run('find_silence', { clip: 'talk', level: -40 });
+  assert.equal(fixed.level, -40);
+  assert.equal(fixed.quiet.length, 0, 'below -40 dB there is nothing in a room this loud');
 });

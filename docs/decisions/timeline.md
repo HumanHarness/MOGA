@@ -192,7 +192,9 @@ worked earliest first, so the clip's parts are named in the order they play. `ri
 keeps the gaps. `find_silence` reads the clip's sound again at 8 kHz and takes its level over 20 ms windows: the peaks a
 file's info keeps (256 across the whole file) span seconds on a long file, longer than most pauses, and say how loud the
 loudest sample was rather than how loud the stretch sounds. It answers the stretches below a level for at least a minimum
-length, less a pad at each side, with the clip's noise floor and speech level to pick the level between.
+length, less a pad at each side. Without a level, the level is half way between the clip's noise floor and its speech
+(the 10th and 90th percentile of its windows): recordings differ by tens of dB in both, so no fixed level fits them all.
+The answer gives the level used, the noise floor and the speech level, to raise or lower it.
 
 Existing operations kept: `set_param` (one value, one keyframe), `edit_elements` (batch and scripts, names),
 `nest_elements`, `patch_composition`. A migration turns `sequence: true` / `attach` into tracks

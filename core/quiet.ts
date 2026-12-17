@@ -50,6 +50,14 @@ export function quietRanges(levels: Float32Array, o: QuietOptions): { from: numb
   return out;
 }
 
+/** The level a pause is below when none is given: half way between the noise floor and speech, in dB. Recordings
+ * differ by tens of dB in both (a quiet studio, a room with a fan, a phone held far away), so a fixed level fits one and
+ * misses another. A clip with few pauses has its noise floor among its quieter syllables; those dip below half way
+ * only for moments, which `min` leaves out. */
+export function quietLevel(noise: number, speech: number): number {
+  return +((noise + speech) / 2).toFixed(1);
+}
+
 /** The level that `share` of the windows are at or below (0.1: the noise floor; 0.9: speech), in dB. */
 export function levelAt(levels: Float32Array, share: number): number {
   if (!levels.length) return -120;
