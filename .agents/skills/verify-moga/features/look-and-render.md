@@ -45,6 +45,8 @@ Animated preview keys: run `node scripts/tests.ts render test/frame-key-render.t
 
 Transparent ground: `new_composition clear`, add an element, then `still clear 1` (corner alpha 0), `render clear` (corner black) and `render clear --encode '{"codec":"vp9"}'` (corner alpha 0, `ffmpeg -c:v libvpx-vp9` to decode it with alpha); `test/ground-render.test.ts` does exactly this.
 
+Gradient paints: render the TSX example in the gradient pixel test (`engine/src/gpu.rs`) with the stage fonts at frames 0, 15 and 30. The two straight strokes run red to blue along their lengths, the text changes colour across the whole word, and the rectangle keeps its green-to-yellow border while its fill changes. Run `cargo test --manifest-path engine/Cargo.toml --workspace --lib gradient` for the pixel and keyframe checks.
+
 ## Gotchas
 
 - Frames are numbered from 0 at the composition's fps: t = 1 at 30 fps is `f00030`.

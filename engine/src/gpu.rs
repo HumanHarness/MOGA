@@ -54,6 +54,7 @@ struct BoxData {
     size: [f32; 4],
     fill: Rgba,
     stroke: Rgba,
+    paints: [f32; 4],
     /// a picture's: the box's space to its texture (a b c d, then e f), where it lies in the box (x0 y0 x1 y1).
     /// Pictures share the boxes' buffer: a fifth storage buffer would be past what downlevel devices promise.
     uv: [f32; 4],
@@ -777,10 +778,11 @@ impl Renderer {
                         size: [b.size[0], b.size[1], b.radius, b.border],
                         fill: ink(b.fill),
                         stroke: ink(b.stroke),
-                        // a box draws no picture: its uv holds each corner's radius, its dest a gradient fill
+                        paints: [paint(b.paint), paint(b.stroke_paint), 0.0, 0.0],
+                        // a box draws no picture: its uv holds each corner's radius
                         uv: b.corners.unwrap_or([b.radius; 4]),
                         uv_t: [0.0; 4],
-                        dest: [paint(b.paint), 0.0, 0.0, 0.0],
+                        dest: [0.0; 4],
                     });
                 }
                 Op::Picture(b) => {
@@ -832,6 +834,7 @@ impl Renderer {
                         size: [b.size[0], b.size[1], b.radius, b.border],
                         fill: ink(b.fill),
                         stroke: ink(b.stroke),
+                        paints: [paint(b.paint), paint(b.stroke_paint), 0.0, 0.0],
                         uv: [b.uv[0], b.uv[1], b.uv[2], b.uv[3]],
                         uv_t: {
                             let [tf, prim] = if b.picture
@@ -863,7 +866,7 @@ impl Renderer {
                             p.opacity,
                             paint(p.paint),
                             if p.text { 1.0 } else { 0.0 },
-                            0.0,
+                            paint(p.stroke_paint),
                         ],
                         m: [p.matrix[0], p.matrix[1], p.matrix[2], p.matrix[3]],
                         mt: [p.matrix[4], p.matrix[5], 0.0, 0.0],
@@ -2356,6 +2359,90 @@ fn half(v: f32) -> u16 {
 mod tests {
     use super::*;
 
+    #[test]
+    fn gradient_strokes_and_text_share_their_elements_box_and_keep_their_own_stops() {
+        let out = crate::format::compile(
+            r##"export default (
+          <Composition id="film" width={320} height={240} fps={30} duration={2} background="#000">
+            <Path id="h" d="M20 20 L260 20" stroke="linear-gradient(90deg, red, blue)" strokeWidth={10} />
+            <Path id="v" d="M290 20 L290 220" stroke="linear-gradient(180deg, red, blue)" strokeWidth={10} />
+            <Text id="t" text="MOGA" x={140} y={90} size={76} weight={800} color="linear-gradient(90deg, red, blue)" />
+            <Rect id="r" x={140} y={180} w={240} h={60} strokeWidth={12}
+              stroke="linear-gradient(90deg, lime, yellow)"
+              fill={[{at:0,value:"linear-gradient(90deg, red 0%, blue 60%)"},
+                     {at:1,value:"linear-gradient(90deg, magenta 40%, cyan 100%)"}]} />
+          </Composition>);"##,
+        );
+        assert_eq!(out.errors(), 0, "{:?}", out.diagnostics);
+        let mut painter = crate::Painter::new(false);
+        let runtime = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../runtime");
+        let faces = crate::fonts::stage_faces(&runtime).unwrap();
+        assert!(crate::fonts::add_used(&mut painter, &faces, "MOGA").unwrap() > 0);
+        let frame = out.comp.unwrap().frame_lay(0.5, &mut painter);
+        let (prims, tally) = painter.paint(&frame);
+        assert_eq!(tally.glyphs, 4);
+        assert_eq!(
+            prims.gradients.len(),
+            5,
+            "one gradient across all four glyphs"
+        );
+        for g in &prims.gradients {
+            assert!(
+                g.from_px
+                    .as_coeffs()
+                    .iter()
+                    .all(|v| (*v as f32).is_finite())
+            );
+        }
+        let instance = wgpu::Instance::default();
+        let (_, device, queue) = pollster::block_on(device(&instance, None)).unwrap();
+        let mut gpu = Renderer::new(device, queue);
+        let (_, _, rgba) =
+            pollster::block_on(crate::protocol::read(&mut painter, &mut gpu, &frame, None))
+                .unwrap();
+        let pixel = |x: usize, y: usize| {
+            let i = (y * 320 + x) * 4;
+            [rgba[i], rgba[i + 1], rgba[i + 2]]
+        };
+        for (x, y) in [(24, 20), (290, 24)] {
+            let [r, _, b] = pixel(x, y);
+            assert!(r > 240 && b < 60, "{x},{y}: {r},{b}");
+        }
+        for (x, y) in [(256, 20), (290, 216)] {
+            let [r, _, b] = pixel(x, y);
+            assert!(b > 240 && r < 60, "{x},{y}: {r},{b}");
+        }
+        // The left glyph is redder and the right one bluer, even at their inner edges.
+        for (xs, dominant) in [(15..75, 0), (205..265, 2)] {
+            let mut ink = 0;
+            for x in xs {
+                for y in 45..130 {
+                    let c = pixel(x, y);
+                    if c[0].max(c[2]) > 180 {
+                        assert!(c[dominant] > c[2 - dominant], "{x},{y}: {c:?}");
+                        ink += 1;
+                    }
+                }
+            }
+            assert!(ink > 100);
+        }
+        // Green stays on the border. Inside, the first mixed stop extends to 20% and the last starts at 80%.
+        for (x, y, expected) in [
+            (32, 150, [65, 255, 0]),
+            (44, 180, [255, 0, 128]),
+            (236, 180, [0, 128, 255]),
+        ] {
+            let actual = pixel(x, y);
+            assert!(
+                actual
+                    .into_iter()
+                    .zip(expected)
+                    .all(|(a, e)| a.abs_diff(e) <= 3),
+                "{x},{y}: {actual:?}"
+            );
+        }
+    }
+
     /// `pic` drawn into a `size` × `size` frame, scaled by `scale`, read back as 8-bit RGBA.
     fn drawn(pic: crate::media::Picture, scale: f64, size: u32) -> Vec<u8> {
         drawn_on(pic, scale, size, [0.0, 0.0, 0.0, 1.0])
@@ -2383,6 +2470,8 @@ mod tests {
             height: size,
             ground,
             ops: vec![Op::Picture(PicturePrim {
+                paint: None,
+                stroke_paint: None,
                 transform: Affine::scale(scale),
                 size: [w, h],
                 radius: 0.0,
@@ -3022,6 +3111,8 @@ mod tests {
             let ops = (0..4)
                 .map(|i| {
                     Op::Picture(PicturePrim {
+                        paint: None,
+                        stroke_paint: None,
                         transform: Affine::translate((16.0 * i as f64, 0.0)) * Affine::scale(0.125),
                         size: [128.0, 128.0],
                         radius: 0.0,

@@ -158,3 +158,29 @@ A flat or perspective `<Camera>` centres its view in the nearest enclosing `<Gro
 An intervening group without both dimensions inherits that frame. If no group supplies a frame, the camera uses
 the composition. A 400 × 300 group at (100, 100) puts the centre at (200, 150) locally, or (300, 250) in the
 composition. `clip` only cuts off what lies outside the box.
+
+## 9. Gradient paints in MOGA TSX
+
+In a TSX composition, `fill`, `stroke` and `Text.color` accept CSS `linear-gradient(…)` and `radial-gradient(…)`.
+Fill and stroke use separate paints over the same local box. A straight line uses its stroke width on the axis
+where the path has no extent. A text shares one gradient across its layout, including wrapped lines.
+
+```tsx
+<Path id="rule" d="M40 50 L400 50" stroke="linear-gradient(90deg, red, blue)" strokeWidth={12} />
+<Text id="word" text="MOGA" color="linear-gradient(90deg, {md.sys.color.primary}, blue)" />
+<Rect
+  id="panel"
+  w={300}
+  h={80}
+  stroke="radial-gradient(circle, white, blue)"
+  strokeWidth={8}
+  fill={[
+    { at: 0, value: 'linear-gradient(90deg, red 0%, blue 80%)' },
+    { at: 1, value: 'linear-gradient(90deg, blue 20%, red 100%)' },
+  ]}
+/>
+```
+
+Keep the gradient kind, direction or radial geometry, and stop count the same across keys. Each stop moves to
+its next percentage and changes colour with the keyframe easing. At 0.5 seconds the example's stops are at 10%
+and 90%. Colour keys interpolate in premultiplied sRGB. To animate from a solid colour, repeat it at every stop.

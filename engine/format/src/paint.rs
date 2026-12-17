@@ -1,4 +1,4 @@
-//! A gradient fill, written as CSS writes one (`linear-gradient(…)`, `radial-gradient(…)`), laid over an element's box
+//! A gradient, written as CSS writes one (`linear-gradient(…)`, `radial-gradient(…)`), laid over an element's box
 //! and interpolated in linear light in either blending colour space. The GPU reads it as a record after the
 //! path segments: which kind, an affine from frame pixels to the gradient's own space (a linear gradient runs along x
 //! from 0 to 1; a radial one is 1 at its ending shape), then its stops.
@@ -111,10 +111,20 @@ fn straight(css: &str) -> Option<[f32; 4]> {
 fn length(s: &str) -> Option<Pos> {
     let s = s.trim();
     if let Some(p) = s.strip_suffix('%') {
-        return p.trim().parse::<f64>().ok().map(|v| Pos::Share(v / 100.0));
+        return p
+            .trim()
+            .parse::<f64>()
+            .ok()
+            .filter(|n| n.is_finite())
+            .map(|v| Pos::Share(v / 100.0));
     }
     if let Some(p) = s.strip_suffix("px") {
-        return p.trim().parse::<f64>().ok().map(Pos::Px);
+        return p
+            .trim()
+            .parse::<f64>()
+            .ok()
+            .filter(|n| n.is_finite())
+            .map(Pos::Px);
     }
     match s {
         "left" | "top" => Some(Pos::Share(0.0)),
@@ -189,18 +199,24 @@ impl Gradient {
             shape = if radial {
                 radial_head(head)?
             } else {
-                let (angle, corner) =
-                    angle(head).ok_or_else(|| format!("`{head}` is not a direction"))?;
-                Shape::Linear { angle, corner }
+                let (angle, corner) = angle(head)
+                    .filter(|(a, _)| a.is_finite())
+                    .ok_or_else(|| format!("`{head}` is not a direction"))?;
+                Shape::Linear {
+                    angle: angle.rem_euclid(360.0),
+                    corner,
+                }
             };
         }
         let mut stops: Vec<(Option<f64>, [f32; 4])> = vec![];
         for p in parts {
             let (c, at) = split_stop(p);
-            let colour = straight(c).ok_or_else(|| format!("`{c}` is not a colour"))?;
+            let colour = straight(c)
+                .filter(|c| c.iter().all(|v| v.is_finite()))
+                .ok_or_else(|| format!("`{c}` is not a colour"))?;
             let at = match at {
                 Some(a) => match length(a) {
-                    Some(Pos::Share(s)) => Some(s),
+                    Some(Pos::Share(s)) if (s as f32).is_finite() => Some(s),
                     _ => return Err(format!("`{a}`: a stop's place is a percentage")),
                 },
                 None => None,
@@ -240,6 +256,55 @@ impl Gradient {
             })
             .collect();
         Ok(Gradient { shape, stops })
+    }
+
+    /// Keys animate stops. Keep the same coordinate system for the whole interval.
+    pub(crate) fn compatible(&self, other: &Self) -> Result<(), &'static str> {
+        if self.shape != other.shape {
+            return Err("gradient keys need the same kind, direction, size and centre");
+        }
+        if self.stops.len() != other.stops.len() {
+            return Err("gradient keys need the same number of stops");
+        }
+        Ok(())
+    }
+
+    /// Return CSS like the other sampled colours. Keep the direction or radial head as written.
+    /// Interpolate in premultiplied sRGB just like solid colour keys, then give the GPU straight stops.
+    pub(crate) fn mix(&self, css: &str, other: &Self, u: f64) -> String {
+        use std::fmt::Write;
+        let (name, body) = css.trim().split_once('(').unwrap();
+        let mut result = format!("{name}(");
+        let parts = split_commas(body.strip_suffix(')').unwrap());
+        if parts.len() > self.stops.len() {
+            result.push_str(parts[0]);
+            result.push_str(", ");
+        }
+        for (i, ((pos, a), (end, b))) in self.stops.iter().zip(&other.stops).enumerate() {
+            if i > 0 {
+                result.push_str(", ");
+            }
+            let at = (pos + (end - pos) * u) * 100.0;
+            let mix = |x: f32, y: f32| x + (y - x) * u as f32;
+            let alpha = mix(a[3], b[3]);
+            let channel = |j: usize| {
+                if alpha > 0.0 {
+                    mix(a[j] * a[3], b[j] * b[3]) / alpha
+                } else {
+                    0.0
+                }
+            };
+            write!(
+                result,
+                "color(srgb {} {} {} / {alpha}) {at}%",
+                channel(0),
+                channel(1),
+                channel(2)
+            )
+            .unwrap();
+        }
+        result.push(')');
+        result
     }
 
     /// Laid over a box w × h whose own space reaches frame pixels through `to_px`.
