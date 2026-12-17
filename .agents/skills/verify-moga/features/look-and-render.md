@@ -49,6 +49,8 @@ Browser export: run `node scripts/tests.ts web test/web-stage-isolation.test.ts`
 
 For TSX frame times, run `pnpm test:format` and render the three-second example from [#1928](https://github.com/HumanHarness/MOGA/issues/1928) with `moga-gpu --source r.tsx --out frames`. At 30 fps the box appears on frame 30, reaches x = 100 on frame 60 and disappears on frame 75. Replace `start="30f" duration="45f"` with `start={1} duration={1.5}` and `at:"30f"` with `at:1`. Render to a second directory and compare all 90 PNGs. They should match byte for byte.
 
+Also check a fractional second boundary at 30 fps. With a group starting at `"3f"` and a text element inside it starting at `"6f"` for `"6f"`, the text first appears on frame 9. A held key at `"2f"` switches on frame 11. Frame 14 is the last visible frame and frame 15 is empty. The format tests exercise these boundaries at every integer frame rate from 1 to 120 and at 12.5, 23.976, 29.5, 29.97, 47.952, 59.94 and 119.88 fps.
+
 Animated preview keys: run `node scripts/tests.ts render test/frame-key-render.test.ts`. On a three-second, 30 fps composition with overlapping layers, change X on frame 45. Compare each pre-encode RGBA frame with a cold render. Only frame 45 and the middle baked second should change. A half-frame layer shutter also changes frame 46. Undo restores all 90 cached frames.
 
 Transparent ground: `new_composition clear`, add an element, then `still clear 1` (corner alpha 0), `render clear` (corner black) and `render clear --encode '{"codec":"vp9"}'` (corner alpha 0, `ffmpeg -c:v libvpx-vp9` to decode it with alpha); `test/ground-render.test.ts` does exactly this.
