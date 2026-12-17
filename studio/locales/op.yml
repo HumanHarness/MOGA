@@ -181,16 +181,6 @@ op.set_param:
   de: 'Wert angepasst'
   fr: 'Valeur ajustée'
   pt: 'Valor ajustado'
-op.set_speed:
-  en: 'Changed speed'
-  zh: '调了速度'
-  zh-Hant: '調了速度'
-  ja: '速度を変更'
-  ko: '속도 변경'
-  es: 'Velocidad cambiada'
-  de: 'Geschwindigkeit geändert'
-  fr: 'Vitesse modifiée'
-  pt: 'Velocidade alterada'
 op.element_params:
   en: 'Read the values'
   zh: '读取参数'
