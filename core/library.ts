@@ -106,7 +106,8 @@ export type SiteCapture = {
 };
 export type Site = SiteCapture & { name: string; captured: string };
 
-export type MediaKind = 'video' | 'image' | 'audio' | 'subtitle' | 'lut';
+/** file: anything else kept as it is, such as a 3D model and its textures, which a code layer loads from /media/. */
+export type MediaKind = 'video' | 'image' | 'audio' | 'subtitle' | 'lut' | 'file';
 
 /** Where a missing file is used: a composition (with the ids of its elements that show it) or an asset. */
 export type MissingUse = { composition: string; elements: string[] } | { asset: string };
@@ -177,7 +178,8 @@ export type Download = {
 export type PendingMedia = Pick<MediaState, 'path' | 'kind' | 'size'>;
 export type FetchedMedia = Pick<MediaState, 'path' | 'kind'> & { name: string };
 
-export type Media = { path: string; name: string; kind: Exclude<MediaKind, 'video'>; bytes: number };
+/** id: what a message, a note or an element names it by (media:<id>), which holds when the file moves (list_media). */
+export type Media = { path: string; name: string; kind: Exclude<MediaKind, 'video'>; bytes: number; id?: string };
 
 export type Reference = {
   /** media/ref.mov for a video in the project, an absolute path for a linked one: what marks and compare name it by. */
@@ -188,6 +190,8 @@ export type Reference = {
   width: number;
   height: number;
   bytes: number;
+  /** What a message or a note names it by (media:<id>), which holds when the file moves (list_references). */
+  id?: string;
 };
 
 export type Verdict = 'good' | 'bad';

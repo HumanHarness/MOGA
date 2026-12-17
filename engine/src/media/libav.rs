@@ -478,9 +478,9 @@ impl Clip {
                 }
                 None => {
                     self.cpu = Some(super::places::software().hold());
-                    // threads enough to keep up, leaving the rest to the encoder and the other clips
-                    let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
-                    (*self.ctx).thread_count = (cores / 2).clamp(1, 8) as c_int;
+                    // threads enough to keep up, leaving the rest to the encoder and the other clips; started from the
+                    // clip's own decoding thread, they take its priority, below the drawing (`cpu`)
+                    (*self.ctx).thread_count = super::cpu::threads() as c_int;
                     (*self.ctx).thread_type = (ff::FF_THREAD_FRAME | ff::FF_THREAD_SLICE) as c_int;
                 }
             }

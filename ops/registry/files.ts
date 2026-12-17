@@ -5,7 +5,8 @@
 import { sourceUses } from './source-uses.ts';
 import os from 'node:os';
 import { rpcOperation, type Operation } from '../operation.ts';
-import { findMedia } from '../references.ts';
+import { findMedia, listMedia } from '../references.ts';
+import { idOf } from '../media-ids.ts';
 import { reportTo } from '../download.ts';
 import { fetchLater, kindOf, mediaLater } from '../media-later.ts';
 import { mediaStates } from '../media-state.ts';
@@ -14,6 +15,7 @@ import { mediaUsed } from '../media-used.ts';
 import { TSX_OPERATIONS } from './tsx.ts';
 import { CAMERA_OPERATIONS } from './tsx-camera.ts';
 import { CAMERA_MOVE_OPERATIONS } from './tsx-camera-moves.ts';
+import { SPEED_OPERATIONS } from './tsx-speed.ts';
 
 /** The library's rows for compositions written in TSX (browse). */
 export { tsxRows } from './tsx.ts';
@@ -33,6 +35,12 @@ export function takeUpload(id: string, name?: string): Buffer {
 }
 
 export const FILE_OPERATIONS: Operation[] = [
+  rpcOperation('list_media', {
+    fr: 'FR1',
+    description:
+      "Pictures, sounds and subtitle files under media/ (videos are search kind reference): path in the project (media/…), id (an element's src, a message or a note names it as media:<id>, which holds when the file moves), name, kind and size in bytes. These are what a person @-mentions by name in the Studio.",
+    run: (ctx) => listMedia(ctx.project.dir).map((m) => ({ ...m, id: idOf(ctx.project.dir, m.path) })),
+  }),
   {
     name: 'find_media',
     fr: 'FR1',
@@ -108,4 +116,5 @@ export const FILE_OPERATIONS: Operation[] = [
   ...TSX_OPERATIONS,
   ...CAMERA_OPERATIONS,
   ...CAMERA_MOVE_OPERATIONS,
+  ...SPEED_OPERATIONS,
 ];

@@ -41,6 +41,7 @@ export const KIND_LABEL: Record<string, Label> = {
   audio: 'pink',
   // a colour grade, as the Marketplace's 调色风格 (ITEM_LOOK lut)
   adjustment: 'clay',
+  camera: 'red',
   composition: DEFAULT_LABEL,
 };
 

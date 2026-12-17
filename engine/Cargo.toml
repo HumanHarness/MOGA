@@ -61,6 +61,8 @@ xxhash-rust = { version = "0.8", features = ["xxh3"] }
 # video decoding through AVFoundation (macOS and iOS); the same objc2 0.6 family wgpu-hal 31 draws Metal with
 [target.'cfg(target_vendor = "apple")'.dependencies]
 objc2 = "0.6"
+# the decoding pool's threads at utility QoS, below the drawing thread's (src/media/craft.rs)
+libc = "0.2"
 # export (src/encode/apple.rs) and the IOSurface interop (src/apple_surface.rs): VideoToolbox, AVAssetWriter, Metal
 block2 = "0.6"
 objc2-metal = { version = "0.3", default-features = false, features = [
@@ -150,6 +152,15 @@ objc2-core-graphics = { version = "0.3", default-features = false, features = ["
 
 # video decoding through Media Foundation (Windows): the system's decoders, hardware ones included
 [target.'cfg(not(any(target_arch = "wasm32", target_os = "android", target_os = "ios")))'.dependencies]
+# ProRes and DNxHD/HR decoded in process (src/media/craft.rs), where the platform's own decoders have none: storytold's
+# pure-Rust codecs and MP4/QuickTime reader (MIT OR Apache-2.0), one cargo feature a codec. Pinned to a commit: the
+# repository publishes no releases.
+craft-media = { git = "https://github.com/storytold/craft-libs", rev = "7d318385bc28770d45c5da2f2e5d1a82eed6ee95", default-features = false, features = [
+  "isobmff",
+] }
+craft-video = { git = "https://github.com/storytold/craft-libs", rev = "7d318385bc28770d45c5da2f2e5d1a82eed6ee95", features = ["prores", "dnx", "threads"] }
+# craft's decoders split a frame over the pool they are run in: one of their own, below the drawing thread's priority
+rayon = "1.12"
 ffmpeg-sys-next = { version = "9", optional = true, default-features = false, features = ["avcodec", "avformat", "swscale"] }
 
 # the outside renderer's browser (feature `cef`): its version names the CEF build it binds (+158.0.7)
@@ -205,10 +216,18 @@ web-time = "1.1.0"
 [target.'cfg(target_arch = "wasm32")'.dev-dependencies]
 wasm-bindgen-test = "0.3.80"
 
+# the reference answer for colour/camera.rs's Log curves and camera gamuts in `cargo test`: a pure-Rust port of
+# OpenColorIO (BSD-3-Clause) with the ACES studio config built in. Tests only, pinned: never in a build MOGA ships,
+# nor in Wasm (docs/decisions/colour.md#camera-log)
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+ocio = "=0.3.1"
+
 # libav's CUDA frames copied into Vulkan memory on the GPU (src/linux_surface.rs): ash as wgpu-hal 31 binds it, and
 # libcuda opened at run time, as libav opens it, so a machine without NVIDIA's driver still starts
 [target.'cfg(target_os = "linux")'.dependencies]
 ash = { version = "0.38", optional = true }
+# the decoding pool's threads lowered below the drawing thread's priority (src/media/craft.rs)
+libc = "0.2"
 
 libloading = { version = "0.9.1", optional = true }
 

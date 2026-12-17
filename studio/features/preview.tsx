@@ -55,7 +55,18 @@ import { PresenceStack } from './presence';
 import { FollowChip } from './follow';
 import { LASSO_STEP, Outline, outlineBox, pickTool } from './preview-pick';
 import { frameCursor, TransformBox, transformCancel, transformCursor, transformMove, transformPress, transformRelease } from './transform-box';
-import { cameraCancel, cameraMiddle, cameraMiddleUp, cameraMove, cameraPress, cameraRelease, cameraTool, cameraWheel, hasCamera } from './camera-tool';
+import {
+  cameraCancel,
+  cameraLeave,
+  cameraMiddle,
+  cameraMiddleUp,
+  cameraMove,
+  cameraPress,
+  cameraRelease,
+  cameraTool,
+  cameraWheel,
+  hasCamera,
+} from './camera-tool';
 import { MotionPathView } from './motion-path';
 import { t as tr } from 'nsh/i18n';
 import { TokensPane } from './tokens';
@@ -330,7 +341,7 @@ function Canvas(props: {
           hover.move(e.position.x, e.position.y);
         })}
         onMouseUp={bind((e) => (middleHeld.set(false), cameraMiddleUp(e)))}
-        onMouseLeave={bind(() => (frameCursor.set(null), hover.leave()))}
+        onMouseLeave={bind(() => (cameraLeave(), frameCursor.set(null), hover.leave()))}
         style={{ cursor: middleHeld() ? dragCursor(true) : cameraTool() !== 'select' && hasCamera() ? dragCursor(false) : (frameCursor() ?? ARROW) }}
         onPinch={bind((e: PinchEvent) => props.zoom?.pinch(atFrame(e)))}
         // a wheel moves the canvas, Ctrl/⌘ + wheel zooms it (preview-view.ts); Alt + a mouse wheel steps a frame a notch

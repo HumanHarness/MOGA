@@ -32,8 +32,8 @@
 //   POST /mcp, GET /llms.txt, /llms-full.txt, /cli.js, /cli.tgz      for agents and terminals (mcp.ts)
 //   POST /mcp/projects                       a person's cloud projects, for an agent signed in with OAuth (mcp-projects.ts)
 //   /.well-known/oauth-*, /oauth/register|authorize|callback|token   that sign-in (oauth.ts)
-//   GET  /v1/stage/<hash>                    its live preview: each component built and set in a document a stage loads
-//                                            (hub/stage.ts); counts no import, kept once built
+//   GET  /v1/builds/<hash>                   compiled modules and schemas by tag, no import counted
+//   GET  /v1/stage/<hash>                    legacy stage response for previous clients
 //   POST /v1/packages                        publish: the .mogapkg as the body              (signed in)
 //                                            (a bundle's media go first as chunks, PUT /v1/chunks/<hash>: the
 //                                            package lists their pieces in remote; ops/package-format.ts)
@@ -114,7 +114,7 @@ import { compareVersions, refreshLatest } from './versions.ts';
 export { compareVersions } from './versions.ts';
 
 export { dayOf, RANKINGS, RISING_FLOOR, type Ranking } from './listing.ts';
-import { STAGE_FORMAT, stageOf } from './stage.ts';
+import { componentResponse } from './builds.ts';
 
 export type { D1, Env, R2 } from './base.ts';
 
@@ -225,28 +225,6 @@ async function blob(env: Env, ctx: Ctx, req: Request, hash: string): Promise<Res
   );
   if (v.visibility === 'private') for (const [k, x] of Object.entries(PRIVATE)) r.headers.set(k, x);
   return r;
-}
-
-/** A listed version's live preview (hub/stage.ts), built the first time it is asked for and kept in the bucket. */
-async function stage(env: Env, hash: string): Promise<Response> {
-  if (!/^sha256-[0-9a-f]{64}$/.test(hash)) return fail(400, 'not a package hash');
-  const v = await env.DB.prepare(
-    `SELECT v.state, p.listed FROM versions v JOIN packages p ON p.name = v.name WHERE v.hash = ? ORDER BY v.state = 'listed' DESC LIMIT 1`,
-  )
-    .bind(hash)
-    .first();
-  if (!v) return fail(404, 'no such package');
-  if ((v.state !== 'listed' && v.state !== 'pending') || !v.listed) return fail(410, 'taken down');
-  const key = `stage/${STAGE_FORMAT}/${hash}.json`;
-  const headers = { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'public, max-age=3600', ...cors };
-  const kept = await env.BLOBS.get(key);
-  if (kept) return new Response(await kept.arrayBuffer(), { headers });
-  if (!env.BUILD) return fail(503, 'this hub has no esbuild to build previews with');
-  const o = await env.BLOBS.get(`blobs/${hash}.mogapkg`);
-  if (!o) return fail(404, 'no such package');
-  const body = new TextEncoder().encode(JSON.stringify(await stageOf(new Uint8Array(await o.arrayBuffer()), env.BUILD)));
-  await env.BLOBS.put(key, body, { httpMetadata: { contentType: 'application/json' } });
-  return new Response(body, { headers });
 }
 
 async function publish(env: Env, req: Request, who: Who): Promise<Response> {
@@ -739,8 +717,8 @@ async function handle(req: Request, env: Env, ctx: Ctx): Promise<Response> {
       if (mf) return await mediaFile(env, req, mf, (name) => ctx.waitUntil(countDownload(env, name, ipOf(req), req.headers.get('x-moga-project'))));
       const b = /^\/v1\/blobs\/([^/]+)$/.exec(u.pathname);
       if (b) return await blob(env, ctx, req, b[1]);
-      const st = /^\/v1\/stage\/([^/]+)$/.exec(u.pathname);
-      if (st) return await stage(env, st[1]);
+      const st = /^\/v1\/(builds|stage)\/([^/]+)$/.exec(u.pathname);
+      if (st) return await componentResponse(env, st[2], st[1] === 'stage');
       const av = /^\/v1\/avatars\/([^/]+)$/.exec(u.pathname);
       if (av) return await avatar(env, decodeURIComponent(av[1]));
       if (u.pathname.startsWith('/v1/packages/')) {

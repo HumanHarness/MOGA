@@ -5,7 +5,7 @@ import { TAGS_INPUT } from './library-rpc.ts';
 export type FileSource = { path: string } | { name: string; data: string } | { name: string; upload: string };
 
 export type ImportedFile = { name: string; path: string } & (
-  | { kind: MediaKind; id: string; src: string; describe?: string }
+  | { kind: MediaKind; id: string; src: string; describe?: string; folder?: string; files?: number }
   | { kind: 'document'; pages?: number; chars: number; scanned?: true }
   | { kind: 'asset' | 'composition' | 'codebase' | 'skill' | 'component' }
 );
@@ -37,6 +37,10 @@ export const fileImportInputs = {
         description: 'Optional: what it is in a short sentence (a picture: what it shows; music: style, mood, tempo; a sound effect: what it sounds like)',
       },
       tags: TAGS_INPUT,
+      folder: {
+        type: 'string',
+        description: 'Optional: the library folder to file it in ("反馈", "片头/卡片"; made when new), unless the library had it already',
+      },
     },
   },
 } as const;

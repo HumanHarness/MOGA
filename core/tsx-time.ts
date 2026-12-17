@@ -23,11 +23,11 @@ export type Window = { start: number; end: number; parentStart: number };
 
 const refuse = (why: string): AttrWritten => ({ ok: false, why });
 /** Times are the same within half a frame at 120 fps. */
-const SAME = 1 / 240;
-const round = (t: number) => +t.toFixed(6);
+export const SAME = 1 / 240;
+export const round = (t: number) => +t.toFixed(6);
 
 /** A number written as one (`{1.5}`), undefined when not written, null when written another way. */
-function numberOf(el: TsxEl, attr: string): number | undefined | null {
+export function numberOf(el: TsxEl, attr: string): number | undefined | null {
   const src = el.attrs[attr];
   if (src === undefined) return undefined;
   const v = valueOf(src);
@@ -93,15 +93,20 @@ function shiftChildren(el: TsxEl, by: number): TsxEl[] {
     if (!hasTime(c)) {
       const attrs = shiftKeys(c, by);
       // a video or a sound plays from its `start` on its parent's clock, `offset` seconds into its file: moved, or
-      // when it would start before its parent does, shown from further in
+      // when it would start before its parent does, shown from further in: as many source seconds further as it
+      // plays in that time at its speed. One whose speed is keyed or whose time is remapped keeps a start before its
+      // parent's, which the engine reads as it is (its source time is worked out from there), so nothing it shows
+      // moves
       if (c.tag === 'Video' || c.tag === 'Audio') {
         const s = numberOf(c, 'start') ?? 0;
         const o = numberOf(c, 'offset') ?? 0;
+        const written = numberOf(c, 'speed');
+        const speed = c.attrs.time !== undefined || written === null ? null : (written ?? 1);
         if (typeof s !== 'number' || typeof o !== 'number') return { ...c, attrs };
-        if (s + by >= -SAME) attrs.start = num(s + by);
+        if (s + by >= -SAME || speed === null) attrs.start = num(s + by);
         else {
           if (c.attrs.start !== undefined) attrs.start = num(0);
-          attrs.offset = num(o - (s + by));
+          attrs.offset = num(o - (s + by) * speed);
         }
         if (attrs.start === '{0}' && c.attrs.start === undefined) delete attrs.start;
       }

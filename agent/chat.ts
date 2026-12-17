@@ -7,19 +7,24 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { skillsFor, type Skill } from './skills.ts';
-import { noteAsks, threadBrief } from './note-asks.ts';
+import { noteAsks } from './note-asks.ts';
 export type { Skill } from './skills.ts';
 import type { Project } from '../ops/project.ts';
 import { Library, type Example } from '../ops/library.ts';
 import { elementsAbout, keysTags, mentionAttrs, noteOnTag, notesOf, type Keys } from '../ops/feedback.ts';
 import { elementTimeAttrs, whereAttrs, whereOf } from '../ops/where.ts';
-import { trail } from '../ops/trail.ts';
-import { motionPresets } from '../ops/motion-presets.ts';
+import { tsxElementRef, tsxPointed, tsxShown, POINT_STYLE, type Shown } from './tsx-pointed.ts';
+import { tsxWhere } from '../ops/tsx-where.ts';
+import { tsxSource, tsxSummary } from '../ops/tsx-list.ts';
+import { motionOf, trailOf } from './pointed-context.ts';
 import * as versions from '../ops/history.ts';
 import { thisDevice, type Device } from '../ops/device.ts';
 import { readOr, throttled, writeWhole } from './chat-files.ts';
-import { mediaKind, probeReference } from '../ops/references.ts';
-import { describedLine, descriptionOf, readDescriptions, shownIn } from '../ops/descriptions.ts';
+import { kindInMedia, probeReference } from '../ops/references.ts';
+import { keptAttrs } from '../ops/kept-files.ts';
+import { filePath } from '../ops/media-ids.ts';
+import { mediaLines } from './media-lines.ts';
+import { describedLine, descriptionOf, shownIn } from '../ops/descriptions.ts';
 import { codebases, inside, roleOf, splitCodeId, summarize } from '../ops/codebases.ts';
 import { CITING, documentRef, GUIDE, siteRef } from './ref-material.ts';
 import { at, pathOf, readOwn, usesOf } from '../ops/tokens.ts';
@@ -42,7 +47,7 @@ import { Assignments } from './assignments.ts';
 import { Held, type Later } from './held.ts';
 import { lateAnswer, questionMs, recommended } from './ask.ts';
 export { checkClaims } from './claims.ts';
-import { compositionNow, pickLists } from './composition-index.ts';
+import { compositionNow, isPointed, pickLists, tsxShownLines } from './composition-index.ts';
 import { failure, type Failure } from './limits.ts';
 import { projectNow } from './project-now.ts';
 import { startWorking, stopWorking } from './working.ts';
@@ -159,8 +164,11 @@ export const APPEND_ONLY = new Set<EngineId>(['deepseek', 'api']);
 export const COMPACT_AT = Number(process.env.MOGA_COMPACT_AT) || 48_000;
 /** How many elements a pointed moment or note brings in full; the rest are named. */
 const POINTED_MAX = 10;
-/** An api conversation as the model last read it, how big it was, and the composition's index the agent last had. */
-type Context = { transcript: Transcript; tokens: number; seen?: { composition: string; index: string } };
+/** An api conversation as the model last read it, how big it was, and the composition's index the agent last had (a
+ * session engine's file holds only that). The index keeps the form (indexFor) the first message on the composition
+ * asked for, so each later change is a diff of like with like. */
+type Context = { transcript: Transcript; tokens: number; seen?: Seen };
+type Seen = { composition: string; index: string; pointed?: boolean };
 const now = () => new Date().toISOString();
 const newId = (p: string) => p + Date.now().toString(36) + crypto.randomBytes(2).toString('hex');
 
@@ -203,7 +211,7 @@ export class Chats {
       return undefined;
     }
   }
-  private keep(id: string, x: Context) {
+  private keep(id: string, x: Context | { seen: Seen }) {
     writeWhole(this.file(id).replace(/\.json$/, '.context'), JSON.stringify(x));
   }
   /** A conversation grown too long, made short: the turns before the last one become a summary of what was asked,
@@ -240,8 +248,8 @@ export class Chats {
   }
   /** What changed in a composition's index since the agent last had it: each line gone (-) and new (+), a changed
    * layer's two lines together. '' when nothing did. */
-  private changed(name: string, before: string): string {
-    const now = this.current(name);
+  private changed(name: string, before: string, pointed = false): string {
+    const now = this.current(name, pointed);
     if (now === before) return '';
     const a = before.split('\n');
     const b = now.split('\n');
@@ -342,13 +350,17 @@ export class Chats {
       if (s) parts.push(brief ? `<skill name="${s.name}"/>` : `<skill name="${s.name}">\n${s.body}\n</skill>`);
     }
     if (!brief) parts.push(...asks.look, ...this.guide(c, m));
-    for (const q of m.quotes ?? []) parts.push(this.quotePart(c.messages, q, brief));
-    for (const r of m.refs ?? []) parts.push(this.refPart(r, c.composition, brief));
     // the composition the person is on, as it is now, so a turn starts editing instead of reading it; on none, the project
     const on = m.refs?.find((r) => r.kind === 'composition' && r.focus)?.id ?? c.composition;
+    const pointed = isPointed(m);
+    const shown = !brief && now === undefined && on ? { composition: on, lines: tsxShownLines(this.project, on, pointed) } : undefined;
+    for (const q of m.quotes ?? []) parts.push(this.quotePart(c.messages, q, brief, shown));
+    for (const r of m.refs ?? []) parts.push(this.refPart(r, c.composition, brief));
     if (!brief)
       parts.push(
-        on ? (now ?? this.current(on) + (APPEND_ONLY.has(c.engine) && !c.mode && !c.orchestrator ? '\n' + this.catalog() : '')) : projectNow(this.project),
+        on
+          ? (now ?? this.current(on, pointed) + (APPEND_ONLY.has(c.engine) && !c.mode && !c.orchestrator ? '\n' + this.catalog() : ''))
+          : projectNow(this.project),
       );
     // an orchestrator sees its open assignments on every message, to send a follow-up to the one it follows, and what
     // the person said to any of them directly since its last turn (told then, never waking it by itself)
@@ -358,26 +370,26 @@ export class Chats {
   }
 
   /** The words the engine gets for one quote of a message (compose), and what its chip shows on hover (prompt_preview). */
-  quotePart(messages: Message[], q: Quote, brief = false): string {
+  quotePart(messages: Message[], q: Quote, brief = false, shown?: Shown): string {
     const src = q.kind === 'message' ? messages.find((x) => x.id === q.message) : undefined;
     if (q.kind === 'message') return `<quote from="${src?.role ?? 'unknown'}">${q.excerpt ?? src?.text ?? ''}</quote>`;
     if (q.kind === 'moment') {
       const attrs = `composition="${q.composition}" t="${q.t.toFixed(3)}"${q.to !== undefined ? ` to="${q.to.toFixed(3)}"` : ''}${q.region ? ` region="x ${Math.round(q.region.x)}, y ${Math.round(q.region.y)}, w ${Math.round(q.region.w)}, h ${Math.round(q.region.h)} (composition pixels)"` : ''}`;
       const about = { t: q.t, to: q.to, layers: q.layers, track: q.track, region: q.region };
       const short = `<moment ${attrs}${q.layers?.length ? ` elements="${q.layers.join(', ')}"` : ''}${q.track ? ` track="${q.track}"` : ''}/>`;
-      return (brief ? short : this.pointed('moment', attrs, q.composition, about)) + keysTags(q.keys);
+      return (brief ? short : this.pointed('moment', attrs, q.composition, about, '', undefined, shown)) + keysTags(q.keys);
     }
     if (q.kind === 'note') {
       if (q.on) return noteOnTag(this.project, q.on, q.id);
       const n = notesOf(this.project, q.composition).find((x) => x.id === q.id);
-      return n ? this.noteRef('note', q.composition, n, brief) : `<note id="${q.id}" composition="${q.composition}"/>`;
+      return n ? this.noteRef('note', q.composition, n, brief, shown) : `<note id="${q.id}" composition="${q.composition}"/>`;
     }
     const e = new Library(this.project).examples().find((x) => x.id === q.id);
     return e ? `<example ${exampleAttrs(e)}>${e.note}</example>` : `<example id="${q.id}"/>`;
   }
 
-  private current(name: string): string {
-    return compositionNow(this.project, name);
+  private current(name: string, pointed = false): string {
+    return compositionNow(this.project, name, pointed);
   }
 
   private catalog(): string {
@@ -397,10 +409,21 @@ export class Chats {
     about: { t: number; to?: number; layer?: string; layers?: string[]; track?: string; region?: Region },
     text = '',
     self?: string,
+    inPrompt?: Shown,
   ): string {
     let where = '';
     let body = '';
     try {
+      const tsx = tsxWhere(this.project, composition);
+      if (tsx) {
+        // cited the way a code tool cites code: the file, each element's lines and times (agent/tsx-pointed.ts)
+        const got = tsxPointed(tsx, about, POINT_STYLE, inPrompt?.composition === composition ? inPrompt.lines : 0);
+        body = [got.body, ...tsxShown(this.project, tsx, got.els).map((l) => '\n  ' + l)].join('');
+        const story = trailOf(this.project, composition, [...new Set(got.els.flatMap((e) => [e.name, e.ref]))], self);
+        if (story) body += '\n  ' + story;
+        where = whereAttrs(whereOf(this.project, composition, about)) + got.attrs + (story ? '' : ' trail="none"');
+        return `<${tag} ${attrs}${where}>${text}${body}${body ? '\n' : ''}</${tag}>`;
+      }
       const doc = this.project.get('compositions', composition);
       const w = whereOf(this.project, composition, about); // as list_notes, inbox and trail give it (ops/where.ts)
       where = whereAttrs(w);
@@ -412,11 +435,11 @@ export class Chats {
       body = found.map((b) => '\n  ' + b).join('');
       if (!picked) where += ` elements-here="${[...ids].reverse().join(', ')}"`;
       else if (found.length < ids.length) where += ` elements="${ids.join(', ')}"`;
-      const motion = this.motionOf(found.join('\n'));
+      const motion = motionOf(this.project, found.join('\n'));
       if (motion) body += '\n  ' + motion;
       // what the pictures and clips about it show there, as described: no look needed to know
       for (const line of shownIn(this.project, composition, ids, about.t, about.to)) body += '\n  ' + line;
-      const story = this.trailOf(composition, ids, self);
+      const story = trailOf(this.project, composition, ids, self);
       if (story) body += '\n  ' + story;
       else where += ' trail="none"';
     } catch {
@@ -424,57 +447,6 @@ export class Chats {
       if (ls.length) where = ` elements="${ls.join(', ')}"`;
     }
     return body || text ? `<${tag} ${attrs}${where}>${text}${body}${body ? '\n' : ''}</${tag}>` : `<${tag} ${attrs}${where}/>`;
-  }
-
-  /** The motion presets the pointed elements use, each step measured (what list_motion says of them), so a change to
-   * their timing needs no listing first. Only those: every preset of their role by settle time made the model weigh
-   * them all and think longer than the read it saved (live A/B). '' when they use none. */
-  private motionOf(text: string): string {
-    const all = motionPresets(this.project);
-    const named = new Set([...text.matchAll(/"use":"([\w-]+)"/g)].map((m) => m[1]));
-    const used = all.filter((m) => named.has(m.name));
-    if (!used.length) return '';
-    const round = (x: unknown) => (typeof x === 'number' ? +x.toFixed(3) : x);
-    const lines = used.map(
-      (m) =>
-        `${m.name} (${m.role}): ${JSON.stringify(
-          m.steps.map((s) => {
-            const st = s as Record<string, unknown>;
-            return Object.fromEntries(
-              ['prop', 'from', 'to', 'by', 'ease', 'at', 'overshoot', 'settle'].filter((k) => st[k] !== undefined).map((k) => [k, round(st[k])]),
-            );
-          }),
-        )}`,
-    );
-    return `<motion-used>\n    ${lines.join('\n    ')}\n  </motion-used>`;
-  }
-
-  /** The trail of the feedback on some elements (and the note pointed at), what trail answers for them: each note
-   * with a thread, a verdict or kept values, compactly. '' when none has any. */
-  private trailOf(composition: string, ids: string[], self?: string): string {
-    const on = new Set(ids);
-    const notes = trail(this.project, composition).notes.filter(
-      (n) =>
-        (n.id === self || (n.layer && on.has(n.layer)) || n.layers?.some((l) => on.has(l))) &&
-        (n.thread.length || n.review || n.keep?.length || n.attempts?.length),
-    );
-    if (!notes.length) return '';
-    const brief = notes.map((n) => ({
-      id: n.id,
-      text: n.text,
-      status: n.status,
-      ...(n.layer ? { layer: n.layer } : {}),
-      ...(n.review ? { review: n.review } : {}),
-      ...(n.thread.length
-        ? {
-            thread: n.thread.map(threadBrief),
-          }
-        : {}),
-      ...(n.keep?.length ? { keep: n.keep } : {}),
-    }));
-    let json = JSON.stringify(brief);
-    if (json.length > 3000) json = json.slice(0, 3000) + '…';
-    return `<trail>${json}</trail>`;
   }
 
   /** Each named layer of a composition as it is now: its scene, JSON Patch path and fields, and what it takes from its
@@ -502,10 +474,10 @@ export class Chats {
     });
   }
 
-  private noteRef(tag: 'note' | 'mention' | 'looking-at', composition: string, n: ReturnType<typeof notesOf>[number], brief = false): string {
+  private noteRef(tag: 'note' | 'mention' | 'looking-at', composition: string, n: ReturnType<typeof notesOf>[number], brief = false, shown?: Shown): string {
     const attrs = `id="${n.id}" composition="${composition}" t="${n.t}"${n.to !== undefined ? ` to="${n.to}"` : ''}${n.layer ? ` element="${n.layer}"` : ''}${n.layers?.length ? ` elements="${n.layers.join(', ')}"` : ''}${n.track ? ` track="${n.track}"` : ''}${n.region ? ` region="x ${Math.round(n.region.x)}, y ${Math.round(n.region.y)}, w ${Math.round(n.region.w)}, h ${Math.round(n.region.h)} (composition pixels)"` : ''}${mentionAttrs(n.mentions)} author="${n.author}" status="${n.status}"${n.review ? ` review="${n.review}"` : ''}${n.attempts?.length ? ` attempts="${n.attempts.length}"` : ''}`;
     const head = tag === 'note' ? attrs : `kind="note" ${attrs}`;
-    return (brief ? `<${tag} ${head}>${n.text}</${tag}>` : this.pointed(tag, head, composition, n, n.text, n.id)) + keysTags(n.targets);
+    return (brief ? `<${tag} ${head}>${n.text}</${tag}>` : this.pointed(tag, head, composition, n, n.text, n.id, shown)) + keysTags(n.targets);
   }
 
   /** One @-mention as the agent reads it (compose, and its chip's hover): what it is, and what is known about it (its
@@ -534,6 +506,9 @@ export class Chats {
         return `<${tag} kind="asset" name="${r.id}" type="${a.type ?? ''}" description="${esc(a.description ?? '')}">${verdicts(es)}\n</${tag}>`;
       }
       if (r.kind === 'composition') {
+        const tsx = tsxSource(this.project, r.id) !== null ? tsxSummary(this.project, r.id) : undefined;
+        if (tsx)
+          return `<${tag} kind="composition" name="${r.id}" file="compositions/${r.id}.tsx" title="${esc(tsx.title)}" size="${tsx.width}x${tsx.height}" duration="${tsx.duration}" elements="${tsx.elements}" open-notes="${tsx.openNotes}"/>`;
         const raw = this.project.get('compositions', r.id) as { meta?: { title?: string } };
         const open = notesOf(this.project, r.id).filter((n) => !n.mark && n.status === 'open').length;
         return `<${tag} kind="composition" name="${r.id}" title="${esc(raw.meta?.title ?? r.id)}" open-notes="${open}"/>`;
@@ -543,7 +518,7 @@ export class Chats {
         return e ? `<${tag} kind="example" ${exampleAttrs(e)}>${e.note}</${tag}>` : `<${tag} kind="example" id="${r.id}"/>`;
       }
       if (r.kind === 'reference') {
-        const v = probeReference(this.project.dir, r.id);
+        const v = probeReference(this.project.dir, filePath(this.project.dir, r.id));
         const es = lib.examples({ reference: v.path });
         const d = v.path.startsWith('media/') ? descriptionOf(this.project, v.path) : undefined;
         return `<${tag} kind="reference" path="${esc(v.path)}" duration="${v.duration}" size="${v.width}x${v.height}" fps="${v.fps}">${d ? '\n  ' + describedLine(d) : ''}${es
@@ -593,14 +568,16 @@ export class Chats {
       if (r.kind === 'layer' && (r.composition ?? composition)) {
         // a layer the person pointed at, as it is now, so it can be changed straight away
         const of = (r.composition ?? composition)!;
+        const tsx = tsxWhere(this.project, of);
+        if (tsx) return tsxElementRef(tsx, r.id, tag, of) ?? `<${tag} kind="element" composition="${of}" id="${esc(r.id)}" gone="true"/>`;
         const [block] = this.layerBlocks(this.project.get('compositions', of), [r.id]);
         if (block) return `<${tag} kind="element" composition="${of}">\n  ${block}\n</${tag}>`;
       }
       if (r.kind === 'media') {
-        const d = descriptionOf(this.project, r.id);
-        return d
-          ? `<${tag} kind="media" path="${esc(r.id)}" type="${mediaKind(r.id) ?? ''}">${describedLine(d)}</${tag}>`
-          : `<${tag} kind="media" path="${esc(r.id)}" type="${mediaKind(r.id) ?? ''}" described="no"/>`;
+        const at = filePath(this.project.dir, r.id); // its id (media:<id>, kept through a move) or its path
+        const d = descriptionOf(this.project, at);
+        const attrs = `kind="media" path="${esc(at)}" type="${kindInMedia(at)}"${keptAttrs(this.project.dir, at)}`;
+        return d ? `<${tag} ${attrs}>${describedLine(d)}</${tag}>` : `<${tag} ${attrs} described="no"/>`;
       }
       if (r.kind === 'note' && r.composition) {
         const n = notesOf(this.project, r.composition).find((x) => x.id === r.id);
@@ -619,32 +596,6 @@ export class Chats {
     return `Guides. Before you build a new film or a new part of one, read the one or two guides that fit it, in one call (run lookup { ref: ["skill:<name>", …] }), and follow them. Skip them for an edit to what is there.\n${guides.map((g) => `- ${g.name}: ${g.description}`).join('\n')}`;
   }
 
-  /** The files under media/, one line each: path, length, and what it shows where someone described it. */
-  private mediaLines(): string {
-    const root = path.join(this.project.dir, 'media');
-    const out: string[] = [];
-    const all = readDescriptions(this.project);
-    const walk = (d: string) => {
-      for (const e of fs.existsSync(d) ? fs.readdirSync(d, { withFileTypes: true }) : []) {
-        const f = path.join(d, e.name);
-        if (e.isDirectory()) walk(f);
-        else if (mediaKind(e.name)) {
-          const ref = path.relative(this.project.dir, f).split(path.sep).join('/');
-          let len = '';
-          try {
-            len = mediaKind(e.name) === 'image' ? '' : ` ${+probeReference(this.project.dir, ref).duration.toFixed(1)} s`;
-          } catch {
-            // not a file ffprobe reads: no length
-          }
-          const said = describedLine(descriptionOf(this.project, ref, all));
-          out.push(`- ${ref} (${mediaKind(e.name)}${len})${said ? `: ${said}` : ''}`);
-        }
-      }
-    };
-    walk(root);
-    return out.join('\n');
-  }
-
   /** What the agent is told about the product's codebases, when the project links any. */
   private codeNote(): string {
     const all = codebases(this.project.config);
@@ -659,11 +610,11 @@ export class Chats {
     if (c?.orchestrator) return orchestratorSystem(this.project.name, this.claims);
     // a conversation saved before the rename names its mode lite or cut
     const mode = modeOf(c?.mode);
-    if (mode) return modeSystem(mode, this.project.name, { dir: this.project.dir, media: () => this.mediaLines() });
+    if (mode) return modeSystem(mode, this.project.name, { dir: this.project.dir, media: () => mediaLines(this.project) });
     const parts = [
       `You are the agent inside MOGA, working on the motion-graphics project "${this.project.name}". Read and change the project only through MOGA's tools (they keep its history, its checks and the app in step): search finds or lists anything it holds by kind (compositions, assets, templates, media, references, feedback, rules, tokens, presets, components…), lookup opens one, remove deletes one. Your file tools are for code: the product's codebase and lint/<id>.ts. To change a text file in the project (TASTE.md, a skill, a note), use edit or write, never a shell command: they keep the change readable and wait for the project's lock. Not every MOGA operation is loaded: load_tools lists the others.`,
       `Work quickly, in few steps. Most requests are one or two edits:
-1. Find it. <composition-now> indexes the composition as it is now: the compositions nested in it with their times (each is an element of this composition: pass composition = this one, element = its id), one line per element as a tree, front to back (id, asset, patch path, when it shows, text, own props, motion, keyed props, open feedback), then <assets-used> and <tokens-used> values; a composition in TSX (format="tsx") comes as its source, which is its index. For camera cuts, get_composition { name, cameras: true, frame } gives the active id, gaps and effective [start,end) frames. Add element to inspect a different Camera and edit it by id with edit_elements. Trust it, and read a part in full only for what it leaves out (get_composition { name, element }: keyframes, long props; timeline { composition, t }: what is on screen at a time, each element with its box, center, corners and place in the frame, at a list of times, or over a stretch with t and to, such as a transition). <moment>, <note> and <mention> tags say where the person pointed, with each pointed layer in full. <motion-presets> and <color-roles> list what you can pick from: call search (kind preset or token) only for a preset's steps or another kind of token. Do not call search, taste or features unless the request needs them. To find a picture, clip, sound or component by what it shows, search with words first: one someone looked at before says what it shows (and what happens when, for a clip), and <media-used> says it for those in the composition; look only at what is not described yet, then describe it in the same step as your next call (spans for a clip), so no one looks at it again. Call reads that do not depend on each other together, in one step.
+1. Find it. <composition-now> indexes the composition as it is now: the compositions nested in it with their times (each is an element of this composition: pass composition = this one, element = its id), one line per element as a tree, front to back (id, asset, patch path, when it shows, text, own props, motion, keyed props, open feedback), then <assets-used> and <tokens-used> values; a composition in TSX (format="tsx") comes as its source, which is its index. For camera cuts, get_composition { name, cameras: true, frame } gives the active id, gaps and effective [start,end) frames. Add element to inspect a different Camera and edit it by id with edit_elements. To face along its keyed position, set props {orient:"path",target:null}. For manual rotation clear both with null. Check world.forward at cuts. Trust it, and read a part in full only for what it leaves out (get_composition { name, element }: keyframes, long props; timeline { composition, t }: what is on screen at a time, each element with its box, center, corners and place in the frame, at a list of times, or over a stretch with t and to, such as a transition). <moment>, <note> and <mention> tags say where the person pointed, with each pointed layer in full; a composition they mention is the one their words are about ("this composition"), not the one in <composition-now>. <motion-presets> and <color-roles> list what you can pick from: call search (kind preset or token) only for a preset's steps or another kind of token. Do not call search, taste or features unless the request needs them. To find a picture, clip, sound or component by what it shows, search with words first: one someone looked at before says what it shows (and what happens when, for a clip), and <media-used> says it for those in the composition; look only at what is not described yet, then describe it in the same step as your next call (spans for a clip), so no one looks at it again. Call reads that do not depend on each other together, in one step.
 2. Change it. One edit_elements call for every element you change: props (it sets props an element takes from its asset too), start and end, motion presets, keyframes, order; align and distribute line elements up instead of computing pixels. Adding, removing, moving or renaming an element: edit_tsx, one edit a call; something new reuses an asset judged good (search kind asset). A new film or a complex, continuous scene may also be one code element (add_code: a page whose window.seek(t) draws the whole timeline), written in one call instead of many elements, with no need to split it into components; elements stay selectable one by one in the Studio and a code element is one, so keep words people will change as text elements over it, and declare the values someone may tune as its params (suggested). A part of a code scene worth reusing elsewhere becomes its own component or asset, not copied code. When your turn ends, lint renders what you changed (overflow, overlap, safe area) and sends back any errors: fix them; no separate lint call.
 3. Check. Lint is the check. Do not check again with timeline or look unless the person asked about placement or the change moved something lint cannot see. Then reply in the person's language in a line or two: what you changed where (and at which moment), and the idea behind the change. When the edit finishes the request, pass that reply with the call (reply): if the edit succeeds and lint finds nothing the turn ends there, otherwise you see why and go on.`,
       `Feedback. When the index shows feedback on what you change (feedback:N), read the trail first (every note's thread, each earlier fix and whether it was accepted); with none, skip it. A <note> or <moment> brings the trail of what it points at (<trail>, or trail="none" when there is nothing to read): do not call trail for those elements. Each <element> in it carries its time in the film (time); over a stretch (t to to) also the part of the stretch it is on screen in, on the film's clock (in-range), and that part on the element's own clock (own), where its keyframes' at are counted; for a moment, own is that moment on its own clock. An element with no in-range is not on screen in the stretch. Build on it: do not undo an accepted fix or bring back what the person moved away from (an edit that does gets a reminder in its result); when they ask for an older value or version, set it or restore. When a change answers a note or mark, pass feedback: [its id] on every operation that makes it. Never resolve feedback yourself. When the person says something is good or bad, record it with mark_example (scope and region exactly as pointed) before changing anything. Leave basis out of most edits. Only when a ref a tool answer gave you (a rule:, feedback: or commit: from search, lookup or the trail, or taste) shaped the change, pass basis: [those refs]; a made-up ref fails the edit. Search for them only when the request is about taste or earlier feedback.`,
@@ -731,13 +682,16 @@ export class Chats {
     if (!ok.ok) throw new Error(`${engine.label} is not available: ${ok.detail}`);
     const user = this.message(i);
     const on = user.refs?.find((r) => r.kind === 'composition' && r.focus)?.id ?? c.composition;
-    // an api engine goes on from the conversation as the model last read it (prefix cached): the composition's index
-    // once, then only what changed since the agent last looked (the agent knows its own edits from its tool calls)
+    // an engine goes on from the conversation as the model last read it (an api engine's transcript, prefix cached; a
+    // session engine's resumed session): the composition's index once, then only what changed since the agent last
+    // looked (the agent knows its own edits from its tool calls)
     const api = APPEND_ONLY.has(c.engine);
     let context = api ? this.context(c.id) : undefined;
     if (context && context.tokens > COMPACT_AT) context = this.compact(c, context);
-    const seen = context?.seen;
-    const prompt = this.compose(c, user, false, on && seen?.composition === on ? this.changed(on, seen.index) : undefined);
+    const seen = api ? context?.seen : c.session ? this.context(c.id)?.seen : undefined;
+    const known = on && seen?.composition === on ? seen : undefined;
+    const form = known ? !!known.pointed : isPointed(user);
+    const prompt = this.compose(c, user, false, known ? this.changed(known.composition, known.index, form) : undefined);
     // an engine without a session of this conversation (DeepSeek before this, any engine switched to mid-conversation,
     // whose session cannot carry over) gets the conversation so far, so a switch keeps the thread
     const history =
@@ -849,9 +803,13 @@ export class Chats {
           reply.status = 'done';
           reply.usage = timeTurn(reply.usage, reply.at, this.project.name);
           if (r.model) reply.model = r.model;
+          const seen = on ? { composition: on, index: this.current(on, form), ...(form ? { pointed: true } : {}) } : undefined;
+          if (api && r.transcript) this.keep(c.id, { transcript: r.transcript, tokens: used.read, ...(seen ? { seen } : {}) });
+          // a session the engine started over read only this turn's change: the next message brings the whole index
+          if (!api && r.session)
+            if (seen && (!c.session || r.session === c.session)) this.keep(c.id, { seen });
+            else fs.rmSync(this.file(c.id).replace(/\.json$/, '.context'), { force: true });
           if (r.session) c.session = r.session;
-          if (api && r.transcript)
-            this.keep(c.id, { transcript: r.transcript, tokens: used.read, ...(on ? { seen: { composition: on, index: this.current(on) } } : {}) });
           log('info', 'agent.turn_end', { ...scope, ok: true, ms: reply.usage.ms, data: { ...used.totals(r.model), tools: r.tools.length, ...reply.usage } });
         })
         .catch((e: Error) => {

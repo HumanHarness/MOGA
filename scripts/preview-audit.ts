@@ -12,9 +12,8 @@ import { createContext } from '../ops/context.ts';
 import { tsxComponents } from '../ops/tsx-components.ts';
 import { componentStills } from '../ops/registry/component-frames.ts';
 import { contactSheet } from '../ops/render.ts';
-import { previewHint } from '../ops/component-build.ts';
+import { PREVIEW_SECONDS, previewHint } from '../ops/component-build.ts';
 import { inkOf } from '../ops/ink.ts';
-import { PREVIEW_SECONDS } from '../hub/stage.ts';
 
 type Measure = { ink: number; edge: boolean; motion: number };
 

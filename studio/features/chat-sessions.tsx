@@ -13,7 +13,7 @@ import { chat, chats, deleteChat, renameChat, sessionsOpen, watchSessions, defau
 import { t as tr } from 'nsh/i18n';
 import { ENGINE_NAME } from './chat-message';
 import { modeLabel, nested, NewOrchestrator, titleOf } from './assignments';
-import { importPicked, importPickedPhotos, type Imported } from './imports';
+import { importPicked, importPickedPhotos, toFeedback, type Imported } from './imports';
 import { chatOpen, phone } from './phone-mode';
 
 /** Composer's + button: on a phone opens a bottom sheet to choose from Photos or Files; elsewhere picks files directly. */
@@ -21,7 +21,7 @@ export function AddFilesButton(props: { onPick: (got: Promise<Imported[]>) => vo
   return (
     <If
       when={phone()}
-      else={<IconButton icon="plus" label={tr('chat.add_files')} size="sm" onPress={() => props.onPick(importPicked())} testID="composer-add" />}
+      else={<IconButton icon="plus" label={tr('chat.add_files')} size="sm" onPress={() => props.onPick(importPicked(toFeedback()))} testID="composer-add" />}
     >
       <Picker
         icon="plus"
@@ -31,7 +31,7 @@ export function AddFilesButton(props: { onPick: (got: Promise<Imported[]>) => vo
           { value: 'files', title: tr('library.add_files'), icon: 'plus' },
         ]}
         value=""
-        onChange={(v) => props.onPick(v === 'photos' ? importPickedPhotos() : importPicked())}
+        onChange={(v) => props.onPick(v === 'photos' ? importPickedPhotos(toFeedback()) : importPicked(toFeedback()))}
         testID="composer-add"
       />
     </If>
