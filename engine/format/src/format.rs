@@ -2739,6 +2739,14 @@ fn retimed(p: &Param, s: f64) -> Param {
         ),
         Param::Steps(v) => Param::Steps(v.iter().map(|(at, x)| (at + s, x.clone())).collect()),
         Param::PathOf(f) => f.map(program),
+        Param::Outlines(keys) => Param::Outlines(Arc::new(
+            keys.iter()
+                .map(|k| OutlineKey {
+                    at: k.at + s,
+                    ..k.clone()
+                })
+                .collect(),
+        )),
         Param::ColorIf(c) => Param::ColorIf(Arc::new((
             program(&c.0),
             retimed(&c.1, s),
@@ -2746,7 +2754,7 @@ fn retimed(p: &Param, s: f64) -> Param {
         ))),
         Param::ColorFn(c) => Param::ColorFn(Arc::new(colour(c, s, &program))),
         Param::Pick(c) => Param::Pick(Arc::new((program(&c.0), c.1.clone()))),
-        p => p.clone(),
+        Param::Fixed(_) | Param::Arg(_) => p.clone(),
     }
 }
 
@@ -16326,6 +16334,52 @@ export default (
         assert_eq!(ends[1], kurbo::Point::new(50.0, 100.0));
         // the frames between share nothing with each other, and the keys are drawn from their own paths
         assert_eq!(comp.paths.len(), 1);
+    }
+
+    #[test]
+    fn outline_keys_count_from_the_paths_own_start() {
+        let src = r##"export default (
+  <Composition id="t" width={128} height={128} fps={8} duration={4}>
+    <Path id="p" start={0} fill="#fff" d={[
+      { at: 0, value: "M0 0 L120 0 L120 120 Z" },
+      { at: 0.5, value: "M0 0 L60 0 L60 60 Z" },
+      { at: 1, value: "M0 0 L0 0 L0 0 Z" }
+    ]} />
+  </Composition>
+);"##;
+        let animation = |source: &str| {
+            let out = compile(source);
+            assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+            let comp = out.comp.unwrap();
+            let props = crate::summary::props(&comp, "p", 0.0).unwrap();
+            let d = props.iter().find(|p| p.name == "d").unwrap();
+            assert_eq!(
+                d.stops.iter().map(|k| k.0).collect::<Vec<_>>(),
+                [0., 0.5, 1.]
+            );
+            move |frame: u32| {
+                comp.frame(f64::from(frame) / comp.fps)
+                    .items
+                    .into_iter()
+                    .find_map(|item| match item {
+                        Item::Geometry { path, .. } => Some(path),
+                        _ => None,
+                    })
+                    .unwrap()
+            }
+        };
+        let reference = animation(src);
+        let delayed = animation(&src.replace("start={0}", "start={2}"));
+        let nested = animation(
+            &src.replace("start={0}", "start={1}")
+                .replace("<Path", r#"<Group id="g" start={1}><Path"#)
+                .replace("/>", "/></Group>"),
+        );
+        assert_ne!(reference(0), reference(8));
+        for i in 0..=8 {
+            assert_eq!(delayed(16 + i), reference(i), "path frame {i}");
+            assert_eq!(nested(16 + i), reference(i), "nested frame {i}");
+        }
     }
 
     #[test]
