@@ -46,6 +46,10 @@ export function checkDepth(server: string, colorScheme: 'dark' | 'light', reopen
       if (app.shows('id:error-notice-close')) await press('error-notice-close');
 
       await shot(reopen ? 'reopened' : 'start');
+      if (colorScheme === 'dark') {
+        await press('tsx-layer-card');
+        await shot(reopen ? 'selected-restored' : 'selected');
+      }
       await press('tsx-layer-card-properties');
       const pivot = 'id:tsx-value-card-originZ-key';
       await app.waitFor(pivot);

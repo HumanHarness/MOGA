@@ -1,4 +1,7 @@
 ----------------------------- MODULE LayerDepth -----------------------------
+\* Layer mode: core/layer-depth.ts, ops/registry/tsx-read.ts and studio/features/tsx-transform-3d.ts.
+\* Switch writes: studio/features/timeline-depth.tsx and studio/features/tsx-nodes.tsx.
+\* Virtual lens: engine/format/src/format.rs. Numeric projection and picking use engine/format/src/boxes.rs tests.
 EXTENDS TLC
 CONSTANTS DropKeys, ChangeLegacy
 VARIABLES doc, previous, future, camera, saved, reopened
