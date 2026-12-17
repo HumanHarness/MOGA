@@ -1,3 +1,5 @@
+import { RightMenu } from '../ui/menu';
+import { layerMenu } from './layer-menu';
 // Navigation and property disclosure are independent. Every editor reads the same file and draft.
 import { nearbyRows, RangeHeader } from './tab-range-header';
 import { seek } from './feedback';
@@ -543,45 +545,47 @@ function LayerRow(props: { layer: TsxEl }) {
   const visible = computed(() => (keys() ? nodes().filter((n) => count(props.layer.id + '/' + n.id)) : nodes()));
   return (
     <View>
-      <Row
-        icon={props.layer.tag === 'Layer' ? 'layers' : nodeIcon(props.layer)}
-        tone={props.layer.tag === 'Camera' ? cameraMark.tone : undefined}
-        keys={count(props.layer.id)}
-        only={keys()}
-        onKeys={() => showKeys(props.layer.id)}
-        properties={!!own()}
-        toggleProperties={() => (keys() ? showKeys(props.layer.id) : toggle(groupKey(props.layer.id)))}
-        fold={
-          nodes().length
-            ? () => {
-                if (keys()) return showKeys(props.layer.id);
-                if (open() && pickedLayer(tsxPick()) === props.layer.id && (tsxPick().kind === 'node' || tsxPick().kind === 'wire'))
-                  pickTsx({ kind: 'layer', layer: props.layer.id });
-                toggle(props.layer.id);
-              }
-            : undefined
-        }
-        open={open()}
-        picked={(tsxPick().kind === 'layer' && pickedLayer(tsxPick()) === props.layer.id) || pickedLayers(tsxPick()).includes(props.layer.id)}
-        title={props.layer.id}
-        count={nodes().length}
-        depth={0}
-        onPress={(e) => {
-          // Shift adds the layer to those picked, ⌘/Ctrl takes it in or out: several layers, their shared values above
-          const how = howOf(e?.modifiers);
-          if (how !== 'only') {
-            const p = tsxPick();
-            const was = p.kind === 'layers' ? p.layers : pickedLayer(p) ? [pickedLayer(p)!] : [];
-            return pickTsx(layersPick(nextSel(was, props.layer.id, how)));
+      <RightMenu items={() => layerMenu(props.layer.id)}>
+        <Row
+          icon={props.layer.tag === 'Layer' ? 'layers' : nodeIcon(props.layer)}
+          tone={props.layer.tag === 'Camera' ? cameraMark.tone : undefined}
+          keys={count(props.layer.id)}
+          only={keys()}
+          onKeys={() => showKeys(props.layer.id)}
+          properties={!!own()}
+          toggleProperties={() => (keys() ? showKeys(props.layer.id) : toggle(groupKey(props.layer.id)))}
+          fold={
+            nodes().length
+              ? () => {
+                  if (keys()) return showKeys(props.layer.id);
+                  if (open() && pickedLayer(tsxPick()) === props.layer.id && (tsxPick().kind === 'node' || tsxPick().kind === 'wire'))
+                    pickTsx({ kind: 'layer', layer: props.layer.id });
+                  toggle(props.layer.id);
+                }
+              : undefined
           }
-          locate(props.layer.id);
-          if (nodes().length) reveal(props.layer.id);
-          if ((sections()?.groups.get(props.layer.id)?.length || sections()?.consoleLayer === props.layer.id) && !opened().has(groupKey(props.layer.id)))
-            toggle(groupKey(props.layer.id));
-          pickTsx({ kind: 'layer', layer: props.layer.id });
-        }}
-        testID={`tsx-layer-${props.layer.id}`}
-      />
+          open={open()}
+          picked={(tsxPick().kind === 'layer' && pickedLayer(tsxPick()) === props.layer.id) || pickedLayers(tsxPick()).includes(props.layer.id)}
+          title={props.layer.id}
+          count={nodes().length}
+          depth={0}
+          onPress={(e) => {
+            // Shift adds the layer to those picked, ⌘/Ctrl takes it in or out: several layers, their shared values above
+            const how = howOf(e?.modifiers);
+            if (how !== 'only') {
+              const p = tsxPick();
+              const was = p.kind === 'layers' ? p.layers : pickedLayer(p) ? [pickedLayer(p)!] : [];
+              return pickTsx(layersPick(nextSel(was, props.layer.id, how)));
+            }
+            locate(props.layer.id);
+            if (nodes().length) reveal(props.layer.id);
+            if ((sections()?.groups.get(props.layer.id)?.length || sections()?.consoleLayer === props.layer.id) && !opened().has(groupKey(props.layer.id)))
+              toggle(groupKey(props.layer.id));
+            pickTsx({ kind: 'layer', layer: props.layer.id });
+          }}
+          testID={`tsx-layer-${props.layer.id}`}
+        />
+      </RightMenu>
       <If when={own()}>
         <LayerValues only={keys()} layer={props.layer} more={open() && visible().length > 0} />
       </If>

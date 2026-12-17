@@ -26,7 +26,16 @@ import { descriptionOf, leftOutGroups, nameOf, publishable, type Picked as Picke
 
 /** What is being published: a component (tag), library items picked (items) or a library folder (folder) as a bundle,
  * or the whole project (whole). */
-const publishing = signal<{ tag?: string; folder?: string; items?: { kind: string; name: string }[]; whole?: boolean; title: string } | null>(null);
+type Placement = { composition: string; element: string; expected: string };
+const publishing = signal<{
+  placement?: Placement;
+  included?: string;
+  tag?: string;
+  folder?: string;
+  items?: { kind: string; name: string }[];
+  whole?: boolean;
+  title: string;
+} | null>(null);
 type BundleItem = { kind: BundleKind; name: string };
 /** A folder's bundle as it would be packed: what goes in and what is left out, with why. */
 const bundled = signal<{ items: BundleItem[]; skipped: { kind: string; name: string; why: string }[]; brought?: string[] } | null>(null);
@@ -49,14 +58,16 @@ const pubVisibility = signal<'private' | 'request'>('private');
  * its package is). */
 const pubSpace = signal('');
 /** Starts the tags from what the package would carry by default. */
-function startTags(target: RpcInput<'package_tags'>, w: Win) {
+function startTags(target: RpcInput<'package_tags'> | null, w: Win) {
   pubVisibility.set('private');
   // whose space it may go to: one's organizations, read again (one joined since shows)
   void loadOrgs();
   pubTags.set([]);
   pubTagDraft.set('');
+  if (!target) return;
   rpc('package_tags', target, w).then(
     (r) => {
+      if (publishing()?.placement) return;
       pubTags.set(r.tags);
       // what describe said of a component starts its description, unless one was typed already
       if (r.description && !pubDescription().trim()) pubDescription.set(r.description);
@@ -91,6 +102,20 @@ export function startPublish(tag: string, title: string, description = '') {
     pubError.set('');
     startTags({ tag }, here());
     publishing.set({ tag, title });
+  });
+}
+
+export function startPublishLayer(placement: Placement, included: string) {
+  requireSignIn(() => {
+    pubName.set('');
+    pubTitle.set(placement.element);
+    pubCover.set(null);
+    pubVersion.set('1.0.0');
+    pubDescription.set('');
+    pubError.set('');
+    pubSpace.set('');
+    startTags(null, here());
+    publishing.set({ placement, included, title: placement.element });
   });
 }
 
@@ -168,13 +193,15 @@ async function publish() {
     const r = await rpc(
       'hub_publish',
       {
-        ...(p.whole
-          ? { whole_project: true, ...(composition ? { composition } : {}) }
-          : p.items
-            ? { items: p.items }
-            : p.folder
-              ? { folder: p.folder }
-              : { tag: p.tag }),
+        ...(p.placement
+          ? p.placement
+          : p.whole
+            ? { whole_project: true, ...(composition ? { composition } : {}) }
+            : p.items
+              ? { items: p.items }
+              : p.folder
+                ? { folder: p.folder }
+                : { tag: p.tag }),
         version: pubVersion().trim(),
         ...(pubTitle().trim() ? { title: pubTitle().trim() } : {}),
         ...(pubName().trim() || p.tag ? { name: pubName().trim() || p.tag } : {}),
@@ -278,13 +305,18 @@ export function PublishDialog() {
             <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{tr('account.bundle_limits')}</Text>
           </View>
         ) : null}
+        {publishing()?.included ? (
+          <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground" testID="publish-includes">
+            {publishing()?.included}
+          </Text>
+        ) : null}
         {publishing()?.whole ? <WholeProject /> : null}
         <Labeled label={tr('account.package_name')}>
           <TextField
             value={pubName()}
             onChange={pubName.set}
             label={tr('account.package_name')}
-            placeholder={publishing()?.tag ?? 'my-kit'}
+            placeholder={publishing()?.placement ? '@scope/name' : (publishing()?.tag ?? 'my-kit')}
             testID="publish-name"
           />
         </Labeled>
@@ -377,7 +409,7 @@ export function PublishDialog() {
             pubBusy() ||
             !pubVersion().trim() ||
             ((!!publishing()?.folder || !!publishing()?.items) && (!pubName().trim() || !bundled()?.items.length)) ||
-            (!!publishing()?.whole && !pubName().trim())
+            ((!!publishing()?.whole || !!publishing()?.placement) && !pubName().trim())
           }
           onPress={() => void publish()}
           testID="publish-go"

@@ -47,6 +47,9 @@ fn fields<'a, 'b>(x: &'a Expression<'b>) -> Option<Vec<(String, &'a Expression<'
 }
 impl Compiler<'_, '_> {
     pub(super) fn on_control_clock(&self) -> bool {
+        if self.in_component {
+            return self.clip.is_empty();
+        }
         self.clip.len() == 1
             || (self.clip.len() == 2 && self.layer.is_some() && self.clip[1].0 == 0.)
     }

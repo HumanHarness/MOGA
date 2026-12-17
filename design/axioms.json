@@ -529,6 +529,7 @@
         "ops/presence-view.ts",
         "core/clients.ts",
         "ops/item-covers.ts",
+        "ops/layer-package.ts",
         "ops/refs.ts",
         "cli/",
         "mcp/",

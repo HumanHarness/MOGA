@@ -6249,7 +6249,19 @@ impl Compiler<'_, '_> {
                 (vec![], vec![])
             };
             let errors_before = self.out.errors();
+            // Untimed component groups share the instance clock. Keep each group's inputs
+            // local to its children, while graph nodes read the inputs of their layer's siblings.
+            let outer_inputs = (self.in_component && self.layer.is_none()).then(|| {
+                (
+                    std::mem::take(&mut self.controls),
+                    std::mem::take(&mut self.typed),
+                )
+            });
             let written = self.children(el, &id);
+            if let Some((controls, typed)) = outer_inputs {
+                self.controls = controls;
+                self.typed = typed;
+            }
             let mut children = match self.inputs(el, kind, &tag, &id) {
                 Some(taken) => {
                     if !written.is_empty() {
@@ -6574,8 +6586,7 @@ impl Compiler<'_, '_> {
     // Called only after every argument was checked. A forward or self reference
     // cannot resolve. Keep layout, per-copy values and retimed sources local.
     fn remember_inputs(&mut self, id: &str, props: &Props, component: Option<&Component>) {
-        if self.in_component
-            || self.clip.len() != 1
+        if self.clip.len() != usize::from(!self.in_component)
             || self.layer.is_some()
             || [
                 "start", "duration", "time", "speed", "offset", "loop", "inPoint",
@@ -10930,6 +10941,10 @@ impl Node {
         texts: &[TextArg],
     ) -> Param {
         match v {
+            // settle looks up a parent among the already qualified sibling ids of this instance.
+            Param::Fixed(Value::Str(id)) if k == "parent" && !id.is_empty() => {
+                Param::Fixed(Value::Str(format!("{prefix}/{id}")))
+            }
             Param::Expr(p)
                 if p.uses_arg
                     && let Some(Expr::Arg(i)) = p.written()
@@ -18212,6 +18227,30 @@ export default (
 
     /// What an instance fills in keeps only its instructions once nothing can change it; one that still reads an
     /// element's size keeps what it was written as, for the elements it names.
+    #[test]
+    fn each_instance_resolves_its_own_parent() {
+        let files = HashMap::from([
+            (
+                "card.tsx",
+                r#"export default () => (
+              <Group id="card"><Null id="rig" x={20} value={[{at:0,value:4},{at:1,value:10}]} />
+                <Rect id="a" parent="rig" w={t=>prop("rig","value")} h={4} />
+                <Rect id="b" parent={ref("rig")} w={4} h={4} />
+              </Group>
+            );"#,
+            ),
+            (
+                "main.tsx",
+                r#"import Card from "./card.tsx";
+              export default (<Composition id="t" width={400} height={400} fps={24} duration={2}>
+                <Card id="one" /><Card id="two" />
+              </Composition>);"#,
+            ),
+        ]);
+        let out = compile_files("main.tsx", &|p: &str| files.get(p).map(|s| s.to_string()));
+        assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+    }
+
     #[test]
     fn an_instance_keeps_no_expression_it_has_filled_in() {
         let files: HashMap<&str, &str> = HashMap::from([
