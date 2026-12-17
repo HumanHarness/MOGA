@@ -83,8 +83,13 @@ agent sees the same grouping).
 
 <a id="values"></a>
 
-An element's values under its row in the tab column ([studio §21](studio.md#adjust-in-composition)) list the same group
-with the same header and rows, so a text is arranged the same way wherever its values are opened. _Phase 2._
+A text's values under its row in a TSX composition's tab ([nodes TB7](nodes.md)) list the same group with the same
+header and rows, so a text is arranged the same way wherever its values are opened: its own values, then the header
+(split, stagger, mask, +), then its animator's values a step in, unit values named in words and in the catalogue's
+order. split, stagger and unitMask live in the header only, never as rows of their own. The header is one component
+(`studio/features/units-header.tsx`) given the text's animator and a way to write: the timeline reads element_params and
+writes with set_tsx_attrs, the tab reads the open file's tree and writes through the file's edit queue, so an edit there
+is undone with the tab's other edits.
 
 ## 4. Order and spread of the delays
 

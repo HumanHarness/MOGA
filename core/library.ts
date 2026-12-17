@@ -106,7 +106,8 @@ export type SiteCapture = {
 };
 export type Site = SiteCapture & { name: string; captured: string };
 
-export type MediaKind = 'video' | 'image' | 'audio' | 'subtitle' | 'lut';
+/** file: anything else kept as it is, such as a 3D model and its textures, which a code layer loads from /media/. */
+export type MediaKind = 'video' | 'image' | 'audio' | 'subtitle' | 'lut' | 'file';
 
 /** Where a missing file is used: a composition (with the ids of its elements that show it) or an asset. */
 export type MissingUse = { composition: string; elements: string[] } | { asset: string };

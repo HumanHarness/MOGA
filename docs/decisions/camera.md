@@ -336,6 +336,12 @@ three handle modes, named curves and springs as presets, and the source writes t
   tool on, a left drag does that tool; with Alt held, a middle drag pans and the wheel up or down dollies (its notches
   are one move, written when it rests). Without Alt the wheel and the middle button stay the preview's canvas (scroll,
   zoom, pan), which comes first; a right press keeps the preview's menu, so there is no right-drag dolly.
+- **One drag at a time, and none left on** (2026-12-17, #1801). The held value has one camera entry, so a drag still
+  on ends, written as drawn, before another begins (the middle button held while the left one presses). nsh tells
+  only the view under the pointer that a button was let go, so a middle-button pan ends as the pointer leaves the
+  frame, or on the next move over it without the button, rather than waiting for an up it may never hear. Checked by
+  `formal/camera-gesture/CameraGesture.tla` (`pnpm verify:camera-gesture`): with no button down and the wheel at rest
+  nothing is held, each drag writes once, and a write carries its own drag's camera and time.
 - **They edit the document.** Each drag is one operation (`move_camera { camera, at, orbit | pan | dolly }`), held and
   committed as the transform box (TB35) does through the held-value state machine; on a camera with keyframes it sets
   a keyframe at the playhead, as any value does.

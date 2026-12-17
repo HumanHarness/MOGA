@@ -5,7 +5,7 @@ import { View } from 'nsh';
 import type { TimelineRow } from '../../core/timeline-edit-rpc.ts';
 import { CameraFold, KEY_ROW, KeyHeader, KeyLane, keyRowsOf } from './timeline-keys';
 import type { LaneSlot } from './key-pick';
-import { UnitsHeader, UnitsLane } from './timeline-units';
+import { TimelineUnitsHeader, UnitsLane } from './timeline-units';
 import { isUnitsHead } from './unit-rows';
 
 type KeyRow = ReturnType<typeof keyRowsOf>[number];
@@ -15,7 +15,7 @@ function KeyRowHead(props: { row: TimelineRow & { depth?: number }; k: KeyRow })
   return typeof k === 'string' ? (
     <CameraFold row={props.row} group={k} />
   ) : isUnitsHead(k) ? (
-    <UnitsHeader row={props.row} />
+    <TimelineUnitsHeader row={props.row} />
   ) : (
     <KeyHeader row={props.row} param={k} />
   );

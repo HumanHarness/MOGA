@@ -7,7 +7,7 @@ import { clock, span } from './draft';
 import { iconOf, localDetail, refOf, type Row } from './assets-library';
 import { quoteSelection } from './feedback';
 import { iconOfComposition } from '../ui/labels';
-import { compositionIcon, elementLook, layerName } from './labels';
+import { compositionIcon, elementLook, fileIcon, layerName } from './labels';
 import { t as tr } from 'nsh/i18n';
 import { scoped } from '../scope';
 
@@ -219,7 +219,7 @@ export function mentionOptions(query: string): Option[] {
       detail: tr(`chat.media.${m.kind}`),
       search: m.path,
       group: tr('chat.g.assets'),
-      icon: ({ image: 'image', audio: 'music', subtitle: 'type', lut: 'palette' } as const)[m.kind] ?? 'image',
+      icon: m.kind === 'file' ? fileIcon(m.name) : (({ image: 'image', audio: 'music', subtitle: 'type', lut: 'palette' } as const)[m.kind] ?? 'image'),
       ref: { kind: 'media', id: m.id ?? m.path, label: m.name },
     });
   for (const r of mentionRows()) {

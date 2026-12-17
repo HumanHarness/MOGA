@@ -4,6 +4,7 @@
 import { Storage, untracked } from 'nsh';
 import { togglesOne, type Held } from '../ui/held';
 import { type IconName, type Tone } from '../ui/icon';
+import { fileIcon } from './labels';
 import { DEFAULT_ICON, LABELS, LOOK, iconOfComposition, isComponentIcon, type Label } from '../ui/labels';
 import { base, rpc, stillInProject, type Ref } from '../api';
 import { examples, templates } from '../store';
@@ -88,11 +89,13 @@ export const tagFilter = scoped('');
 export const iconOf = (r: Row): IconName =>
   r.kind === 'composition'
     ? iconOfComposition(r.icon)
-    : r.kind === 'media' && r.media
-      ? (MEDIA.find((m) => m.id === r.media)?.icon ?? KIND_ICON.media)
-      : r.kind === 'component' && r.icon && isComponentIcon(r.icon)
-        ? r.icon
-        : KIND_ICON[r.kind];
+    : r.kind === 'media' && r.media === 'file'
+      ? fileIcon(r.name)
+      : r.kind === 'media' && r.media
+        ? (MEDIA.find((m) => m.id === r.media)?.icon ?? KIND_ICON.media)
+        : r.kind === 'component' && r.icon && isComponentIcon(r.icon)
+          ? r.icon
+          : KIND_ICON[r.kind];
 /** A row's icon colour: its label's ink (a row with none, a skill or a rule, keeps the primary). */
 export const inkOf = (r: Row): Tone => (r.label && (LABELS as readonly string[]).includes(r.label) ? LOOK[r.label as Label].ink : 'primary');
 /** A kind in a sentence ("open composition intro"), and as a heading over a list of them. */
