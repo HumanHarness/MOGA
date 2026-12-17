@@ -576,6 +576,8 @@ pub struct Node {
 mod camera_path;
 mod cameras;
 mod controls;
+#[cfg(all(target_arch = "wasm32", feature = "wasm"))]
+mod key_script;
 
 impl Compiler<'_, '_> {
     /// A `<Draw>` or `<Output>`: its id and the nodes its `in` names, `ref("id")` each.
@@ -3207,6 +3209,19 @@ impl Program {
         }
     }
 
+    fn samples(&self, rate: Rate, frames: std::ops::Range<i64>) -> Result<Vec<f64>, String> {
+        frames
+            .map(|frame| {
+                let value = self.run(rate.seconds(frame), 0.0);
+                if value.is_finite() {
+                    Ok(value)
+                } else {
+                    Err(format!("Non-finite result at frame {frame}"))
+                }
+            })
+            .collect()
+    }
+
     pub fn run(&self, t: f64, i: f64) -> f64 {
         self.run_unit(t, i, [0.0, 0.0])
     }
@@ -3275,6 +3290,23 @@ impl Program {
 /// as JavaScript reads a number as a condition: 0 and NaN are false
 fn truthy(v: f64) -> bool {
     v != 0.0 && !v.is_nan()
+}
+
+fn numeric_op(op: BinaryOperator) -> Option<Op> {
+    Some(match op {
+        BinaryOperator::Addition => Op::Add,
+        BinaryOperator::Subtraction => Op::Sub,
+        BinaryOperator::Multiplication => Op::Mul,
+        BinaryOperator::Division => Op::Div,
+        BinaryOperator::Remainder => Op::Rem,
+        BinaryOperator::LessThan => Op::Lt,
+        BinaryOperator::LessEqualThan => Op::Le,
+        BinaryOperator::GreaterThan => Op::Gt,
+        BinaryOperator::GreaterEqualThan => Op::Ge,
+        BinaryOperator::StrictEquality | BinaryOperator::Equality => Op::Eq,
+        BinaryOperator::StrictInequality | BinaryOperator::Inequality => Op::Ne,
+        _ => return None,
+    })
 }
 
 fn bin(op: Op, a: f64, b: f64) -> f64 {
@@ -4504,14 +4536,7 @@ impl Output {
             if frames <= 0 || frames > 36000 / (tracks.len() as i64 + 1) {
                 return Err("A bake can write at most 36000 keys".into());
             }
-            let mut values = Vec::with_capacity(frames as usize);
-            for frame in 0..frames {
-                let value = p.run(comp.time_of(frame), 0.0);
-                if !value.is_finite() {
-                    return Err("Non-finite control result".into());
-                }
-                values.push(value);
-            }
+            let values = p.samples(comp.rate, 0..frames)?;
             tracks.push(serde_json::json!({"element": binding.element, "attr": binding.attr, "values": values}));
         }
         Ok(serde_json::json!({"fps":comp.fps, "tracks":tracks}))
@@ -8765,29 +8790,16 @@ impl Compiler<'_, '_> {
                 })
             }
             Expression::BinaryExpression(b) => {
-                let op = match b.operator {
-                    BinaryOperator::Addition => Op::Add,
-                    BinaryOperator::Subtraction => Op::Sub,
-                    BinaryOperator::Multiplication => Op::Mul,
-                    BinaryOperator::Division => Op::Div,
-                    BinaryOperator::Remainder => Op::Rem,
-                    BinaryOperator::LessThan => Op::Lt,
-                    BinaryOperator::LessEqualThan => Op::Le,
-                    BinaryOperator::GreaterThan => Op::Gt,
-                    BinaryOperator::GreaterEqualThan => Op::Ge,
-                    BinaryOperator::StrictEquality | BinaryOperator::Equality => Op::Eq,
-                    BinaryOperator::StrictInequality | BinaryOperator::Inequality => Op::Ne,
-                    o => {
-                        return bad(
-                            self,
-                            &format!(
-                                "`{}` is not supported; use + - * / %, comparisons (< <= > >= === !==), && || ! and `c ? a : b`",
-                                o.as_str()
-                            ),
-                            b.span,
-                            None,
-                        );
-                    }
+                let Some(op) = numeric_op(b.operator) else {
+                    return bad(
+                        self,
+                        &format!(
+                            "`{}` is not supported; use + - * / %, comparisons (< <= > >= === !==), && || ! and `c ? a : b`",
+                            b.operator.as_str()
+                        ),
+                        b.span,
+                        None,
+                    );
                 };
                 let l = self.lower(&b.left, spec, el);
                 let r = self.lower(&b.right, spec, el);

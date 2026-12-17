@@ -183,6 +183,7 @@ test/isolate.test.ts
 test/key-pick.test.ts
 test/key-shape.test.ts
 test/keyframe-sync.test.ts
+test/keys-from-script.test.ts
 test/kinetic-type.test.ts
 test/labels.test.ts
 test/launch.test.ts

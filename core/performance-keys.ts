@@ -110,13 +110,14 @@ export function performanceKeys({ takes, channel, low = 0, high = 1, glideMs = 1
 // A jump at either cut needs two values at the same instant. The engine approaches the first and
 // plays the last at the cut. Its very first key is special: it also plays at its own time.
 export function applyTake(src: string, take: Take, mapping: Mapping) {
+  const run = keysOf(take, mapping.channel, mapping.glideMs ?? 100);
+  return replaceNumericRange(src, take.from / 1000, take.to / 1000, mappedKeys(before(run, take.to), mapping));
+}
+
+export function replaceNumericRange(src: string, from: number, to: number, replacement: Stop[]) {
   const current = valueOf(src);
   const old: Stop[] | null = current.kind === 'number' ? [{ at: 0, value: current.n }] : current.kind === 'keys' && current.numeric ? current.stops : null;
   if (!old) throw new Error('Choose a numeric literal or numeric keyframes');
-  const from = take.from / 1000;
-  const to = take.to / 1000;
-  const run = keysOf(take, mapping.channel, mapping.glideMs ?? 100);
-  const replacement = mappedKeys(before(run, take.to), mapping);
   for (const [i, k] of old.entries()) {
     if (!Number.isFinite(k.at) || !Number.isFinite(k.value) || (i && k.at < old[i - 1].at)) throw new Error('Choose finite numeric keyframes in time order');
     if (k.ease === 'smooth' || k.ease === 'bezier' || (typeof k.ease === 'string' && k.ease.includes('spring')))

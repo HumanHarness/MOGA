@@ -459,6 +459,9 @@ The timed input recorded during one stretch of a performance. A later take repla
 A text's per-unit motion: how it splits into units (`split`: characters, words, either by script, or lines), how far apart they start (`stagger`) and the unit values keyframed as one unit moves (`unitY`, `unitOpacity`…), every other unit playing the same keyframes in turn. One per text; per-unit fonts, fills or several timings are `<Units>` nodes ([decision](docs/decisions/text-animators.md)).
 _Avoid_: range selector, text effect (for the animator)
 
+**Key script** (关键帧脚本):
+A saved set of formulas and parameters that generates editable keyframes for one element. The keyframes play on their own. A person can change the parameters and generate them again or keep a hand edit and detach the script.
+
 **Keyframe**:
 A value an element's prop moves to at a time, by hand rather than by a motion preset.
 _Avoid_: anim segment

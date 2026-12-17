@@ -891,6 +891,16 @@ op.apply_take:
   de: 'Take angewendet'
   fr: 'Prise appliquée'
   pt: 'Take aplicado'
+op.keys_from_script:
+  en: 'Updated scripted keyframes'
+  zh: '更新脚本生成的关键帧'
+  zh-Hant: '更新腳本產生的關鍵影格'
+  ja: 'スクリプトで生成したキーフレームを更新'
+  ko: '스크립트로 생성한 키프레임 업데이트'
+  es: 'Fotogramas clave del script actualizados'
+  de: 'Per Skript erzeugte Keyframes aktualisiert'
+  fr: 'Images clés du script mises à jour'
+  pt: 'Quadros-chave do script atualizados'
 op.bake_control:
   en: 'Baked control'
   zh: '烘焙控件'

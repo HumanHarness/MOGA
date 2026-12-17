@@ -13,6 +13,8 @@ export type Operation = {
   positional?: string[];
   image?: boolean;
   mutates?: boolean;
+  /** A read-only plan must not checkpoint external edits or notify listeners of a write. */
+  preview?: (input: In) => boolean;
   /** A change that runs long and changes the project through other operations (an agent's turn): it does not hold the
    * project's lock (history.exclusive), or those operations would wait for it. */
   unlocked?: boolean;

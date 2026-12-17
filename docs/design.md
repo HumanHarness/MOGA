@@ -418,6 +418,8 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `core/path-convert.ts`
   - `core/group-layers.ts`
   - `ops/registry/`
+  - `ops/key-script.ts`
+  - `ops/key-script-worker.ts`
   - `ops/operation.ts`
   - `ops/context.ts`
   - `ops/presence-agent.ts`

@@ -55,6 +55,15 @@ export const contracts = {
     model: 'formal/tsx/Refactor',
     monkey: 'tsx-refactor-sync',
   },
+  scripts: {
+    ...room,
+    keep: 'All hand edits to any output and unrelated properties of the same element.',
+    overwrite: 'Replace the generated keys together only on the previewed version with matching output digests.',
+    recovery: 'Preview again after a concurrent edit. Detach the source to keep hand edits or undo the local application.',
+    journey: 'keys-from-script',
+    model: 'formal/keys/Keyframes',
+    monkey: 'collaboration-keyframes',
+  },
   keyframes: {
     ...room,
     keep: 'Other properties and independent recording intervals with a proven common base.',
@@ -236,6 +245,7 @@ export const reviewed = {
       'apply_tool_gesture place_nodes nest_composition use_template',
     ].join(' '),
   },
+  scripts: { person: 'keys_from_script' },
   keyframes: {
     person: 'set_param set_keyframe move_keyframes paste_keyframes delete_keyframes ease_keyframes apply_take',
   },

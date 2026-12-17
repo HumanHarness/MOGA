@@ -705,3 +705,16 @@ phone stay under one frame (16 ms) for a 50 KB file.
   likely way.
 - **A keyframe's own identity**: today one attribute's keyframes are one value; two people adding different keyframes
   to one attribute at once keep the later list. Ids per keyframe would keep both, at the cost of an id on every key.
+
+## Keep the key script and editable result in the composition
+
+<a id="key-scripts"></a>
+_New in #1958._
+
+A version 1 entry in `meta.keyScripts` keeps the source id, full element path, local seconds, numeric parameters and one formula and absolute tolerance per property. `lastApplied` records the input digest, the target and interval digest, and each original static value and key digest. A single TSX change puts the ordinary keys beside that source. Opening, syncing and playing a composition never evaluates these strings. Removing the entry leaves all keys in place.
+
+The local `keys_from_script` operation rounds both ends to the nearest frame and samples the half-open interval. Only a named parameter, local time `t`, local constants and pure arithmetic enter the engine program. Each formula has a 4096-byte limit and a budget of 512 expression nodes counting expanded constants. The operation verifies up to 36,000 scalar values over the element's duration. Fitting is limited to 512 samples per property. Zero tolerance requests per-frame holds. The worker has a five-second deadline and a bounded JS heap. The compiled candidate must match at every whole frame within tolerance, exactly outside. This says nothing about subframes.
+
+First generation requires static properties. Regeneration checks all key digests including the two boundaries, then replaces the entire set together. A changed file, dependency, target, competing source or manual edit stops the write. The source and keys travel and undo together on one copy. Separate edits to the same meta declaration can still conflict during live sync. A mismatched source cannot silently take over a changed curve.
+
+The [CLI journey and comparison](../../.agents/skills/verify-moga/features/keys-from-script.md) and [operation tests](../../test/keys-from-script.test.ts) cover this boundary.

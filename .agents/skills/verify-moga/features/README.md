@@ -17,6 +17,7 @@ One file per user-facing feature. Each has four sections: `Sub-features`, `How t
 | Kinetic type: headline effects, typewriter, decode, word swap, keyword captions (@moga/kinetic-type) | CLI, HTTP, MCP | no | [kinetic-type.md](kinetic-type.md) |
 | Eases between keyframes: speed curves, volume curves, code params | CLI, HTTP, MCP, Studio | no | [keyframe-curves.md](keyframe-curves.md) |
 | Inline controls and native tool panels | CLI, HTTP, MCP, Studio | no | [tool-panels.md](tool-panels.md) |
+| Generate editable keyframes from a key script | CLI | no | [keys-from-script.md](keys-from-script.md) |
 | Recorded input as editable keyframes | CLI, HTTP, MCP, Studio | yes | [performance-keys.md](performance-keys.md) |
 | Grading: adjustment elements (exposure, contrast, curve, LUT) | CLI, HTTP, MCP, Studio | no | [grading.md](grading.md) |
 | Depth space: elements at a z, a camera with a lens (element "@camera"), focus pulls, shared nested compositions | CLI, HTTP, MCP, Studio | no | [depth-space.md](depth-space.md) |

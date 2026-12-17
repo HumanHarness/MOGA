@@ -63,6 +63,7 @@ const KEEP = ['playwright', '@anthropic-ai/claude-agent-sdk', 'esbuild', '@fonts
 async function bundleCli(outfile: string) {
   for (const [entry, out] of [
     ['cli/moga.ts', outfile],
+    ['ops/key-script-worker.ts', path.join(path.dirname(outfile), 'key-script-worker.js')],
     ['engine/convert.ts', path.join(path.dirname(outfile), 'convert.js')],
   ])
     await bundle(path.join(ROOT, entry), out);

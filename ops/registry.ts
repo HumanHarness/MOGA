@@ -2998,7 +2998,7 @@ export const registry = {
     };
     return withScope(scope, async () => {
       const t0 = performance.now();
-      const mutates = !!OPS[name]?.mutates;
+      const mutates = !!OPS[name]?.mutates && !OPS[name].preview?.((input ?? {}) as In);
       // an agent says where it is while it calls (ops/presence-agent.ts); a call never fails for it
       const ended = parent ? () => {} : callStarts(ctx, name, input, mutates);
       try {
@@ -3028,17 +3028,19 @@ export const registry = {
     // a change reads the project (names to ids, who owns what, the composition as it was) while no other process writes
     // it: files are written in place, so a read made while another process (an agent working beside this one) writes
     // the same file would see half of it. Its own writes take the same lock below; prepare (a download) stays outside.
-    const locked = !!op.mutates && !op.unlocked;
+    const mutates = !!op.mutates && !op.preview?.((input ?? {}) as In);
+    const locked = mutates && !op.unlocked;
     const read = async () => {
       let i = structuredClone((input || {}) as In);
       i = renamedArgs(i, op.input as { properties?: Record<string, any> }) ?? i;
       i = nestedTarget(ctx, name, i, op.input as { properties?: Record<string, any> });
       i = byName(ctx, name, i);
       i = checkedInput(op, i);
-      const who = commitOf(ctx, name, op.mutates ? (mayWrite(ctx.project), checkClaims(ctx.project, ctx.by, i)) : i);
+      if (!mutates && op.mutates && !op.preview?.(i)) throw Error('A preview cannot change into a write');
+      const who = commitOf(ctx, name, mutates ? (mayWrite(ctx.project), checkClaims(ctx.project, ctx.by, i)) : i);
       checkChangeRefs(ctx, who);
       // an agent that sets back a value the person moved away from is reminded of that decision (not stopped)
-      const comp = op.mutates && who.author.kind === 'agent' ? (i.composition ?? (name.endsWith('_composition') ? i.name : undefined)) : undefined;
+      const comp = mutates && who.author.kind === 'agent' ? (i.composition ?? (name.endsWith('_composition') ? i.name : undefined)) : undefined;
       const before = comp && ctx.project.list('compositions').includes(comp) ? ctx.project.get('compositions', comp) : null;
       return { i, who, comp, before };
     };
@@ -3051,8 +3053,11 @@ export const registry = {
     // the composition as the change left it is read in the same lock, before another process writes it again
     const after = () => (comp && ctx.project.list('compositions').includes(comp) ? ctx.project.get('compositions', comp) : null);
     let [result, now] = locked
-      ? await history.exclusive(ctx.project, async () => [await change(), after()] as const)
-      : op.mutates
+      ? await history.exclusive(ctx.project, async () => {
+          const result = await change();
+          return [op.preview && result && typeof result === 'object' ? { ...result, commit: history.head(ctx.project)?.id } : result, after()] as const;
+        })
+      : mutates
         ? [await change(), after()]
         : [await op.run(ctx, i, prepared), null];
     if (now) {
@@ -3077,7 +3082,7 @@ export const registry = {
           // a check that cannot run says nothing here; lint says why
         }
     }
-    if (op.mutates && ctx.onChange) ctx.onChange({ op: name, input: i });
+    if (mutates && ctx.onChange) ctx.onChange({ op: name, input: i });
     return result;
   },
 };

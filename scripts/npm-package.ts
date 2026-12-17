@@ -103,10 +103,11 @@ async function buildPackage() {
     metafile: true,
     logLevel: 'warning',
   });
-  // the converter, a program of its own MOGA runs (ops/engine-render.ts converter())
+  // Separate entry points for the converter process and the key script worker.
   const c = await build({
-    entryPoints: [path.join(ROOT, 'engine/convert.ts')],
-    outfile: path.join(OUT, 'dist/convert.js'),
+    entryPoints: [path.join(ROOT, 'engine/convert.ts'), path.join(ROOT, 'ops/key-script-worker.ts')],
+    outdir: path.join(OUT, 'dist'),
+    entryNames: '[name]',
     bundle: true,
     platform: 'node',
     format: 'esm',
