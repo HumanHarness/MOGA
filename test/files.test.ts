@@ -65,10 +65,10 @@ test('the tools read, edit and write project files', async () => {
   assert.equal((await tools.call('ls', {})).text, 'history/\nmoga.json\nnotes/');
   assert.equal((await tools.call('find', { pattern: '**/*.md' })).text, 'notes/a.md');
   assert.equal((await tools.call('grep', { pattern: 'RENAMED', ignoreCase: true })).text, 'moga.json:1: { "name": "renamed" }');
-  const long = Array.from({ length: 3000 }, (_, n) => `line ${n + 1}`).join('\n');
+  const long = Array.from({ length: 3000 }, (_, n) => `L ${n + 1}`).join('\n');
   await tools.call('write', { path: 'long.txt', content: long });
   const page = await tools.call('read', { path: 'long.txt', offset: 2999 });
-  assert.match(page.text, /2999\tline 2999\n\s+3000\tline 3000$/);
+  assert.match(page.text, /2999\tL 2999\n\s+3000\tL 3000$/);
   assert.match((await tools.call('read', { path: 'long.txt' })).text, /read on with offset 2001\]$/);
 });
 
@@ -270,4 +270,105 @@ test('a write is one change of the turn in the history, with the feedback it ans
   // without a message the change says which file it was
   assert.ok((await tools.call('edit', { path: 'compositions/a.tsx', edits: [{ oldText: 'w={10}', newText: 'w={20}' }] })).ok);
   assert.equal(history.head(p)!.message, '改 compositions/a.tsx');
+});
+
+test('read narrows a timeline by track, clip id and half-open frame range, then returns exact editable source', async () => {
+  const dir = project();
+  const file = 'compositions/feed.tsx';
+  const keys = Array.from({ length: 110 }, (_, j) => `{at:${j / 60},value:${j}}`).join(',');
+  const clip = `<Image id="now" src="old.webp" start={6} duration={4} x={[${keys}]} />`;
+  const src = [
+    'export default (<Composition id="feed" fps={60} duration={20} timeline="tracks">',
+    '<Track id="main">',
+    '<Text id="past" text="☕️" duration={6} />' + clip + '<Text id="later" start={10} />',
+    '</Track>',
+    '<Track id="other"><Text id="otherNow" start={5} duration={2} /></Track>',
+    '<Track id="gap"><Text id="a" duration={1} /><Text id="b" start={12} /></Track>',
+    '</Composition>);',
+  ].join('\n');
+  fs.mkdirSync(path.join(dir, 'compositions'));
+  fs.writeFileSync(path.join(dir, file), src);
+  const tools = fileTools(input(dir));
+  const read = (args: Record<string, unknown> = {}) => tools.call('read', { path: file, ...args });
+  const all = await read();
+  assert.match(all.text, /x=\[110 keys\]/);
+  assert.doesNotMatch(all.text, /value:/);
+  const range = { from: 6, to: 10 };
+  const time = await read(range);
+  assert.match(time.text, /3 6–10s main\/now/);
+  assert.match(time.text, /otherNow/);
+  assert.deepEqual(
+    [...time.text.matchAll(/ id="([^"]+)"/g)].map((m) => m[1]),
+    ['feed', 'main', 'now', 'other', 'otherNow'],
+  );
+  assert.doesNotMatch((await read({ ...range, track: 'main' })).text, /otherNow/);
+  assert.equal((await read({ ...range, track: 'other', elements: ['now'] })).text, '[No matching elements]');
+  for (const args of [{ elements: ['now'] }, { elements: ['main/now'] }, { track: 'main', ...range }]) {
+    const result = await read({ ...args, detail: 'full' });
+    assert.equal(result.text, '     3\t' + clip);
+  }
+  assert.equal((await read({ offset: 3, limit: 1 })).text.split('\n')[0], '     3\t' + src.split('\n')[2]);
+  for (const args of [{ elements: [] }, { elements: ['missing'] }, { track: 'now' }, { from: -1 }, { from: 6, to: 6.001 }, { detail: 'overview', offset: 1 }]) {
+    assert.equal((await read(args)).ok, false, JSON.stringify(args));
+  }
+  const edited = await tools.call('edit', { path: file, edits: [{ oldText: clip, newText: clip.replace('old.webp', 'new.webp') }] });
+  assert.ok(edited.ok, edited.text);
+  assert.equal(fs.readFileSync(path.join(dir, file), 'utf8'), src.replace('old.webp', 'new.webp'));
+});
+
+test('read respects parent clocks and ambiguous ids, with source available even during repair', async () => {
+  const dir = project();
+  const file = 'compositions/c.tsx';
+  const src = `export default <Composition id="c" fps={30} duration={20}>
+<Group id="one" start={5} duration={3}><Text id="x" start={1} duration={8} /></Group>
+<Group id="two" start={9}><Text id="x" /></Group>
+</Composition>;`;
+  fs.mkdirSync(path.join(dir, 'compositions'));
+  fs.writeFileSync(path.join(dir, file), src);
+  const read = (args: Record<string, unknown> = {}) => fileTools(input(dir)).call('read', { path: file, ...args });
+  assert.match((await read()).text, /export default/);
+  assert.equal((await read({ elements: ['x'] })).ok, false);
+  assert.match((await read({ elements: ['one/x'], from: 7 })).text, /6–8s one\/x/);
+  assert.equal((await read({ from: 8, to: 9 })).text, '[No matching elements]');
+  fs.writeFileSync(path.join(dir, file), 'export default <Composition id="c" x={[' + '{at:1},'.repeat(300));
+  assert.match((await read()).text, /export default/);
+  assert.equal((await read({ detail: 'overview' })).ok, false);
+});
+
+test('read can resume within a single long line after tool result compaction', async () => {
+  const { compactResult } = await import('../agent/results.ts');
+  const dir = project();
+  const src = '😀'.repeat(32000) + ' end';
+  fs.writeFileSync(path.join(dir, 'line.txt'), src);
+  const hit = await fileTools(input(dir)).call('grep', { path: 'line.txt', pattern: 'end' });
+  assert.match(hit.text, /^line.txt:1: ….* end$/u);
+  assert.ok(hit.text.length < 330);
+  let result = '',
+    column = 1;
+  for (let i = 0; i < 4; i++) {
+    const page = compactResult('read', (await fileTools(input(dir)).call('read', { path: 'line.txt', offset: 1, column })).text);
+    const [line, next] = page.split('\n');
+    result += line!.split('\t')[1]!;
+    if (!next) break;
+    assert.match(next, /read on with offset 1, column \d+\]/);
+    column = Number(/column (\d+)/.exec(next)![1]);
+  }
+  assert.equal(result === src, true);
+});
+
+test('filtered full pages resume on the same source line without repeating a sibling or leaking other clips', async () => {
+  const dir = project();
+  const tools = fileTools(input(dir));
+  const file = 'compositions/m.tsx';
+  fs.mkdirSync(path.join(dir, 'compositions'));
+  const a = '<Text id="a" text="🚲" />';
+  const b = '<Text id="b" text="乙" />';
+  const src = 'export default <Composition id="m" duration={3}>' + a + b + '<Text id="c" /></Composition>;';
+  fs.writeFileSync(path.join(dir, file), src);
+  const q = { path: file, elements: ['a', 'b'], detail: 'full', limit: 1 };
+  const first = await tools.call('read', q);
+  const column = src.indexOf(b) + 1;
+  assert.equal(first.text, '     1\t' + a + '\n[read on with offset 1, column ' + column + ']');
+  const last = await tools.call('read', { ...q, offset: 1, column });
+  assert.equal(last.text, '     1\t' + b);
 });

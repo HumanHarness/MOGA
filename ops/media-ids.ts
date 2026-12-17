@@ -11,6 +11,7 @@ import { interpretation } from '../core/colour-interpretations.ts';
 import type { MediaInfo } from './media-meta.ts';
 import { relPath } from './rel.ts';
 import { coded } from '../core/error-code.ts';
+import { recordedColour } from './camera-metadata.ts';
 import { placeholders } from './placeholder.ts';
 
 /** What a person said about a file, kept with its id (set_media_info): what it is for, its loop, tempo and key, and
@@ -137,7 +138,7 @@ function idAt(t: Table, r: string): string | undefined {
 
 /** The id of the file at p (media/x.webp, /media/x.webp or an absolute path), given one if it has none; undefined
  * when there is no such file. */
-export function idOf(dir: string, p: string): string | undefined {
+export function idOf(dir: string, p: string, importingVideo?: { original?: string }): string | undefined {
   const r = rel(dir, p);
   const had = idAt(mediaTable(dir), r);
   if (had) return had;
@@ -146,7 +147,9 @@ export function idOf(dir: string, p: string): string | undefined {
   const t = { ...mediaTable(dir) };
   const print = fingerprint(f);
   const id = newId(dir, t, r, print.hash);
-  t[id] = { path: r, ...print };
+  // Only the first import may infer an interpretation. A person may since have cleared it.
+  const colour = importingVideo && recordedColour(f, importingVideo.original);
+  t[id] = { path: r, ...print, ...(colour ? { colour } : {}) };
   save(dir, t);
   return id;
 }

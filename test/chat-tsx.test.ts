@@ -40,7 +40,7 @@ test('on a composition written in TSX, a moment, a note and a mention cite the f
   );
   assert.match(
     shown.refs[1],
-    /^<mention kind="composition" name="teaser" file="compositions\/teaser\.tsx" title="Tobs teaser" size="1920x1080" duration="10\.666667" elements="\d+" open-notes="1">\nexport const meta = [^\n]*\n[\s\S]*\n… \(cut: read_tsx \{ path: "compositions\/teaser\.tsx" \} reads it whole\)\n<\/mention>$/,
+    /^<mention kind="composition" name="teaser" file="compositions\/teaser\.tsx" title="Tobs teaser" size="1920x1080" duration="10\.666667" elements="\d+" open-notes="1">\nexport const meta = [^\n]*\n[\s\S]*\n… \(cut: read compositions\/teaser\.tsx by line or element\)\n<\/mention>$/,
   );
   const { POINT_STYLE } = await import('../agent/tsx-pointed.ts');
   const c = tsx.chats.create('deepseek', 'teaser');
@@ -70,4 +70,23 @@ test('on a composition written in TSX, a moment, a note and a mention cite the f
   } finally {
     POINT_STYLE.index = 'auto';
   }
+});
+
+test('the first message, mentions and selections fold large keyframe lists', async () => {
+  const { createContext } = await import('../ops/context.ts');
+  const { registry } = await import('../ops/registry.ts');
+  const { denseFixture } = await import('../scripts/bench-dense.ts');
+  const tsx = createContext(denseFixture(tmpProject(), process.cwd()));
+  const c = tsx.chats.create('deepseek', 'dense');
+  const opening = tsx.chats.compose(c, { id: 'm', role: 'user', text: '看看', at: new Date().toISOString() } as never);
+  const shown = (await registry.run(
+    'prompt_preview',
+    { composition: 'dense', quotes: [{ kind: 'moment', composition: 'dense', t: 22, layers: ['pic7'] }], refs: [{ kind: 'composition', id: 'dense' }] },
+    tsx,
+  )) as { quotes: string[]; refs: string[] };
+  for (const text of [opening, shown.quotes[0]!, shown.refs[0]!]) {
+    assert.match(text, /pic7.*180 keys/);
+    assert.doesNotMatch(text, /at:\s*0\.016667/);
+  }
+  assert.doesNotMatch(shown.quotes[0]!, /pic0/);
 });
