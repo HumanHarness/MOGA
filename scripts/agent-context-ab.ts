@@ -9,6 +9,7 @@
 //   <index>@header  that arm, with an @-mentioned composition's header alone instead of its source (issue #1791)
 //   node scripts/agent-context-ab.ts [reps=2] [arms=whole,outline,bare,auto]   (OPENCODE_GO_API_KEY; NODE_USE_ENV_PROXY=1)
 //   BENCH_MODELS=deepseek-v4.1-flash,deepseek-v4-pro,glm-5.3-flash   BENCH_TASKS=review,words   BENCH_TIMEOUT=300
+//   tobs-type and tobs-action mix local keyframes and layout edits and check both films in examples/tobs.
 //   Tasks: review, words, build, other on the tobs teaser; section, nodes, arc, range, keys, cut on teaser-slash; nested
 //   (a moment in a nested composition) and media (a library picture) on examples/sample; pauses and retake on a
 //   talking-head track composition (issue #1865). dense-range, dense-key, dense-media, dense-track and dense-pair
@@ -18,6 +19,7 @@
 // Writes out/bench/agent-context-ab.json: per conversation done, why not, and per message seconds, requests, tool
 // calls, input, cached and output tokens and its price.
 import { execFileSync } from 'node:child_process';
+import { mixedTasks } from './bench-tobs.ts';
 import { denseFixture, denseTasks } from './bench-dense.ts';
 import { benchKey } from './bench-key.ts';
 import fs from 'node:fs';
@@ -139,6 +141,7 @@ const inChip = (r: Read, id: string) => r.all.find((p) => p.id === id && p.paren
 const KICKER = 'teaser-slash/intro/intro-look/intro-frame/intro-world/kicker';
 const TASKS: Task[] = [
   ...denseTasks,
+  ...mixedTasks,
   {
     // a review: each message points at something
     id: 'review',
