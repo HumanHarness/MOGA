@@ -52,6 +52,7 @@ use oxc_span::{GetSpan, SourceType, Span};
 use serde::Serialize;
 
 use crate::eval::tokens::{self, Scheme, Theme};
+use crate::parse::number;
 use crate::scene::{Frame, Item, LayerBlend, MaskMode, Place};
 use crate::time::{Rate, TICKS, ticks};
 
@@ -10061,17 +10062,6 @@ fn key_name(k: &PropertyKey) -> String {
         PropertyKey::StaticIdentifier(i) => i.name.to_string(),
         PropertyKey::StringLiteral(s) => s.value.as_str().unwrap_or("").to_owned(),
         _ => String::new(),
-    }
-}
-
-fn number(x: &Expression) -> Option<f64> {
-    match x {
-        Expression::NumericLiteral(n) => Some(n.value),
-        Expression::UnaryExpression(u) if u.operator == UnaryOperator::UnaryNegation => {
-            number(unparen(&u.argument)).map(|n| -n)
-        }
-        Expression::ParenthesizedExpression(p) => number(&p.expression),
-        _ => None,
     }
 }
 
