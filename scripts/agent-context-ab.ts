@@ -193,9 +193,14 @@ for (let rep = 0; rep < REPS; rep++)
           const timer = setTimeout(() => chats.stop(chat.id), TIMEOUT);
           let status: string | undefined;
           try {
-            status = (
-              await chats.send({ chat: chat.id, text: turn.text, model, ...(quotes.length ? { quotes } : {}), ...(turn.refs ? { refs: turn.refs } : {}) })
-            ).reply.status;
+            const { reply } = await chats.send({
+              chat: chat.id,
+              text: turn.text,
+              model,
+              ...(quotes.length ? { quotes } : {}),
+              ...(turn.refs ? { refs: turn.refs } : {}),
+            });
+            status = reply.status === 'error' ? `error: ${(reply as { error?: string }).error ?? reply.text}` : reply.status;
           } catch (e) {
             status = `error: ${e instanceof Error ? e.message : e}`;
           }
