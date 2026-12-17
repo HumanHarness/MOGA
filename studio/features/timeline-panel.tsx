@@ -266,6 +266,9 @@ const rowKey = (r: PanelRow) => JSON.stringify(r);
 
 type Switch = 'off' | 'solo' | 'locked' | 'muted' | 'sync';
 
+/** How much of a clip its icon and name keep when it starts left of the stretch shown (px). */
+const LABEL_KEEP = 64;
+
 /** The kinds of clip that play a source, so Alt-drag slips them. */
 const SOURCES = new Set(['video', 'audio', 'composition']);
 
@@ -673,6 +676,8 @@ function Clip(props: {
       onResponderTerminate={terminate}
       testID={`timeline-clip-${c.element}`}
     >
+      {/* a clip that starts left of the shown stretch keeps its icon and name at the lanes' left edge (timeline-view.ts) */}
+      <View style={{ width: Math.max(0, Math.min(scrollPx() - props.x(start()), props.x(end()) - props.x(start()) - LABEL_KEEP)) }} />
       <If when={props.icon}>
         <View class="pr-(--space-1)">
           <Icon name={props.icon!} size={12} tone={picked() ? 'background' : look().onTone} />
