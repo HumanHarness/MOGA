@@ -60,7 +60,26 @@ ff('-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=25', '-f', 'lavfi', '-i', 's
 // a sound whose loudness rises and falls, so its waveform has a shape to compare
 // prettier-ignore
 ff('-f', 'lavfi', '-i', "aevalsrc='0.8*sin(2*PI*220*t)*abs(sin(PI*t/3))|0.4*sin(2*PI*330*t)':s=44100:d=6", '-c:a', 'pcm_s16le', path.join(media, 'tone.wav'));
-const FILES = ['pic.jpg', 'clip.webm', 'tone.wav'];
+// Two flat patches with known Log codes, independent of the moving pattern in testsrc2.
+ff(
+  '-f',
+  'lavfi',
+  '-i',
+  "nullsrc=s=96x48:r=4,geq=lum='if(lt(X,48),105,125)':cb='if(lt(X,24),128,110)':cr='if(lt(X,24),128,150)'",
+  '-t',
+  '1',
+  '-c:v',
+  'libvpx-vp9',
+  '-lossless',
+  '1',
+  '-color_range',
+  'tv',
+  '-colorspace',
+  'bt709',
+  path.join(media, 'log.webm'),
+);
+ff('-f', 'lavfi', '-i', 'color=c=0x866f59:s=96x48', '-frames:v', '1', path.join(media, 'log.png'));
+const FILES = ['pic.jpg', 'clip.webm', 'tone.wav', 'log.webm', 'log.png'];
 
 /** Raw RGB of an encoded picture, with its size. */
 function rgb(bytes: Uint8Array): { w: number; h: number; data: Buffer } {
@@ -164,6 +183,43 @@ test('the tab reads pictures, videos and sounds as the desktop does, and its ope
     const db = psnr(tab, desk);
     seen[`${name} ${JSON.stringify(o)}`] = +db.toFixed(1);
     assert.ok(db >= 35, `${name} ${JSON.stringify(o)}: ${db.toFixed(1)} dB from the desktop's`);
+  }
+  const colour = 'slog3-sgamut3cine';
+  for (const name of ['log.webm', 'log.png']) {
+    const o = { format: 'png' as const, colour };
+    const desk = rgb(await stillOf({ file: path.join(media, name) }, o));
+    const tab = rgb((await inTab(w, 'stillOf', { file: at(name) }, o)) as Uint8Array);
+    assert.deepEqual([tab.w, tab.h], [96, 48]);
+    for (const x of [24, 72]) {
+      const i = 3 * (24 * desk.w + x);
+      const got = tab.data.subarray(i, i + 3),
+        want = desk.data.subarray(i, i + 3);
+      assert.ok(
+        got.every((v, k) => Math.abs(v - want[k]!) <= 3),
+        `${name} at ${x}: ${got.toString('hex')} vs ${want.toString('hex')}`,
+      );
+    }
+  }
+  // A saturated red bar exposes a source Y′CbCr matrix accidentally kept on the RGB output.
+  const red = { at: 1.5, format: 'png' as const, colour };
+  for (const bytes of [
+    await stillOf({ file: path.join(media, 'clip.webm') }, red),
+    (await inTab(w, 'stillOf', { file: at('clip.webm') }, red)) as Uint8Array,
+  ]) {
+    const { w, data } = rgb(bytes);
+    const i = (251 * w + 51) * 3;
+    assert.ok(data[i]! >= 250 && data[i + 1]! <= 3 && data[i + 2]! <= 3, data.subarray(i, i + 3).toString('hex'));
+  }
+  const logStrip = { frames: 2, width: 96, duration: 1, colour };
+  const strip = rgb((await inTab(w, 'stripOf', at('log.webm'), logStrip)) as Uint8Array);
+  const expected = rgb(await stripOf(path.join(media, 'log.webm'), logStrip));
+  assert.deepEqual([strip.w, strip.h], [192, 48]);
+  for (const x of [24, 72, 120, 168]) {
+    const i = 3 * (24 * strip.w + x);
+    assert.ok(
+      strip.data.subarray(i, i + 3).every((v, k) => Math.abs(v - expected.data[i + k]!) <= 6),
+      `Log strip at ${x}`,
+    );
   }
   // a frame off is another picture: the frame before 1.5 s is far from the desktop's frame at 1.5 s
   const off = (await inTab(w, 'stillOf', { file: at('clip.webm') }, { at: 1.46, width: 320, format: 'png' })) as Uint8Array;

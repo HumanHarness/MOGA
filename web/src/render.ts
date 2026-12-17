@@ -139,7 +139,11 @@ export class Renderer extends EventEmitter {
     }
   }
   /** A picture or a video's frame at t for look, decoded in the tab where the desktop asks ffmpeg (ops/registry/look.ts). */
-  mediaStill(file: string, out: string, o: { t?: number; region?: { x: number; y: number; w: number; h: number }; crop?: boolean } = {}): Promise<string> {
+  mediaStill(
+    file: string,
+    out: string,
+    o: { colour?: string; t?: number; region?: { x: number; y: number; w: number; h: number }; crop?: boolean } = {},
+  ): Promise<string> {
     return mediaStill(file, out, o);
   }
   /** Done with a page from page() (lint's render checks, ops/verify.ts): the tab keeps no warm pages, so it closes. */
@@ -225,6 +229,15 @@ export class Renderer extends EventEmitter {
     this.jobs.set(id, Object.assign(job, { stop, finishedP }));
     emit();
     return this.describe(id);
+  }
+  /** A job whose work is a promise (ops/render-jobs.ts work): cancel aborts its signal. */
+  work<A>(
+    kind: string,
+    input: unknown,
+    run: (signal: AbortSignal, progress: Progress) => Promise<A>,
+    o: { shape?: (a: A) => unknown; end?: () => void } = {},
+  ): Job {
+    return this.start(kind, input, (progress) => (signal) => run(signal ?? new AbortController().signal, progress), o);
   }
   describe(id: string): Job {
     const job = this.jobs.get(id);

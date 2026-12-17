@@ -282,8 +282,8 @@ frame. The one SDR change is light pushed past white by an exposure grade: `exam
 _Accepted (2026-12-17, #1811); the curves, gamuts and interpretations are built in `engine/src/colour/camera.rs`, the
 GPU decode in `colour.wgsl` and `yuv.rs` (`Planes::codes`), the interpretation handed to every decoder in
 `media::Media::interpret` (the protocol's `interpret`, `moga-gpu --interpret`), the `colour` field in
-`library/media.json` and the `interpret_media` operation that sets it; the baked looks for thumbnails, the detection
-at import and the Studio's picker are to come._
+`library/media.json` and the `interpret_media` operation that sets it, and the looks baked for desktop and browser stills
+(`camera::cube`, `core/colour-luts/`); the detection at import and the Studio's picker are to come._
 
 Camera Log footage (S-Log3, V-Log, Canon Log, LogC, Apple Log, D-Log, F-Log) is almost never tagged as what it is: the
 files say BT.709 or nothing, so a clip drawn by its tags alone is flat and grey. A **colour interpretation** says what
@@ -352,6 +352,25 @@ curve and one camera gamut, kept with the file. What a clip is drawn as: its int
   `camera::INTERPRETATIONS`. A media package carries a file's interpretation (`MediaInfo.colour`), and one brought
   into a project keeps it unless the project already says otherwise; `list_media`, `list_references` and `search`
   show it, and search finds a file by its camera and curve.
+- **Stills without the engine through a baked look.** Each still drawn for the project (a picture's or a video's
+  placeholder, a media package's cover and frame strip, a picked project cover, `look` at a picture or a video, a
+  reference's frame) uses the engine's baked look for the interpretation. We keep the 13 tables in
+  `core/colour-luts/<id>.cube` (about 19 MB together) so the CLI, npm package and browser can use them without a
+  native engine or a writable cache. From `engine/`, `MOGA_WRITE_CUBES=1 cargo test --lib the_baked_looks_are_these`
+  regenerates them. The same test without the variable checks them against `camera::cube`.
+- Each axis has 37 points. The input is R′G′B′ in the file's code values. The output is linear sRGB, including
+  negative values and values above white. Clipping the corners or applying the display curve before tetrahedral
+  interpolation loses colour near the gamut boundary. On a 23³ grid (each axis at (k + 0.37)/23, each triple
+  moved 70% towards its mean), the largest per-interpretation p95 of the largest absolute channel error was
+  2.29/255 (LogC4). Canon Log 2 reached 2.53/255 at 33 points and 2.51/255 at 35. The test
+  `a_baked_look_draws_what_the_engine_draws` requires p95 ≤ 2.5/255 for each interpretation. This measures the
+  table against the engine before resizing and compression. Individual pixels can differ by more.
+- On desktop, `ops/media-read.ts` (`logLook`) marks Y′CbCr full range so swscale keeps Y′ at code / 1023.
+  It narrows limited-range chroma by 219/224 to match `Planes::codes`, using the tagged matrix or BT.709 when
+  untagged. ffmpeg interpolates in float, then clips to 16-bit RGB and applies the sRGB curve before encoding.
+  The browser loads each table on demand. It reads the same planes as the web engine when WebCodecs exposes
+  them, then applies the look before drawing the frame. Pictures and frames without readable planes use the
+  decoded RGB pixels, where a decoder may already have clipped highlights.
 - **Interpretations at import.** A file's metadata sets one where it can (an ARRI MXF's capture gamma UL, Fujifilm's
   MXF transfer UL, Sony's NonRealTimeMeta), shown on the media card where a person can change it; a file whose picture
   looks like Log (raised blacks, nothing near 0 or 1, low saturation, 10-bit) with no metadata saying so gets a hint,

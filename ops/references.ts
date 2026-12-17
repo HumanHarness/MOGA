@@ -11,7 +11,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { halfCopy, relPath } from './rel.ts';
 import { ffmpeg, runFfmpeg } from './ffmpeg.ts';
-import { probeMedia } from './media-read.ts';
+import { logLook, probeMedia } from './media-read.ts';
+import { colourAt } from './media-ids.ts';
 import { fpsLabel, nearestFrame, rateArg } from '../core/rate.ts';
 
 type Region = { x: number; y: number; w: number; h: number };
@@ -122,11 +123,11 @@ export function listReferences(dir: string, linked: string[] = []): Reference[] 
 export function referenceFrame(dir: string, ref: string, t: number, out: string, o: { region?: Region; crop?: boolean } = {}) {
   const f = referenceFile(dir, ref);
   const r = o.region;
-  const vf = r
-    ? o.crop
-      ? `crop=${Math.round(r.w)}:${Math.round(r.h)}:${Math.round(r.x)}:${Math.round(r.y)}`
-      : `drawbox=x=${Math.round(r.x)}:y=${Math.round(r.y)}:w=${Math.round(r.w)}:h=${Math.round(r.h)}:color=0x6750A4@0.9:t=6`
-    : 'null';
+  const crop = r && o.crop ? `crop=${Math.round(r.w)}:${Math.round(r.h)}:${Math.round(r.x)}:${Math.round(r.y)}` : 'null';
+  const box = r && !o.crop ? `drawbox=x=${Math.round(r.x)}:y=${Math.round(r.y)}:w=${Math.round(r.w)}:h=${Math.round(r.h)}:color=0x6750A4@0.9:t=6` : '';
+  // footage recorded in camera Log drawn as the engine draws it, the box drawn on after in its own colour
+  const colour = colourAt(dir, ref);
+  const vf = [colour ? logLook(f, colour, crop) : crop, ...(box ? [box] : [])].join(',');
   fs.mkdirSync(path.dirname(out), { recursive: true });
   const p = spawnSync(ffmpeg(), ['-v', 'error', '-y', '-ss', String(Math.max(0, t)), '-i', f, '-frames:v', '1', '-vf', vf, out]);
   if (p.status || !fs.existsSync(out)) throw new Error('ffmpeg: ' + p.stderr.toString().trim());

@@ -11,8 +11,18 @@ const OUT = path.join(REPO, 'studio/licenses.json');
 
 export type Credit = { name: string; version: string; license: string; url: string };
 
-/** What MOGA runs on that is not an npm package. */
-const OTHERS: Credit[] = [{ name: 'NSH', version: '', license: 'Apache-2.0', url: 'https://github.com/longbridge/nsh' }];
+/** What MOGA runs on that is not an npm package; the speech models are downloaded by the first `transcribe` (ops/speech/files-list.ts). */
+const OTHERS: Credit[] = [
+  { name: 'NSH', version: '', license: 'Apache-2.0', url: 'https://github.com/longbridge/nsh' },
+  {
+    name: 'SenseVoice-Small (FunAudioLLM)',
+    version: '2024-07-17',
+    license: 'FunASR Model Open Source License 1.1',
+    url: 'https://github.com/FunAudioLLM/SenseVoice',
+  },
+  { name: 'sherpa-onnx (SenseVoice int8 export)', version: '', license: 'Apache-2.0', url: 'https://github.com/k2-fsa/sherpa-onnx' },
+  { name: 'Silero VAD', version: '5', license: 'MIT', url: 'https://github.com/snakers4/silero-vad' },
+];
 
 type Manifest = {
   version?: string;

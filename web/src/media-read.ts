@@ -19,10 +19,17 @@ import {
   canEncodeAudio,
   type InputVideoTrack,
 } from 'mediabunny';
+import { applyLook, cameraFrame, cameraLook } from './camera-look.ts';
+import type { Cube } from '../../core/grade.ts';
 import { footageFps } from '../../core/rate.ts';
 import type { MediaProbe, StillOptions } from '../../ops/media-read.ts';
 
 export type { MediaProbe, StillOptions };
+
+/** Only the desktop referenceFrame builds an ffmpeg graph. The tab uses mediaStill instead. */
+export function logLook(): never {
+  throw new Error('ffmpeg filters are unavailable in a browser');
+}
 
 /** The browser reads files itself: always. */
 export const readable = () => true;
@@ -179,35 +186,69 @@ export async function frameShown(sample: VideoSample, bt601: boolean): Promise<S
 }
 
 /** The frame a video shows at t (its first at 0, its last past its end). */
-async function frameAt(v: InputVideoTrack, t: number): Promise<Shown> {
+async function frameAt(v: InputVideoTrack, t: number, table?: Cube): Promise<Shown> {
   const first = await v.getFirstTimestamp();
   const end = await v.computeDuration();
   const at = Math.min(Math.max(first, t), Math.max(first, end - 1e-3));
   const sample = await new VideoSampleSink(v).getSample(at);
   if (!sample) throw new Error(`no frame at ${t}s`);
-  const s = await frameShown(sample, await untagged(v));
-  return {
-    ...s,
-    close: () => {
-      s.close();
-      sample.close();
-    },
-  };
+  try {
+    if (table) {
+      const f = sample.toVideoFrame();
+      try {
+        const converted = await cameraFrame(f, await v.getColorSpace(), table);
+        if (converted) {
+          const shown = new VideoSample(converted, { rotation: sample.rotation });
+          sample.close();
+          return { width: shown.displayWidth, height: shown.displayHeight, draw: (g, x, y, w, h) => shown.draw(g, x, y, w, h), close: () => shown.close() };
+        }
+      } finally {
+        f.close();
+      }
+    }
+    const s = await frameShown(sample, await untagged(v));
+    return {
+      ...s,
+      draw(g, x, y, w, h) {
+        s.draw(g, x, y, w, h);
+        if (table) paintLook(g, x, w, h, table);
+      },
+      close() {
+        s.close();
+        sample.close();
+      },
+    };
+  } catch (e) {
+    sample.close();
+    throw e;
+  }
+}
+
+function paintLook(g: OffscreenCanvasRenderingContext2D, x: number, w: number, h: number, table: Cube) {
+  const image = g.getImageData(x, 0, w, h);
+  applyLook(table, image);
+  g.putImageData(image, x, 0);
 }
 
 /** One picture of a file (a picture's own, a video's frame at `at`), as a PNG or a JPEG. */
 export async function stillOf(input: { file: string } | { bytes: Uint8Array }, o: StillOptions): Promise<Uint8Array> {
   const file = 'file' in input ? input.file : undefined;
   const v = file && !PICTURE.test(file) ? await inputOf(file).getPrimaryVideoTrack() : null;
+  const table = o.colour ? await cameraLook(o.colour) : undefined;
   const src = v
-    ? await frameAt(v, o.at ?? 0)
-    : pictureShown(await createImageBitmap(new Blob([(file ? fs.readFileSync(file) : (input as { bytes: Uint8Array }).bytes) as Uint8Array<ArrayBuffer>])));
+    ? await frameAt(v, o.at ?? 0, table)
+    : pictureShown(
+        await createImageBitmap(new Blob([(file ? fs.readFileSync(file) : (input as { bytes: Uint8Array }).bytes) as Uint8Array<ArrayBuffer>]), {
+          colorSpaceConversion: table ? 'none' : 'default',
+        }),
+      );
   try {
     const [w, h] = fitted(src.width, src.height, o);
     const c = new OffscreenCanvas(w, h);
     const g = c.getContext('2d')!;
     g.imageSmoothingQuality = 'high';
     src.draw(g, 0, 0, w, h);
+    if (!v && table) paintLook(g, 0, w, h, table);
     return await encode(c, o.format);
   } finally {
     src.close();
@@ -216,16 +257,17 @@ export async function stillOf(input: { file: string } | { bytes: Uint8Array }, o
 
 /** A video's `frames` frames side by side, each `width` wide, one from each equal stretch of it: a JPEG. Each is the
  * frame shown just before the middle of its stretch, the one ffmpeg's fps filter picks for it. */
-export async function stripOf(file: string, o: { frames: number; width: number; duration: number }): Promise<Uint8Array> {
+export async function stripOf(file: string, o: { frames: number; width: number; duration: number; colour?: string }): Promise<Uint8Array> {
   const v = await inputOf(file).getPrimaryVideoTrack();
   if (!v) throw new Error(`${path.basename(file)} has no video`);
   const d = o.duration > 0 ? o.duration : 1;
   const h = even((v.displayHeight * o.width) / v.displayWidth);
+  const table = o.colour ? await cameraLook(o.colour) : undefined;
   const strip = new OffscreenCanvas(o.width * o.frames, h);
   const g = strip.getContext('2d')!;
   g.imageSmoothingQuality = 'high';
   for (let k = 0; k < o.frames; k++) {
-    const f = await frameAt(v, ((k + 0.5) * d) / o.frames - 1e-3);
+    const f = await frameAt(v, ((k + 0.5) * d) / o.frames - 1e-3, table);
     f.draw(g, k * o.width, 0, o.width, h);
     f.close();
   }
