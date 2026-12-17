@@ -25,7 +25,7 @@ async function groupMenu(app: App) {
 }
 
 for (const colorScheme of ['light', 'dark'] as const)
-  test(`a text's animator turns into unit nodes or an outline (${colorScheme})`, async () => {
+  test(`a text's animator turns into unit nodes or a glyph path (${colorScheme})`, async () => {
     const app = await open('../App.tsx', {
       locale: 'zh-CN',
       width: 1600,
