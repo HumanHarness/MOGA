@@ -115,7 +115,7 @@ test('an agent signs in from a 401, registers, goes through WorkOS with PKCE, an
     ['list_projects', 'open_project', 'read_file', 'list_media', 'open_in_moga', 'get_composition', 'search_components'].includes(t.name),
   ))
     assert.ok(t.annotations.readOnlyHint === true && t.annotations.destructiveHint === false, `${t.name} says it only reads`);
-  for (const t of tools.filter((t) => ['create_project', 'edit_elements', 'put_composition', 'run'].includes(t.name)))
+  for (const t of tools.filter((t) => ['create_project', 'put_composition', 'run'].includes(t.name)))
     assert.equal(t.annotations.readOnlyHint, false, `${t.name} says it changes`);
   assert.ok(['list_projects', 'open_project', 'read_file', 'list_media', 'open_in_moga', 'search_components'].every((n) => tools.some((t) => t.name === n)));
 
@@ -287,12 +287,12 @@ test('ChatGPT signs in for its own URL and only calls individually listed tools'
     name: string;
     annotations: { title: string; destructiveHint: boolean; readOnlyHint: boolean; openWorldHint: boolean };
   }[];
-  assert.equal(listed.length, 22);
+  assert.equal(listed.length, 21);
   for (const { name, annotations } of listed) {
     assert.doesNotMatch(annotations.title, /_/);
-    assert.equal(annotations.destructiveHint, ['edit_elements', 'put_composition', 'add_code'].includes(name), name);
+    assert.equal(annotations.destructiveHint, ['put_composition', 'add_code'].includes(name), name);
     assert.equal(annotations.openWorldHint, false, name);
-    assert.equal(annotations.readOnlyHint, !['create_project', 'edit_elements', 'put_composition', 'new_composition', 'note', 'add_code'].includes(name), name);
+    assert.equal(annotations.readOnlyHint, !['create_project', 'put_composition', 'new_composition', 'note', 'add_code'].includes(name), name);
   }
   for (const name of ['load_tools', 'run']) {
     assert.ok(!listed.some((t) => t.name === name));
