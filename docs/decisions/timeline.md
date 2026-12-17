@@ -239,7 +239,7 @@ along, keyframes across values) is one draft, so at most one value is held at a 
   keyframes dragged are caught within 8 points by the playhead (as it was when the drag began; not when it is what is
   dragged), the other clips' edges, the open layers' keyframes (not those dragged) and whole seconds
   (`studio/features/timeline-snap.ts`, tested alone); several keyframes land by the one nearest a moment. A line down the
-  panel in the tertiary colour shows where while held. The magnet beside the search turns it off and on, one setting
+  panel in the tertiary colour shows where while held. The magnet in the panel header turns it off and on, one setting
   with the play bar's.
 - **Then (TB11).** A drag down a switch column (claimed once the pointer has moved a few points up or down; a press
   still sets one row) sets that switch as the first row's press would on every layer row it passes, the keyframe rows
@@ -570,8 +570,11 @@ the same playhead, gestures and number fields.
 - **Panel header.** First the panel's icon and its name, as on every panel; then the **timecode field**: the playhead's
   time, which a press turns into a field (`1:05`, `35f` or `35` in the shown unit; Enter goes there, Esc puts it back), and
   beside it the switch between seconds and frames (this device). Then snapping and ＋. No words that explain.
-- **Search field.** Above the row headers, left of the time ruler: filters rows by name as it is typed (a group layer
-  stays while one of its layers matches); on a track composition it dims the clips that do not match instead.
+- **Search field.** In the panel header, right after its title; the magnet and the add button sit at the header's right
+  end (_Vain, 2026-12-17_). It filters rows by name as it is typed (a group layer stays while one of its layers
+  matches); on a track composition it dims the clips that do not match instead.
+- **Column heads.** Above the row headers, left of the time ruler: each switch column's icon over it, the state
+  switches at the left and a TSX composition's 3D, motion blur and parent at the right ([§7.12](#row-header)).
 - **Time ruler** (时间标尺). The strip of times along the top of the lanes ([§7.10](#playhead)).
 - **Cache bar** (缓存条). A thin strip right under the time ruler that shows, frame by frame, what is ready to play
   ([§7.10](#cache-bar)).

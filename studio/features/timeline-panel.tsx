@@ -59,12 +59,11 @@ import { opened, rows } from './timeline-rows';
 import { panelMoments, snapLine } from './timeline-snapping';
 import { SNAP_PX, snapNear, stopAtNeighbours } from './timeline-snap';
 import { sweptRows, type Slot } from './switch-sweep';
-import { pickClip, DepthSwitches, CutButtons, CameraShade, cameraMenu } from './timeline-depth';
+import { pickClip, DepthSwitches, CameraShade, cameraMenu } from './timeline-depth';
 import { GAP, HeaderGap, headWidth } from './timeline-gap';
-import { setParamsView, snapping } from './params';
 import { LaneCurves } from './timeline-curves';
 import { clipMenu } from './timeline-clip-menu';
-import { AddButton } from './timeline-add';
+import { ColumnHeads, query, TimelineSearch, TimelineTools } from './timeline-header';
 import { trackMenu } from './timeline-track-menu';
 import { FolderStripes, LaneTrack, ROW_GAP } from './timeline-folder';
 import { laneDrop } from './timeline-drop';
@@ -83,8 +82,6 @@ const GRIP = 6;
 /** A label colour's dot, picked from in place of a row's name. */
 const DOT = 14;
 
-/** What the search field holds: rows whose name has it show. */
-const query = scoped('');
 /** The row whose label colours are open to pick from (its type icon pressed), if any. */
 const labelling = scoped<string | null>(null);
 /** The row being renamed in place (its name pressed twice), and the name typed so far. */
@@ -103,6 +100,8 @@ onScope(() => {
     place: 'sub',
     order: 5,
     render: () => <TimelinePane />,
+    lead: () => <TimelineSearch />,
+    actions: () => <TimelineTools />,
   });
 });
 
@@ -160,30 +159,9 @@ function TimelinePane() {
     >
       <View class="flex-1 px-(--space-2) py-(--space-1)" onLayout={(e) => tall.set(e.bounds.size.height)} testID="timeline-panel">
         <View class="flex-row items-stretch pb-(--space-1)">
-          <View class="flex-row items-center gap-(--space-1)" style={{ width: headWidth() }}>
-            <View class="min-w-0 flex-1">
-              <TextField
-                value={query()}
-                onChange={(v) => query.set(v)}
-                icon="search"
-                label={tr('timeline.search_layers')}
-                placeholder={tr('timeline.search_layers')}
-                testID="timeline-search"
-              />
-            </View>
-            {/* the magnet, the play bar's too: drags stop at the playhead, edges, keyframes and whole seconds */}
-            <IconButton
-              icon="magnet"
-              label={snapping() ? tr('timeline.snap_off') : tr('timeline.snap_on')}
-              size="sm"
-              selected={snapping()}
-              onPress={() => setParamsView({ snap: !snapping() })}
-              testID="timeline-snap"
-            />
-            <If when={rows()?.rows.some((r) => r.tsx?.filming)}>
-              <CutButtons />
-            </If>
-            <AddButton />
+          {/* the switch columns' heads, where the search field was: it is in the panel header now */}
+          <View class="flex-row items-center" style={{ width: headWidth() }}>
+            <ColumnHeads />
           </View>
           <View style={{ width: GAP }} />
           <TimeRuler length={length} fps={() => rows()?.fps ?? 30} width={width} x={x} />

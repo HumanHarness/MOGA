@@ -186,6 +186,7 @@ function Shown(props: { s: Stack; id: string }) {
     <InPanel.Provider value={p.id}>
       <Panel testID={`panel-${p.id}`}>
         <PanelHeader icon={p.icon} title={p.title} handle={p.id} stack={tabsOf(props.s)} front={p.id}>
+          {p.lead?.()}
           {p.actions ? (
             <>
               <View class="flex-1" />
@@ -634,6 +635,7 @@ function FloatingPanel(props: { id: string; s: Win }) {
           ) : (
             <Panel testID={`panel-${p.id}`}>
               <PanelHeader icon={p.icon} title={p.title} handle={p.id}>
+                {p.lead?.()}
                 <View class="flex-1" />
                 {p.actions?.()}
                 <IconButton icon="panels-top-left" label={tr('layout.dock_back')} size="sm" onPress={() => dockBack(props.id)} testID={`dock-${p.id}`} />

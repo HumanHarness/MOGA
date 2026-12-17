@@ -1,7 +1,8 @@
 // A composition in TSX on the timeline, as After Effects lays a layer row out (#1814): each row in its kind's colour
 // (ui/labels.ts TAG_KIND: a text, a shape, a group drawn neutral), rows 4 px apart, the state switches (eye, solo,
 // lock, mute) in columns at the row's left before its type icon and name, the 3D, motion blur and parent switches
-// right-aligned in columns, and none of those on a group, a folder of rows whose bar, open or folded, carries its
+// right-aligned in columns under heads that name them (the search field moved up into the panel header, the magnet
+// and the add button to its right end), and none of those on a group, a folder of rows whose bar, open or folded, carries its
 // members' spans in their colours and folds or opens on a double press. Pictures land in out/studio-nsh/timeline-kinds-*.png.
 // Against `moga serve --project <a copy of examples/sample converted with convert_project>` on its default port:
 // nsh test --target web test/timeline-kinds.test.tsx
@@ -38,6 +39,11 @@ for (const colorScheme of ['light', 'dark'] as const)
     expect(Math.abs(app.layout('id:timeline-off-url')!.x - eye.x)).toBeLessThan(1);
     const parentX = (id: string) => app.layout(`id:timeline-parent-${id}`)!.x;
     expect(Math.abs(parentX('word') - parentX('tile'))).toBeLessThan(1);
+    // the column heads over the row headers line up with the switches; the search field is in the panel header, above them
+    expect(Math.abs(app.layout('id:timeline-col-off')!.x - eye.x)).toBeLessThan(1);
+    expect(Math.abs(app.layout('id:timeline-col-parent')!.x - parentX('word'))).toBeLessThan(1);
+    expect(app.layout('id:timeline-search')!.y).toBeLessThan(app.layout('id:timeline-col-off')!.y);
+    expect(app.layout('id:timeline-snap')!.x).toBeGreaterThan(app.layout('id:timeline-search')!.x);
     // rows apart: a clip is shorter than the row it is on
     const row = app.layout('id:timeline-row-word')!;
     const clip = app.layout('id:timeline-clip-word')!;
