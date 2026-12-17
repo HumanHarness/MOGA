@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { applyAll, formatFile, isDevicesFull, isProjectDeleted, parseFile, type Ask, type Device, type Files, type Origin } from '../core/sync-patch.ts';
 import { fingerprint, thisDevice } from './device.ts';
-import { mediaTable, setUpload, type MediaUpload } from './media-ids.ts';
+import { mediaTable, setUpload, withCopies, type MediaUpload } from './media-ids.ts';
 import { liveMediaFrom } from './media-away.ts';
 import { hubUrl, session, token } from './hub.ts';
 import {
@@ -583,6 +583,8 @@ export function roomOf(dir: string): string | null {
   const r = rooms()[idOf(dir)];
   return (r || bindingOf(dir)?.project || viewOf(dir)?.project) ?? null;
 }
+// a project with a room names its new files as its other copies cannot, in any process (an agent's moga too)
+withCopies((dir) => !!roomOf(dir));
 
 /** How a project's live sync is doing; off when it is not synced (deleted: when its cloud project was deleted, as its
  * room said, until the person saw it: live_sync_seen). */

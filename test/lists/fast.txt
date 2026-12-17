@@ -239,6 +239,7 @@ test/node-places.test.ts
 test/note-on.test.ts
 test/note-where.test.ts
 test/notes.test.ts
+test/operation-words.test.ts
 test/ops-motion.test.ts
 test/ops.test.ts
 test/orchestrate.test.ts
@@ -363,6 +364,7 @@ test/transitions.test.ts
 test/tsx-add-more.test.ts
 test/tsx-add.test.ts
 test/tsx-attr.test.ts
+test/tsx-camera-monkey.test.ts
 test/tsx-camera-moves.test.ts
 test/tsx-camera.test.ts
 test/tsx-code.test.ts
@@ -371,11 +373,13 @@ test/tsx-edit-elements.test.ts
 test/tsx-edits.test.ts
 test/tsx-elements.test.ts
 test/tsx-exchange.test.ts
+test/tsx-freeze.test.ts
 test/tsx-history.test.ts
 test/tsx-keys.test.ts
 test/tsx-layers-shared.test.ts
 test/tsx-layers.test.ts
 test/tsx-mapping.test.ts
+test/tsx-migrate.test.ts
 test/tsx-nest.test.ts
 test/tsx-new.test.ts
 test/tsx-nodes.test.ts
@@ -386,6 +390,7 @@ test/tsx-paste.test.ts
 test/tsx-read.test.ts
 test/tsx-refactor-sync.test.ts
 test/tsx-review.test.ts
+test/tsx-speed.test.ts
 test/tsx-sync-monkey.test.ts
 test/tsx-text.test.ts
 test/tsx-time.test.ts

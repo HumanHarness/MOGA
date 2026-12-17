@@ -128,7 +128,7 @@ Start with the pad at rest. Record plays from the start of the camera. Use a tra
 drag or hold WASD. Speed ramps up and decays on release. Simultaneous directions work
 without waiting for keyboard repeat. A shot with a music track can use `add_sound`.
 During recording the TSX preview monitors the first overlapping local `Audio` under
-`media/`, directly under the composition or wrapped by its clock group. It accepts a
+`media/`, directly under the composition. It accepts a
 constant offset and volume. This monitor does not mix multiple tracks or apply fades.
 
 Each displayed frame supplies its time before the Studio throttles playhead redraws.

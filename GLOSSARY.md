@@ -312,7 +312,7 @@ The view a composition is seen through: where it looks, how far it is zoomed or 
 _Avoid_: viewport
 
 **Target**:
-The point a camera looks at, wherever it moves: a point in the world or an element it follows (After Effects' point of interest). A camera with a target is a two-node camera; one without looks where it is turned.
+The point a camera looks at, wherever it moves: a point in the world or an element it follows (After Effects' point of interest). A camera with a target is a two-node camera. A one-node camera uses manual rotation or follows its motion path (`orient="path"`).
 _Avoid_: point of interest, aim, look-at
 
 **Null**:
@@ -424,6 +424,10 @@ _Avoid_: badge, keyframe count
 The one space every frame is drawn and blended in by the engine: linear light on sRGB's primaries, unbounded (a wider-gamut colour has a negative part, a highlight brighter than white is over 1), with 1.0 as the white of an ordinary screen. Pictures and clips come into it from their own colour tags; a frame leaves it for its output colour space (sRGB, Display P3, HDR as PQ or HLG) only at the end ([decision](docs/decisions/colour.md)).
 _Avoid_: colour profile, gamut (for the space itself), HDR mode
 
+**Colour interpretation** (色彩解读):
+What a media file was recorded in when its own colour tags do not say: one camera Log curve with one camera gamut (S-Log3 / S-Gamut3.Cine, LogC4 / ARRI Wide Gamut 4), saved by a stable id with the file, never per element. A clip is drawn as its interpretation, else its tags, else sRGB ([decision](docs/decisions/colour.md#camera-log)).
+_Avoid_: LUT (a look on top, not what the file is), input transform, IDT, colour profile, interpret footage
+
 **Motion preset**:
 A named move an element makes (rise, chars-in, press), with a role: enter, exit, emphasis, hold or progress.
 _Avoid_: animation preset, effect
@@ -446,6 +450,14 @@ _Avoid_: anim segment
 **Ease**:
 How a keyframe moves into its value: a spring, a speed curve, a named curve or linear. Every keyframe has its own, so each stretch between two keyframes can move differently, whatever the prop (a position, a code element's param, an audio element's volume).
 _Avoid_: timing function, interpolation
+
+**Clip speed**:
+How fast a video plays its file: 2 is twice as fast, 0 holds one frame (a freeze). Keyed, the source time is the speed integrated over time, so a change of speed eases. `speed` on a `<Video>`; set_speed sets one constant speed. 速度 in the Studio.
+_Avoid_: rate, playback rate (the 0.x `rate`, migrated to `speed`)
+
+**Freeze frame**:
+One frame of a video held for a while: a clip of the same file at speed 0. freeze_frame cuts one into a clip (two seconds by default) and the rest of the clip comes on later; a clip's tail past the end of its file holds its last frame. 定格 in the Studio.
+_Avoid_: still (a still is any frame read out as a picture), frame hold
 
 **Speed curve**:
 An ease drawn as a cubic bezier `[x1, y1, x2, y2]`, as video editors draw one: time across, the value up, two handles. On a keyframe it spans the time from the keyframe before.

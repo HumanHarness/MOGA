@@ -279,6 +279,8 @@ export function PropertyRow(props: {
   p?: Params;
   x?: Param;
   label: string;
+  /** The value's name as the source writes it, shown on hover when the label is a word for it (attr-labels.ts). */
+  source?: string;
   id: string;
   focusId: string;
   focus: () => void;
@@ -310,7 +312,11 @@ export function PropertyRow(props: {
               onPress={focus}
               testID={props.focusId}
               class="flex-1 min-w-0 flex-row items-center gap-(--space-1)"
-              tooltip={props.x?.description ? <Hint>{props.x.description}</Hint> : undefined}
+              tooltip={
+                props.x?.description || (props.source && props.source !== props.label) ? (
+                  <Hint>{[props.source !== props.label ? props.source : '', props.x?.description ?? ''].filter(Boolean).join(' · ')}</Hint>
+                ) : undefined
+              }
             >
               <Text class="min-w-0 shrink text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-foreground">{props.label}</Text>
               <If when={props.x?.unit}>
@@ -368,7 +374,16 @@ function ParamRow(props: { nested?: boolean; p: Params; x: Param; composition: s
   };
   return (
     <>
-      <PropertyRow p={props.p} x={x()} label={x().label} field={field()} focus={focus} id={'param-row-' + x().name} focusId={'param-focus-' + x().name}>
+      <PropertyRow
+        p={props.p}
+        x={x()}
+        label={x().label}
+        source={x().prop.includes(':') ? undefined : x().prop}
+        field={field()}
+        focus={focus}
+        id={'param-row-' + x().name}
+        focusId={'param-focus-' + x().name}
+      >
         <View class={field() === 'number' || field() === 'boolean' ? '' : 'flex-1 min-w-0'}>
           <Control p={props.p} x={x()} composition={props.composition} />
         </View>

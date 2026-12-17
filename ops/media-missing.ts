@@ -18,7 +18,7 @@ import { liveMedia } from './media-away.ts';
 import { idOf, mediaTable, MEDIA_REF, pathOf, repoint, type MediaFrom } from './media-ids.ts';
 import { readAny } from './package-format.ts';
 import type { Project } from './project.ts';
-import { mediaKind, type MediaKind } from './references.ts';
+import { kindInMedia, mediaKind, type MediaKind } from './references.ts';
 import { relPath } from './rel.ts';
 
 const abs = (dir: string, p: string) => (path.isAbsolute(p) ? p : path.join(dir, ...p.split('/')));
@@ -67,7 +67,8 @@ export function missingMedia(p: Project): MissingFile[] {
       at = path.isAbsolute(s) && !s.startsWith('/media/') ? path.resolve(s) : asRel(s);
     }
     if (!at || isFile(abs(dir, at)) || coming.has(at)) return undefined;
-    const kind = mediaKind(at);
+    // a linked video is outside media/; anything under it is a file of some kind
+    const kind = path.isAbsolute(at) ? mediaKind(at) : kindInMedia(at);
     if (!kind) return undefined;
     const e = id ? table[id] : Object.values(table).find((x) => x.path === at);
     // its bytes are only on another device, which says why (media-machine.ts elsewhere): not missing
@@ -157,8 +158,8 @@ function relinkOne(p: Project, m: MissingFile, r: Replacement, rewrite: (from: s
   const dir = p.dir;
   const name = 'name' in r ? r.name : path.basename(r.path);
   if (!/^[^/\\\0]{1,128}$/.test(name) || name.startsWith('.')) throw new Error(`not a file name: ${name}`);
-  const kind = mediaKind(name);
-  if (kind !== m.kind) throw new Error(`${m.name} is ${a(m.kind)}: relink it to ${a(m.kind)} too, not ${kind ? a(kind) : name}`);
+  const kind = kindInMedia(name);
+  if (kind !== m.kind) throw new Error(`${m.name} is ${a(m.kind)}: relink it to ${a(m.kind)} too, not ${a(kind)}`);
   let to: string;
   if ('path' in r && m.linked && kind === 'video') {
     // a linked video stays linked, at its new place
@@ -193,7 +194,8 @@ function relinkOne(p: Project, m: MissingFile, r: Replacement, rewrite: (from: s
   return { src: `media:${id}`, id, path: to };
 }
 
-const a = (k: MediaKind) => ({ video: 'a video', image: 'a picture', audio: 'a sound', subtitle: 'a subtitle file', lut: 'a colour look (.cube)' })[k];
+const a = (k: MediaKind) =>
+  ({ video: 'a video', image: 'a picture', audio: 'a sound', subtitle: 'a subtitle file', lut: 'a colour look (.cube)', file: 'a file' })[k];
 
 /**
  * Points a missing file at another: the id stays, so every element that shows it shows the new file. Given by path, the
@@ -208,7 +210,7 @@ export function relinkMedia(p: Project, media: string, r: Replacement, rewrite: 
   if ('path' in r)
     for (const o of missingMedia(p)) {
       const f = path.join(path.dirname(path.resolve(r.path)), o.name);
-      if (o.kind === mediaKind(f) && isFile(f)) also.push(relinkOne(p, o, { path: f }, rewrite));
+      if (o.kind === kindInMedia(f) && isFile(f)) also.push(relinkOne(p, o, { path: f }, rewrite));
     }
   return { ...done, name: path.basename(done.path), also };
 }

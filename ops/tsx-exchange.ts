@@ -14,6 +14,7 @@ import type { Project } from './project.ts';
 import { metaOf, withMeta } from './tsx-meta.ts';
 import { parseTsx } from './tsx-parse.ts';
 import { writeFileAtomic } from './write-atomic.ts';
+import { before2, formatOf, FORMAT, migrateTree } from '../core/tsx-migrate.ts';
 import type { ImportResult, TsxExchange } from './exchange.ts';
 
 const IMPORT = /^(\s*import\s+[\w$]+\s+from\s+)(["'])([^"']+)\2/;
@@ -143,7 +144,10 @@ export function tsxCopyInto(src: Project, dst: Project, name: string, o: { as?: 
     tokens: [],
     warnings: [],
   };
-  const { comps, files, outside, media } = closure(src.dir, name);
+  const { comps: written, files, outside, media } = closure(src.dir, name);
+  // a project or bundle of a format before today's comes in written in today's (core/tsx-migrate.ts)
+  const said = (JSON.parse(fs.readFileSync(path.join(src.dir, 'moga.json'), 'utf8')) as { format?: unknown }).format;
+  const comps = said !== FORMAT && before2(formatOf(said)) ? written.map((r) => ({ ...r, tree: migrateTree(r.tree).tree })) : written;
   const taken = (n: string) => dst.list('compositions').includes(n) || fs.existsSync(path.join(dst.dir, fileOf(n)));
   const free = (n: string) => {
     if (!taken(n)) return n;
@@ -218,7 +222,7 @@ export function tsxExportBundle(p: Project, name: string, out: string, copy: boo
     for (const f of new Set(files.map(unitOf))) if (fs.existsSync(path.join(p.dir, f))) fs.cpSync(path.join(p.dir, f), path.join(out, f), { recursive: true });
   }
   const write = (f: string, v: unknown) => fs.writeFileSync(path.join(out, f), JSON.stringify(v, null, 2) + '\n');
-  write('moga.json', { name: p.name, lang: p.sourceLang });
+  write('moga.json', { name: p.name, lang: p.sourceLang, format: FORMAT });
   write('moga-bundle.json', { kind: 'compositions', name, from });
   return {
     bundle: out,

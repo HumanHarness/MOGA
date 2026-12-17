@@ -6,6 +6,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { parseTsx } from '../ops/tsx-parse.ts';
+import type { TsxEl } from '../core/tsx-tree.ts';
 
 const REPO = path.join(import.meta.dirname, '..');
 
@@ -29,19 +31,17 @@ test('a track composition writes each video with its track, a layer composition 
     );
     fs.writeFileSync(path.join(dir, 'compositions', 'lay.json'), JSON.stringify({ version: 2, meta, elements: [video('a', 0, 1), video('b', 1, 2)] }));
     for (const [name, track] of [
-      ['reel', 'track="v1"'],
+      ['reel', '"v1"'],
       ['lay', null],
     ] as const) {
       const out = path.join(dir, 'out', name);
       const r = spawnSync(process.execPath, [path.join(REPO, 'engine/convert.ts'), dir, name, '--out', out], { cwd: REPO, encoding: 'utf8' });
       assert.equal(r.status, 0, r.stderr);
-      const videos = fs
-        .readFileSync(path.join(out, `${name}.tsx`), 'utf8')
-        .split('\n')
-        .filter((l) => l.includes('<Video'));
-      assert.equal(videos.length, 2, videos.join('\n'));
-      for (const v of videos) assert.equal(v.includes('track='), track !== null, v);
-      if (track) for (const v of videos) assert.ok(v.includes(track), v);
+      const videos: TsxEl[] = [];
+      const walk = (els: TsxEl[]) => els.forEach((e) => (e.tag === 'Video' ? videos.push(e) : walk(e.children)));
+      walk(parseTsx(fs.readFileSync(path.join(out, `${name}.tsx`), 'utf8')).root);
+      assert.equal(videos.length, 2);
+      for (const v of videos) assert.equal(v.attrs.track, track ?? undefined, v.id);
     }
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });

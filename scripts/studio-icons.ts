@@ -34,6 +34,7 @@ export const ICONS = [
   'list',
   'list-filter',
   'file-code',
+  'file',
   'globe',
   'cloud',
   'cloud-upload',
@@ -274,7 +275,7 @@ for (const [name, nodes] of Object.entries(tracks)) fs.writeFileSync(path.join(o
 // Drawn by hand in studio/icons and kept as they are: a keyframe's two halves, how the value moves into it and out of
 // it (core/key-shape.ts), as the timeline's lanes draw them (studio/features/timeline-keys.tsx).
 const SIDES = ['linear', 'eased', 'hold', 'smooth'];
-const DRAWN = SIDES.flatMap((a) => SIDES.map((b) => `key-${a}-${b}`));
+const DRAWN = ['movie-camera', ...SIDES.flatMap((a) => SIDES.map((b) => `key-${a}-${b}`))];
 for (const name of DRAWN) if (!fs.existsSync(path.join(out, name + '.svg'))) throw new Error(`studio/icons/${name}.svg is missing`);
 const NAMES = [...ICONS, ...Object.keys(tracks), ...FILLED.map((n) => `${n}-filled`), ...DRAWN];
 // the app imports them by name

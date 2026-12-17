@@ -47,7 +47,8 @@ export const compositionInputs = {
       element: { type: 'string', description: 'Only this element (or nested composition)' },
       cameras: {
         type: 'boolean',
-        description: 'TSX Camera layers, authored and effective frame intervals [start,end), gaps and active id. With element, sample only that camera.',
+        description:
+          'TSX Camera layers, authored and effective frame intervals [start,end), gaps and active id. With element, sample only that camera. local.orient is path or null, local.target is a point or null. world.forward includes motion and rotation offsets.',
       },
       frame: { type: 'integer', minimum: 0, maximum: 4294967295, description: 'Composition frame to sample with cameras (default 0).' },
     },
