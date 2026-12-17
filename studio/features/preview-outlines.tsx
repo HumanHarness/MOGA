@@ -1,3 +1,4 @@
+import { previewFormat } from './preview-format';
 // What is outlined over the preview's frame (preview.tsx, phone-stage.tsx): the element under the pointer (dashed), the
 // picked ones (solid) where the stage draws them now, the others' picks on this composition (presence-stage.tsx), what
 // just changed, what is lit, and what a circled region holds at the frame shown (set by preview.tsx as the playhead
@@ -5,7 +6,7 @@
 import { computed } from 'nsh';
 import type { Region } from '../api';
 import { scoped } from '../scope';
-import { selection, timeline } from '../store';
+import { selection } from '../store';
 import { Box } from '../ui/pick-box';
 import { LitOnStage } from './feedback-lit';
 import { picksOf } from './feedback';
@@ -24,10 +25,10 @@ export const regionNow = scoped<Record<string, Region>>({});
  * and is gone while the element is not drawn; until the stage answers, it is where it was picked. `area`, the canvas
  * around the frame in the frame's points, is where they may be drawn: an element moved off the frame is outlined there. */
 export function Outlines(props: { width: number; area?: { x: number; y: number; w: number; h: number } }) {
-  const k = computed(() => props.width / (timeline()?.width ?? 1920));
+  const k = computed(() => props.width / (previewFormat()?.width ?? 1920));
   const frame = computed(() => ({
-    w: timeline()?.width ?? 1920,
-    h: timeline()?.height ?? 1080,
+    w: previewFormat()?.width ?? 1920,
+    h: previewFormat()?.height ?? 1080,
   }));
   const picks = computed(() => picksOf(selection()));
   // what the stage says it draws now, for this window's picks and the others' (presence-stage.tsx)

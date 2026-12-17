@@ -47,7 +47,16 @@ export function checkDepth(server: string, colorScheme: 'dark' | 'light', reopen
 
       await shot(reopen ? 'reopened' : 'start');
       if (colorScheme === 'dark') {
-        await press('tsx-layer-card');
+        await app.drag('id:timeline-clip-card', { x: 0, y: 0 });
+        await app.waitFor('id:picked-box-card', { timeout: 10000 });
+        await app.wait(950);
+        const frame = app.layout('id:stage-frame')!;
+        const box = app.layout('id:picked-box-card')!;
+        // At frame 0 the projected card spans x=679..952 in the 1080-wide composition.
+        // A 1920-wide fallback puts the handles over Kiko, even though the render is right.
+        expect(Math.abs(frame.width / frame.height - 2) < 0.02).toBe(true);
+        expect(Math.abs((box.x - frame.x) / frame.width - 679 / 1080) < 0.025).toBe(true);
+        expect(Math.abs(box.width / frame.width - 273 / 1080) < 0.025).toBe(true);
         await shot(reopen ? 'selected-restored' : 'selected');
       }
       await press('tsx-layer-card-properties');
