@@ -15,7 +15,7 @@ import { keyPicked } from './held-picked';
 import { INDENT, KEY_ROW } from './timeline-keys';
 import { keyParams, rows } from './timeline-rows';
 import { TREE_STEP } from './timeline-tree';
-import { animatorFrom, draftDone, secondsSource, staggerDraft, UnitsHeader, unitsWriter } from './units-header';
+import { animatorFrom, draftDone, secondsSource, staggerDraft, unitsConverter, UnitsHeader, unitsWriter } from './units-header';
 
 /** The most unit ticks drawn on a cascade bar; past it the bar alone says how long. */
 const MAX_TICKS = 200;
@@ -29,6 +29,7 @@ export function TimelineUnitsHeader(props: { row: TimelineRow & { depth?: number
       id={props.row.id}
       animator={() => animatorFrom(keyParams()[props.row.id])}
       write={unitsWriter(props.row.id, () => timelineComposition() ?? '')}
+      convert={unitsConverter(props.row.id, () => timelineComposition() ?? '')}
       locked={() => !!props.row.locked || !!props.row.layer?.locked}
       height={KEY_ROW}
       indent={INDENT + (props.row.depth ?? 0) * TREE_STEP}
