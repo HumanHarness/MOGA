@@ -128,6 +128,14 @@ export default class TitleCard extends HTMLElement {
   `false` when it cannot draw these props there; the host then calls `renderAt` instead. MOGA's preview uses it to draw
   many elements into one canvas while it plays ([decision](decisions/studio.md#batched-shapes)); a host may ignore it.
 
+### Timing in a MOGA TSX composition
+
+Write a composition’s `duration`, a layer’s `start` and `duration`, and keyframe or marker `at` as numeric seconds
+or whole frames with an `f` suffix. The composition’s `fps` sets the frame rate (default 30). At 30 fps,
+`start="30f" duration="45f"` starts one second into the parent and lasts 1.5 seconds. A keyframe
+`{ at: "30f", value: 100 }` lands one second after the layer starts. The host still supplies `t` in seconds.
+On `opacityOverLife` and `scaleOverLife`, `at` is a fraction of the particle’s life. Use a number from 0 to 1.
+
 ## 3. ctx
 
 | Field                        | What it is                                                                |
