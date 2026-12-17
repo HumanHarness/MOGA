@@ -77,7 +77,7 @@ export function itemChip(it: Item): Shown {
       open: () => show({ kind: 'asset', name: it.name }),
     };
   if (it.kind === 'reference') {
-    const r = references().find((x) => x.path === it.name || x.name === it.name);
+    const r = references().find((x) => x.id === it.name || x.path === it.name || x.name === it.name);
     return {
       ...base,
       name: `${r?.name ?? it.name.replace(/^.*\//, '')}${at}`,
