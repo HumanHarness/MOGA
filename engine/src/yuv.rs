@@ -16,13 +16,18 @@ pub struct BufferRows {
 }
 
 /// How a Y′CbCr picture's stored values are read: its matrix, whether a plane holds 16 bits a value (10-bit video in
-/// the top bits, or 16-bit) or 8, its range, and how its chroma is spread over the pixels.
+/// the top bits, or 16-bit) or 8, its range, how its chroma is spread over the pixels, and whether R′G′B′ comes out as
+/// code values.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Planes {
     pub matrix: YuvMatrix,
     pub sixteen: bool,
     pub full_range: bool,
     pub chroma: Chroma,
+    /// R′G′B′ as 10-bit code values over 1023, rather than from its range's black (0) to its white (1): the scale a
+    /// camera Log curve is stated on (`colour::camera`), with nothing a limited-range clip records under black or over
+    /// white cut off. Set for a picture in camera Log ([`Planes::reading`]).
+    pub codes: bool,
 }
 
 /// How chroma at half width (or height) is spread over the pixels.
@@ -55,6 +60,15 @@ impl Planes {
             sixteen: false,
             full_range: false,
             chroma: Chroma::Linear,
+            codes: false,
+        }
+    }
+
+    /// As a picture in `colour` is read: on the code scale when it is camera Log, whose curves are stated there.
+    pub fn reading(self, colour: crate::colour::Source) -> Self {
+        Self {
+            codes: colour.is_log(),
+            ..self
         }
     }
 
@@ -62,15 +76,26 @@ impl Planes {
     /// offset and span and Cb, Cr's offset and span in those code values; how chroma is spread (0 linear, 1 held, 2
     /// filtered, 3 bicubic) and how far past a sample a pair of pixels lies, in samples, 0, 0. Limited range is 16–235 and
     /// 16–240 whatever the depth (a 10-bit value in the top bits of 16, or a 16-bit one, is read in 8-bit steps of
-    /// 256); full range is 0–255 or 0–1023, chroma centred on 128 or 512.
+    /// 256); full range is 0–255 or 0–1023, chroma centred on 128 or 512. Read as [`Planes::codes`], Y′ runs from
+    /// code 0 to 1023 (0 to 255.75 in 8-bit steps: an 8-bit sample is a 10-bit code's top bits) and chroma's span grows
+    /// by as much as Y′'s, so the matrix sums the same colour.
     pub fn constants(self) -> [f32; 12] {
         let (kr, kb) = self.matrix.k();
-        let (scale, y, c) = match (self.sixteen, self.full_range) {
+        let (scale, mut y, mut c) = match (self.sixteen, self.full_range) {
             (false, false) => (255.0, [16.0, 219.0], [128.0, 224.0]),
             (true, false) => (65535.0 / 256.0, [16.0, 219.0], [128.0, 224.0]),
             (false, true) => (255.0, [0.0, 255.0], [128.0, 255.0]),
             (true, true) => (65535.0 / 64.0, [0.0, 1023.0], [512.0, 1023.0]),
         };
+        if self.codes {
+            let span = if self.sixteen && self.full_range {
+                1023.0
+            } else {
+                1023.0 / 4.0
+            };
+            c[1] *= span / y[1];
+            y = [0.0, span];
+        }
         let (spread, past) = match self.chroma {
             Chroma::Linear => (0.0, 0.0),
             Chroma::Held {
@@ -448,7 +473,8 @@ impl Yuv {
         self.keep_planes(planes);
     }
 
-    /// Converts an NV12 frame of `w`×`h` held in a GPU buffer (`rows` says where its planes are) into `target`, as
+    /// Converts an NV12 frame of `w`×`h` held in a GPU buffer (`rows` says where its planes are; `planes` how they are
+    /// read, [`Planes::nv12`] as [`Planes::reading`] its colour) into `target`, as
     /// [`Yuv::convert`] converts one in memory: the planes are copied into textures on the GPU, then converted. Returns
     /// the submission that reads `buffer`, after which it can be written again (none if the queue did not take it).
     #[allow(clippy::too_many_arguments)]
@@ -459,11 +485,11 @@ impl Yuv {
         buffer: &wgpu::Buffer,
         rows: BufferRows,
         (w, h): (u32, u32),
-        matrix: YuvMatrix,
+        planes: Planes,
         target: &wgpu::Texture,
     ) -> Option<wgpu::SubmissionIndex> {
         let nv12 = Packed {
-            planes: Planes::nv12(matrix),
+            planes,
             sampling: Sampling::S420,
             alpha: false,
         };
@@ -694,6 +720,7 @@ mod tests {
                 sixteen,
                 full_range,
                 chroma: Chroma::Linear,
+                codes: false,
             };
             planes.rgb(y, c, c)
         };
@@ -711,6 +738,43 @@ mod tests {
             &Planes::nv12(YuvMatrix::Bt709).constants()[..8],
             &[0.2126, 0.0722, 255.0, 0.0, 16.0, 219.0, 128.0, 224.0]
         );
+    }
+
+    /// Read as code values (camera Log), a grey's Y′ comes out as its code over 1023 at every depth and range, nothing
+    /// under limited range's black or over its white is cut off, and chroma moves R′G′B′ by as much as it does read
+    /// the usual way, times the wider span.
+    #[test]
+    fn codes_read_as_code_values() {
+        let px = |sixteen, full_range, y: f64, cb: f64, cr: f64| {
+            let planes = Planes {
+                matrix: YuvMatrix::Bt709,
+                sixteen,
+                full_range,
+                chroma: Chroma::Linear,
+                codes: false,
+            };
+            (
+                planes.rgb(y, cb, cr),
+                planes
+                    .reading(crate::colour::Source::interpret("slog3-sgamut3").unwrap())
+                    .rgb(y, cb, cr),
+            )
+        };
+        let ten = |v: f64| v * 64.0 / 65535.0;
+        let near = |a: [f64; 3], b: [f64; 3]| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-4);
+        for full in [false, true] {
+            let (_, codes) = px(true, full, ten(420.0), ten(512.0), ten(512.0));
+            assert!(near(codes, [420.0 / 1023.0; 3]), "{full}: {codes:?}");
+            let (_, codes) = px(true, full, ten(1000.0), ten(512.0), ten(512.0));
+            assert!(near(codes, [1000.0 / 1023.0; 3]), "{full}: {codes:?}");
+        }
+        // 8 bits: a 10-bit code's top bits
+        let (_, codes) = px(false, false, 105.0 / 255.0, 128.0 / 255.0, 128.0 / 255.0);
+        assert!(near(codes, [420.0 / 1023.0; 3]), "{codes:?}");
+        // a colour: the same R′G′B′, on the code scale
+        let (usual, codes) = px(true, false, ten(500.0), ten(400.0), ten(600.0));
+        let on_codes = usual.map(|v| (v * 876.0 + 64.0) / 1023.0);
+        assert!(near(codes, on_codes), "{codes:?} {on_codes:?}");
     }
 
     /// The weights swscale gave a lone chroma row, measured (`scale=flags=bicubic` from 10-bit 4:2:0 to RGB48): 0.869
@@ -745,6 +809,7 @@ mod tests {
                 sixteen,
                 full_range: false,
                 chroma: Chroma::Linear,
+                codes: false,
             };
             let packed_as = Packed {
                 planes,

@@ -222,6 +222,7 @@ impl Clip {
                     full_range,
                     // as the ffmpeg process's conversion spread it: the look these clips had before
                     chroma: Chroma::Bicubic,
+                    codes: false,
                 },
                 sampling: f.sampling,
                 alpha: f.alpha.is_some(),

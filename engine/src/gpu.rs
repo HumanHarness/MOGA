@@ -1699,7 +1699,14 @@ impl Renderer {
         let yuv = self
             .yuv
             .get_or_insert_with(|| crate::yuv::Yuv::new(&self.device));
-        yuv.convert_planes(&self.device, &self.queue, &y, &uv, planes, &target);
+        yuv.convert_planes(
+            &self.device,
+            &self.queue,
+            &y,
+            &uv,
+            planes.reading(pic.colour),
+            &target,
+        );
         Some((target, true))
     }
 
@@ -1925,7 +1932,7 @@ impl Renderer {
             &y,
             &uv,
             None,
-            crate::yuv::Planes::nv12(matrix),
+            crate::yuv::Planes::nv12(matrix).reading(pic.colour),
             &target,
         );
         Some((target, true))
@@ -1958,7 +1965,7 @@ impl Renderer {
             &buffer,
             rows,
             (pic.width, pic.height),
-            matrix,
+            crate::yuv::Planes::nv12(matrix).reading(pic.colour),
             &target,
         );
         if let Some(link) = self.cuda.as_mut() {
@@ -1984,7 +1991,7 @@ impl Renderer {
             .contains(wgpu::Features::TEXTURE_FORMAT_16BIT_NORM);
         // Y′CbCr is turned into RGB on the GPU, where it has textures for its planes; else here, by the same sums
         let mut converted = None;
-        if let Some(packed) = pic.layout.yuv() {
+        if let Some(packed) = pic.yuv() {
             if !packed.planes.sixteen || norm16 {
                 return self.yuv_texture(pic, packed);
             }
@@ -2366,6 +2373,61 @@ mod tests {
         );
     }
 
+    /// Footage read in every camera Log interpretation is drawn as the CPU converts it (`colour::to_working_in`): the
+    /// shader's curves and gamuts are the ones `colour::camera` states and checks against OpenColorIO. A ramp of codes
+    /// from under black to over white, the three channels apart so the gamut shows, drawn into an sRGB frame.
+    #[test]
+    fn camera_log_draws_as_the_cpu_converts_it() {
+        use crate::colour::{Output, Source, camera::INTERPRETATIONS};
+        let (w, h) = (64usize, 4usize);
+        let code = |x: usize, y: usize, c: usize| -> f64 {
+            // channels a few steps apart, rows apart, from code 0 to 1023
+            ((x * 1023 / (w - 1)) as f64 + ((y * 3 + c) * 23) as f64).min(1023.0) / 1023.0
+        };
+        let packed: Vec<u8> = (0..h)
+            .flat_map(|y| (0..w).map(move |x| (x, y)))
+            .flat_map(|(x, y)| {
+                let v = |c| ((code(x, y, c) * 65535.0).round() as u16).to_le_bytes();
+                [v(0), v(1), v(2), 65535u16.to_le_bytes()].concat()
+            })
+            .collect();
+        let instance = wgpu::Instance::default();
+        let (_, device, queue) = pollster::block_on(device(&instance, None)).unwrap();
+        let mut r = Renderer::new(device, queue);
+        for i in INTERPRETATIONS {
+            let colour = Source::interpret(i.id).unwrap();
+            let mut p = crate::media::Picture::new(
+                w as u32,
+                h as u32,
+                crate::media::Layout::Rgba16,
+                packed.clone(),
+                0,
+            );
+            p.opaque = true;
+            p.colour = colour;
+            let gpu = drawn_by(&mut r, p, 1.0, w as u32, [0.0, 0.0, 0.0, 1.0]);
+            let mut worst = 0.0f64;
+            for y in 0..h {
+                for x in 0..w {
+                    let rgb = std::array::from_fn(|c| code(x, y, c));
+                    let want = crate::colour::from_working(
+                        crate::colour::to_working_in(rgb, colour, Output::Srgb),
+                        Output::Srgb,
+                    );
+                    for c in 0..3 {
+                        let got = gpu[(y * w + x) * 4 + c] as f64;
+                        worst = worst.max((got - want[c] * 255.0).abs());
+                    }
+                }
+            }
+            assert!(
+                worst <= 1.5,
+                "{}: the GPU differs from the CPU by {worst:.2} of 255",
+                i.id
+            );
+        }
+    }
+
     /// ProRes 4444's planes (`media::craft`): 4:4:4 would hide the spread, so 4:2:2 with an alpha plane and chroma that
     /// jumps between columns, spread bicubic. Turned into RGB on the GPU as the CPU turns it (`yuv::rgba16`), alpha
     /// and all, the frames drawn over black agree.
@@ -2400,6 +2462,7 @@ mod tests {
                 sixteen: true,
                 full_range: false,
                 chroma: crate::yuv::Chroma::Bicubic,
+                codes: false,
             },
             sampling: crate::yuv::Sampling::S422,
             alpha: true,
