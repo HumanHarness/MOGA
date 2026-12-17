@@ -456,7 +456,7 @@ How a keyframe moves into its value: a spring, a speed curve, a named curve or l
 _Avoid_: timing function, interpolation
 
 **Clip speed**:
-How fast a video plays its file: 2 is twice as fast, 0 holds one frame (a freeze). Keyed, the source time is the speed integrated over time, so a change of speed eases. `speed` on a `<Video>`; set_speed sets one constant speed. 速度 in the Studio.
+How fast a video or a sound plays its file: 2 is twice as fast, 0 holds one frame (a freeze, silent). Keyed, the source time is the speed integrated over time, so a change of speed eases. `speed` on a `<Video>` or `<Audio>`; set_speed sets one constant speed; `pitch` says whether its sound keeps its pitch (`keep`, the default) or moves with its speed (`shift`). 速度 in the Studio.
 _Avoid_: rate, playback rate (the 0.x `rate`, migrated to `speed`)
 
 **Freeze frame**:

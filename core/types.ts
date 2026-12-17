@@ -532,6 +532,11 @@ export type Sound = {
   fadeOut?: number;
   /** A keyframed volume, in place of volume: [seconds from its start, level] points, joined by straight lines. */
   gain?: [number, number][];
+  /** At another speed: [seconds from its start, its file's second] points joined by straight lines, in place of
+   * `in + t` (engine/src/mix.rs `Sound::source`; docs/decisions/media.md#speed). */
+  map?: [number, number][];
+  /** At another speed, whether its pitch moves with it; kept when not said (engine/src/mix.rs `Pitch`). */
+  pitch?: 'keep' | 'shift';
 };
 /** A sound's level t seconds from its start, along its gain points (or its volume). */
 export function gainAt(s: Pick<Sound, 'gain' | 'volume'>, t: number): number {

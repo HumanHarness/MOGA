@@ -1,7 +1,7 @@
 // Stage server (DP2): what a stage page needs and nothing else.
 //   GET /api/stage?composition=x | ?asset=y  → { doc, tokens } for runtime/stage.html (&version=<commit>: as it was then)
 //   GET /runtime/*, /core/*, bundled fonts    → static files
-//   GET /media/*, /sites/*, /baked/*          → the project's media/, kept sites' pictures, baked seconds (out/baked/)
+//   GET /media/*, /sites/*                    → the project's media/, kept sites' pictures
 //   GET /footage?src=media/x.mp4&fps=30&n=12  → frame n of a video layer's clip, as a still
 //   GET /footage?src=…&fps=30&index           → how to decode the clip in the page and which frame each still is
 //   GET /footage?src=…&bytes                  → the clip itself (byte ranges)
@@ -16,8 +16,6 @@ import path from 'node:path';
 import { stripTypeScriptTypes } from 'node:module';
 import type { IncomingMessage, ServerResponse, RequestListener, Server } from 'node:http';
 import { REPO, type Project } from './project.ts';
-import { readFrame } from './preview-rgba.ts';
-import { stageFrameBytes } from './memory.ts';
 import { stageDocAt } from './review.ts';
 
 type Res = ServerResponse;
@@ -184,33 +182,9 @@ export function serveStage(project: Project, req: IncomingMessage, res: Res, u: 
     );
     return true;
   }
-  // what the stage may hold of decoded preview frames, from MOGA's one memory budget (ops/memory.ts)
-  if (u.pathname === '/memory') {
-    res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store', 'access-control-allow-origin': '*' });
-    return (res.end(JSON.stringify({ frames: stageFrameBytes() })), true);
-  }
-  // Only immutable, checksummed preview frames. Decompression stays bounded by the capture budget.
-  const raw = /^\/baked\/rgba\/([0-9a-f]{64})$/.exec(u.pathname);
-  if (raw) {
-    const size = Number(u.searchParams.get('bytes'));
-    if (!Number.isSafeInteger(size) || size < 4 || size > 32 * 2 ** 20) return (res.writeHead(400).end(), true);
-    void readFrame(path.join(project.dir, 'out', 'baked', 'frames', raw[1] + '.rgba.z'), size, true).then((bytes) => {
-      if (!bytes) return res.writeHead(404).end();
-      res
-        .writeHead(200, {
-          'content-type': 'application/octet-stream',
-          'content-length': bytes.length,
-          'cache-control': 'no-store',
-          'access-control-allow-origin': '*',
-        })
-        .end(bytes);
-    });
-    return true;
-  }
-  const folder = ['media', 'sites', 'baked', 'fonts'].find((d) => u.pathname.startsWith(`/${d}/`));
+  const folder = ['media', 'sites', 'fonts'].find((d) => u.pathname.startsWith(`/${d}/`));
   if (folder) {
-    // baked seconds are this computer's cache (out/baked, ops/registry/bake.ts), not the project's files
-    const root = folder === 'baked' ? path.join(project.dir, 'out', 'baked') : path.join(project.dir, folder);
+    const root = path.join(project.dir, folder);
     const f = path.join(root, path.normalize(decodeURIComponent(u.pathname.slice(folder.length + 2))));
     return f.startsWith(root + path.sep) && sendFile(res, f, req.headers.range, true);
   }

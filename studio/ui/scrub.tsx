@@ -183,11 +183,6 @@ function glider(
   return glide;
 }
 
-/** A buffered stretch's fill: the track's own tone moved toward the foreground (darker in light, lighter in dark). */
-const BUFFERED = 'bg-foreground/20';
-/** What is being made ready while it waits to play (a bake, then play), over the buffered tone: the primary colour, lighter. */
-const MAKING = 'bg-primary/45';
-
 export function Slider(
   props: Scrub & {
     label: string;
@@ -201,14 +196,6 @@ export function Slider(
      * handle, each in its label's container colour, the same on both sides of the handle (none: the tertiary colour);
      * `dashed`: what is gone there, a dashed outline alone, so what else changed there shows through it. */
     ranges?: { from: number; to: number; look?: Label; dashed?: boolean }[];
-    /** Stretches ready to play ahead of the handle (a film's baked seconds), drawn on the unplayed track a tone nearer
-     * the foreground, as a video player draws what it has buffered; under the played part they do not show. */
-    buffered?: { from: number; to: number }[];
-    /** Independently published preview frames stay visible on both sides of the playhead. */
-    frameCoverage?: { from: number; to: number }[];
-    /** Stretches being made ready while the handle waits (what a bake, then play has baked so far, growing frame by
-     * frame), drawn ahead of the handle in a lighter primary colour over the buffered tone; not while playing. */
-    making?: { from: number; to: number }[];
     testID?: string;
     handleTestID?: string;
     /** The value is advancing by itself, one unit a second (a film playing): the handle and track glide there on every
@@ -334,31 +321,6 @@ export function Slider(
           <>
             {seg(0, x(props.value) - gap(), true)}
             {seg(x(props.value) + gap(), width(), false)}
-            {(props.buffered ?? []).map((r) => {
-              const l = Math.max(x(r.from), x(props.value) + gap());
-              const w = Math.min(x(r.to), width()) - l;
-              return w >= 1 ? (
-                <View
-                  class={`absolute ${lg ? 'h-4' : 'h-2'} rounded-(--radius-xs) ${BUFFERED}`}
-                  style={{ left: l, width: w, pointerEvents: 'none' }}
-                  testID={props.testID ? `${props.testID}-buffered` : undefined}
-                />
-              ) : null;
-            })}
-            {(props.making ?? []).map((r) => {
-              const l = Math.max(x(r.from), x(props.value) + gap());
-              const w = Math.min(x(r.to), width()) - l;
-              return w >= 1 ? (
-                // on the track's own tone, so it is one colour over the buffered tone and the bare track alike
-                <View
-                  class={`absolute ${lg ? 'h-4' : 'h-2'} overflow-hidden rounded-(--radius-xs) bg-surface-container-highest`}
-                  style={{ left: l, width: w, pointerEvents: 'none' }}
-                  testID={props.testID ? `${props.testID}-making` : undefined}
-                >
-                  <View class={`absolute inset-0 ${MAKING}`} />
-                </View>
-              ) : null;
-            })}
             {(props.ranges ?? []).flatMap((r) => lit(x(r.from), x(r.to), r.look, r.dashed))}
           </>
         }
@@ -371,23 +333,9 @@ export function Slider(
             style={{ left: 0, width: width(), transform: [{ translateX: glide.add(-gap() - width()) }] }}
           />
           <View
-            class={`absolute top-0 bottom-0 overflow-hidden rounded-l-(--radius-xs) bg-surface-container-highest`}
+            class={`absolute top-0 bottom-0 rounded-l-(--radius-xs) bg-surface-container-highest`}
             style={{ left: 0, width: width(), transform: [{ translateX: glide.add(gap()) }] }}
-          >
-            {/* what is buffered, on the track's own coordinates: held still against the part's slide, so it stays
-                where its time is and only shows ahead of the handle */}
-            <View class="absolute top-0 bottom-0 left-0" style={{ width: width(), transform: [{ translateX: glide.add(gap()).mul(-1) }] }}>
-              {(props.buffered ?? [])
-                .filter((r) => r.to > props.min && r.from < props.max)
-                .map((r) => (
-                  <View
-                    class={`absolute top-0 bottom-0 rounded-(--radius-xs) ${BUFFERED}`}
-                    style={{ left: x(r.from), width: Math.max(1, x(r.to) - x(r.from)) }}
-                    testID={props.testID ? `${props.testID}-buffered` : undefined}
-                  />
-                ))}
-            </View>
-          </View>
+          />
         </View>
         {(props.ranges ?? []).map((r) => (
           <View
@@ -396,15 +344,6 @@ export function Slider(
           />
         ))}
       </If>
-      {(props.frameCoverage ?? [])
-        .filter((r) => r.to > props.min && r.from < props.max)
-        .map((r) => (
-          <View
-            class="absolute top-0 h-2 rounded-(--radius-xs) bg-muted-foreground"
-            style={{ left: x(r.from), width: Math.max(1, x(r.to) - x(r.from)), pointerEvents: 'none' }}
-            testID={props.testID ? `${props.testID}-buffered` : undefined}
-          />
-        ))}
       <View
         class="absolute top-0 bottom-0 w-6 -ml-(--space-4) items-center justify-center"
         style={{
