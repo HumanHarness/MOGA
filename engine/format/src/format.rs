@@ -10731,6 +10731,10 @@ impl Comp {
                     return None;
                 }
                 let param = match (spec.ty, v) {
+                    (Type::PathData, serde_json::Value::String(d)) => Param::Fixed(Value::Path(
+                        Arc::new(BezPath::from_svg(d).ok()?),
+                        path_key(d),
+                    )),
                     (Type::Number, serde_json::Value::Number(n)) => {
                         let n = n.as_f64().filter(|n| n.is_finite())?;
                         if spec.range.is_some_and(|(lo, hi)| n < lo || n > hi) {
@@ -10796,12 +10800,18 @@ impl Comp {
 }
 
 /// The element `id` among `nodes`, at any depth.
+// The Studio qualifies a repeated node id with its layer. An imported component's
+// children already carry the full id, so try that spelling first.
+fn local_id<'a>(parent: &Node, id: &'a str) -> Option<&'a str> {
+    id.strip_prefix(&parent.id)?.strip_prefix('/')
+}
+
 fn find_node<'a>(nodes: &'a [Node], id: &str) -> Option<&'a Node> {
     nodes.iter().find_map(|n| {
         if n.id == id {
             Some(n)
         } else {
-            find_node(&n.children, id)
+            find_node(&n.children, id).or_else(|| find_node(&n.children, local_id(n, id)?))
         }
     })
 }
@@ -10812,7 +10822,8 @@ fn find_node<'a>(nodes: &'a [Node], id: &str) -> Option<&'a Node> {
 fn set_in(nodes: &mut [Node], id: &str, set: &mut dyn FnMut(&mut Node)) -> bool {
     let Some(at) = nodes.iter().position(|n| n.id == id) else {
         return nodes.iter_mut().any(|n| {
-            let found = set_in(&mut n.children, id, set);
+            let found = set_in(&mut n.children, id, set)
+                || local_id(n, id).is_some_and(|local| set_in(&mut n.children, local, set));
             if found {
                 n.memo = Memo::default();
             }

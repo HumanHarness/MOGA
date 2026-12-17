@@ -11,16 +11,21 @@ import { tsxShown } from './stage-page';
 import { editTsx, tsxOpen } from './tsx-open';
 import { pickTool, cameraTool } from './preview-pick';
 import { followed } from './stage-follow';
+import { cancelEdit, deleteAnchors, editMove, editPress, editRelease, editView } from './pen-gesture';
 
 type Draft = { file: string; start: number; layer: string | null; points: Anchor[]; held: boolean };
 const draft = scoped<Draft | null>(null);
-export const resetPen = () => draft.set(null);
+export function resetPen() {
+  cancelEdit();
+  draft.set(null);
+}
 export const canDraw = () => !!tsxShown() && !!tsxOpen() && !isTrackTree(tsxOpen()!.tree);
 const active = () => cameraTool() === 'pen' && canDraw() && pickTool() !== 'hand';
 const current = () => (draft()?.file === tsxShown() ? draft() : null);
 
 export function penPress(e: Point, k: number) {
   if (!active()) return false;
+  if (!current() && editPress(e, k)) return true;
   const p: XY = [e.locationX / k, e.locationY / k];
   const s = selection();
   const d = current() ?? { file: tsxShown()!, start: Math.max(0, playhead()), layer: s?.scope === 'layer' ? s.layer : null, points: [], held: false };
@@ -32,6 +37,7 @@ export function penPress(e: Point, k: number) {
 
 export function penMove(e: Point, k: number) {
   const d = current();
+  if (!d) return editMove(e, k);
   if (!d?.held) return;
   const p = d.points.at(-1)!.point;
   const dx = e.locationX / k - p[0],
@@ -42,6 +48,7 @@ export function penMove(e: Point, k: number) {
 
 export function penRelease(cancel = false) {
   const d = current();
+  if (!d) return editRelease(cancel);
   if (!d?.held) return;
   if (cancel) undoPoint();
   else draft.set({ ...d, held: false });
@@ -49,7 +56,8 @@ export function penRelease(cancel = false) {
 
 export function undoPoint() {
   const d = current();
-  if (!active() || !d) return false;
+  if (!active()) return false;
+  if (!d) return deleteAnchors();
   draft.set(d.points.length > 1 ? { ...d, held: false, points: d.points.slice(0, -1) } : null);
   return true;
 }
@@ -57,7 +65,7 @@ export function undoPoint() {
 export function finishPen(closed = false) {
   const d = current(),
     root = tsxOpen()?.tree.root[0];
-  if (!d || !root) return false;
+  if (!d || !root) return active() && cancelEdit();
   resetPen();
   if (d.points.length < 2) return true;
   const picked = root.children.find((c) => c.tag === 'Layer' && c.id === d.layer);
@@ -83,15 +91,17 @@ export function finishPen(closed = false) {
 }
 
 export function PenOverlay(props: { k: number; ax: number; ay: number }) {
+  const view = () => (current() ? null : editView());
   return (
-    <If when={active() && !!current()}>
+    <If when={active() && !!(current() || view())}>
       <Canvas
         class="absolute inset-0"
         style={{ pointerEvents: 'none' }}
-        testID="pen-draft"
+        testID={current() ? 'pen-draft' : 'pen-edit'}
         draw={(cx, size) => {
           cx.clearRect(0, 0, size.width, size.height);
-          const points = current()?.points;
+          const editing = view();
+          const points = current()?.points ?? editing?.points;
           if (!points) return;
           const screen = ([x, y]: XY): XY => [x * props.k - props.ax, y * props.k - props.ay];
           cx.strokeStyle = token('primary') as string;
@@ -99,10 +109,15 @@ export function PenOverlay(props: { k: number; ax: number; ay: number }) {
           cx.lineWidth = 2;
           cx.beginPath();
           cx.moveTo(...screen(points[0]!.point));
-          for (const [, b, c, d] of segments(points, false)) cx.bezierCurveTo(...screen(b), ...screen(c), ...screen(d));
+          for (const [, b, c, d] of segments(points, editing?.closed ?? false)) cx.bezierCurveTo(...screen(b), ...screen(c), ...screen(d));
           cx.stroke();
           cx.lineWidth = 1;
-          for (const a of points) {
+          if (editing?.box) {
+            const [x, y] = screen(editing.box[0]),
+              [u, v] = screen(editing.box[1]);
+            cx.strokeRect(Math.min(x, u), Math.min(y, v), Math.abs(u - x), Math.abs(v - y));
+          }
+          for (const [i, a] of points.entries()) {
             const [x, y] = screen(a.point);
             cx.beginPath();
             cx.moveTo(...screen(a.incoming));
@@ -114,6 +129,11 @@ export function PenOverlay(props: { k: number; ax: number; ay: number }) {
             }
             const r = a === points[0] ? 5 : 4;
             cx.fillRect(x - r, y - r, 2 * r, 2 * r);
+            if (editing && !editing.ids.includes(i)) {
+              cx.fillStyle = token('background') as string;
+              cx.fillRect(x - r + 2, y - r + 2, 2 * r - 4, 2 * r - 4);
+              cx.fillStyle = token('primary') as string;
+            }
           }
         }}
       />
