@@ -2872,3 +2872,13 @@ tool.revert:
   de: 'Änderung zurücknehmen'
   fr: 'Annuler la modification'
   pt: 'Reverter alteração'
+tool.set_speed:
+  en: 'Set clip speed'
+  zh: '设置片段速度'
+  zh-Hant: '設定片段速度'
+  ja: 'クリップの速度を設定'
+  ko: '클립 속도 설정'
+  es: 'Ajustar velocidad del clip'
+  de: 'Clip-Tempo setzen'
+  fr: 'Régler la vitesse du clip'
+  pt: 'Ajustar velocidade do clipe'
