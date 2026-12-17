@@ -1,5 +1,5 @@
 // FR6.3. An input only chooses normalized samples. It cannot write attributes or open a device.
-import { isClock, windowOf } from './tsx-time.ts';
+import { windowOf } from './tsx-time.ts';
 import type { TsxTree } from './tsx-tree.ts';
 import { valueOf } from './tsx-values.ts';
 import type { Sample } from './tool-recording.ts';
@@ -33,11 +33,11 @@ function input(raw: unknown, tree: TsxTree): Input | null {
   const { element, gain = 1 } = raw;
   if (typeof element !== 'string' || !element || !between(gain, 0.01, 100)) return null;
   const root = tree.root[0]!;
-  const items = root.children.filter((c) => (isClock(c) ? c.children[0]! : c).id === element);
+  const items = root.children.filter((c) => c.id === element);
   if (items.length !== 1) return null;
   const item = items[0]!,
-    el = isClock(item) ? item.children[0]! : item;
-  if (el.tag !== 'Audio' || item.attrs.speed || item.attrs.time || el.attrs.loop || el.attrs.speed) return null;
+    el = item;
+  if (el.tag !== 'Audio' || el.attrs.loop || el.attrs.speed) return null;
   const span = windowOf(tree, [root.id, item.id]);
   const src = valueOf(el.attrs.src ?? ''),
     offset = valueOf(el.attrs.offset ?? '{0}'),

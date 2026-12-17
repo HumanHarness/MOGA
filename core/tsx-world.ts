@@ -1,11 +1,10 @@
 // A TSX composition (compositions/<name>.tsx) as feedback finds its elements in it (core/feedback-place.ts World): an
-// element by its path of ids after the composition's (`card/plate`; through the clock group that holds a shape alone for
-// its time, `dot` for `dot@time/dot`; into an imported composition, `intro/hero`), where it is on the composition's
+// element by its path of ids after the composition's (`card/plate`; into an imported composition, `intro/hero`), where it is on the composition's
 // clock, what it is, and when one value's keyframes are. Pure: the files come in as trees (docs/decisions/gpu-engine.md,
 // 1.0 item 1, step 4 batch 4).
 import type { ElementNow } from './feedback-place.ts';
 import type { TsxEl, TsxTree } from './tsx-tree.ts';
-import { hasTime } from './tsx-time.ts';
+import { hasTime, isFolder, spanOf } from './tsx-time.ts';
 import { valueOf } from './tsx-values.ts';
 
 /** The tree of the composition file at a project path, or undefined when it is not there or does not read. */
@@ -60,28 +59,24 @@ export function tsxWorld(read: ReadTree, rel: string): { duration: number; near:
       let found: ElementNow | undefined;
       const ids = path.split('/');
       for (const [k, id] of ids.entries()) {
-        let el = els.find((e) => e.id === id);
-        // a shape held alone for its time by a clock group
-        const holder = el ? undefined : els.find((e) => e.id === `${id}@time` && e.tag === 'Group');
-        if (holder) {
-          clock = inside(holder, clock);
-          el = holder.children.find((e) => e.id === id);
-        }
+        const el = els.find((e) => e.id === id);
         if (!el) return undefined;
         const timed = hasTime(el);
-        // a shape, a text or a picture shows while its clock does; a video or a sound from its own start
-        const start = el.attrs.start !== undefined ? clock.at + (num(el, 'start') ?? 0) / clock.rate : timed ? clock.at : clock.from;
+        // every layer shows from its own start (its container's when it writes none)
+        const start = timed ? clock.at + (num(el, 'start') ?? 0) / clock.rate : clock.from;
         const d = num(el, 'duration');
-        const end = Math.min(clock.end, d !== undefined ? start + d / clock.rate : clock.end);
+        // a folder spans what it holds
+        const folder = isFolder(el) ? spanOf(el.children, clock.at, clock.end, clock.rate) : null;
+        const end = folder ? folder[1] : Math.min(clock.end, d !== undefined ? start + d / clock.rate : clock.end);
         const skip = num(el, 'offset') ?? 0;
         const here = el;
         const { rate, at: zero } = clock;
         found = {
           kind: el.tag,
-          start: +Math.max(start, clock.from).toFixed(6),
+          start: +Math.max(folder ? folder[0] : start, clock.from).toFixed(6),
           end: +end.toFixed(6),
           clockStart: +(start - skip / rate).toFixed(6),
-          // keyframes count from a timed element's own start, and from its clock's for one with no time of its own
+          // keyframes count from its own start
           keys: (value) => keysOf(here, value).map((t) => +((timed ? start : zero) + t / rate - start).toFixed(6)),
         };
         if (k === ids.length - 1) break;
