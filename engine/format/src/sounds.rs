@@ -105,8 +105,7 @@ fn walk(nodes: &[Node], clock: Clock, heard: bool, out: &mut Track) {
                 if inner.lo >= inner.hi {
                     continue;
                 }
-                let same_speed = !n.props.contains_key("time") && n.num("speed", 0.0, 1.0) == 1.0;
-                walk(&n.children, inner, heard && same_speed, out);
+                walk(&n.children, inner, heard && n.same_speed(), out);
             }
             _ => walk(&n.children, clock, heard, out),
         }

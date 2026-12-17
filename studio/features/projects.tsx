@@ -2,6 +2,7 @@
 // (全部工程 at the top of the rail); this module moves a window to one, and keeps what a whole project does: go out as
 // one .moga file (saved in a chosen folder on the desktop, downloaded on the web), come in from one as a new project,
 // or be copied into a project folder. The control bar's 工程 menu and the start screen offer them.
+import { modulesOf, readBuilds } from '../../core/component-builds.ts';
 import { Picker as Files, Storage, UrlScheme } from 'nsh';
 import { rpc, projectId, WEB } from '../api';
 import { parsePlace } from '../../core/place-link.ts';
@@ -92,7 +93,7 @@ export function linkedPack(href: string): string | null {
   return ours ? u.href : null;
 }
 
-/** A Hub package's components built (its live preview, GET /v1/stage/<hash>), by tag: this tab cannot bundle, so a
+/** A Hub package's components built (GET /v1/builds/<hash>), by tag: this tab cannot bundle, so a
  * package opened from the Hub (the market's "Open in MOGA Studio") draws with these. None for any other link. */
 const isHubBlob = (url: string) => /^\/v1\/blobs\/sha256-[0-9a-f]{64}$/.test(new URL(url).pathname);
 async function hubBuilds(url: string): Promise<Record<string, string> | undefined> {
@@ -100,10 +101,9 @@ async function hubBuilds(url: string): Promise<Record<string, string> | undefine
   const hash = /^\/v1\/blobs\/(sha256-[0-9a-f]{64})$/.exec(u.pathname)?.[1];
   if (!hash) return undefined;
   try {
-    const r = await fetch(`${u.origin}/v1/stage/${hash}`);
+    const r = await fetch(`${u.origin}/v1/builds/${hash}`);
     if (!r.ok) return undefined;
-    const s = (await r.json()) as { items: { tag: string; doc?: { components?: Record<string, { code: string }> } }[] };
-    return Object.fromEntries(s.items.flatMap((i) => (i.doc?.components?.[i.tag] ? [[i.tag, i.doc.components[i.tag]!.code]] : [])));
+    return modulesOf(readBuilds(await r.json(), hash));
   } catch {
     return undefined;
   }

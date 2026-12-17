@@ -95,10 +95,13 @@ export function editTextAt(answer: Picked, target: { layer: string; box: Region 
   return true;
 }
 
-/** Write what was typed (once, when it changed) and close the field. */
+/** Write what was typed (once, when it changed) and close the field. The write edits the file open in front
+ * (editTsx), so with another composition there now the words are let go instead, as when the frame goes: written there
+ * they would land on its element of the same id (formal/text-edit, OwnFile). */
 export function finishTextEdit() {
   const e = untracked(textEdit);
   if (!e) return;
+  if (e.path !== untracked(tsxOpen)?.path) return cancelTextEdit();
   textEdit.set(null);
   if ('at' in e) void setTsx(e.at, e.text);
 }
@@ -120,7 +123,8 @@ const ROOM = 132;
 
 /** The field over the frame, beside the box of the text being edited. `k`: frame pixels to the canvas's. */
 export function TextEditor(props: { k: number; width: number; height: number }) {
-  // the frame gone (another tab, the panel closed): what was typed is let go
+  // the frame gone (another tab, the panel closed): what was typed is let go; with another composition in front and
+  // the frame kept, the field hides and finishTextEdit lets it go on the next press or blur
   cleanup(cancelTextEdit);
   // shown only over the composition it was opened on
   const editing = computed(() => {

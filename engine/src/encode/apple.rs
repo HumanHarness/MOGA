@@ -76,9 +76,10 @@ fn tags(c: Output) -> [&'static CFString; 3] {
     // SAFETY: Core Video's constants are immutable statics
     unsafe {
         let primaries = match c.primaries() {
-            Primaries::Bt709 => kCVImageBufferColorPrimaries_ITU_R_709_2,
             Primaries::DisplayP3 => kCVImageBufferColorPrimaries_P3_D65,
             Primaries::Bt2020 => kCVImageBufferColorPrimaries_ITU_R_2020,
+            // an output is only ever BT.709, Display P3 or BT.2020
+            _ => kCVImageBufferColorPrimaries_ITU_R_709_2,
         };
         let transfer = match c.transfer() {
             Transfer::Pq => kCVImageBufferTransferFunction_SMPTE_ST_2084_PQ,

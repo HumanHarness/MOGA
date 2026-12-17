@@ -9,7 +9,7 @@
 import { canonValue, freeId, type TsxEl, type TsxTree } from './tsx-tree.ts';
 import { isDiscrete, trackKind } from './tsx-inputs.ts';
 import { findElement, setAttr, swapAt, type AttrWritten } from './tsx-attr.ts';
-import { sourceOf, valueOf, type Stop } from './tsx-values.ts';
+import { sourceOf, valueAt, valueOf, type Stop } from './tsx-values.ts';
 
 /** One timeline edit. Times are seconds on the composition's clock; `by` is signed seconds. */
 export type TimeEdit =
@@ -23,11 +23,11 @@ export type Window = { start: number; end: number; parentStart: number };
 
 const refuse = (why: string): AttrWritten => ({ ok: false, why });
 /** Times are the same within half a frame at 120 fps. */
-const SAME = 1 / 240;
-const round = (t: number) => +t.toFixed(6);
+export const SAME = 1 / 240;
+export const round = (t: number) => +t.toFixed(6);
 
 /** A number written as one (`{1.5}`), undefined when not written, null when written another way. */
-function numberOf(el: TsxEl, attr: string): number | undefined | null {
+export function numberOf(el: TsxEl, attr: string): number | undefined | null {
   const src = el.attrs[attr];
   if (src === undefined) return undefined;
   const v = valueOf(src);
@@ -121,13 +121,43 @@ const BUILT_IN = new Set(
   ),
 );
 
-/** `el` shown `by` seconds further into what it plays, where it plays something in. */
-function playedIn(el: TsxEl, attrs: Record<string, string>, by: number): Record<string, string> {
-  if (!playsIn(el)) return attrs;
+/** The source seconds a clip plays in the first `by` seconds of its own time: its speed integrated (as engine/format
+ * `Node::own_time` does), exactly where it is constant or ramps straight or holds. Null when it ramps on a curve there,
+ * or its speed is written another way. */
+function ran(el: TsxEl, by: number): number | null {
+  if (el.tag === 'Html' || el.attrs.speed === undefined) return by;
+  const v = valueOf(el.attrs.speed);
+  if (v.kind === 'number') return by * v.n;
+  if (v.kind !== 'keys' || !v.stops.every((s) => typeof s.value === 'number')) return null;
+  const stops = [...v.stops].sort((a, b) => a.at - b.at);
+  // a head drawn out earlier plays back from its start
+  const [t0, t1, sign] = by < 0 ? [by, 0, -1] : [0, by, 1];
+  let sum = 0;
+  // before the first key and after the last, the value there
+  const first = stops[0]!;
+  const last = stops[stops.length - 1]!;
+  if (first.at > t0) sum += (first.value as number) * Math.max(0, Math.min(t1, first.at) - t0);
+  if (last.at < t1) sum += (last.value as number) * (t1 - Math.max(t0, last.at));
+  for (let j = 1; j < stops.length; j++) {
+    const [a, b] = [stops[j - 1]!, stops[j]!];
+    const [x, y] = [Math.max(t0, a.at), Math.min(t1, b.at)];
+    if (y <= x) continue;
+    if (b.ease === 'hold') sum += (a.value as number) * (y - x);
+    else if (b.ease === undefined || b.ease === 'linear') sum += ((y - x) * (valueAt(stops, x) + valueAt(stops, y))) / 2;
+    else return null;
+  }
+  return sign * sum;
+}
+
+/** `el` shown `by` seconds further into what it plays, where it plays something in: its `offset` on by what it plays in
+ * that time (a time remap keeps it: its keys move with it). Why not, when its speed ramps on a curve there. */
+function playedIn(el: TsxEl, attrs: Record<string, string>, by: number): Record<string, string> | { why: string } {
+  if (!playsIn(el) || el.attrs.time !== undefined) return attrs;
   const o = numberOf(el, 'offset') ?? 0;
-  const speed = el.tag === 'Html' ? 1 : (numberOf(el, 'speed') ?? 1);
-  if (typeof o !== 'number' || typeof speed !== 'number') return attrs;
-  return { ...attrs, offset: num(o + by * speed) };
+  const r = ran(el, by);
+  if (typeof o !== 'number') return attrs;
+  if (r === null) return { why: `\`${el.id}\`'s speed ramps on a curve where it is cut: put a key there, or make that ramp linear` };
+  return { ...attrs, offset: num(o + r) };
 }
 
 /** The element's children each started `by` seconds later on its clock: when its own start moves by -`by`, what it
@@ -141,7 +171,12 @@ function shiftChildren(el: TsxEl, by: number): TsxEl[] {
     }
     if (typeof s !== 'number' && s !== undefined) return c;
     // a clip or a sound that would start before its parent does is shown from further in
-    if (playsIn(c) && (s ?? 0) + by < -SAME) return { ...c, attrs: playedIn(c, { ...c.attrs, start: num(0) }, -((s ?? 0) + by)) };
+    // a clip or a sound that would start before its parent does is shown from further in; one whose speed ramps on a
+    // curve there keeps its start before its parent's, which clips it, and the engine integrates its speed from there
+    if (playsIn(c) && (s ?? 0) + by < -SAME) {
+      const attrs = playedIn(c, { ...c.attrs, start: num(0) }, -((s ?? 0) + by));
+      if (!('why' in attrs)) return { ...c, attrs };
+    }
     return { ...c, attrs: { ...c.attrs, start: num((s ?? 0) + by) } };
   });
 }
@@ -186,10 +221,11 @@ function trim(tree: TsxTree, e: Extract<TimeEdit, { edit: 'trim' }>): AttrWritte
     const [start, end] = e.edge === 'head' ? [w.start + e.by, w.end] : [w.start, w.end + e.by];
     if (end - start < frame - SAME) return refuse(`\`${el.id}\` would last less than a frame`);
     if (start < -SAME) return refuse(`\`${el.id}\` would start before the composition`);
+    // a head trim: what was on screen stays at its time; a clip shows from further in
+    const attrs = e.edge === 'head' ? playedIn(el, shiftKeys(el, -e.by), e.by) : null;
+    if (attrs && 'why' in attrs) return refuse(attrs.why as string);
     root = swapAt(root, path, (x) => {
-      if (e.edge === 'tail') return { ...x, attrs: { ...x.attrs, duration: clipTime(el, end - start) } };
-      // a head trim: what was on screen stays at its time; a clip shows from further in
-      const attrs = playedIn(x, shiftKeys(x, -e.by), e.by);
+      if (!attrs) return { ...x, attrs: { ...x.attrs, duration: clipTime(el, end - start) } };
       attrs.start = clipTime(el, start - w.parentStart);
       if (x.attrs.duration !== undefined) attrs.duration = clipTime(el, end - start);
       return { ...x, attrs, children: shiftChildren(x, -e.by) };
@@ -214,6 +250,7 @@ function split(tree: TsxTree, e: Extract<TimeEdit, { edit: 'split' }>): AttrWrit
   const cut = e.at - w.start;
   const head: TsxEl = { ...el, attrs: { ...el.attrs, duration: clipTime(el, cut) } };
   const tailAttrs = playedIn(el, shiftKeys(el, -cut), cut);
+  if ('why' in tailAttrs) return refuse(tailAttrs.why as string);
   tailAttrs.start = clipTime(el, e.at - w.parentStart);
   if (el.attrs.duration !== undefined) tailAttrs.duration = clipTime(el, w.end - e.at);
   // its children keep their ids: they are told apart by their path (core/tsx-attr.ts findElement)

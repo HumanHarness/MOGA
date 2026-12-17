@@ -730,50 +730,6 @@ test('signed-in people keep favorites; a package taken off the Hub stays on the 
   }
 });
 
-test('a package has a live preview: the Hub builds each component as MOGA does and sets it alone in a document', async () => {
-  const kit = createContext(tmpProject());
-  const d = path.join(kit.project.dir, 'components', 'beat-dot');
-  fs.mkdirSync(d, { recursive: true });
-  fs.writeFileSync(path.join(d, 'ease.ts'), 'export const ease = (t: number): number => t * t;\n');
-  fs.writeFileSync(
-    path.join(d, 'component.tsx'),
-    "import { ease } from './ease.ts';\nexport default class extends HTMLElement {\n  renderAt(t: number, p: { size: number }) {\n    this.replaceChildren(<div style={`scale:${ease(t)}`}>{p.size}</div>);\n  }\n}\n",
-  );
-  fs.writeFileSync(
-    path.join(d, 'schema.json'),
-    JSON.stringify({
-      title: 'Beat dot',
-      description: 'A dot on the beat',
-      'x-moga-label': 'green',
-      'x-moga-icon': 'rocket',
-      properties: { size: { type: 'number', default: 4, minimum: 1, maximum: 9, 'x-m3e-animatable': true } },
-    }),
-  );
-  const r = await run(kit, 'hub_publish', { tag: 'beat-dot', version: '1.0.0', preview: false });
-  const before = (await run(user, 'hub_search', { query: 'beat-dot' })).packages[0].imports;
-  const res = await fetch(`${base}/v1/stage/${r.hash}`);
-  assert.equal(res.status, 200);
-  assert.equal(res.headers.get('access-control-allow-origin'), '*');
-  const s = await res.json();
-  assert.equal(s.name, 'beat-dot');
-  const [item] = s.items;
-  assert.equal(item.title, 'Beat dot');
-  assert.deepEqual([item.label, item.icon], ['green', 'rocket'], 'its chip takes the label and icon its schema gives');
-  const c = item.doc.components['beat-dot'];
-  assert.match(c.code, /t \* t/, 'its own file is bundled in');
-  assert.match(c.code, /__mogaH\("div"/, 'JSX makes DOM elements, as on the desktop');
-  assert.doesNotMatch(c.code, /^import /m);
-  assert.deepEqual(c.props.size, { type: 'number', default: 4 });
-  assert.equal(item.doc.elements[0].props.tag, 'beat-dot');
-  assert.deepEqual([item.doc.meta.width, item.doc.meta.height], [1920, 1080], 'a 16:9 frame');
-  assert.deepEqual([item.doc.elements[0].props.w, item.doc.elements[0].props.h], [1920, 1080], 'unframed, it covers the frame');
-  assert.deepEqual(item.doc.elements[0].anim, [], 'on its own clock: no prop is swept');
-  assert.ok(s.tokens.md, 'the tokens a stage needs come with it');
-  assert.ok(bucket.keys().includes(`stage/3/${r.hash}.json`), 'built once, then kept');
-  assert.equal((await run(user, 'hub_search', { query: 'beat-dot' })).packages[0].imports, before, 'looking is not importing');
-  assert.equal((await fetch(`${base}/v1/stage/sha256-${'0'.repeat(64)}`)).status, 404);
-});
-
 test('shared feedback goes to the hub under a random key: the frame anyone with the link may see, the report only MOGA', async () => {
   const { upload } = await import('../ops/registry/feedback-share.ts');
   const img = new PNG({ width: 4, height: 4 });
